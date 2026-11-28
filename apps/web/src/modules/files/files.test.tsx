@@ -97,6 +97,7 @@ function item(overrides: Partial<ItemOut> = {}): ItemOut {
     doc_error_code: null,
     page_count: 9,
     ocr_skipped_pages: 0,
+    ocr_paused: false,
     job_id: null,
     source_name: null,
     unseen: false,

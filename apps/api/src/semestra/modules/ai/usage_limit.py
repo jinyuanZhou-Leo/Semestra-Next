@@ -93,19 +93,24 @@ async def state(ctx: Ctx) -> UsageLimit:
     )
 
 
+async def paused(ctx: Ctx) -> bool:
+    """Whether this month's cost has reached the user's limit, so background calls pause."""
+    if ctx.user_id is None or (limit := await _limit(ctx)) is None:
+        return False
+    return await _spent(ctx.db, ctx.user_id, _month(ctx.now, await _zone(ctx))) >= limit
+
+
 async def check_background(ctx: Ctx) -> None:
     """Raises `ai.usage_limit_reached` when this month's cost has reached the user's limit."""
-    if ctx.user_id is None or (limit := await _limit(ctx)) is None:
-        return
-    month = _month(ctx.now, await _zone(ctx))
-    if await _spent(ctx.db, ctx.user_id, month) >= limit:
+    if await paused(ctx):
         raise AppError("ai.usage_limit_reached", 429)
 
 
-async def crossed(ctx: Ctx, cost: float, at: datetime) -> bool:
-    """Whether a saved call that cost `cost` at `at` took the user's month to the limit."""
+async def crossed(ctx: Ctx, db: AsyncSession, cost: float, at: datetime) -> bool:
+    """Whether a call that cost `cost` at `at`, just written in `db` (which holds the write lock,
+    so the sum counts every call saved before it and none after), took the month to the limit."""
     limit = await _limit(ctx)
     if limit is None or ctx.user_id is None:
         return False
-    spent = await _spent(ctx.db, ctx.user_id, _month(at, await _zone(ctx)))
+    spent = await _spent(db, ctx.user_id, _month(at, await _zone(ctx)))
     return spent - cost < limit <= spent

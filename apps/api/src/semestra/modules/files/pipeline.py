@@ -84,6 +84,9 @@ class _Work:
     # Read without the user asking (a source's files): the AI calls pause at the user's monthly
     # limit (`ai.usage_limit`), leaving the pages for OCR unread and the vectors for later.
     background: bool = False
+    # OCR stopped at that limit: the document says so, and `jobs.read_paused` reads the file
+    # again once the limit lifts.
+    ocr_paused: bool = False
 
 
 async def _announce(ctx: Ctx, *kinds: tuple[str, dict[str, object]]) -> None:
@@ -285,6 +288,7 @@ async def _run(ctx: JobCtx, work: _Work) -> int:
                 language=guess_language(text_sample),
                 status="building",
                 ocr_skipped_pages=ocr_skipped,
+                ocr_paused=work.ocr_paused and ocr_skipped > 0,
                 created_at=ctx.state.now(),
             )
         )
@@ -429,6 +433,8 @@ async def _ocr(
                     log.warning("files_ocr_page_failed", code=exc.code, page=index + 1)
                     # The key, the model or the provider failing would fail every page alike.
                     stopped = stopped or exc.code in OCR_STOP_CODES
+                    if exc.code == "ai.usage_limit_reached":
+                        work.ocr_paused = True
                     return
                 assert isinstance(completion, ai.Completion)
                 answers.append(transcribe.model_answer(completion.text))

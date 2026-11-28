@@ -110,7 +110,7 @@ export function StatusCell({ item, compact = false }: { item: ItemOut; compact?:
     )
   }
   if (item.doc_status === 'ready' && item.ocr_skipped_pages > 0) {
-    return <OcrSkipped count={item.ocr_skipped_pages} />
+    return <OcrSkipped count={item.ocr_skipped_pages} paused={item.ocr_paused} />
   }
   return null
 }
@@ -119,12 +119,14 @@ export function StatusCell({ item, compact = false }: { item: ItemOut; compact?:
  * Scanned pages that were not read. With this server's own OCR the usual cause is that its model
  * could not be downloaded; with a provider set up, that the file was synced from the LMS (whose
  * scanned pages are read only when the course's setting says so) or the provider failed on them:
- * processing it again reads them. Without either, a model has to be chosen first.
+ * processing it again reads them. Without either, a model has to be chosen first. A synced file
+ * read at the monthly AI limit is read again by itself once the limit lifts (`paused`).
  */
-function OcrSkipped({ count }: { count: number }) {
+function OcrSkipped({ count, paused }: { count: number; paused: boolean }) {
   const { status, available } = useAiStatus('ocr')
-  const text =
-    status?.source === 'local'
+  const text = paused
+    ? m.files_ocr_paused({ count })
+    : status?.source === 'local'
       ? m.files_ocr_skipped_local({ count })
       : available
         ? m.files_ocr_skipped_process({ count })

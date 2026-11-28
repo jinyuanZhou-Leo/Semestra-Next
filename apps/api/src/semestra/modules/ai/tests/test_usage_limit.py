@@ -6,9 +6,12 @@ import pytest
 import respx
 from fastapi import FastAPI
 
+from semestra.core.db import new_id
 from semestra.core.errors import AppError
+from semestra.core.events import drain
 from semestra.modules import ai as m06
 from semestra.modules.ai.llm import Message
+from semestra.modules.ai.models import AiUsageEvent
 from semestra.modules.ai.tests.conftest import ANTHROPIC, Ai, models_ok
 from semestra.modules.ai.tests.test_calls import anthropic_reply
 from semestra.modules.ai.tests.test_usage import add_event
@@ -107,3 +110,31 @@ async def test_the_call_that_reaches_the_limit_tells_open_pages(
         async with ai.ctx() as ctx:
             await m06.complete(ctx, "chat", [Message.user("hi")], source_module="t")
     assert {"type": "ai.usage.limit_reached", "data": {}} not in pushed
+
+
+async def test_of_calls_saved_together_the_one_that_crosses_tells_open_pages(ai: Ai, app: FastAPI):
+    await add_event(app, ai.user.id, THIS_MONTH, cost_usd_estimate=0.9)
+    await set_limit(ai, 1.0)
+
+    def call(cost: float) -> AiUsageEvent:
+        return AiUsageEvent(
+            id=new_id(),
+            user_id=ai.user.id,
+            created_at=THIS_MONTH,
+            purpose="ocr",
+            provider_kind="anthropic",
+            model="claude-haiku-5-5",
+            source_module="files",
+            input_tokens=1,
+            output_tokens=1,
+            cost_usd_estimate=cost,
+            duration_ms=1,
+            status="ok",
+        )
+
+    with collect_events(app, ai.user.id) as pushed:
+        for _ in range(3):  # pages read at the same time, each past what is left
+            app.state.ai.record_usage(app.state, call(0.2))
+        await app.state.ai.drain()
+        await drain(app.state)
+    assert pushed.count({"type": "ai.usage.limit_reached", "data": {}}) == 1

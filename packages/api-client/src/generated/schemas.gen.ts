@@ -11431,6 +11431,11 @@ export const ItemOutSchema = {
             type: 'integer',
             title: 'Ocr Skipped Pages'
         },
+        ocr_paused: {
+            type: 'boolean',
+            title: 'Ocr Paused',
+            description: 'The skipped pages wait for the monthly AI limit to lift, then are read'
+        },
         job_id: {
             anyOf: [
                 {
@@ -11482,6 +11487,7 @@ export const ItemOutSchema = {
         'doc_error_code',
         'page_count',
         'ocr_skipped_pages',
+        'ocr_paused',
         'job_id',
         'created_at',
         'updated_at',

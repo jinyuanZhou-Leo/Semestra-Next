@@ -170,6 +170,35 @@ async def retry_vectors(ctx: Ctx) -> None:
         await run_as_system(ctx.state, user_id, again)
 
 
+@periodic("files.read_paused", every=timedelta(hours=6), first_after=timedelta(minutes=10))
+async def read_paused(ctx: Ctx) -> None:
+    """A source's files whose scanned pages were left at the user's monthly AI limit
+    (`FilesDocument.ocr_paused`) are read again once the limit no longer holds them (a new month,
+    a higher limit or none), behind the users' own reads."""
+    found = await ctx.db.execute(
+        select(FilesItem.user_id, FilesItem.id)
+        .join(FilesDocument, FilesDocument.id == FilesItem.active_document_id)
+        .where(FilesItem.doc_status == "ready", FilesDocument.ocr_paused)
+    )
+    waiting: dict[str, list[str]] = {}
+    for user_id, item_id in found.all():
+        waiting.setdefault(user_id, []).append(item_id)
+    for user_id, item_ids in waiting.items():
+
+        async def again(user_ctx: Ctx, item_ids: list[str] = item_ids) -> None:
+            if await ai.usage_limit.paused(user_ctx):
+                return
+            rows = await user_ctx.db.scalars(select(FilesItem).where(FilesItem.id.in_(item_ids)))
+            for row in rows:
+                # Read the way it was read before, whatever the course's setting is now.
+                await service.request_read(user_ctx, row, "upgrade")
+                await events.publish(
+                    user_ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
+                )
+
+        await run_as_system(ctx.state, user_id, again)
+
+
 @periodic("files.reread_outdated", every=timedelta(hours=6), first_after=timedelta(minutes=10))
 async def reread_outdated(ctx: Ctx) -> None:
     """The user's own files read by an older version of a reader that needs no model

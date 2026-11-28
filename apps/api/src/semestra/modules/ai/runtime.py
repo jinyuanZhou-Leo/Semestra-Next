@@ -95,18 +95,19 @@ class AiRuntime:
 
         async def write(db: Any) -> bool:
             db.add(event)
-            return bool(cost) and user_id is not None
-
-        async def saved() -> None:
+            if not cost or user_id is None:
+                return False
             from semestra.core.context import system_ctx
             from semestra.modules.ai import usage_limit
 
-            assert cost is not None
-            assert user_id is not None
+            # The insert takes SQLite's write lock before the month is summed, so no other call
+            # is saved in between: of calls saved together, exactly the one that crosses says so.
+            await db.flush()
             async with system_ctx(state, user_id) as ctx:
-                reached = await usage_limit.crossed(ctx, cost, event.created_at)
-            if reached:
-                await events.dispatch(state, Event("ai.usage.limit_reached", {}, user_id))
+                return await usage_limit.crossed(ctx, db, cost, event.created_at)
+
+        async def saved() -> None:
+            await events.dispatch(state, Event("ai.usage.limit_reached", {}, user_id))
 
         self._spawn(state, write, saved=saved)
 
