@@ -93,10 +93,13 @@ async def message(
         assert r.due_date is not None
         timed = r.due_time is not None
         at = datetime.combine(r.due_date, r.due_time or time.max, tzinfo=zone)
-        if r.due_date < today or (timed and at < local):
+        past = r.due_date < today or (timed and at < local)
+        if r.assessment_id is not None and categories.get(r.assessment_id) == EXAM_CATEGORY:
+            # An exam that has taken place waits for its grade; it is not overdue.
+            if not past:
+                exams.append(_Due(r.title, at, timed))
+        elif past:
             overdue += 1
-        elif r.assessment_id is not None and categories.get(r.assessment_id) == EXAM_CATEGORY:
-            exams.append(_Due(r.title, at, timed))
         elif r.due_date == today:
             due.append(_Due(r.title, at, timed))
     due.sort(key=lambda d: (d.at, d.name))

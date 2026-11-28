@@ -367,6 +367,9 @@ async def test_the_daily_summary_names_what_today_holds(
     midterm = {"title": "Midterm", "weight": 30, "category_id": exam,
                "due_date": "2026-01-17", "due_time": "18:00:00"}  # fmt: skip
     await call(client, "POST", f"/courses/{course_id}/assessments", json=midterm)
+    # An exam already written waits for its grade: not overdue.
+    written = {"title": "Quiz 1", "weight": 10, "category_id": exam, "due_date": "2026-01-12"}
+    await call(client, "POST", f"/courses/{course_id}/assessments", json=written)
     await task("Essay", "2026-01-16")
     await task("Reading", "2026-01-16")
     await task("Lab report", "2026-01-16", "23:00:00")
@@ -382,7 +385,7 @@ async def test_the_daily_summary_names_what_today_holds(
         "First class 9:10 AM APS105H1 LEC · BA 1130",
         "Due today: Quiz prep, Lab report, Essay and 1 more",
         "Exams: APS105H1 · Midterm (tomorrow 6:00 PM), Final (Mon 9:00 AM)",
-        "1 overdue",
+        "1 task overdue",
     ]
 
 

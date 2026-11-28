@@ -364,17 +364,19 @@ HandIn = Literal["pending", "done"]
 
 async def hand_in(ctx: Ctx, program_id: str) -> dict[str, HandIn]:
     """By to-do and assessment id, where the platform assignment it follows stands (M18's
-    reminders and daily summary): `pending` while it is handed in online and the platform shows
-    nothing handed in yet, `done` once it was. Left out: assignments handed in elsewhere (on
-    paper), not read by the sync yet, or no longer followed (held)."""
+    reminders and daily summary), by its state (`rules.assignment_state`): `pending` while it is
+    unsubmitted or missing, `done` once handed in, graded or excused. Left out: assignments not
+    handed in on the platform (offline), not read by the sync yet, or no longer followed
+    (held)."""
     out: dict[str, HandIn] = {}
     for t in (await targets(ctx, program_id)).items:
         target_id = t.task_id or t.assessment_id
         if t.held or t.status is None or target_id is None:
             continue
-        if t.status != "unsubmitted":
+        state = rules.assignment_state(t.status, missing=t.missing, online=t.online)
+        if state in ("graded", "excused", "submitted"):
             out[target_id] = "done"
-        elif t.online:
+        elif state in ("unsubmitted", "missing"):
             out[target_id] = "pending"
     return out
 
