@@ -3770,5 +3770,8 @@
   "mobile_sync_import_on_computer": "New assignments are imported on a computer, where you review them.",
   "mobile_sync_nothing": "Nothing to review",
   "mobile_habits": "Habits",
-  "capability_habit_habit_list_title": "List habits"
+  "capability_habit_habit_list_title": "List habits",
+  "mobile_import_title": "Review this import on a computer",
+  "mobile_import_description": "Imported items are checked one by one before they are added.",
+  "mobile_import_ok": "OK"
 }

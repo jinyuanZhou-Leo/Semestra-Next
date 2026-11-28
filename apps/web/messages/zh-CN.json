@@ -3770,5 +3770,8 @@
   "mobile_sync_import_on_computer": "新作业请在电脑上导入，导入时需要逐项核对。",
   "mobile_sync_nothing": "没有待处理的项目",
   "mobile_habits": "习惯",
-  "capability_habit_habit_list_title": "查看习惯"
+  "capability_habit_habit_list_title": "查看习惯",
+  "mobile_import_title": "请在电脑上审核导入",
+  "mobile_import_description": "导入的内容需要逐项核对后才会添加。",
+  "mobile_import_ok": "知道了"
 }

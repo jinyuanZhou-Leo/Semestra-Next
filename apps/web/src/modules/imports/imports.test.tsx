@@ -7,6 +7,8 @@ import { API, renderWithRouter, server } from '@/test-utils'
 import { CourseInfoFill } from './components/CourseInfoFill'
 import { ImportDialog } from './components/ImportDialog'
 import { ImportHost } from './components/ImportHost'
+import { importPhoneHost } from './components/ImportPhoneHost'
+import ImportNotice from './mobile/ImportNotice'
 import { SessionView } from './components/SessionView'
 import { wizardSource } from './entries'
 import { errorMessage } from '@/lib/errors'
@@ -933,4 +935,18 @@ test('a reading the provider refused points to its settings, retrying stays poss
   await userEvent.click(screen.getByRole('button', { name: 'Check provider' }))
   // That provider's edit dialog opens from the settings link.
   expect(router.state.location.search).toEqual({ settings: 'account/ai-providers', item: 'pv1' })
+})
+
+test("on a phone an import's link says to review it on a computer (M17)", async () => {
+  const ImportPhoneHost = importPhoneHost(ImportNotice)
+  // No request for the session: the review needs a computer.
+  const { router } = renderWithRouter(<ImportPhoneHost />, undefined, {
+    path: '/p/$programId/today',
+    at: '/p/p1/today?date=2026-11-28&import=s1',
+  })
+  const notice = await screen.findByRole('dialog', { name: 'Review this import on a computer' })
+  await userEvent.click(within(notice).getByRole('button', { name: 'OK' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  // Closed, the link's parameter goes; the rest of the address stays.
+  expect(router.state.location.href).toBe('/p/p1/today?date=2026-11-28')
 })
