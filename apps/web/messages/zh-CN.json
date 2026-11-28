@@ -3402,6 +3402,7 @@
   "imports_drop_syllabus": "松开即可导入课程大纲",
   "imports_drop_ics": "松开即可导入日历文件",
   "imports_drop_timetable": "松开即可导入课表截图",
+  "imports_drop_resume": "松开即可打开未完成的导入",
   "assistant_mcp_waiting": "等待 {client} 连接…",
   "assistant_mcp_connected": "{client} 已连接",
   "assistant_mcp_waiting_any": "等待连接…",

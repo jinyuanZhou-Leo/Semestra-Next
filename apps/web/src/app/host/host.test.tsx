@@ -521,10 +521,19 @@ test('a file dragged onto a page that takes it shows where it goes, and the drop
   expect(await screen.findByText('No background tasks yet.')).toBeInTheDocument()
   const file = new File(['hi'], 'notes.txt', { type: 'text/plain' })
   const items = [{ kind: 'file', type: 'text/plain' }]
-  fireEvent.dragEnter(window, { dataTransfer: { types: ['Files'], items } })
-  expect(await screen.findByText('Drop to import notes')).toBeInTheDocument()
+  // Outside the page's area (the sidebar, a dialog) is not the page's drop zone.
+  fireEvent.dragEnter(document.body, { dataTransfer: { types: ['Files'], items } })
+  expect(screen.queryByText('Drop to import notes')).not.toBeInTheDocument()
 
-  fireEvent.drop(window, { dataTransfer: { types: ['Files'], items, files: [file] } })
+  const page = screen.getByText('No background tasks yet.')
+  fireEvent.dragEnter(page, { dataTransfer: { types: ['Files'], items } })
+  expect(await screen.findByText('Drop to import notes')).toBeInTheDocument()
+  // Moving over the page's own elements keeps the overlay.
+  fireEvent.dragEnter(page.parentElement!, { dataTransfer: { types: ['Files'], items } })
+  fireEvent.dragLeave(page, { dataTransfer: { types: ['Files'], items } })
+  expect(screen.getByText('Drop to import notes')).toBeInTheDocument()
+
+  fireEvent.drop(page, { dataTransfer: { types: ['Files'], items, files: [file] } })
   expect(onDrop).toHaveBeenCalledWith(scope, [file])
   expect(screen.queryByText('Drop to import notes')).not.toBeInTheDocument()
 })

@@ -3402,6 +3402,7 @@
   "imports_drop_syllabus": "Drop to import the syllabus",
   "imports_drop_ics": "Drop to import the calendar file",
   "imports_drop_timetable": "Drop to import the timetable",
+  "imports_drop_resume": "Drop to open the import already under way",
   "assistant_mcp_waiting": "Waiting for {client} to connect…",
   "assistant_mcp_connected": "{client} is connected",
   "assistant_mcp_waiting_any": "Waiting for the first connection…",

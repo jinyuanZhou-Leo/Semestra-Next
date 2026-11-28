@@ -578,8 +578,12 @@ export type FileDropContribution = {
   pages: readonly string[]
   /** MIME type → extensions, as react-dropzone's `accept`. */
   accept: Readonly<Record<string, readonly string[]>>
-  /** "Drop to import the syllabus". */
-  label: Message
+  /**
+   * What dropping does, as the overlay says it: "Drop to import the syllabus". Read from the query
+   * cache when the drag starts, so it can say what is really going to happen (an import already
+   * waiting opens instead).
+   */
+  label: (scope: Scope, queryClient: QueryClient) => string
   onDrop: (scope: Scope, files: File[]) => void
 }
 
