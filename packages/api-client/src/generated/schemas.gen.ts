@@ -10200,6 +10200,23 @@ export const HTTPValidationErrorSchema = {
     title: 'HTTPValidationError'
 } as const;
 
+export const HabitListSchema = {
+    properties: {
+        items: {
+            items: {
+                $ref: '#/components/schemas/HabitSummary'
+            },
+            type: 'array',
+            title: 'Items'
+        }
+    },
+    type: 'object',
+    required: [
+        'items'
+    ],
+    title: 'HabitList'
+} as const;
+
 export const HabitStreakGetSchema = {
     properties: {
         goal: {
@@ -10273,6 +10290,40 @@ export const HabitStreakGetSchema = {
         'checked_today'
     ],
     title: 'HabitStreakGet'
+} as const;
+
+export const HabitSummarySchema = {
+    properties: {
+        instance_id: {
+            type: 'string',
+            title: 'Instance Id'
+        },
+        name: {
+            type: 'string',
+            title: 'Name',
+            description: 'What the user named the habit; empty when unnamed'
+        },
+        icon: {
+            type: 'string',
+            title: 'Icon'
+        },
+        color: {
+            type: 'string',
+            title: 'Color'
+        },
+        stats: {
+            $ref: '#/components/schemas/HabitStreakGet'
+        }
+    },
+    type: 'object',
+    required: [
+        'instance_id',
+        'name',
+        'icon',
+        'color',
+        'stats'
+    ],
+    title: 'HabitSummary'
 } as const;
 
 export const HealthSchema = {

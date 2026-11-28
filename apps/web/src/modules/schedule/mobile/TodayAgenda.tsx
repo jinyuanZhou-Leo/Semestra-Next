@@ -4,6 +4,8 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { CalendarCheck, ChevronLeft, ChevronRight, MapPin } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
+import { PluginBoundary } from '@/app/host/PluginBoundary'
+import { useExtensions } from '@/app/registry'
 import { MobileList, MobilePage, MobileSection } from '@/app/mobile/MobilePage'
 import { dayDate, daysBetween, parseDay, plusDays, weekStartOf } from '@/lib/day'
 import { firstDayOfWeek, intl } from '@/lib/format'
@@ -24,10 +26,12 @@ import { TodaySubtitle } from '../components/TodaySubtitle'
 import { longDayLabel, weekLabel } from '../labels'
 import { useOccurrences, useToday } from '../queries'
 import { wallDate } from '../time'
+import { MOBILE_TODAY_SECTIONS, type MobileTodaySection } from '../types'
 
 /**
  * The Today page on a phone (M17): a strip of weeks on top, then one list instead of the board —
- * the day's classes and events (with a line at the current time today), then its tasks to check
+ * the day's classes and events (with a line at the current time today), the sections other
+ * modules add for today (habits), then its tasks to check
  * off. Another day (`?date=`) shows that day's classes and events, and the tasks due on it. The
  * board's cards stay on the desktop.
  */
@@ -39,6 +43,9 @@ export default function TodayAgenda({ scope }: PageProps) {
   const asked = search.date && parseDay(search.date) ? search.date : undefined
   const day = asked ?? today?.day
   const isToday = !asked || asked === today?.day
+  const sections = useExtensions<MobileTodaySection>(MOBILE_TODAY_SECTIONS).toSorted(
+    (a, b) => a.order - b.order,
+  )
   return (
     <MobilePage
       title={isToday || !asked ? m.schedule_today() : dayTitle(asked)}
@@ -58,6 +65,11 @@ export default function TodayAgenda({ scope }: PageProps) {
       {isToday || !asked ? (
         <>
           <TodayClasses programId={programId} />
+          {sections.map((section) => (
+            <PluginBoundary key={section.id}>
+              <section.component programId={programId} />
+            </PluginBoundary>
+          ))}
           <TodayTasks programId={programId} />
         </>
       ) : today ? (

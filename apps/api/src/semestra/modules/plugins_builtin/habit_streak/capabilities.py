@@ -9,6 +9,8 @@ from semestra.modules.plugins_builtin.habit_streak.schemas import (
     CheckinSetInput,
     CheckinToggleInput,
     CheckinToggleResult,
+    HabitList,
+    HabitListInput,
     HabitStreakGet,
     StatsInput,
 )
@@ -82,3 +84,17 @@ the running day (or week) is still open. Also returns today's date in the Progra
 )
 async def stats(ctx: Ctx, inp: StatsInput) -> HabitStreakGet:
     return await service.stats(ctx, inp.instance_id)
+
+
+@capability(
+    name="habit.habit.list",
+    summary="List the Program's habits with today's state and streaks.",
+    description="""Use to see which habits the user tracks and whether each is done today. Each
+comes with its card's instance_id for habit.checkin.set.""",
+    effect="read",
+    http=Http("GET", "/programs/{program_id}/habits"),
+    tags=TAGS,
+    plugin_id=PLUGIN_ID,
+)
+async def habits_list(ctx: Ctx, inp: HabitListInput) -> HabitList:
+    return await service.list_for_program(ctx, inp.program_id)

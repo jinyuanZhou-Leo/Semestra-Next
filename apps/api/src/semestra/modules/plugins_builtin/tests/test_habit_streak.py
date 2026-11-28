@@ -206,3 +206,21 @@ async def test_card_deletion_and_purge_remove_the_check_ins(
     # Reinstalled, the plugin starts without any data.
     assert (await client.put("/plugins/habit-streak/installation")).status_code == 200
     assert (await client.get(f"/habit/instances/{kept}/stats")).json()["total"] == 0
+
+
+async def test_a_program_lists_its_habits_with_today(
+    client: AsyncClient, user: UserHandle, cards: FakeCards
+):
+    pid = await program(client)
+    other = await program(client, "Pacific/Auckland")
+    read = cards.add(user.id, "habit.ring", "program", pid, {"name": "Read", "icon": "book"})
+    cards.add(user.id, "habit.ring", "program", other, {"name": "Elsewhere"})
+    await toggle(client, read, "2026-01-15")
+
+    r = await client.get(f"/programs/{pid}/habits")
+    assert r.status_code == 200, r.text
+    [habit] = r.json()["items"]
+    assert habit["instance_id"] == read
+    assert (habit["name"], habit["icon"]) == ("Read", "book")
+    assert habit["stats"]["today"] == "2026-01-15"
+    assert habit["stats"]["checked_today"] is True

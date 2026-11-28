@@ -64,3 +64,21 @@ class HabitStreakGet(BaseModel):
     today: dt.date = Field(description="Today in the Program's time zone")
     week_start: Literal[1, 7] = Field(description="First day of the week: 1 Monday, 7 Sunday")
     checked_today: bool
+
+
+class HabitListInput(BaseModel):
+    program_id: Annotated[str, Field(min_length=1, max_length=64)] = Field(
+        description="Program id; habit cards on any of its boards are listed"
+    )
+
+
+class HabitSummary(BaseModel):
+    instance_id: str
+    name: str = Field(description="What the user named the habit; empty when unnamed")
+    icon: str
+    color: str
+    stats: HabitStreakGet
+
+
+class HabitList(BaseModel):
+    items: list[HabitSummary]
