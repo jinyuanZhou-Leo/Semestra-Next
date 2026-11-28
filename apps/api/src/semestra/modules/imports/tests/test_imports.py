@@ -1418,9 +1418,17 @@ async def test_pasted_text_dates_become_tasks_and_events(
     lab2, _, pset = by_type(again, "task")
     assert pset["data"]["course_ref"] == f"course:{other['id']}"
     assert by_type(again, "event")[1]["data"]["course_ref"] == ref  # names none it knows
-    await api.commit(again["id"])
+    await api.call(
+        "PATCH", f"/tasks/{lab['id']}", json={"priority": "high"}
+    )  # the user's own field stays
+    done = await api.commit(again["id"])
+    assert done["failed"] == 0
     tasks = await api.call("GET", f"/programs/{program_id}/tasks")
-    assert [t["title"] for t in tasks["items"]].count("Lab 2 report") == 1
+    labs = [t for t in tasks["items"] if t["title"] == "Lab 2 report"]
+    # What the review confirmed is what the to-do now says.
+    assert [(t["id"], t["due_date"], t["priority"]) for t in labs] == [
+        (lab["id"], "2026-02-13", "high")
+    ]
 
     # Dates are read from text and documents only.
     err = await api.create(

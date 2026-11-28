@@ -416,7 +416,9 @@ def _shared_source_ref(item: ImportsItem, course_id: str | None) -> str:
 
 
 async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
-    """Creates a task, or reuses the one with the same source."""
+    """Creates a task. One with the same source (imported before, e.g. the same announcement
+    pasted again after a deadline moved) gets the title and deadline the review confirmed, as an
+    event of the same source does; the user's own fields (priority, notes, done) stay."""
     ctx, data, program_id = c.ctx, item.data, c.row.program_id
     course_id = c.course_id(data.get("course_ref"))
     task = {
@@ -434,7 +436,18 @@ async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     )
     if out["created"]:
         return {"created_id": out["created"][0]["id"]}
-    return {"created_id": out["skipped"][0]["task_id"], "reused": True}
+    task_id = out["skipped"][0]["task_id"]
+    await deps.call(
+        ctx,
+        "tasks.item.update",
+        {
+            "task_id": task_id,
+            "title": task["title"],
+            "due_date": task["due_date"],
+            "due_time": task["due_time"],
+        },
+    )
+    return {"updated_id": task_id}
 
 
 _WRITERS: dict[str, Callable[[_Commit, ImportsItem], Awaitable[dict[str, Any]]]] = {

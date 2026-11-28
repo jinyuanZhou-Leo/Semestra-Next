@@ -324,6 +324,6 @@ async def test_a_gradebook_import_reads_dates_in_the_course_term_and_finds_earli
     second = await api.call("GET", f"/imports/{second['id']}")
     tasks = by_type(second, "task")
     assert len(tasks) == 3  # the two problem sets are told apart
-    assert all(t["result"]["reused"] is True for t in tasks)
-    assert len({t["result"]["created_id"] for t in tasks}) == 3
+    # The same to-dos again, given what this review confirmed (like the event below).
+    assert len({t["result"]["updated_id"] for t in tasks}) == 3
     assert by_type(second, "event")[0]["result"].get("updated_id")
