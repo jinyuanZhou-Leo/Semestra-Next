@@ -713,6 +713,7 @@
   "error_academics_course_requires_term": "A course needs at least one term.",
   "grading_name": "Grades",
   "grading_description": "Gradebook, GPA and grade planning for every course.",
+  "grading_search_title": "Assessments",
   "grading_nav_grades": "Grades",
   "grading_card_course_summary": "Course grade",
   "grading_card_term_summary": "Term GPA",
@@ -1450,7 +1451,6 @@
   "commands_empty": "No matches",
   "commands_group_navigation": "Go to",
   "commands_group_actions": "Actions",
-  "commands_group_results": "Search results",
   "commands_group_ask": "Ask Sem",
   "commands_ask": "Sem: {question}",
   "plugins_manage": "Manage plugins",
@@ -3409,6 +3409,10 @@
   "imports_line_failed": "Imports not read · {count}",
   "imports_unsure_count": "Worth a check · {count}",
   "imports_unsure_all_ok": "All look right",
+  "imports_drop_syllabus": "Drop to import the syllabus",
+  "imports_drop_ics": "Drop to import the calendar file",
+  "imports_drop_timetable": "Drop to import the timetable",
+  "imports_drop_resume": "Drop to open the import already under way",
   "assistant_mcp_waiting": "Waiting for {client} to connect…",
   "assistant_mcp_connected": "{client} is connected",
   "assistant_mcp_waiting_any": "Waiting for the first connection…",
@@ -3738,5 +3742,9 @@
   "mobile_week_previous": "Previous week",
   "mobile_week_next": "Next week",
   "mobile_day_empty": "Nothing on this day",
-  "mobile_day_due": "Due"
+  "mobile_day_due": "Due",
+  "mobile_sync_title": "Sync",
+  "mobile_sync_pending": "{count} to review",
+  "mobile_sync_import_on_computer": "New assignments are imported on a computer, where you review them.",
+  "mobile_sync_nothing": "Nothing to review"
 }

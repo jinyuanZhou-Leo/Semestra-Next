@@ -713,6 +713,7 @@
   "error_academics_course_requires_term": "课程至少要属于一个学期。",
   "grading_name": "成绩",
   "grading_description": "每门课的成绩册、GPA 与成绩规划。",
+  "grading_search_title": "考核",
   "grading_nav_grades": "成绩",
   "grading_card_course_summary": "课程成绩",
   "grading_card_term_summary": "学期 GPA",
@@ -1450,7 +1451,6 @@
   "commands_empty": "没有匹配的结果",
   "commands_group_navigation": "导航",
   "commands_group_actions": "操作",
-  "commands_group_results": "搜索结果",
   "commands_group_ask": "问 Sem",
   "commands_ask": "Sem：{question}",
   "plugins_manage": "管理插件",
@@ -3409,6 +3409,10 @@
   "imports_line_failed": "{count} 个导入读取失败",
   "imports_unsure_count": "{count} 处建议核对",
   "imports_unsure_all_ok": "都没问题",
+  "imports_drop_syllabus": "松开即可导入课程大纲",
+  "imports_drop_ics": "松开即可导入日历文件",
+  "imports_drop_timetable": "松开即可导入课表截图",
+  "imports_drop_resume": "松开即可打开未完成的导入",
   "assistant_mcp_waiting": "等待 {client} 连接…",
   "assistant_mcp_connected": "{client} 已连接",
   "assistant_mcp_waiting_any": "等待连接…",
@@ -3738,5 +3742,9 @@
   "mobile_week_previous": "上一周",
   "mobile_week_next": "下一周",
   "mobile_day_empty": "这一天没有安排",
-  "mobile_day_due": "截止"
+  "mobile_day_due": "截止",
+  "mobile_sync_title": "同步",
+  "mobile_sync_pending": "{count} 项待处理",
+  "mobile_sync_import_on_computer": "新作业请在电脑上导入，导入时需要逐项核对。",
+  "mobile_sync_nothing": "没有待处理的项目"
 }

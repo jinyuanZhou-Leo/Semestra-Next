@@ -122,6 +122,8 @@ export type ImportRequest = {
       sourceMeta?: SourceOptions
       /** Text already in hand (pasted into the to-do quick add): the picker starts with it. */
       text?: string
+      /** Files already in hand (dropped on a page): the picker starts with them, not reading yet. */
+      files?: File[]
     }
   | { source: 'picker'; picker: ImportPicker }
   /**
