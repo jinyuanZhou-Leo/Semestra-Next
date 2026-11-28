@@ -39,6 +39,7 @@ function file(id: string, name: string, folder_id: string | null): ItemOut {
     doc_error_code: null,
     page_count: 3,
     ocr_skipped_pages: 0,
+    ocr_paused: false,
     job_id: null,
     source_name: null,
     unseen: false,

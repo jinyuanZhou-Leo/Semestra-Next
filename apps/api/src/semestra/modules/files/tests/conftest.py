@@ -406,7 +406,11 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
             fake.after_embed(fake)
         return result
 
+    async def paused(ctx: Any) -> bool:
+        return fake.paused
+
     monkeypatch.setattr(ai, "available", available)
+    monkeypatch.setattr(ai.usage_limit, "paused", paused)
     monkeypatch.setattr(ai, "resolve_provider", resolve_provider)
     monkeypatch.setattr(ai, "complete", complete)
     monkeypatch.setattr(ai, "complete_with", complete_with)

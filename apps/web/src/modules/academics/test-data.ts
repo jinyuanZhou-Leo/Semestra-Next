@@ -155,7 +155,17 @@ export function academicsHandlers(world: World) {
       HttpResponse.json({ items: [], rp_id: 'localhost', user_handle: 'dTE' }),
     ),
     // No AI configured (the shell's Sem entry and AI actions ask).
-    http.get(`${API}/ai/status`, () => HttpResponse.json({ items: [] })),
+    http.get(`${API}/ai/status`, () =>
+      HttpResponse.json({
+        items: [],
+        usage_limit: {
+          monthly_limit_usd: null,
+          spent_usd: 0,
+          reached: false,
+          resets_on: '2026-02-01',
+        },
+      }),
+    ),
     // No learning platform bound: the shell's LMS sync line and reminders stay away.
     http.get(`${API}/programs/:id/lms/sync`, ({ params }) =>
       HttpResponse.json({

@@ -78,6 +78,7 @@ __all__ = [
     "register",
     "resolve_provider",
     "structured",
+    "usage_limit",
     "wrap_untrusted",
 ]
 
