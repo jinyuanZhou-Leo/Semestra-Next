@@ -9,7 +9,7 @@ itself says.
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import select
 
@@ -355,6 +355,28 @@ async def targets(ctx: Ctx, program_id: str) -> AssignmentTargets:
             held.held = True
             found.append(held)
     return AssignmentTargets(items=found)
+
+
+HandIn = Literal["pending", "done"]
+"""Whether an imported assignment is still to be handed in on the platform or was handed in
+(graded and excused included)."""
+
+
+async def hand_in(ctx: Ctx, program_id: str) -> dict[str, HandIn]:
+    """By to-do and assessment id, where the platform assignment it follows stands (M18's
+    reminders and daily summary): `pending` while it is handed in online and the platform shows
+    nothing handed in yet, `done` once it was. Left out: assignments handed in elsewhere (on
+    paper), not read by the sync yet, or no longer followed (held)."""
+    out: dict[str, HandIn] = {}
+    for t in (await targets(ctx, program_id)).items:
+        target_id = t.task_id or t.assessment_id
+        if t.held or t.status is None or target_id is None:
+            continue
+        if t.status != "unsubmitted":
+            out[target_id] = "done"
+        elif t.online:
+            out[target_id] = "pending"
+    return out
 
 
 async def submitted_file(ctx: Ctx, course_id: str, assignment_id: str, file_id: str) -> FileMeta:

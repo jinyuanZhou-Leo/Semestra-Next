@@ -3,6 +3,7 @@
 import json
 import os
 from collections.abc import Awaitable, Callable, Iterator
+from datetime import datetime
 from typing import Any
 
 import http_ece
@@ -18,6 +19,8 @@ from sqlalchemy import select
 from semestra.core.context import system_ctx
 from semestra.core.events import Event, drain, events
 from semestra.modules.auth.models import AuthSession
+from semestra.modules.lms.schemas.dto import Submission
+from semestra.modules.lms.tests.conftest import FakeProvider
 from semestra.modules.notifications import reminders, texts, webpush
 from semestra.modules.notifications.models import NotificationsDevice, NotificationsReminder
 from semestra.testing import Clock, MakeUser, UserHandle
@@ -317,32 +320,128 @@ async def test_a_habit_card_reminds_at_its_time_unless_checked_in(
     assert len(received(push, browser)) == 1
 
 
-async def test_the_daily_summary_counts_today_and_is_skipped_on_an_empty_day(
+async def test_the_daily_summary_names_what_today_holds(
     app: FastAPI, client: AsyncClient, user: UserHandle, clock: Clock, push: respx.MockRouter
 ) -> None:
     program = await call(
         client, "POST", "/programs", json={"name": "BASc", "timezone": "America/Toronto"}
     )
     pid = program["id"]
-    for title in ("Essay", "Reading"):
-        await call(
-            client,
-            "POST",
-            f"/programs/{pid}/tasks",
-            json={"title": title, "due_date": "2026-01-16"},
-        )
+
+    async def task(title: str, due_date: str, due_time: str | None = None) -> None:
+        body = {"title": title, "due_date": due_date, "due_time": due_time}
+        await call(client, "POST", f"/programs/{pid}/tasks", json=body)
+
+    await task("Old exercise", "2026-01-10")
     browser = Browser()
     await call(client, "POST", "/me/notifications/devices", json=browser.subscription())
 
-    clock.advance(hours=1)  # 08:00 on the 15th: nothing due today, so nothing is said
+    clock.advance(hours=1)  # 08:00 on Thursday the 15th: an overdue to-do alone says nothing
     await reminders.send_due(app.state)
     assert received(push, browser) == []
+
+    winter = {"name": "Winter 2026", "start_date": "2026-01-05", "end_date": "2026-04-24"}
+    term = (await call(client, "POST", f"/programs/{pid}/terms", json=winter))["term"]["id"]
+    course = {"title": "Programming", "code": "APS105H1", "term_ids": [term]}
+    course_id = (await call(client, "POST", f"/programs/{pid}/courses", json=course))["id"]
+    meetings = [
+        {"weekday": 5, "start_time": "14:00", "end_time": "15:00"},
+        {"weekday": 5, "start_time": "09:10", "end_time": "10:00", "location": "BA 1130"},
+    ]
+    section = {"term_id": term, "type_code": "LEC", "section_code": "LEC0101", "meetings": meetings}
+    await call(client, "POST", f"/courses/{course_id}/sections:batch", json={"sections": [section]})
+    await call(
+        client, "POST", f"/programs/{pid}/event-types", json={"code": "EXAM", "name": "Exam"}
+    )
+    for title, start, type_code in (
+        ("Career fair", "2026-01-16T15:00", None),
+        ("Final", "2026-01-19T09:00", "EXAM"),
+        ("Later final", "2026-01-21T09:00", "EXAM"),  # more than 3 days ahead
+    ):
+        event = {"title": title, "start_at": start, "end_at": start[:-5] + "23:00"}
+        await call(
+            client, "POST", f"/programs/{pid}/events", json={**event, "type_code": type_code}
+        )
+    book = await call(client, "GET", f"/courses/{course_id}/gradebook")
+    exam = next(c["id"] for c in book["categories"] if c["key"] == "exam")
+    midterm = {"title": "Midterm", "weight": 30, "category_id": exam,
+               "due_date": "2026-01-17", "due_time": "18:00:00"}  # fmt: skip
+    await call(client, "POST", f"/courses/{course_id}/assessments", json=midterm)
+    await task("Essay", "2026-01-16")
+    await task("Reading", "2026-01-16")
+    await task("Lab report", "2026-01-16", "23:00:00")
+    await task("Quiz prep", "2026-01-16", "10:00:00")
+
     clock.advance(hours=18)  # the periodic planning moves the horizon on
     await reminders.replan_user(app.state, user.id)
-    clock.advance(hours=6)  # 08:00 on the 16th
+    clock.advance(hours=6)  # 08:00 on Friday the 16th
     await reminders.send_due(app.state)
     [message] = received(push, browser)
-    assert (message["title"], message["body"]) == ("Today", "2 tasks due")
+    assert message["title"] == "Today: 2 classes, 1 event, 4 tasks due"
+    assert message["body"].split("\n") == [
+        "First class 9:10 AM APS105H1 LEC · BA 1130",
+        "Due today: Quiz prep, Lab report, Essay and 1 more",
+        "Exams: APS105H1 · Midterm (tomorrow 6:00 PM), Final (Mon 9:00 AM)",
+        "1 overdue",
+    ]
+
+
+async def test_an_assignment_to_hand_in_on_the_platform_is_reminded_as_not_submitted(
+    app: FastAPI,
+    client: AsyncClient,
+    user: UserHandle,
+    clock: Clock,
+    push: respx.MockRouter,
+    fake: FakeProvider,
+    run_jobs: Callable[[], Awaitable[None]],
+) -> None:
+    program = await call(
+        client, "POST", "/programs", json={"name": "BASc", "timezone": "America/Toronto"}
+    )
+    pid = program["id"]
+    winter = {"name": "Winter 2026", "start_date": "2026-01-05", "end_date": "2026-04-24"}
+    term = (await call(client, "POST", f"/programs/{pid}/terms", json=winter))["term"]["id"]
+    course = {"title": "Programming", "code": "APS105H1", "term_ids": [term]}
+    course_id = (await call(client, "POST", f"/programs/{pid}/courses", json=course))["id"]
+    connection = {"provider": "fake", "config": {"base_url": "https://fake.example.edu"},
+                  "credentials": {"token": "good-token-1"}}  # fmt: skip
+    connection_id = (await call(client, "POST", "/lms/connections", json=connection))["id"]
+    await call(client, "PUT", f"/programs/{pid}/lms-binding", json={"connection_id": connection_id})
+    await call(client, "PUT", f"/courses/{course_id}/lms-link", json={"external_course_id": "101"})
+    due = datetime.fromisoformat("2026-01-16T23:59:00-05:00")
+    # Lab 1 is still to hand in; Lab 2 was handed in, its to-do left open (finishing is off).
+    labs = fake.course_assignments["101"]
+    labs[0] = labs[0].model_copy(update={"due_at": due})
+    labs[1] = labs[1].model_copy(
+        update={"due_at": due, "submission": Submission(submitted_at=clock.now)}
+    )
+    await call(client, "PATCH", "/me/settings/lms", json={"values": {"complete_submitted": False}})
+    started = await call(
+        client, "POST", f"/courses/{course_id}/lms/imports:assignments",
+        json={"external_ids": ["a1", "a2"]},
+    )  # fmt: skip
+    await call(client, "POST", f"/imports/{started['session_id']}:commit", json={})
+    await call(client, "POST", f"/programs/{pid}/lms/sync", json={"force": True})
+    await run_jobs()
+    await call(
+        client, "PATCH", "/me/settings/notifications", json={"values": {"daily_digest": "8"}}
+    )
+    browser = Browser()
+    await call(client, "POST", "/me/notifications/devices", json=browser.subscription())
+
+    clock.advance(hours=25)  # 08:00 on the 16th
+    await reminders.replan_user(app.state, user.id)
+    await reminders.send_due(app.state)
+    [summary] = received(push, browser)
+    assert summary["title"] == "Today: 1 task due"
+    assert summary["body"] == "Due today: APS105H1 · Lab 1"
+
+    clock.advance(hours=15)  # 23:00
+    await reminders.replan_user(app.state, user.id)
+    await reminders.send_due(app.state)
+    [_, message] = received(push, browser)
+    assert message["title"] == "APS105H1 · Lab 1 is due in 1 hour"
+    assert message["body"] == "Not submitted yet · 11:59 PM"
 
 
 async def test_events_become_notifications_unless_turned_off(
