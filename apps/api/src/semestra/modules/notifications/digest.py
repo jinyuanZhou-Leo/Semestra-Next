@@ -66,7 +66,10 @@ async def message(
         )
         if o.status not in ("cancelled", "done")
     ]
-    classes = [o for o in occurrences if o.kind == "class" and o.start_at < day_end]
+    # All-day classes and events have no time to name and are not counted, as in the reminders.
+    classes = [
+        o for o in occurrences if o.kind == "class" and o.start_at < day_end and not o.all_day
+    ]
     exams: list[_Due] = []
     events = 0
     for o in occurrences:
@@ -74,7 +77,7 @@ async def message(
             continue
         if (o.type_code or "").upper() == EXAM_TYPE:
             exams.append(_Due(o.title, o.start_at.astimezone(zone), not o.all_day))
-        elif o.start_at < day_end:
+        elif o.start_at < day_end and not o.all_day:
             events += 1
 
     rows = await tasks.program_rows(
