@@ -1148,7 +1148,7 @@
   "ai_usage_limit_full": "Limit reached",
   "ai_usage_spent": "Used this month",
   "ai_usage_resets": "Resets on {date}.",
-  "ai_budget_note": "Costs are estimates from public prices. Models without a public price and models running on this server don't count.",
+  "ai_budget_note": "Costs are estimates from public prices. Models without a public price, models running on this server and models this server provides don't count.",
   "ai_usage_line_paused": "Background AI paused",
   "ai_usage_line_paused_hint": "This month's AI usage reached your limit. It resumes on {date}.",
   "ai_onboarding_title": "Connect AI",

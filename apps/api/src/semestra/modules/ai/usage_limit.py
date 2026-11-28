@@ -2,12 +2,12 @@
 
 The user sets an amount in US dollars, or none (no limit, the default). What counts is the
 estimated cost of this calendar month's calls in the user's own time zone
-(`academics.zone.home_zone`); models without a known price and the models this server runs itself
-cost nothing, so they neither count nor stop. Once the month's cost reaches the limit, calls made
-with `background=True` (work no one asked for just now: files a sync brings, rebuilding the search
-index, Auto Dream, rewording Sem's suggested questions) raise `ai.usage_limit_reached`; what the
-user starts themselves still runs. The next month they run again by themselves: each of them is
-retried on its own schedule.
+(`academics.zone.home_zone`); models without a known price, the models this server runs itself and
+the server's own provider (the operator's key, not the user's money) neither count nor stop. Once
+the month's cost reaches the limit, calls made with `background=True` (work no one asked for just
+now: files a sync brings, rebuilding the search index, Auto Dream, rewording Sem's suggested
+questions) raise `ai.usage_limit_reached`; what the user starts themselves still runs. The next
+month they run again by themselves: each of them is retried on its own schedule.
 """
 
 from dataclasses import dataclass
@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
+from semestra.modules.ai.adapters.base import Endpoint
 from semestra.modules.ai.models import AiUsageEvent
 from semestra.modules.ai.schemas import UsageLimit
 from semestra.modules.settings import register_settings
@@ -71,6 +72,7 @@ async def _spent(db: AsyncSession, user_id: str, month: _Month) -> float:
     total = await db.scalar(
         select(func.sum(AiUsageEvent.cost_usd_estimate)).where(
             AiUsageEvent.user_id == user_id,
+            AiUsageEvent.instance.is_(False),
             AiUsageEvent.created_at >= month.start,
             AiUsageEvent.created_at < month.end,
         )
@@ -100,9 +102,10 @@ async def paused(ctx: Ctx) -> bool:
     return await _spent(ctx.db, ctx.user_id, _month(ctx.now, await _zone(ctx))) >= limit
 
 
-async def check_background(ctx: Ctx) -> None:
-    """Raises `ai.usage_limit_reached` when this month's cost has reached the user's limit."""
-    if await paused(ctx):
+async def check_background(ctx: Ctx, endpoint: Endpoint) -> None:
+    """Raises `ai.usage_limit_reached` when this month's cost has reached the user's limit and the
+    call would go to one of the user's own providers."""
+    if endpoint.provider_id is not None and await paused(ctx):
         raise AppError("ai.usage_limit_reached", 429)
 
 
