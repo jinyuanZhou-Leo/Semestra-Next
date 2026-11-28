@@ -444,9 +444,8 @@ async def create_task_row(
         term_id = terms.infer(fields.course_id, fields.due_date)
     if term_id is None and list_row is not None:
         term_id = list_row.term_id
-    task_id = new_id()
     row = TasksItem(
-        id=task_id,
+        id=new_id(),
         user_id=ctx.user_id,
         program_id=program.id,
         term_id=term_id,
@@ -460,7 +459,7 @@ async def create_task_row(
         flagged=fields.flagged,
         completed_at=completed_at,
         repeat_rule=repeat_rule,
-        repeat_series=task_id if repeat_rule is not None else None,
+        repeat_series=new_id() if repeat_rule is not None else None,
         position=await _next_position(ctx, program.id, fields.list_id),
         source_kind=fields.source_kind,
         source_ref=fields.source_ref,
@@ -678,7 +677,7 @@ async def _resumed_series(ctx: Ctx, row: TasksItem) -> str:
     if row.completed_at is not None:
         raise AppError("tasks.repeat_needs_open", 409)
     if row.repeat_series is None:
-        return row.id
+        return new_id()
     going_on = await ctx.db.scalar(
         select(TasksItem.id).where(
             TasksItem.user_id == ctx.user_id,
@@ -768,7 +767,7 @@ async def _next_occurrence(ctx: Ctx, row: TasksItem, text: str) -> TasksItem | N
         priority=row.priority,
         flagged=row.flagged,
         repeat_rule=text,
-        repeat_series=row.repeat_series or row.id,
+        repeat_series=row.repeat_series or new_id(),
         position=await _next_position(ctx, row.program_id, row.list_id),
         # An import matches its own item once; the next task is the user's own.
         source_kind="manual" if row.source_kind == "lms" else row.source_kind,

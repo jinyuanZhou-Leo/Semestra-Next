@@ -96,8 +96,8 @@ class TasksItem(Base, OwnedMixin, TimestampMixin):
     # An iCalendar RRULE value (rules.parse_rule); only on an open task with a due date.
     # Completing the task creates the next one, which takes the rule over.
     repeat_rule: Mapped[str | None] = mapped_column(String, default=None)
-    # The tasks of one repeat share it (the first one's id) and keep it once done; the one
-    # holding `repeat_rule` is where the repeat goes on.
+    # The tasks of one repeat share it and keep it once done; the one holding `repeat_rule` is
+    # where the repeat goes on. Its own id, not a task's: a backup keeps it as it is.
     repeat_series: Mapped[str | None] = mapped_column(String, default=None)
     position: Mapped[float] = mapped_column(Float, default=0.0)
     source_kind: Mapped[str | None] = mapped_column(String, default=None)
