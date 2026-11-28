@@ -70,26 +70,25 @@ function SpentRow({ limit }: { limit: UsageLimit }) {
     <SettingRow
       label={m.ai_usage_spent()}
       description={limit.reached ? m.ai_usage_limit_reached({ date }) : m.ai_usage_resets({ date })}
-      note={
-        max === null ? null : (
-          <div className="mt-2 max-w-72 space-y-1.5">
-            <Progress
-              aria-label={m.ai_usage_spent()}
-              value={Math.min(100, (limit.spent_usd / max) * 100)}
-            />
-            <div className="flex justify-between gap-4 text-xs text-muted-foreground tabular-nums">
-              <span>{m.ai_usage_limit_used({ amount: spent })}</span>
-              <span>
-                {limit.reached
-                  ? m.ai_usage_limit_full()
-                  : m.ai_usage_limit_left({ amount: formatUsd(max - limit.spent_usd) })}
-              </span>
-            </div>
-          </div>
-        )
-      }
     >
-      {max === null ? <span className="text-sm font-medium tabular-nums">{spent}</span> : null}
+      {max === null ? (
+        <span className="text-sm font-medium tabular-nums">{spent}</span>
+      ) : (
+        <div className="w-56 space-y-1.5">
+          <Progress
+            aria-label={m.ai_usage_spent()}
+            value={Math.min(100, (limit.spent_usd / max) * 100)}
+          />
+          <div className="flex justify-between gap-4 text-xs text-muted-foreground tabular-nums">
+            <span>{m.ai_usage_limit_used({ amount: spent })}</span>
+            <span>
+              {limit.reached
+                ? m.ai_usage_limit_full()
+                : m.ai_usage_limit_left({ amount: formatUsd(max - limit.spent_usd) })}
+            </span>
+          </div>
+        </div>
+      )}
     </SettingRow>
   )
 }
