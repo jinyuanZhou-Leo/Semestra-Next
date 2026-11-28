@@ -40,7 +40,7 @@ TAGS = ("tasks",)
 # What agents get back (M00 §3.6): no positions, import refs or timestamps.
 _TASK_FIELDS = (
     "id", "term_id", "course_id", "list_id", "title", "notes", "due_date", "due_time",
-    "priority", "flagged", "completed_at", "overdue", "source_kind",
+    "priority", "flagged", "completed_at", "overdue", "repeat", "source_kind",
 )  # fmt: skip
 
 # --- lists ----------------------------------------------------------------------------------
@@ -49,6 +49,7 @@ _TASK_FIELDS = (
 agent_hints(
     {
         "tasks.invalid_due": "A due_time needs a due_date; add the date or drop the time.",
+        "tasks.repeat_needs_due": "A repeat needs a due_date: the first task is due then.",
         "tasks.list_name_conflict": "Another list here already has this name; pick a different "
         "name or use that list.",
         "tasks.course_not_in_program": "The course belongs to another Program; use a course from "
@@ -178,8 +179,9 @@ async def item_get(ctx: Ctx, inp: TaskRef) -> Task:
     summary="Create a task (a to-do or reminder), optionally with a due date, course and list.",
     description="""Always pass the course and due date when the user's words or the current scope
 give them. Dates are in the Program's time zone; a time needs a date. The term is inferred from
-the course and due date. Omit list_id to put the task in the inbox. Use tasks.item.create_many
-for several tasks.""",
+the course and due date. Omit list_id to put the task in the inbox. For something done regularly
+('every Friday', 'weekly reading') create one task with `repeat` and the first due date, not one
+task per week. Use tasks.item.create_many for several tasks.""",
     effect="write",
     http=Http("POST", "/programs/{program_id}/tasks"),
     tags=TAGS,
@@ -210,10 +212,12 @@ async def item_create_many(ctx: Ctx, inp: TaskCreateManyInput) -> TaskCreateMany
 @capability(
     name="tasks.item.update",
     record=("task_id", owned_row(TasksItem)),
-    summary="Change a task's title, notes, due date and time, priority, flag, list or course.",
+    summary="Change a task's title, notes, due date and time, repeat, priority, flag, list or "
+    "course.",
     description="""Partial update: only the fields that are sent change; null clears the nullable
-ones (due_date, due_time, course_id, list_id, term_id). Use tasks.item.complete to finish a task
-and tasks.item.move to reorder it. A task with source_kind assessment takes its title, due date and
+ones (due_date, due_time, repeat, course_id, list_id, term_id); clearing the due date also ends
+the repeat. Use tasks.item.complete to finish a task
+and tasks.item.move to reorder it. A task with an assessment_id takes its title, due date and
 course from the assessment: changing those is refused (tasks.managed_by_assessment); change the
 assessment instead.""",
     effect="write",
@@ -229,7 +233,9 @@ async def item_update(ctx: Ctx, inp: TaskUpdateInput) -> Task:
 @capability(
     name="tasks.item.complete",
     summary="Mark a task done, or reopen it with completed=false.",
-    description="Completing a task never changes grades, even if it came from an assessment.",
+    description="""Completing a task never changes grades, even if it came from an assessment.
+Completing a repeating task creates the next one (same fields, next due date) that carries the
+repeat on; the completed task no longer repeats.""",
     effect="write",
     http=Http("POST", "/tasks/{task_id}:complete"),
     tags=TAGS,

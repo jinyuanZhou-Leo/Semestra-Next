@@ -2,7 +2,7 @@ import type { ReactNode, RefObject } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import type { Course, Task, TaskUpdateInputBody } from '@semestra/api-client'
-import { Flag, GripVertical, MoreHorizontal, PanelRight, Trash2 } from 'lucide-react'
+import { Flag, GripVertical, MoreHorizontal, PanelRight, Repeat2, Trash2 } from 'lucide-react'
 import { memo, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { cn } from '@/lib/utils'
@@ -29,6 +29,7 @@ import { useCompleting } from '../completion'
 import { focusAt, useEditorExit } from './editor-exit'
 import { MotionLi, useRowPresence } from './presence'
 import { dueLabel } from '../due'
+import { fullRepeat, repeatText } from '../repeat'
 import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
 import { TaskLinks } from './TaskLinks'
 import { PRIORITY_NAMES, PriorityMarks, TaskPriority } from './priority'
@@ -165,6 +166,20 @@ function RowEditor({
         <TaskLinks task={task} shape="pill" />
       </div>
     </>
+  )
+}
+
+/** A repeating task's mark after its due date; the repeat in words on hover. */
+function RepeatMark({ repeat }: { repeat: NonNullable<Task['repeat']> }) {
+  const text = repeatText(fullRepeat(repeat))
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="inline-flex" />}>
+        <Repeat2 aria-hidden className="size-3.5" />
+        <span className="sr-only">{text}</span>
+      </TooltipTrigger>
+      <TooltipContent>{text}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -386,8 +401,14 @@ export const TaskRow = memo(function TaskRow({
                 </button>
               ) : null}
               {task.due_date ? (
-                <span className={cn('tabular-nums', task.overdue && !done && 'text-destructive')}>
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 tabular-nums',
+                    task.overdue && !done && 'text-destructive',
+                  )}
+                >
                   {dueLabel(task, today)}
+                  {task.repeat ? <RepeatMark repeat={task.repeat} /> : null}
                 </span>
               ) : null}
               {hideCourse ? null : <CourseTag task={task} courses={courses} actions={actions} />}

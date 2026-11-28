@@ -5,7 +5,7 @@ icon: ListTodo
 ---
 
 Tasks are the things you need to do: assignments, study plans, errands. Each task can have a due
-date and time, a priority, a course and a flag, and tasks with a due date show in your
+date and time, a repeat, a priority, a course and a flag, and tasks with a due date show in your
 [calendar](/docs/calendar).
 
 ## Organize tasks
@@ -22,6 +22,20 @@ score. An assignment imported from your [LMS](/docs/lms) is completed when you s
 and its task has an **Assignment details** button that shows the instructions, your submission
 and the feedback without leaving the page.
 
+## Repeating tasks
+
+For something you do regularly, such as a weekly reading or a problem set every Monday and
+Wednesday, set the task to repeat: pick **Repeat** next to its due date. Choose daily, weekdays,
+weekly, every 2 weeks, monthly or yearly, or **Custom…** for any number of days, weeks, months or
+years and the days of the week. **End repeat…** sets the last date, such as the end of term.
+
+When you complete a repeating task, it stays in **Completed** and the next one appears with the
+next due date. If you finish late, the next one is the next date still to come, so missed weeks
+don't pile up. Only the next one shows in your calendar.
+
+A repeating task needs a due date; clearing the date stops the repeat. Tasks for assessments
+don't repeat.
+
 ## Type dates, priorities and courses in the title
 
 When you add a task, write the due time, priority and course into the title and Semestra picks
@@ -30,11 +44,13 @@ them up:
 | You type | It sets |
 |---|---|
 | `Fri`, `tomorrow 5pm`, `next Monday 11:59pm`, `Nov 20`, `in 3 days` | The due date and time |
+| `every Friday`, `every Mon and Wed`, `every day`, `every 2 weeks` | The repeat |
 | `!`, `!!`, `!!!` | Low, medium or high priority |
 | A course code, such as `APS105` | The course |
 
 For example, `Fri 5pm APS105 lab report !!!` adds “lab report”, due Friday at 5:00 PM, in APS105,
-with high priority. Chinese works too: `明天下午3点 复习 !!`.
+with high priority. `every Fri reading` adds “reading”, due this Friday and repeating every
+Friday. Chinese works too: `明天下午3点 复习 !!`.
 
 - Recognized words are highlighted and left out of the saved title. Select a highlighted word to
   keep it as plain text.
@@ -51,7 +67,7 @@ On a self-hosted Semestra, you can sync a program's tasks to the Reminders app o
 - Inbox and your lists show up as reminder lists. For lists that belong to a term, only the current term's are synced.
 - Adding, editing, completing or deleting a reminder does the same in Semestra. A course code in the title puts the task in that course.
 - Tasks for assessments can be completed or given a new due date (the assessment moves with it), but not renamed or deleted.
-- Repeating reminders aren't supported. A repeat set on the device is removed when it syncs.
+- Repeats sync both ways. A repeat Semestra can't express, such as the first Monday of every month, is removed when it syncs.
 - Completed tasks leave Reminders after 30 days.
 - Reminders syncs every few minutes to every quarter hour, not instantly.
 - Reminders alerts you when tasks are due. After you connect a device, you can turn off Semestra's task notifications to avoid duplicate alerts.

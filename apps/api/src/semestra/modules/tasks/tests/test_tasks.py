@@ -397,6 +397,59 @@ async def test_complete_reopen_and_events(api: Api, app: FastAPI, user: UserHand
     assert [m.get("origin") for m in messages][:2] == ["tab-1", None]
 
 
+async def test_completing_a_repeating_task_creates_the_next_one(api: Api, clock: Clock):
+    clock.now = datetime(2026, 2, 4, 15, tzinfo=UTC)
+    s = await api.setup()
+    pid = s["program"]
+    task = await api.task(
+        pid,
+        "Weekly reading",
+        due_date="2026-02-06",
+        due_time="17:00",
+        priority="high",
+        course_id=s["courses"]["aps"],
+        repeat={"frequency": "weekly"},
+    )
+    assert task["repeat"] == {"frequency": "weekly", "interval": 1, "weekdays": [], "until": None}
+    done = await api.call("POST", f"/tasks/{task['id']}:complete", json={})
+    assert done["repeat"] is None
+    [following] = (await api.call("GET", f"/programs/{pid}/tasks"))["items"]
+    assert following["id"] != task["id"]
+    assert (following["title"], following["due_date"], following["due_time"]) == (
+        "Weekly reading",
+        "2026-02-13",
+        "17:00:00",
+    )
+    assert (following["priority"], following["course_id"]) == ("high", s["courses"]["aps"])
+    assert following["repeat"] == task["repeat"]
+    # Reopening the completed one does not take the repeat back or remove the next task.
+    reopened = await api.call("POST", f"/tasks/{task['id']}:complete", json={"completed": False})
+    assert reopened["repeat"] is None
+    assert len((await api.call("GET", f"/programs/{pid}/tasks"))["items"]) == 2
+
+
+async def test_a_repeat_ends_on_its_end_date_and_needs_a_due_date(api: Api, clock: Clock):
+    clock.now = datetime(2026, 2, 4, 15, tzinfo=UTC)
+    s = await api.setup()
+    pid = s["program"]
+    r = await api.call(
+        "POST",
+        f"/programs/{pid}/tasks",
+        422,
+        json={"title": "x", "repeat": {"frequency": "daily"}},
+    )
+    assert r["error"]["code"] == "tasks.repeat_needs_due"
+    task = await api.task(
+        pid, due_date="2026-02-06", repeat={"frequency": "weekly", "until": "2026-02-10"}
+    )
+    await api.call("POST", f"/tasks/{task['id']}:complete", json={})
+    assert await api.titles(pid) == []
+    # Clearing the date ends the repeat.
+    task = await api.task(pid, due_date="2026-02-06", repeat={"frequency": "daily"})
+    cleared = await api.call("PATCH", f"/tasks/{task['id']}", json={"due_date": None})
+    assert cleared["repeat"] is None
+
+
 async def test_move_between_lists_and_within_a_list(api: Api):
     s = await api.setup()
     pid, winter = s["program"], s["terms"]["winter"]

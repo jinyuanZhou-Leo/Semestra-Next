@@ -84,6 +84,9 @@ class TasksItem(Base, OwnedMixin, TimestampMixin):
     priority: Mapped[str] = mapped_column(String, default="none")
     flagged: Mapped[bool] = mapped_column(Boolean, default=False)
     completed_at: Mapped[datetime | None] = mapped_column(default=None)
+    # An iCalendar RRULE value (rules.parse_rule); only on an open task with a due date.
+    # Completing the task creates the next one, which takes the rule over.
+    repeat_rule: Mapped[str | None] = mapped_column(String, default=None)
     position: Mapped[float] = mapped_column(Float, default=0.0)
     source_kind: Mapped[str | None] = mapped_column(String, default=None)
     source_ref: Mapped[str | None] = mapped_column(String, default=None)

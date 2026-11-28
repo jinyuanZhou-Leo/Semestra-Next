@@ -2,7 +2,9 @@ import type { Course, TaskUpdateInputBody } from '@semestra/api-client'
 import { TZDate } from '@date-fns/tz'
 import { format } from 'date-fns'
 import { useEffect, useState } from 'react'
+import { isoDay } from '@/lib/day'
 import { getLocale } from '@/paraglide/runtime'
+import { firstDue } from './repeat'
 import type { ChipValues } from './components/TaskChips'
 import { readTitle, stripTokens, type Token, type TokenKind } from './parse'
 
@@ -76,7 +78,13 @@ export function useNewTaskDraft(
       shown.due_date = t.due_date
       if (!picked.includes('time')) shown.due_time = t.due_time
     } else if (t.kind === 'priority') shown.priority = t.priority
+    else if (t.kind === 'repeat') shown.repeat = t.repeat
     else shown.course_id = t.course_id
+  }
+  const repeat = found('repeat')
+  // "每周五 …" alone says when it starts: the next of its days, else today.
+  if (repeat?.kind === 'repeat' && !shown.due_date) {
+    shown.due_date = firstDue(repeat.repeat, isoDay(wallNow(timezone)))
   }
   const pick = (kind: TokenKind | 'time') => setPicked((current) => [...current, kind])
   return {
@@ -86,7 +94,8 @@ export function useNewTaskDraft(
     values: shown,
     /** The chips set by the title, tinted like its words. */
     fromTitle: {
-      date: date !== undefined,
+      date: date !== undefined || (repeat !== undefined && !values.due_date),
+      repeat: repeat !== undefined,
       time: date?.due_time != null && !picked.includes('time'),
       priority: found('priority') !== undefined,
       course: found('course') !== undefined,
@@ -100,7 +109,12 @@ export function useNewTaskDraft(
       else if ('due_time' in body) pick('time')
       if ('priority' in body) pick('priority')
       if ('course_id' in body) pick('course')
-      setValues((current) => ({ ...current, ...body }) as ChipValues)
+      if ('repeat' in body) pick('repeat')
+      setValues((current) => {
+        const next = { ...current, ...body } as ChipValues
+        // As saved tasks: no date, no repeat.
+        return next.due_date ? next : { ...next, repeat: null }
+      })
     },
     reset: () => {
       setTitle('')

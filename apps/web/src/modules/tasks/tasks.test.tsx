@@ -531,6 +531,36 @@ test('an urgent task shows as high and stays urgent unless changed', async () =>
   expect(await screen.findByLabelText('Priority: High')).toBeTruthy()
 })
 
+test('a dated task repeats from its chip, and its row is marked', async () => {
+  items = [task({ id: 't1', title: 'Weekly reading', due_date: '2026-01-16' })]
+  renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Weekly reading' }))
+  const row = within(screen.getByRole('textbox', { name: 'Title' }).closest('li')!)
+  await userEvent.click(row.getByRole('button', { name: 'Repeat' }))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Weekly' }))
+  await waitFor(() => expect(log.updates).toHaveLength(1))
+  expect(log.updates[0]).toEqual({
+    id: 't1',
+    body: { repeat: { frequency: 'weekly', interval: 1, weekdays: [], until: null } },
+  })
+  await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), '{Enter}')
+  expect(await screen.findByText('Weekly')).toBeTruthy()
+})
+
+test('"every …" in a new title makes it repeat, due on the next of its days', async () => {
+  renderTasksPage()
+  await screen.findByText('Lab report')
+  await userEvent.click(screen.getAllByRole('button', { name: 'New task' })[0]!)
+  const input = screen.getByRole('textbox', { name: 'New task' })
+  await userEvent.type(input, 'reading every Mon and Wed{Enter}')
+  await waitFor(() => expect(log.creates).toHaveLength(1))
+  expect(log.creates[0]).toMatchObject({
+    title: 'reading',
+    due_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    repeat: { frequency: 'weekly', weekdays: ['mo', 'we'] },
+  })
+})
+
 test('tasks in no list are called Unsorted', async () => {
   renderTasksPage()
   await userEvent.click(await screen.findByRole('button', { name: 'All' }))

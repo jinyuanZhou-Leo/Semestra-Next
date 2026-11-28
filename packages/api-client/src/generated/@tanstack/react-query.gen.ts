@@ -6741,6 +6741,8 @@ export const tasksItemClearCompletedMutation = (options?: Partial<Options<TasksI
  * Mark a task done, or reopen it with completed=false.
  *
  * Completing a task never changes grades, even if it came from an assessment.
+ * Completing a repeating task creates the next one (same fields, next due date) that carries the
+ * repeat on; the completed task no longer repeats.
  */
 export const tasksItemCompleteMutation = (options?: Partial<Options<TasksItemCompleteData>>): UseMutationOptions<TasksItemCompleteResponse, TasksItemCompleteError, Options<TasksItemCompleteData>> => {
     const mutationOptions: UseMutationOptions<TasksItemCompleteResponse, TasksItemCompleteError, Options<TasksItemCompleteData>> = {
@@ -6839,8 +6841,9 @@ export const tasksItemQueryInfiniteOptions = (options: Options<TasksItemQueryDat
  *
  * Always pass the course and due date when the user's words or the current scope
  * give them. Dates are in the Program's time zone; a time needs a date. The term is inferred from
- * the course and due date. Omit list_id to put the task in the inbox. Use tasks.item.create_many
- * for several tasks.
+ * the course and due date. Omit list_id to put the task in the inbox. For something done regularly
+ * ('every Friday', 'weekly reading') create one task with `repeat` and the first due date, not one
+ * task per week. Use tasks.item.create_many for several tasks.
  */
 export const tasksItemCreateMutation = (options?: Partial<Options<TasksItemCreateData>>): UseMutationOptions<TasksItemCreateResponse, TasksItemCreateError, Options<TasksItemCreateData>> => {
     const mutationOptions: UseMutationOptions<TasksItemCreateResponse, TasksItemCreateError, Options<TasksItemCreateData>> = {
@@ -6919,11 +6922,12 @@ export const tasksItemGetOptions = (options: Options<TasksItemGetData>) => query
 });
 
 /**
- * Change a task's title, notes, due date and time, priority, flag, list or course.
+ * Change a task's title, notes, due date and time, repeat, priority, flag, list or course.
  *
  * Partial update: only the fields that are sent change; null clears the nullable
- * ones (due_date, due_time, course_id, list_id, term_id). Use tasks.item.complete to finish a task
- * and tasks.item.move to reorder it. A task with source_kind assessment takes its title, due date and
+ * ones (due_date, due_time, repeat, course_id, list_id, term_id); clearing the due date also ends
+ * the repeat. Use tasks.item.complete to finish a task
+ * and tasks.item.move to reorder it. A task with an assessment_id takes its title, due date and
  * course from the assessment: changing those is refused (tasks.managed_by_assessment); change the
  * assessment instead.
  */

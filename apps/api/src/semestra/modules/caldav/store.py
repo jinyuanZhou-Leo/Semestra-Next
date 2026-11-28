@@ -33,9 +33,10 @@ from semestra.modules.caldav import vtodo
 from semestra.modules.caldav.models import CaldavItem
 from semestra.modules.grading.schemas import AssessmentUpdateInput
 from semestra.modules.grading.service import assessments as grading
+from semestra.modules.tasks import rules
 from semestra.modules.tasks import service as tasks
 from semestra.modules.tasks.models import TasksItem, TasksList
-from semestra.modules.tasks.schemas import TaskFields, TaskUpdateInput
+from semestra.modules.tasks.schemas import Repeat, TaskFields, TaskUpdateInput
 
 INBOX = "inbox"
 INBOX_NAMES = {"en": "Inbox", "zh-CN": "未归类"}
@@ -156,6 +157,7 @@ class Store:
             due_date=task.due_date,
             due_time=task.due_time,
             priority=task.priority,
+            repeat_rule=task.repeat_rule,
             completed_at=task.completed_at,
             updated_at=task.updated_at,
             created_at=task.created_at,
@@ -239,6 +241,7 @@ class Store:
                 due_date=fields.due_date,
                 due_time=fields.due_time,
                 priority=fields.priority,  # pyright: ignore[reportArgumentType]
+                repeat=_repeat(fields),
                 list_id=collection.list_id,
                 course_id=course_id,
             ),
@@ -264,6 +267,9 @@ class Store:
                 changes["title"] = fields.title
             if due != (task.due_date, task.due_time):
                 changes["due_date"], changes["due_time"] = due
+            repeat = _repeat(fields)
+            if tasks.repeat_text(repeat) != task.repeat_rule:
+                changes["repeat"] = repeat
         elif fields.due_date is not None and due != (task.due_date, task.due_time):
             # The assessment's deadline is the task's due date (auto.py brings the task along).
             await grading.update_assessment(
@@ -399,3 +405,10 @@ def _hex(color: str | None) -> str | None:
 
 def _tags(header: str) -> set[str]:
     return {t.strip().removeprefix("W/") for t in header.split(",")}
+
+
+def _repeat(fields: vtodo.TodoFields) -> Repeat | None:
+    if fields.repeat is None:
+        return None
+    rule = rules.rule_text(fields.repeat)
+    return tasks.repeat_out(rule)

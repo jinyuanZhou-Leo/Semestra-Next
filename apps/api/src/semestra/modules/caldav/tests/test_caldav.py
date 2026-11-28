@@ -98,17 +98,20 @@ class Device:
 
     async def todos(self, href: str) -> dict[str, tuple[str, Any]]:
         """SUMMARY → (href, VTODO) of a list, read the way a device syncs: ETags, then multiget."""
+        return {str(todo["SUMMARY"]): (h, todo) for h, todo in await self.all_todos(href)}
+
+    async def all_todos(self, href: str) -> list[tuple[str, Any]]:
         root = await self.propfind(href, PROPFIND_ETAGS)
         hrefs = [h for r in root.iter(f"{D}response") if (h := r.findtext(f"{D}href")) != href]
         assert all(h for h in hrefs)
         r = await self.request("REPORT", href, multiget(*[h for h in hrefs if h]), Depth="1")
         assert r.status_code == 207, r.text
-        out: dict[str, tuple[str, Any]] = {}
+        out: list[tuple[str, Any]] = []
         for response in SafeET.fromstring(r.content).iter(f"{D}response"):
             data = response.findtext(f"{D}propstat/{D}prop/{C}calendar-data")
             assert data
             todo = next(iter(Calendar.from_ical(data).walk("VTODO")))
-            out[str(todo["SUMMARY"])] = (str(response.findtext(f"{D}href")), todo)
+            out.append((str(response.findtext(f"{D}href")), todo))
         return out
 
 
@@ -275,7 +278,8 @@ async def test_edits_from_the_device(
         "APS105 problem set",
         "DUE;TZID=America/Toronto:20260122T090000",
         "PRIORITY:5",
-        "RRULE:FREQ=WEEKLY",
+        # "The first Monday of every month": a repeat Semestra cannot keep.
+        "RRULE:FREQ=MONTHLY;BYDAY=1MO",
         "X-APPLE-SORT-ORDER:12",
         "BEGIN:VALARM",
         "ACTION:DISPLAY",
@@ -293,8 +297,8 @@ async def test_edits_from_the_device(
         None,
     )
 
-    # What Semestra cannot store comes back unchanged, except a repeat rule (tasks do not repeat);
-    # Semestra's own fields follow the task.
+    # What Semestra cannot store comes back unchanged, except a repeat it cannot keep (the device
+    # then shows that the task does not repeat); Semestra's own fields follow the task.
     await call(
         client, "PATCH", f"/tasks/{created['id']}", json={"title": "APS105 PS1", "flagged": True}
     )
@@ -336,6 +340,75 @@ async def test_edits_from_the_device(
     etag = (await device.request("GET", href)).headers["etag"]
     assert (await device.request("DELETE", href, **{"If-Match": etag})).status_code == 204
     assert "APS105 PS1" not in await tasks(client, pid)
+
+
+async def test_repeats_both_ways(
+    app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None, clock: Clock
+):
+    s = await setup(client)
+    pid = s["program"]
+    device = await connect(app, client, pid)
+    inbox = (await device.lists())["Inbox"]["href"]
+
+    # A weekly reminder from the device repeats in Semestra, its end date kept.
+    body = vtodo(
+        "R-1",
+        "Reading",
+        "DTSTART;TZID=America/Toronto:20260116T170000",
+        "DUE;TZID=America/Toronto:20260116T170000",
+        "RRULE:FREQ=WEEKLY;INTERVAL=1;UNTIL=20260320T035959Z",
+    )
+    assert (await device.request("PUT", f"{inbox}R-1.ics", body)).status_code == 201
+    task = (await tasks(client, pid))["Reading"]
+    assert task["repeat"] == {
+        "frequency": "weekly",
+        "interval": 1,
+        "weekdays": [],
+        "until": "2026-03-19",
+    }
+
+    # Completed in Semestra: the device sees this one done, without a repeat, and the next one.
+    await call(client, "POST", f"/tasks/{task['id']}:complete", json={})
+    todos = sorted(await device.all_todos(inbox), key=lambda t: str(t[1]["STATUS"]))
+    [(done_href, done), (next_href, following)] = todos
+    assert (done_href, str(done["STATUS"]), "RRULE" in done) == (
+        f"{inbox}R-1.ics",
+        "COMPLETED",
+        False,
+    )
+    assert str(following["STATUS"]) == "NEEDS-ACTION"
+    assert following.decoded("DUE").isoformat() == "2026-01-23T22:00:00+00:00"
+    assert following.decoded("DTSTART") == following.decoded("DUE")
+    assert following["RRULE"].to_ical() == b"FREQ=WEEKLY;UNTIL=20260320T035959Z"
+
+    # Completed on the device the way Reminders does it: a finished copy under a new UID, and
+    # the repeating one moved on to its next date. Nothing more is made in Semestra.
+    copy = vtodo(
+        "R-2",
+        "Reading",
+        "DUE;TZID=America/Toronto:20260123T170000",
+        "STATUS:COMPLETED",
+        "COMPLETED:20260123T120000Z",
+    )
+    assert (await device.request("PUT", f"{inbox}R-2.ics", copy)).status_code == 201
+    moved_on = vtodo(
+        str(following["UID"]),
+        "Reading",
+        "DTSTART;TZID=America/Toronto:20260130T170000",
+        "DUE;TZID=America/Toronto:20260130T170000",
+        "RRULE:FREQ=WEEKLY;UNTIL=20260320T035959Z",
+    )
+    assert (await device.request("PUT", next_href, moved_on)).status_code == 204
+    page = await call(client, "GET", f"/programs/{pid}/tasks", params={"completed": "include"})
+    rows = sorted(
+        (t["due_date"], t["completed_at"] is not None, t["repeat"] is not None)
+        for t in page["items"]
+    )
+    assert rows == [
+        ("2026-01-16", True, False),
+        ("2026-01-23", True, False),
+        ("2026-01-30", False, True),
+    ]
 
 
 async def test_semestra_tasks_edited_on_the_device(

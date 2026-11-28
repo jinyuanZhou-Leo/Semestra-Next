@@ -17800,6 +17800,67 @@ export const RemovedSchema = {
     title: 'Removed'
 } as const;
 
+export const RepeatSchema = {
+    properties: {
+        frequency: {
+            type: 'string',
+            enum: [
+                'daily',
+                'weekly',
+                'monthly',
+                'yearly'
+            ],
+            title: 'Frequency',
+            description: 'Repeat every day, week, month or year'
+        },
+        interval: {
+            type: 'integer',
+            maximum: 99,
+            minimum: 1,
+            title: 'Interval',
+            description: 'Every this many days/weeks/months/years',
+            default: 1
+        },
+        weekdays: {
+            items: {
+                type: 'string',
+                enum: [
+                    'mo',
+                    'tu',
+                    'we',
+                    'th',
+                    'fr',
+                    'sa',
+                    'su'
+                ]
+            },
+            type: 'array',
+            maxItems: 7,
+            title: 'Weekdays',
+            description: 'Weekly only: the days of the week; empty means the due date\'s weekday'
+        },
+        until: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Until',
+            description: 'Last possible due date; none = forever'
+        }
+    },
+    type: 'object',
+    required: [
+        'frequency'
+    ],
+    title: 'Repeat',
+    description: 'How a task repeats. Completing it creates the next task, due on the first repeat date\nafter its due date that is not already past; the completed task keeps no repeat.'
+} as const;
+
 export const ResolvedSettingsSchema = {
     properties: {
         namespace: {
@@ -21772,6 +21833,17 @@ export const TaskSchema = {
             title: 'Overdue',
             description: 'Unfinished and past its due moment (Program time zone)'
         },
+        repeat: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Repeat'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Set on a task that repeats'
+        },
         position: {
             type: 'number',
             title: 'Position'
@@ -21842,6 +21914,7 @@ export const TaskSchema = {
         'flagged',
         'completed_at',
         'overdue',
+        'repeat',
         'position',
         'source_kind',
         'source_ref',
@@ -22058,6 +22131,17 @@ export const TaskCreateInputBodySchema = {
             description: 'Flag the task',
             default: false
         },
+        repeat: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Repeat'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Repeat the task; needs a due date'
+        },
         term_id: {
             anyOf: [
                 {
@@ -22256,6 +22340,17 @@ export const TaskFieldsSchema = {
             title: 'Flagged',
             description: 'Flag the task',
             default: false
+        },
+        repeat: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Repeat'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Repeat the task; needs a due date'
         },
         term_id: {
             anyOf: [
@@ -22746,6 +22841,17 @@ export const TaskUpdateInputBodySchema = {
             ],
             title: 'Flagged',
             description: 'Flag'
+        },
+        repeat: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Repeat'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Repeat; needs a due date. Null stops repeating'
         },
         term_id: {
             anyOf: [
