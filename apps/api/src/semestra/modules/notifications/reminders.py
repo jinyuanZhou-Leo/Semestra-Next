@@ -24,6 +24,7 @@ from semestra.modules.academics.models import AcademicsProgram
 from semestra.modules.notifications import digest, service, texts
 from semestra.modules.notifications.models import NotificationsDevice, NotificationsReminder
 from semestra.modules.notifications.settings import NotificationsSettings
+from semestra.modules.notifications.sources import CALENDAR
 from semestra.modules.schedule.calendar import OccurrenceQuery, collect
 from semestra.modules.settings import service as settings_service
 from semestra.modules.tasks import service as tasks
@@ -37,9 +38,6 @@ REPLAN_EVERY = timedelta(hours=6)
 # A reminder the tick missed by more than this (the server was down) is dropped, not sent late.
 STALE = timedelta(minutes=15)
 
-# Deadlines are reminded through the to-dos, not the calendar: an assessment's deadline is its
-# to-do's, and checking that to-do off (handed in) must stop the reminder.
-_CALENDAR = ("schedule.meetings", "schedule.events")
 # Kind → setting holding its lead in minutes.
 _LEADS = {"class": "class_reminder", "event": "event_reminder", "task": "task_reminder"}
 _CALENDAR_KINDS = ("class", "event")
@@ -62,7 +60,7 @@ async def _calendar_items(
     q = OccurrenceQuery(program_id, start, end)
     return [
         _Item(o.id, o.kind, o.title, o.start_at, o.location)
-        for o in await collect(ctx, q, _CALENDAR, kinds)  # pyright: ignore[reportArgumentType]
+        for o in await collect(ctx, q, CALENDAR, kinds)  # pyright: ignore[reportArgumentType]
         if not o.all_day and o.status not in ("cancelled", "done")
     ]
 

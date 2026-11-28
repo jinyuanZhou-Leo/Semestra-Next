@@ -15,6 +15,7 @@ from semestra.core.context import Ctx
 from semestra.modules.academics.models import AcademicsProgram
 from semestra.modules.grading import service as grading
 from semestra.modules.notifications import service, texts
+from semestra.modules.notifications.sources import CALENDAR
 from semestra.modules.schedule.calendar import OccurrenceQuery, collect
 from semestra.modules.tasks import service as tasks
 
@@ -60,7 +61,7 @@ async def message(
         for o in await collect(
             ctx,
             OccurrenceQuery(program.id, ctx.now, exams_end),
-            ("schedule.meetings", "schedule.events"),
+            CALENDAR,
             ("class", "event"),
         )
         if o.status not in ("cancelled", "done")
