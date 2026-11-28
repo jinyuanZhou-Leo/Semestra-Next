@@ -1,6 +1,6 @@
 import type { AiProviderListResponse, AiStatusGetResponse } from '@semestra/api-client'
 import { aiProviderListOptions } from '@semestra/api-client/react-query'
-import { BarChart3, Boxes, HardDriveDownload, KeyRound, Sparkles } from 'lucide-react'
+import { BarChart3, Boxes, HardDriveDownload, KeyRound, Sparkles, Wallet } from 'lucide-react'
 import { defineModule, preloadable } from '@/app/extensions'
 import { ONBOARDING_STEPS, type OnboardingStep } from '@/modules/academics/types'
 import { m } from '@/paraglide/messages'
@@ -99,6 +99,17 @@ export default defineModule({
       order: 12,
       component: preloadable(() => settings().then((s) => ({ default: s.UsageSection }))),
       prefetch: settingsPrefetch.usage,
+    },
+    {
+      id: 'ai-budget',
+      level: 'account',
+      group: 'ai-budget',
+      title: m.ai_settings_budget,
+      description: m.ai_settings_budget_description,
+      icon: Wallet,
+      order: 13,
+      component: preloadable(() => settings().then((s) => ({ default: s.BudgetSection }))),
+      prefetch: settingsPrefetch.status,
     },
   ],
   extensions: { [ONBOARDING_STEPS]: onboardingSteps },

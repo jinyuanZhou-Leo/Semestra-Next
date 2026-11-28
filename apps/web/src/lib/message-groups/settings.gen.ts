@@ -80,6 +80,7 @@ export const settingsMessages = {
   settings_grading_count_in_progress_label: m.settings_grading_count_in_progress_label,
   settings_group_about: m.settings_group_about,
   settings_group_account: m.settings_group_account,
+  settings_group_ai_budget: m.settings_group_ai_budget,
   settings_group_ai_models: m.settings_group_ai_models,
   settings_group_ai_providers: m.settings_group_ai_providers,
   settings_group_ai_sem: m.settings_group_ai_sem,

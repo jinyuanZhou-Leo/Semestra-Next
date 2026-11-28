@@ -22,6 +22,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   UserRound,
+  Wallet,
   type LucideIcon,
   X,
 } from 'lucide-react'
@@ -87,6 +88,7 @@ const GROUP_ICONS: Record<SettingsGroup, LucideIcon> = {
   'ai-providers': KeyRound,
   'ai-models': Boxes,
   'ai-usage': BarChart3,
+  'ai-budget': Wallet,
   'ai-sem': Sparkles,
   'api-mcp': Plug,
   tasks: ListChecks,

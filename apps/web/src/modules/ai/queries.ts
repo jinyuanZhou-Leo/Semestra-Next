@@ -75,10 +75,6 @@ export const settingsPrefetch = {
     ]),
   usage: async (_scope: unknown, queryClient: QueryClient) => {
     const range = await readUiPref<UsageRange>(queryClient, USAGE_RANGE_KEY)
-    return Promise.all([
-      queryClient.ensureQueryData(usageOptions(range ?? DEFAULT_USAGE_RANGE)),
-      // The monthly limit row.
-      queryClient.ensureQueryData(aiStatusOptions()),
-    ])
+    return queryClient.ensureQueryData(usageOptions(range ?? DEFAULT_USAGE_RANGE))
   },
 }

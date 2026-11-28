@@ -226,6 +226,7 @@ export type SettingsGroup =
   | 'ai-providers'
   | 'ai-models'
   | 'ai-usage'
+  | 'ai-budget'
   | 'ai-sem'
   | 'api-mcp'
   | 'tasks'

@@ -10,6 +10,7 @@ import { Button } from '@/ui/button'
 import { Toaster } from '@/ui/sonner'
 import { ModelsSection } from './settings/ModelsSection'
 import { ProvidersSection } from './settings/ProvidersSection'
+import { BudgetSection } from './settings/BudgetSection'
 import { UsageSection, buckets } from './settings/UsageSection'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -816,13 +817,13 @@ test('usage shows totals, a chart per day and a table that can be grouped and so
   await waitFor(() => expect(queries.at(-1)?.get('days')).toBe('7'))
 })
 
-test('the monthly limit is an amount or none, and says when background AI is paused', async () => {
-  server.use(http.get(`${API}/ai/usage`, () => HttpResponse.json(usage)))
+test('the budget limit is an amount or none, and says when background AI is paused', async () => {
   const user = userEvent.setup()
-  renderWithQuery(<UsageSection />)
+  renderWithQuery(<BudgetSection />)
   const input = await screen.findByRole('textbox', { name: 'Monthly limit' })
   expect(input).toHaveAttribute('placeholder', 'No limit')
-  expect(screen.getByText('$3.42 used this month')).toBeInTheDocument()
+  expect(screen.getByText('$3.42')).toBeInTheDocument() // used this month, without a bar
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
 
   await user.type(input, '0')
   await user.tab()
@@ -840,16 +841,16 @@ test('the monthly limit is an amount or none, and says when background AI is pau
       },
     ]),
   )
-  expect(await screen.findByText('Background AI is paused until Feb 1, 2026.')).toBeInTheDocument()
+  expect(
+    await screen.findByText('Limit reached. Background AI is paused until Feb 1, 2026.'),
+  ).toBeInTheDocument()
   expect(screen.getByText('$3.42 used')).toBeInTheDocument()
   expect(screen.getByText('Limit reached')).toBeInTheDocument()
 
   await user.clear(input)
   await user.type(input, '5{Enter}')
   expect(await screen.findByText('$1.58 left')).toBeInTheDocument()
-  expect(
-    screen.getByText("This month's estimated cost. Resets on Feb 1, 2026."),
-  ).toBeInTheDocument()
+  expect(screen.getByText('Resets on Feb 1, 2026.')).toBeInTheDocument()
 
   await user.clear(input)
   await user.tab()
@@ -859,7 +860,7 @@ test('the monthly limit is an amount or none, and says when background AI is pau
       values: { monthly_limit_usd: null },
     }),
   )
-  expect(await screen.findByText('$3.42 used this month')).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument())
 })
 
 test('usage bars are days, or weeks over long ranges, with tokens per purpose', () => {

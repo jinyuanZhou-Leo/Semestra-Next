@@ -8,7 +8,7 @@ import { m } from '@/paraglide/messages'
 
 /**
  * Shown while this month's AI usage is at the user's limit (M06 §7.1): background AI is paused
- * until the next month; clicking the line opens the usage settings, where the limit is set.
+ * until the next month; clicking the line opens the budget settings, where the limit is set.
  */
 export function useUsageLimitLine(): StatusItem | null {
   const settings = useSettingsDialog()
@@ -20,6 +20,6 @@ export function useUsageLimitLine(): StatusItem | null {
     label: m.ai_usage_line_paused(),
     hint: m.ai_usage_line_paused_hint({ date: formatDate(limit.resets_on) }),
     rank: 'attention',
-    onSelect: () => settings.open({ level: 'account', group: 'ai-usage' }),
+    onSelect: () => settings.open({ level: 'account', group: 'ai-budget' }),
   }
 }
