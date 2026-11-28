@@ -234,7 +234,12 @@ test('Esc on the uninstall confirmation closes only the confirmation', async () 
   // Focus on the menu button shows its tooltip, which the first Esc closes; the second closes the
   // confirmation. Neither closes the details dialog.
   within(dialog).getByRole('button', { name: 'More actions for abacus', hidden: true }).focus()
+  // The tooltip opens a moment after the focus: Esc before it shows would close the confirmation
+  // first and the details dialog second, so wait for it, and for the first Esc to close it.
+  const tooltip = () => document.querySelector('[data-slot="tooltip-content"]')
+  await waitFor(() => expect(tooltip()).not.toBeNull())
   await user.keyboard('{Escape}')
+  await waitFor(() => expect(tooltip()).toBeNull())
   await user.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   expect(screen.getByRole('dialog')).toBe(dialog)
