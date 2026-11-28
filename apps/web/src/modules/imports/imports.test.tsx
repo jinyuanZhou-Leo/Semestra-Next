@@ -345,7 +345,7 @@ test('a to-do imported before shows its changes, each of which can be left out',
     <SessionView session={session({ items: [lab] })} mode="direct" onDone={() => {}} />,
   )
   const row = (await screen.findByText('Lab 2 report')).closest('tr')!
-  expect(within(row).getByText('Updates the to-do')).toBeInTheDocument()
+  expect(within(row).getByText('Task update')).toBeInTheDocument()
   await userEvent.click(within(row).getByText('Lab 2 report'))
   expect(await screen.findByText('Feb 6, 2026')).toBeInTheDocument()
   expect(screen.getByText('Feb 13, 2026')).toBeInTheDocument()
