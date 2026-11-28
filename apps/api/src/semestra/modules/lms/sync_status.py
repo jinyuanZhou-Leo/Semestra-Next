@@ -12,7 +12,16 @@ from semestra.core.context import Ctx
 from semestra.modules.academics import service as academics
 from semestra.modules.files import sources
 from semestra.modules.files.models import FilesItem
-from semestra.modules.lms import rules, service, sync, sync_assignments, sync_state
+from semestra.modules.imports import service as imports
+from semestra.modules.imports.models import ImportsSession
+from semestra.modules.lms import (
+    announcement_changes,
+    rules,
+    service,
+    sync,
+    sync_assignments,
+    sync_state,
+)
 from semestra.modules.lms.models import (
     LmsAssignment,
     LmsCourseLink,
@@ -23,6 +32,7 @@ from semestra.modules.lms.models import (
 )
 from semestra.modules.lms.providers.base import get_provider
 from semestra.modules.lms.schemas.sync import (
+    SyncAnnouncement,
     SyncChange,
     SyncConflict,
     SyncDifference,
@@ -68,6 +78,7 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
         synced_at=None,
         syncing=False,
         pending=[],
+        announcements=[],
         ignored=[],
         recent=[],
         different=[],
@@ -255,6 +266,12 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
             "syncing": bool(busy),
             "round": SyncRound(done=round_[0], total=round_[1]) if round_ else None,
             "pending": pending,
+            "announcements": await _announcements(
+                ctx,
+                program_id,
+                {li.course_id for li in by_link.values() if li.id not in paused},
+                label,
+            ),
             "ignored": ignored,
             "recent": recent,
             "different": different,
@@ -266,6 +283,41 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
             **_calendars(list(by_link.values()), connection.provider, error),
         }
     )
+
+
+async def _announcements(
+    ctx: Ctx, program_id: str, course_ids: set[str], label: Callable[[str], str]
+) -> list[SyncAnnouncement]:
+    """The imports of announcements' changes waiting for review (M09 §4.3), of courses that
+    sync."""
+    rows = await ctx.db.scalars(
+        select(ImportsSession)
+        .where(
+            ImportsSession.user_id == ctx.user_id,
+            ImportsSession.program_id == program_id,
+            ImportsSession.source_kind == announcement_changes.SOURCE_KIND,
+            ImportsSession.status == "ready",
+        )
+        .order_by(ImportsSession.created_at.desc())
+    )
+    out: list[SyncAnnouncement] = []
+    for row in rows:
+        course_id = row.target.get("course_id")
+        if course_id not in course_ids:
+            continue
+        meta = row.source_meta.get("announcement") or {}
+        items = await imports.session_items(ctx, row.id)
+        out.append(
+            SyncAnnouncement(
+                session_id=row.id,
+                course_id=course_id,
+                course=label(course_id),
+                title=str(meta.get("title") or ""),
+                posted_at=_due(meta.get("posted_at")),
+                changes=len(items),
+            )
+        )
+    return out
 
 
 def _calendars(links: list[LmsCourseLink], provider: str, error: str | None) -> dict[str, int]:

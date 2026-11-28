@@ -71,6 +71,17 @@ export function ItemEditor({ item, editable }: { item: ImportItem; editable: boo
           ))}
         </ul>
       ) : null}
+      {item.evidence.change?.quote ? (
+        // A change read from an announcement (M09 §4.3): the sentence that says it.
+        <figure className="space-y-1 text-sm">
+          <figcaption className="text-xs text-muted-foreground">
+            {m.imports_announcement_quote()}
+          </figcaption>
+          <blockquote className="border-l-2 pl-3 break-words whitespace-pre-wrap">
+            {item.evidence.change.quote}
+          </blockquote>
+        </figure>
+      ) : null}
       {item.type === 'course_patch' ? (
         <PatchEditor item={item} editable={editable} />
       ) : bound ? null : (
@@ -106,9 +117,13 @@ function FieldsEditor({ item, editable }: { item: ImportItem; editable: boolean 
 
   return (
     <div className="grid grid-cols-2 gap-3">
-      {/* A category going into an existing one keeps that one's name. */}
+      {/* A category going into an existing one keeps that one's name; a cancelled class only
+          has its day. */}
       {specs
         .filter((spec) => !(item.type === 'category' && spec.key === 'name' && item.data.key))
+        .filter(
+          (spec) => !(item.type === 'class_change' && values.cancelled && movedOnly(spec.key)),
+        )
         .map((spec) => (
           <FieldInput
             key={spec.key}
@@ -122,6 +137,10 @@ function FieldsEditor({ item, editable }: { item: ImportItem; editable: boolean 
         ))}
     </div>
   )
+}
+
+function movedOnly(key: string): boolean {
+  return key !== 'original_date' && key !== 'cancelled'
 }
 
 function FieldInput({
@@ -165,7 +184,7 @@ function FieldInput({
           id={id}
           checked={on}
           disabled={disabled}
-          onCheckedChange={(next) => onChange(spec.key === 'planned_terms' ? (next ? 2 : 1) : next)}
+          onCheckedChange={(next) => choose(spec.key === 'planned_terms' ? (next ? 2 : 1) : next)}
         />
       )
       break

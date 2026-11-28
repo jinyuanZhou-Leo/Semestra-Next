@@ -31,7 +31,7 @@ from semestra.core.context import Ctx, run_as_system
 from semestra.core.errors import AppError
 from semestra.core.events import events, spawn
 from semestra.modules.files import sources as files
-from semestra.modules.lms import html, service
+from semestra.modules.lms import announcement_changes, html, service
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import (
     LmsAnnouncement,
@@ -126,17 +126,20 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) 
     result = StageResult()
     changed = False
     seen: set[str] = set()
+    posted: list[LmsAnnouncement] = []  # new and reported: read for changed dates
     for a in found:
         if not a.external_id or a.external_course_id not in ("", ext) or a.external_id in seen:
             continue
         seen.add(a.external_id)
         async with one_item(ctx, link, result, KIND, a.external_id, a.title) as item:
-            wrote, news = await _write(
+            wrote, news, row = await _write(
                 ctx, link, b, a, rows.get(a.external_id), first, platform_marks
             )
         if item.ok:
             changed |= wrote
             result.notices += news
+            if news:
+                posted.append(row)
     # Gone from the platform: deleted with it, quietly.
     for external_id in gone:
         if (row := rows.get(external_id)) is None or external_id in seen:
@@ -151,6 +154,8 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) 
     # The first read also changes what the lists say (no longer "not read yet").
     if changed or first:
         await _updated(ctx, link)
+    if posted:
+        await announcement_changes.queue(ctx, link, posted)
     return result
 
 
@@ -162,9 +167,9 @@ async def _write(
     row: LmsAnnouncement | None,
     first: bool,
     platform_marks: Shared[bool],
-) -> tuple[bool, list[Notice]]:
-    """Keeps one listed announcement as the platform has it: whether anything changed, and the
-    notice of a new one."""
+) -> tuple[bool, list[Notice], LmsAnnouncement]:
+    """Keeps one listed announcement as the platform has it: whether anything changed, the
+    notice of a new one, and its row."""
     now, ext = ctx.now, link.external_course_id
     values = {
         "title": a.title,
@@ -198,7 +203,7 @@ async def _write(
         row.read_at = now
         changed = True
     await ctx.db.flush()
-    return changed, news
+    return changed, news, row
 
 
 def _kept(x: Attachment) -> dict[str, Any]:

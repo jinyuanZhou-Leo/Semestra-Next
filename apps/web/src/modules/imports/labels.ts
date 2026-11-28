@@ -6,13 +6,24 @@ import { m } from '@/paraglide/messages'
 import { FIELDS } from './fields'
 import type {
   AssessmentData,
+  AssessmentUpdateData,
   CategoryData,
+  ClassChangeData,
   CourseData,
   EventData,
+  EventUpdateData,
   ItemType,
   MeetingData,
   TaskData,
 } from './types'
+
+/** The item types that change something the user already has (M09 §4.3). */
+export const UPDATE_TYPES: ReadonlySet<string> = new Set([
+  'assessment_update',
+  'task_update',
+  'event_update',
+  'class_change',
+])
 
 export const TYPE_LABELS: Record<ItemType, () => string> = {
   course: m.imports_type_course,
@@ -22,6 +33,10 @@ export const TYPE_LABELS: Record<ItemType, () => string> = {
   category: m.imports_type_category,
   assessment: m.imports_type_assessment,
   task: m.imports_type_task,
+  assessment_update: m.imports_type_assessment_update,
+  task_update: m.imports_type_task_update,
+  event_update: m.imports_type_event_update,
+  class_change: m.imports_type_class_change,
 }
 
 export function issueText(issue: Issue): string {
@@ -50,6 +65,11 @@ export function itemTitle(item: ImportItem): string {
     }
     case 'category':
       return (data as CategoryData).name
+    case 'assessment_update':
+    case 'task_update':
+    case 'event_update':
+    case 'class_change':
+      return String(data.label ?? '')
     default:
       return String((data as AssessmentData | EventData | TaskData).title ?? '')
   }
@@ -87,6 +107,73 @@ export function itemWhen(item: ImportItem): string {
       return m.imports_patch_title({ count: Object.keys((data.changes as object) ?? {}).length })
     default:
       return ''
+  }
+}
+
+/**
+ * One changed value: what it was (empty when nothing is replaced, e.g. a class cancelled) and
+ * what it becomes; `field` names it when it is not a time.
+ */
+export type Change = { field?: string; from: string; to: string }
+
+/**
+ * What a change item changes (M09 §4.3), as the review's "Change" cell shows it: a deadline's
+ * old and new day, a class cancelled or moved, an event's new day or room.
+ */
+export function itemChanges(item: ImportItem): Change[] {
+  switch (item.type) {
+    case 'assessment_update':
+    case 'task_update': {
+      const d = item.data as AssessmentUpdateData
+      return [
+        {
+          from: dateTime(d.before.due_date, d.before.due_time),
+          to: dateTime(d.due_date, d.due_time ?? d.before.due_time),
+        },
+      ]
+    }
+    case 'event_update': {
+      const d = item.data as EventUpdateData
+      const before = d.before
+      const out: Change[] = []
+      const when = (e: Partial<EventUpdateData>) =>
+        e.all_day ? formatDate(e.date ?? '') : dateTime(e.date, e.start_time)
+      const was = when(before)
+      const now = when(d)
+      if (was !== now) out.push({ from: was, to: now })
+      if ((d.location ?? '') !== (before.location ?? '')) {
+        out.push({
+          field: m.imports_field_location(),
+          from: before.location ?? '',
+          to: d.location ?? '',
+        })
+      }
+      return out
+    }
+    case 'class_change': {
+      const d = item.data as ClassChangeData
+      const day = d.original_date ? formatDate(d.original_date) : (d.original_text ?? '')
+      if (d.cancelled) return [{ from: '', to: `${day} · ${m.imports_change_cancelled()}` }]
+      const was = `${day} ${hm(d.before.start_time)}`.trim()
+      const now = [
+        d.new_date ? formatDate(d.new_date) : day,
+        hm(d.start_time ?? d.before.start_time),
+      ]
+        .filter(Boolean)
+        .join(' ')
+      const out: Change[] = []
+      if (was !== now) out.push({ from: was, to: now })
+      if ((d.location ?? '') !== (d.before.location ?? '')) {
+        out.push({
+          field: m.imports_field_location(),
+          from: d.before.location ?? '',
+          to: d.location ?? '',
+        })
+      }
+      return out
+    }
+    default:
+      return []
   }
 }
 
@@ -142,6 +229,7 @@ export const SOURCE_KIND_LABELS: Record<ImportSession['source_kind'], () => stri
   text: m.imports_source_text,
   lms: m.imports_source_lms,
   agent: m.imports_source_agent,
+  lms_announcement: m.imports_source_lms_announcement,
 }
 
 export const STATUS_LABELS: Record<ImportSession['status'], () => string> = {

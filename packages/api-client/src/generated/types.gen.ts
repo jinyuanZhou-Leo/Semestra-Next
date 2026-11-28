@@ -2041,7 +2041,7 @@ export type BulkDecideInputBody = {
      *
      * Only items of these types
      */
-    types?: Array<'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch'> | null;
+    types?: Array<'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch' | 'assessment_update' | 'task_update' | 'event_update' | 'class_change'> | null;
     /**
      * Issue Codes
      *
@@ -5997,7 +5997,7 @@ export type ImportItem = {
     /**
      * Type
      */
-    type: 'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch';
+    type: 'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch' | 'assessment_update' | 'task_update' | 'event_update' | 'class_change';
     /**
      * Data
      *
@@ -6156,7 +6156,7 @@ export type ImportSession = {
     /**
      * Source Kind
      */
-    source_kind: 'ics' | 'syllabus' | 'timetable_image' | 'lms' | 'text' | 'agent';
+    source_kind: 'ics' | 'syllabus' | 'timetable_image' | 'lms' | 'lms_announcement' | 'text' | 'agent';
     target: SessionTarget;
     /**
      * Status
@@ -6210,7 +6210,7 @@ export type ImportSessionDetail = {
     /**
      * Source Kind
      */
-    source_kind: 'ics' | 'syllabus' | 'timetable_image' | 'lms' | 'text' | 'agent';
+    source_kind: 'ics' | 'syllabus' | 'timetable_image' | 'lms' | 'lms_announcement' | 'text' | 'agent';
     target: SessionTarget;
     /**
      * Status
@@ -10843,7 +10843,7 @@ export type SessionCreateInputBody = {
      *
      * ics, syllabus, timetable_image, text, or agent for items you add yourself with imports.item.add_many
      */
-    source_kind: 'ics' | 'syllabus' | 'timetable_image' | 'lms' | 'text' | 'agent';
+    source_kind: 'ics' | 'syllabus' | 'timetable_image' | 'lms' | 'lms_announcement' | 'text' | 'agent';
     /**
      * A term or a course; agents cannot use the wizard
      */
@@ -11742,6 +11742,45 @@ export type SuggestionList = {
 };
 
 /**
+ * SyncAnnouncement
+ *
+ * A new announcement that changes dates of the course's deadlines, classes or events: its
+ * import waits for review (M09 §4.3).
+ */
+export type SyncAnnouncement = {
+    /**
+     * Session Id
+     *
+     * The import of its changes (M08)
+     */
+    session_id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course
+     */
+    course: string;
+    /**
+     * Title
+     *
+     * The announcement's title
+     */
+    title: string;
+    /**
+     * Posted At
+     */
+    posted_at: string | null;
+    /**
+     * Changes
+     *
+     * How many changes it makes
+     */
+    changes: number;
+};
+
+/**
  * SyncChange
  *
  * A recent update of an imported item: a field the sync changed (`kind` field: `old` and
@@ -12249,6 +12288,12 @@ export type SyncStatus = {
      * What waits for the user, newest first
      */
     pending: Array<SyncItem>;
+    /**
+     * Announcements
+     *
+     * Announcements whose changes wait for review, newest first
+     */
+    announcements: Array<SyncAnnouncement>;
     /**
      * Ignored
      */
@@ -20937,7 +20982,7 @@ export type ImportsSessionGetData = {
          *
          * Only items of these types
          */
-        types?: Array<'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch'> | null;
+        types?: Array<'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch' | 'assessment_update' | 'task_update' | 'event_update' | 'class_change'> | null;
         /**
          * Fields
          *

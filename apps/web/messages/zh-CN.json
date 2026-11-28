@@ -3747,5 +3747,22 @@
   "mobile_day_empty": "这一天没有安排",
   "mobile_day_due": "截止",
   "settings_ai_usage_monthly_limit_usd_label": "每月上限",
-  "settings_ai_usage_monthly_limit_usd_description": "本月估算费用达到上限后，后台 AI 暂停。"
+  "settings_ai_usage_monthly_limit_usd_description": "本月估算费用达到上限后，后台 AI 暂停。",
+  "settings_lms_read_announcements_label": "识别公告中的日期变化",
+  "settings_lms_read_announcements_description": "新公告提到截止时间、上课或考试的变化时，列出来供你核对。",
+  "imports_source_lms_announcement": "LMS 公告",
+  "imports_type_assessment_update": "截止时间变化",
+  "imports_type_task_update": "待办变化",
+  "imports_type_event_update": "事件变化",
+  "imports_type_class_change": "上课变化",
+  "imports_column_change": "变化",
+  "imports_dest_new": "新增 · {destination}",
+  "imports_change_cancelled": "停课",
+  "imports_field_original_date": "原上课日期",
+  "imports_field_new_date": "改到",
+  "imports_field_cancelled": "停课",
+  "imports_announcement_quote": "公告原文",
+  "imports_announcement_review_title": "核对公告中的变化",
+  "lms_sync_announcement_changes": "公告提到 {count} 处变化",
+  "lms_sync_review": "核对"
 }

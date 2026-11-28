@@ -13,7 +13,9 @@ from pydantic_core import PydanticCustomError
 
 from semestra.modules.academics.schemas import Credits, Id, Instructor
 
-SourceKind = Literal["ics", "syllabus", "timetable_image", "lms", "text", "agent"]
+SourceKind = Literal[
+    "ics", "syllabus", "timetable_image", "lms", "lms_announcement", "text", "agent"
+]
 SessionStatus = Literal[
     "extracting",
     "waiting_files",
@@ -32,7 +34,14 @@ ItemType = Literal[
     "assessment",
     "task",
     "course_patch",
+    "assessment_update",
+    "task_update",
+    "event_update",
+    "class_change",
 ]
+# Changes to what the user already has, read from an announcement (M09 §4.3): never added by
+# hand or by an agent.
+UPDATE_TYPES = ("assessment_update", "task_update", "event_update", "class_change")
 Decision = Literal["accept", "reject", "pending"]
 Confidence = Literal["high", "medium", "low"]
 TargetKind = Literal["term_wizard", "term", "course"]
@@ -239,6 +248,65 @@ class TaskData(BaseModel):
     held: dict[str, Any] | None = Field(default=None, description=HELD)
 
 
+# --- changes to existing objects, read from an announcement (M09 §4.3) ----------------------
+# Each holds the object's values as they will be written (the review edits them) and, in
+# `before`, the values it had when the announcement was read, for the review's old → new.
+
+BEFORE = "The object's values when the change was read; shown as the old values"
+
+
+class AssessmentUpdateData(BaseModel):
+    assessment_id: Id = Field(description="The assessment to change")
+    label: Title = Field(description="Its name, as the review shows it")
+    due_date: date | None = Field(default=None, description="New local due date")
+    due_time: time | None = Field(default=None, description="New local due time")
+    due_text: Text200 | None = Field(
+        default=None, description="The new date as the source wrote it, when it is unresolved"
+    )
+    before: dict[str, Any] = Field(default_factory=dict, description=BEFORE)
+
+
+class TaskUpdateData(BaseModel):
+    task_id: Id = Field(description="The to-do to change")
+    label: Title = Field(description="Its name, as the review shows it")
+    due_date: date | None = Field(default=None, description="New local due date")
+    due_time: time | None = Field(default=None, description="New local due time")
+    due_text: Text200 | None = Field(
+        default=None, description="The new date as the source wrote it, when it is unresolved"
+    )
+    before: dict[str, Any] = Field(default_factory=dict, description=BEFORE)
+
+
+class EventUpdateData(BaseModel):
+    event_id: Id = Field(description="The calendar event to change")
+    label: Title = Field(description="Its name, as the review shows it")
+    date: Day | None = Field(default=None, description="Local date")
+    start_time: time | None = Field(default=None, description="Local start time")
+    end_time: time | None = Field(default=None, description="Local end time")
+    all_day: bool = Field(default=False, description="Whether it has no times")
+    location: Text200 | None = Field(default=None, description="Room or place")
+    date_text: Text200 | None = Field(
+        default=None, description="The new date as the source wrote it, when it is unresolved"
+    )
+    before: dict[str, Any] = Field(default_factory=dict, description=BEFORE)
+
+
+class ClassChangeData(BaseModel):
+    meeting_id: Id = Field(description="The weekly class time")
+    label: Title = Field(description="The class, as the review shows it ('LEC0101 · Thu')")
+    original_date: Day | None = Field(default=None, description="The class day that changes")
+    original_text: Text200 | None = Field(
+        default=None, description="That day as the source wrote it, when it is unresolved"
+    )
+    cancelled: bool = Field(default=False, description="No class that day")
+    # Moved: the class's new day, times and place (the meeting's own when not sent).
+    new_date: Day | None = Field(default=None, description="Moved to this day")
+    start_time: time | None = Field(default=None, description="New start time")
+    end_time: time | None = Field(default=None, description="New end time")
+    location: Text200 | None = Field(default=None, description="New room or place")
+    before: dict[str, Any] = Field(default_factory=dict, description=BEFORE)
+
+
 DATA_MODELS: dict[str, type[BaseModel]] = {
     "course": CourseData,
     "course_patch": CoursePatchData,
@@ -247,6 +315,10 @@ DATA_MODELS: dict[str, type[BaseModel]] = {
     "category": CategoryData,
     "assessment": AssessmentData,
     "task": TaskData,
+    "assessment_update": AssessmentUpdateData,
+    "task_update": TaskUpdateData,
+    "event_update": EventUpdateData,
+    "class_change": ClassChangeData,
 }
 
 
@@ -591,6 +663,22 @@ class TaskFields(TaskData, _Strict):
     pass
 
 
+class AssessmentUpdateFields(AssessmentUpdateData, _Strict):
+    pass
+
+
+class TaskUpdateFields(TaskUpdateData, _Strict):
+    pass
+
+
+class EventUpdateFields(EventUpdateData, _Strict):
+    pass
+
+
+class ClassChangeFields(ClassChangeData, _Strict):
+    pass
+
+
 # What `imports.item.update` checks a changed item against: the same strict models as add_many.
 STRICT_MODELS: dict[str, type[BaseModel]] = {
     "course": CourseFields,
@@ -600,6 +688,10 @@ STRICT_MODELS: dict[str, type[BaseModel]] = {
     "category": CategoryFields,
     "assessment": AssessmentFields,
     "task": TaskFields,
+    "assessment_update": AssessmentUpdateFields,
+    "task_update": TaskUpdateFields,
+    "event_update": EventUpdateFields,
+    "class_change": ClassChangeFields,
 }
 
 

@@ -1,4 +1,4 @@
-import type { SyncItem, SyncStatus, SyncUnreadable } from '@semestra/api-client'
+import type { SyncAnnouncement, SyncItem, SyncStatus, SyncUnreadable } from '@semestra/api-client'
 import { isSameDay } from 'date-fns'
 import { formatDate, formatPercent, formatTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
@@ -42,12 +42,15 @@ export function formatValue(field: string, value: unknown): string {
 
 /**
  * How many answers wait: one per field asked about, one per removed or new item (what the sync
- * counts, M09 §4.1).
+ * counts, M09 §4.1), one per announcement whose changes wait for review (§4.3).
  */
-export function pendingCount(items: readonly SyncItem[]): number {
-  return items.reduce(
+export function pendingCount(status: {
+  pending: readonly SyncItem[]
+  announcements: readonly SyncAnnouncement[]
+}): number {
+  return status.pending.reduce(
     (n, item) => n + (item.kind === 'conflict' ? (item.conflicts ?? []).length : 1),
-    0,
+    status.announcements.length,
   )
 }
 

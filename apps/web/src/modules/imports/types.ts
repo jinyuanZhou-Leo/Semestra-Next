@@ -87,6 +87,44 @@ export type TaskData = {
 
 export type ItemType = ImportItem['type']
 
+/**
+ * Changes to what the user has (an LMS announcement's, M09 §4.3): `label` names the thing,
+ * `before` holds the values the change replaces, as they were when it was read.
+ */
+type Update<T> = T & { label: string; before: Partial<T> }
+
+export type AssessmentUpdateData = Update<{
+  assessment_id?: string
+  due_date?: string
+  due_time?: string
+  due_text?: string
+}>
+export type TaskUpdateData = Update<{
+  task_id?: string
+  due_date?: string
+  due_time?: string
+  due_text?: string
+}>
+export type EventUpdateData = Update<{
+  event_id?: string
+  date?: string
+  start_time?: string
+  end_time?: string
+  all_day?: boolean
+  location?: string
+  date_text?: string
+}>
+export type ClassChangeData = Update<{
+  meeting_id?: string
+  original_date?: string
+  original_text?: string
+  cancelled?: boolean
+  new_date?: string
+  start_time?: string
+  end_time?: string
+  location?: string
+}>
+
 export type ImportSourceKind = 'ics' | 'syllabus' | 'timetable_image' | 'text'
 
 /**

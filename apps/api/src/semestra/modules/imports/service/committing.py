@@ -36,6 +36,10 @@ TYPE_ORDER = {
     "meeting": 2,
     "event": 2,
     "task": 2,
+    "assessment_update": 2,
+    "task_update": 2,
+    "event_update": 2,
+    "class_change": 2,
 }
 
 
@@ -437,6 +441,76 @@ async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     return {"created_id": out["skipped"][0]["task_id"], "reused": True}
 
 
+def _due(data: dict[str, Any]) -> dict[str, Any]:
+    if not data.get("due_date"):
+        raise AppError("import.date_unresolved", 422)
+    return {"due_date": data["due_date"], "due_time": data.get("due_time")}
+
+
+async def _write_assessment_update(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+    """A new deadline for an assessment the course has (its to-do follows, M05)."""
+    data = item.data
+    out = await deps.call(
+        c.ctx,
+        "grading.assessment.update",
+        {"assessment_id": data["assessment_id"], **_due(data)},
+    )
+    return {"updated_id": out["id"]}
+
+
+async def _write_task_update(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+    """A new deadline for a to-do."""
+    data = item.data
+    out = await deps.call(c.ctx, "tasks.item.update", {"task_id": data["task_id"], **_due(data)})
+    return {"updated_id": out["id"]}
+
+
+async def _write_event_update(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+    """A calendar event's new day, times or place: only what differs from the event as it was
+    read is sent, so an event over several days keeps its span when only its room changes."""
+    data, before = item.data, item.data.get("before") or {}
+    if not data.get("date"):
+        raise AppError("import.date_unresolved", 422)
+    change: dict[str, Any] = {"event_id": data["event_id"]}
+    when = ("date", "start_time", "end_time", "all_day")
+    if any(data.get(k) != before.get(k) for k in when):
+        day = date.fromisoformat(data["date"])
+        all_day = bool(data.get("all_day")) or not data.get("start_time")
+        start = None if all_day else time.fromisoformat(data["start_time"])
+        end = time.fromisoformat(data["end_time"]) if data.get("end_time") else start
+        change |= {
+            "start_at": _local_iso(day, start),
+            "end_at": _local_iso(day, time(12, 0) if all_day else end),
+            "all_day": all_day,
+        }
+    if data.get("location") != before.get("location"):
+        change["location"] = data.get("location")
+    out = await deps.call(c.ctx, "schedule.event.update", change)
+    return {"updated_id": out["id"]}
+
+
+async def _write_class_change(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+    """One class cancelled or moved. Written as the user's own change (not `imported`), so a
+    later ICS import of the timetable does not take it back."""
+    data = item.data
+    if not data.get("original_date"):
+        raise AppError("import.date_unresolved", 422)
+    change: dict[str, Any] = {
+        "meeting_id": data["meeting_id"],
+        "original_date": data["original_date"],
+        "kind": "cancelled" if data.get("cancelled") else "moved",
+    }
+    if not data.get("cancelled"):
+        change |= {
+            "new_date": data.get("new_date") or data["original_date"],
+            "new_start_time": data.get("start_time"),
+            "new_end_time": data.get("end_time"),
+            "new_location": data.get("location"),
+        }
+    out = await deps.call(c.ctx, "schedule.exception.upsert", change)
+    return {"updated_id": out["id"]}
+
+
 _WRITERS: dict[str, Callable[[_Commit, ImportsItem], Awaitable[dict[str, Any]]]] = {
     "course": _write_course,
     "course_patch": _write_course_patch,
@@ -445,6 +519,10 @@ _WRITERS: dict[str, Callable[[_Commit, ImportsItem], Awaitable[dict[str, Any]]]]
     "meeting": _write_meeting,
     "event": _write_event,
     "task": _write_task,
+    "assessment_update": _write_assessment_update,
+    "task_update": _write_task_update,
+    "event_update": _write_event_update,
+    "class_change": _write_class_change,
 }
 
 
