@@ -50,6 +50,10 @@ agent_hints(
     {
         "tasks.invalid_due": "A due_time needs a due_date; add the date or drop the time.",
         "tasks.repeat_needs_due": "A repeat needs a due_date: the first task is due then.",
+        "tasks.repeat_needs_open": "Only an open task can repeat; a completed task of a repeat "
+        "already made the next one.",
+        "tasks.repeat_continues": "This repeat goes on in a later task (task_id); change that "
+        "task instead.",
         "tasks.list_name_conflict": "Another list here already has this name; pick a different "
         "name or use that list.",
         "tasks.course_not_in_program": "The course belongs to another Program; use a course from "

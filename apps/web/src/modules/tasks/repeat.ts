@@ -72,7 +72,10 @@ const EVERY: Record<Frequency, (count: { count: number }) => string> = {
   yearly: m.tasks_repeat_every_years,
 }
 
-/** "Weekly", "Every 2 weeks on Mon and Wed", "Weekdays". The end date is left to `repeatText`. */
+/**
+ * "Weekly", "Every 2 weeks on Mon, Wed" ("每 2 周的周一、周三"), "Weekdays". The end date is left
+ * to `repeatText`.
+ */
 export function repeatLabel(repeat: Repeat): string {
   const preset = presetOf(repeat)
   if (preset) return PRESET_NAMES[preset]()
@@ -81,12 +84,12 @@ export function repeatLabel(repeat: Repeat): string {
       ? PRESET_NAMES[repeat.frequency]()
       : EVERY[repeat.frequency]({ count: repeat.interval })
   if (repeat.weekdays.length === 0) return base
-  const days = intl(Intl.ListFormat, { type: 'conjunction', style: 'short' }).format(
+  const weekdays = intl(Intl.ListFormat, { type: 'conjunction', style: 'narrow' }).format(
     WEEKDAYS.filter((d) => repeat.weekdays.includes(d)).map((d) => weekdayName(d)),
   )
   if (repeat.frequency === 'weekly' && repeat.interval === 1)
-    return m.tasks_repeat_weekly_on({ days })
-  return m.tasks_repeat_on({ repeat: base, days })
+    return m.tasks_repeat_weekly_on({ weekdays })
+  return m.tasks_repeat_on({ repeat: base, weekdays })
 }
 
 /** The whole repeat in words, with its end date: for tooltips and screen readers. */

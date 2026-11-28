@@ -2,7 +2,7 @@ import type { ReactNode, RefObject } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import type { Course, Task, TaskUpdateInputBody } from '@semestra/api-client'
-import { Flag, GripVertical, MoreHorizontal, PanelRight, Repeat2, Trash2 } from 'lucide-react'
+import { Flag, GripVertical, MoreHorizontal, PanelRight, Trash2 } from 'lucide-react'
 import { memo, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { cn } from '@/lib/utils'
@@ -28,8 +28,8 @@ import type { TaskActions } from '../actions'
 import { useCompleting } from '../completion'
 import { focusAt, useEditorExit } from './editor-exit'
 import { MotionLi, useRowPresence } from './presence'
+import { RepeatMark } from './RepeatMark'
 import { dueLabel } from '../due'
-import { fullRepeat, repeatText } from '../repeat'
 import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
 import { TaskLinks } from './TaskLinks'
 import { PRIORITY_NAMES, PriorityMarks, TaskPriority } from './priority'
@@ -161,25 +161,12 @@ function RowEditor({
           hideCourse={hideCourse}
           overdue={task.overdue && task.completed_at === null}
           managed={task.assessment_id !== null}
+          done={task.completed_at !== null}
           onChange={(body) => void actions.update(task.id, body)}
         />
         <TaskLinks task={task} shape="pill" />
       </div>
     </>
-  )
-}
-
-/** A repeating task's mark after its due date; the repeat in words on hover. */
-function RepeatMark({ repeat }: { repeat: NonNullable<Task['repeat']> }) {
-  const text = repeatText(fullRepeat(repeat))
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<span className="inline-flex" />}>
-        <Repeat2 aria-hidden className="size-3.5" />
-        <span className="sr-only">{text}</span>
-      </TooltipTrigger>
-      <TooltipContent>{text}</TooltipContent>
-    </Tooltip>
   )
 }
 

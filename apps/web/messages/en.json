@@ -3743,7 +3743,7 @@
   "tasks_repeat_every_weeks": "Every {count} weeks",
   "tasks_repeat_every_months": "Every {count} months",
   "tasks_repeat_every_years": "Every {count} years",
-  "tasks_repeat_on": "{repeat} on {days}",
+  "tasks_repeat_on": "{repeat} on {weekdays}",
   "tasks_repeat_until": "{repeat}, until {date}",
   "tasks_repeat_dialog_title": "Repeat",
   "tasks_repeat_frequency": "Frequency",
@@ -3754,8 +3754,11 @@
   "tasks_repeat_unit_month": "Month",
   "tasks_repeat_unit_year": "Year",
   "tasks_repeat_weekdays_label": "On",
+  "tasks_repeat_weekdays_description": "This one is due {date} ({weekday}); the next ones fall on these days.",
   "tasks_repeat_end": "End repeat",
   "tasks_repeat_end_never": "Never",
   "error_tasks_repeat_needs_due": "A repeat needs a due date.",
-  "tasks_repeat_weekly_on": "Every {days}"
+  "error_tasks_repeat_needs_open": "A completed task can't repeat.",
+  "error_tasks_repeat_continues": "This repeat continues in a later task.",
+  "tasks_repeat_weekly_on": "Every {weekdays}"
 }

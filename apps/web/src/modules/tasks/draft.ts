@@ -110,8 +110,13 @@ export function useNewTaskDraft(
       if ('priority' in body) pick('priority')
       if ('course_id' in body) pick('course')
       if ('repeat' in body) pick('repeat')
+      // A repeat picked by hand keeps the date that came with the typed one ("every Fri").
+      const carried =
+        'repeat' in body && body.repeat && !date && !values.due_date && shown.due_date
+          ? { due_date: shown.due_date }
+          : {}
       setValues((current) => {
-        const next = { ...current, ...body } as ChipValues
+        const next = { ...current, ...carried, ...body } as ChipValues
         // As saved tasks: no date, no repeat.
         return next.due_date ? next : { ...next, repeat: null }
       })

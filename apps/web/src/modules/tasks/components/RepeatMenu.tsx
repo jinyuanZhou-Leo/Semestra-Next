@@ -5,10 +5,12 @@ import { ChoiceControl } from '@/app/settings/choice'
 import { SettingRow, SettingsGroup } from '@/app/settings/rows'
 import { calendarLocale } from '@/lib/calendar'
 import { dayDate, isoDay } from '@/lib/day'
+import { COLLAPSE } from '@/lib/collapse'
 import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Calendar } from '@/ui/calendar'
+import { Collapsible, CollapsibleContent } from '@/ui/collapsible'
 import {
   Dialog,
   DialogClose,
@@ -26,6 +28,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/ui/dropdown-menu'
+import { ItemSeparator } from '@/ui/item'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
@@ -65,7 +68,7 @@ export function RepeatMenu({
   onChange: (repeat: Repeat | null) => void
 }) {
   const repeat = value ? fullRepeat(value) : null
-  const [dialog, setDialog] = useState(false)
+  const [dialog, setDialog] = useState<'custom' | 'end' | null>(null)
   const choice: Choice = repeat ? (presetOf(repeat) ?? 'custom') : 'none'
   return (
     <>
@@ -76,7 +79,7 @@ export function RepeatMenu({
             value={choice}
             onValueChange={(next) => {
               const picked = next as Choice
-              if (picked === 'custom') setDialog(true)
+              if (picked === 'custom') setDialog('custom')
               else if (picked === 'none') onChange(null)
               else onChange(presetRepeat(picked, repeat?.until ?? null))
             }}
@@ -96,15 +99,15 @@ export function RepeatMenu({
             </DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
           {repeat ? (
-            <DropdownMenuItem onClick={() => setDialog(true)}>
+            <DropdownMenuItem onClick={() => setDialog('end')}>
               {m.tasks_repeat_end_menu()}
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       <RepeatDialog
-        open={dialog}
-        onOpenChange={setDialog}
+        open={dialog === 'custom'}
+        onOpenChange={(open) => setDialog(open ? 'custom' : null)}
         initial={
           repeat ?? {
             frequency: 'weekly',
@@ -116,7 +119,17 @@ export function RepeatMenu({
         dueDate={dueDate}
         onSubmit={(next) => {
           onChange(next)
-          setDialog(false)
+          setDialog(null)
+        }}
+      />
+      <EndRepeatDialog
+        open={dialog === 'end'}
+        onOpenChange={(open) => setDialog(open ? 'end' : null)}
+        until={repeat?.until ?? null}
+        dueDate={dueDate}
+        onChange={(until) => {
+          if (repeat) onChange({ ...repeat, until })
+          setDialog(null)
         }}
       />
     </>
@@ -203,7 +216,13 @@ function RepeatForm({
             <ChoiceControl
               labelId={labelId}
               value={draft.frequency}
-              onChange={(frequency) => set({ frequency })}
+              onChange={(frequency) =>
+                set(
+                  frequency === 'weekly' && draft.weekdays.length === 0
+                    ? { frequency, weekdays: [weekdayOf(dueDate)] }
+                    : { frequency },
+                )
+              }
               options={(['daily', 'weekly', 'monthly', 'yearly'] as const).map((value) => ({
                 value,
                 label: FREQUENCY_NAMES[value](),
@@ -211,52 +230,64 @@ function RepeatForm({
             />
           )}
         </SettingRow>
-        <SettingRow label={m.tasks_repeat_interval()} htmlFor="task-repeat-interval">
-          <InputGroup className="w-32">
-            <InputGroupAddon>
-              <InputGroupText>{m.tasks_repeat_every()}</InputGroupText>
-            </InputGroupAddon>
-            <InputGroupInput
-              id="task-repeat-interval"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={99}
-              aria-invalid={valid ? undefined : true}
-              value={interval}
-              onChange={(event) => setInterval(event.target.value)}
-            />
-            <InputGroupAddon align="inline-end">
-              <InputGroupText>{FREQUENCY_NAMES[draft.frequency]()}</InputGroupText>
-            </InputGroupAddon>
-          </InputGroup>
-        </SettingRow>
-        {draft.frequency === 'weekly' ? (
-          <SettingRow label={m.tasks_repeat_weekdays_label()}>
-            {(labelId) => (
-              <ToggleGroup
-                multiple
-                variant="outline"
-                size="sm"
-                spacing={1}
-                aria-labelledby={labelId}
-                value={draft.weekdays}
-                onValueChange={(days) => set({ weekdays: days as Weekday[] })}
-              >
-                {WEEKDAYS.map((day) => (
-                  <ToggleGroupItem
-                    key={day}
-                    value={day}
-                    aria-label={weekdayName(day)}
-                    className="size-8 rounded-full p-0 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                  >
-                    {weekdayName(day, 'narrow')}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            )}
+        <Collapsible key="interval" open={draft.frequency === 'weekly'}>
+          <SettingRow label={m.tasks_repeat_interval()} htmlFor="task-repeat-interval">
+            <InputGroup className="w-32">
+              <InputGroupAddon>
+                <InputGroupText>{m.tasks_repeat_every()}</InputGroupText>
+              </InputGroupAddon>
+              <InputGroupInput
+                id="task-repeat-interval"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={99}
+                aria-invalid={valid ? undefined : true}
+                value={interval}
+                onChange={(event) => setInterval(event.target.value)}
+              />
+              <InputGroupAddon align="inline-end">
+                <InputGroupText>{FREQUENCY_NAMES[draft.frequency]()}</InputGroupText>
+              </InputGroupAddon>
+            </InputGroup>
           </SettingRow>
-        ) : null}
+          <CollapsibleContent className={COLLAPSE}>
+            <ItemSeparator className="my-0" />
+            <SettingRow
+              label={m.tasks_repeat_weekdays_label()}
+              description={m.tasks_repeat_weekdays_description({
+                date: formatDate(dueDate, { short: true }),
+                weekday: weekdayName(weekdayOf(dueDate)),
+              })}
+            >
+              {(labelId) => (
+                <ToggleGroup
+                  multiple
+                  variant="outline"
+                  size="sm"
+                  spacing={1}
+                  aria-labelledby={labelId}
+                  value={draft.weekdays}
+                  // At least one day: a weekly repeat falls on some day of the week.
+                  onValueChange={(days) => {
+                    if (days.length > 0) set({ weekdays: days as Weekday[] })
+                  }}
+                >
+                  {WEEKDAYS.map((day) => (
+                    <ToggleGroupItem
+                      key={day}
+                      value={day}
+                      aria-label={weekdayName(day)}
+                      className="size-8 rounded-full p-0 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                    >
+                      {weekdayName(day, 'narrow')}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              )}
+            </SettingRow>
+          </CollapsibleContent>
+        </Collapsible>
         <SettingRow label={m.tasks_repeat_end()}>
           {(labelId) => (
             <Popover open={endOpen} onOpenChange={setEndOpen}>
@@ -268,32 +299,14 @@ function RepeatForm({
                 {draft.until ? formatDate(dayDate(draft.until)) : m.tasks_repeat_end_never()}
               </PopoverTrigger>
               <PopoverContent className="w-auto p-0" align="end">
-                <Calendar
-                  {...calendarLocale()}
-                  mode="single"
-                  selected={draft.until ? dayDate(draft.until) : undefined}
-                  defaultMonth={dayDate(draft.until ?? dueDate)}
-                  disabled={{ before: dayDate(dueDate) }}
-                  onSelect={(date) => {
-                    if (date) set({ until: isoDay(date) })
+                <EndDate
+                  until={draft.until}
+                  dueDate={dueDate}
+                  onChange={(until) => {
+                    set({ until })
                     setEndOpen(false)
                   }}
                 />
-                {draft.until ? (
-                  <div className="flex justify-end border-t p-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        set({ until: null })
-                        setEndOpen(false)
-                      }}
-                    >
-                      {m.tasks_repeat_end_never()}
-                    </Button>
-                  </div>
-                ) : null}
               </PopoverContent>
             </Popover>
           )}
@@ -308,5 +321,62 @@ function RepeatForm({
         </Button>
       </DialogFooter>
     </form>
+  )
+}
+
+/** The day a repeat ends on (no task after it), or "Never". */
+function EndDate({
+  until,
+  dueDate,
+  onChange,
+}: {
+  until: string | null
+  dueDate: string
+  onChange: (until: string | null) => void
+}) {
+  return (
+    <>
+      <Calendar
+        {...calendarLocale()}
+        mode="single"
+        selected={until ? dayDate(until) : undefined}
+        defaultMonth={dayDate(until ?? dueDate)}
+        disabled={{ before: dayDate(dueDate) }}
+        onSelect={(date) => onChange(date ? isoDay(date) : until)}
+      />
+      {until ? (
+        <div className="flex justify-end border-t p-2">
+          <Button type="button" variant="ghost" size="sm" onClick={() => onChange(null)}>
+            {m.tasks_repeat_end_never()}
+          </Button>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+/** "End repeat…" (as in Reminders): only the end date, saved when picked. */
+function EndRepeatDialog({
+  open,
+  onOpenChange,
+  until,
+  dueDate,
+  onChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  until: string | null
+  dueDate: string
+  onChange: (until: string | null) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-auto gap-0 p-0 sm:max-w-fit">
+        <DialogHeader className="p-4 pb-0">
+          <DialogTitle>{m.tasks_repeat_end()}</DialogTitle>
+        </DialogHeader>
+        <EndDate until={until} dueDate={dueDate} onChange={onChange} />
+      </DialogContent>
+    </Dialog>
   )
 }

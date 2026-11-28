@@ -130,6 +130,22 @@ function overlaps(a: Pick<Token, 'index' | 'text'>, b: Pick<Token, 'index' | 'te
 }
 
 /**
+ * A date read across a repeat ("every Fri 5pm", "每周五下午5点"): the words past the repeat, when
+ * they give the time; the day is the repeat's. Null when they add nothing.
+ */
+function outside(date: ReadDate, repeat: Token): ReadDate | null {
+  if (date.due_time === null) return null
+  const start = repeat.index - date.index
+  const end = start + repeat.text.length
+  const [before, after] = [date.text.slice(0, Math.max(start, 0)), date.text.slice(end)]
+  const rest = after.trim() ? after : before
+  if (!rest.trim()) return null
+  const offset = rest === after ? Math.max(end, 0) : 0
+  const lead = rest.length - rest.trimStart().length
+  return { ...date, index: date.index + offset + lead, text: rest.trim() }
+}
+
+/**
  * Reads a new task's title like "Fri 5pm APS105 lab report !!!" or "每周五 读第 3 章": the last
  * `!`/`!!`/`!!!`, the first course code of `courses`, the first "every …" phrase, and the first
  * date clear of those (by `readDates`, once it has loaded). A title that would be left empty keeps its words.
@@ -164,7 +180,9 @@ export function readTitle(
   }
   const repeat = readRepeat(text)
   if (repeat && !tokens.some((t) => overlaps(t, repeat))) tokens.push(repeat)
-  const date = readDates?.(text).find((d) => !tokens.some((t) => overlaps(t, d)))
+  const date = readDates?.(text)
+    .map((d) => (repeat && overlaps(d, repeat) ? outside(d, repeat) : d))
+    .find((d) => d !== null && !tokens.some((t) => overlaps(t, d)))
   if (date) tokens.push({ kind: 'date', ...date })
   // "tomorrow" alone, or "!!" alone, stays the title.
   if (!stripTokens(text, tokens)) return []

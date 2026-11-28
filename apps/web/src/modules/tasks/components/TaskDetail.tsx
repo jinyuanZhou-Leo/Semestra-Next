@@ -247,7 +247,7 @@ export function TaskDetail({
               </div>
             </Field>
           )}
-          {!managed && draft.due_date ? (
+          {!managed && draft.due_date && task.completed_at === null ? (
             <Field>
               <FieldLabel>{m.tasks_repeat_field()}</FieldLabel>
               <RepeatMenu

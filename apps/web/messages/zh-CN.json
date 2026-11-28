@@ -3743,7 +3743,7 @@
   "tasks_repeat_every_weeks": "每 {count} 周",
   "tasks_repeat_every_months": "每 {count} 个月",
   "tasks_repeat_every_years": "每 {count} 年",
-  "tasks_repeat_on": "{repeat}：{days}",
+  "tasks_repeat_on": "{repeat}的{weekdays}",
   "tasks_repeat_until": "{repeat}，至 {date}",
   "tasks_repeat_dialog_title": "重复",
   "tasks_repeat_frequency": "频率",
@@ -3754,8 +3754,11 @@
   "tasks_repeat_unit_month": "月",
   "tasks_repeat_unit_year": "年",
   "tasks_repeat_weekdays_label": "星期",
+  "tasks_repeat_weekdays_description": "这条在 {date}（{weekday}）截止，之后按所选星期重复。",
   "tasks_repeat_end": "结束重复",
   "tasks_repeat_end_never": "永不",
   "error_tasks_repeat_needs_due": "设置重复需要先选日期。",
-  "tasks_repeat_weekly_on": "每周：{days}"
+  "error_tasks_repeat_needs_open": "已完成的待办不能设置重复。",
+  "error_tasks_repeat_continues": "这个重复已在之后的待办中继续。",
+  "tasks_repeat_weekly_on": "每{weekdays}"
 }

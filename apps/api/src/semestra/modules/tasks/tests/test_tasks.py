@@ -1,5 +1,6 @@
 """Lists, tasks, smart views, cleanup and tasks from assessments (M05 §8)."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -448,6 +449,36 @@ async def test_a_repeat_ends_on_its_end_date_and_needs_a_due_date(api: Api, cloc
     task = await api.task(pid, due_date="2026-02-06", repeat={"frequency": "daily"})
     cleared = await api.call("PATCH", f"/tasks/{task['id']}", json={"due_date": None})
     assert cleared["repeat"] is None
+
+
+async def test_a_repeat_goes_on_in_one_task_at_a_time(api: Api, clock: Clock):
+    clock.now = datetime(2026, 2, 4, 15, tzinfo=UTC)
+    s = await api.setup()
+    pid = s["program"]
+    task = await api.task(pid, "R", due_date="2026-02-06", repeat={"frequency": "weekly"})
+    # Completed twice at once (a double click, the web and a phone): one next task.
+    await asyncio.gather(
+        *(api.call("POST", f"/tasks/{task['id']}:complete", json={}) for _ in range(2))
+    )
+    [following] = (await api.call("GET", f"/programs/{pid}/tasks"))["items"]
+    # A completed task does not take a repeat; reopened, it may not start this one over.
+    r = await api.call(
+        "PATCH", f"/tasks/{task['id']}", 409, json={"repeat": {"frequency": "daily"}}
+    )
+    assert r["error"]["code"] == "tasks.repeat_needs_open"
+    await api.call("POST", f"/tasks/{task['id']}:complete", json={"completed": False})
+    r = await api.call(
+        "PATCH", f"/tasks/{task['id']}", 409, json={"repeat": {"frequency": "daily"}}
+    )
+    assert r["error"] == {
+        "code": "tasks.repeat_continues",
+        "params": {"task_id": following["id"]},
+        "request_id": r["error"]["request_id"],
+    }
+    # Once the later task no longer repeats, the earlier one can again.
+    await api.call("PATCH", f"/tasks/{following['id']}", json={"repeat": None})
+    again = await api.call("PATCH", f"/tasks/{task['id']}", json={"repeat": {"frequency": "daily"}})
+    assert again["repeat"]["frequency"] == "daily"
 
 
 async def test_move_between_lists_and_within_a_list(api: Api):

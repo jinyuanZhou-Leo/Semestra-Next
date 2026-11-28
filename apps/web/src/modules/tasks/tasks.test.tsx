@@ -559,6 +559,16 @@ test('"every …" in a new title makes it repeat, due on the next of its days', 
     due_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     repeat: { frequency: 'weekly', weekdays: ['mo', 'we'] },
   })
+  // Picking another repeat by hand keeps the date that came with the typed one.
+  await userEvent.type(input, 'reading every Fri')
+  await userEvent.click(await screen.findByRole('button', { name: 'Every Fri' }))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Daily' }))
+  await userEvent.type(input, '{Enter}')
+  await waitFor(() => expect(log.creates).toHaveLength(2))
+  expect(log.creates[1]).toMatchObject({
+    due_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    repeat: { frequency: 'daily' },
+  })
 })
 
 test('tasks in no list are called Unsorted', async () => {

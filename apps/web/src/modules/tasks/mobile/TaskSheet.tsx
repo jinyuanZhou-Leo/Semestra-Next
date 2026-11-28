@@ -125,7 +125,7 @@ export function TaskSheet({
                   </InputGroup>
                 </Field>
               </div>
-              {draft.due_date && !managed ? (
+              {draft.due_date && !managed && !done ? (
                 <Field>
                   <FieldLabel htmlFor="task-sheet-repeat">{m.tasks_repeat_field()}</FieldLabel>
                   <RepeatSelect

@@ -241,7 +241,8 @@ class Store:
                 due_date=fields.due_date,
                 due_time=fields.due_time,
                 priority=fields.priority,  # pyright: ignore[reportArgumentType]
-                repeat=_repeat(fields),
+                # A finished reminder is done with its repeat (M05 §3.4).
+                repeat=None if fields.completed else _repeat(fields),
                 list_id=collection.list_id,
                 course_id=course_id,
             ),
@@ -262,14 +263,16 @@ class Store:
         if task.list_id != collection.list_id:
             changes["list_id"] = collection.list_id
         due = (fields.due_date, fields.due_time)
+        repeat: Repeat | None = None
+        repeat_changed = False
         if task.assessment_id is None:
             if fields.title != task.title:
                 changes["title"] = fields.title
             if due != (task.due_date, task.due_time):
                 changes["due_date"], changes["due_time"] = due
             repeat = _repeat(fields)
-            if tasks.repeat_text(repeat) != task.repeat_rule:
-                changes["repeat"] = repeat
+            # Completing it hands the repeat on as it is; what the device says comes after.
+            repeat_changed = not fields.completed and tasks.repeat_text(repeat) != task.repeat_rule
         elif fields.due_date is not None and due != (task.due_date, task.due_time):
             # The assessment's deadline is the task's due date (auto.py brings the task along).
             await grading.update_assessment(
@@ -288,6 +291,19 @@ class Store:
             )
         if fields.completed != (task.completed_at is not None):
             await tasks.set_completed(self.ctx, task.id, fields.completed)
+        if repeat_changed:
+            await self._set_repeat(task, repeat)
+
+    async def _set_repeat(self, task: TasksItem, repeat: Repeat | None) -> None:
+        """The device's repeat, unless Semestra holds it elsewhere: an older copy of a task that
+        already made its next one does not start the repeat over (M05 §11)."""
+        try:
+            await tasks.update_task(
+                self.ctx, TaskUpdateInput.model_validate({"task_id": task.id, "repeat": repeat})
+            )
+        except AppError as e:
+            if e.code != "tasks.repeat_continues":
+                raise
 
     async def _remember(self, task_id: str, uid: str, name: str, kept: str) -> None:
         """Keeps the device's name, UID and text for the task (another task that had this name

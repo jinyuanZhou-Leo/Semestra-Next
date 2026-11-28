@@ -410,6 +410,26 @@ async def test_repeats_both_ways(
         ("2026-01-30", False, True),
     ]
 
+    # An old copy of the first one written back (not synced since): it opens again, as written,
+    # but the repeat goes on only in the latest task.
+    stale = vtodo(
+        "R-1",
+        "Reading",
+        "DTSTART;TZID=America/Toronto:20260116T170000",
+        "DUE;TZID=America/Toronto:20260116T170000",
+        "RRULE:FREQ=WEEKLY;INTERVAL=1;UNTIL=20260320T035959Z",
+    )
+    assert (await device.request("PUT", f"{inbox}R-1.ics", stale)).status_code == 204
+    page = await call(client, "GET", f"/programs/{pid}/tasks", params={"completed": "include"})
+    assert sorted(
+        (t["due_date"], t["completed_at"] is not None, t["repeat"] is not None)
+        for t in page["items"]
+    ) == [
+        ("2026-01-16", False, False),
+        ("2026-01-23", True, False),
+        ("2026-01-30", False, True),
+    ]
+
 
 async def test_semestra_tasks_edited_on_the_device(
     app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None

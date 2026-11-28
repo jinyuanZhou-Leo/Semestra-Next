@@ -53,6 +53,7 @@ export function TaskChips({
   hideCourse,
   overdue = false,
   managed = false,
+  done = false,
   fromTitle,
   onChange,
 }: {
@@ -65,6 +66,8 @@ export function TaskChips({
   overdue?: boolean
   /** An assessment's task follows it: date, time and course change in the gradebook. */
   managed?: boolean
+  /** A completed task: its repeat went on to the next one, and it takes no new one. */
+  done?: boolean
   /** Chips set by a new task's title, tinted like the words in it. */
   fromTitle?: {
     date?: boolean
@@ -133,7 +136,7 @@ export function TaskChips({
         <TimeChip task={task} disabled={managed} tinted={fromTitle?.time} onChange={onChange} />
       ) : null}
       {/* An assessment's task is due once: it has no repeat to pick. */}
-      {task.due_date && !managed ? (
+      {task.due_date && !managed && !done ? (
         <RepeatMenu
           repeat={task.repeat}
           dueDate={task.due_date}
