@@ -31,6 +31,9 @@ function fileRequest(
     mode: request.mode,
     source: session.source_kind as ImportSourceKind,
     target: session.target,
+    // Trying a failed reading again reads the same way (pasted text: only its dates).
+    sourceMeta:
+      session.source_meta.only === 'dates' ? { only: session.source_meta.only } : undefined,
   }
 }
 
@@ -83,6 +86,8 @@ export function ImportDialog({
   const picking = files !== null && !reviewing && (!session || isReading(session) || watched)
   const finishing = !files && watched && !reviewing && session && !isReading(session)
   const courseInfo = session?.source_meta.only === 'course_info'
+  // Text pasted into a new to-do: only its deadlines and events are read.
+  const dates = (files?.sourceMeta ?? session?.source_meta)?.only === 'dates'
 
   const title =
     request.source === 'picker' ? (
@@ -93,6 +98,8 @@ export function ImportDialog({
       )
     ) : request.source === 'session' ? (
       (request.title?.() ?? (session ? sessionTitle(session) : ''))
+    ) : dates ? (
+      m.imports_dates_title()
     ) : (
       SOURCES[request.source].title()
     )
@@ -100,7 +107,9 @@ export function ImportDialog({
     request.source === 'picker'
       ? request.picker.hint()
       : files && picking
-        ? SOURCES[files.source].hint()
+        ? dates
+          ? m.imports_dates_hint()
+          : SOURCES[files.source].hint()
         : courseInfo
           ? m.imports_review_hint()
           : null
@@ -194,5 +203,6 @@ export function ImportDialog({
 
 function sessionTitle(session: ImportSessionDetail) {
   if (session.source_meta.only === 'course_info') return m.imports_course_info_review_title()
+  if (session.source_meta.only === 'dates') return m.imports_dates_title()
   return SOURCE_KIND_LABELS[session.source_kind]()
 }

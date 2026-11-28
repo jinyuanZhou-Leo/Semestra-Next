@@ -2207,6 +2207,8 @@
   "imports_source_timetable_hint": "每周课表的截图或 PDF。",
   "imports_source_text": "粘贴文本",
   "imports_source_text_hint": "粘贴从网页或邮件复制的课程信息。",
+  "imports_dates_title": "从文字导入",
+  "imports_dates_hint": "读出其中的截止日期和日程，核对后再添加。",
   "imports_source_lms": "LMS",
   "imports_source_agent": "Sem",
   "imports_pick_file": "拖入文件，或选择文件",
@@ -2381,6 +2383,7 @@
   "tasks_edit_title": "编辑标题：{title}",
   "tasks_chip_date": "日期",
   "tasks_new_row": "新待办",
+  "tasks_import_pasted": "从这段文字导入",
   "tasks_title_keep": "将“{text}”保留为文字",
   "tasks_edit_notes": "编辑备注：{title}",
   "tasks_notes_label": "备注",
@@ -3728,9 +3731,5 @@
   "mobile_week_previous": "上一周",
   "mobile_week_next": "下一周",
   "mobile_day_empty": "这一天没有安排",
-  "mobile_day_due": "截止",
-  "imports_drop_syllabus": "松开即可导入课程大纲",
-  "imports_drop_ics": "松开即可导入日历文件",
-  "imports_drop_timetable": "松开即可导入课表截图",
-  "tasks_import_pasted": "从这段文字导入"
+  "mobile_day_due": "截止"
 }

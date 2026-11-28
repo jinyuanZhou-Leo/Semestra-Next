@@ -2207,6 +2207,8 @@
   "imports_source_timetable_hint": "A screenshot or PDF of your weekly timetable.",
   "imports_source_text": "Paste text",
   "imports_source_text_hint": "Paste course details copied from a web page or email.",
+  "imports_dates_title": "Import from text",
+  "imports_dates_hint": "Finds the deadlines and events in it, for you to check before they're added.",
   "imports_source_lms": "LMS",
   "imports_source_agent": "Sem",
   "imports_pick_file": "Drop a file here, or choose one",
@@ -2381,6 +2383,7 @@
   "tasks_edit_title": "Edit title: {title}",
   "tasks_chip_date": "Date",
   "tasks_new_row": "New task",
+  "tasks_import_pasted": "Import from this text",
   "tasks_title_keep": "Keep “{text}” as text",
   "tasks_edit_notes": "Edit notes: {title}",
   "tasks_notes_label": "Notes",
@@ -3728,9 +3731,5 @@
   "mobile_week_previous": "Previous week",
   "mobile_week_next": "Next week",
   "mobile_day_empty": "Nothing on this day",
-  "mobile_day_due": "Due",
-  "imports_drop_syllabus": "Drop to import the syllabus",
-  "imports_drop_ics": "Drop to import the calendar file",
-  "imports_drop_timetable": "Drop to import the timetable",
-  "tasks_import_pasted": "Import from this text"
+  "mobile_day_due": "Due"
 }

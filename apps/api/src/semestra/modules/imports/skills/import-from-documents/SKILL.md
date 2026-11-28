@@ -35,7 +35,9 @@ tools one by one.
    of their `<attachment>` block), course files in `file_item_ids`. `source_kind` is `ics` for a
    calendar file (read exactly, with cancelled dates, without AI), `syllabus` for course
    documents, `timetable_image` for a screenshot of a timetable, `text` only for text that is in no
-   file Semestra has (text the user pasted). Mixed files: one import per kind. `ai.not_configured`: tell the user AI needs a model
+   file Semestra has (text the user pasted). When the user only wants the deadlines and dates in a
+   text or document (not courses or a grade breakdown), add `source_meta: {only: "dates"}`.
+   Mixed files: one import per kind. `ai.not_configured`: tell the user AI needs a model
    in the settings; ICS files work without one.
 3. **Wait until it is ready.** AI sources start as `extracting` (`waiting_files` while course
    files are still being processed): call `imports.session.get` once with `wait_seconds` (up to
