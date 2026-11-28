@@ -57,6 +57,7 @@ class _Item:
     start_at: datetime
     location: str | None = None
     course_id: str | None = None
+    source: str | None = None
 
 
 async def _calendar_items(
@@ -64,7 +65,7 @@ async def _calendar_items(
 ) -> list[_Item]:
     q = OccurrenceQuery(program_id, start, end)
     return [
-        _Item(o.id, o.kind, o.title, o.start_at, o.location, o.course_id)
+        _Item(o.id, o.kind, o.title, o.start_at, o.location, o.course_id, o.source)
         for o in await collect(ctx, q, _CALENDAR, kinds)  # pyright: ignore[reportArgumentType]
         if not o.all_day and o.status not in ("cancelled", "done")
     ]
@@ -103,11 +104,11 @@ def _once(items: list[_Item]) -> list[_Item]:
     """Drops an LMS calendar event that starts with a class or to-do of the same course: the
     platform often lists the lecture of the timetable, or the exam whose assessment is a to-do,
     and one thing is reminded once."""
-    taken = {(i.course_id, i.start_at) for i in items if not i.id.startswith(f"{_LMS}:")}
+    taken = {(i.course_id, i.start_at) for i in items if i.source != _LMS}
     return [
         i
         for i in items
-        if not (i.id.startswith(f"{_LMS}:") and i.course_id and (i.course_id, i.start_at) in taken)
+        if not (i.source == _LMS and i.course_id and (i.course_id, i.start_at) in taken)
     ]
 
 
