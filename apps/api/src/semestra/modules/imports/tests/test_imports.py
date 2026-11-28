@@ -1329,6 +1329,34 @@ async def test_assistant_cards_count_what_a_decision_changes(app: FastAPI, api: 
     ]
 
 
+async def test_a_deadline_with_a_long_title_is_found_when_read_again(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """Its ref is cut where the to-do keeps it; the lookup uses the same cut."""
+    program_id = await api.program()
+    course = await api.course(program_id, await api.term(program_id))
+    title = "Lab report on " + "very long measurements " * 8
+
+    async def read(date: str) -> dict[str, Any]:
+        fake_ai.append({"important_dates": [
+            {"title": ev(title[:200]), "kind": ev("deadline"), "date": ev(date)},
+        ]})  # fmt: skip
+        session = await api.create(
+            program_id, source_kind="text",
+            target={"kind": "course", "course_id": course["id"]},
+            text="...", source_meta={"only": "dates"},
+        )  # fmt: skip
+        await run_jobs()
+        return await api.call("GET", f"/imports/{session['id']}")
+
+    first = await read("2026-02-06")
+    await api.commit(first["id"])
+    again = await read("2026-02-13")
+    assert again["status"] == "ready"
+    (patch,) = by_type(again, "task_patch")
+    assert patch["data"]["changes"]["due_date"]["new"] == "2026-02-13"
+
+
 async def test_pasted_text_dates_become_tasks_and_events(
     api: Api, fake_ai: list[dict[str, Any]], run_jobs
 ):

@@ -61,7 +61,7 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
             continue
         if str(item.data.get("course_ref") or "").startswith("item:"):
             continue
-        ref = build.shared_source_ref(item.data, "", _course_id(item.data))
+        ref = build.shared_source_ref(item.type, item.data, "", _course_id(item.data))
         wanted[item.type][ref] = index
     found: dict[int, NewItem | None] = {}  # None: nothing would change
     if wanted["task"] and deps.has_capability("tasks.item.query"):

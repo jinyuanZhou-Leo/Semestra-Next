@@ -397,7 +397,7 @@ async def _write_event(c: _Commit, item: ImportsItem) -> dict[str, Any]:
         "type_code": data.get("type_code"),
         "location": data.get("location"),
         "source_kind": c.row.source_kind,
-        "source_ref": shared_source_ref(item.data, item.id, course_id),
+        "source_ref": shared_source_ref("event", item.data, item.id, course_id),
     }
     out = await deps.call(
         ctx, "schedule.event.create_many", {"program_id": program_id, "events": [event]}
@@ -420,7 +420,7 @@ async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
         "priority": data.get("priority") if data.get("priority") != "none" else None,
         "course_id": course_id,
         "source_kind": task_source_kind(c.row.source_kind),
-        "source_ref": shared_source_ref(item.data, item.id, course_id)[:200],
+        "source_ref": shared_source_ref("task", item.data, item.id, course_id),
     }
     out = await deps.call(
         ctx, "tasks.item.create_many", {"program_id": program_id, "items": [task]}

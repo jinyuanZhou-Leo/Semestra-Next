@@ -426,17 +426,21 @@ def _ics_event(
     }
 
 
-def shared_source_ref(data: dict[str, Any], item_id: str, course_id: str | None) -> str:
-    """The source of a task or event as it is written. Those are told apart across all of the
-    user's (or the Program's) courses, while a syllabus names a date only within its course, so
-    its ref gets the course: importing the same syllabus again, into the wizard's new course or
-    the gradebook, finds what the first import made."""
+# How long a written source ref may be (M05 tasks, M04 events).
+SOURCE_REF_LIMIT = {"task": 200, "event": 500}
+
+
+def shared_source_ref(type_: str, data: dict[str, Any], item_id: str, course_id: str | None) -> str:
+    """The source of a task or event exactly as it is written (and looked up when read again).
+    Those are told apart across all of the user's (or the Program's) courses, while a syllabus
+    names a date only within its course, so its ref gets the course: importing the same syllabus
+    again, into the wizard's new course or the gradebook, finds what the first import made."""
     ref = data.get("source_ref")
     if not ref:
-        return f"import:{item_id}"
-    if course_id is not None and ref.startswith("syllabus:"):
-        return f"syllabus:{course_id}:{ref.removeprefix('syllabus:')}"
-    return ref
+        ref = f"import:{item_id}"
+    elif course_id is not None and ref.startswith("syllabus:"):
+        ref = f"syllabus:{course_id}:{ref.removeprefix('syllabus:')}"
+    return ref[: SOURCE_REF_LIMIT[type_]]
 
 
 def task_source_kind(session_kind: str) -> str:
