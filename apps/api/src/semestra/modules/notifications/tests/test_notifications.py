@@ -350,23 +350,17 @@ async def test_the_daily_summary_names_what_today_holds(
     ]
     section = {"term_id": term, "type_code": "LEC", "section_code": "LEC0101", "meetings": meetings}
     await call(client, "POST", f"/courses/{course_id}/sections:batch", json={"sections": [section]})
-    await call(
-        client, "POST", f"/programs/{pid}/event-types", json={"code": "EXAM", "name": "Exam"}
-    )
-    for title, start, type_code in (
-        ("Career fair", "2026-01-16T15:00", None),
-        ("Final", "2026-01-19T09:00", "EXAM"),
-        ("Later final", "2026-01-21T09:00", "EXAM"),  # more than 3 days ahead
-    ):
-        event = {"title": title, "start_at": start, "end_at": start[:-5] + "23:00"}
-        await call(
-            client, "POST", f"/programs/{pid}/events", json={**event, "type_code": type_code}
-        )
+    fair = {"title": "Career fair", "start_at": "2026-01-16T15:00", "end_at": "2026-01-16T17:00"}
+    await call(client, "POST", f"/programs/{pid}/events", json=fair)
     book = await call(client, "GET", f"/courses/{course_id}/gradebook")
     exam = next(c["id"] for c in book["categories"] if c["key"] == "exam")
     midterm = {"title": "Midterm", "weight": 30, "category_id": exam,
                "due_date": "2026-01-17", "due_time": "18:00:00"}  # fmt: skip
     await call(client, "POST", f"/courses/{course_id}/assessments", json=midterm)
+    for title, due in (("Final", "2026-01-19"), ("Later final", "2026-01-21")):  # Later: 5 days
+        final = {"title": title, "weight": 40, "category_id": exam, "due_date": due,
+                 "due_time": "09:00:00"}  # fmt: skip
+        await call(client, "POST", f"/courses/{course_id}/assessments", json=final)
     # An exam already written waits for its grade: not overdue.
     written = {"title": "Quiz 1", "weight": 10, "category_id": exam, "due_date": "2026-01-12"}
     await call(client, "POST", f"/courses/{course_id}/assessments", json=written)
@@ -384,7 +378,7 @@ async def test_the_daily_summary_names_what_today_holds(
     assert message["body"].split("\n") == [
         "First class 9:10 AM APS105H1 LEC · BA 1130",
         "Due today: Quiz prep, Lab report, Essay and 1 more",
-        "Exams: APS105H1 · Midterm (tomorrow 6:00 PM), Final (Mon 9:00 AM)",
+        "Exams: APS105H1 · Midterm (tomorrow 6:00 PM), APS105H1 · Final (Mon 9:00 AM)",
         "1 task overdue",
     ]
 

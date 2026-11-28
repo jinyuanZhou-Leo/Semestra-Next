@@ -4,7 +4,7 @@ Its title counts today's classes, events and to-dos due; its lines name the firs
 time and place, the to-dos due today, the exams of the next days and how many to-dos are overdue.
 A line with nothing to say is left out, and a day with nothing today and no exam ahead sends
 nothing (overdue to-dos alone do not make a summary every morning). An exam is an assessment
-in the "exam" category (by its to-do) or a one-off event of type `EXAM`. To-dos the platform
+in the gradebook's "exam" category, by its to-do. To-dos the platform
 shows handed in are left out (`lms.assignment.hand_in`)."""
 
 from dataclasses import dataclass
@@ -22,7 +22,6 @@ from semestra.modules.tasks import service as tasks
 # Exams this many days after today are named too.
 EXAM_DAYS = 3
 EXAM_CATEGORY = "exam"
-EXAM_TYPE = "EXAM"
 # To-dos due today named before "and N more".
 NAMED = 3
 
@@ -53,32 +52,22 @@ async def message(
     local = ctx.now.astimezone(zone)
     today = local.date()
     day_end = datetime.combine(today + timedelta(days=1), time(), tzinfo=zone)
-    exams_end = day_end + timedelta(days=EXAM_DAYS)
 
-    # Classes and events still to come today, and exam events up to `EXAM_DAYS` ahead.
+    # Classes and events still to come today.
     occurrences = [
         o
         for o in await collect(
             ctx,
-            OccurrenceQuery(program.id, ctx.now, exams_end),
+            OccurrenceQuery(program.id, ctx.now, day_end),
             CALENDAR,
             ("class", "event"),
         )
         if o.status not in ("cancelled", "done")
     ]
     # All-day classes and events have no time to name and are not counted, as in the reminders.
-    classes = [
-        o for o in occurrences if o.kind == "class" and o.start_at < day_end and not o.all_day
-    ]
+    classes = [o for o in occurrences if o.kind == "class" and not o.all_day]
+    events = sum(1 for o in occurrences if o.kind == "event" and not o.all_day)
     exams: list[_Due] = []
-    events = 0
-    for o in occurrences:
-        if o.kind != "event":
-            continue
-        if (o.type_code or "").upper() == EXAM_TYPE:
-            exams.append(_Due(o.title, o.start_at.astimezone(zone), not o.all_day))
-        elif o.start_at < day_end and not o.all_day:
-            events += 1
 
     rows = await tasks.program_rows(
         ctx, program.id, open_only=True, due_to=today + timedelta(days=EXAM_DAYS)
