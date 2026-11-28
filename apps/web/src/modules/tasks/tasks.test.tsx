@@ -228,8 +228,21 @@ test('a checked-off task waits in place, can be unchecked, and is then completed
 })
 test('text pasted into a new task can be read for its dates instead, in the import dialog', async () => {
   server.use(
+    // An earlier import of pasted text still waits for review: new text starts its own.
     http.get(`${API}/programs/:programId/imports`, () =>
-      HttpResponse.json({ items: [], next_cursor: null }),
+      HttpResponse.json({
+        items: [
+          {
+            id: 's1',
+            program_id: 'p1',
+            source_kind: 'text',
+            source_meta: { only: 'dates' },
+            target: { kind: 'term', term_id: null },
+            status: 'ready',
+          },
+        ],
+        next_cursor: null,
+      }),
     ),
     http.get(`${API}/ai/status`, () =>
       HttpResponse.json({
@@ -249,7 +262,18 @@ test('text pasted into a new task can be read for its dates instead, in the impo
   expect(await screen.findByText('Read chapter 3')).toBeTruthy()
   await userEvent.click(screen.getAllByRole('button', { name: 'New task' })[0]!)
   const pasted = 'Midterm: Oct 20\nLab 2 due Oct 24'
-  await userEvent.click(screen.getByRole('textbox', { name: 'New task' }))
+  const title = screen.getByRole('textbox', { name: 'New task' })
+  await userEvent.click(title)
+  await userEvent.paste('Old announcement\nQuiz Friday')
+  expect(screen.getByRole('button', { name: 'Import from this text' })).toBeInTheDocument()
+  // Editing the title withdraws the offer: it was for what the paste put there.
+  await userEvent.type(title, '!')
+  expect(screen.queryByRole('button', { name: 'Import from this text' })).toBeNull()
+  await userEvent.clear(title)
+  await userEvent.type(title, 'Buy milk')
+  expect(screen.queryByRole('button', { name: 'Import from this text' })).toBeNull()
+
+  await userEvent.clear(title)
   await userEvent.paste(pasted)
   await act(() => userEvent.click(screen.getByRole('button', { name: 'Import from this text' })))
 

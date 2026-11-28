@@ -157,6 +157,8 @@ class ExistingCourse:
     code: str | None
     title: str
     fields: dict[str, Any]
+    # The terms it runs in: a text read for its dates matches only the target term's courses.
+    term_ids: Sequence[str] = ()
 
 
 @dataclass
@@ -173,6 +175,8 @@ class BuildContext:
     # Each course's categories as `(key, name)` by id; "" is what a new course starts with.
     categories: dict[str, list[tuple[str, str]]] = field(default_factory=lambda: {})
     source_kind: str = "syllabus"
+    # The term the import is about: the target term, or the target course's latest one.
+    term_id: str | None = None
 
 
 class Builder:

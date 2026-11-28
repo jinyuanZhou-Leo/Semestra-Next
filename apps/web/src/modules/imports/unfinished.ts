@@ -82,9 +82,13 @@ export function useUnfinishedImport(
   return key ? list.find((session) => matchesKey(session, key)) : undefined
 }
 
-/** What a file or text import's request starts, as a key. */
+/**
+ * What a file or text import's request starts, as a key; none when the request brings its own
+ * text (pasted into a new to-do): that is a new import, never one left unfinished at the entry.
+ */
 export function requestKey(request: ImportRequest): ImportKey | null {
   if (request.source === 'session' || request.source === 'picker') return null
+  if (request.text) return null
   return {
     source: request.source,
     target: request.target,

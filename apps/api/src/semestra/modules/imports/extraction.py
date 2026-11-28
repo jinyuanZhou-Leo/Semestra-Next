@@ -88,9 +88,16 @@ class MeetingX(BaseModel):
 
 class ImportantDateX(BaseModel):
     title: E[str] = Field(default_factory=E[str])
+    course: E[str] = Field(
+        default_factory=E[str],
+        description="The course code or name it is for, when the text names one",
+    )
     date_text: E[str] = Field(default_factory=E[str], description="As written")
     date: E[Day] = Field(default_factory=E[Day], description="YYYY-MM-DD when stated")
     kind: E[DateKind] = Field(default_factory=E[DateKind])
+    start_time: E[time] = Field(default_factory=E[time], description="HH:MM, 24-hour, if stated")
+    end_time: E[time] = Field(default_factory=E[time], description="HH:MM, 24-hour, if stated")
+    location: E[str] = Field(default_factory=E[str])
 
 
 class SyllabusExtraction(BaseModel):
@@ -115,28 +122,6 @@ class TimetableExtraction(BaseModel):
     cells: list[TimetableCellX] = Field(default_factory=list, description="One per class block")
 
 
-DatedKind = Literal["deadline", "exam", "event", "no_class"]
-
-
-class DatedX(BaseModel):
-    title: E[str] = Field(
-        default_factory=E[str], description="What is due or happens, e.g. 'Lab 3 report'"
-    )
-    course: E[str] = Field(
-        default_factory=E[str], description="The course code or name it is for, when stated"
-    )
-    kind: E[DatedKind] = Field(default_factory=E[DatedKind])
-    date_text: E[str] = Field(default_factory=E[str], description="The date as written")
-    date: E[Day] = Field(default_factory=E[Day], description="YYYY-MM-DD when stated")
-    start_time: E[time] = Field(default_factory=E[time], description="HH:MM, 24-hour")
-    end_time: E[time] = Field(default_factory=E[time], description="HH:MM, 24-hour")
-    location: E[str] = Field(default_factory=E[str])
-
-
-class DatesExtraction(BaseModel):
-    items: list[DatedX] = Field(default_factory=list, description="One per deadline or event")
-
-
 SYLLABUS_INSTRUCTIONS = """Extract the course information from this course syllabus (or pasted \
 text about a course): the course itself, its grading scheme (categories and individual \
 assessments with weights and deadlines), its weekly class meetings and important dates.
@@ -152,12 +137,16 @@ lab...), section, weekday (1 = Monday .. 7 = Sunday), start and end time (24-hou
 location. Use the [image N] number as the evidence page. Do not invent blocks that are not shown."""
 
 DATES_INSTRUCTIONS = """List every deadline and dated event this text states (an email, an \
-announcement, a course page or notes): what is due or happens, the course it is for when the text \
-names one, and its kind: `deadline` (something to hand in or do by a date), `exam` (a test or \
-exam), `no_class` (a class that is cancelled) or `event` (anything else on a date: a talk, a lab \
-session, office hours on one day). Keep the date as written in `date_text` and also give `date` \
-when the text states a calendar date; give times only when stated. Only list what the text \
-states, never guess, and list each thing once."""
+announcement, a course page or notes) as `important_dates`: what is due or happens, the course it \
+is for when the text names one, and its kind: `deadline` (something to hand in or do by a date), \
+`exam` (a test or exam), `no_class` (a class that is cancelled) or `other` (anything else on a \
+date: a talk, a lab session, office hours on one day). Keep the date as written in `date_text` and \
+also give `date`, resolving dates relative to today ("this Friday", "tomorrow") against the date \
+below; give times only when stated. Only list what the text states, never guess, and list each \
+thing once."""
+
+# Of a syllabus, a dates import reads only the dates (M08 §4.4).
+DATES_PARTS = (("important_dates",),)
 
 # A syllabus is read in three requests side by side: the whole schema is too large for strict
 # structured output (M06 `extract`). Updating the course info reads only the first.
@@ -445,101 +434,55 @@ def _syllabus_dates(
     ref: str,
     titles: set[str],
 ) -> None:
-    """Important dates: deadlines become tasks, "no class" days cancel meetings, the rest are
-    events. One already added as an assessment is skipped."""
+    """A syllabus's important dates, all of its course."""
+    _dated_items(ext.important_dates, ctx, builder, source, lambda _: ref, titles)
+
+
+def _dated_items(
+    found: Sequence[ImportantDateX],
+    ctx: BuildContext,
+    builder: Builder,
+    source: dict[str, str | None],
+    course_of: Callable[[ImportantDateX], str | None],
+    titles: set[str],
+) -> None:
+    """Dated items, of a syllabus or of a text (`only: dates`), by one set of rules: deadlines
+    become tasks, "no class" days cancel the meetings of the same import, the rest are events.
+    One that is an assessment of this import (`titles`) is skipped; a deadline that is an
+    assessment of its course already comes unchecked: that assessment has its own task."""
     refs: Counter[str] = Counter()
-    for d in ext.important_dates:
+    for d in found:
         name = _text(d.title)
         if not name or norm_title(name) in titles:
             continue  # already an assessment
+        ref = course_of(d)
         fields = _Fields(source)
         fields.put("title", d.title, name[:200])
-        # Tasks are kept apart per user and events per Program, so the commit adds the course.
+        # Tasks are kept apart per user and events per Program, so the commit adds the course;
+        # without the date, so a deadline that moved is the same one when imported again.
         fields.data["source_ref"] = _source_ref(norm_title(name), refs)
+        if ref is not None:
+            fields.data["course_ref"] = ref
         date_text = _text(d.date_text)
         if date_text:
             fields.put("date_text", d.date_text, date_text[:200])
         resolved = dates.resolve(date_text, ctx.term)
         day = resolved or d.date.value
         said = d.date_text if resolved else d.date  # where the date comes from
+        start, end = d.start_time.value, d.end_time.value
         kind = d.kind.value or "other"
         if kind == "deadline":
-            fields.data["course_ref"] = ref
             if day is not None:
                 fields.put("due_date", said, day)
+                if start is not None:
+                    fields.put("due_time", d.start_time)
             # A task calls it due_text; its source moves with it.
             if "date_text" in fields.data:
                 fields.data["due_text"] = fields.data.pop("date_text")
             if "date_text" in fields.evidence:
                 fields.evidence["due_text"] = fields.evidence.pop("date_text")
-            builder.add("task", fields.data, evidence=fields.evidence, confidence=fields.confidence)
-            continue
-        if kind == "no_class" and day is not None and _cancel_meetings(builder, ref, day):
-            continue  # "no class on Oct 14": a cancelled date of the course's meetings
-        fields.data.update(course_ref=ref, kind=kind, all_day=True)
-        if kind == "exam" and "EXAM" in {c.upper() for c in ctx.type_codes}:
-            fields.data["type_code"] = "EXAM"
-        if day is not None:
-            fields.put("date", said, day)
-        builder.add("event", fields.data, evidence=fields.evidence, confidence=fields.confidence)
-
-
-def _dated_course(item: DatedX, ctx: BuildContext) -> str | None:
-    """The existing course a dated item is for: the target course, else the one course of the
-    Program the text clearly names ("APS105" for APS105H1, or its title); dates never create
-    courses."""
-    if ctx.target_course_id is not None:
-        return f"course:{ctx.target_course_id}"
-    said = _text(item.course)
-    if not said:
-        return None
-    scored = sorted(
-        ((academics_rules.match_score(said, c.code, None, c.title), c.id) for c in ctx.courses),
-        reverse=True,
-    )
-    if not scored or scored[0][0] < COURSE_MATCH:
-        return None
-    if len(scored) > 1 and scored[1][0] == scored[0][0]:
-        return None  # two courses fit as well: the user picks in the review
-    return f"course:{scored[0][1]}"
-
-
-# `academics.rules.match_score` of a course the text names: a prefix of its code or title words.
-COURSE_MATCH = 0.85
-
-
-def from_dates(
-    ext: DatesExtraction, ctx: BuildContext, builder: Builder, source: dict[str, str | None]
-) -> int:
-    """Deadlines and dated events of a text (M08 §4.3, `only: dates`): deadlines become tasks,
-    the rest events of the course it names (or of the term). A deadline that is an assessment
-    of its course already is added unchecked: that assessment has its own task."""
-    before = len(builder.items)
-    for item in ext.items:
-        name = _text(item.title)
-        if not name:
-            continue
-        ref = _dated_course(item, ctx)
-        fields = _Fields(source)
-        fields.put("title", item.title, name[:200])
-        if ref is not None:
-            fields.data["course_ref"] = ref
-        date_text = _text(item.date_text)
-        resolved = dates.resolve(date_text, ctx.term)
-        day = resolved or item.date.value
-        said = item.date_text if resolved else item.date
-        normalized = norm_title(name)
-        fields.data["source_ref"] = f"text:{ref or ''}:{normalized}:{day or date_text or ''}"[:500]
-        kind = item.kind.value or "event"
-        if kind == "deadline":
-            if date_text:
-                fields.put("due_text", item.date_text, date_text[:200])
-            if day is not None:
-                fields.put("due_date", said, day)
-                if item.start_time.value is not None:
-                    fields.put("due_time", item.start_time)
-            course_id = ref.removeprefix("course:") if ref else ""
-            known = normalized in ctx.existing_assessments.get(course_id, set())
+            course_id = ref.removeprefix("course:") if ref and ref.startswith("course:") else ""
+            known = norm_title(name) in ctx.existing_assessments.get(course_id, set())
             builder.add(
                 "task",
                 fields.data,
@@ -548,22 +491,57 @@ def from_dates(
                 decision="reject" if known else "accept",
             )
             continue
-        if date_text:
-            fields.put("date_text", item.date_text, date_text[:200])
-        if day is not None:
-            fields.put("date", said, day)
-        start, end = item.start_time.value, item.end_time.value
+        if kind == "no_class" and day is not None and ref and _cancel_meetings(builder, ref, day):
+            continue  # "no class on Oct 14": a cancelled date of the course's meetings
+        fields.data["kind"] = kind
         if start is not None and kind != "no_class":
-            fields.put("start_time", item.start_time)
+            fields.put("start_time", d.start_time)
             if end is not None and end > start:
-                fields.put("end_time", item.end_time)
+                fields.put("end_time", d.end_time)
         fields.data["all_day"] = "start_time" not in fields.data
-        fields.data["kind"] = {"event": "other"}.get(kind, kind)
         if kind == "exam" and "EXAM" in {c.upper() for c in ctx.type_codes}:
             fields.data["type_code"] = "EXAM"
-        if loc := _text(item.location):
-            fields.put("location", item.location, loc[:200])
+        if day is not None:
+            fields.put("date", said, day)
+        if loc := _text(d.location):
+            fields.put("location", d.location, loc[:200])
         builder.add("event", fields.data, evidence=fields.evidence, confidence=fields.confidence)
+
+
+def _dated_course(item: ImportantDateX, ctx: BuildContext) -> str | None:
+    """The course a dated item of a text is for: the one course of the term the text clearly
+    names ("APS105" for APS105H1, or its title), else the target course; dates never create
+    courses. Only the term's courses are candidates, so a course taken before never matches."""
+    fallback = f"course:{ctx.target_course_id}" if ctx.target_course_id else None
+    said = _text(item.course)
+    if not said:
+        return fallback
+    scored = sorted(
+        (
+            (academics_rules.match_score(said, c.code, None, c.title), c.id)
+            for c in ctx.courses
+            if ctx.term_id is None or ctx.term_id in c.term_ids
+        ),
+        reverse=True,
+    )
+    if not scored or scored[0][0] < COURSE_MATCH:
+        return fallback
+    if len(scored) > 1 and scored[1][0] == scored[0][0]:
+        return fallback  # two courses fit as well: the user picks in the review
+    return f"course:{scored[0][1]}"
+
+
+# `academics.rules.match_score` of a course the text names: a prefix of its code or title words.
+COURSE_MATCH = 0.85
+
+
+def from_dates(
+    ext: SyllabusExtraction, ctx: BuildContext, builder: Builder, source: dict[str, str | None]
+) -> int:
+    """The dated items of a text or document read for its dates only (M08 §4.4, `only: dates`),
+    by the syllabus's rules, each of the course it names."""
+    before = len(builder.items)
+    _dated_items(ext.important_dates, ctx, builder, source, lambda d: _dated_course(d, ctx), set())
     return len(builder.items) - before
 
 
@@ -661,12 +639,14 @@ async def extract_dates(
     ctx: Ctx,
     pages: Sequence[ai.PageText],
     *,
+    today: date,
     images: Sequence[ai.Image] = (),
     label: str,
     source_ref: str,
     on_segment: Callable[[int, int], Awaitable[None]] | None = None,
-) -> DatesExtraction:
-    """The deadlines and dated events of a text or document (`only: dates`)."""
+) -> SyllabusExtraction:
+    """The dated items of a text or document (`only: dates`): a syllabus's important dates,
+    relative ones read against `today` (the Program's)."""
     purpose: ai.Purpose = "extraction"
     if images:
         if await ai.available(ctx, "vision"):
@@ -678,13 +658,14 @@ async def extract_dates(
     result = await run_extract(
         ctx,
         purpose,
-        DatesExtraction,
+        SyllabusExtraction,
         texts=pages,
         images=images,
-        instructions=DATES_INSTRUCTIONS,
+        instructions=f"{DATES_INSTRUCTIONS}\nToday is {today:%A, %Y-%m-%d}.",
         source_module="imports",
         source_ref=source_ref,
         label=label,
+        parts=DATES_PARTS,
         on_segment=on_segment,
     )
     return result.value

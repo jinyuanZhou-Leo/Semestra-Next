@@ -105,6 +105,7 @@ async def build_context(ctx: Ctx, row: ImportsSession) -> build.BuildContext:
                 "description": c.description,
                 "website_url": c.website_url,
             },
+            term_ids=c.term_ids,
         )
         for c in courses
     ]
@@ -128,6 +129,8 @@ async def build_context(ctx: Ctx, row: ImportsSession) -> build.BuildContext:
             for course_id in [None, *ids]
         },
         source_kind=row.source_kind,
+        term_id=target.term_id
+        or next((c.end_term_id for c in courses if c.id == target.course_id), None),
     )
 
 

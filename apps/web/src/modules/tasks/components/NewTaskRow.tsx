@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { ClipboardPaste } from 'lucide-react'
+import { Button } from '@/ui/button'
 import { importableText, importPastedText, type NewTaskPlace, newTaskBody } from '../new-task'
 import { focusAt, useEditorExit } from './editor-exit'
 import { useNewTaskDraft } from '../draft'
@@ -92,8 +93,10 @@ function NewTaskEditor({
   const titleRef = useRef<HTMLInputElement>(null)
   const closed = useRef(false)
   const [notes, setNotes] = useState('')
-  // Pasted text that reads like more than a title: offered for import while it is in the title.
-  const [pasted, setPasted] = useState<string | null>(null)
+  // Pasted text that reads like more than a title, offered for import while the title is still
+  // what the paste made it: `text` is that title with the line breaks the input dropped, `title`
+  // the input's value right after the paste (null until its change arrives).
+  const [pasted, setPasted] = useState<{ text: string; title: string | null } | null>(null)
   const draft = useNewTaskDraft(place.initial, {
     courses,
     timezone,
@@ -128,7 +131,7 @@ function NewTaskEditor({
     finish(false)
     importPastedText(programId, { courseId: draft.values.course_id, termId: place.termId }, text)
   }
-  const offered = pasted !== null && draft.title !== '' ? pasted : null
+  const offered = pasted !== null && pasted.title === draft.title ? pasted.text : null
   const keys = (event: React.KeyboardEvent, enterAdds: boolean) => {
     if (event.nativeEvent.isComposing) return
     if (event.key === 'Enter' && (enterAdds || event.metaKey || event.ctrlKey)) {
@@ -160,11 +163,19 @@ function NewTaskEditor({
           )}
           value={draft.title}
           maxLength={TITLE_MAX}
-          onChange={(event) => draft.setTitle(event.target.value)}
+          onChange={(event) => {
+            const title = event.target.value
+            draft.setTitle(title)
+            // The paste's own change fixes the title it made; any later edit withdraws the offer.
+            if (pasted?.title === null) setPasted({ text: pasted.text, title })
+            else if (pasted) setPasted(null)
+          }}
           onKeyDown={(event) => keys(event, true)}
           onPaste={(event) => {
             const text = event.clipboardData.getData('text/plain')
-            setPasted(importableText(text) ? text : null)
+            const { value, selectionStart, selectionEnd } = event.currentTarget
+            const whole = `${value.slice(0, selectionStart ?? value.length)}${text}${value.slice(selectionEnd ?? value.length)}`
+            setPasted(importableText(text) ? { text: whole, title: null } : null)
           }}
         />
         <div
@@ -174,19 +185,17 @@ function NewTaskEditor({
           )}
         >
           <div className="min-h-0 overflow-hidden">
-            <button
-              type="button"
+            <Button
+              variant="link"
+              size="xs"
               tabIndex={offered ? 0 : -1}
               aria-hidden={!offered}
-              className={cn(
-                'flex items-center gap-1.5 py-0.5 font-medium text-primary outline-none hover:underline focus-visible:underline',
-                compact ? 'text-xs' : 'text-sm',
-              )}
+              className={cn('h-auto px-0 py-0.5', !compact && 'text-sm')}
               onClick={() => offered && importPasted(offered)}
             >
-              <ClipboardPaste aria-hidden className={compact ? 'size-3.5' : 'size-4'} />
+              <ClipboardPaste aria-hidden data-icon="inline-start" />
               {m.tasks_import_pasted()}
-            </button>
+            </Button>
           </div>
         </div>
         <textarea

@@ -1332,24 +1332,39 @@ async def test_assistant_cards_count_what_a_decision_changes(app: FastAPI, api: 
 async def test_pasted_text_dates_become_tasks_and_events(
     api: Api, fake_ai: list[dict[str, Any]], run_jobs
 ):
-    """`only: dates` (pasted into the to-do quick add): deadlines are to-dos and the rest events,
-    of the course the text names; a deadline that is an assessment already comes unchecked."""
+    """`only: dates` (pasted into the to-do quick add): the syllabus's rules for dates, each of
+    the term's course the text names; a deadline that is an assessment already comes unchecked,
+    and a deadline that moved is the same one when the text is imported again."""
     program_id = await api.program()
+    fall = await api.call(
+        "POST", f"/programs/{program_id}/terms",
+        json={"name": "Fall 2025", "start_date": "2025-09-02", "end_date": "2025-12-05"},
+    )  # fmt: skip
     term_id = await api.term(program_id)
     course = await api.course(program_id, term_id)
+    other = await api.course(program_id, term_id, code="MAT188H1", title="Linear Algebra")
+    # Taken before: a text about this term never means it.
+    await api.course(
+        program_id, fall["term"]["id"], code="CHE112H1", title="Physical Chemistry"
+    )  # fmt: skip
     await api.call("POST", f"/courses/{course['id']}/assessments", json={"title": "Lab 1"})
-    fake_ai.append({
-        "items": [
+    read = {
+        "important_dates": [
             {"title": ev("Lab 2 report"), "course": ev("APS105"), "kind": ev("deadline"),
              "date": ev("2026-02-06"), "start_time": ev("23:59")},
             {"title": ev("Lab 1"), "course": ev("APS105"), "kind": ev("deadline"),
              "date_text": ev("Week 3, Friday")},
+            {"title": ev("Problem set 4"), "course": ev("MAT188"), "kind": ev("deadline"),
+             "date": ev("2026-02-10")},
             {"title": ev("Midterm"), "course": ev("Computer Fundamentals"), "kind": ev("exam"),
              "date": ev("2026-03-03"), "start_time": ev("18:00"), "end_time": ev("20:00"),
              "location": ev("EX100")},
-            {"title": ev("Career fair"), "kind": ev("event"), "date": ev("2026-01-20")},
+            {"title": ev("Review session"), "course": ev("Physical Chemistry"),
+             "kind": ev("other"), "date": ev("2026-02-12")},
+            {"title": ev("Career fair"), "kind": ev("other"), "date": ev("2026-01-20")},
         ]
-    })  # fmt: skip
+    }  # fmt: skip
+    fake_ai.append(read)
     # Without a term: the Program's current one.
     session = await api.create(
         program_id, source_kind="text", target={"kind": "term"}, text="Hi all, ...",
@@ -1359,8 +1374,7 @@ async def test_pasted_text_dates_become_tasks_and_events(
     await run_jobs()
     session = await api.call("GET", f"/imports/{session['id']}")
     assert session["status"] == "ready"
-    assert {i["type"] for i in session["items"]} == {"task", "event"}
-    lab2, lab1 = by_type(session, "task")
+    lab2, lab1, pset = by_type(session, "task")
     ref = f"course:{course['id']}"
     assert lab2["data"] | {"source_ref": None} == {
         "course_ref": ref, "title": "Lab 2 report", "due_date": "2026-02-06",
@@ -1368,22 +1382,45 @@ async def test_pasted_text_dates_become_tasks_and_events(
     }  # fmt: skip
     assert lab2["decision"] == "accept"
     assert (lab1["data"]["due_date"], lab1["decision"]) == ("2026-01-23", "reject")
-    midterm, fair = by_type(session, "event")
+    assert pset["data"]["course_ref"] == f"course:{other['id']}"
+    midterm, review, fair = by_type(session, "event")
     assert midterm["data"]["course_ref"] == ref  # named by its title
     assert (midterm["data"]["kind"], midterm["data"]["all_day"]) == ("exam", False)
     assert midterm["data"]["location"] == "EX100"
+    assert "course_ref" not in review["data"]  # last term's course is no candidate
     assert "course_ref" not in fair["data"]
     assert fair["data"]["all_day"] is True
 
     done = await api.commit(session["id"])
-    assert (done["created"], done["failed"]) == (3, 0)
+    assert (done["created"], done["failed"]) == (5, 0)
     tasks = await api.call("GET", f"/programs/{program_id}/tasks")
     lab = next(t for t in tasks["items"] if t["title"] == "Lab 2 report")
     assert lab["course_id"] == course["id"]
     events = await api.call(
         "GET", f"/programs/{program_id}/events", params={"start": "2026-01-01", "end": "2026-04-01"}
     )
-    assert sorted(e["title"] for e in events["items"]) == ["Career fair", "Midterm"]
+    assert sorted(e["title"] for e in events["items"]) == [
+        "Career fair",
+        "Midterm",
+        "Review session",
+    ]
+
+    # On a course page, a text naming another course of the term is for that course; the lab
+    # moved a week: imported again it is the same to-do, not a second one.
+    read["important_dates"][0]["date"] = ev("2026-02-13")
+    fake_ai.append(read)
+    again = await api.create(
+        program_id, source_kind="text", target={"kind": "course", "course_id": course["id"]},
+        text="Hi all, ...", source_meta={"only": "dates"},
+    )  # fmt: skip
+    await run_jobs()
+    again = await api.call("GET", f"/imports/{again['id']}")
+    lab2, _, pset = by_type(again, "task")
+    assert pset["data"]["course_ref"] == f"course:{other['id']}"
+    assert by_type(again, "event")[1]["data"]["course_ref"] == ref  # names none it knows
+    await api.commit(again["id"])
+    tasks = await api.call("GET", f"/programs/{program_id}/tasks")
+    assert [t["title"] for t in tasks["items"]].count("Lab 2 report") == 1
 
     # Dates are read from text and documents only.
     err = await api.create(
