@@ -58,5 +58,33 @@ function PageFileDrop({ scope, pageId }: { scope: Scope; pageId: string }) {
   }
   const types = useFileDrag(onDrop, drops.length > 0)
   const drop = types && drops.find((d) => types.every((type) => accepts(d.accept, { type })))
-  return drop ? <FileDropOverlay label={drop.label()} className="inset-x-4 top-2 bottom-3" /> : null
+  if (!drop) return null
+  return (
+    <div ref={fitToVisiblePage} className="pointer-events-none fixed z-20">
+      <FileDropOverlay label={drop.label()} className="inset-0" />
+    </div>
+  )
+}
+
+/**
+ * Lays the drop overlay over the part of the page that is on screen: within the page's padding,
+ * and only as tall as the scrolling area shows of it, so the frame never runs past the window.
+ */
+function fitToVisiblePage(el: HTMLDivElement | null) {
+  const page = el?.parentElement
+  if (!el || !page) return
+  let scroller: HTMLElement | null = page
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+    scroller = scroller.parentElement
+  }
+  const box = page.getBoundingClientRect()
+  const view = scroller?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight)
+  const top = Math.max(box.top, view.top) + 8
+  const bottom = Math.min(box.bottom, view.bottom) - 12
+  Object.assign(el.style, {
+    left: `${box.left + 16}px`,
+    width: `${box.width - 32}px`,
+    top: `${top}px`,
+    height: `${Math.max(bottom - top, 0)}px`,
+  })
 }
