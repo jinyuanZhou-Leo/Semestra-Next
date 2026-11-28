@@ -25,8 +25,11 @@ export type CourseData = {
 }
 
 export type FieldChange = { old?: unknown; new?: unknown; apply?: boolean }
-/** `course_patch`: the existing course and its changed fields. */
-export type CoursePatchData = { course_id: string; changes: Record<string, FieldChange> }
+/**
+ * Any `*_patch`: an existing thing (a course, or a to-do or event an earlier import made) and its
+ * changed fields; `label` names a to-do or event as it is now.
+ */
+export type PatchData = { label?: string; changes: Record<string, FieldChange> }
 
 export type MeetingData = {
   course_ref: string

@@ -10776,7 +10776,9 @@
                       "category",
                       "assessment",
                       "task",
-                      "course_patch"
+                      "course_patch",
+                      "task_patch",
+                      "event_patch"
                     ],
                     "type": "string"
                   }
@@ -16652,6 +16654,48 @@
               "title": "Term Id"
             },
             "description": "Only this term's events"
+          },
+          {
+            "name": "source_kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With source_refs: the importer the refs belong to",
+              "title": "Source Kind"
+            },
+            "description": "With source_refs: the importer the refs belong to"
+          },
+          {
+            "name": "source_refs",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "maxItems": 500
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the events imported with these refs (of source_kind), e.g. the ones an import would update",
+              "title": "Source Refs"
+            },
+            "description": "Only the events imported with these refs (of source_kind), e.g. the ones an import would update"
           }
         ],
         "responses": {
@@ -19408,6 +19452,53 @@
               "title": "Sort"
             },
             "description": "Order of the result"
+          },
+          {
+            "name": "source_kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "lms",
+                    "syllabus",
+                    "agent",
+                    "manual"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With source_refs: the importer the refs belong to",
+              "title": "Source Kind"
+            },
+            "description": "With source_refs: the importer the refs belong to"
+          },
+          {
+            "name": "source_refs",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "maxItems": 500
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the tasks imported with these refs (of source_kind), e.g. the ones an import would update",
+              "title": "Source Refs"
+            },
+            "description": "Only the tasks imported with these refs (of source_kind), e.g. the ones an import would update"
           },
           {
             "name": "fields",
@@ -23812,7 +23903,9 @@
                     "category",
                     "assessment",
                     "task",
-                    "course_patch"
+                    "course_patch",
+                    "task_patch",
+                    "event_patch"
                   ]
                 },
                 "type": "array"
@@ -30393,7 +30486,9 @@
               "category",
               "assessment",
               "task",
-              "course_patch"
+              "course_patch",
+              "task_patch",
+              "event_patch"
             ],
             "title": "Type"
           },

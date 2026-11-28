@@ -3746,7 +3746,9 @@ export const BulkDecideInputBodySchema = {
                             'category',
                             'assessment',
                             'task',
-                            'course_patch'
+                            'course_patch',
+                            'task_patch',
+                            'event_patch'
                         ]
                     },
                     type: 'array'
@@ -10432,7 +10434,9 @@ export const ImportItemSchema = {
                 'category',
                 'assessment',
                 'task',
-                'course_patch'
+                'course_patch',
+                'task_patch',
+                'event_patch'
             ],
             title: 'Type'
         },

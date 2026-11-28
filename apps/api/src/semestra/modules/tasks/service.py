@@ -897,6 +897,10 @@ async def query_tasks(ctx: Ctx, inp: TaskQueryInput) -> TaskPage:
         )
     else:
         stmt = stmt.where(_view_where("completed", now_local.date(), open_=False, done=True))
+    if inp.source_refs is not None:
+        stmt = stmt.where(
+            TasksItem.source_kind == inp.source_kind, TasksItem.source_ref.in_(inp.source_refs)
+        )
     stmt = _due_range(stmt, inp.due_from, inp.due_to).order_by(*_order_by(inp.sort, inp.view))
     offset = int(inp.cursor) if inp.cursor and inp.cursor.isdigit() else 0
     if inp.search or (inp.sort == "title" and inp.view != "completed"):

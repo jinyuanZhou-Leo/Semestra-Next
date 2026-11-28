@@ -232,6 +232,16 @@ class TaskQueryInput(BaseModel):
         "(ignored by the completed view)",
     )
     sort: Sort = Field(default="manual", description="Order of the result")
+    source_kind: SourceKind | None = Field(
+        default=None, description="With source_refs: the importer the refs belong to"
+    )
+    source_refs: (
+        Annotated[list[Annotated[str, Field(max_length=200)]], Field(max_length=500)] | None
+    ) = Field(
+        default=None,
+        description="Only the tasks imported with these refs (of source_kind), e.g. the ones an "
+        "import would update",
+    )
     fields: list[TaskField] | None = Field(
         default=None,
         description="Agent/MCP only: return just these fields of each task (and its id)",

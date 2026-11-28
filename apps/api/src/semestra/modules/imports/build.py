@@ -424,3 +424,21 @@ def _ics_event(
         "location": (e.location or None) and e.location[:200],
         "source_ref": e.source_ref[:500],
     }
+
+
+def shared_source_ref(data: dict[str, Any], item_id: str, course_id: str | None) -> str:
+    """The source of a task or event as it is written. Those are told apart across all of the
+    user's (or the Program's) courses, while a syllabus names a date only within its course, so
+    its ref gets the course: importing the same syllabus again, into the wizard's new course or
+    the gradebook, finds what the first import made."""
+    ref = data.get("source_ref")
+    if not ref:
+        return f"import:{item_id}"
+    if course_id is not None and ref.startswith("syllabus:"):
+        return f"syllabus:{course_id}:{ref.removeprefix('syllabus:')}"
+    return ref
+
+
+def task_source_kind(session_kind: str) -> str:
+    """The `source_kind` of the tasks an import of this kind writes."""
+    return {"lms": "lms", "agent": "agent"}.get(session_kind, "syllabus")

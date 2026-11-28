@@ -56,7 +56,7 @@ async def update_item(ctx: Ctx, inp: ItemUpdateInput) -> ImportSessionDetail:
             errors = [{"loc": ["data", name], "code": "extra_forbidden"} for name in unknown]
             raise AppError("common.validation", 422, errors=errors)
         merged = {**item.data, **inp.data}
-        if item.type == "course_patch" and "changes" in inp.data:
+        if item.type.endswith("_patch") and "changes" in inp.data:
             merged["changes"] = {**item.data.get("changes", {}), **inp.data["changes"]}
         for name in ("course_ref", "category_ref"):
             ref = merged.get(name)
@@ -335,23 +335,28 @@ async def commit_conflicts(
             continue
         if item_ids is not None and item.id not in item_ids:
             continue
-        if item.type == "course_patch":
+        if item.type.endswith("_patch"):
             if item.decision != "accept":
                 continue
-            with contextlib.suppress(AppError):
-                course = await academics.get_course_row(ctx, item.data["course_id"])
-                for name, change in item.data.get("changes", {}).items():
-                    out.append(
-                        Conflict(
-                            key=f"{item.id}:{name}",
-                            subject=course.code or course.title,
-                            kind="overwrite",
-                            field=name,
-                            before=change.get("old"),
-                            after=change.get("new"),
-                            keep=not change.get("apply", True),
-                        )
+            subject = item.data.get("label")
+            if item.type == "course_patch":
+                try:
+                    course = await academics.get_course_row(ctx, item.data["course_id"])
+                except AppError:
+                    continue
+                subject = course.code or course.title
+            for name, change in item.data.get("changes", {}).items():
+                out.append(
+                    Conflict(
+                        key=f"{item.id}:{name}",
+                        subject=str(subject or ""),
+                        kind="overwrite",
+                        field=name,
+                        before=change.get("old"),
+                        after=change.get("new"),
+                        keep=not change.get("apply", True),
                     )
+                )
         elif any(issue["code"] in _DUPLICATES for issue in item.issues):
             subject = item.data.get("code") or item.data.get("title") or ""
             out.append(

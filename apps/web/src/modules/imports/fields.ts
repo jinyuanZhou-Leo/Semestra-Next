@@ -58,4 +58,10 @@ export const PATCH_LABELS: Record<string, () => string> = {
   instructors: m.imports_field_instructors,
   description: m.imports_field_description,
   website_url: m.imports_field_website,
+  due_date: m.imports_field_due_date,
+  due_time: m.imports_field_due_time,
+  date: m.imports_field_date,
+  start_time: m.imports_field_start_time,
+  end_time: m.imports_field_end_time,
+  location: m.imports_field_location,
 }

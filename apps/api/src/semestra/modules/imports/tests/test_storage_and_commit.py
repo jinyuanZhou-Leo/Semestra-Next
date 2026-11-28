@@ -140,8 +140,9 @@ async def test_syllabus_imported_again_is_not_filed_twice(
         )  # fmt: skip
         await run_jobs()
         session = await api.call("GET", f"/imports/{session['id']}")
-        (task,) = by_type(session, "task")
-        done = await api.commit(session["id"], item_ids=[task["id"]])
+        # Read again, the deadline it made is unchanged and left out.
+        tasks = by_type(session, "task")
+        done = await api.commit(session["id"], item_ids=[t["id"] for t in tasks])
         refs.append(done["session"]["source_refs"][0].get("warning_code"))
     assert refs == [None, "import.upload_already_filed"]
     # The second upload is not kept either (it would take storage).

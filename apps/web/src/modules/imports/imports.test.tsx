@@ -323,6 +323,41 @@ test('an edit is saved on blur and the commit waits for it', async () => {
   )
 })
 
+test('a to-do imported before shows its changes, each of which can be left out', async () => {
+  const lab = item({
+    id: 't1',
+    type: 'task_patch',
+    data: {
+      task_id: 'task1',
+      label: 'Lab 2 report',
+      changes: { due_date: { old: '2026-02-06', new: '2026-02-13', apply: true } },
+    },
+  })
+  const update = vi.fn<(body: unknown) => void>()
+  server.use(
+    courses(),
+    http.patch(`${API}/imports/s1/items/t1`, async ({ request }) => {
+      update(await request.json())
+      return HttpResponse.json(session({ items: [lab] }))
+    }),
+  )
+  renderWithRouter(
+    <SessionView session={session({ items: [lab] })} mode="direct" onDone={() => {}} />,
+  )
+  const row = (await screen.findByText('Lab 2 report')).closest('tr')!
+  expect(within(row).getByText('Updates the to-do')).toBeInTheDocument()
+  await userEvent.click(within(row).getByText('Lab 2 report'))
+  expect(await screen.findByText('Feb 6, 2026')).toBeInTheDocument()
+  expect(screen.getByText('Feb 13, 2026')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('checkbox', { name: /Due date/ }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith({
+      data: { changes: { due_date: { old: '2026-02-06', new: '2026-02-13', apply: false } } },
+      only_touched: true,
+    }),
+  )
+})
+
 test("a category row says which of the course's categories it goes into, and can be changed", async () => {
   const groups = session({
     source_kind: 'lms',

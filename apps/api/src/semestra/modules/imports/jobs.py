@@ -217,6 +217,8 @@ async def extract(ctx: JobCtx, payload: ExtractPayload) -> ExtractResult:
         for item in builder.items:
             if item.type == "course_patch":
                 item.decision = "reject"
+        # Read again: what an earlier import made is shown as an update of it.
+        builder.items = await service.patch_imported(ctx, row, builder.items)
     row.job_id = None
     row.updated_at = ctx.now
     if builder.items:

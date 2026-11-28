@@ -2040,7 +2040,7 @@ export type BulkDecideInputBody = {
      *
      * Only items of these types
      */
-    types?: Array<'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch'> | null;
+    types?: Array<'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch' | 'task_patch' | 'event_patch'> | null;
     /**
      * Issue Codes
      *
@@ -5996,7 +5996,7 @@ export type ImportItem = {
     /**
      * Type
      */
-    type: 'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch';
+    type: 'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch' | 'task_patch' | 'event_patch';
     /**
      * Data
      *
@@ -20914,7 +20914,7 @@ export type ImportsSessionGetData = {
          *
          * Only items of these types
          */
-        types?: Array<'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch'> | null;
+        types?: Array<'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch' | 'task_patch' | 'event_patch'> | null;
         /**
          * Fields
          *
@@ -23995,6 +23995,18 @@ export type ScheduleEventListData = {
          * Only this term's events
          */
         term_id?: string | null;
+        /**
+         * Source Kind
+         *
+         * With source_refs: the importer the refs belong to
+         */
+        source_kind?: string | null;
+        /**
+         * Source Refs
+         *
+         * Only the events imported with these refs (of source_kind), e.g. the ones an import would update
+         */
+        source_refs?: Array<string> | null;
     };
     url: '/programs/{program_id}/events';
 };
@@ -25404,6 +25416,18 @@ export type TasksItemQueryData = {
          * Order of the result
          */
         sort?: 'manual' | 'due' | 'priority' | 'created' | 'title';
+        /**
+         * Source Kind
+         *
+         * With source_refs: the importer the refs belong to
+         */
+        source_kind?: 'lms' | 'syllabus' | 'agent' | 'manual' | null;
+        /**
+         * Source Refs
+         *
+         * Only the tasks imported with these refs (of source_kind), e.g. the ones an import would update
+         */
+        source_refs?: Array<string> | null;
         /**
          * Fields
          *
