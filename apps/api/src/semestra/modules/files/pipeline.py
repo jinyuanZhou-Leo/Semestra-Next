@@ -84,8 +84,8 @@ class _Work:
     # Read without the user asking (a source's files): the AI calls pause at the user's monthly
     # limit (`ai.usage_limit`), leaving the pages for OCR unread and the vectors for later.
     background: bool = False
-    # OCR stopped at that limit: the document says so, and `jobs.read_paused` reads the file
-    # again once the limit lifts.
+    # OCR stopped at that limit: the document says so (`FilesDocument.ocr_paused`), and the file
+    # is read again once the limit lifts.
     ocr_paused: bool = False
 
 
