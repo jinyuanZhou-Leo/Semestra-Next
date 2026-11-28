@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CircleAlert, School, Timer } from 'lucide-react'
 import { http, HttpResponse } from 'msw'
@@ -496,4 +496,35 @@ test('the failures a panel listed count as seen once it closes', async () => {
     expect(saved).toHaveBeenCalledWith('layout.status_seen_failures', expect.anything()),
   )
   expect(JSON.stringify(saved.mock.calls[0]?.[1])).toContain('job-1')
+})
+
+test('a file dragged onto a page that takes it shows where it goes, and the drop hands it over', async () => {
+  server.use(http.get(`${API}/jobs`, () => HttpResponse.json({ items: [], next_cursor: null })))
+  const onDrop = vi.fn<(scope: Scope, files: File[]) => void>()
+  const withDrop = {
+    ...template,
+    fileDrops: [
+      {
+        id: 'notes',
+        pages: ['term/template'],
+        accept: { 'text/plain': ['.txt'] },
+        label: () => 'Drop to import notes',
+        onDrop,
+      },
+    ],
+  }
+  renderWithRouter(
+    <ModuleRegistry value={[withDrop]}>
+      <ScopePage scope={scope} pageId="template" />
+    </ModuleRegistry>,
+  )
+  expect(await screen.findByText('No background tasks yet.')).toBeInTheDocument()
+  const file = new File(['hi'], 'notes.txt', { type: 'text/plain' })
+  const items = [{ kind: 'file', type: 'text/plain' }]
+  fireEvent.dragEnter(window, { dataTransfer: { types: ['Files'], items } })
+  expect(await screen.findByText('Drop to import notes')).toBeInTheDocument()
+
+  fireEvent.drop(window, { dataTransfer: { types: ['Files'], items, files: [file] } })
+  expect(onDrop).toHaveBeenCalledWith(scope, [file])
+  expect(screen.queryByText('Drop to import notes')).not.toBeInTheDocument()
 })
