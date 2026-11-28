@@ -1,5 +1,6 @@
-"""Reminders (M18 §4): classes, one-off events, to-dos with a due time, the daily summary, and
-those of other modules (`reminder_source`: a habit not checked in yet).
+"""Reminders (M18 §4): classes, one-off events (the user's and the LMS calendar's), to-dos with a
+due time, the daily summary, and those of other modules (`reminder_source`: a habit not checked
+in yet).
 
 Planning reads the calendar (M04 sources) for classes and events and the open to-dos (M05, which
 include the one of each dated assessment) for the next `HORIZON`, and stores one row per reminder;
@@ -37,8 +38,9 @@ REPLAN_EVERY = timedelta(hours=6)
 STALE = timedelta(minutes=15)
 
 # Deadlines are reminded through the to-dos, not the calendar: an assessment's deadline is its
-# to-do's, and checking that to-do off (handed in) must stop the reminder.
-_CALENDAR = ("schedule.meetings", "schedule.events")
+# to-do's, and checking that to-do off (handed in) must stop the reminder. The LMS calendar's
+# events (M09 §4.8) are events like the user's own.
+_CALENDAR = ("schedule.meetings", "schedule.events", "lms.events")
 # Kind → setting holding its lead in minutes.
 _LEADS = {"class": "class_reminder", "event": "event_reminder", "task": "task_reminder"}
 _DIGEST_GROUP = {"class": "classes", "event": "events"}

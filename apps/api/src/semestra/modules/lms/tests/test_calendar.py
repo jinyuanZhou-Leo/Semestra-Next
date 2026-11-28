@@ -6,11 +6,15 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import select
 
+from semestra.core.context import system_ctx
 from semestra.modules.lms import sync
 from semestra.modules.lms.schemas.dto import LmsCalendarEvent
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
 from semestra.modules.lms.tests.test_lms import setup_program
+from semestra.modules.notifications.models import NotificationsReminder
+from semestra.modules.notifications.tests.test_notifications import Browser
 from semestra.testing import Clock, collect_events
 
 pytestmark = pytest.mark.usefixtures("fake")
@@ -73,6 +77,36 @@ async def test_the_calendar_shows_what_the_sync_kept_without_asking_the_platform
     # Sync off: the course leaves the calendar.
     await api.call("PATCH", f"/courses/{course_b}/lms-link", json={"sync_enabled": False})
     assert await overlay(api, program_id) == ["APS105H1 · Review session"]
+
+
+async def test_the_kept_events_are_reminded_as_events(api: Api, fake: FakeProvider, app: FastAPI):
+    program_id, _, course_b = await _two_courses(api)
+    await api.call("POST", "/me/notifications/devices", json=Browser().subscription())
+    # The clock is 2026-01-15 12:00 UTC; the "event" reminder is 30 minutes before by default.
+    soon = datetime(2026, 1, 15, 14, 0, tzinfo=UTC)
+    fake.events = [
+        event("e1", "101", "Office hours", soon, location="BA 2270"),
+        event("e2", "102", "Tutorial", soon),
+        # All day: in the daily summary, no reminder of its own.
+        event("e3", "101", "Reading week", soon, all_day=True, all_day_date=soon.date()),
+    ]
+    await api.sync(program_id)
+
+    async def planned() -> list[tuple[str, datetime, object]]:
+        async with system_ctx(app.state) as ctx:
+            rows = await ctx.db.scalars(
+                select(NotificationsReminder).where(NotificationsReminder.kind == "event")
+            )
+            return sorted((r.params["title"], r.fire_at, r.params["location"]) for r in rows)
+
+    half_hour_before = soon - timedelta(minutes=30)
+    assert await planned() == [
+        ("APS105H1 · Office hours", half_hour_before, "BA 2270"),
+        ("MAT186H1 · Tutorial", half_hour_before, None),
+    ]
+    # Sync off: the course's events leave the calendar and their reminders with them.
+    await api.call("PATCH", f"/courses/{course_b}/lms-link", json={"sync_enabled": False})
+    assert [title for title, _, _ in await planned()] == ["APS105H1 · Office hours"]
 
 
 async def test_an_event_across_the_range_start_is_in_the_range(api: Api, fake: FakeProvider):
