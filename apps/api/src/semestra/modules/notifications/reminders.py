@@ -40,7 +40,8 @@ STALE = timedelta(minutes=15)
 # Deadlines are reminded through the to-dos, not the calendar: an assessment's deadline is its
 # to-do's, and checking that to-do off (handed in) must stop the reminder. The LMS calendar's
 # events (M09 §4.8) are events like the user's own.
-_CALENDAR = ("schedule.meetings", "schedule.events", "lms.events")
+_LMS = "lms.events"
+_CALENDAR = ("schedule.meetings", "schedule.events", _LMS)
 # Kind → setting holding its lead in minutes.
 _LEADS = {"class": "class_reminder", "event": "event_reminder", "task": "task_reminder"}
 _DIGEST_GROUP = {"class": "classes", "event": "events"}
@@ -55,6 +56,7 @@ class _Item:
     title: str
     start_at: datetime
     location: str | None = None
+    course_id: str | None = None
 
 
 async def _calendar_items(
@@ -62,7 +64,7 @@ async def _calendar_items(
 ) -> list[_Item]:
     q = OccurrenceQuery(program_id, start, end)
     return [
-        _Item(o.id, o.kind, o.title, o.start_at, o.location)
+        _Item(o.id, o.kind, o.title, o.start_at, o.location, o.course_id)
         for o in await collect(ctx, q, _CALENDAR, kinds)  # pyright: ignore[reportArgumentType]
         if not o.all_day and o.status not in ("cancelled", "done")
     ]
@@ -91,8 +93,22 @@ async def _open_tasks(
             continue
         at = datetime.combine(r.due_date, r.due_time, tzinfo=zone)
         if start <= at < end:
-            items.append(_Item(f"tasks.item:{r.id}", "task", r.title, at.astimezone(UTC)))
+            items.append(
+                _Item(f"tasks.item:{r.id}", "task", r.title, at.astimezone(UTC), None, r.course_id)
+            )
     return items, dated
+
+
+def _once(items: list[_Item]) -> list[_Item]:
+    """Drops an LMS calendar event that starts with a class or to-do of the same course: the
+    platform often lists the lecture of the timetable, or the exam whose assessment is a to-do,
+    and one thing is reminded once."""
+    taken = {(i.course_id, i.start_at) for i in items if not i.id.startswith(f"{_LMS}:")}
+    return [
+        i
+        for i in items
+        if not (i.id.startswith(f"{_LMS}:") and i.course_id and (i.course_id, i.start_at) in taken)
+    ]
 
 
 @dataclass(frozen=True)
@@ -166,7 +182,7 @@ async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
             items += await _calendar_items(ctx, program.id, since, end, calendar_kinds)
         if "task" in leads:
             items += (await _open_tasks(ctx, program, since, end))[0]
-        for item in items:
+        for item in _once(items):
             lead = leads[item.kind]
             fire_at = item.start_at - timedelta(minutes=lead)
             if fire_at < since:
@@ -275,9 +291,11 @@ async def _digest(
     start = datetime.combine(local.date(), time(), tzinfo=zone)
     end = start + timedelta(days=1)
     counts = defaultdict[str, int](int)
-    for item in await _calendar_items(ctx, program.id, ctx.now, end, list(_DIGEST_GROUP)):
-        counts[_DIGEST_GROUP[item.kind]] += 1
     timed, dated = await _open_tasks(ctx, program, start, end)
+    calendar = await _calendar_items(ctx, program.id, ctx.now, end, list(_DIGEST_GROUP))
+    for item in _once(calendar + timed):
+        if item.kind in _DIGEST_GROUP:
+            counts[_DIGEST_GROUP[item.kind]] += 1
     # To-dos already past due today are not "today's" any more; date-only ones still are.
     counts["tasks"] = dated + sum(item.start_at >= ctx.now for item in timed)
     parts = [texts.count(locale, k, counts[k]) for k in ("classes", "events", "tasks") if counts[k]]

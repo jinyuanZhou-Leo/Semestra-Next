@@ -80,15 +80,28 @@ async def test_the_calendar_shows_what_the_sync_kept_without_asking_the_platform
 
 
 async def test_the_kept_events_are_reminded_as_events(api: Api, fake: FakeProvider, app: FastAPI):
-    program_id, _, course_b = await _two_courses(api)
+    program_id, course_a, course_b = await _two_courses(api)
     await api.call("POST", "/me/notifications/devices", json=Browser().subscription())
     # The clock is 2026-01-15 12:00 UTC; the "event" reminder is 30 minutes before by default.
     soon = datetime(2026, 1, 15, 14, 0, tzinfo=UTC)
+    # The midterm is also a to-do of the course at the same time (10:00 in Toronto).
+    await api.call(
+        "POST",
+        f"/programs/{program_id}/tasks",
+        json={
+            "title": "Midterm",
+            "course_id": course_a,
+            "due_date": "2026-01-15",
+            "due_time": "10:00:00",
+        },
+    )
     fake.events = [
         event("e1", "101", "Office hours", soon, location="BA 2270"),
         event("e2", "102", "Tutorial", soon),
-        # All day: in the daily summary, no reminder of its own.
+        # All day: no reminder.
         event("e3", "101", "Reading week", soon, all_day=True, all_day_date=soon.date()),
+        # Reminded once, as the to-do.
+        event("e4", "101", "Midterm", soon + timedelta(hours=1)),
     ]
     await api.sync(program_id)
 
