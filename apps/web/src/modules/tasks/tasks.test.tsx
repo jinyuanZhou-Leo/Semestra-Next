@@ -630,6 +630,24 @@ test('"every …" in a new title makes it repeat, due on the next of its days', 
   })
 })
 
+test('the custom repeat dialog keeps a new task open while it is used', async () => {
+  renderTasksPage()
+  await screen.findByText('Lab report')
+  await userEvent.click(screen.getAllByRole('button', { name: 'New task' })[0]!)
+  const input = screen.getByRole('textbox', { name: 'New task' })
+  await userEvent.type(input, 'reading every Fri')
+  await userEvent.click(await screen.findByRole('button', { name: 'Every Fri' }))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Custom…' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Repeat' })
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Month' }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Repeat' })).toBeNull())
+  expect(screen.getByRole('textbox', { name: 'New task' })).toBeTruthy()
+  await userEvent.type(screen.getByRole('textbox', { name: 'New task' }), '{Enter}')
+  await waitFor(() => expect(log.creates).toHaveLength(1))
+  expect(log.creates[0]).toMatchObject({ repeat: { frequency: 'monthly' } })
+})
+
 test('tasks in no list are called Unsorted', async () => {
   renderTasksPage()
   await userEvent.click(await screen.findByRole('button', { name: 'All' }))

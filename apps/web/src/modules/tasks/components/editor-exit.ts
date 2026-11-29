@@ -1,8 +1,19 @@
 import { type RefObject, useEffect, useEffectEvent } from 'react'
 
-/** Popups opened from a row (menus, the calendar); clicks in them stay "inside" the row. */
-const POPUPS =
-  '[data-slot="popover-content"],[data-slot="dropdown-menu-content"],[data-slot="dropdown-menu-sub-content"],[data-slot="select-content"]'
+/**
+ * Layers opened from a row (menus, the calendar, the custom repeat dialog and its backdrop):
+ * they render outside the row, but clicks and focus in them stay "inside" it.
+ */
+const POPUPS = [
+  'popover-content',
+  'dropdown-menu-content',
+  'dropdown-menu-sub-content',
+  'select-content',
+  'dialog-content',
+  'dialog-overlay',
+]
+  .map((slot) => `[data-slot="${slot}"]`)
+  .join(',')
 
 /**
  * How a row open for editing closes (M05 §5.1): a click outside it (not in one of its popups) or

@@ -41,8 +41,8 @@ import {
   type TaskDetailSection,
 } from '../types'
 import { PRIORITY_NAMES, PriorityMarks } from './priority'
-import { RepeatMenu } from './RepeatMenu'
-import { fullRepeat, type Repeat, repeatText } from '../repeat'
+import { EndRepeatPicker, RepeatMenu } from './RepeatMenu'
+import { fullRepeat, type Repeat, repeatLabel } from '../repeat'
 import { NOTES_MAX, TITLE_MAX } from '../limits'
 
 type Draft = {
@@ -257,8 +257,20 @@ export function TaskDetail({
                 trigger={<Button variant="outline" className="justify-start font-normal" />}
               >
                 <Repeat2 aria-hidden />
-                {draft.repeat ? repeatText(draft.repeat) : m.tasks_repeat_none()}
+                {draft.repeat ? repeatLabel(draft.repeat) : m.tasks_repeat_none()}
               </RepeatMenu>
+            </Field>
+          ) : null}
+          {!managed && draft.due_date && draft.repeat && task.completed_at === null ? (
+            <Field>
+              <FieldLabel id="task-detail-repeat-end">{m.tasks_repeat_end()}</FieldLabel>
+              <EndRepeatPicker
+                labelId="task-detail-repeat-end"
+                until={draft.repeat.until}
+                dueDate={draft.due_date}
+                className="h-9 justify-start font-normal"
+                onChange={(until) => set('repeat', draft.repeat && { ...draft.repeat, until })}
+              />
             </Field>
           ) : null}
           <Field>
