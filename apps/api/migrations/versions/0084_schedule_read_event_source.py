@@ -7,7 +7,7 @@ second time. Their events now have the kind `syllabus` too (`imports.build.writt
 existing ones are brought in line. Their refs already all start with `syllabus:`.
 
 Revision ID: 0084
-Revises: 0082
+Revises: 0081
 Create Date: 2026-11-29 20:00:00.000000
 
 """
@@ -18,7 +18,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "0084"
-down_revision: str | Sequence[str] | None = "0082"
+down_revision: str | None = "0081"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
