@@ -42,6 +42,8 @@ TYPE_ALIASES = {
     "rec": "TUT", "辅导": "TUT", "习题课": "TUT",
     "lab": "PRA", "laboratory": "PRA", "practical": "PRA", "pra": "PRA", "studio": "PRA",
     "实验": "PRA",
+    "office hours": "OH", "office hour": "OH", "office": "OH", "oh": "OH", "officehours": "OH",
+    "答疑": "OH", "答疑时间": "OH",
 }  # fmt: skip
 
 

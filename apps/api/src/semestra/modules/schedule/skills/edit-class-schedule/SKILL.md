@@ -52,8 +52,8 @@ partway through the term ("from week 6 on"), move each remaining date with
 `schedule.exception.upsert` instead.
 
 **New classes.** `schedule.section.create_many` with the term (a year-long course has a term per
-half), type code (see `schedule.event_type.list`; LEC, PRA, TUT are built in, add others with
-`schedule.event_type.create`), section code, weeks and its meetings. A section code the course
+half), type code (see `schedule.event_type.list`; LEC, PRA, TUT and OH (office hours) are built
+in, add others with `schedule.event_type.create`), section code, weeks and its meetings. A section code the course
 already has in that term adds the meetings to it when the weeks match (or are left out); with
 other weeks they become a section of their own, titled with the code, and the existing section
 keeps its weeks; `schedule.meeting.create` adds a meeting to a

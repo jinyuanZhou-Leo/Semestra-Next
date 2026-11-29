@@ -166,7 +166,7 @@ async def calendar_occurrences(ctx: Ctx, inp: OccurrencesInput) -> Occurrences:
 
 @capability(
     name="schedule.event_type.list",
-    summary="List the class and event types of a Program (LEC, PRA, TUT, ...).",
+    summary="List the class and event types of a Program (LEC, PRA, TUT, OH, ...).",
     description="Use to find valid type codes before creating meetings or events.",
     effect="read",
     http=Http("GET", "/programs/{program_id}/event-types"),
@@ -194,7 +194,7 @@ async def event_type_create(ctx: Ctx, inp: EventTypeCreateInput) -> EventType:
     name="schedule.event_type.update",
     record=("event_type_id", owned_row(ScheduleEventType)),
     summary="Rename a custom type, or change the color or icon of any type.",
-    description="Built-in types (LEC, PRA, TUT) keep their name; their color and icon can change.",
+    description="Built-in types (LEC, PRA, TUT, OH) keep their name; their color and icon can change.",
     effect="write",
     http=Http("PATCH", "/event-types/{event_type_id}"),
     tags=TAGS,

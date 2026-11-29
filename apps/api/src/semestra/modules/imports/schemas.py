@@ -115,7 +115,7 @@ class MeetingData(BaseModel):
         default="", description="Section, e.g. LEC0101"
     )
     type_code: Annotated[str, Field(min_length=1, max_length=8)] = Field(
-        default="LEC", description="Class type code, e.g. LEC, TUT, PRA"
+        default="LEC", description="Class type code, e.g. LEC, TUT, PRA, OH"
     )
     weekday: Annotated[int, Field(ge=1, le=7)] = Field(description="1 = Monday ... 7 = Sunday")
     start_time: time = Field(description="Local start time")

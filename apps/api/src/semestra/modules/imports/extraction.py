@@ -37,7 +37,6 @@ class InstructorX(BaseModel):
     name: E[str] = Field(default_factory=E[str], description="Full name")
     email: E[str] = Field(default_factory=E[str])
     role: E[Role] = Field(default_factory=E[Role])
-    office_hours: E[str] = Field(default_factory=E[str], description="As written")
 
 
 class CourseX(BaseModel):
@@ -83,6 +82,7 @@ class MeetingX(BaseModel):
     end_time: E[time] = Field(default_factory=E[time], description="HH:MM, 24-hour")
     location: E[str] = Field(default_factory=E[str])
     weeks_text: E[str] = Field(default_factory=E[str], description="Which weeks, as written")
+    host: E[str] = Field(default_factory=E[str], description="Office hours: whose they are")
 
 
 class ImportantDateX(BaseModel):
@@ -102,7 +102,7 @@ class SyllabusExtraction(BaseModel):
 class TimetableCellX(BaseModel):
     course_code: E[str] = Field(default_factory=E[str])
     title: E[str] = Field(default_factory=E[str])
-    type: E[str] = Field(default_factory=E[str], description="LEC, TUT, PRA, lab, ...")
+    type: E[str] = Field(default_factory=E[str], description="LEC, TUT, PRA, lab, office hours, ...")
     section: E[str] = Field(default_factory=E[str], description="E.g. 'LEC0101'")
     weekday: E[int] = Field(default_factory=E[int], description="1 = Monday .. 7 = Sunday")
     start_time: E[time] = Field(default_factory=E[time], description="HH:MM, 24-hour")
@@ -116,7 +116,9 @@ class TimetableExtraction(BaseModel):
 
 SYLLABUS_INSTRUCTIONS = """Extract the course information from this course syllabus (or pasted \
 text about a course): the course itself, its grading scheme (categories and individual \
-assessments with weights and deadlines), its weekly class meetings and important dates.
+assessments with weights and deadlines), its weekly class meetings and important dates. Weekly \
+office hours are meetings too: type "office hours", with whose they are in `host`; leave out \
+office hours without a stated weekday and time ("by appointment").
 Only extract what the document states explicitly; leave a field null when it is not stated, never \
 guess. Keep deadlines as written in `due_text` / `date_text` (e.g. "Week 5, Friday") and also give \
 `due_date` / `date` when the document states a calendar date. Weights are percentages of the \
@@ -399,10 +401,15 @@ def _syllabus_meetings(
             fields.put("location", m.location, loc[:200])
         if weeks := _text(m.weeks_text):
             fields.put("weeks_text", m.weeks_text, weeks[:200])
-        fields.data["source_ref"] = (
+        source_ref = (
             f"syllabus:{m.weekday.value}:{m.start_time.value.isoformat('minutes')}:"
             f"{fields.data['type_code']}"
         )
+        if host := _text(m.host):
+            # Two TAs' office hours at the same time are two sections.
+            fields.put("instructor", m.host, host[:200])
+            source_ref += f":{host[:200]}"
+        fields.data["source_ref"] = source_ref
         builder.add("meeting", fields.data, evidence=fields.evidence, confidence=fields.confidence)
 
 

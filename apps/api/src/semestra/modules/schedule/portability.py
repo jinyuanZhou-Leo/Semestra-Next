@@ -5,13 +5,14 @@ Subscription links are not exported: their token is a credential. They go with t
 
 Version 1 (up to 1.15) had no sections: each meeting carried its section's type, code,
 instructor and weeks. `_v1_to_v2` groups them into sections the way migration 0037 does.
+Backups made before migration 0078 get the built-in office hours type (`_0078`).
 """
 
 from typing import Any
 
 from semestra.core.db import new_id
 from semestra.modules.portability import Table, table_adapter
-from semestra.modules.portability.registry import OlderArchive
+from semestra.modules.portability.registry import OlderArchive, register_reshape
 from semestra.modules.schedule.models import (
     ScheduleEvent,
     ScheduleEventType,
@@ -82,6 +83,39 @@ def _v1_to_v2(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
                 meeting["title"] = m.get("title") or code
             meetings.append({**meeting, "section_id": section["id"]})
     return {**payload, "sections": sections, "meetings": meetings}
+
+
+def _0078(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    """Every Program gets the built-in type OH after its other types, as migration 0078 does; a
+    Program with an OH type of its own keeps it."""
+    types = [t for t in payload.get("event_types") or [] if isinstance(t, dict)]
+    last: dict[str, int] = {}
+    has_oh: set[str] = set()
+    for t in types:
+        program_id = t.get("program_id")
+        last[program_id] = max(last.get(program_id, -1), int(t.get("position") or 0))
+        if t.get("code") == "OH":
+            has_oh.add(program_id)
+    academics = archive.payload("academics") or {}
+    programs = [p.get("id") for p in academics.get("programs") or [] if isinstance(p, dict)]
+    added = [
+        {
+            "id": new_id(),
+            "program_id": program_id,
+            "code": "OH",
+            "name": "Office hours",
+            "color": None,
+            "icon": "door-open",
+            "builtin": True,
+            "position": last.get(program_id, -1) + 1,
+        }
+        for program_id in dict.fromkeys([*programs, *last])
+        if program_id and program_id not in has_oh
+    ]
+    return {**payload, "event_types": [*types, *added]}
+
+
+register_reshape("0078", "schedule", _0078)
 
 
 ADAPTER = table_adapter(

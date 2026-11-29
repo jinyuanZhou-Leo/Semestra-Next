@@ -76,6 +76,8 @@ SYLLABUS = {
         {"type": ev("Lecture"), "weekday": ev(2), "start_time": ev("09:00"),
          "end_time": ev("10:00"), "location": ev("BA 1130")},
         {"type": ev("Lab"), "weekday": ev(4), "start_time": ev("14:00"), "end_time": ev("16:00")},
+        {"type": ev("Office hours"), "weekday": ev(3), "start_time": ev("15:00"),
+         "end_time": ev("16:00"), "location": ev("BA 4120"), "host": ev("Ada Lovelace")},
     ],
     "important_dates": [
         {"title": ev("Midterm"), "date_text": ev("Week 7")},
@@ -358,7 +360,8 @@ async def test_syllabus_for_existing_course(api: Api, fake_ai: list[dict[str, An
     assert by_type(session, "task")[0]["data"]["due_date"] == "2026-03-09"
     assert [e["data"]["title"] for e in by_type(session, "event")] == ["No class: holiday"]
     meetings = by_type(session, "meeting")
-    assert [m["data"]["type_code"] for m in meetings] == ["LEC", "PRA"]
+    assert [m["data"]["type_code"] for m in meetings] == ["LEC", "PRA", "OH"]
+    assert meetings[2]["data"]["instructor"] == "Ada Lovelace"
 
     # A misspelt field is refused, not silently dropped.
     lab2 = assessments["Lab 2"]
@@ -416,7 +419,8 @@ async def test_syllabus_for_existing_course(api: Api, fake_ai: list[dict[str, An
     assert updated["title"] == "Computer Fundamentals"
     assert updated["instructors"][0]["name"] == "Ada Lovelace"
     meetings = await times(api, course["id"])
-    assert [(m["weekday"], m["type_code"]) for m in meetings] == [(2, "LEC"), (4, "PRA")]
+    assert [(m["weekday"], m["type_code"]) for m in meetings] == [(2, "LEC"), (4, "PRA"), (3, "OH")]
+    assert next(m for m in meetings if m["type_code"] == "OH")["instructor"] == "Ada Lovelace"
 
     # Importing the same syllabus again: no duplicates.
     second = await api.create(
@@ -439,7 +443,7 @@ async def test_syllabus_for_existing_course(api: Api, fake_ai: list[dict[str, An
     book = await api.call("GET", f"/courses/{course['id']}/gradebook")
     assert len(book["assessments"]) == 6  # with Quiz 0
     meetings = await times(api, course["id"])
-    assert len(meetings) == 2
+    assert len(meetings) == 3
 
 
 async def test_wizard_session_for_an_existing_term_uses_its_weeks(
