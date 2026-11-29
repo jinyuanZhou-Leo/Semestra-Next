@@ -11993,6 +11993,12 @@ export type SyncConflict = {
      * Changed in Semestra too; otherwise asked only because the user turned off following this field (settings `lms.follow_*`)
      */
     edited: boolean;
+    /**
+     * Refused
+     *
+     * Why the item can't take the platform's value as it stands, as an error code (a repeating to-do's date past the repeat's end); asked instead of followed
+     */
+    refused?: string | null;
 };
 
 /**

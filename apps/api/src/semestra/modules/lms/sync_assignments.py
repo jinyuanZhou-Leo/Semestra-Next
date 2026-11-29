@@ -270,7 +270,12 @@ async def _follow(
                         raise
                     # The object can't take it as it stands (a repeating to-do's date past the
                     # repeat's end): asked about instead; taking it then says why.
-                    conflicts[name] = {"value": p, "raw": platform[name], "edited": False}
+                    conflicts[name] = {
+                        "value": p,
+                        "raw": platform[name],
+                        "edited": False,
+                        "refused": e.code,
+                    }
                     continue
                 applied.append(await _log(ctx, ref, name, mine, p, title))
                 advance(snap, ref.target_kind, name, platform[name], tz)

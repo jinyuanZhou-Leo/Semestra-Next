@@ -141,6 +141,7 @@ async def test_a_date_a_repeating_to_do_cannot_take_is_asked_about_not_failed(
             "mine": {"date": "2026-02-09", "time": "12:00:00"},
             "platform": {"date": "2026-02-20", "time": "12:00:00"},
             "edited": False,
+            "refused": "tasks.repeat_ends_before_due",
         }
     ]
     task = await api.call("GET", f"/tasks/{reading['id']}")

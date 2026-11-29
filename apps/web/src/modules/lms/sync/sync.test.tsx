@@ -159,6 +159,28 @@ test('a value changed on both sides is settled from the panel', async () => {
   await waitFor(() => expect(screen.queryByText('To review')).not.toBeInTheDocument())
 })
 
+test('a platform value the item refuses says why where it is asked about', async () => {
+  const refused = item({
+    id: 'r1',
+    title: 'Reading',
+    kind: 'conflict',
+    conflicts: [
+      {
+        field: 'due_at',
+        mine: { date: '2026-02-09', time: '12:00:00' },
+        platform: { date: '2026-02-20', time: '12:00:00' },
+        edited: false,
+        refused: 'tasks.repeat_ends_before_due',
+      },
+    ],
+  })
+  server.use(...handlers(status({ pending: [refused] })))
+  renderWithRouter(<InPopover />, undefined, IN_PROGRAM)
+  expect(
+    await screen.findByLabelText("A repeat can't end before the task is due."),
+  ).toBeInTheDocument()
+})
+
 test('a change the sync made is undone from the panel, and so is undoing it', async () => {
   const change = {
     id: 'ch1',
