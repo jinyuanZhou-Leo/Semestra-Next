@@ -31,7 +31,6 @@ import { MotionLi, useRowPresence } from './presence'
 import { RepeatMark } from './RepeatMark'
 import { dueLabel } from '../due'
 import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
-import { MENU_SCROLL } from '@/lib/scroll-area'
 import { ScrollArea } from '@/ui/scroll-area'
 import { TaskLinks } from './TaskLinks'
 import { PRIORITY_NAMES, PriorityMarks, TaskPriority } from './priority'
@@ -216,7 +215,7 @@ function CourseTag({
         {dot}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <ScrollArea className={MENU_SCROLL}>
+        <ScrollArea>
           <CourseMenuItems
             courseId={task.course_id}
             courses={courses}
@@ -539,7 +538,7 @@ export const SortableTaskRow = memo(function SortableTaskRow(props: Omit<Props, 
                   ref={setActivatorNodeRef}
                   type="button"
                   variant="ghost"
-                  size="icon-xs"
+                  size="icon-sm"
                   aria-label={m.tasks_move({ title: props.task.title })}
                   className="cursor-grab touch-none text-muted-foreground active:cursor-grabbing"
                   onClick={(event) => event.stopPropagation()}

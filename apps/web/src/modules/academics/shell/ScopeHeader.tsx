@@ -7,7 +7,6 @@ import { PageHeader } from '@/app/host/PageHeader'
 import { ScopeNav } from '@/app/host/ScopeNav'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { HistoryLink } from '@/components/HistoryLink'
-import { MENU_SCROLL } from '@/lib/scroll-area'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import {
@@ -60,7 +59,7 @@ function SiblingMenu({
         <TooltipContent>{menuLabel}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent className="w-60">
-        <ScrollArea className={MENU_SCROLL}>
+        <ScrollArea>
           {siblings.map((s) => (
             <DropdownMenuItem
               key={s.id}

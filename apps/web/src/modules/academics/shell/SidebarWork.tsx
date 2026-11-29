@@ -38,6 +38,7 @@ import {
   SidebarSeparator,
   useSidebar,
 } from '@/ui/sidebar'
+import { ScrollArea } from '@/ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { courseColor, courseLabel } from '../color'
 import { coursePath, newTermPath, termPath, termsAndCoursesPath } from '../paths'
@@ -117,35 +118,37 @@ function TermSwitcher({
         </span>
         <ChevronDown aria-hidden className="size-3.5!" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="max-h-96 w-60" align="start" side="bottom">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel className="text-xs text-muted-foreground">
-            {m.academics_sidebar_view_term()}
-          </DropdownMenuLabel>
-          {terms.toReversed().map((t) => (
-            <DropdownMenuItem
-              key={t.id}
-              render={<HistoryLink href={termHref(programId, t.id, pathname)} />}
-              aria-current={t.id === term.id ? 'true' : undefined}
-            >
-              <CalendarDays aria-hidden />
-              <span className="truncate">{t.name}</span>
-              {t.id === current?.id ? (
-                <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                  {m.academics_sidebar_current_badge()}
-                </span>
-              ) : null}
-              {t.id === term.id ? (
-                <Check aria-hidden className={t.id === current?.id ? '' : 'ml-auto'} />
-              ) : null}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem render={<HistoryLink href={termsAndCoursesPath(programId)} />}>
-          <BookOpen aria-hidden />
-          {m.academics_sidebar_all_terms()}
-        </DropdownMenuItem>
+      <DropdownMenuContent className="w-60" align="start" side="bottom">
+        <ScrollArea>
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="text-xs text-muted-foreground">
+              {m.academics_sidebar_view_term()}
+            </DropdownMenuLabel>
+            {terms.toReversed().map((t) => (
+              <DropdownMenuItem
+                key={t.id}
+                render={<HistoryLink href={termHref(programId, t.id, pathname)} />}
+                aria-current={t.id === term.id ? 'true' : undefined}
+              >
+                <CalendarDays aria-hidden />
+                <span className="truncate">{t.name}</span>
+                {t.id === current?.id ? (
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                    {m.academics_sidebar_current_badge()}
+                  </span>
+                ) : null}
+                {t.id === term.id ? (
+                  <Check aria-hidden className={t.id === current?.id ? '' : 'ml-auto'} />
+                ) : null}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem render={<HistoryLink href={termsAndCoursesPath(programId)} />}>
+            <BookOpen aria-hidden />
+            {m.academics_sidebar_all_terms()}
+          </DropdownMenuItem>
+        </ScrollArea>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -255,39 +258,41 @@ function TermCourses({
                   >
                     <LibraryBig aria-hidden />
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent side="right" align="start" className="max-h-96 w-60">
-                    <DropdownMenuGroup>
-                      <DropdownMenuLabel className="truncate text-xs text-muted-foreground">
-                        {term.name}
-                      </DropdownMenuLabel>
-                      {courses && courses.length === 0 ? (
-                        <DropdownMenuItem disabled>
-                          {m.academics_term_no_courses()}
-                        </DropdownMenuItem>
-                      ) : null}
-                      {(courses ?? []).map((course) => {
-                        const active = isActive(course.id)
-                        return (
-                          <DropdownMenuItem
-                            key={course.id}
-                            render={
-                              <HistoryLink
-                                href={hrefOf(course.id)}
-                                aria-current={active ? 'page' : undefined}
-                              />
-                            }
-                          >
-                            <span
-                              aria-hidden
-                              className="mx-1 size-2 shrink-0 rounded-full"
-                              style={{ backgroundColor: courseColor(course) }}
-                            />
-                            <span className="truncate">{courseLabel(course)}</span>
-                            {active ? <Check aria-hidden className="ml-auto" /> : null}
+                  <DropdownMenuContent side="right" align="start" className="w-60">
+                    <ScrollArea>
+                      <DropdownMenuGroup>
+                        <DropdownMenuLabel className="truncate text-xs text-muted-foreground">
+                          {term.name}
+                        </DropdownMenuLabel>
+                        {courses && courses.length === 0 ? (
+                          <DropdownMenuItem disabled>
+                            {m.academics_term_no_courses()}
                           </DropdownMenuItem>
-                        )
-                      })}
-                    </DropdownMenuGroup>
+                        ) : null}
+                        {(courses ?? []).map((course) => {
+                          const active = isActive(course.id)
+                          return (
+                            <DropdownMenuItem
+                              key={course.id}
+                              render={
+                                <HistoryLink
+                                  href={hrefOf(course.id)}
+                                  aria-current={active ? 'page' : undefined}
+                                />
+                              }
+                            >
+                              <span
+                                aria-hidden
+                                className="mx-1 size-2 shrink-0 rounded-full"
+                                style={{ backgroundColor: courseColor(course) }}
+                              />
+                              <span className="truncate">{courseLabel(course)}</span>
+                              {active ? <Check aria-hidden className="ml-auto" /> : null}
+                            </DropdownMenuItem>
+                          )
+                        })}
+                      </DropdownMenuGroup>
+                    </ScrollArea>
                   </DropdownMenuContent>
                 </DropdownMenu>
               </SidebarMenuItem>

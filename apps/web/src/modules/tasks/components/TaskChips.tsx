@@ -19,7 +19,6 @@ import {
 } from '@/ui/dropdown-menu'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { TIME_INPUT } from '@/lib/time-input'
-import { MENU_SCROLL } from '@/lib/scroll-area'
 import { ScrollArea } from '@/ui/scroll-area'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { dayDate, isoDay } from '@/lib/day'
@@ -222,7 +221,7 @@ export function TaskChips({
             </span>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            <ScrollArea className={MENU_SCROLL}>
+            <ScrollArea>
               <CourseMenuItems
                 courseId={task.course_id}
                 courses={courses}

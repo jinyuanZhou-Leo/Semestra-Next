@@ -683,3 +683,17 @@
     animation-timeline: scroll(self);
   }
 }
+
+/* A dropdown menu that can grow long scrolls in a shadcn ScrollArea placed directly inside it
+   (`<DropdownMenuContent><ScrollArea>…items…</ScrollArea></DropdownMenuContent>`): the popup stops
+   scrolling itself, so there is one scroll container and its bar sits inside the rounded padding.
+   The list is at most 18rem tall and never taller than the room the popup has (minus its padding). */
+@layer base {
+  [data-slot='dropdown-menu-content']:has(> [data-slot='scroll-area']) {
+    overflow: hidden;
+  }
+
+  [data-slot='dropdown-menu-content'] > [data-slot='scroll-area'] > [data-slot='scroll-area-viewport'] {
+    max-height: min(18rem, calc(var(--available-height) - 0.75rem));
+  }
+}
