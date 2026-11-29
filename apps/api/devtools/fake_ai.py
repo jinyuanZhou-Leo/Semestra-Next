@@ -9,7 +9,8 @@ answers deterministically:
   in Chinese when the user wrote Chinese. Short requests without tools (titles) get a short title.
 - Structured output (`response_format: json_schema`): data that fits the schema. Extraction leaves
   (`value`, `quote`, `page`, `confidence`) are filled from the document text in the request: lines
-  with a date or a percentage become the items, quoted verbatim with their `[page N]`.
+  with a date or a percentage become the items, quoted verbatim with their `[page N]`; lines
+  with a weekday and hours ("Office hours: Ada, Wed 15:00-16:00, BA 4120") become weekly meetings.
 - Images (vision, OCR): a few lines of Markdown with LaTeX formulas.
 - Embeddings: hashed bag of words, so texts sharing words are close.
 
@@ -46,6 +47,10 @@ OCR_TEXT = (
 DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*%")
 LEAF = {"value", "quote", "page", "confidence"}
+WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+WEEKLY = re.compile(
+    r"\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?\s+(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})", re.I
+)
 
 
 def error_body(status: int, message: str) -> Json:
@@ -103,6 +108,13 @@ class Row:
         title = re.split(r"[:|\t]| - |–", rest.strip("|- "), maxsplit=1)[0]
         title = re.sub(r"\b(due|on|by)\s*$", "", re.sub(r"\s+", " ", title).strip(), flags=re.I)
         self.title = title.strip(" :|-") or self.line[:40]
+        # A weekly time: "Lecture: Tue 09:00-10:00, BA 1130", "Office hours: Ada, Wed 15:00-16:00".
+        self.weekly = WEEKLY.search(self.line)
+        head, _, tail = self.line.partition(":")
+        parts = [p.strip() for p in tail.split(",")]
+        self.kind = head.strip() if self.weekly else None
+        self.host = parts[0] if self.weekly and len(parts) > 2 else None
+        self.location = parts[-1] if self.weekly and len(parts) > 1 else None
 
 
 def _lines(text: str) -> list[str]:
@@ -121,7 +133,7 @@ def _rows(text: str) -> list[Row]:
             page = int(m.group(1))
             continue
         row = Row(page, line)
-        (rows if row.date or row.percent is not None else fallback).append(row)
+        (rows if row.date or row.percent is not None or row.weekly else fallback).append(row)
     return rows or fallback[:5] or [Row(1, "Example item")]
 
 
@@ -141,8 +153,13 @@ class Filler:
         name = name.lower()
         weights = [r for r in self.rows if r.percent is not None and not r.date]
         dated = [r for r in self.rows if r.date]
+        weekly = [r for r in self.rows if r.weekly]
         if any(w in name for w in ("categor", "component", "weight")):
             return weights or self.rows
+        if any(w in name for w in ("meeting", "cell")):
+            return weekly or dated or self.rows
+        if weekly:
+            return [r for r in self.rows if not r.weekly] or self.rows
         return dated or self.rows
 
     def nullable(self, schema: Json) -> bool:
@@ -213,6 +230,8 @@ class Filler:
         if "confidence" in name:
             return 0.9
         if "weekday" in name or "day" in name:
+            if row and row.weekly:
+                return WEEKDAYS.index(row.weekly.group(1).lower()) + 1
             return 1
         return 1.0
 
@@ -224,7 +243,11 @@ class Filler:
         if fmt == "date-time" or name.endswith("_at"):
             return f"{row.date if row and row.date else soon}T23:59:00Z"
         if "time" in name:
+            if row and row.weekly:
+                return row.weekly.group(3 if "end" in name else 2).zfill(5)
             return "09:00"
+        if row and row.weekly and name in ("type", "host", "location", "weeks_text"):
+            return {"type": row.kind, "host": row.host, "location": row.location}.get(name) or ""
         if "code" in name:
             return self.codes[0] if self.codes else "ECE201H1"
         if "email" in name:

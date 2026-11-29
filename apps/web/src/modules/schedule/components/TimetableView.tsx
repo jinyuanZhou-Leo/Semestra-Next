@@ -20,8 +20,10 @@ export function meetingGridItems(
       const { section, meeting: mt } = time
       const course = courses.find((c) => c.id === section.course_id)
       const label = course ? courseLabel(course) : ''
+      // A course's own timetable names each block by its section and says who holds it (two
+      // TAs' office hours); elsewhere the code says which section of the course it is.
       const parts = [
-        bySection ? null : section.section_code || null,
+        bySection ? section.instructor : section.section_code,
         section.recurrence === 'biweekly' ? m.schedule_recurrence_biweekly() : null,
         mt.location,
       ].filter(Boolean)

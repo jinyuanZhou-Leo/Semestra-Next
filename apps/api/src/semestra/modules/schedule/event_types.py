@@ -1,4 +1,4 @@
-"""Class and event types of a Program (M04 §2): LEC/PRA/TUT and custom ones."""
+"""Class and event types of a Program (M04 §2): LEC/PRA/TUT/OH and custom ones."""
 
 from collections.abc import Sequence
 from typing import Any
@@ -26,11 +26,12 @@ BUILTIN_TYPES = (
     ("LEC", "Lecture", "presentation"),
     ("PRA", "Practical", "flask-conical"),
     ("TUT", "Tutorial", "users"),
+    ("OH", "Office hours", "door-open"),
 )
 
 
 async def ensure_event_types(ctx: Ctx, program_id: str) -> None:
-    """A new Program gets the built-in LEC/PRA/TUT (`academics.program.created`)."""
+    """A new Program gets the built-in types (`academics.program.created`)."""
     count = await ctx.db.scalar(
         select(func.count())
         .select_from(ScheduleEventType)

@@ -94,14 +94,14 @@ def classes(result: dict[str, Any]) -> list[dict[str, Any]]:
 async def test_builtin_event_types_and_custom_ones(api: Api):
     program_id, term_id, course_id = await api.setup()
     types = await api.call("GET", f"/programs/{program_id}/event-types")
-    assert [t["code"] for t in types["items"]] == ["LEC", "PRA", "TUT"]
+    assert [t["code"] for t in types["items"]] == ["LEC", "PRA", "TUT", "OH"]
     assert all(t["builtin"] for t in types["items"])
 
     lab = await api.call(
         "POST", f"/programs/{program_id}/event-types", json={"code": "lab", "name": "Lab"}
     )
     assert lab["code"] == "LAB"
-    assert lab["position"] == 3
+    assert lab["position"] == 4
     await api.call(
         "POST",
         f"/programs/{program_id}/event-types",
@@ -126,7 +126,7 @@ async def test_builtin_event_types_and_custom_ones(api: Api):
         f"/programs/{program_id}/event-types:order",
         json={"event_type_ids": [lab["id"]]},
     )
-    assert [t["code"] for t in order["items"]] == ["LAB", "LEC", "PRA", "TUT"]
+    assert [t["code"] for t in order["items"]] == ["LAB", "LEC", "PRA", "TUT", "OH"]
 
 
 async def test_section_validation(api: Api):

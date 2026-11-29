@@ -6489,7 +6489,7 @@ export const scheduleConflictList = <ThrowOnError extends boolean = false>(optio
 });
 
 /**
- * List one-off events (exams, office hours, make-up classes) of a Program.
+ * List one-off events (exams, make-up classes, single appointments) of a Program.
  *
  * Optionally only one course's or one term's. For a date range use
  * calendar.occurrence.list.
@@ -6517,10 +6517,10 @@ export const scheduleEventList = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Add a one-off event: an exam, office hour, make-up class or appointment.
+ * Add a one-off event: an exam, make-up class or appointment.
  *
  * Times without an offset are read in the Program's time zone. For something
- * that repeats weekly use schedule.meeting.create.
+ * that repeats weekly (classes, office hours) use schedule.meeting.create.
  */
 export const scheduleEventCreate = <ThrowOnError extends boolean = false>(options: Options<ScheduleEventCreateData, ThrowOnError>): RequestResult<ScheduleEventCreateResponses, ScheduleEventCreateErrors, ThrowOnError> => (options.client ?? client).post<ScheduleEventCreateResponses, ScheduleEventCreateErrors, ThrowOnError>({
     security: [{
@@ -6541,11 +6541,11 @@ export const scheduleEventCreate = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * Add one or more one-off events: exams, office hours, make-up classes, appointments.
+ * Add one or more one-off events: exams, make-up classes, appointments.
  *
  * Times without an offset are read in the Program's time zone. For something
- * that repeats weekly use schedule.section.create_many. An item with the same source_kind and
- * source_ref as an existing event of the Program updates it.
+ * that repeats weekly (classes, office hours) use schedule.section.create_many. An item with the
+ * same source_kind and source_ref as an existing event of the Program updates it.
  */
 export const scheduleEventCreateMany = <ThrowOnError extends boolean = false>(options: Options<ScheduleEventCreateManyData, ThrowOnError>): RequestResult<ScheduleEventCreateManyResponses, ScheduleEventCreateManyErrors, ThrowOnError> => (options.client ?? client).post<ScheduleEventCreateManyResponses, ScheduleEventCreateManyErrors, ThrowOnError>({
     security: [
@@ -6655,7 +6655,7 @@ export const scheduleEventUpdate = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * List the class and event types of a Program (LEC, PRA, TUT, ...).
+ * List the class and event types of a Program (LEC, PRA, TUT, OH, ...).
  *
  * Use to find valid type codes before creating meetings or events.
  */
@@ -6742,7 +6742,7 @@ export const scheduleEventTypeDelete = <ThrowOnError extends boolean = false>(op
 /**
  * Rename a custom type, or change the color or icon of any type.
  *
- * Built-in types (LEC, PRA, TUT) keep their name; their color and icon can change.
+ * Built-in types (LEC, PRA, TUT, OH) keep their name; their color and icon can change.
  */
 export const scheduleEventTypeUpdate = <ThrowOnError extends boolean = false>(options: Options<ScheduleEventTypeUpdateData, ThrowOnError>): RequestResult<ScheduleEventTypeUpdateResponses, ScheduleEventTypeUpdateErrors, ThrowOnError> => (options.client ?? client).patch<ScheduleEventTypeUpdateResponses, ScheduleEventTypeUpdateErrors, ThrowOnError>({
     security: [

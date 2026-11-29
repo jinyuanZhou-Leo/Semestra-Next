@@ -37,7 +37,7 @@ class Assessment:
 
 @dataclass(frozen=True)
 class Meeting:
-    kind: str  # LEC, TUT, PRA
+    kind: str  # LEC, TUT, PRA, OH (office hours, held by the course's instructor)
     section: str
     weekday: int  # 1 = Monday
     start: str
@@ -83,6 +83,7 @@ COURSES: tuple[Course, ...] = (
             Meeting("LEC", "LEC0101", 1, "09:00", "10:00", "BA 1130"),
             Meeting("LEC", "LEC0101", 3, "09:00", "10:00", "BA 1130"),
             Meeting("TUT", "TUT0101", 5, "10:00", "11:00", "GB 119"),
+            Meeting("OH", "", 2, "15:00", "16:00", "BA 4120"),
         ),
         (
             Assessment("Quizzes", "Quiz 1", 5, -38, 92),
@@ -115,6 +116,7 @@ COURSES: tuple[Course, ...] = (
             Meeting("LEC", "LEC0101", 2, "10:00", "11:00", "MS 2158"),
             Meeting("LEC", "LEC0101", 4, "10:00", "11:00", "MS 2158"),
             Meeting("TUT", "TUT0102", 3, "16:00", "17:00", "BA 2195"),
+            Meeting("OH", "", 4, "14:00", "15:00", "BA 6180"),
         ),
         (
             Assessment("Problem sets", "Problem set 1", 5, -41, 88),
