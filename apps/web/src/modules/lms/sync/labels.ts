@@ -1,4 +1,4 @@
-import type { SyncAnnouncement, SyncItem, SyncStatus, SyncUnreadable } from '@semestra/api-client'
+import type { SyncItem, SyncStatus, SyncUnreadable } from '@semestra/api-client'
 import { isSameDay } from 'date-fns'
 import { formatDate, formatPercent, formatTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
