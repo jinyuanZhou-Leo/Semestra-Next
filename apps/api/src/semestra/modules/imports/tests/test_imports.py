@@ -1378,6 +1378,36 @@ async def test_a_deadline_with_a_long_title_is_found_when_read_again(
     assert patch["data"]["changes"]["due_date"]["new"] == "2026-02-13"
 
 
+async def test_reading_again_keeps_where_a_change_was_read_and_what_was_proposed(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """The update keeps the reading's source, how sure it is, and whether it was proposed: a
+    deadline the gradebook already has stays unticked, as on the first reading (M08 §3.4)."""
+    program_id = await api.program()
+    course = await api.course(program_id, await api.term(program_id))
+
+    async def read(date: str) -> dict[str, Any]:
+        fake_ai.append({"important_dates": [{
+            "title": ev("Midterm"), "kind": ev("deadline"),
+            "date": {**ev(date, page=2, quote=f"Midterm on {date}"), "confidence": 0.4},
+        }]})  # fmt: skip
+        session = await api.create(
+            program_id, source_kind="text",
+            target={"kind": "course", "course_id": course["id"]},
+            text="...", source_meta={"only": "dates"},
+        )  # fmt: skip
+        await run_jobs()
+        return await api.call("GET", f"/imports/{session['id']}")
+
+    await api.commit((await read("2026-02-06"))["id"])
+    await api.call("POST", f"/courses/{course['id']}/assessments", json={"title": "Midterm"})
+    again = await read("2026-02-13")
+    (patch,) = by_type(again, "task_patch")
+    assert patch["decision"] == "reject"
+    assert patch["evidence"]["due_date"]["quote"] == "Midterm on 2026-02-13"
+    assert patch["confidence"]["due_date"] == "low"
+
+
 async def test_a_moved_deadline_a_repeating_to_do_cannot_take_fails_alone(
     api: Api, fake_ai: list[dict[str, Any]], run_jobs
 ):
