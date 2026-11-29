@@ -227,6 +227,8 @@ export function academicsHandlers(world: World) {
         today_week: 2,
       }),
     ),
+    // The calendar's filter panel lists the Program's class types.
+    http.get(`${API}/programs/:id/event-types`, () => HttpResponse.json({ items: [] })),
     http.post(`${API}/programs/:id/terms`, async ({ request, params }) => {
       const body = (await request.json()) as { name: string; start_date: string; end_date: string }
       world.termCreates.push(body)
