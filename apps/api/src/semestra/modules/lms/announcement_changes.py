@@ -26,7 +26,7 @@ from sqlalchemy import select
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
 from semestra.core.events import events
-from semestra.core.jobs import JobCtx, enqueue, job_handler
+from semestra.core.jobs import CoreJob, JobCtx, enqueue, job_handler
 from semestra.modules import ai
 from semestra.modules.academics import service as academics
 from semestra.modules.grading import service as grading
@@ -667,9 +667,30 @@ async def _read_before(ctx: Ctx) -> set[str]:
     }
 
 
+async def _read_failed(ctx: Ctx, payload: ReadPayload, job: CoreJob) -> None:
+    """The job ended failed or cancelled, whatever ended it (its handler, a cancel, a worker that
+    died): the ones the user asked to read again are failed again, not left being read."""
+    link = await ctx.db.get(LmsCourseLink, payload.link_id)
+    if link is None or link.user_id != job.user_id:
+        return
+    reading = [
+        row
+        for announcement_id in payload.announcement_ids
+        if (row := await ctx.db.get(LmsAnnouncement, announcement_id)) is not None
+        and row.link_id == link.id
+        and row.changes_state == READING
+    ]
+    for row in reading:
+        row.changes_state = FAILED
+        row.changes_error = row.changes_error or job.error_code or "common.internal"
+    if reading:
+        await events.publish(ctx, sync.UPDATED, {"program_id": link.program_id})
+
+
 # Not tried again: a reading that failed was paid for (M06 §7.1), and one that is cut off is
-# not read later (an announcement is read once, when the sync first keeps it).
-@job_handler("lms.announcement.read", max_attempts=1, listed=False)
+# not read later (an announcement is read once, when the sync first keeps it, or when the user
+# asks to read it again).
+@job_handler("lms.announcement.read", max_attempts=1, listed=False, on_failure=_read_failed)
 async def read(ctx: JobCtx, payload: ReadPayload) -> ReadResult:
     """Reads each announcement on its own and saves each one's import on its own, so one that
     fails (the model's error, the monthly limit, a change that cannot be saved) leaves the

@@ -276,6 +276,26 @@ async def test_one_not_read_can_be_ignored_and_read_again_later(
     assert len(model.shown) == 1
 
 
+async def test_a_reading_again_that_ends_failed_is_not_left_being_read(
+    api: Api, fake: FakeProvider, clock: Clock, model: Model, monkeypatch: pytest.MonkeyPatch
+):
+    program_id, _ = await _not_read(api, fake, clock, model)
+    [unread] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
+    model.answers["Quiz moved"] = [
+        {"kind": _leaf("new_event"), "title": _leaf("Quiz"), "day_text": _leaf("next Friday")}
+    ]
+
+    async def broken(*_: Any) -> None:
+        raise RuntimeError("the job ends outside one announcement's reading")
+
+    monkeypatch.setattr(announcement_changes, "hold", broken)
+    await _read_again(api, program_id, unread)
+    await api.run_jobs()
+    [after] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
+    # Failed again, with its reason, to read again or ignore.
+    assert (after["state"], after["error_code"]) == ("failed", "ai.usage_limit_reached")
+
+
 async def test_ones_not_read_are_offered_only_while_they_can_be_read(
     api: Api, fake: FakeProvider, clock: Clock, model: Model
 ):
