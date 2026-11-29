@@ -12,7 +12,11 @@ from semestra.modules.plugins_builtin.habit_streak.models import HabitCheckin
 from semestra.modules.plugins_builtin.habit_streak.schemas import (
     BACKFILL_DAYS,
     CARD_IDS,
+    DEFAULT_COLOR,
     DEFAULT_GOAL,
+    DEFAULT_ICON,
+    DEFAULT_NAME,
+    DEFAULT_SHOW_TOAST,
     DEFAULT_WEEKLY_TARGET,
     MAX_LIST_DAYS,
     CheckinList,
@@ -103,9 +107,10 @@ async def list_for_program(ctx: Ctx, program_id: str) -> HabitList:
         items.append(
             HabitSummary(
                 instance_id=instance.instance_id,
-                name=str(settings.get("name") or ""),
-                icon=str(settings.get("icon") or "target"),
-                color=str(settings.get("color") or "primary"),
+                name=str(settings.get("name") or DEFAULT_NAME),
+                icon=str(settings.get("icon") or DEFAULT_ICON),
+                color=str(settings.get("color") or DEFAULT_COLOR),
+                show_toast=bool(settings.get("show_toast", DEFAULT_SHOW_TOAST)),
                 stats=await _stats(ctx, instance, today, await _days(ctx, instance.instance_id)),
             )
         )

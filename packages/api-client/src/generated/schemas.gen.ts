@@ -10311,6 +10311,11 @@ export const HabitSummarySchema = {
             type: 'string',
             title: 'Color'
         },
+        show_toast: {
+            type: 'boolean',
+            title: 'Show Toast',
+            description: 'Whether reaching a streak milestone is announced'
+        },
         stats: {
             $ref: '#/components/schemas/HabitStreakGet'
         }
@@ -10321,6 +10326,7 @@ export const HabitSummarySchema = {
         'name',
         'icon',
         'color',
+        'show_toast',
         'stats'
     ],
     title: 'HabitSummary'

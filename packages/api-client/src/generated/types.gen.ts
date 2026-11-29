@@ -5910,6 +5910,12 @@ export type HabitSummary = {
      * Color
      */
     color: string;
+    /**
+     * Show Toast
+     *
+     * Whether reaching a streak milestone is announced
+     */
+    show_toast: boolean;
     stats: HabitStreakGet;
 };
 

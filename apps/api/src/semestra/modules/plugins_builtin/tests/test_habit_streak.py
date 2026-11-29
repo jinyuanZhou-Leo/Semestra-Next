@@ -222,5 +222,7 @@ async def test_a_program_lists_its_habits_with_today(
     [habit] = r.json()["items"]
     assert habit["instance_id"] == read
     assert (habit["name"], habit["icon"]) == ("Read", "book")
+    # Settings the card left unset read as the card's defaults.
+    assert (habit["color"], habit["show_toast"]) == ("primary", True)
     assert habit["stats"]["today"] == "2026-01-15"
     assert habit["stats"]["checked_today"] is True

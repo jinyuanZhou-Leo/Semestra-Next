@@ -30,9 +30,8 @@ import { MOBILE_TODAY_SECTIONS, type MobileTodaySection } from '../types'
 
 /**
  * The Today page on a phone (M17): a strip of weeks on top, then one list instead of the board —
- * the day's classes and events (with a line at the current time today), the sections other
- * modules add for today (habits), then its tasks to check
- * off. Another day (`?date=`) shows that day's classes and events, and the tasks due on it. The
+ * the day's classes and events (with a line at the current time today), then its tasks to check
+ * off, then the sections other modules add for today (habits). Another day (`?date=`) shows that day's classes and events, and the tasks due on it. The
  * board's cards stay on the desktop.
  */
 export default function TodayAgenda({ scope }: PageProps) {
@@ -65,12 +64,13 @@ export default function TodayAgenda({ scope }: PageProps) {
       {isToday || !asked ? (
         <>
           <TodayClasses programId={programId} />
+          <TodayTasks programId={programId} />
+          {/* Last, so a section that loads later does not push the tasks down. */}
           {sections.map((section) => (
             <PluginBoundary key={section.id}>
               <section.component programId={programId} />
             </PluginBoundary>
           ))}
-          <TodayTasks programId={programId} />
         </>
       ) : today ? (
         <DayAgenda programId={programId} day={asked} timezone={today.timezone} />

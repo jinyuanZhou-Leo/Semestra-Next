@@ -165,6 +165,7 @@ test('on a phone Today checks a habit in with one tap and asks before taking it 
             name: 'Read',
             icon: 'book',
             color: 'primary',
+            show_toast: true,
             stats: { ...stats, checked_today: toggles.length % 2 === 1 },
           },
         ],
@@ -172,10 +173,12 @@ test('on a phone Today checks a habit in with one tap and asks before taking it 
     ),
   )
   renderWithQuery(<TodayHabits programId="p1" />)
-  const check = await screen.findByRole('button', { name: 'Check in: Read' })
+  const check = await screen.findByRole('button', { name: 'Read: Check in' })
   await userEvent.click(check)
   await waitFor(() => expect(toggles).toEqual(['2026-01-15']))
-  await waitFor(() => expect(check).toHaveAttribute('aria-pressed', 'true'))
+  // Checked in from the answer itself: the button does not go back while the list is read again.
+  await waitFor(() => expect(check).not.toBeDisabled())
+  expect(check).toHaveAttribute('aria-pressed', 'true')
   await userEvent.click(check)
   const confirm = await screen.findByRole('alertdialog')
   expect(toggles).toHaveLength(1)
