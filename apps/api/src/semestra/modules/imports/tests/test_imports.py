@@ -1378,6 +1378,36 @@ async def test_a_deadline_with_a_long_title_is_found_when_read_again(
     assert patch["data"]["changes"]["due_date"]["new"] == "2026-02-13"
 
 
+async def test_reading_again_keeps_where_a_change_was_read_and_what_was_proposed(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """The update keeps the reading's source, how sure it is, and whether it was proposed: a
+    deadline the gradebook already has stays unticked, as on the first reading (M08 §3.4)."""
+    program_id = await api.program()
+    course = await api.course(program_id, await api.term(program_id))
+
+    async def read(date: str) -> dict[str, Any]:
+        fake_ai.append({"important_dates": [{
+            "title": ev("Midterm"), "kind": ev("deadline"),
+            "date": {**ev(date, page=2, quote=f"Midterm on {date}"), "confidence": 0.4},
+        }]})  # fmt: skip
+        session = await api.create(
+            program_id, source_kind="text",
+            target={"kind": "course", "course_id": course["id"]},
+            text="...", source_meta={"only": "dates"},
+        )  # fmt: skip
+        await run_jobs()
+        return await api.call("GET", f"/imports/{session['id']}")
+
+    await api.commit((await read("2026-02-06"))["id"])
+    await api.call("POST", f"/courses/{course['id']}/assessments", json={"title": "Midterm"})
+    again = await read("2026-02-13")
+    (patch,) = by_type(again, "task_patch")
+    assert patch["decision"] == "reject"
+    assert patch["evidence"]["due_date"]["quote"] == "Midterm on 2026-02-13"
+    assert patch["confidence"]["due_date"] == "low"
+
+
 async def test_a_moved_deadline_a_repeating_to_do_cannot_take_fails_alone(
     api: Api, fake_ai: list[dict[str, Any]], run_jobs
 ):
@@ -1415,6 +1445,26 @@ async def test_a_moved_deadline_a_repeating_to_do_cannot_take_fails_alone(
         "Reading": "2026-02-06",
         "Lab": "2026-02-13",
     }
+
+
+async def test_days_pasted_text_writes_relative_to_now_are_worked_out_here(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """ "This Friday" is worked out from the Program's today (Thursday 2026-01-15), as an
+    announcement's days are, not taken from the model's arithmetic."""
+    program_id = await api.program()
+    course = await api.course(program_id, await api.term(program_id))
+    fake_ai.append({"important_dates": [
+        {"title": ev("Lab 2 report"), "kind": ev("deadline"),
+         "date_text": ev("this Friday"), "date": ev("2026-01-23")},
+    ]})  # fmt: skip
+    session = await api.create(
+        program_id, source_kind="text", target={"kind": "course", "course_id": course["id"]},
+        text="Lab 2 report is due this Friday.", source_meta={"only": "dates"},
+    )  # fmt: skip
+    await run_jobs()
+    (task,) = by_type(await api.call("GET", f"/imports/{session['id']}"), "task")
+    assert task["data"]["due_date"] == "2026-01-16"
 
 
 async def test_pasted_text_dates_become_tasks_and_events(
@@ -1570,3 +1620,44 @@ async def test_pasted_text_dates_become_tasks_and_events(
         source_meta={"only": "dates"},
     )  # fmt: skip
     assert err["error"]["code"] == "common.validation"
+
+
+async def test_a_date_pasted_after_the_syllabus_updates_the_event_read_from_it(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """Events read from a syllabus, pasted text or a timetable image are one source: the
+    midterm a pasted announcement moves is the syllabus's midterm, not a second one."""
+    from semestra.modules.files.tests.conftest import make_pdf
+
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    course = await api.course(program_id, term_id)
+    fake_ai.append({"important_dates": [
+        {"title": ev("Midterm"), "kind": ev("exam"), "date": ev("2026-03-03")},
+    ]})  # fmt: skip
+    upload = await api.upload("syllabus.pdf", make_pdf(["Midterm: March 3"]), "application/pdf")
+    first = await api.create(
+        program_id, source_kind="syllabus",
+        target={"kind": "course", "course_id": course["id"], "term_id": term_id},
+        upload_ids=[upload],
+    )  # fmt: skip
+    await run_jobs()
+    first = await api.call("GET", f"/imports/{first['id']}")
+    assert [e["data"]["title"] for e in by_type(first, "event")] == ["Midterm"]
+    done = await api.commit(first["id"])
+    assert done["failed"] == 0
+
+    fake_ai.append({"important_dates": [
+        {"title": ev("Midterm"), "kind": ev("exam"), "date": ev("2026-03-05")},
+    ]})  # fmt: skip
+    again = await api.create(
+        program_id, source_kind="text", target={"kind": "course", "course_id": course["id"]},
+        text="Midterm moved to March 5", source_meta={"only": "dates"},
+    )  # fmt: skip
+    await run_jobs()
+    again = await api.call("GET", f"/imports/{again['id']}")
+    assert by_type(again, "event") == []
+    (moved,) = by_type(again, "event_patch")
+    assert moved["data"]["changes"]["date"] == {
+        "old": "2026-03-03", "new": "2026-03-05", "apply": True,
+    }  # fmt: skip

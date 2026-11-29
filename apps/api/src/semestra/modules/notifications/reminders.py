@@ -161,13 +161,21 @@ async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
     rows: list[dict[str, object]] = []
     for program in programs:
         items: list[_Item] = []
-        calendar_kinds = [kind for kind in leads if kind in _CALENDAR_KINDS]
+        # An LMS calendar event that is the copy of a class or to-do stays named once (`once`)
+        # whether or not those are reminded: turning their reminders off must not bring the same
+        # thing back as an event. So with event reminders on, the others are read too.
+        calendar_kinds: list[str] = (
+            list(_CALENDAR_KINDS)
+            if "event" in leads
+            else [kind for kind in leads if kind in _CALENDAR_KINDS]
+        )
         if calendar_kinds:
             items += await _calendar_items(ctx, program.id, since, end, calendar_kinds)
-        if "task" in leads:
+        if "task" in leads or "event" in leads:
             items += await _open_tasks(ctx, program, since, end)
         for item in once(items):
-            lead = leads[item.kind]
+            if (lead := leads.get(item.kind)) is None:
+                continue
             fire_at = item.start_at - timedelta(minutes=lead)
             if fire_at < since:
                 continue

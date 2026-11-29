@@ -55,6 +55,20 @@ def _changes(now: dict[str, Any], new: dict[str, Any]) -> dict[str, dict[str, An
     }
 
 
+def _patch(item: NewItem, type_: str, data: dict[str, Any]) -> NewItem:
+    """The update of an existing one that `item` becomes: it keeps where each changed value was
+    read, how sure the reading is, and whether the item was proposed at all (a deadline already in
+    the gradebook stays unticked)."""
+    changes = data["changes"]
+    return NewItem(
+        type=type_,  # pyright: ignore[reportArgumentType]
+        data=data,
+        evidence={k: v for k, v in item.evidence.items() if k in changes},
+        confidence={k: v for k, v in item.confidence.items() if k in changes},
+        decision=item.decision,
+    )
+
+
 def _local(value: Any, tz: ZoneInfo) -> datetime:
     at = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
     return at.astimezone(tz)
@@ -92,7 +106,7 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
             "tasks.item.query",
             {
                 "program_id": row.program_id,
-                "source_kind": build.task_source_kind(row.source_kind),
+                "source_kind": build.written_source_kind("task", row.source_kind),
                 "source_refs": list(wanted["task"])[:500],
                 "completed": "include",
                 "limit": 500,
@@ -108,9 +122,10 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
                 new |= {"due_date": data["due_date"], "due_time": data.get("due_time")}
             changes = _changes(task, new)
             found[index] = (
-                NewItem(
-                    type="task_patch",
-                    data={"task_id": task["id"], "label": task["title"], "changes": changes},
+                _patch(
+                    items[index],
+                    "task_patch",
+                    {"task_id": task["id"], "label": task["title"], "changes": changes},
                 )
                 if changes
                 else None
@@ -121,7 +136,7 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
             "schedule.event.list",
             {
                 "program_id": row.program_id,
-                "source_kind": row.source_kind,
+                "source_kind": build.written_source_kind("event", row.source_kind),
                 "source_refs": list(wanted["event"])[:500],
             },
         )
@@ -137,9 +152,10 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
                 new |= {"start_time": data.get("start_time"), "end_time": data.get("end_time")}
             changes = _changes(event_fields(event, tz), new)
             found[index] = (
-                NewItem(
-                    type="event_patch",
-                    data={"event_id": event["id"], "label": event["title"], "changes": changes},
+                _patch(
+                    items[index],
+                    "event_patch",
+                    {"event_id": event["id"], "label": event["title"], "changes": changes},
                 )
                 if changes
                 else None

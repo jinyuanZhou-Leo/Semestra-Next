@@ -1,4 +1,5 @@
 from datetime import date, datetime, time
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -15,6 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from semestra.core.db import Base, OwnedMixin, TimestampMixin, new_id
+from semestra.modules.tasks import rules
 
 
 class TasksList(Base, OwnedMixin, TimestampMixin):
@@ -97,7 +99,8 @@ class TasksItem(Base, OwnedMixin, TimestampMixin):
     # Completing the task creates the next one, which takes the rule over.
     repeat_rule: Mapped[str | None] = mapped_column(String, default=None)
     # The tasks of one repeat share it and keep it once done; the one holding `repeat_rule` is
-    # where the repeat goes on. Its own id, not a task's: a backup keeps it as it is.
+    # where the repeat goes on. Its own id, not a task's: restoring a backup gives the series a
+    # new id shared the same way (portability `Table.group_ids`).
     repeat_series: Mapped[str | None] = mapped_column(String, default=None)
     position: Mapped[float] = mapped_column(Float, default=0.0)
     source_kind: Mapped[str | None] = mapped_column(String, default=None)
@@ -107,3 +110,9 @@ class TasksItem(Base, OwnedMixin, TimestampMixin):
     assessment_id: Mapped[str | None] = mapped_column(
         String, ForeignKey("grading_assessments.id", ondelete="CASCADE"), default=None
     )
+
+    @property
+    def repeat(self) -> dict[str, Any] | None:
+        """The repeat as the API gives it (`schemas.Repeat`), so a confirmation card for a change
+        to it shows the rule it had."""
+        return rules.repeat_fields(self.repeat_rule)

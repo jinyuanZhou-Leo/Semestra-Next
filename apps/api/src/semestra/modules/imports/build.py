@@ -179,6 +179,9 @@ class BuildContext:
     source_kind: str = "syllabus"
     # The term the import is about: the target term, or the target course's latest one.
     term_id: str | None = None
+    # The Program's today, for a text read for its dates (`only: dates`): days written relative
+    # to now ("this Friday", "tomorrow") are worked out against it here, never by the model.
+    today: date | None = None
 
 
 class Builder:
@@ -453,6 +456,17 @@ def shared_source_ref(type_: str, data: dict[str, Any], item_id: str, course_id:
     return ref[: SOURCE_REF_LIMIT[type_]]
 
 
-def task_source_kind(session_kind: str) -> str:
-    """The `source_kind` of the tasks an import of this kind writes."""
-    return {"lms": "lms", "agent": "agent"}.get(session_kind, "syllabus")
+# Imports that read a document or text with AI: their to-dos and events have one source, so
+# reading the same exam again from another kind (a pasted announcement after the syllabus) finds
+# the to-do and the event the first one made.
+_READ_KINDS = ("syllabus", "text", "timetable_image")
+
+
+def written_source_kind(type_: str, session_kind: str) -> str:
+    """The `source_kind` of the to-dos (`task`) or events (`event`) an import of this kind writes
+    and looks up when reading again. A to-do from anything but the LMS or the assistant is
+    `syllabus`; an event read from a document or text is too, others keep their kind (an ICS
+    event's ref is the calendar's own UID)."""
+    if type_ == "task":
+        return {"lms": "lms", "agent": "agent"}.get(session_kind, "syllabus")
+    return "syllabus" if session_kind in _READ_KINDS else session_kind

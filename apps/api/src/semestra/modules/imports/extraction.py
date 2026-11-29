@@ -144,10 +144,11 @@ DATES_INSTRUCTIONS = """List every deadline and dated event this text states (an
 announcement, a course page or notes) as `important_dates`: what is due or happens, the course it \
 is for when the text names one, and its kind: `deadline` (something to hand in or do by a date), \
 `exam` (a test or exam), `no_class` (a class that is cancelled) or `other` (anything else on a \
-date: a talk, a lab session, office hours on one day). Keep the date as written in `date_text` and \
-also give `date`, resolving dates relative to today ("this Friday", "tomorrow") against the date \
-below; give times only when stated. Only list what the text states, never guess, and list each \
-thing once."""
+date: a talk, a lab session, office hours on one day). Keep the date exactly as written in \
+`date_text`; give `date` only when the text writes a calendar day (with the year of the date \
+below when it is left out), and never work out a day written relative to now ("this Friday", \
+"tomorrow"): that is done from `date_text`. Give times only when stated. Only list what the text \
+states, never guess, and list each thing once."""
 
 # Of a syllabus, a dates import reads only the dates (M08 §4.4).
 DATES_PARTS = (("important_dates",),)
@@ -475,7 +476,9 @@ def _dated_items(
         date_text = _text(d.date_text)
         if date_text:
             fields.put("date_text", d.date_text, date_text[:200])
-        resolved = dates.resolve(date_text, ctx.term)
+        resolved = dates.resolve(date_text, ctx.term) or (
+            dates.relative(date_text, ctx.today) if ctx.today else None
+        )
         day = resolved or d.date.value
         said = d.date_text if resolved else d.date  # where the date comes from
         start, end = d.start_time.value, d.end_time.value
@@ -655,7 +658,8 @@ async def extract_dates(
     on_segment: Callable[[int, int], Awaitable[None]] | None = None,
 ) -> SyllabusExtraction:
     """The dated items of a text or document (`only: dates`): a syllabus's important dates,
-    relative ones read against `today` (the Program's)."""
+    `today` (the Program's) only gives the year of a day written without one; relative days are
+    worked out by `_dated_items`."""
     purpose: ai.Purpose = "extraction"
     if images:
         if await ai.available(ctx, "vision"):

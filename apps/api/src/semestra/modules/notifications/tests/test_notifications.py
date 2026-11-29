@@ -383,15 +383,14 @@ async def test_the_daily_summary_names_what_today_holds(
     ]
 
 
-async def test_an_assignment_to_hand_in_on_the_platform_is_reminded_as_not_submitted(
-    app: FastAPI,
+async def lab_due_on_the_platform(
     client: AsyncClient,
-    user: UserHandle,
     clock: Clock,
-    push: respx.MockRouter,
     fake: FakeProvider,
     run_jobs: Callable[[], Awaitable[None]],
 ) -> None:
+    """Lab 1 (due 2026-01-16 23:59 Toronto) is a to-do from the platform, still to hand in, and
+    the platform's calendar lists it again at its due time; Lab 2 was handed in."""
     program = await call(
         client, "POST", "/programs", json={"name": "BASc", "timezone": "America/Toronto"}
     )
@@ -426,6 +425,18 @@ async def test_an_assignment_to_hand_in_on_the_platform_is_reminded_as_not_submi
     await call(client, "POST", f"/imports/{started['session_id']}:commit", json={})
     await call(client, "POST", f"/programs/{pid}/lms/sync", json={"force": True})
     await run_jobs()
+
+
+async def test_an_assignment_to_hand_in_on_the_platform_is_reminded_as_not_submitted(
+    app: FastAPI,
+    client: AsyncClient,
+    user: UserHandle,
+    clock: Clock,
+    push: respx.MockRouter,
+    fake: FakeProvider,
+    run_jobs: Callable[[], Awaitable[None]],
+) -> None:
+    await lab_due_on_the_platform(client, clock, fake, run_jobs)
     await call(
         client, "PATCH", "/me/settings/notifications", json={"values": {"daily_digest": "8"}}
     )
@@ -445,6 +456,27 @@ async def test_an_assignment_to_hand_in_on_the_platform_is_reminded_as_not_submi
     [_, message] = received(push, browser)
     assert message["title"] == "APS105H1 · Lab 1 is due in 1 hour"
     assert message["body"] == "Not submitted yet · 11:59 PM"
+
+
+async def test_turning_task_reminders_off_does_not_bring_them_back_as_platform_events(
+    app: FastAPI,
+    client: AsyncClient,
+    user: UserHandle,
+    clock: Clock,
+    push: respx.MockRouter,
+    fake: FakeProvider,
+    run_jobs: Callable[[], Awaitable[None]],
+) -> None:
+    await lab_due_on_the_platform(client, clock, fake, run_jobs)
+    settings = {"task_reminder": "off", "event_reminder": "60", "daily_digest": "off"}
+    await call(client, "PATCH", "/me/settings/notifications", json={"values": settings})
+    browser = Browser()
+    await call(client, "POST", "/me/notifications/devices", json=browser.subscription())
+
+    clock.advance(hours=25 + 15)  # 23:00 on the 16th, an hour before Lab 1 is due
+    await reminders.replan_user(app.state, user.id)
+    await reminders.send_due(app.state)
+    assert received(push, browser) == []
 
 
 async def test_events_become_notifications_unless_turned_off(

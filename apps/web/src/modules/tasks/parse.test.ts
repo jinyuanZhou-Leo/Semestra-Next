@@ -94,6 +94,10 @@ test('reads "every …" as a repeat, in Chinese and English, and only then', () 
     ],
   })
   expect(read('Weekly reading').tokens).toEqual([])
+  // No repeat every 0 days: the API takes 1 to 99.
+  for (const [text, locale] of [['every 0 days drink water'], ['每 0 天 喝水', 'zh-CN']] as const) {
+    expect(read(text, locale).tokens.some((t) => t.kind === 'repeat')).toBe(false)
+  }
 })
 
 test('reads a time written with the repeat ("every Fri 5pm")', () => {
