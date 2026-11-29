@@ -12,7 +12,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import { Switch } from '@/ui/switch'
 import { sectionLabel, typeName } from '../labels'
 import { weeksText } from '../sections'
-import { weekdayName } from '../time'
+import { weekdayName } from '@/lib/format'
 import { ActionsHeader } from './ActionsHeader'
 
 const timeRange = (mt: Meeting) => `${formatTime(mt.start_time)} – ${formatTime(mt.end_time)}`

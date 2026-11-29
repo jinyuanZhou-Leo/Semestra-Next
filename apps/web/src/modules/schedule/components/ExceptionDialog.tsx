@@ -37,7 +37,7 @@ import { sectionLabel } from '../labels'
 import type { SectionTime } from '../sections'
 import { useTerms } from '@/modules/academics/queries'
 import { invalidateSchedule, occurrenceOptions } from '../queries'
-import { weekdayName } from '../time'
+import { weekdayName } from '@/lib/format'
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 

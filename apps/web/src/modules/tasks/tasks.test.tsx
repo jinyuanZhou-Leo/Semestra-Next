@@ -691,6 +691,23 @@ test('an open row stays open through its custom repeat dialog, even a click on i
   expect(screen.getByRole('textbox', { name: 'Title' })).toBeTruthy()
 })
 
+test('custom repeat days are saved in week order, whatever order they were picked in', async () => {
+  items = [task({ id: 't1', title: 'Weekly reading', due_date: '2026-01-16' })]
+  renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Weekly reading' }))
+  const row = within(screen.getByRole('textbox', { name: 'Title' }).closest('li')!)
+  await userEvent.click(row.getByRole('button', { name: 'Repeat' }))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Custom…' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Repeat' }))
+  await userEvent.click(dialog.getByRole('button', { name: 'Wednesday' }))
+  await userEvent.click(dialog.getByRole('button', { name: 'Monday' }))
+  await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(log.updates).toHaveLength(1))
+  expect(log.updates[0]).toMatchObject({
+    body: { repeat: { frequency: 'weekly', weekdays: ['mo', 'we', 'fr'] } },
+  })
+})
+
 test('a dialog opened elsewhere closes the open row, saving it', async () => {
   renderTasksPage()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Lab report' }))
