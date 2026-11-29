@@ -66,7 +66,14 @@ import { MeetingDialog } from '../components/MeetingDialog'
 import { MoveDialog, type MoveTarget } from '../components/MoveDialog'
 import { type DetailsAnchor, OccurrenceDetails } from '../components/OccurrenceDetails'
 import { TimetableView } from '../components/TimetableView'
-import { type CalendarFilters, DEFAULT_FILTERS, visibleSources } from '../filters'
+import {
+  type CalendarFilters,
+  DEFAULT_FILTERS,
+  hiddenNow,
+  hidesSomething,
+  passesFilters,
+  visibleSources,
+} from '../filters'
 import { useProgramTimezone } from '../hooks'
 import { weekLabel } from '../labels'
 import { isMeeting, isOneOff, occurrenceColor, weekOf } from '../occurrence'
@@ -84,6 +91,7 @@ import {
   useCalendarSettings,
   useCalendarSettingsState,
   useOccurrences,
+  useEventTypes,
   useTermSections,
 } from '../queries'
 import { dayDate, isoDay, isoWeekday, plusDays } from '@/lib/day'
@@ -212,12 +220,14 @@ function TermCalendar({
   const settings = useCalendarSettings(term.id)
   const sources = useCalendarSources()
   const courses = useCourses(programId, term.id).data?.items ?? []
+  const types = useEventTypes(programId).data?.items ?? []
   const loadedWeeks = useCalendarInfo(term.id).data?.weeks
   const weeks = loadedWeeks ?? []
   const [nav, setNav] = useUiPref<CalendarNav | null>('calendar.nav', null, { scope: term.id })
   const [filters, setFilters] = useUiPref<CalendarFilters>('calendar.filters', DEFAULT_FILTERS, {
     scope: term.id,
   })
+  const hidden = hiddenNow(filters, courses, types)
   const today = todayIn(timezone)
   // FullCalendar gets Program wall-clock times, so its "now" (today, the now line) must be too.
   const now = useCallback(() => toWall(new Date().toISOString(), timezone), [timezone])
@@ -335,10 +345,8 @@ function TermCalendar({
       .catch(() => undefined)
   }
   const showCancelled = filters.showCancelled ?? settings.cancelled_display === 'strike'
-  const hidden = new Set(filters.hiddenCourses)
   const items = (wanted.length > 0 ? (occurrences?.items ?? []) : []).filter(
-    (o) =>
-      (!o.course_id || !hidden.has(o.course_id)) && (showCancelled || o.status !== 'cancelled'),
+    (o) => passesFilters(hidden, o) && (showCancelled || o.status !== 'cancelled'),
   )
 
   const updateEvent = useMutation({ ...scheduleEventUpdateMutation() })
@@ -513,6 +521,8 @@ function TermCalendar({
       ? settings.min_column_width * (settings.show_weekends ? 7 : 5) + 56
       : undefined
 
+  // Beside a narrow calendar the panel is in a sheet: the button says when it hides something.
+  const filtered = hidesSomething(filters, sources, hidden)
   const filterPanel = (
     <FilterPanel
       programId={programId}
@@ -520,6 +530,7 @@ function TermCalendar({
       onChange={setFilters}
       sources={sources}
       courses={courses}
+      types={types}
       showCancelled={showCancelled}
     />
   )
@@ -535,12 +546,18 @@ function TermCalendar({
                 <Button
                   variant="outline"
                   size="icon-sm"
-                  className="@page-lg/main:hidden"
-                  aria-label={m.schedule_filters()}
+                  className="relative @page-lg/main:hidden"
+                  aria-label={filtered ? m.schedule_filters_active() : m.schedule_filters()}
                 />
               }
             >
               <ListFilter aria-hidden />
+              {filtered ? (
+                <span
+                  aria-hidden
+                  className="absolute top-1 right-1 size-1.5 rounded-full bg-primary"
+                />
+              ) : null}
             </SheetTrigger>
             <SheetContent className="p-6">
               <SheetTitle className="mb-4">{m.schedule_filters()}</SheetTitle>
@@ -647,7 +664,12 @@ function TermCalendar({
         {view === 'timetable' ? (
           <TimetableView
             termId={term.id}
-            times={times}
+            times={times.filter(({ section }) =>
+              passesFilters(hidden, {
+                course_id: section.course_id,
+                type_code: section.type_code,
+              }),
+            )}
             courses={courses}
             dayStart={settings.day_start}
             dayEnd={settings.day_end}
@@ -845,7 +867,7 @@ function TermCalendar({
           timesPending={termSections.isPending}
           sources={sources}
           defaultSources={wanted}
-          hiddenCourses={filters.hiddenCourses}
+          hidden={hidden}
           settings={settings}
           {...share.props}
         />

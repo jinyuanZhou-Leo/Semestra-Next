@@ -43,6 +43,7 @@ import type { CalendarSettings } from '../queries'
 import { wallDate } from '../time'
 import { FeedPanel } from './FeedPanel'
 import type { SectionTime } from '../sections'
+import { type HiddenNow, passesFilters } from '../filters'
 import { meetingGridItems } from './TimetableView'
 import { type GridDay, WeekGrid, minutes, weekDays } from './WeekGrid'
 import { dayDate, dayInWeek, plusDays } from '@/lib/day'
@@ -75,7 +76,8 @@ export type ShareProps = {
   timesPending?: boolean
   sources: readonly CalendarSourceContribution[]
   defaultSources: readonly string[]
-  hiddenCourses: readonly string[]
+  /** What the calendar's filters hide: images and .ics files leave it out too. */
+  hidden: HiddenNow
   settings: CalendarSettings
 }
 
@@ -308,7 +310,7 @@ function ImagePanel({
   timesPending = false,
   sources,
   defaultSources,
-  hiddenCourses,
+  hidden,
   settings,
   busy,
   setBusy,
@@ -325,7 +327,6 @@ function ImagePanel({
   const [sheets, setSheets] = useState<Sheet[] | null>(null)
 
   const selectedWeeks = range === 'template' ? [] : weekRange.pick(range)
-  const hidden = new Set(hiddenCourses)
   const wanted = sources.filter((s) => picked.has(s.source)).map((s) => s.source)
   const fromDay = weekRange.from
 
@@ -334,8 +335,7 @@ function ImagePanel({
       path: { program_id: programId },
       query: { ...part, term_id: termId, sources: wanted },
     })
-  const visible = (items: readonly Occurrence[]) =>
-    items.filter((o) => !o.course_id || !hidden.has(o.course_id))
+  const visible = (items: readonly Occurrence[]) => items.filter((o) => passesFilters(hidden, o))
 
   const sheetOf = (week: TermWeek, items: readonly Occurrence[]): Sheet => {
     const inWeek = items.filter((o) => {
@@ -363,7 +363,9 @@ function ImagePanel({
         times.some(({ meeting }) => meeting.enabled && meeting.weekday >= 6),
     ),
     items: meetingGridItems(
-      times.filter(({ section }) => !hidden.has(section.course_id)),
+      times.filter(({ section }) =>
+        passesFilters(hidden, { course_id: section.course_id, type_code: section.type_code }),
+      ),
       courses,
       new Set(),
     ),
@@ -629,7 +631,7 @@ function IcsPanel({
   currentWeekStart,
   sources,
   defaultSources,
-  hiddenCourses,
+  hidden,
   busy,
   setBusy,
   onDone,
@@ -647,7 +649,8 @@ function IcsPanel({
       end,
       term_id: termId,
       sources: wanted,
-      exclude_course_ids: [...hiddenCourses],
+      exclude_course_ids: hidden.courses,
+      exclude_type_codes: hidden.typeCodes,
     })
     saveFile(blob, 'semestra.ics')
     onDone()

@@ -1307,6 +1307,8 @@
   "schedule_filters": "Filters",
   "schedule_filter_sources": "Show",
   "schedule_filter_courses": "Courses",
+  "schedule_filter_types": "Class types",
+  "schedule_filters_active": "Filters (some items hidden)",
   "schedule_filter_show_cancelled": "Show cancelled classes",
   "schedule_previous": "Previous",
   "schedule_next": "Next",
