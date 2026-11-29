@@ -10140,6 +10140,39 @@ export type Removed = {
 };
 
 /**
+ * Repeat
+ *
+ * How a task repeats. Completing it creates the next task, due on the first repeat date
+ * after its due date that is not already past; the completed task keeps no repeat.
+ */
+export type Repeat = {
+    /**
+     * Frequency
+     *
+     * Repeat every day, week, month or year
+     */
+    frequency: 'daily' | 'weekly' | 'monthly' | 'yearly';
+    /**
+     * Interval
+     *
+     * Every this many days/weeks/months/years
+     */
+    interval?: number;
+    /**
+     * Weekdays
+     *
+     * Weekly only: the days of the week; empty means the due date's weekday
+     */
+    weekdays?: Array<'mo' | 'tu' | 'we' | 'th' | 'fr' | 'sa' | 'su'>;
+    /**
+     * Until
+     *
+     * Last possible due date; none = forever
+     */
+    until?: string | null;
+};
+
+/**
  * ResolvedSettings
  */
 export type ResolvedSettings = {
@@ -12537,6 +12570,10 @@ export type Task = {
      */
     overdue: boolean;
     /**
+     * Set on a task that repeats
+     */
+    repeat: Repeat | null;
+    /**
      * Position
      */
     position: number;
@@ -12753,6 +12790,10 @@ export type TaskCreateInputBody = {
      */
     flagged?: boolean;
     /**
+     * Repeat the task; needs a due date
+     */
+    repeat?: Repeat | null;
+    /**
      * Term Id
      *
      * Term; inferred from the course and due date when omitted
@@ -12860,6 +12901,10 @@ export type TaskFields = {
      * Flag the task
      */
     flagged?: boolean;
+    /**
+     * Repeat the task; needs a due date
+     */
+    repeat?: Repeat | null;
     /**
      * Term Id
      *
@@ -13120,6 +13165,10 @@ export type TaskUpdateInputBody = {
      * Flag
      */
     flagged?: boolean | null;
+    /**
+     * Repeat; needs a due date. Null stops repeating
+     */
+    repeat?: Repeat | null;
     /**
      * Term Id
      *
@@ -25586,7 +25635,7 @@ export type TasksItemQueryData = {
          *
          * Agent/MCP only: return just these fields of each task (and its id)
          */
-        fields?: Array<'program_id' | 'term_id' | 'course_id' | 'list_id' | 'title' | 'notes' | 'due_date' | 'due_time' | 'priority' | 'flagged' | 'completed_at' | 'overdue' | 'position' | 'source_kind' | 'source_ref' | 'assessment_id' | 'created_at' | 'updated_at'> | null;
+        fields?: Array<'program_id' | 'term_id' | 'course_id' | 'list_id' | 'title' | 'notes' | 'due_date' | 'due_time' | 'priority' | 'flagged' | 'completed_at' | 'overdue' | 'repeat' | 'position' | 'source_kind' | 'source_ref' | 'assessment_id' | 'created_at' | 'updated_at'> | null;
         /**
          * Cursor
          *

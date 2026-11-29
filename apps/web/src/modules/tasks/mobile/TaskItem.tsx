@@ -1,4 +1,5 @@
 import type { Course, Task } from '@semestra/api-client'
+import { Repeat2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { m } from '@/paraglide/messages'
@@ -8,6 +9,7 @@ import { useCompleting } from '../completion'
 import { MotionLi, useRowPresence } from '../components/presence'
 import { PRIORITY_NAMES, PriorityMarks } from '../components/priority'
 import { dueLabel } from '../due'
+import { fullRepeat, repeatText } from '../repeat'
 import { TaskLinks } from '../components/TaskLinks'
 import { shownPriority } from '../types'
 
@@ -73,9 +75,18 @@ export function TaskItem({
             {course && due ? <span aria-hidden>·</span> : null}
             {due ? (
               <span
-                className={cn('shrink-0 tabular-nums', task.overdue && !done && 'text-destructive')}
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1 tabular-nums',
+                  task.overdue && !done && 'text-destructive',
+                )}
               >
                 {due}
+                {task.repeat ? (
+                  <>
+                    <Repeat2 aria-hidden className="size-3.5" />
+                    <span className="sr-only">{repeatText(fullRepeat(task.repeat))}</span>
+                  </>
+                ) : null}
               </span>
             ) : null}
             <TaskLinks task={task} shape="pill" className="relative z-10 h-7 px-2.5" />

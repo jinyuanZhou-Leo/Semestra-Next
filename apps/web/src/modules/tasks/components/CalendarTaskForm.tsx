@@ -30,6 +30,7 @@ export default function CalendarTaskForm({
     initial: {
       due_date: start.slice(0, 10),
       due_time: allDay ? null : start.slice(11, 16),
+      repeat: null,
       priority: settings.default_priority,
       course_id: null,
       flagged: false,

@@ -1061,7 +1061,7 @@
       "capability": "tasks.item.update",
       "module": "tasks",
       "effect": "write",
-      "summary": "Change a task's title, notes, due date and time, priority, flag, list or course.",
+      "summary": "Change a task's title, notes, due date and time, repeat, priority, flag, list or course.",
       "plugin_id": null
     },
     {
@@ -1206,7 +1206,7 @@
         "en": "Manage tasks",
         "zh-CN": "管理待办"
       },
-      "description": "Use when the user wants to add a to-do or reminder (\"remind me to…\"), or find, finish, change, move or delete tasks and task lists, or asks about the task list itself (flagged, overdue, unsorted).",
+      "description": "Use when the user wants to add a to-do or reminder (\"remind me to…\", \"every Friday…\"), or find, finish, change, move or delete tasks and task lists, or asks about the task list itself (flagged, overdue, unsorted).",
       "tools": [
         "tasks__item__find",
         "tasks__item__get",
