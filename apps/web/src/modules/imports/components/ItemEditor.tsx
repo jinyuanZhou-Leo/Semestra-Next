@@ -3,7 +3,7 @@ import { CircleAlert, ScanSearch } from 'lucide-react'
 import { useId, useState } from 'react'
 import { toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
-import { weekdayName } from '@/modules/schedule/time'
+import { WeekdayPicker } from '@/components/WeekdayPicker'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
@@ -191,18 +191,12 @@ function FieldInput({
     }
     case 'weekday':
       control = (
-        <NativeSelect
-          id={id}
-          value={text}
+        <WeekdayPicker
+          aria-label={label}
           disabled={disabled}
-          onChange={(e) => choose(Number(e.target.value))}
-        >
-          {[1, 2, 3, 4, 5, 6, 7].map((day) => (
-            <NativeSelectOption key={day} value={String(day)}>
-              {weekdayName(day)}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+          value={Number(value ?? 1)}
+          onValueChange={choose}
+        />
       )
       break
     case 'recurrence':
