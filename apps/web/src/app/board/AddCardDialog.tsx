@@ -28,20 +28,33 @@ import { SPANS } from './layout'
 const COLUMN = 260
 const ROW = 160
 const GAP = 16
-/** The preview area, in px; a card is shown at its board size, scaled down only to fit. */
-const STAGE = { width: 640, height: 320 } as const
-
 const noop = () => {}
 
+type Box = { width: number; height: number }
+
 /**
- * The card itself at `size`, with this page's data, as it would sit on the board: rendered at
- * board size and scaled to fit the stage, so the sizes keep their proportions. It can't be used.
+ * The card at `size` as it would sit on the board: drawn at board size and scaled down only to
+ * fit `fit`, so the sizes keep their proportions. It can't be used. `live` draws the card itself
+ * with this page's data; otherwise (a size scrolled out of view, or a card that can't show itself
+ * before it is added) it is an empty card with its icon, so only one copy of a card is mounted.
  */
-function Preview({ scope, card, size }: { scope: Scope; card: CardContribution; size: CardSize }) {
+function Preview({
+  scope,
+  card,
+  size,
+  fit,
+  live,
+}: {
+  scope: Scope
+  card: CardContribution
+  size: CardSize
+  fit: Box
+  live: boolean
+}) {
   const [w, h] = SPANS[size]
   const width = w * COLUMN + (w - 1) * GAP
   const height = h * ROW + (h - 1) * GAP
-  const scale = Math.min(1, STAGE.width / width, STAGE.height / height)
+  const scale = Math.max(0, Math.min(1, fit.width / width, fit.height / height))
   return (
     <div
       aria-hidden
@@ -54,7 +67,7 @@ function Preview({ scope, card, size }: { scope: Scope; card: CardContribution; 
         className="absolute top-0 left-0 origin-top-left rounded-2xl shadow-lg shadow-foreground/10"
         style={{ width, height, transform: `scale(${scale})` }}
       >
-        {card.preview === false ? (
+        {!live || card.preview === false ? (
           <section className="flex h-full flex-col rounded-2xl bg-card text-sm text-card-foreground ring-1 ring-foreground/10">
             <header className="flex h-9 shrink-0 items-center gap-1.5 px-4 pt-3 pb-1">
               <card.icon className="size-4 shrink-0 text-muted-foreground" />
@@ -111,7 +124,23 @@ function SizeCarousel({
 }) {
   const [api, setApi] = useState<CarouselApi>()
   const [plugins] = useState(() => [WheelGesturesPlugin()])
+  const [stage, setStage] = useState<Box | null>(null)
   const index = card.sizes.indexOf(size)
+  const paged = card.sizes.length > 1
+  // Room for the card inside a slide: the stage less the slide's padding (the arrows at the
+  // sides and the size pager at the bottom when there is more than one size).
+  const fit = stage && {
+    width: stage.width - (paged ? 128 : 48),
+    height: stage.height - (paged ? 88 : 48),
+  }
+  const measure = (element: HTMLDivElement | null) => {
+    if (!element) return
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setStage({ width: entry.contentRect.width, height: entry.contentRect.height })
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }
   useEffect(() => {
     if (!api) return
     const select = () => {
@@ -127,33 +156,34 @@ function SizeCarousel({
     if (api && index >= 0 && api.selectedScrollSnap() !== index) api.scrollTo(index)
   }, [api, index])
   return (
-    <Carousel
-      setApi={setApi}
-      plugins={plugins}
-      opts={{ startIndex: Math.max(index, 0), duration: 22 }}
-      className="h-full cursor-grab select-none duration-200 animate-in fade-in zoom-in-95 active:cursor-grabbing *:data-[slot=carousel-content]:h-full *:data-[slot=carousel-content]:mask-x-from-94%"
-    >
-      <CarouselContent className="ml-0 h-full">
-        {card.sizes.map((s) => (
-          <CarouselItem
-            key={s}
-            aria-label={s.toUpperCase()}
-            className={cn(
-              'flex items-center justify-center p-6',
-              card.sizes.length > 1 && 'px-16 pb-16',
-            )}
-          >
-            <Preview scope={scope} card={card} size={s} />
-          </CarouselItem>
-        ))}
-      </CarouselContent>
-      {card.sizes.length > 1 ? (
-        <>
-          <CarouselPrevious className="left-3 cursor-default shadow-sm disabled:opacity-0" />
-          <CarouselNext className="right-3 cursor-default shadow-sm disabled:opacity-0" />
-        </>
-      ) : null}
-    </Carousel>
+    <div ref={measure} className="size-full">
+      <Carousel
+        setApi={setApi}
+        plugins={plugins}
+        opts={{ startIndex: Math.max(index, 0), duration: 22 }}
+        className="h-full cursor-grab select-none duration-200 animate-in fade-in zoom-in-95 active:cursor-grabbing *:data-[slot=carousel-content]:h-full *:data-[slot=carousel-content]:mask-x-from-94%"
+      >
+        <CarouselContent className="ml-0 h-full">
+          {card.sizes.map((s) => (
+            <CarouselItem
+              key={s}
+              aria-label={s.toUpperCase()}
+              className={cn('flex items-center justify-center p-6', paged && 'px-16 pb-16')}
+            >
+              {fit ? (
+                <Preview scope={scope} card={card} size={s} fit={fit} live={s === size} />
+              ) : null}
+            </CarouselItem>
+          ))}
+        </CarouselContent>
+        {paged ? (
+          <>
+            <CarouselPrevious className="left-3 cursor-default shadow-sm disabled:opacity-0" />
+            <CarouselNext className="right-3 cursor-default shadow-sm disabled:opacity-0" />
+          </>
+        ) : null}
+      </Carousel>
+    </div>
   )
 }
 

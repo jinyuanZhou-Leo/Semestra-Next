@@ -161,6 +161,41 @@ test('a single-instance card already on the board cannot be added again', async 
   expect(screen.getByRole('dialog', { name: 'Add card' })).toBeInTheDocument()
   expect(adds).toBe(0)
 })
+test('a card is added at the size chosen in "Add card"', async () => {
+  wideScreen()
+  const sizes: unknown[] = []
+  server.use(
+    http.get(`${API}/storage/usage`, () =>
+      HttpResponse.json({ used_bytes: 0, quota_bytes: 1, by_module: {} }),
+    ),
+    http.get(`${API}/layouts/boards/term/t1`, () => HttpResponse.json(board([]))),
+    http.post(`${API}/layouts/boards/term/t1/cards`, async ({ request }) => {
+      const body = (await request.json()) as { card_id: string; size: string }
+      sizes.push(body.size)
+      return HttpResponse.json({
+        instance_id: 'c2',
+        card_id: body.card_id,
+        size: body.size,
+        x: 0,
+        y: 0,
+        settings: {},
+      })
+    }),
+  )
+  renderWithRouter(
+    <ModuleRegistry value={[template]}>
+      <CardGrid scope={scope} />
+    </ModuleRegistry>,
+  )
+  const user = userEvent.setup()
+  await user.click((await screen.findAllByRole('button', { name: 'Edit layout' }))[0]!)
+  await user.click(screen.getByRole('button', { name: 'Add card' }))
+  await user.click(await screen.findByRole('button', { name: 'Storage' }))
+  // Shown at its default size (M); switch to S before adding.
+  await user.click(screen.getByRole('button', { name: 'S' }))
+  await user.click(screen.getByRole('button', { name: /^Add$/ }))
+  await waitFor(() => expect(sizes).toEqual(['s']))
+})
 
 test('a selected card shows its toolbar; narrow boards cannot drag or resize by the corner', async () => {
   server.use(

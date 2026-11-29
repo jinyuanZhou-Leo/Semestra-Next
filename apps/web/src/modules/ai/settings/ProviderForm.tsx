@@ -31,6 +31,7 @@ import {
 } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/ui/item'
+import { ScrollArea } from '@/ui/scroll-area'
 import {
   CAPABILITIES,
   CAPABILITY_TITLES,
@@ -109,33 +110,31 @@ export function LogoTile({ logo }: { logo: string | null }) {
 /** Step one of adding a provider: the services we know, then "another compatible endpoint". */
 function PresetPicker({ onPick }: { onPick: (preset: ProviderPreset) => void }) {
   return (
-    <ItemGroup className={cn('grid grid-cols-2 gap-2 sm:grid-cols-3', SCROLL_BODY)}>
-      {PRESETS.map((preset) => (
-        <Item
-          key={preset.id}
-          variant="outline"
-          // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the Item's children label it
-          render={<button type="button" />}
-          size="sm"
-          className="cursor-pointer flex-col items-start justify-start gap-3 text-left hover:bg-muted"
-          onClick={() => onPick(preset)}
-        >
-          <ItemMedia>
-            <ProviderMark logo={preset.logo} className="size-6" />
-          </ItemMedia>
-          <ItemContent className="w-full gap-0.5">
-            <ItemTitle>{preset.name()}</ItemTitle>
-            <ItemDescription className="text-xs">{preset.note()}</ItemDescription>
-          </ItemContent>
-        </Item>
-      ))}
-    </ItemGroup>
+    <ScrollArea>
+      <ItemGroup className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {PRESETS.map((preset) => (
+          <Item
+            key={preset.id}
+            variant="outline"
+            // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the Item's children label it
+            render={<button type="button" />}
+            size="sm"
+            className="cursor-pointer flex-col items-start justify-start gap-3 text-left hover:bg-muted"
+            onClick={() => onPick(preset)}
+          >
+            <ItemMedia>
+              <ProviderMark logo={preset.logo} className="size-6" />
+            </ItemMedia>
+            <ItemContent className="w-full gap-0.5">
+              <ItemTitle>{preset.name()}</ItemTitle>
+              <ItemDescription className="text-xs">{preset.note()}</ItemDescription>
+            </ItemContent>
+          </Item>
+        ))}
+      </ItemGroup>
+    </ScrollArea>
   )
 }
-
-// The scrolling body of the add dialog (shadcn's "Scrollable Content" pattern): it reaches the
-// dialog's edges so the scrollbar sits at the side, and keeps room for focus rings.
-const SCROLL_BODY = 'w-auto -mx-6 -my-1 min-h-0 overflow-y-auto px-6 py-1'
 
 export type FlowHeader = { title: string; description: string; logo?: string | null }
 
@@ -333,97 +332,99 @@ function ProviderForm({
 
   return (
     <form onSubmit={(e) => void submit(e)} noValidate className="flex min-h-0 flex-col gap-6">
-      <fieldset disabled={pending} className="contents">
-        <FieldGroup className={SCROLL_BODY}>
-          {folded ? null : endpointFields}
-          {preset.regions && region ? (
-            <Field>
-              <FieldLabel id={`${id}-region`}>{m.ai_preset_region()}</FieldLabel>
-              <ChoiceControl
-                labelId={`${id}-region`}
-                value={region.id}
-                onChange={chooseRegion}
-                options={preset.regions.map((r) => ({ value: r.id, label: r.label() }))}
-              />
-              <FieldDescription>{m.ai_preset_region_hint()}</FieldDescription>
-            </Field>
-          ) : null}
-          <Field>
-            <FieldLabel htmlFor={`${id}-key`}>
-              {needsKey ? m.ai_provider_api_key() : m.ai_provider_api_key_optional()}
-            </FieldLabel>
-            <Input
-              id={`${id}-key`}
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              value={apiKey}
-              ref={needsKey ? focusOnMount : undefined}
-              onChange={(e) => setApiKey(e.target.value)}
-            />
-            {keyUrl ? (
-              <FieldDescription>
-                <a
-                  href={keyUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-0.5"
-                >
-                  {m.ai_provider_create_key({ host: hostOf(keyUrl) })}
-                  <ArrowUpRight aria-hidden className="size-3.5" />
-                </a>
-              </FieldDescription>
-            ) : null}
-          </Field>
-          {folded ? (
-            <Collapsible>
-              <CollapsibleTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="group/trigger -ml-2 max-w-full justify-start font-normal aria-expanded:bg-transparent"
-                  />
-                }
-              >
-                <ChevronRight
-                  aria-hidden
-                  className="text-muted-foreground transition-transform group-data-panel-open/trigger:rotate-90"
+      <ScrollArea>
+        <fieldset disabled={pending} className="min-w-0">
+          <FieldGroup>
+            {folded ? null : endpointFields}
+            {preset.regions && region ? (
+              <Field>
+                <FieldLabel id={`${id}-region`}>{m.ai_preset_region()}</FieldLabel>
+                <ChoiceControl
+                  labelId={`${id}-region`}
+                  value={region.id}
+                  onChange={chooseRegion}
+                  options={preset.regions.map((r) => ({ value: r.id, label: r.label() }))}
                 />
-                <span className="font-medium">{m.ai_provider_endpoint_settings()}</span>
-                <span className="truncate text-muted-foreground">
-                  {[hostOf(baseUrl), model.trim()].filter(Boolean).join(' · ')}
-                </span>
-              </CollapsibleTrigger>
-              <CollapsibleContent className={COLLAPSE}>
-                {/* The left rule ties the fields to the trigger; padding keeps focus rings visible. */}
-                <FieldGroup className="mt-3 ml-1.5 w-auto border-l-2 py-1 pr-1 pl-4">
-                  {endpointFields}
-                </FieldGroup>
-              </CollapsibleContent>
-            </Collapsible>
-          ) : null}
-          <Field>
-            <FieldLabel htmlFor={`${id}-name`}>{m.ai_provider_name()}</FieldLabel>
-            <Input
-              id={`${id}-name`}
-              placeholder={preset.kind === null ? info.name() : preset.name()}
-              value={name}
-              maxLength={60}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </Field>
-          <FieldError>{create.error ? errorMessage(create.error) : null}</FieldError>
-        </FieldGroup>
-        <div className="flex items-center justify-between gap-2">
-          <Button type="button" variant="ghost" onClick={onBack}>
-            {m.ai_provider_back()}
-          </Button>
-          <Button type="submit" disabled={missing}>
-            {pending ? m.ai_provider_checking() : (submitLabel ?? m.ai_provider_save())}
-          </Button>
-        </div>
-      </fieldset>
+                <FieldDescription>{m.ai_preset_region_hint()}</FieldDescription>
+              </Field>
+            ) : null}
+            <Field>
+              <FieldLabel htmlFor={`${id}-key`}>
+                {needsKey ? m.ai_provider_api_key() : m.ai_provider_api_key_optional()}
+              </FieldLabel>
+              <Input
+                id={`${id}-key`}
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={apiKey}
+                ref={needsKey ? focusOnMount : undefined}
+                onChange={(e) => setApiKey(e.target.value)}
+              />
+              {keyUrl ? (
+                <FieldDescription>
+                  <a
+                    href={keyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-0.5"
+                  >
+                    {m.ai_provider_create_key({ host: hostOf(keyUrl) })}
+                    <ArrowUpRight aria-hidden className="size-3.5" />
+                  </a>
+                </FieldDescription>
+              ) : null}
+            </Field>
+            {folded ? (
+              <Collapsible>
+                <CollapsibleTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="group/trigger -ml-2 max-w-full justify-start font-normal aria-expanded:bg-transparent"
+                    />
+                  }
+                >
+                  <ChevronRight
+                    aria-hidden
+                    className="text-muted-foreground transition-transform group-data-panel-open/trigger:rotate-90"
+                  />
+                  <span className="font-medium">{m.ai_provider_endpoint_settings()}</span>
+                  <span className="truncate text-muted-foreground">
+                    {[hostOf(baseUrl), model.trim()].filter(Boolean).join(' · ')}
+                  </span>
+                </CollapsibleTrigger>
+                <CollapsibleContent className={COLLAPSE}>
+                  {/* The left rule ties the fields to the trigger; padding keeps focus rings visible. */}
+                  <FieldGroup className="mt-3 ml-1.5 w-auto border-l-2 py-1 pr-1 pl-4">
+                    {endpointFields}
+                  </FieldGroup>
+                </CollapsibleContent>
+              </Collapsible>
+            ) : null}
+            <Field>
+              <FieldLabel htmlFor={`${id}-name`}>{m.ai_provider_name()}</FieldLabel>
+              <Input
+                id={`${id}-name`}
+                placeholder={preset.kind === null ? info.name() : preset.name()}
+                value={name}
+                maxLength={60}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </Field>
+            <FieldError>{create.error ? errorMessage(create.error) : null}</FieldError>
+          </FieldGroup>
+        </fieldset>
+      </ScrollArea>
+      <div className="flex items-center justify-between gap-2">
+        <Button type="button" variant="ghost" disabled={pending} onClick={onBack}>
+          {m.ai_provider_back()}
+        </Button>
+        <Button type="submit" disabled={missing || pending}>
+          {pending ? m.ai_provider_checking() : (submitLabel ?? m.ai_provider_save())}
+        </Button>
+      </div>
     </form>
   )
 }
