@@ -97,6 +97,12 @@ async def test_a_2_0_0_backup_keeps_the_display_setting(api: Api):
     assert got["values"]["display"] == "original"
 
 
+async def test_a_2_0_0_backup_gets_the_office_hours_type(api: Api):
+    program_id, _ = await _restore(api, "2.0.0")
+    types = await api.call("GET", f"/programs/{program_id}/event-types")
+    assert [(t["code"], t["builtin"]) for t in types["items"]][-1] == ("OH", True)
+
+
 async def test_a_file_saved_from_the_canvas_tab_in_2_0_follows_the_platform(
     api: Api, fake: FakeProvider
 ):

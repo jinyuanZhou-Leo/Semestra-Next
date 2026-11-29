@@ -115,7 +115,7 @@ function draftOf(
 const EVENT = 'event'
 
 /**
- * Add or edit a one-off event such as an exam or office hours (M04 §2). Times are entered in the
+ * Add or edit a one-off event such as an exam or a make-up class (M04 §2). Times are entered in the
  * Program's time zone; the API reads times without an offset the same way. In the calendar a new
  * item can also be one of the sources that `create` (a to-do): a switch at the top picks which,
  * and that source's own form takes the dialog's place under it.

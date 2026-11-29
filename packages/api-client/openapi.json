@@ -16693,8 +16693,8 @@
         "tags": [
           "schedule"
         ],
-        "summary": "Add a one-off event: an exam, office hour, make-up class or appointment.",
-        "description": "Times without an offset are read in the Program's time zone. For something\nthat repeats weekly use schedule.meeting.create.",
+        "summary": "Add a one-off event: an exam, make-up class or appointment.",
+        "description": "Times without an offset are read in the Program's time zone. For something\nthat repeats weekly (classes, office hours) use schedule.meeting.create.",
         "operationId": "scheduleEventCreate",
         "security": [
           {
@@ -16754,7 +16754,7 @@
         "tags": [
           "schedule"
         ],
-        "summary": "List one-off events (exams, office hours, make-up classes) of a Program.",
+        "summary": "List one-off events (exams, make-up classes, single appointments) of a Program.",
         "description": "Optionally only one course's or one term's. For a date range use\ncalendar.occurrence.list.",
         "operationId": "scheduleEventList",
         "security": [
@@ -16892,8 +16892,8 @@
         "tags": [
           "schedule"
         ],
-        "summary": "Add one or more one-off events: exams, office hours, make-up classes, appointments.",
-        "description": "Times without an offset are read in the Program's time zone. For something\nthat repeats weekly use schedule.section.create_many. An item with the same source_kind and\nsource_ref as an existing event of the Program updates it.",
+        "summary": "Add one or more one-off events: exams, make-up classes, appointments.",
+        "description": "Times without an offset are read in the Program's time zone. For something\nthat repeats weekly (classes, office hours) use schedule.section.create_many. An item with the\nsame source_kind and source_ref as an existing event of the Program updates it.",
         "operationId": "scheduleEventCreateMany",
         "security": [
           {
@@ -17193,7 +17193,7 @@
         "tags": [
           "schedule"
         ],
-        "summary": "List the class and event types of a Program (LEC, PRA, TUT, ...).",
+        "summary": "List the class and event types of a Program (LEC, PRA, TUT, OH, ...).",
         "description": "Use to find valid type codes before creating meetings or events.",
         "operationId": "scheduleEventTypeList",
         "security": [
@@ -17304,7 +17304,7 @@
           "schedule"
         ],
         "summary": "Rename a custom type, or change the color or icon of any type.",
-        "description": "Built-in types (LEC, PRA, TUT) keep their name; their color and icon can change.",
+        "description": "Built-in types (LEC, PRA, TUT, OH) keep their name; their color and icon can change.",
         "operationId": "scheduleEventTypeUpdate",
         "security": [
           {

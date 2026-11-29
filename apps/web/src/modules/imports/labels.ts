@@ -50,7 +50,7 @@ export function itemTitle(item: ImportItem): string {
       return (data as PatchData).label ?? ''
     case 'meeting': {
       const mt = data as MeetingData
-      return [mt.section_code || mt.type_code, weekdayName(mt.weekday, 'short')]
+      return [mt.section_code || mt.type_code, mt.instructor, weekdayName(mt.weekday, 'short')]
         .filter(Boolean)
         .join(' · ')
     }

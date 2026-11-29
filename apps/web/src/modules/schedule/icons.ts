@@ -1,6 +1,7 @@
 import {
   BookOpen,
   ClipboardCheck,
+  DoorOpen,
   FlaskConical,
   GraduationCap,
   type LucideIcon,
@@ -25,6 +26,7 @@ export const TYPE_ICONS: Readonly<Record<string, LucideIcon>> = {
   mic: Mic,
   monitor: Monitor,
   'map-pin': MapPin,
+  'door-open': DoorOpen,
 }
 
 /** What each icon shows, for the icon picker. */
@@ -39,4 +41,5 @@ export const TYPE_ICON_LABELS: Readonly<Record<string, () => string>> = {
   mic: m.schedule_icon_mic,
   monitor: m.schedule_icon_monitor,
   'map-pin': m.schedule_icon_map_pin,
+  'door-open': m.schedule_icon_door_open,
 }

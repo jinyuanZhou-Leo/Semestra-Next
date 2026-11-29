@@ -172,6 +172,7 @@ def seed_academics(s: Session) -> dict[str, Any]:
                     "term_id": current,
                     "type_code": kind,
                     "section_code": section,
+                    **({"instructor": spec.instructor} if kind == "OH" else {}),
                     "times": [
                         {
                             "weekday": m.weekday,

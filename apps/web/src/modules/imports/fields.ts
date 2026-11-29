@@ -24,6 +24,7 @@ export const FIELDS: Record<Exclude<ItemType, `${string}_patch`>, readonly Field
     { key: 'first_date', label: m.imports_field_first_date, kind: 'date' },
     { key: 'last_date', label: m.imports_field_last_date, kind: 'date' },
     { key: 'location', label: m.imports_field_location, kind: 'text', wide: true },
+    { key: 'instructor', label: m.imports_field_instructor, kind: 'text', wide: true },
   ],
   event: [
     { key: 'title', label: m.imports_field_title, kind: 'text', wide: true },
