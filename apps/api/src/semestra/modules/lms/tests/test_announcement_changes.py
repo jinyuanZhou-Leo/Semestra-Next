@@ -239,17 +239,28 @@ async def test_a_change_is_not_written_over_a_newer_value(
         "Changes": [
             {"kind": _leaf("deadline"), "item": _leaf("A1"), "day_text": _leaf("Monday")},
             {"kind": _leaf("event_changed"), "item": _leaf("E3"), "location": _leaf("EX100")},
+            {"kind": _leaf("class_cancelled"), "item": _leaf("C2"),
+             "class_day_text": _leaf("next Thursday")},
         ]
-    }
+    }  # fmt: skip
     [waiting] = (await api.sync(program_id))["announcements"]
-    # The user moves Lab 3 themselves while the review waits.
+    # While the review waits, the user moves Lab 3 and that lecture themselves.
     await api.call("PATCH", f"/assessments/{ids['lab']}", json={"due_date": "2026-01-30"})
+    await api.call(
+        "PUT",
+        f"/meetings/{ids['lecture']}/exceptions/2026-01-22",
+        json={"kind": "moved", "new_date": "2026-01-23"},
+    )
 
     await api.commit(waiting["session_id"])
     session = await api.call("GET", f"/imports/{waiting['session_id']}")
     items = {i["type"]: i for i in session["items"]}
     assert items["assessment_patch"]["result"]["error_code"] == "import.changed_since_read"
+    assert items["class_change"]["result"]["error_code"] == "import.changed_since_read"
     assert items["event_patch"]["result"].get("error_code") is None
+    sections = await api.call("GET", f"/courses/{course}/sections")
+    [kept] = sections["items"][0]["meetings"][0]["exceptions"]
+    assert (kept["kind"], kept["new_date"]) == ("moved", "2026-01-23")
     book = await api.call("GET", f"/courses/{course}/assessments")
     assert book["items"][0]["due_date"] == "2026-01-30"
     event = await api.call("GET", f"/events/{ids['midterm']}")
@@ -286,6 +297,8 @@ async def test_waiting_until_reviewed_or_the_program_is_unbound(
     await api.call("PATCH", f"/courses/{course}/lms-link", json={"sync_enabled": False})
     assert len((await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]) == 1
     await api.call("DELETE", f"/courses/{course}/lms-link")
+    [listed] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]
+    assert listed["course"] == waiting["course"] != ""
     session = await api.call("GET", f"/imports/{waiting['session_id']}")
     assert session["status"] == "ready"
 
@@ -361,3 +374,31 @@ def test_classes_moved_and_new_sessions():
     assert (session.data["date"], session.data["start_time"], session.data["course_ref"]) == (
         "2026-01-20", "18:00:00", "course:c1",
     )  # fmt: skip
+
+
+def test_a_class_day_that_already_says_so_is_left_out():
+    cancelled = {
+        "original_date": "2026-01-22", "kind": "cancelled", "new_date": None,
+        "new_start_time": None, "new_end_time": None, "new_location": None,
+    }  # fmt: skip
+    lecture = Candidate(
+        "C1", "meeting", "m1", "LEC0101 · Thu", "",
+        {"start_time": "10:00:00", "end_time": "11:00:00", "location": "BA1130"},
+        weekday=4, exceptions=[cancelled],
+    )  # fmt: skip
+    c = Course(
+        link=None,  # pyright: ignore[reportArgumentType]
+        course_id="c1", program_id="p1", tz=ZoneInfo("America/Toronto"),
+        posted=date(2026, 1, 15), term=None, candidates={"C1": lecture},
+    )  # fmt: skip
+    [moved] = build_items(
+        c,
+        _read(
+            {"kind": _leaf("class_cancelled"), "item": _leaf("C1"),
+             "class_day_text": _leaf("next Thursday")},
+            {"kind": _leaf("class_moved"), "item": _leaf("C1"),
+             "class_day_text": _leaf("next Thursday"), "location": _leaf("MY150")},
+        ),
+    )  # fmt: skip
+    # Moved after it was cancelled: shown over the cancellation, which is what it replaces.
+    assert moved.data["before"]["day"]["kind"] == "cancelled"

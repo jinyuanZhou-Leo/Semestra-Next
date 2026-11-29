@@ -103,7 +103,19 @@ export type ClassChangeData = {
   start_time?: string
   end_time?: string
   location?: string
-  before: { start_time?: string; end_time?: string; location?: string }
+  before: {
+    start_time?: string
+    end_time?: string
+    location?: string
+    /** What that day already said when it was read: cancelled, or moved (M04). */
+    day?: {
+      kind: 'cancelled' | 'moved'
+      new_date?: string | null
+      new_start_time?: string | null
+      new_end_time?: string | null
+      new_location?: string | null
+    } | null
+  }
 }
 
 export type ImportSourceKind = 'ics' | 'syllabus' | 'timetable_image' | 'text'

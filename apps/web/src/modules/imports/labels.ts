@@ -148,21 +148,26 @@ export function itemChanges(item: ImportItem): Change[] {
   if (item.type === 'class_change') {
     const d = item.data as ClassChangeData
     const day = formatDate(d.original_date)
-    if (d.cancelled) return [{ from: '', to: `${day} · ${m.imports_change_cancelled()}` }]
-    // The class's span on its day, then where it now is.
-    const span = (start?: string, end?: string) => [hm(start), hm(end)].filter(Boolean).join('–')
-    const was = `${day} ${span(d.before.start_time, d.before.end_time)}`.trim()
-    const now = [d.new_date ? formatDate(d.new_date) : day, span(d.start_time, d.end_time)]
-      .filter(Boolean)
-      .join(' ')
+    const cancelled = `${day} · ${m.imports_change_cancelled()}`
+    // The day as it was read: held as usual, or a change already on it.
+    const old = d.before.day
+    const span = (start?: string | null, end?: string | null) =>
+      [hm(start ?? undefined), hm(end ?? undefined)].filter(Boolean).join('–')
+    const at = (date: string | null | undefined, start?: string | null, end?: string | null) =>
+      [date ? formatDate(date) : day, span(start, end)].filter(Boolean).join(' ')
+    const was =
+      old?.kind === 'cancelled'
+        ? cancelled
+        : old?.kind === 'moved'
+          ? at(old.new_date, old.new_start_time, old.new_end_time)
+          : at(null, d.before.start_time, d.before.end_time)
+    const wasPlace = (old?.kind === 'moved' ? old.new_location : null) ?? d.before.location ?? ''
+    if (d.cancelled) return [{ from: old ? was : '', to: cancelled }]
+    const now = at(d.new_date, d.start_time, d.end_time)
     const out: Change[] = []
     if (was !== now) out.push({ from: was, to: now })
-    if ((d.location ?? '') !== (d.before.location ?? '')) {
-      out.push({
-        field: m.imports_field_location(),
-        from: d.before.location ?? '',
-        to: d.location ?? '',
-      })
+    if ((d.location ?? '') !== wasPlace) {
+      out.push({ field: m.imports_field_location(), from: wasPlace, to: d.location ?? '' })
     }
     return out
   }

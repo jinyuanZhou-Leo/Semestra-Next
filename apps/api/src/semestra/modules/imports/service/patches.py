@@ -1,5 +1,6 @@
 """Read again (M08 §3.4): a to-do or event an earlier import made becomes an update of it."""
 
+from collections.abc import Iterable
 from datetime import datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -23,6 +24,26 @@ def same_value(a: Any, b: Any) -> bool:
         except ValueError:
             return a == b
     return a == b
+
+
+EXCEPTION_FIELDS = ("kind", "new_date", "new_start_time", "new_end_time", "new_location")
+
+
+def class_day(exceptions: Iterable[Any], day: str) -> dict[str, Any] | None:
+    """What one day of a weekly class already says (cancelled, or moved where), as a class
+    change reads and checks it; None when the class is held as usual."""
+    for exc in exceptions:
+        data = exc if isinstance(exc, dict) else exc.model_dump(mode="json")
+        if str(data["original_date"]) == day:
+            return {name: data.get(name) for name in EXCEPTION_FIELDS}
+    return None
+
+
+def same_day(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
+    """Whether two readings of a class day (`class_day`) say the same."""
+    if a is None or b is None:
+        return a is b
+    return all(same_value(a.get(n), b.get(n)) for n in EXCEPTION_FIELDS)
 
 
 def _changes(now: dict[str, Any], new: dict[str, Any]) -> dict[str, dict[str, Any]]:

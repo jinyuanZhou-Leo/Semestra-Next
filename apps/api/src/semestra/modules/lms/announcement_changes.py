@@ -42,7 +42,12 @@ from semestra.modules.imports.schemas import (
     SessionTarget,
 )
 from semestra.modules.imports.service.context import term_dates_of
-from semestra.modules.imports.service.patches import event_fields, same_value
+from semestra.modules.imports.service.patches import (
+    class_day,
+    event_fields,
+    same_day,
+    same_value,
+)
 from semestra.modules.lms import html
 from semestra.modules.lms.models import LmsAnnouncement, LmsCalendarEvent, LmsCourseLink
 from semestra.modules.lms.settings import reads_announcements
@@ -133,6 +138,7 @@ class Candidate:
     line: str  # what the model is shown
     before: dict[str, Any]  # the fields a change replaces, as they are now
     weekday: int | None = None  # a meeting's
+    exceptions: list[Any] = field(default_factory=lambda: [])  # a meeting's changed days
 
 
 @dataclass
@@ -216,6 +222,7 @@ async def _candidates(ctx: Ctx, c: Course) -> None:
                         "location": m.location,
                     },
                     weekday=m.weekday,
+                    exceptions=list(m.exceptions),
                 )
             )  # fmt: skip
     events = await list_events(ctx, EventListInput(program_id=c.program_id, course_id=c.course_id))
@@ -383,7 +390,9 @@ def build_items(c: Course, reading: AnnouncementChanges) -> list[NewItem]:
                 "label": target.label[:200],
                 "original_date": _iso(original),
                 "cancelled": not moved,
-                "before": target.before,
+                # The class's times and place, and what that day already says (M08 §6.2).
+                "before": target.before
+                | {"day": class_day(target.exceptions, original.isoformat())},
             }
             if moved:
                 data |= {
@@ -392,6 +401,8 @@ def build_items(c: Course, reading: AnnouncementChanges) -> list[NewItem]:
                     "end_time": _iso(end) or target.before.get("end_time"),
                     "location": location or target.before.get("location"),
                 }
+            if same_day(data["before"]["day"], _as_day(data)):
+                continue  # that day already says so
             confidence = {"original_date": _conf(change.class_day, change.class_day_text)}
             out_key = f"class_change:{target.id}:{data['original_date']}"
             if out_key not in seen:
@@ -407,6 +418,19 @@ def build_items(c: Course, reading: AnnouncementChanges) -> list[NewItem]:
             seen.add(key)
             out.append(item)
     return out
+
+
+def _as_day(data: Mapping[str, Any]) -> dict[str, Any]:
+    """A class change as the day it writes reads back (`class_day`)."""
+    if data["cancelled"]:
+        return {"kind": "cancelled"}
+    return {
+        "kind": "moved",
+        "new_date": data.get("new_date") or data["original_date"],
+        "new_start_time": data.get("start_time"),
+        "new_end_time": data.get("end_time"),
+        "new_location": data.get("location"),
+    }
 
 
 def _only_class(c: Course, kind: str, change: ChangeX) -> Candidate | None:

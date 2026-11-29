@@ -22,7 +22,12 @@ from semestra.modules.imports.schemas import (
     ImportSessionDetail,
 )
 from semestra.modules.imports.service.context import revalidate, target_of, term_dates_of
-from semestra.modules.imports.service.patches import event_fields, same_value
+from semestra.modules.imports.service.patches import (
+    class_day,
+    event_fields,
+    same_day,
+    same_value,
+)
 from semestra.modules.imports.service.rows import detail, for_agent, get_session_row, session_items
 from semestra.modules.imports.service.uploads import session_uploads
 from semestra.modules.imports.states import CLOSED, can_move, move
@@ -468,6 +473,19 @@ async def _write_class_change(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     later ICS import of the timetable does not take it back; upserting one day's change again
     replaces it."""
     data = item.data
+    sections = await deps.call(
+        c.ctx, "schedule.section.list", {"course_id": c.row.target.get("course_id")}
+    )
+    meeting = next(
+        (m for sec in sections["items"] for m in sec["meetings"] if m["id"] == data["meeting_id"]),
+        None,
+    )
+    if meeting is None:
+        raise not_found()
+    # That day as it was read (held, or the change already on it): never over a newer one.
+    now = class_day(meeting.get("exceptions") or [], str(data["original_date"]))
+    if not same_day(now, (data.get("before") or {}).get("day")):
+        raise AppError("import.changed_since_read", 409, field="original_date")
     change: dict[str, Any] = {
         "meeting_id": data["meeting_id"],
         "original_date": data["original_date"],
