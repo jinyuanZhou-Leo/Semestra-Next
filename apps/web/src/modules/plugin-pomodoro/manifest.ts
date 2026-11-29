@@ -14,6 +14,7 @@ export default defineModule({
       id: 'pomodoro.timer',
       scopes: ['program', 'term', 'course', 'today'],
       title: m.pomodoro_card_title,
+      description: m.pomodoro_card_description,
       icon: Timer,
       sizes: ['s', 'm', 'l'],
       defaultSize: 'm',

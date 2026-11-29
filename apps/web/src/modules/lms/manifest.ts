@@ -330,6 +330,7 @@ export default defineModule({
       id: 'lms.announcements',
       scopes: ['course', 'term'],
       title: m.lms_card_announcements,
+      description: m.lms_card_announcements_description,
       icon: Megaphone,
       sizes: ['m', 'l'],
       defaultSize: 'm',

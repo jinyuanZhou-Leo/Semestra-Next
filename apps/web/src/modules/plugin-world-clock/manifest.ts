@@ -14,6 +14,7 @@ export default defineModule({
       id: 'clock.world',
       scopes: ['program', 'term', 'course', 'today'],
       title: m.world_clock_card_title,
+      description: m.world_clock_card_description,
       icon: Globe,
       sizes: ['s', 'm'],
       defaultSize: 's',

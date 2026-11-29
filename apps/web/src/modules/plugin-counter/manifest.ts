@@ -15,6 +15,7 @@ export default defineModule({
       id: 'counter.counter',
       scopes: ['program', 'term', 'course', 'today'],
       title: m.counter_card_title,
+      description: m.counter_card_description,
       icon: Hash,
       sizes: ['s', 'm'],
       defaultSize: 's',

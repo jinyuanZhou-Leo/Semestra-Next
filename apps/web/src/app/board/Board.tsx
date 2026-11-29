@@ -367,10 +367,10 @@ function BoardView({
     return saved.filter((s) => !current.some((c) => c.id === s.id))
   }
 
-  async function addCard(card: CardContribution) {
+  async function addCard(card: CardContribution, size: CardSize) {
     setAdding(false)
     const back = card.multiple ? undefined : removed(draft ?? []).find((c) => c.cardId === card.id)
-    const added = back ?? (await create(card, card.defaultSize))
+    const added = back ? { ...back, size } : await create(card, size)
     if (!added) return
     setDraft((current) => {
       if (!current) return current
@@ -639,10 +639,11 @@ function BoardView({
       )}
       <AddCardDialog
         kind={kind}
+        scope={scope}
         present={new Set(cards.map((c) => c.cardId))}
         open={adding}
         onOpenChange={setAdding}
-        onAdd={(card) => void addCard(card)}
+        onAdd={(card, size) => void addCard(card, size)}
       />
       {dialog && dialogContribution ? (
         <CardDialog

@@ -20,6 +20,7 @@ import { Badge } from '@/ui/badge'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { DropdownMenuItem } from '@/ui/dropdown-menu'
 import { Switch } from '@/ui/switch'
+import { ScrollArea } from '@/ui/scroll-area'
 import { capabilityTitle } from '../labels'
 import { type ToolGroup, useToolGroups, useUpdatePreferences } from './shared'
 
@@ -143,7 +144,7 @@ function ToolsDialog({
           </DialogTitle>
           <DialogDescription>{m.assistant_permissions_tools_description()}</DialogDescription>
         </DialogHeader>
-        <div className="-mx-6 max-h-[60vh] overflow-y-auto px-6">
+        <ScrollArea>
           <SettingsGroup>
             {(group?.tools ?? []).map((tool) => (
               <SettingRow key={tool.name} size="sm" label={capabilityTitle(tool.name)}>
@@ -157,7 +158,7 @@ function ToolsDialog({
               </SettingRow>
             ))}
           </SettingsGroup>
-        </div>
+        </ScrollArea>
       </DialogContent>
     </Dialog>
   )

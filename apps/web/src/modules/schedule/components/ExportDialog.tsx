@@ -35,6 +35,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/ui/select'
+import { ScrollArea } from '@/ui/scroll-area'
 import { Switch } from '@/ui/switch'
 import { pngsToPdf, renderPng } from '../export'
 import { weekLabel } from '../labels'
@@ -430,107 +431,114 @@ function ImagePanel({
 
   return (
     <>
-      <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_36rem]">
-        <figure className="flex min-w-0 flex-col gap-2">
-          <div
-            className={cn(
-              theme,
-              'overflow-hidden rounded-xl border bg-background p-3 text-foreground shadow-xs',
-            )}
-          >
-            {previewSheet ? (
-              <ExportSheet
-                sheet={previewSheet}
-                dayStart={minutes(settings.day_start)}
-                dayEnd={minutes(settings.day_end)}
-                hideCancelled={cancelled === 'hide'}
-                compact
-                brand
-              />
+      {/* A short window scrolls the body between the title and the button (M00 §4.8); the
+          preview stays in view beside the options. */}
+      <ScrollArea>
+        <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_36rem]">
+          <figure className="flex min-w-0 flex-col gap-2 self-start sm:sticky sm:top-0">
+            <div
+              className={cn(
+                theme,
+                'overflow-hidden rounded-xl border bg-background p-3 text-foreground shadow-xs',
+              )}
+            >
+              {previewSheet ? (
+                <ExportSheet
+                  sheet={previewSheet}
+                  dayStart={minutes(settings.day_start)}
+                  dayEnd={minutes(settings.day_end)}
+                  hideCancelled={cancelled === 'hide'}
+                  compact
+                  brand
+                />
+              ) : null}
+            </div>
+            <figcaption className="text-xs text-muted-foreground">
+              {pages > 1
+                ? m.schedule_export_preview_more({ count: pages })
+                : m.schedule_export_preview()}
+            </figcaption>
+          </figure>
+          <div className="flex flex-col gap-4">
+            <SettingsGroup>
+              {[
+                <SettingRow
+                  size="sm"
+                  key="format"
+                  label={m.schedule_export_format()}
+                  description={
+                    format === 'png' ? m.schedule_export_png_hint() : m.schedule_export_pdf_hint()
+                  }
+                >
+                  {(labelId) => (
+                    <ChoiceControl<Format>
+                      labelId={labelId}
+                      value={format}
+                      onChange={setFormat}
+                      options={[
+                        { value: 'png', label: 'PNG' },
+                        { value: 'pdf', label: 'PDF' },
+                      ]}
+                    />
+                  )}
+                </SettingRow>,
+                <SettingRow size="sm" key="range" label={m.schedule_export_range()}>
+                  {(labelId) => (
+                    <ChoiceControl<Range>
+                      labelId={labelId}
+                      value={range}
+                      onChange={setRange}
+                      options={[
+                        { value: 'week', label: m.schedule_export_one_week() },
+                        { value: 'weeks', label: m.schedule_export_weeks() },
+                        { value: 'template', label: m.schedule_export_template() },
+                      ]}
+                    />
+                  )}
+                </SettingRow>,
+                ...weekRows({ range, weeks, ...weekRange }),
+              ]}
+            </SettingsGroup>
+            {range !== 'template' ? (
+              <SourceGroup sources={sources} picked={picked} setPicked={setPicked} />
             ) : null}
+            <SettingsGroup>
+              <SettingRow size="sm" label={m.schedule_export_cancelled()}>
+                {(labelId) => (
+                  <ChoiceControl<typeof cancelled>
+                    labelId={labelId}
+                    value={cancelled}
+                    onChange={setCancelled}
+                    options={[
+                      {
+                        value: 'strike',
+                        label: m.settings_calendar_cancelled_display_option_strike(),
+                      },
+                      {
+                        value: 'hide',
+                        label: m.settings_calendar_cancelled_display_option_hide(),
+                      },
+                    ]}
+                  />
+                )}
+              </SettingRow>
+              <SettingRow size="sm" label={m.schedule_export_theme()}>
+                {(labelId) => (
+                  <ChoiceControl<'light' | 'dark'>
+                    labelId={labelId}
+                    value={theme}
+                    onChange={setTheme}
+                    options={[
+                      { value: 'light', label: m.schedule_export_theme_light() },
+                      { value: 'dark', label: m.schedule_export_theme_dark() },
+                    ]}
+                  />
+                )}
+              </SettingRow>
+            </SettingsGroup>
           </div>
-          <figcaption className="text-xs text-muted-foreground">
-            {pages > 1
-              ? m.schedule_export_preview_more({ count: pages })
-              : m.schedule_export_preview()}
-          </figcaption>
-        </figure>
-        <div className="flex max-h-[min(40rem,75vh)] flex-col gap-4 overflow-y-auto">
-          <SettingsGroup>
-            {[
-              <SettingRow
-                size="sm"
-                key="format"
-                label={m.schedule_export_format()}
-                description={
-                  format === 'png' ? m.schedule_export_png_hint() : m.schedule_export_pdf_hint()
-                }
-              >
-                {(labelId) => (
-                  <ChoiceControl<Format>
-                    labelId={labelId}
-                    value={format}
-                    onChange={setFormat}
-                    options={[
-                      { value: 'png', label: 'PNG' },
-                      { value: 'pdf', label: 'PDF' },
-                    ]}
-                  />
-                )}
-              </SettingRow>,
-              <SettingRow size="sm" key="range" label={m.schedule_export_range()}>
-                {(labelId) => (
-                  <ChoiceControl<Range>
-                    labelId={labelId}
-                    value={range}
-                    onChange={setRange}
-                    options={[
-                      { value: 'week', label: m.schedule_export_one_week() },
-                      { value: 'weeks', label: m.schedule_export_weeks() },
-                      { value: 'template', label: m.schedule_export_template() },
-                    ]}
-                  />
-                )}
-              </SettingRow>,
-              ...weekRows({ range, weeks, ...weekRange }),
-            ]}
-          </SettingsGroup>
-          {range !== 'template' ? (
-            <SourceGroup sources={sources} picked={picked} setPicked={setPicked} />
-          ) : null}
-          <SettingsGroup>
-            <SettingRow size="sm" label={m.schedule_export_cancelled()}>
-              {(labelId) => (
-                <ChoiceControl<typeof cancelled>
-                  labelId={labelId}
-                  value={cancelled}
-                  onChange={setCancelled}
-                  options={[
-                    {
-                      value: 'strike',
-                      label: m.settings_calendar_cancelled_display_option_strike(),
-                    },
-                    { value: 'hide', label: m.settings_calendar_cancelled_display_option_hide() },
-                  ]}
-                />
-              )}
-            </SettingRow>
-            <SettingRow size="sm" label={m.schedule_export_theme()}>
-              {(labelId) => (
-                <ChoiceControl<'light' | 'dark'>
-                  labelId={labelId}
-                  value={theme}
-                  onChange={setTheme}
-                  options={[
-                    { value: 'light', label: m.schedule_export_theme_light() },
-                    { value: 'dark', label: m.schedule_export_theme_dark() },
-                  ]}
-                />
-              )}
-            </SettingRow>
-          </SettingsGroup>
         </div>
-      </div>
+      </ScrollArea>
       <DialogFooter>
         <Button
           disabled={busy || (range === 'template' ? timesPending : wanted.length === 0 || !fromDay)}

@@ -4,6 +4,7 @@ import { toastError } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
+import { ScrollArea } from '@/ui/scroll-area'
 import {
   Dialog,
   DialogClose,
@@ -77,7 +78,7 @@ export function AddCourseDialog({
           ) : null}
         </DialogHeader>
         <form noValidate onSubmit={submit} className="contents">
-          <div className="max-h-[60vh] overflow-y-auto">
+          <ScrollArea>
             <CourseRowsEditor
               programId={programId}
               rows={rows}
@@ -85,7 +86,7 @@ export function AddCourseDialog({
               defaultCredits={defaultCredits}
               onRowsChange={(update) => setRows(update)}
             />
-          </div>
+          </ScrollArea>
           <DialogFooter className="items-center sm:justify-between">
             <span className="truncate text-sm text-muted-foreground">
               {m.academics_wizard_summary_courses({ count: filled.length })}

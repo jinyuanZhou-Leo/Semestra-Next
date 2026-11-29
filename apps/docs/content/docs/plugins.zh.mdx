@@ -45,6 +45,7 @@ export default defineModule({
   cards: [{
     id: 'hello.note', scopes: ['program','term','course','today'],
     title, icon, sizes: ['s','m','l'], defaultSize: 'm',
+    description: m.hello_card_description,   // 一句话说明，显示在“添加卡片”里
     component: preloadable(...),
     prefetch: (scope, queryClient) => ...,   // 可选：卡片代码加载时同时开始取数据（queryClient.prefetchQuery）
     settings: () => import('./schema'),   // 可选：随卡片一起加载，见下
@@ -52,6 +53,7 @@ export default defineModule({
     headerActions: ...,        // 卡片头部操作（计数器的"重置"），由宿主在悬停时显示
     keepTitleWhenSmall: true,  // 可选：s 尺寸也保留标题行（默认隐藏）
     bleed: true,               // 可选：内容铺满卡片，任何尺寸都没有标题行
+    preview: false,            // 可选：内容依赖卡片自己存的数据、添加前无法显示时设置，“添加卡片”里预览为带图标的空卡片
   }],
   settingsSections: [{ id, level: 'account', pluginId, title, order, namespace: 'plugin.hello-note' }],
   statusItems: [{ id, order, load: () => import('./status').then((line) => line.useStatus) }],   // 侧边栏状态条（番茄钟用它显示进行中的计时）

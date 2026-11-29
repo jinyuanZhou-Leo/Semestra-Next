@@ -1,57 +1,219 @@
-import { useState } from 'react'
-import { X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { WheelGesturesPlugin } from 'embla-carousel-wheel-gestures'
+import { Plus, Search, SearchX, X } from 'lucide-react'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
+import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
-import { Empty, EmptyDescription, EmptyHeader } from '@/ui/empty'
-import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/item'
-import type { BoardKind, CardContribution, CardSize } from '../extensions'
+import { Button } from '@/ui/button'
+import {
+  Carousel,
+  CarouselContent,
+  CarouselItem,
+  CarouselNext,
+  CarouselPrevious,
+  type CarouselApi,
+} from '@/ui/carousel'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/dialog'
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
+import { ScrollArea } from '@/ui/scroll-area'
+import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
+import type { BoardKind, CardContribution, CardSize, Scope } from '../extensions'
 import { useModules } from '../registry'
+import { CardFrame } from './CardFrame'
 import { SPANS } from './layout'
 
-/** A tiny picture of a size on the 4-column grid. */
-function SizePreview({ size }: { size: CardSize }) {
+/** The board's geometry the preview is drawn at: a typical column width, its row height and gap. */
+const COLUMN = 260
+const ROW = 160
+const GAP = 16
+const noop = () => {}
+
+type Box = { width: number; height: number }
+
+/**
+ * The card at `size` as it would sit on the board: drawn at board size and scaled down only to
+ * fit `fit`, so the sizes keep their proportions. It can't be used. `live` draws the card itself
+ * with this page's data; otherwise (a size scrolled out of view, or a card that can't show itself
+ * before it is added) it is an empty card with its icon, so only one copy of a card is mounted.
+ */
+function Preview({
+  scope,
+  card,
+  size,
+  fit,
+  live,
+}: {
+  scope: Scope
+  card: CardContribution
+  size: CardSize
+  fit: Box
+  live: boolean
+}) {
   const [w, h] = SPANS[size]
+  const width = w * COLUMN + (w - 1) * GAP
+  const height = h * ROW + (h - 1) * GAP
+  const scale = Math.max(0, Math.min(1, fit.width / width, fit.height / height))
   return (
-    <span
+    <div
       aria-hidden
-      className="inline-grid grid-cols-4 grid-rows-2 gap-px rounded-sm bg-border p-px"
-      title={size.toUpperCase()}
+      inert
+      className="relative shrink-0"
+      style={{ width: width * scale, height: height * scale }}
     >
-      {Array.from({ length: 8 }, (_, i) => (
-        <span
-          key={i}
-          className={cn(
-            'size-1.5',
-            i % 4 < w && Math.floor(i / 4) < h ? 'bg-primary' : 'bg-background',
-          )}
-        />
-      ))}
-    </span>
+      {/* Rounded like the card and scaled with it, so the shadow follows its corners. */}
+      <div
+        className="absolute top-0 left-0 origin-top-left rounded-2xl shadow-lg shadow-foreground/10"
+        style={{ width, height, transform: `scale(${scale})` }}
+      >
+        {!live || card.preview === false ? (
+          <section className="flex h-full flex-col rounded-2xl bg-card text-sm text-card-foreground ring-1 ring-foreground/10">
+            <header className="flex h-9 shrink-0 items-center gap-1.5 px-4 pt-3 pb-1">
+              <card.icon className="size-4 shrink-0 text-muted-foreground" />
+              <h3 className="truncate font-heading font-medium">{card.title()}</h3>
+            </header>
+            <div className="flex flex-1 items-center justify-center text-muted-foreground/40">
+              <card.icon className="size-12" strokeWidth={1.5} />
+            </div>
+          </section>
+        ) : (
+          <CardFrame
+            scope={scope}
+            card={{
+              id: `preview:${card.id}`,
+              cardId: card.id,
+              size,
+              x: 0,
+              y: 0,
+              positions: [],
+              settings: {},
+            }}
+            contribution={card}
+            editing={false}
+            movable={false}
+            selected={false}
+            toolbarHidden
+            toolbarBelow={false}
+            toolbarStart={false}
+            onSelect={noop}
+            onMove={noop}
+            onResize={noop}
+            onOpenDialog={noop}
+          />
+        )}
+      </div>
+    </div>
   )
 }
 
 /**
- * "Add card" (M10 §5.2): the cards of installed modules that fit this board, grouped by module.
- * A card that allows one instance and is already on the board is shown but disabled.
+ * The card's sizes side by side, one per slide: swiped or dragged sideways (or picked with the
+ * size control) to choose the size it is added at. Starts on `size`.
+ */
+function SizeCarousel({
+  scope,
+  card,
+  size,
+  onSize,
+}: {
+  scope: Scope
+  card: CardContribution
+  size: CardSize
+  onSize: (size: CardSize) => void
+}) {
+  const [api, setApi] = useState<CarouselApi>()
+  const [plugins] = useState(() => [WheelGesturesPlugin()])
+  const [stage, setStage] = useState<Box | null>(null)
+  const index = card.sizes.indexOf(size)
+  const paged = card.sizes.length > 1
+  // Room for the card inside a slide: the stage less the slide's padding (the arrows at the
+  // sides and the size pager at the bottom when there is more than one size).
+  const fit = stage && {
+    width: stage.width - (paged ? 128 : 48),
+    height: stage.height - (paged ? 88 : 48),
+  }
+  const measure = (element: HTMLDivElement | null) => {
+    if (!element) return
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setStage({ width: entry.contentRect.width, height: entry.contentRect.height })
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }
+  useEffect(() => {
+    if (!api) return
+    const select = () => {
+      const next = card.sizes[api.selectedScrollSnap()]
+      if (next) onSize(next)
+    }
+    api.on('select', select)
+    return () => {
+      api.off('select', select)
+    }
+  }, [api, card, onSize])
+  useEffect(() => {
+    if (api && index >= 0 && api.selectedScrollSnap() !== index) api.scrollTo(index)
+  }, [api, index])
+  return (
+    <div ref={measure} className="size-full">
+      <Carousel
+        setApi={setApi}
+        plugins={plugins}
+        opts={{ startIndex: Math.max(index, 0), duration: 22 }}
+        className="h-full cursor-grab select-none duration-200 animate-in fade-in zoom-in-95 active:cursor-grabbing *:data-[slot=carousel-content]:h-full *:data-[slot=carousel-content]:mask-x-from-94%"
+      >
+        <CarouselContent className="ml-0 h-full">
+          {card.sizes.map((s) => (
+            <CarouselItem
+              key={s}
+              aria-label={s.toUpperCase()}
+              className={cn('flex items-center justify-center p-6', paged && 'px-16 pb-16')}
+            >
+              {fit ? (
+                <Preview scope={scope} card={card} size={s} fit={fit} live={s === size} />
+              ) : null}
+            </CarouselItem>
+          ))}
+        </CarouselContent>
+        {paged ? (
+          <>
+            <CarouselPrevious className="left-3 cursor-default shadow-sm disabled:opacity-0" />
+            <CarouselNext className="right-3 cursor-default shadow-sm disabled:opacity-0" />
+          </>
+        ) : null}
+      </Carousel>
+    </div>
+  )
+}
+
+/**
+ * "Add card" (M10 §5.2), laid out like the widget galleries of macOS and Windows: the cards of
+ * installed modules that fit this board, grouped by module, on the left; the chosen card's live
+ * preview (swiped sideways through its sizes), description and size on the right, added at the
+ * size shown. A card that allows one
+ * instance and is already on the board can be looked at but not added. The dialog keeps one
+ * height, so searching never resizes it.
  */
 export function AddCardDialog({
   kind,
+  scope,
   present,
   open,
   onOpenChange,
   onAdd,
 }: {
   kind: BoardKind
+  scope: Scope
   /** Card ids on the board now. */
   present: ReadonlySet<string>
   open: boolean
   onOpenChange: (open: boolean) => void
-  onAdd: (card: CardContribution) => void
+  onAdd: (card: CardContribution, size: CardSize) => void
 }) {
   const [query, setQuery] = useState('')
+  const [chosen, setChosen] = useState<string | null>(null)
+  const [sized, setSized] = useState<{ card: string; size: CardSize } | null>(null)
   const needle = query.trim().toLowerCase()
   const groups = useModules()
     .map((module) => ({
@@ -66,6 +228,12 @@ export function AddCardDialog({
       ),
     }))
     .filter((group) => group.cards.length > 0)
+  const cards = groups.flatMap((group) => group.cards)
+  const taken = (card: CardContribution) => !card.multiple && present.has(card.id)
+  // The chosen card while it is listed; otherwise the first one that can be added.
+  const card =
+    cards.find((c) => c.id === chosen) ?? cards.find((c) => !taken(c)) ?? cards[0] ?? null
+  const size = card && sized?.card === card.id ? sized.size : card?.defaultSize
 
   return (
     <Dialog
@@ -74,85 +242,147 @@ export function AddCardDialog({
         onOpenChange(next)
         if (!next) setQuery('')
       }}
+      onOpenChangeComplete={(next) => {
+        if (next) return
+        setChosen(null)
+        setSized(null)
+      }}
     >
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="flex h-[min(36rem,calc(100dvh-2rem))] flex-col gap-4 sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>{m.board_add_card()}</DialogTitle>
-          <DialogDescription>{m.board_add_card_description()}</DialogDescription>
         </DialogHeader>
-        <InputGroup>
-          <InputGroupInput
-            type="search"
-            aria-label={m.board_add_card_search()}
-            placeholder={m.board_add_card_search()}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={clearOnEscape(query, () => setQuery(''))}
-          />
-          <InputGroupAddon align="inline-end">
-            {query ? (
-              <InputGroupButton
-                size="icon-xs"
-                aria-label={m.common_search_clear()}
-                onClick={(event) => clearSearch(event, () => setQuery(''))}
-              >
-                <X aria-hidden />
-              </InputGroupButton>
-            ) : null}
-          </InputGroupAddon>
-        </InputGroup>
-        <div className="max-h-[60vh] space-y-4 overflow-y-auto">
-          {groups.length === 0 ? (
-            <Empty className="p-6">
-              <EmptyHeader>
-                <EmptyDescription>{m.board_add_card_none()}</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : null}
-          {groups.map(({ module, cards }) => (
-            <section key={module.id} aria-label={module.name()}>
-              <h3 className="mb-1.5 text-xs font-medium text-muted-foreground">{module.name()}</h3>
-              <ul className="grid gap-2 sm:grid-cols-2">
-                {cards.map((card) => {
-                  const taken = !card.multiple && present.has(card.id)
-                  return (
-                    <li key={card.id}>
-                      <Item
-                        variant="outline"
-                        className="h-auto items-start hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                        render={
+        <div className="flex min-h-0 flex-1 gap-6">
+          <div className="flex w-60 shrink-0 flex-col gap-3">
+            <InputGroup>
+              <InputGroupInput
+                type="search"
+                aria-label={m.board_add_card_search()}
+                placeholder={m.board_add_card_search()}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={clearOnEscape(query, () => setQuery(''))}
+              />
+              <InputGroupAddon>
+                <Search aria-hidden />
+              </InputGroupAddon>
+              <InputGroupAddon align="inline-end">
+                {query ? (
+                  <InputGroupButton
+                    size="icon-xs"
+                    aria-label={m.common_search_clear()}
+                    onClick={(event) => clearSearch(event, () => setQuery(''))}
+                  >
+                    <X aria-hidden />
+                  </InputGroupButton>
+                ) : null}
+              </InputGroupAddon>
+            </InputGroup>
+            {/* Keyed by the search: a new one starts at the top, and the bar measures the new list. */}
+            <ScrollArea key={needle} className="-mx-2 min-h-0 flex-1">
+              <div className="space-y-4 px-2 pb-2">
+                {groups.map(({ module, cards: listed }) => (
+                  <section key={module.id} aria-label={module.name()}>
+                    <h3 className="mb-1 px-2 text-xs font-medium text-muted-foreground">
+                      {module.name()}
+                    </h3>
+                    <ul className="space-y-0.5">
+                      {listed.map((item) => (
+                        <li key={item.id}>
                           <button
                             type="button"
-                            disabled={taken}
-                            aria-label={card.title()}
-                            onClick={() => onAdd(card)}
-                          />
-                        }
-                      >
-                        <ItemMedia variant="icon">
-                          <card.icon aria-hidden className="text-muted-foreground" />
-                        </ItemMedia>
-                        <ItemContent className="min-w-0">
-                          <ItemTitle>{card.title()}</ItemTitle>
-                          {card.description ? (
-                            <ItemDescription>{card.description()}</ItemDescription>
-                          ) : null}
-                          {taken ? (
-                            <ItemDescription>{m.board_add_card_taken()}</ItemDescription>
-                          ) : null}
-                          <span className="mt-1.5 flex gap-1.5">
-                            {card.sizes.map((size) => (
-                              <SizePreview key={size} size={size} />
-                            ))}
-                          </span>
-                        </ItemContent>
-                      </Item>
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          ))}
+                            aria-pressed={item.id === card?.id}
+                            onClick={() => setChosen(item.id)}
+                            onDoubleClick={() => {
+                              if (!taken(item)) onAdd(item, item.defaultSize)
+                            }}
+                            className={cn(
+                              'flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                              item.id === card?.id && 'bg-muted font-medium',
+                            )}
+                          >
+                            <item.icon
+                              aria-hidden
+                              className="size-4 shrink-0 text-muted-foreground"
+                            />
+                            <span
+                              className={cn(
+                                'min-w-0 flex-1 truncate',
+                                taken(item) && 'text-muted-foreground',
+                              )}
+                            >
+                              {item.title()}
+                            </span>
+                            {taken(item) ? (
+                              <span className="shrink-0 text-xs font-normal text-muted-foreground">
+                                {m.board_add_card_taken()}
+                              </span>
+                            ) : null}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            </ScrollArea>
+          </div>
+          {card && size ? (
+            <div className="flex min-w-0 flex-1 flex-col gap-4">
+              <div className="relative min-h-0 flex-1 overflow-hidden rounded-2xl bg-muted/60">
+                <SizeCarousel
+                  key={card.id}
+                  scope={scope}
+                  card={card}
+                  size={size}
+                  onSize={(next) => setSized({ card: card.id, size: next })}
+                />
+                {card.sizes.length > 1 ? (
+                  <ToggleGroup
+                    aria-label={m.board_card_size({ card: card.title() })}
+                    size="sm"
+                    className={cn(SEGMENTED, 'absolute bottom-4 left-1/2 -translate-x-1/2')}
+                    value={[size]}
+                    onValueChange={(value) =>
+                      value[0] && setSized({ card: card.id, size: value[0] as CardSize })
+                    }
+                  >
+                    {card.sizes.map((s) => (
+                      <ToggleGroupItem key={s} value={s} className={SEGMENT}>
+                        {s.toUpperCase()}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                ) : null}
+              </div>
+              <div className="flex items-center gap-4">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="truncate font-heading font-medium">{card.title()}</p>
+                  {card.description ? (
+                    <p className="line-clamp-2 text-muted-foreground">{card.description()}</p>
+                  ) : null}
+                </div>
+                <Button size="lg" disabled={taken(card)} onClick={() => onAdd(card, size)}>
+                  {taken(card) ? null : <Plus aria-hidden data-icon="inline-start" />}
+                  {taken(card) ? m.board_add_card_taken() : m.board_add_card_submit()}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Empty className="rounded-2xl bg-muted/60">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <SearchX />
+                </EmptyMedia>
+                <EmptyTitle>{m.board_add_card_none()}</EmptyTitle>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button variant="outline" onClick={() => setQuery('')}>
+                  {m.common_search_clear()}
+                </Button>
+              </EmptyContent>
+            </Empty>
+          )}
         </div>
       </DialogContent>
     </Dialog>

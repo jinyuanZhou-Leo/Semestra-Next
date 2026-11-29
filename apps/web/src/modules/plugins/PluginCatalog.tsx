@@ -37,6 +37,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/item'
 import { Separator } from '@/ui/separator'
 import { Spinner } from '@/ui/spinner'
+import { ScrollArea } from '@/ui/scroll-area'
 
 /** What the user sees of a catalog entry: the frontend manifest when the module has one. */
 const EASE = [0.32, 0.72, 0, 1] as const
@@ -263,23 +264,25 @@ function PluginDetails(props: ActionProps) {
           <PluginAction {...props} />
         </div>
       </DialogHeader>
-      <div className="-mx-6 flex min-h-0 flex-col gap-6 overflow-y-auto px-6 pb-1">
-        <p className="text-sm">{entry.description}</p>
-        {module?.requirements ? (
-          <section className="space-y-1 rounded-lg bg-muted/60 p-3 text-sm">
-            <h3 className="font-medium">{m.plugins_requirements()}</h3>
-            <p className="text-muted-foreground">{module.requirements()}</p>
-          </section>
-        ) : null}
-        <ProvidesList icon={PanelTop} title={m.plugins_provides_pages()} items={pages} />
-        <ProvidesList icon={LayoutGrid} title={m.plugins_provides_cards()} items={cards} />
-        {plugin.installed && hasSettings ? (
-          <>
-            <Separator />
-            <PluginSettingsSections pluginId={plugin.id} />
-          </>
-        ) : null}
-      </div>
+      <ScrollArea>
+        <div className="flex flex-col gap-6">
+          <p className="text-sm">{entry.description}</p>
+          {module?.requirements ? (
+            <section className="space-y-1 rounded-lg bg-muted/60 p-3 text-sm">
+              <h3 className="font-medium">{m.plugins_requirements()}</h3>
+              <p className="text-muted-foreground">{module.requirements()}</p>
+            </section>
+          ) : null}
+          <ProvidesList icon={PanelTop} title={m.plugins_provides_pages()} items={pages} />
+          <ProvidesList icon={LayoutGrid} title={m.plugins_provides_cards()} items={cards} />
+          {plugin.installed && hasSettings ? (
+            <>
+              <Separator />
+              <PluginSettingsSections pluginId={plugin.id} />
+            </>
+          ) : null}
+        </div>
+      </ScrollArea>
     </>
   )
 }
@@ -445,7 +448,7 @@ export default function PluginCatalog() {
         )}
       </section>
       <Dialog {...details.props}>
-        <DialogContent className="flex max-h-[min(44rem,calc(100svh-2rem))] flex-col sm:max-w-xl">
+        <DialogContent className="max-h-[min(44rem,calc(100svh-2rem))] sm:max-w-xl">
           {open ? <PluginDetails {...actionsFor(open)} /> : null}
           {open ? confirm : null}
         </DialogContent>
