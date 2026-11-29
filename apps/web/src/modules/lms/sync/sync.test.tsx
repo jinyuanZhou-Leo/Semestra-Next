@@ -20,7 +20,12 @@ import SyncSection from '../mobile/SyncSection'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
+afterAll(async () => {
+  // An answered row folds for a moment (`answers.ts`) before its list updates; let the last
+  // test's fold finish while the page still exists, or React updates a torn-down window.
+  await new Promise((done) => setTimeout(done, 300))
+  server.close()
+})
 
 const IN_PROGRAM = { path: '/p/$programId', at: '/p/p1' }
 
