@@ -163,9 +163,7 @@ class TaskFields(BaseModel):
     flagged: bool = Field(default=False, description="Flag the task")
     repeat: Repeat | None = Field(default=None, description="Repeat the task; needs a due date")
     term_id: Id | None = Field(
-        default=None,
-        description="Term; omit to take the list's term, else the course's term for the due"
-        " date. A course's task must be in one of the course's terms",
+        default=None, description="Term; inferred from the course and due date when omitted"
     )
     course_id: Id | None = Field(default=None, description="Course the task is for")
     list_id: Id | None = Field(default=None, description="List; omit for the inbox")
@@ -213,10 +211,7 @@ class TaskUpdateInput(BaseModel):
     repeat: Repeat | None = Field(
         default=None, description="Repeat; needs a due date. Null stops repeating"
     )
-    term_id: Id | None = Field(
-        default=None,
-        description="Term; null clears it. A course's task must be in one of the course's terms",
-    )
+    term_id: Id | None = Field(default=None, description="Term; null clears it")
     course_id: Id | None = Field(default=None, description="Course; null clears it")
     list_id: Id | None = Field(default=None, description="List; null moves to the inbox")
 

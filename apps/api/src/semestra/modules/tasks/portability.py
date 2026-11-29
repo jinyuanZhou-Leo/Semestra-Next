@@ -6,17 +6,14 @@ reference resolves). Version 1 (up to 1.15) linked them through `source_kind='as
 migration 0033 converts the tables.
 """
 
-from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from semestra.core.context import Ctx
 from semestra.core.db import new_id
-from semestra.modules.portability import Table
-from semestra.modules.portability.registry import ImportReport, OlderArchive, register_portability
-from semestra.modules.portability.tables import TableAdapter
-from semestra.modules.tasks import rules, service
+from semestra.modules.portability import Table, table_adapter
+from semestra.modules.portability.registry import OlderArchive
+from semestra.modules.tasks import rules
 from semestra.modules.tasks.models import TasksItem, TasksList
 
 
@@ -135,10 +132,12 @@ def _assessment_tasks(
     return created
 
 
-ADAPTER = TableAdapter(
-    "tasks",
-    2,
-    (
+ADAPTER = table_adapter(
+    module="tasks",
+    schema_version=2,
+    upgrades={1: _v1_to_v2},
+    depends_on=("academics", "grading"),
+    tables=(
         Table(TasksList, "lists", refs={"program_id": "required", "term_id": "optional"}),
         Table(
             TasksItem,
@@ -154,29 +153,4 @@ ADAPTER = TableAdapter(
             group_ids=("repeat_series",),
         ),
     ),
-)
-
-
-async def _import(
-    ctx: Ctx, payload: dict[str, Any], id_map: Mapping[str, str], options: Any
-) -> ImportReport:
-    """The tables as they are, then every task's term by the rule of M05 §3: a backup made
-    before it may hold a course's task in a term the course is not in."""
-    report = await ADAPTER.import_(ctx, payload, id_map, options)
-    await service.settle_account(ctx)
-    return report
-
-
-register_portability(
-    module="tasks",
-    schema_version=2,
-    depends_on=("academics", "grading"),
-    export=ADAPTER.export,
-    import_=_import,
-    preview=ADAPTER.preview,
-    purge=ADAPTER.purge,
-    purge_content=ADAPTER.purge_content,
-    tables=tuple(t.model.__tablename__ for t in ADAPTER.tables),
-    limits={t.model.__tablename__: t.limit for t in ADAPTER.tables if t.limit is not None},
-    upgrades={1: _v1_to_v2},
 )
