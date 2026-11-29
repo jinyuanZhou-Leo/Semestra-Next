@@ -3,10 +3,12 @@ import { type CardSettings, preloadable } from '@/app/extensions'
 
 export const NOTE_MAX_CHARS = 10_000
 
-/** The six note colors (M14 §4): palette tokens, tinted so text stays readable in both themes. */
+/** The note colors (M14 §4): palette tokens, shown as pale paper so text reads in both themes. */
 export const NOTE_COLORS = [
+  'subject-2',
   'subject-3',
   'subject-4',
+  'subject-5',
   'subject-7',
   'subject-8',
   'subject-10',

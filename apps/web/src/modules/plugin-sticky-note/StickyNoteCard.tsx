@@ -3,7 +3,7 @@ import type { CardProps } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 import { toast } from 'sonner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { colorTint } from '../plugin-kit/colors'
+import { noteColor } from '../plugin-kit/colors'
 import { useCardSettings } from '../plugin-kit/useCardSettings'
 import { forgetNote, setNoteEditing, useNoteEditing, useNoteOpened } from './editing'
 import { loadEditor, preloadEditor, useEditorModule } from './editor-loader'
@@ -120,7 +120,7 @@ export default function StickyNoteCard({ instanceId, size, settings }: CardProps
     <div
       ref={root}
       className="relative flex h-full flex-col"
-      style={{ backgroundColor: colorTint(value.color, 22) }}
+      style={{ backgroundColor: noteColor(value.color) }}
       onPointerEnter={preloadEditor}
       onFocus={preloadEditor}
       onDoubleClick={editAt}

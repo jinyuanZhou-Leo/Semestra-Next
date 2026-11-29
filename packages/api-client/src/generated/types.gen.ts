@@ -2458,7 +2458,7 @@ export type CategoryCreateInputBody = {
     /**
      * Color
      *
-     * Color name or #rrggbb
+     * 'subject-<1..12>' or '#rrggbb'
      */
     color?: string;
     /**
@@ -2546,7 +2546,7 @@ export type CategoryTemplate = {
     /**
      * Color
      *
-     * Color name or #rrggbb
+     * 'subject-<1..12>' or '#rrggbb'
      */
     color: string;
 };

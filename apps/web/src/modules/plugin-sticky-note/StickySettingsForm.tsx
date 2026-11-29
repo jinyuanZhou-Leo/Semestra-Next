@@ -3,14 +3,16 @@ import { SettingRow, SettingsGroup } from '@/app/settings'
 import { m } from '@/paraglide/messages'
 import { ColorSwatch } from '@/components/ColorSwatch'
 import { RadioGroup } from '@/ui/radio-group'
-import { colorTint, colorVar } from '../plugin-kit/colors'
+import { colorVar, noteColor } from '../plugin-kit/colors'
 import { NOTE_COLORS, type StickySettings } from './schema'
 
 type Props = { value: StickySettings; onChange: (value: StickySettings) => void }
 
 const NAMES: Record<(typeof NOTE_COLORS)[number], () => string> = {
+  'subject-2': m.sticky_color_subject_2,
   'subject-3': m.sticky_color_subject_3,
   'subject-4': m.sticky_color_subject_4,
+  'subject-5': m.sticky_color_subject_5,
   'subject-7': m.sticky_color_subject_7,
   'subject-8': m.sticky_color_subject_8,
   'subject-10': m.sticky_color_subject_10,
@@ -37,7 +39,7 @@ export default function StickySettingsForm({ value, onChange }: Props) {
                 value={color}
                 aria-label={NAMES[color]()}
                 className="rounded-lg border-border"
-                color={colorTint(color, 40)}
+                color={noteColor(color)}
                 checkColor="var(--foreground)"
                 // The ring is the full color; the fill stays the soft tint.
                 style={{ '--swatch-color': colorVar(color) } as CSSProperties}

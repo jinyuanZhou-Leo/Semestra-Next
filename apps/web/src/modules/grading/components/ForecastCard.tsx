@@ -135,7 +135,7 @@ export function ForecastCard({
           id: a.id,
           title: a.title,
           value: Math.round(value * 10) / 10,
-          color: categoryColor(category?.color ?? 'slate'),
+          color: categoryColor(category?.color ?? 'subject-12'),
           category: category ? categoryName(category) : m.grading_category_none(),
           source:
             assumed !== undefined

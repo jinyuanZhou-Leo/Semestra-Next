@@ -10,26 +10,13 @@ import { Collapsible, CollapsibleContent } from '@/ui/collapsible'
 import { Input } from '@/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { ItemSeparator } from '@/ui/item'
-import { ColorSwatch } from '@/components/ColorSwatch'
-import { RadioGroup } from '@/ui/radio-group'
+import { ColorPicker } from '@/components/ColorPicker'
 import { Switch } from '@/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
-import { COLOR_TOKENS, colorVar } from '../plugin-kit/colors'
 import { HabitIcon } from './icons'
 import { HABIT_ICONS, type HabitSettings } from './schema'
 
 type Props = { value: HabitSettings; onChange: (value: HabitSettings) => void }
-
-const COLOR_NAMES: Record<(typeof COLOR_TOKENS)[number], () => string> = {
-  primary: m.habit_color_primary,
-  success: m.habit_color_success,
-  'subject-1': m.habit_color_subject_1,
-  'subject-2': m.habit_color_subject_2,
-  'subject-7': m.habit_color_subject_7,
-  'subject-9': m.habit_color_subject_9,
-  'subject-10': m.habit_color_subject_10,
-  'subject-11': m.habit_color_subject_11,
-}
 
 /** Settings form of the habit card (name, icon, color, goal, daily reminder). */
 export default function HabitSettingsForm({ value, onChange }: Props) {
@@ -78,25 +65,12 @@ export default function HabitSettingsForm({ value, onChange }: Props) {
             )}
           </SettingRow>,
           <SettingRow key="color" label={m.habit_settings_color_label()}>
-            {(labelId) => (
-              <RadioGroup
-                aria-labelledby={labelId}
-                value={value.color}
-                onValueChange={(color) => set({ color: color as HabitSettings['color'] })}
-                className="flex flex-wrap gap-2"
-              >
-                {COLOR_TOKENS.map((token) => (
-                  <ColorSwatch
-                    key={token}
-                    value={token}
-                    aria-label={COLOR_NAMES[token]()}
-                    className="size-7"
-                    color={colorVar(token)}
-                    checkColor="var(--background)"
-                  />
-                ))}
-              </RadioGroup>
-            )}
+            <ColorPicker
+              label={m.habit_settings_color_label()}
+              inherit={{ label: m.habit_color_accent(), color: 'var(--primary)' }}
+              value={value.color === 'primary' ? null : value.color}
+              onChange={(color) => set({ color: color ?? 'primary' })}
+            />
           </SettingRow>,
         ]}
       </SettingsGroup>

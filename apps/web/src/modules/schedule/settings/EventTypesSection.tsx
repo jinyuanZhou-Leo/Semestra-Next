@@ -21,9 +21,7 @@ import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
-import { subjectColor } from '@/lib/subject-color'
-import { ColorDotPicker } from '@/modules/academics/components/ColorDotPicker'
-import type { ColorRef } from '@/modules/academics/components/ColorPicker'
+import { ColorPickerButton } from '@/components/ColorPicker'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import {
@@ -51,17 +49,6 @@ import { invalidateSchedule, useEventTypes } from '../queries'
 
 const NO_ICON = '__none__'
 
-function toRef(color: string | null): ColorRef | null {
-  const slot = /^subject-(\d+)$/.exec(color ?? '')
-  if (slot) return { palette: Number(slot[1]) } as ColorRef
-  return color ? ({ hex: color } as ColorRef) : null
-}
-
-function fromRef(ref: ColorRef | null): string | null {
-  if (!ref) return null
-  return 'palette' in ref ? `subject-${ref.palette}` : ref.hex
-}
-
 type Patch = { name?: string; color?: string | null; icon?: string | null }
 
 type RowHandlers = {
@@ -83,12 +70,11 @@ function ColorCell({ row }: CellProps) {
   const { patch } = useRowHandlers()
   const type = row.original
   return (
-    <ColorDotPicker
+    <ColorPickerButton
       label={m.schedule_type_color_of({ code: type.code })}
-      color={type.color ? subjectColor(type.color) : null}
-      inheritLabel={m.schedule_type_color_course()}
-      value={toRef(type.color)}
-      onChange={(ref) => patch(type, { color: fromRef(ref) })}
+      inherit={{ label: m.schedule_type_color_course() }}
+      value={type.color}
+      onChange={(color) => patch(type, { color })}
     />
   )
 }

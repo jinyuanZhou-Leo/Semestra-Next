@@ -33,7 +33,8 @@ import { Field, FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import { Switch } from '@/ui/switch'
-import { CategoryColorSelect } from '../components/CategoryColorSelect'
+import { ColorPickerButton } from '@/components/ColorPicker'
+import { categoryColorValue } from '../display'
 import { presetOptions } from '../presets'
 import { invalidateGrading, useGradingScale, useScalePresets } from '../queries'
 import { forecastOptions } from './forecast-options'
@@ -476,10 +477,10 @@ const templateColumns = templateColumn.columns([
     cell: function TemplateColorCell({ row }: TemplateCellProps) {
       const { edit } = useTemplateHandlers()
       return (
-        <CategoryColorSelect
+        <ColorPickerButton
           label={`${m.grading_category_color()}: ${row.original.name}`}
-          value={row.original.color}
-          onChange={(color) => edit(row.original.key, { color })}
+          value={categoryColorValue(row.original.color)}
+          onChange={(color) => color && edit(row.original.key, { color })}
         />
       )
     },
@@ -550,7 +551,7 @@ function DefaultCategories({
         .replaceAll(/^-+|-+$/g, '') || 'category'
     let key = base.slice(0, 28)
     for (let n = 2; taken.has(key); n += 1) key = `${base.slice(0, 26)}-${n}`
-    apply([...items, { key, name, color: 'slate' }])
+    apply([...items, { key, name, color: 'subject-12' }])
     setAdding(false)
   }
   const handlers: TemplateHandlers = {
