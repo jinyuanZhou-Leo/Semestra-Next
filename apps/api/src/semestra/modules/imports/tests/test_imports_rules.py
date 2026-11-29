@@ -321,7 +321,7 @@ def test_relative_dates():
         ("Monday", date(2026, 1, 19)),
         ("Thursday", date(2026, 1, 15)),
         ("this Friday", date(2026, 1, 16)),
-        ("this Monday", date(2026, 1, 12)),
+        ("this Monday", date(2026, 1, 19)),  # never a day before it was posted
         ("next Thursday", date(2026, 1, 22)),
         ("next week Tuesday", date(2026, 1, 20)),
         ("tomorrow at noon", date(2026, 1, 16)),
@@ -330,11 +330,26 @@ def test_relative_dates():
         ("本周五", date(2026, 1, 16)),
         ("后天", date(2026, 1, 17)),
         ("later", None),
+        # A weekday next to the calendar day it is, or a week of the term, is not relative.
+        ("Fri 2/13", None),
+        ("Friday the 12th", None),
+        ("Friday, December 12", None),
+        ("Monday Dec 14, 2026", None),
+        ("周五 12月12日", None),
+        ("周五 12号", None),
+        ("Friday of week 7", None),
+        ("2026-02-13 (Fri)", None),
     ],
 )
 def test_days_written_relative_to_when_it_was_posted(text: str, expected: date | None):
     # Posted on Thursday, January 15.
     assert dates.relative(text, date(2026, 1, 15)) == expected
+
+
+@pytest.mark.parametrize("text", ["this Friday", "Friday", "本周五", "这周五"])
+def test_this_weekday_written_on_a_weekend_is_the_coming_one(text: str):
+    # Posted on Sunday, November 29: never the Friday that has gone.
+    assert dates.relative(text, date(2026, 11, 29)) == date(2026, 12, 4)
 
 
 @pytest.mark.parametrize(
@@ -350,6 +365,7 @@ def test_days_written_relative_to_when_it_was_posted(text: str, expected: date |
         ("Monday", None, date(2026, 1, 19)),
         # Written relative to the posting day: the direction changes nothing.
         ("next Thursday", "later", date(2026, 1, 22)),
+        ("this Monday", "later", date(2026, 1, 19)),
     ],
 )
 def test_a_weekday_alone_moves_a_date_the_way_it_says(

@@ -246,6 +246,17 @@ _THIS_WEEK = re.compile(r"\bthis\s+|(?:本|这)\s*(?:个)?\s*(?:周|星期|礼�
 _TODAY = re.compile(r"\btoday\b|\btonight\b|今天|今晚", re.IGNORECASE)
 _TOMORROW = re.compile(r"\btomorrow\b|明天|明晚", re.IGNORECASE)
 _AFTER_TOMORROW = re.compile(r"后天")
+# A calendar day or a week of the term written out ("Fri 2/13", "Friday the 12th", "周五 12月12日",
+# "week 7"): the text is not relative to now even when it also names a weekday.
+_NUMBERED_DAY = re.compile(
+    r"\b\d{1,2}/\d{1,2}\b|\b\d{1,2}(?:st|nd|rd|th)\b|\d{1,2}\s*[日号]", re.IGNORECASE
+)
+
+
+def _names_a_day(text: str) -> bool:
+    return any(
+        pattern.search(text) for pattern in (_ISO, _MONTH_DAY, _ZH_MONTH_DAY, _WEEK, _NUMBERED_DAY)
+    )
 
 
 Shift = Literal["later", "earlier"]
@@ -259,13 +270,15 @@ def relative(
     shift: Shift | None = None,
 ) -> date | None:
     """A day written relative to when a message was posted ("tomorrow", "this Friday", "next
-    Monday", "下周三"): an announcement's dates (M09 §4.3). A weekday alone is the next such day
-    from the posting day on, unless the message moves something dated `current` and says which
-    way (`shift`): later (an extension, a postponement) is the first such day after `current`,
-    earlier the last such day before it, not before the posting day (None when there is none).
-    So "Lab 3 extension: now due Monday" moves a Friday deadline to the Monday after it, however
-    long before that Friday it is posted."""
-    if not text:
+    Monday", "下周三"): an announcement's dates (M09 §4.3). A weekday alone or with "this" is the
+    next such day from the posting day on, never one before it, unless the message moves
+    something dated `current` and says which way (`shift`, a weekday alone only): later (an
+    extension, a postponement) is the first such day after `current`, earlier the last such day
+    before it, not before the posting day (None when there is none). So "Lab 3 extension: now
+    due Monday" moves a Friday deadline to the Monday after it, however long before that Friday
+    it is posted. Text that also writes a calendar day or a week of the term is not relative:
+    None."""
+    if not text or _names_a_day(text):
         return None
     if _AFTER_TOMORROW.search(text):
         return posted + timedelta(days=2)
@@ -277,21 +290,20 @@ def relative(
     monday = posted - timedelta(days=posted.weekday())
     if _NEXT_WEEK.search(text):
         return monday + timedelta(days=7 + weekday - 1)
-    if _THIS_WEEK.search(text):
-        return monday + timedelta(days=weekday - 1)
-    if current is not None and shift == "later":
-        after = max(current, posted - timedelta(days=1))
-        return after + timedelta(days=(weekday - after.isoweekday() - 1) % 7 + 1)
-    if current is not None and shift == "earlier":
+    if current is not None and shift is not None and not _THIS_WEEK.search(text):
+        if shift == "later":
+            after = max(current, posted - timedelta(days=1))
+            return after + timedelta(days=(weekday - after.isoweekday() - 1) % 7 + 1)
         before = current - timedelta(days=(current.isoweekday() - weekday - 1) % 7 + 1)
         return before if before >= posted else None
+    # "this Friday" or "本周五" written on a weekend is the coming one, not a day already gone.
     return posted + timedelta(days=(weekday - posted.isoweekday()) % 7)
 
 
 def weekday_alone(text: str | None) -> bool:
     """Whether a day is written as a weekday only ("Monday", "周一"), which `relative` reads by
     the posting day unless told which way a date moves."""
-    if not text or weekday_of(text) is None:
+    if not text or weekday_of(text) is None or _names_a_day(text):
         return False
     return not any(
         p.search(text) for p in (_NEXT_WEEK, _THIS_WEEK, _TODAY, _TOMORROW, _AFTER_TOMORROW)
