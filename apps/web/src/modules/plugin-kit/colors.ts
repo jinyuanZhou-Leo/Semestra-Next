@@ -1,3 +1,5 @@
+import { inkColor } from '@/lib/subject-color'
+
 /**
  * Color choices of the plugins' cards (M14 §0): `primary` (the accent), a palette slot
  * (`subject-1` … `subject-12`) or a custom `#rrggbb`, picked with `components/ColorPicker`.
@@ -5,10 +7,16 @@
  */
 export const PLUGIN_COLOR = /^(primary|subject-(1[0-2]|[1-9])|#[0-9a-fA-F]{6})$/
 
-/** A choice of the first version (a green that is the palette's green now). */
+/**
+ * What a card may store: a current choice, or `success`, a choice of the first version that
+ * older cards and backups still hold (shown as the palette's green). Card schemas validate with
+ * this, so the backend rejects anything else (M10).
+ */
+export const STORED_PLUGIN_COLOR = /^(primary|success|subject-(1[0-2]|[1-9])|#[0-9a-fA-F]{6})$/
+
 const RENAMED: Record<string, string> = { success: 'subject-5' }
 
-/** A stored color as a current choice (older cards may have `success`). */
+/** A stored color as a current choice (`success` becomes the palette's green). */
 export function pluginColor(color: string, fallback: string): string {
   const current = RENAMED[color] ?? color
   return PLUGIN_COLOR.test(current) ? current : fallback
@@ -20,30 +28,12 @@ export function colorVar(color: string): string {
   return current.startsWith('#') ? current : `var(--${current})`
 }
 
+/** The color as an icon, check or stroke: light colors darkened so they read (`inkColor`). */
+export function colorInk(color: string): string {
+  return inkColor(colorVar(color))
+}
+
 /** A soft background of the same color that stays readable in both themes. */
 export function colorTint(color: string, percent = 14): string {
   return `color-mix(in oklab, ${colorVar(color)} ${percent}%, var(--card))`
-}
-
-/** The note colors keep the hues they always had, whatever the palette's slots become. */
-const NOTE_HUES: Record<string, number> = {
-  'subject-2': 50,
-  'subject-3': 88,
-  'subject-4': 128,
-  'subject-5': 168,
-  'subject-7': 215,
-  'subject-8': 250,
-  'subject-10': 305,
-  'subject-11': 340,
-}
-
-/**
- * The paper of a sticky note: light (dark in dark mode) with a little of the color, so it reads
- * as that color rather than a gray. Lightness and chroma are theme tokens.
- */
-export function noteColor(color: string): string {
-  const hue = NOTE_HUES[color]
-  return hue === undefined
-    ? `oklch(from ${colorVar(color)} var(--note-lightness) var(--note-chroma) h)`
-    : `oklch(var(--note-lightness) var(--note-chroma) ${hue})`
 }

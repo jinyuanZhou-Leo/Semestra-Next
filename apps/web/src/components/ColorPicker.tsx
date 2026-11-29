@@ -101,19 +101,22 @@ export function ColorPicker({ label, value, onChange, inherit }: Props) {
 
 /**
  * The last swatch: a custom color. Dragging only moves a draft; the color is kept when the
- * pointer is released, a full hex is typed or the panel closes, so a drag saves once.
+ * pointer is released, a full hex is typed or the panel closes, so a drag saves once. Opening
+ * the panel and closing it without touching anything keeps the color as it was.
  */
 function CustomColor({ hex, onChange }: { hex: string | null; onChange: (value: string) => void }) {
-  const [draft, setDraft] = useState(hex ?? START)
+  // null until the user moves the color: the panel then only shows where it would start.
+  const [draft, setDraft] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
-  const commit = (next: string) => {
-    if (HEX.test(next) && next.toLowerCase() !== hex?.toLowerCase()) onChange(next)
+  const shown = draft ?? hex ?? START
+  const commit = (next: string | null) => {
+    if (next && HEX.test(next) && next.toLowerCase() !== hex?.toLowerCase()) onChange(next)
   }
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
-        if (next) setDraft(hex ?? START)
+        if (next) setDraft(null)
         else commit(draft)
         setOpen(next)
       }}
@@ -143,14 +146,14 @@ function CustomColor({ hex, onChange }: { hex: string | null; onChange: (value: 
       </Named>
       <PopoverContent side="top" align="end" className="color-picker w-56 gap-3 p-3">
         <div onPointerUp={() => commit(draft)}>
-          <HexColorPicker color={draft} onChange={setDraft} />
+          <HexColorPicker color={shown} onChange={setDraft} />
         </div>
         <InputGroup>
           <InputGroupAddon>
             <span
               aria-hidden
               className="size-4 rounded-full ring-1 ring-foreground/10"
-              style={{ backgroundColor: draft }}
+              style={{ backgroundColor: shown }}
             />
           </InputGroupAddon>
           <HexColorInput
@@ -158,7 +161,7 @@ function CustomColor({ hex, onChange }: { hex: string | null; onChange: (value: 
             aria-label={m.color_custom()}
             data-slot="input-group-control"
             className="h-full min-w-0 flex-1 bg-transparent px-2 font-mono text-sm uppercase outline-none"
-            color={draft}
+            color={shown}
             onChange={(next) => {
               setDraft(next)
               // The field also accepts `#abc`; only a full color is kept.

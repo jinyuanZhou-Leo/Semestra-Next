@@ -30,3 +30,13 @@ test('a palette color, the color it follows, and a typed custom color are each s
   rerender(<ColorPicker label="Color" value="#12ab34" onChange={change} />)
   expect(screen.getByRole('radio', { name: 'Custom color' })).toBeChecked()
 })
+
+test('looking at the custom color panel and closing it keeps the color', async () => {
+  const change = vi.fn<(value: string | null) => void>()
+  render(<ColorPicker label="Color" value="subject-3" onChange={change} />)
+
+  await userEvent.click(screen.getByRole('radio', { name: 'Custom color' }))
+  await screen.findByRole('textbox', { name: 'Custom color' })
+  await userEvent.keyboard('{Escape}')
+  expect(change).not.toHaveBeenCalled()
+})

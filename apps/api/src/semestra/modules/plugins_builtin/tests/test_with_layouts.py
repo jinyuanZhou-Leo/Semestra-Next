@@ -173,6 +173,24 @@ async def test_world_clock_zones_must_be_real_time_zones(client: AsyncClient, us
     assert (await save({"zones": []})).status_code == 200
 
 
+async def test_habit_color_is_a_palette_slot_a_hex_or_the_accent(
+    client: AsyncClient, user: UserHandle
+):
+    pid = await program(client)
+    habit = await add_card(client, pid, "habit.ring")
+
+    async def save(color: str):
+        r = await client.put(
+            f"/layouts/cards/{habit}/settings", json={"settings": {"color": color}}
+        )
+        return r.status_code
+
+    for color in ("primary", "subject-12", "#12ab34", "success"):  # success: older cards
+        assert await save(color) == 200, color
+    for color in ("subject-13", "red", "#12a", "var(--x)"):
+        assert await save(color) == 422, color
+
+
 async def test_sticky_notes_of_a_board_that_follows_the_template_are_listed(
     client: AsyncClient, user: UserHandle
 ):

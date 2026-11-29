@@ -3,12 +3,12 @@ import { SettingRow, SettingsGroup } from '@/app/settings'
 import { m } from '@/paraglide/messages'
 import { ColorSwatch } from '@/components/ColorSwatch'
 import { RadioGroup } from '@/ui/radio-group'
-import { colorVar, noteColor } from '../plugin-kit/colors'
-import { NOTE_COLORS, type StickySettings } from './schema'
+import { noteColor, noteRing } from './paper'
+import { NOTE_COLORS, type NoteColor, type StickySettings } from './schema'
 
 type Props = { value: StickySettings; onChange: (value: StickySettings) => void }
 
-const NAMES: Record<(typeof NOTE_COLORS)[number], () => string> = {
+const NAMES: Record<NoteColor, () => string> = {
   'subject-2': m.sticky_color_subject_2,
   'subject-3': m.sticky_color_subject_3,
   'subject-4': m.sticky_color_subject_4,
@@ -41,8 +41,8 @@ export default function StickySettingsForm({ value, onChange }: Props) {
                 className="rounded-lg border-border"
                 color={noteColor(color)}
                 checkColor="var(--foreground)"
-                // The ring is the full color; the fill stays the soft tint.
-                style={{ '--swatch-color': colorVar(color) } as CSSProperties}
+                // The ring is the paper's hue at full strength; the fill stays the soft paper.
+                style={{ '--swatch-color': noteRing(color) } as CSSProperties}
               />
             ))}
           </RadioGroup>

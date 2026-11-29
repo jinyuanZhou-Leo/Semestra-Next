@@ -95,6 +95,7 @@
   /* Sticky notes (M14 §4): the note's color at this lightness, a little of its chroma. */
   --note-lightness: 0.965;
   --note-chroma: 0.035;
+  --note-ring-lightness: 0.62;
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
@@ -118,6 +119,9 @@
   --sidebar-border: oklch(0.922 0 0);
   /* Course and subject colors (M00 §4.6): use subjectColor(), not these directly. Neighbours differ
    * in lightness as well as hue, so small dots stay distinguishable. */
+  /* The brightest lightness a palette or custom color has as a foreground (an icon, a stroke):
+   * inkColor() darkens the light slots to this so they keep 3:1 on the card. */
+  --ink-lightness: 0.58;
   --subject-1: oklch(0.6 0.2 27);
   --subject-2: oklch(0.71 0.17 55);
   --subject-3: oklch(0.8 0.16 88);
@@ -139,6 +143,9 @@
   --card: oklch(0.205 0 0);
   --note-lightness: 0.3;
   --note-chroma: 0.035;
+  --note-ring-lightness: 0.72;
+  /* Every dark-mode slot already reads on the dark card. */
+  --ink-lightness: 1;
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);

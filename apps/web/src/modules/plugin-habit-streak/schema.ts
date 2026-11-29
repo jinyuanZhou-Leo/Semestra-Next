@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { type CardSettings, preloadable } from '@/app/extensions'
-import { pluginColor } from '../plugin-kit/colors'
+import { STORED_PLUGIN_COLOR, pluginColor } from '../plugin-kit/colors'
 
 /** Icons a habit can use: a short list of lucide names, so the bundle keeps only these. */
 export const HABIT_ICONS = [
@@ -36,6 +36,7 @@ export const habitSettingsSchema = z.object({
   weekly_target: z.number().int().min(1).max(7).default(3),
   color: z
     .string()
+    .regex(STORED_PLUGIN_COLOR)
     .default('primary')
     .transform((color) => pluginColor(color, 'primary')),
   show_toast: z.boolean().default(true),

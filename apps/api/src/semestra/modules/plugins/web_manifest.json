@@ -538,7 +538,8 @@
               },
               "color": {
                 "default": "primary",
-                "type": "string"
+                "type": "string",
+                "pattern": "^(primary|success|subject-(1[0-2]|[1-9])|#[0-9a-fA-F]{6})$"
               },
               "show_toast": {
                 "default": true,

@@ -47,3 +47,12 @@ export function subjectColor(ref: string | null | undefined): string {
   if (ref && HEX.test(ref)) return ref
   return 'var(--subject-1)'
 }
+
+/**
+ * A palette or custom color (as a CSS color) used as a foreground: an icon, a check, a stroke.
+ * Fills and dots take the color as it is; on a foreground the light slots (yellow, lime, …) are
+ * darkened to `--ink-lightness` so they keep 3:1 on the card in light mode, same hue and chroma.
+ */
+export function inkColor(color: string): string {
+  return `oklch(from ${color} min(l, var(--ink-lightness)) c h)`
+}
