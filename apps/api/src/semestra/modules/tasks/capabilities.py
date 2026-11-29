@@ -50,6 +50,9 @@ agent_hints(
     {
         "tasks.invalid_due": "A due_time needs a due_date; add the date or drop the time.",
         "tasks.repeat_needs_due": "A repeat needs a due_date: the first task is due then.",
+        "tasks.repeat_ends_before_due": "A repeat's until is its last due date; it cannot be "
+        "before the task's due_date. To move the date past it, send a later until (or "
+        "repeat: null) in the same update.",
         "tasks.repeat_needs_open": "Only an open task can repeat; a completed task of a repeat "
         "already made the next one.",
         "tasks.repeat_continues": "This repeat goes on in a later task (task_id); change that "

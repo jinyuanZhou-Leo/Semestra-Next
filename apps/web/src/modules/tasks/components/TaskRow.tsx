@@ -26,7 +26,7 @@ import {
 } from '@/ui/dropdown-menu'
 import type { TaskActions } from '../actions'
 import { useCompleting } from '../completion'
-import { focusAt, useEditorExit } from './editor-exit'
+import { editorRowProps, focusAt, useEditorExit } from './editor-exit'
 import { MotionLi, useRowPresence } from './presence'
 import { RepeatMark } from './RepeatMark'
 import { dueLabel } from '../due'
@@ -312,6 +312,7 @@ export const TaskRow = memo(function TaskRow({
       data-selected={selected || undefined}
       data-editing={editing ? true : undefined}
       data-task-id={task.id}
+      {...editorRowProps}
       data-completing={completing ?? undefined}
       onClick={() => onSelect(task.id)}
       className={cn(

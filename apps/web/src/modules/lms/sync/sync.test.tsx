@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { Popover, PopoverContent } from '@/ui/popover'
 import SyncPanel from './SyncPanel'
+import FollowButton from './FollowButton'
 import { AssessmentDialog } from '@/modules/grading/components/AssessmentDialog'
 import { assessment } from '@/modules/grading/test-data'
 import { SyncOnOpen } from './SyncOnOpen'
@@ -19,7 +20,12 @@ import SyncSection from '../mobile/SyncSection'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
+afterAll(async () => {
+  // An answered row folds for a moment (`answers.ts`) before its list updates; let the last
+  // test's fold finish while the page still exists, or React updates a torn-down window.
+  await new Promise((done) => setTimeout(done, 300))
+  server.close()
+})
 
 const IN_PROGRAM = { path: '/p/$programId', at: '/p/p1' }
 
@@ -194,6 +200,28 @@ test('a value changed on both sides is settled from the panel', async () => {
   await waitFor(() => expect(resolved).toHaveBeenCalledWith({ choice: 'mine' }))
   // Folded away, then gone.
   await waitFor(() => expect(screen.queryByText('To review')).not.toBeInTheDocument())
+})
+
+test('a platform value the item refuses says why where it is asked about', async () => {
+  const refused = item({
+    id: 'r1',
+    title: 'Reading',
+    kind: 'conflict',
+    conflicts: [
+      {
+        field: 'due_at',
+        mine: { date: '2026-02-09', time: '12:00:00' },
+        platform: { date: '2026-02-20', time: '12:00:00' },
+        edited: false,
+        refused: 'tasks.repeat_ends_before_due',
+      },
+    ],
+  })
+  server.use(...handlers(status({ pending: [refused] })))
+  renderWithRouter(<InPopover />, undefined, IN_PROGRAM)
+  expect(
+    await screen.findByLabelText("A repeat can't end before the task is due."),
+  ).toBeInTheDocument()
 })
 
 test('a change the sync made is undone from the panel, and so is undoing it', async () => {
@@ -649,6 +677,27 @@ test('editing an assessment puts the platform value of a field that differs into
       expect.objectContaining({ due_date: '2026-11-06', due_time: '23:59' }),
     ),
   )
+})
+
+test('a platform value the form refuses stays offered, disabled, with the reason', async () => {
+  const applied = vi.fn<(value: unknown) => void>()
+  server.use(...handlers(status({ different: [MOVED] })))
+  renderWithRouter(
+    <FollowButton
+      targetId="a3"
+      field="due_at"
+      onApply={applied}
+      refuse={() => "A repeat can't end before the task is due."}
+    />,
+    undefined,
+    IN_PROGRAM,
+  )
+  const button = await screen.findByRole('button', { name: 'Use the Canvas value' })
+  expect(button).toHaveAttribute('aria-disabled', 'true')
+  await userEvent.click(button)
+  expect(applied).not.toHaveBeenCalled()
+  await userEvent.hover(button)
+  expect(await screen.findByText("A repeat can't end before the task is due.")).toBeTruthy()
 })
 
 test('new feedback opens the assignment on its submission and feedback', async () => {

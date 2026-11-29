@@ -19,6 +19,11 @@ export type FieldOriginProps = {
   field: OriginField
   /** Puts the source's value into the form; saving it is the user's confirmation. */
   onApply: (value: OriginValue) => void
+  /**
+   * Why the form can't take this value as it stands (a due date past the repeat's end), or null.
+   * The button then stays, disabled, with the reason in its tooltip.
+   */
+  refuse?: (value: OriginValue) => string | null
 }
 
 /**

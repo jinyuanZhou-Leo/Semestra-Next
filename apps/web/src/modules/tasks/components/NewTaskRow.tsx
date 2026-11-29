@@ -5,7 +5,7 @@ import { m } from '@/paraglide/messages'
 import { ClipboardPaste } from 'lucide-react'
 import { Button } from '@/ui/button'
 import { importableText, importPastedText, type NewTaskPlace, newTaskBody } from '../new-task'
-import { focusAt, useEditorExit } from './editor-exit'
+import { editorRowProps, focusAt, useEditorExit } from './editor-exit'
 import { useNewTaskDraft } from '../draft'
 import { TaskChips } from './TaskChips'
 import { TitleInput } from './TitleInput'
@@ -143,6 +143,7 @@ function NewTaskEditor({
   return (
     <li
       ref={rowRef}
+      {...editorRowProps}
       className={cn(
         // A gap above, so its background does not run into a selected or hovered row's.
         'mt-1 flex items-start bg-muted/70',

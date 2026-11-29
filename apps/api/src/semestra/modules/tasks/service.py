@@ -417,6 +417,14 @@ def _check_due(due_date: date | None, due_time: time | None, repeat: str | None 
         raise AppError("tasks.invalid_due", 422)
     if repeat is not None and due_date is None:
         raise AppError("tasks.repeat_needs_due", 422)
+    if repeat is not None and due_date is not None and _ended_before(repeat, due_date):
+        raise AppError("tasks.repeat_ends_before_due", 422)
+
+
+def _ended_before(repeat: str, due_date: date) -> bool:
+    """The repeat's end date is before `due_date`: the task is past it."""
+    rule = rules.parse_rule(repeat)
+    return rule is not None and rule.until is not None and rule.until < due_date
 
 
 async def create_task_row(

@@ -1,8 +1,10 @@
 import type { SyncItem } from '@semestra/api-client'
-import { ClipboardPlus, type LucideIcon, Trash2 } from 'lucide-react'
+import { CircleAlert, ClipboardPlus, type LucideIcon, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { errorMessage } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import type { SyncAnswers } from './answers'
 import { fieldLabel } from './labels'
 import { fieldIcon, Values } from './rows'
@@ -127,6 +129,7 @@ export function pendingRows(pending: readonly SyncItem[], context: RowContext): 
         <>
           <Values field={conflict.field} from={conflict.mine} to={conflict.platform} />
           {conflict.edited ? ` · ${m.lms_sync_yours_changed()}` : null}
+          {conflict.refused ? <Refused code={conflict.refused} /> : null}
         </>
       ),
       actions: [
@@ -172,4 +175,20 @@ export function ignoredRows(
       ...importAction(item, context),
     ],
   }))
+}
+
+/**
+ * Why the item can't take the platform's value as it stands (a repeating to-do's date past the
+ * repeat's end): an icon beside the values, the reason in its tooltip.
+ */
+function Refused({ code }: { code: string }) {
+  const reason = errorMessage({ error: { code, params: {} } })
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="ml-1 inline-flex align-middle" />}>
+        <CircleAlert aria-label={reason} className="size-3.5 text-muted-foreground" />
+      </TooltipTrigger>
+      <TooltipContent>{reason}</TooltipContent>
+    </Tooltip>
+  )
 }

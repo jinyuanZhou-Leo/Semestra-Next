@@ -110,6 +110,8 @@ export function TaskChips({
             mode="single"
             selected={task.due_date ? dayDate(task.due_date) : undefined}
             defaultMonth={task.due_date ? dayDate(task.due_date) : undefined}
+            // Not past the repeat's end: a repeat never ends before its task is due (M05 §3.4).
+            disabled={task.repeat?.until ? { after: dayDate(task.repeat.until) } : undefined}
             onSelect={(date) => {
               if (date) onChange({ due_date: isoDay(date) })
               setDateOpen(false)

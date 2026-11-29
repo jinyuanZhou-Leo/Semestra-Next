@@ -99,6 +99,7 @@ export function TaskSheet({
                     id="task-sheet-due"
                     type="date"
                     value={draft.due_date ?? ''}
+                    max={draft.repeat?.until ?? undefined}
                     disabled={managed}
                     onChange={(event) => {
                       const due = event.target.value || null

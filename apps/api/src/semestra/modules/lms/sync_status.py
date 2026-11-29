@@ -177,6 +177,7 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
                     mine=mine.get(name),
                     platform=ref.conflicts[name]["value"],
                     edited=ref.conflicts[name].get("edited", True),
+                    refused=ref.conflicts[name].get("refused"),
                 )
                 for name in FIELDS[ref.target_kind or "task"]
                 if name in ref.conflicts

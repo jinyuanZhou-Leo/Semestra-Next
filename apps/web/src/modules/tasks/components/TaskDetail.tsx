@@ -12,6 +12,8 @@ import { calendarLocale } from '@/lib/calendar'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Calendar } from '@/ui/calendar'
+import { Collapsible, CollapsibleContent } from '@/ui/collapsible'
+import { COLLAPSE } from '@/lib/collapse'
 import { Field, FieldLabel, FieldTitle } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
@@ -41,8 +43,8 @@ import {
   type TaskDetailSection,
 } from '../types'
 import { PRIORITY_NAMES, PriorityMarks } from './priority'
-import { RepeatMenu } from './RepeatMenu'
-import { fullRepeat, type Repeat, repeatText } from '../repeat'
+import { EndRepeatPicker, RepeatMenu } from './RepeatMenu'
+import { fullRepeat, type Repeat, repeatLabel } from '../repeat'
 import { NOTES_MAX, TITLE_MAX } from '../limits'
 
 type Draft = {
@@ -101,6 +103,17 @@ export function TaskDetail({
   const valid = draft.title.trim().length > 0
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }))
+  // The repeat fields slide away when the date is cleared; they keep showing the last date meanwhile.
+  const [lastDue, setLastDue] = useState(task.due_date)
+  const setDue = (due_date: string, due_time?: string | null) => {
+    setLastDue(due_date)
+    setDraft((c) => ({
+      ...c,
+      due_date,
+      due_time: due_time === undefined ? c.due_time : due_time,
+    }))
+  }
+  const repeatDue = draft.due_date ?? lastDue
 
   const save = async () => {
     if (!dirty || !valid || saving) return
@@ -190,7 +203,11 @@ export function TaskDetail({
                       mode="single"
                       selected={draft.due_date ? dayDate(draft.due_date) : undefined}
                       defaultMonth={draft.due_date ? dayDate(draft.due_date) : undefined}
-                      onSelect={(date) => set('due_date', date ? isoDay(date) : null)}
+                      // Not past the repeat's end (M05 §3.4).
+                      disabled={
+                        draft.repeat?.until ? { after: dayDate(draft.repeat.until) } : undefined
+                      }
+                      onSelect={(date) => (date ? setDue(isoDay(date)) : set('due_date', null))}
                     />
                   </PopoverContent>
                 </Popover>
@@ -236,31 +253,60 @@ export function TaskDetail({
                   field="due_at"
                   onApply={(value) => {
                     if (typeof value === 'object' && 'date' in value) {
-                      setDraft((c) => ({
-                        ...c,
-                        due_date: value.date,
-                        due_time: value.time?.slice(0, 5) ?? null,
-                      }))
+                      setDue(value.date, value.time?.slice(0, 5) ?? null)
                     }
                   }}
+                  // Like the calendar: not past the repeat's end.
+                  refuse={(value) =>
+                    typeof value === 'object' &&
+                    'date' in value &&
+                    draft.repeat?.until &&
+                    value.date > draft.repeat.until
+                      ? m.error_tasks_repeat_ends_before_due()
+                      : null
+                  }
                 />
               </div>
             </Field>
           )}
-          {!managed && draft.due_date && task.completed_at === null ? (
-            <Field>
-              <FieldLabel>{m.tasks_repeat_field()}</FieldLabel>
-              <RepeatMenu
-                repeat={draft.repeat}
-                dueDate={draft.due_date}
-                onChange={(repeat) => set('repeat', repeat)}
-                trigger={<Button variant="outline" className="justify-start font-normal" />}
-              >
-                <Repeat2 aria-hidden />
-                {draft.repeat ? repeatText(draft.repeat) : m.tasks_repeat_none()}
-              </RepeatMenu>
-            </Field>
-          ) : null}
+          {/* The spacing is inside each panel, so a closed one takes no room (no jump). */}
+          <Collapsible
+            open={!managed && draft.due_date !== null && task.completed_at === null}
+            className="mb-0!"
+          >
+            <CollapsibleContent className={COLLAPSE}>
+              <div className="pb-4">
+                <Field>
+                  <FieldLabel>{m.tasks_repeat_field()}</FieldLabel>
+                  <RepeatMenu
+                    repeat={draft.repeat}
+                    dueDate={repeatDue ?? ''}
+                    onChange={(repeat) => set('repeat', repeat)}
+                    trigger={<Button variant="outline" className="justify-start font-normal" />}
+                  >
+                    <Repeat2 aria-hidden />
+                    {draft.repeat ? repeatLabel(draft.repeat) : m.tasks_repeat_none()}
+                  </RepeatMenu>
+                </Field>
+              </div>
+              <Collapsible open={draft.repeat !== null}>
+                <CollapsibleContent className={COLLAPSE}>
+                  <Field className="pb-4">
+                    <FieldLabel id="task-detail-repeat-end">{m.tasks_repeat_end()}</FieldLabel>
+                    <EndRepeatPicker
+                      labelId="task-detail-repeat-end"
+                      until={draft.repeat?.until ?? null}
+                      dueDate={repeatDue ?? ''}
+                      className="h-9 justify-start font-normal"
+                      onChange={(until) =>
+                        set('repeat', draft.repeat && { ...draft.repeat, until })
+                      }
+                    />
+                  </Field>
+                </CollapsibleContent>
+              </Collapsible>
+            </CollapsibleContent>
+          </Collapsible>
           <Field>
             <FieldLabel>{m.tasks_priority_field()}</FieldLabel>
             <ToggleGroup

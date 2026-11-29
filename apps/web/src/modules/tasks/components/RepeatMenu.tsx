@@ -22,7 +22,6 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -49,8 +48,8 @@ import {
 type Choice = Preset | 'none' | 'custom'
 
 /**
- * Picks how a task repeats (M05 §5.1): a few presets like Reminders, "Custom…" for the rest, and
- * "End repeat…" once it repeats. `trigger` is the chip or field button that opens it.
+ * Picks how a task repeats (M05 §5.1): a few presets like Reminders and "Custom…" for the rest;
+ * the end date is in the custom dialog and the details. `trigger` is the chip or field button.
  */
 export function RepeatMenu({
   repeat: value,
@@ -68,7 +67,7 @@ export function RepeatMenu({
   onChange: (repeat: Repeat | null) => void
 }) {
   const repeat = value ? fullRepeat(value) : null
-  const [dialog, setDialog] = useState<'custom' | 'end' | null>(null)
+  const [dialog, setDialog] = useState(false)
   const choice: Choice = repeat ? (presetOf(repeat) ?? 'custom') : 'none'
   return (
     <>
@@ -79,7 +78,7 @@ export function RepeatMenu({
             value={choice}
             onValueChange={(next) => {
               const picked = next as Choice
-              if (picked === 'custom') setDialog('custom')
+              if (picked === 'custom') setDialog(true)
               else if (picked === 'none') onChange(null)
               else onChange(presetRepeat(picked, repeat?.until ?? null))
             }}
@@ -98,16 +97,11 @@ export function RepeatMenu({
               {m.tasks_repeat_custom()}
             </DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
-          {repeat ? (
-            <DropdownMenuItem onClick={() => setDialog('end')}>
-              {m.tasks_repeat_end_menu()}
-            </DropdownMenuItem>
-          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       <RepeatDialog
-        open={dialog === 'custom'}
-        onOpenChange={(open) => setDialog(open ? 'custom' : null)}
+        open={dialog}
+        onOpenChange={setDialog}
         initial={
           repeat ?? {
             frequency: 'weekly',
@@ -119,17 +113,7 @@ export function RepeatMenu({
         dueDate={dueDate}
         onSubmit={(next) => {
           onChange(next)
-          setDialog(null)
-        }}
-      />
-      <EndRepeatDialog
-        open={dialog === 'end'}
-        onOpenChange={(open) => setDialog(open ? 'end' : null)}
-        until={repeat?.until ?? null}
-        dueDate={dueDate}
-        onChange={(until) => {
-          if (repeat) onChange({ ...repeat, until })
-          setDialog(null)
+          setDialog(false)
         }}
       />
     </>
@@ -188,7 +172,6 @@ function RepeatForm({
       : initial,
   )
   const [interval, setInterval] = useState(String(initial.interval))
-  const [endOpen, setEndOpen] = useState(false)
   const count = Number(interval)
   const valid = Number.isInteger(count) && count >= 1 && count <= 99
   const set = (patch: Partial<Repeat>) => setDraft((current) => ({ ...current, ...patch }))
@@ -290,25 +273,12 @@ function RepeatForm({
         </Collapsible>
         <SettingRow label={m.tasks_repeat_end()}>
           {(labelId) => (
-            <Popover open={endOpen} onOpenChange={setEndOpen}>
-              <PopoverTrigger
-                aria-labelledby={labelId}
-                render={<Button type="button" variant="outline" size="sm" />}
-              >
-                <CalendarDays aria-hidden />
-                {draft.until ? formatDate(dayDate(draft.until)) : m.tasks_repeat_end_never()}
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-0" align="end">
-                <EndDate
-                  until={draft.until}
-                  dueDate={dueDate}
-                  onChange={(until) => {
-                    set({ until })
-                    setEndOpen(false)
-                  }}
-                />
-              </PopoverContent>
-            </Popover>
+            <EndRepeatPicker
+              labelId={labelId}
+              until={draft.until}
+              dueDate={dueDate}
+              onChange={(until) => set({ until })}
+            />
           )}
         </SettingRow>
       </SettingsGroup>
@@ -324,59 +294,56 @@ function RepeatForm({
   )
 }
 
-/** The day a repeat ends on (no task after it), or "Never". */
-function EndDate({
+/**
+ * When a repeat ends (M05 §5.1): a button showing "Never" or the last day, opening a calendar
+ * from the due date on, like the due date's own; "Never" there clears it.
+ */
+export function EndRepeatPicker({
   until,
   dueDate,
+  labelId,
+  className,
   onChange,
 }: {
   until: string | null
   dueDate: string
+  labelId?: string
+  className?: string
   onChange: (until: string | null) => void
 }) {
+  const [open, setOpen] = useState(false)
+  const pick = (next: string | null) => {
+    onChange(next)
+    setOpen(false)
+  }
   return (
-    <>
-      <Calendar
-        {...calendarLocale()}
-        mode="single"
-        selected={until ? dayDate(until) : undefined}
-        defaultMonth={dayDate(until ?? dueDate)}
-        disabled={{ before: dayDate(dueDate) }}
-        onSelect={(date) => onChange(date ? isoDay(date) : until)}
-      />
-      {until ? (
-        <div className="flex justify-end border-t p-2">
-          <Button type="button" variant="ghost" size="sm" onClick={() => onChange(null)}>
-            {m.tasks_repeat_end_never()}
-          </Button>
-        </div>
-      ) : null}
-    </>
-  )
-}
-
-/** "End repeat…" (as in Reminders): only the end date, saved when picked. */
-function EndRepeatDialog({
-  open,
-  onOpenChange,
-  until,
-  dueDate,
-  onChange,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  until: string | null
-  dueDate: string
-  onChange: (until: string | null) => void
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-auto gap-0 p-0 sm:max-w-fit">
-        <DialogHeader className="p-4 pb-0">
-          <DialogTitle>{m.tasks_repeat_end()}</DialogTitle>
-        </DialogHeader>
-        <EndDate until={until} dueDate={dueDate} onChange={onChange} />
-      </DialogContent>
-    </Dialog>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        aria-labelledby={labelId}
+        render={<Button type="button" variant="outline" size="sm" className={className} />}
+      >
+        <CalendarDays aria-hidden />
+        {until ? formatDate(dayDate(until)) : m.tasks_repeat_end_never()}
+      </PopoverTrigger>
+      <PopoverContent className="w-auto p-0" align="end">
+        <Calendar
+          {...calendarLocale()}
+          mode="single"
+          selected={until ? dayDate(until) : undefined}
+          defaultMonth={dayDate(until ?? dueDate)}
+          // Nothing before the due date: the repeat cannot end before it starts.
+          startMonth={dayDate(dueDate)}
+          disabled={{ before: dayDate(dueDate) }}
+          onSelect={(date) => pick(date ? isoDay(date) : until)}
+        />
+        {until ? (
+          <div className="flex justify-end border-t p-2">
+            <Button type="button" variant="ghost" size="sm" onClick={() => pick(null)}>
+              {m.tasks_repeat_end_never()}
+            </Button>
+          </div>
+        ) : null}
+      </PopoverContent>
+    </Popover>
   )
 }

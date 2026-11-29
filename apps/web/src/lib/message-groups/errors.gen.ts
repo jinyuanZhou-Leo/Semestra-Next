@@ -206,6 +206,7 @@ export const errorMessages = {
   error_tasks_list_name_conflict: m.error_tasks_list_name_conflict,
   error_tasks_managed_by_assessment: m.error_tasks_managed_by_assessment,
   error_tasks_repeat_continues: m.error_tasks_repeat_continues,
+  error_tasks_repeat_ends_before_due: m.error_tasks_repeat_ends_before_due,
   error_tasks_repeat_needs_due: m.error_tasks_repeat_needs_due,
   error_tasks_repeat_needs_open: m.error_tasks_repeat_needs_open,
   error_unknown: m.error_unknown,

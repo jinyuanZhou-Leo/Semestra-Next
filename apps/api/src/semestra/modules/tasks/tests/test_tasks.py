@@ -451,6 +451,33 @@ async def test_a_repeat_ends_on_its_end_date_and_needs_a_due_date(api: Api, cloc
     assert cleared["repeat"] is None
 
 
+async def test_a_repeat_never_ends_before_its_task_is_due(api: Api, clock: Clock):
+    clock.now = datetime(2026, 2, 4, 15, tzinfo=UTC)
+    s = await api.setup()
+    pid = s["program"]
+    weekly = {"frequency": "weekly", "until": "2026-02-10"}
+    r = await api.call(
+        "POST",
+        f"/programs/{pid}/tasks",
+        422,
+        json={"title": "x", "due_date": "2026-02-13", "repeat": weekly},
+    )
+    assert r["error"]["code"] == "tasks.repeat_ends_before_due"
+    task = await api.task(pid, due_date="2026-02-06", repeat=weekly)
+    r = await api.call(
+        "PATCH",
+        f"/tasks/{task['id']}",
+        422,
+        json={"repeat": {"frequency": "weekly", "until": "2026-02-05"}},
+    )
+    assert r["error"]["code"] == "tasks.repeat_ends_before_due"
+    # Nor can the date move past the end: the end moves first, or the repeat goes.
+    r = await api.call("PATCH", f"/tasks/{task['id']}", 422, json={"due_date": "2026-02-13"})
+    assert r["error"]["code"] == "tasks.repeat_ends_before_due"
+    moved = await api.call("PATCH", f"/tasks/{task['id']}", json={"due_date": "2026-02-10"})
+    assert moved["repeat"]["until"] == "2026-02-10"
+
+
 async def test_a_repeat_goes_on_in_one_task_at_a_time(api: Api, clock: Clock):
     clock.now = datetime(2026, 2, 4, 15, tzinfo=UTC)
     s = await api.setup()
