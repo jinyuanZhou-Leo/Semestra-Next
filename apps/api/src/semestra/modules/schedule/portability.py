@@ -92,12 +92,14 @@ def _0079(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     last: dict[str, int] = {}
     has_oh: set[str] = set()
     for t in types:
-        program_id = t.get("program_id")
+        program_id = str(t.get("program_id") or "")
         last[program_id] = max(last.get(program_id, -1), int(t.get("position") or 0))
         if t.get("code") == "OH":
             has_oh.add(program_id)
     academics = archive.payload("academics") or {}
-    programs = [p.get("id") for p in academics.get("programs") or [] if isinstance(p, dict)]
+    programs = [
+        str(p.get("id") or "") for p in academics.get("programs") or [] if isinstance(p, dict)
+    ]
     added = [
         {
             "id": new_id(),

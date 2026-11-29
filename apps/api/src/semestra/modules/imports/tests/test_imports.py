@@ -78,6 +78,10 @@ SYLLABUS = {
         {"type": ev("Lab"), "weekday": ev(4), "start_time": ev("14:00"), "end_time": ev("16:00")},
         {"type": ev("Office hours"), "weekday": ev(3), "start_time": ev("15:00"),
          "end_time": ev("16:00"), "location": ev("BA 4120"), "host": ev("Ada Lovelace")},
+        {"type": ev("Office hours"), "weekday": ev(5), "start_time": ev("10:00"),
+         "end_time": ev("11:00"), "location": ev("BA 4120"), "host": ev("Ada Lovelace")},
+        {"type": ev("Office hours"), "weekday": ev(5), "start_time": ev("10:00"),
+         "end_time": ev("11:00"), "location": ev("BA 3114"), "host": ev("Grace Hopper")},
     ],
     "important_dates": [
         {"title": ev("Midterm"), "date_text": ev("Week 7")},
@@ -360,7 +364,7 @@ async def test_syllabus_for_existing_course(api: Api, fake_ai: list[dict[str, An
     assert by_type(session, "task")[0]["data"]["due_date"] == "2026-03-09"
     assert [e["data"]["title"] for e in by_type(session, "event")] == ["No class: holiday"]
     meetings = by_type(session, "meeting")
-    assert [m["data"]["type_code"] for m in meetings] == ["LEC", "PRA", "OH"]
+    assert [m["data"]["type_code"] for m in meetings] == ["LEC", "PRA", "OH", "OH", "OH"]
     assert meetings[2]["data"]["instructor"] == "Ada Lovelace"
 
     # A misspelt field is refused, not silently dropped.
@@ -419,8 +423,20 @@ async def test_syllabus_for_existing_course(api: Api, fake_ai: list[dict[str, An
     assert updated["title"] == "Computer Fundamentals"
     assert updated["instructors"][0]["name"] == "Ada Lovelace"
     meetings = await times(api, course["id"])
-    assert [(m["weekday"], m["type_code"]) for m in meetings] == [(2, "LEC"), (4, "PRA"), (3, "OH")]
-    assert next(m for m in meetings if m["type_code"] == "OH")["instructor"] == "Ada Lovelace"
+    assert [(m["weekday"], m["type_code"]) for m in meetings if m["type_code"] != "OH"] == [
+        (2, "LEC"),
+        (4, "PRA"),
+    ]
+    # Office hours: one section per person, holding each of their weekly times.
+    office = {}
+    for m in meetings:
+        if m["type_code"] == "OH":
+            office.setdefault(m["instructor"], []).append((m["weekday"], m["section_id"]))
+    assert {who: sorted(day for day, _ in t) for who, t in office.items()} == {
+        "Ada Lovelace": [3, 5],
+        "Grace Hopper": [5],
+    }
+    assert len({sid for _, sid in office["Ada Lovelace"]}) == 1
 
     # Importing the same syllabus again: no duplicates.
     second = await api.create(
@@ -443,7 +459,8 @@ async def test_syllabus_for_existing_course(api: Api, fake_ai: list[dict[str, An
     book = await api.call("GET", f"/courses/{course['id']}/gradebook")
     assert len(book["assessments"]) == 6  # with Quiz 0
     meetings = await times(api, course["id"])
-    assert len(meetings) == 3
+    assert len(meetings) == 5
+    assert len({m["section_id"] for m in meetings if m["type_code"] == "OH"}) == 2
 
 
 async def test_wizard_session_for_an_existing_term_uses_its_weeks(

@@ -286,13 +286,27 @@ async def _entry(c: _Commit, item: ImportsItem) -> tuple[str, dict[str, Any]]:
     return c.entries[item.id]
 
 
+def _sections(group: list[tuple[ImportsItem, dict[str, Any]]]) -> list[dict[str, Any]]:
+    """The group's `schedule.section.create_many` entries: one per item under a code (the
+    schedule joins them), else one section holding all of the times."""
+    entries = [e for _, e in group]
+    if entries[0]["section_code"] or len(entries) == 1:
+        return entries
+    return [{**entries[0], "meetings": [m for e in entries for m in e["meetings"]]}]
+
+
 async def _place_section(c: _Commit, item: ImportsItem) -> None:
     """Writes the meeting item with the other items of its section in this pass, in one call,
     so a repeated import of a whole section whose weeks changed keeps it one section. When that
     call fails, each item is written on its own and keeps its own error."""
     course_id, entry = await _entry(c, item)
     group = [(item, entry)]
-    if entry["section_code"]:
+    # A section is named by its code; times without one are one section when they have the
+    # same instructor and weeks (a TA's office hours on two days), else each its own.
+    keys = ("term_id", "type_code", "section_code")
+    if not entry["section_code"]:
+        keys += ("instructor", "weeks")
+    if entry["section_code"] or entry.get("instructor"):
         for other in c.pending:
             if other.type != "meeting" or other.id == item.id or other.id in c.placed:
                 continue
@@ -300,16 +314,14 @@ async def _place_section(c: _Commit, item: ImportsItem) -> None:
                 other_course, other_entry = await _entry(c, other)
             except AppError:
                 continue  # fails on its own turn
-            if other_course == course_id and all(
-                other_entry[k] == entry[k] for k in ("term_id", "type_code", "section_code")
-            ):
+            if other_course == course_id and all(other_entry.get(k) == entry.get(k) for k in keys):
                 group.append((other, other_entry))
     try:
         async with events.savepoint(c.ctx):
             out = await deps.call(
                 c.ctx,
                 "schedule.section.create_many",
-                {"course_id": course_id, "sections": [e for _, e in group]},
+                {"course_id": course_id, "sections": _sections(group)},
             )
     except AppError:
         if len(group) == 1:

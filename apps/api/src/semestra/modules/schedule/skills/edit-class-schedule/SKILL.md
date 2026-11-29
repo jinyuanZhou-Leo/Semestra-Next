@@ -1,6 +1,6 @@
 ---
 name: edit-class-schedule
-description: Use when the user wants to add, change, cancel, move or hide classes, change a room, keep only their own tutorial, or add, change or delete one-off events such as exams and office hours.
+description: Use when the user wants to add, change, cancel, move or hide classes, change a room, keep only their own tutorial, or add, change or delete one-off events such as exams, or weekly office hours.
 metadata:
   title: Edit the timetable
   title-zh-CN: 编辑课表
@@ -34,7 +34,8 @@ metadata:
 instructor, and the weeks they run (weekly or biweekly, a week range). A section has one or more
 weekly *meetings*, one per weekday: start and end time (wall-clock time of the Program) and room.
 All meetings of a section run in the section's weeks. Single dates of a meeting can be cancelled
-or moved (*exceptions*). Exams, office hours and make-up classes are one-off *events*.
+or moved (*exceptions*). Weekly office hours are a section of type OH. Exams, make-up classes
+and a single extra office hour are one-off *events*.
 
 **Finding what to change.** For one class on a date, find it with `calendar.occurrence.list`
 (`course_ids`, `kinds: ["class"]`, a short range): its `ref.id` is the meeting id and

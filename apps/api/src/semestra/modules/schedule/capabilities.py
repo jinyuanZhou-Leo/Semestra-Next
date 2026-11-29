@@ -452,7 +452,7 @@ async def schedule_conflicts(ctx: Ctx, inp: TermRef) -> ConflictList:
 
 @capability(
     name="schedule.event.list",
-    summary="List one-off events (exams, office hours, make-up classes) of a Program.",
+    summary="List one-off events (exams, make-up classes, single appointments) of a Program.",
     description="""Optionally only one course's or one term's. For a date range use
 calendar.occurrence.list.""",
     effect="read",
@@ -479,9 +479,9 @@ async def event_get(ctx: Ctx, inp: EventRef) -> OneOffEvent:
 
 @capability(
     name="schedule.event.create",
-    summary="Add a one-off event: an exam, office hour, make-up class or appointment.",
+    summary="Add a one-off event: an exam, make-up class or appointment.",
     description="""Times without an offset are read in the Program's time zone. For something
-that repeats weekly use schedule.meeting.create.""",
+that repeats weekly (classes, office hours) use schedule.meeting.create.""",
     effect="write",
     expose=("http",),  # Sem and MCP use create_many, with one item or more
     http=Http("POST", "/programs/{program_id}/events"),
@@ -493,10 +493,10 @@ async def event_create(ctx: Ctx, inp: EventCreateInput) -> OneOffEvent:
 
 @capability(
     name="schedule.event.create_many",
-    summary="Add one or more one-off events: exams, office hours, make-up classes, appointments.",
+    summary="Add one or more one-off events: exams, make-up classes, appointments.",
     description="""Times without an offset are read in the Program's time zone. For something
-that repeats weekly use schedule.section.create_many. An item with the same source_kind and
-source_ref as an existing event of the Program updates it.""",
+that repeats weekly (classes, office hours) use schedule.section.create_many. An item with the
+same source_kind and source_ref as an existing event of the Program updates it.""",
     effect="write",
     confirm=("events",),
     http=Http("POST", "/programs/{program_id}/events:batch"),
