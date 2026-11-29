@@ -3,10 +3,23 @@
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Select, and_, case, delete, func, or_, select, true, tuple_, update
+from sqlalchemy import (
+    CursorResult,
+    Select,
+    and_,
+    case,
+    delete,
+    func,
+    or_,
+    select,
+    true,
+    tuple_,
+    update,
+)
+from sqlalchemy.orm.attributes import set_committed_value
 
 from semestra.core.context import Ctx
 from semestra.core.db import new_id
@@ -19,6 +32,7 @@ from semestra.modules.settings import service as settings_service
 from semestra.modules.tasks import rules
 from semestra.modules.tasks.models import TasksItem, TasksList
 from semestra.modules.tasks.schemas import (
+    Repeat,
     Task,
     TaskCandidate,
     TaskCandidates,
@@ -85,6 +99,26 @@ def _now_local(ctx: Ctx, program: AcademicsProgram) -> datetime:
     return ctx.now.astimezone(ZoneInfo(program.timezone))
 
 
+def repeat_out(text: str | None) -> Repeat | None:
+    rule = rules.parse_rule(text) if text else None
+    if rule is None:
+        return None
+    return Repeat(
+        frequency=rule.frequency,  # pyright: ignore[reportArgumentType]
+        interval=rule.interval,
+        weekdays=list(rule.weekdays),  # pyright: ignore[reportArgumentType]
+        until=rule.until,
+    )
+
+
+def repeat_text(repeat: Repeat | None) -> str | None:
+    if repeat is None:
+        return None
+    return rules.rule_text(
+        rules.RepeatRule(repeat.frequency, repeat.interval, tuple(repeat.weekdays), repeat.until)
+    )
+
+
 def task_out(row: TasksItem, now_local: datetime) -> Task:
     return Task(
         id=row.id,
@@ -102,6 +136,7 @@ def task_out(row: TasksItem, now_local: datetime) -> Task:
         overdue=rules.is_overdue(
             row.due_date, row.due_time, row.completed_at is not None, now_local
         ),
+        repeat=repeat_out(row.repeat_rule),
         position=row.position,
         source_kind=row.source_kind,  # pyright: ignore[reportArgumentType]
         source_ref=row.source_ref,
@@ -377,9 +412,11 @@ async def _check_refs(
     return row
 
 
-def _check_due(due_date: date | None, due_time: time | None) -> None:
+def _check_due(due_date: date | None, due_time: time | None, repeat: str | None = None) -> None:
     if due_time is not None and due_date is None:
         raise AppError("tasks.invalid_due", 422)
+    if repeat is not None and due_date is None:
+        raise AppError("tasks.repeat_needs_due", 422)
 
 
 async def create_task_row(
@@ -393,7 +430,10 @@ async def create_task_row(
 ) -> TasksItem:
     """Validates and inserts one task (no events). Shared by the capabilities and auto tasks.
     A batch passes `terms` loaded once for all its courses."""
-    _check_due(fields.due_date, fields.due_time)
+    repeat_rule = repeat_text(fields.repeat)
+    _check_due(fields.due_date, fields.due_time, repeat_rule)
+    if repeat_rule is not None and completed_at is not None:
+        raise AppError("tasks.repeat_needs_open", 409)
     list_row = await _check_refs(
         ctx, program, term_id=fields.term_id, course_id=fields.course_id, list_id=fields.list_id
     )
@@ -418,6 +458,8 @@ async def create_task_row(
         priority=fields.priority or default_priority,
         flagged=fields.flagged,
         completed_at=completed_at,
+        repeat_rule=repeat_rule,
+        repeat_series=new_id() if repeat_rule is not None else None,
         position=await _next_position(ctx, program.id, fields.list_id),
         source_kind=fields.source_kind,
         source_ref=fields.source_ref,
@@ -538,7 +580,11 @@ async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
             "common.validation", 422, errors=[{"loc": [f], "code": "none_not_allowed"} for f in bad]
         )
     due_date, due_time = _resolved_due(row, inp)
-    _check_due(due_date, due_time)
+    repeat_rule = repeat_text(inp.repeat) if "repeat" in sent else row.repeat_rule
+    if due_date is None and "repeat" not in sent:
+        # Clearing the date ends the repeat, as it clears the time.
+        repeat_rule = None
+    _check_due(due_date, due_time, repeat_rule)
     course_id = inp.course_id if "course_id" in sent else row.course_id
     _guard_managed(row, inp)
     list_id = inp.list_id if "list_id" in sent else row.list_id
@@ -560,6 +606,11 @@ async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
     if (row.due_date, row.due_time) != (due_date, due_time):
         row.due_date, row.due_time = due_date, due_time
         changed.append("due")
+    if row.repeat_rule != repeat_rule:
+        if row.repeat_rule is None:
+            row.repeat_series = await _resumed_series(ctx, row)
+        row.repeat_rule = repeat_rule
+        changed.append("repeat")
     if "term_id" not in sent and ("course_id" in sent or "due" in changed) and course_id:
         term_id = await infer_term(ctx, program, course_id, due_date)
     elif "term_id" not in sent and "list_id" in sent and list_row and list_row.term_id:
@@ -610,6 +661,7 @@ def _guard_managed(row: TasksItem, inp: TaskUpdateInput) -> None:
             ("title", "title" in sent and inp.title != row.title),
             ("due", (row.due_date, row.due_time) != (due_date, due_time)),
             ("course_id", course_id != row.course_id),
+            ("repeat", "repeat" in sent and inp.repeat is not None),
         )
         if differs
     ]
@@ -619,20 +671,112 @@ def _guard_managed(row: TasksItem, inp: TaskUpdateInput) -> None:
         )
 
 
+async def _resumed_series(ctx: Ctx, row: TasksItem) -> str:
+    """The repeat a task without one takes up: its own repeat again (one of its tasks may hold it
+    only while no later task does, M05 §3.4), or a new one. A done task has none."""
+    if row.completed_at is not None:
+        raise AppError("tasks.repeat_needs_open", 409)
+    if row.repeat_series is None:
+        return new_id()
+    going_on = await ctx.db.scalar(
+        select(TasksItem.id).where(
+            TasksItem.user_id == ctx.user_id,
+            TasksItem.repeat_series == row.repeat_series,
+            TasksItem.repeat_rule.is_not(None),
+            TasksItem.id != row.id,
+        )
+    )
+    if going_on is not None:
+        raise AppError("tasks.repeat_continues", 409, task_id=going_on)
+    return row.repeat_series
+
+
 async def set_completed(ctx: Ctx, task_id: str, completed: bool) -> Task:
     row = await get_item_row(ctx, task_id)
-    if completed != (row.completed_at is not None):
-        row.completed_at = ctx.now if completed else None
+    if completed and row.completed_at is None:
+        await _finish(ctx, [row])
+    elif not completed and row.completed_at is not None:
+        row.completed_at = None
         row.updated_at = ctx.now
         await ctx.db.flush()
         await announce_item(
-            ctx,
-            "completed" if completed else "updated",
-            row,
-            calendar=row.due_date is not None,
-            changed=["completed_at"],
+            ctx, "updated", row, calendar=row.due_date is not None, changed=["completed_at"]
         )
     return await item_out(ctx, row)
+
+
+async def _finish(ctx: Ctx, rows: Sequence[TasksItem]) -> None:
+    """Completes open tasks. A repeating one hands its repeat to a new task due on the next
+    repeat date (M05 §3.4), so the completed one stays as it was done."""
+    following: list[TasksItem] = []
+    for row in rows:
+        rule = await _take_repeat(ctx, row)
+        row.completed_at = row.updated_at = ctx.now
+        if rule is not None:
+            next_row = await _next_occurrence(ctx, row, rule)
+            if next_row is not None:
+                following.append(next_row)
+    await ctx.db.flush()
+    for row in rows:
+        await announce_item(
+            ctx, "completed", row, calendar=row.due_date is not None, changed=["completed_at"]
+        )
+    for row in following:
+        await announce_item(ctx, "created", row, calendar=True)
+
+
+async def _take_repeat(ctx: Ctx, row: TasksItem) -> str | None:
+    """Takes the repeat off a task being completed, in one statement that only one completion
+    can win: the rule, or None when the task had none (or another completion took it)."""
+    if row.repeat_rule is None:
+        return None
+    taken = await ctx.db.execute(
+        update(TasksItem)
+        .where(TasksItem.id == row.id, TasksItem.repeat_rule == row.repeat_rule)
+        .values(repeat_rule=None)
+        .execution_options(synchronize_session=False)
+    )
+    rule = row.repeat_rule if cast(CursorResult[Any], taken).rowcount == 1 else None
+    set_committed_value(row, "repeat_rule", None)
+    return rule
+
+
+async def _next_occurrence(ctx: Ctx, row: TasksItem, text: str) -> TasksItem | None:
+    """The task after `row` in its repeat, or None once the repeat has ended."""
+    rule = rules.parse_rule(text)
+    if rule is None or row.due_date is None:
+        return None
+    program = await academics.get_program_row(ctx, row.program_id)
+    due = rules.next_due(rule, row.due_date, _now_local(ctx, program).date())
+    if due is None:
+        return None
+    term_id = row.term_id
+    if row.course_id is not None:
+        term_id = await infer_term(ctx, program, row.course_id, due) or term_id
+    next_row = TasksItem(
+        id=new_id(),
+        user_id=ctx.user_id,
+        program_id=row.program_id,
+        term_id=term_id,
+        course_id=row.course_id,
+        list_id=row.list_id,
+        title=row.title,
+        notes=row.notes,
+        due_date=due,
+        due_time=row.due_time,
+        priority=row.priority,
+        flagged=row.flagged,
+        repeat_rule=text,
+        repeat_series=row.repeat_series or new_id(),
+        position=await _next_position(ctx, row.program_id, row.list_id),
+        # An import matches its own item once; the next task is the user's own.
+        source_kind="manual" if row.source_kind == "lms" else row.source_kind,
+        source_ref=None,
+        created_at=ctx.now,
+        updated_at=ctx.now,
+    )
+    ctx.db.add(next_row)
+    return next_row
 
 
 async def complete_open(
@@ -649,14 +793,7 @@ async def complete_open(
             or_(TasksItem.id.in_(task_ids), TasksItem.assessment_id.in_(assessment_ids)),
         )
     )
-    rows = list(rows)
-    for row in rows:
-        row.completed_at = row.updated_at = ctx.now
-    await ctx.db.flush()
-    for row in rows:
-        await announce_item(
-            ctx, "completed", row, calendar=row.due_date is not None, changed=["completed_at"]
-        )
+    await _finish(ctx, list(rows))
 
 
 async def move_task(ctx: Ctx, inp: TaskMoveInput) -> Task:

@@ -1,6 +1,6 @@
 ---
 name: manage-tasks
-description: Use when the user wants to add a to-do or reminder ("remind me to…"), or find, finish, change, move or delete tasks and task lists, or asks about the task list itself (flagged, overdue, unsorted).
+description: Use when the user wants to add a to-do or reminder ("remind me to…", "every Friday…"), or find, finish, change, move or delete tasks and task lists, or asks about the task list itself (flagged, overdue, unsorted).
 metadata:
   title: Manage tasks
   title-zh-CN: 管理待办
@@ -33,6 +33,11 @@ them; otherwise create the task without them (it goes to the inbox). Dates are `
 term is filled in from the course and the due date. For several tasks at once (a list the user
 pasted) use `tasks.item.create_many`, not a loop of single creates. Tasks in a document are
 imported instead (`import-from-documents`).
+
+**Repeating.** Something done regularly ("every Friday's reading", "weekly quiz") is one task with
+`repeat` and the first due date, never one task per week. Completing it creates the next one; the
+completed task keeps no repeat. Set `repeat.until` when the user says when it stops (the end of
+term, say). To stop a repeat, update the task with `repeat: null`.
 
 **Finding.** The user says "the lab report", not an id. Call `tasks.item.find` with their words,
 then act on the best candidate; if two are close, name both and ask.

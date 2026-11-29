@@ -85,6 +85,7 @@ export const capabilityMessages = {
   capability_grading_summary_term_title: m.capability_grading_summary_term_title,
   capability_habit_checkin_list_title: m.capability_habit_checkin_list_title,
   capability_habit_checkin_set_title: m.capability_habit_checkin_set_title,
+  capability_habit_habit_list_title: m.capability_habit_habit_list_title,
   capability_habit_streak_get_title: m.capability_habit_streak_get_title,
   capability_imports_item_add_many_title: m.capability_imports_item_add_many_title,
   capability_imports_item_decide_many_title: m.capability_imports_item_decide_many_title,

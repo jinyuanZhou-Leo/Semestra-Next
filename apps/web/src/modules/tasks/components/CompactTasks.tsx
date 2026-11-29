@@ -11,6 +11,7 @@ import { dueLabel } from '../due'
 import { useProgramToday } from '../queries'
 import { MotionLi, TaskListPresence, useRowPresence } from './presence'
 import { TaskPriority } from './priority'
+import { RepeatMark } from './RepeatMark'
 
 /** The tasks of a board card: check them off; `newRow` (the card's new task) goes at the end. */
 export function CompactTasks({
@@ -83,11 +84,12 @@ function CompactTask({
       {task.due_date ? (
         <span
           className={cn(
-            'shrink-0 text-xs tabular-nums',
+            'inline-flex shrink-0 items-center gap-1 text-xs tabular-nums',
             task.overdue && !done ? 'text-destructive' : 'text-muted-foreground',
           )}
         >
           {dueLabel(task, today)}
+          {task.repeat ? <RepeatMark repeat={task.repeat} /> : null}
         </span>
       ) : null}
     </MotionLi>

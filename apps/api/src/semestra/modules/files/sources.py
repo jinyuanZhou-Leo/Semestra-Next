@@ -40,6 +40,7 @@ from semestra.core.storage import (
     stage,
 )
 from semestra.core.storage import usage as core_usage
+from semestra.modules import ai
 from semestra.modules.files import content, items, service
 from semestra.modules.files.folders import folder_names
 from semestra.modules.files.items import (
@@ -585,35 +586,40 @@ async def retry_synced(ctx: Ctx, row: FilesItem) -> None:
     await events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
 
 
-async def outdated_items(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
-    """Which of a source's files had their text read by an older version of a reader that needs
-    no model (`readers.outdated`): the source's sync reads them from its platform again this round
-    even when unchanged there, and `read_again_if_outdated` then reads their text again."""
+async def _due_again(ctx: Ctx, mime: str | None, document: FilesDocument) -> bool:
+    """Whether a source's file read into `document` is to be read again: by an older version of
+    a reader that needs no model (`readers.outdated`), or with scanned pages left at the user's
+    monthly AI limit (`ocr_paused`) that no longer holds."""
+    if outdated(mime, document.parser_fingerprint):
+        return True
+    return document.ocr_paused and not await ai.usage_limit.paused(ctx)
+
+
+async def items_to_read_again(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
+    """Which of a source's files are to be read again (`_due_again`): the source's sync reads them
+    from its platform again this round even when unchanged there, and `read_again_if_due` then
+    reads their text again."""
     documents = [row.active_document_id for row in rows if row.doc_status == "ready"]
     if not documents:
         return set()
-    mime = {row.active_document_id: row for row in rows}
-    found = await ctx.db.execute(
-        select(FilesDocument.id, FilesDocument.parser_fingerprint).where(
-            FilesDocument.id.in_(documents)
-        )
-    )
+    by_document = {row.active_document_id: row for row in rows}
+    found = await ctx.db.scalars(select(FilesDocument).where(FilesDocument.id.in_(documents)))
     return {
-        mime[document_id].id
-        for document_id, fingerprint in found.all()
-        if outdated(mime[document_id].mime_type, fingerprint)
+        by_document[document.id].id
+        for document in found
+        if await _due_again(ctx, by_document[document.id].mime_type, document)
     }
 
 
-async def read_again_if_outdated(ctx: Ctx, row: FilesItem) -> bool:
-    """Reads a source's file again when its text was read by an older version of a reader that
-    needs no model (`readers.outdated`); True when it does. The source's sync calls it for the
-    files it keeps in step, so the source's platform is read when the sync reads it (the user's
-    own files: `jobs.reread_outdated`)."""
+async def read_again_if_due(ctx: Ctx, row: FilesItem) -> bool:
+    """Reads a source's file again when it is due (`_due_again`); True when it does. The source's
+    sync calls it for the files it keeps in step, so the source's platform is read only when the
+    sync reads it, and a platform that fails leaves the file as it was read (the user's own files:
+    `jobs.reread_outdated`, `jobs.read_paused`)."""
     if row.doc_status != "ready" or row.active_document_id is None:
         return False
     document = await ctx.db.get(FilesDocument, row.active_document_id)
-    if document is None or not outdated(row.mime_type, document.parser_fingerprint):
+    if document is None or not await _due_again(ctx, row.mime_type, document):
         return False
     await retry_synced(ctx, row)
     return True

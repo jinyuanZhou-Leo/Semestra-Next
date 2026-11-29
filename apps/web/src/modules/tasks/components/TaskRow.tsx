@@ -28,6 +28,7 @@ import type { TaskActions } from '../actions'
 import { useCompleting } from '../completion'
 import { focusAt, useEditorExit } from './editor-exit'
 import { MotionLi, useRowPresence } from './presence'
+import { RepeatMark } from './RepeatMark'
 import { dueLabel } from '../due'
 import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
 import { TaskLinks } from './TaskLinks'
@@ -160,6 +161,7 @@ function RowEditor({
           hideCourse={hideCourse}
           overdue={task.overdue && task.completed_at === null}
           managed={task.assessment_id !== null}
+          done={task.completed_at !== null}
           onChange={(body) => void actions.update(task.id, body)}
         />
         <TaskLinks task={task} shape="pill" />
@@ -386,8 +388,14 @@ export const TaskRow = memo(function TaskRow({
                 </button>
               ) : null}
               {task.due_date ? (
-                <span className={cn('tabular-nums', task.overdue && !done && 'text-destructive')}>
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 tabular-nums',
+                    task.overdue && !done && 'text-destructive',
+                  )}
+                >
                   {dueLabel(task, today)}
+                  {task.repeat ? <RepeatMark repeat={task.repeat} /> : null}
                 </span>
               ) : null}
               {hideCourse ? null : <CourseTag task={task} courses={courses} actions={actions} />}

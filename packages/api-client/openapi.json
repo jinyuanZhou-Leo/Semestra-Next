@@ -909,6 +909,7 @@
                       "doc_error_code",
                       "page_count",
                       "ocr_skipped_pages",
+                      "ocr_paused",
                       "job_id",
                       "created_at",
                       "updated_at",
@@ -10331,6 +10332,62 @@
         }
       }
     },
+    "/programs/{program_id}/habits": {
+      "get": {
+        "tags": [
+          "habit"
+        ],
+        "summary": "List the Program's habits with today's state and streaks.",
+        "description": "Use to see which habits the user tracks and whether each is done today. Each\ncomes with its card's instance_id for habit.checkin.set.",
+        "operationId": "habitHabitList",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          },
+          {
+            "personalAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "program_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Program id; habit cards on any of its boards are listed",
+              "title": "Program Id"
+            },
+            "description": "Program id; habit cards on any of its boards are listed"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HabitList"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/habit/instances/{instance_id}/stats": {
       "get": {
         "tags": [
@@ -19137,7 +19194,7 @@
           "tasks"
         ],
         "summary": "Mark a task done, or reopen it with completed=false.",
-        "description": "Completing a task never changes grades, even if it came from an assessment.",
+        "description": "Completing a task never changes grades, even if it came from an assessment.\nCompleting a repeating task creates the next one (same fields, next due date) that carries the\nrepeat on; the completed task no longer repeats.",
         "operationId": "tasksItemComplete",
         "security": [
           {
@@ -19299,7 +19356,7 @@
           "tasks"
         ],
         "summary": "Create a task (a to-do or reminder), optionally with a due date, course and list.",
-        "description": "Always pass the course and due date when the user's words or the current scope\ngive them. Dates are in the Program's time zone; a time needs a date. The term is inferred from\nthe course and due date. Omit list_id to put the task in the inbox. Use tasks.item.create_many\nfor several tasks.",
+        "description": "Always pass the course and due date when the user's words or the current scope\ngive them. Dates are in the Program's time zone; a time needs a date. The term is inferred from\nthe course and due date. Omit list_id to put the task in the inbox. For something done regularly\n('every Friday', 'weekly reading') create one task with `repeat` and the first due date, not one\ntask per week. Use tasks.item.create_many for several tasks.",
         "operationId": "tasksItemCreate",
         "security": [
           {
@@ -19630,6 +19687,7 @@
                       "flagged",
                       "completed_at",
                       "overdue",
+                      "repeat",
                       "position",
                       "source_kind",
                       "source_ref",
@@ -19883,8 +19941,8 @@
         "tags": [
           "tasks"
         ],
-        "summary": "Change a task's title, notes, due date and time, priority, flag, list or course.",
-        "description": "Partial update: only the fields that are sent change; null clears the nullable\nones (due_date, due_time, course_id, list_id, term_id). Use tasks.item.complete to finish a task\nand tasks.item.move to reorder it. A task with source_kind assessment takes its title, due date and\ncourse from the assessment: changing those is refused (tasks.managed_by_assessment); change the\nassessment instead.",
+        "summary": "Change a task's title, notes, due date and time, repeat, priority, flag, list or course.",
+        "description": "Partial update: only the fields that are sent change; null clears the nullable\nones (due_date, due_time, repeat, course_id, list_id, term_id); clearing the due date also ends\nthe repeat. Use tasks.item.complete to finish a task\nand tasks.item.move to reorder it. A task with an assessment_id takes its title, due date and\ncourse from the assessment: changing those is refused (tasks.managed_by_assessment); change the\nassessment instead.",
         "operationId": "tasksItemUpdate",
         "security": [
           {
@@ -21247,6 +21305,9 @@
             "type": "array",
             "title": "Items"
           },
+          "usage_limit": {
+            "$ref": "#/components/schemas/UsageLimit"
+          },
           "local": {
             "items": {
               "$ref": "#/components/schemas/LocalModels"
@@ -21257,7 +21318,8 @@
         },
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "usage_limit"
         ],
         "title": "AiStatusGet"
       },
@@ -30605,6 +30667,22 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HabitList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HabitSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "HabitList"
+      },
       "HabitStreakGet": {
         "properties": {
           "goal": {
@@ -30678,6 +30756,45 @@
           "checked_today"
         ],
         "title": "HabitStreakGet"
+      },
+      "HabitSummary": {
+        "properties": {
+          "instance_id": {
+            "type": "string",
+            "title": "Instance Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "What the user named the habit; empty when unnamed"
+          },
+          "icon": {
+            "type": "string",
+            "title": "Icon"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "show_toast": {
+            "type": "boolean",
+            "title": "Show Toast",
+            "description": "Whether reaching a streak milestone is announced"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/HabitStreakGet"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instance_id",
+          "name",
+          "icon",
+          "color",
+          "show_toast",
+          "stats"
+        ],
+        "title": "HabitSummary"
       },
       "Health": {
         "properties": {
@@ -31811,6 +31928,11 @@
             "type": "integer",
             "title": "Ocr Skipped Pages"
           },
+          "ocr_paused": {
+            "type": "boolean",
+            "title": "Ocr Paused",
+            "description": "The skipped pages wait for the monthly AI limit to lift, then are read"
+          },
           "job_id": {
             "anyOf": [
               {
@@ -31862,6 +31984,7 @@
           "doc_error_code",
           "page_count",
           "ocr_skipped_pages",
+          "ocr_paused",
           "job_id",
           "created_at",
           "updated_at",
@@ -38072,6 +38195,66 @@
         ],
         "title": "Removed"
       },
+      "Repeat": {
+        "properties": {
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly",
+              "yearly"
+            ],
+            "title": "Frequency",
+            "description": "Repeat every day, week, month or year"
+          },
+          "interval": {
+            "type": "integer",
+            "maximum": 99.0,
+            "minimum": 1.0,
+            "title": "Interval",
+            "description": "Every this many days/weeks/months/years",
+            "default": 1
+          },
+          "weekdays": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "mo",
+                "tu",
+                "we",
+                "th",
+                "fr",
+                "sa",
+                "su"
+              ]
+            },
+            "type": "array",
+            "maxItems": 7,
+            "title": "Weekdays",
+            "description": "Weekly only: the days of the week; empty means the due date's weekday"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until",
+            "description": "Last possible due date; none = forever"
+          }
+        },
+        "type": "object",
+        "required": [
+          "frequency"
+        ],
+        "title": "Repeat",
+        "description": "How a task repeats. Completing it creates the next task, due on the first repeat date\nafter its due date that is not already past; the completed task keeps no repeat."
+      },
       "ResolvedSettings": {
         "properties": {
           "namespace": {
@@ -41977,6 +42160,17 @@
             "title": "Overdue",
             "description": "Unfinished and past its due moment (Program time zone)"
           },
+          "repeat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Repeat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on a task that repeats"
+          },
           "position": {
             "type": "number",
             "title": "Position"
@@ -42047,6 +42241,7 @@
           "flagged",
           "completed_at",
           "overdue",
+          "repeat",
           "position",
           "source_kind",
           "source_ref",
@@ -42358,6 +42553,17 @@
             "description": "Flag the task",
             "default": false
           },
+          "repeat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Repeat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Repeat the task; needs a due date"
+          },
           "term_id": {
             "anyOf": [
               {
@@ -42552,6 +42758,17 @@
             "title": "Flagged",
             "description": "Flag the task",
             "default": false
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Repeat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Repeat the task; needs a due date"
           },
           "term_id": {
             "anyOf": [
@@ -43032,6 +43249,17 @@
             ],
             "title": "Flagged",
             "description": "Flag"
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Repeat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Repeat; needs a due date. Null stops repeating"
           },
           "term_id": {
             "anyOf": [
@@ -44573,6 +44801,42 @@
           "cost_complete"
         ],
         "title": "UsageDay"
+      },
+      "UsageLimit": {
+        "properties": {
+          "monthly_limit_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Limit Usd"
+          },
+          "spent_usd": {
+            "type": "number",
+            "title": "Spent Usd"
+          },
+          "reached": {
+            "type": "boolean",
+            "title": "Reached"
+          },
+          "resets_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Resets On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "monthly_limit_usd",
+          "spent_usd",
+          "reached",
+          "resets_on"
+        ],
+        "title": "UsageLimit"
       },
       "UsageRow": {
         "properties": {
