@@ -179,6 +179,7 @@ export function academicsHandlers(world: World) {
         syncing: false,
         pending: [],
         announcements: [],
+        announcements_unread: [],
         ignored: [],
         recent: [],
         different: [],

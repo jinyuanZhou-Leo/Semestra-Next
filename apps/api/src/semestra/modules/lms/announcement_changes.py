@@ -40,7 +40,7 @@ from semestra.modules.imports.schemas import (
     SessionCreateInput,
     SessionTarget,
 )
-from semestra.modules.lms import html
+from semestra.modules.lms import html, sync
 from semestra.modules.lms.models import LmsAnnouncement, LmsCalendarEvent, LmsCourseLink
 from semestra.modules.lms.settings import reads_announcements
 from semestra.modules.lms.sync import hold
@@ -664,8 +664,9 @@ async def _read_before(ctx: Ctx) -> set[str]:
 async def read(ctx: JobCtx, payload: ReadPayload) -> ReadResult:
     """Reads each announcement on its own and saves each one's import on its own, so one that
     fails (the model's error, the monthly limit, a change that cannot be saved) leaves the
-    others. Nothing is written until all are read, so the database is not held while the model
-    answers."""
+    others; one that fails keeps its error code (`changes_error`), which the sync panel lists
+    for the user to read it again or dismiss. Nothing is written until all are read, so the
+    database is not held while the model answers."""
     link = await ctx.db.get(LmsCourseLink, payload.link_id)
     total = len(payload.announcement_ids)
     if link is None or link.user_id != ctx.user_id or not link.sync_enabled:
@@ -673,6 +674,7 @@ async def read(ctx: JobCtx, payload: ReadPayload) -> ReadResult:
     if not await reads_announcements(ctx):
         return ReadResult(sessions=0, skipped=total)
     found: list[tuple[LmsAnnouncement, list[NewItem]]] = []
+    failed: list[tuple[LmsAnnouncement, str]] = []
     read_before = await _read_before(ctx)
     for announcement_id in payload.announcement_ids:
         row = await ctx.db.get(LmsAnnouncement, announcement_id)
@@ -682,13 +684,15 @@ async def read(ctx: JobCtx, payload: ReadPayload) -> ReadResult:
             new = await _reading(ctx, link, row)
         except AppError as exc:  # the model's error, the monthly limit (M06 §7.1)
             log.info("lms_announcement_not_read", code=exc.code, announcement_id=row.id)
+            failed.append((row, exc.code))
             continue
         except Exception:
             log.exception("lms_announcement_not_read", announcement_id=row.id)
+            failed.append((row, "common.internal"))
             continue
         if new:
             found.append((row, new))
-    if not found:
+    if not found and not failed:
         return ReadResult(sessions=0, skipped=total)
     await hold(ctx, link)  # the first write, before the savepoints (`events.savepoint`)
     saved = 0
@@ -698,6 +702,69 @@ async def read(ctx: JobCtx, payload: ReadPayload) -> ReadResult:
                 await _save(ctx, link, row, new)
         except Exception:
             log.exception("lms_announcement_not_saved", announcement_id=row.id)
+            failed.append((row, "common.internal"))
             continue
         saved += 1
+    for row, code in failed:
+        row.changes_error = code
+    if failed:
+        await events.publish(ctx, sync.UPDATED, {"program_id": link.program_id})
     return ReadResult(sessions=saved, skipped=total - saved)
+
+
+# --- what the user does with one that could not be read ---------------------------------------
+
+
+async def _failed_rows(
+    ctx: Ctx, program_id: str, announcement_ids: Sequence[str] | None = None
+) -> list[tuple[LmsAnnouncement, LmsCourseLink]]:
+    query = (
+        select(LmsAnnouncement, LmsCourseLink)
+        .join(LmsCourseLink, LmsCourseLink.id == LmsAnnouncement.link_id)
+        .where(
+            LmsAnnouncement.user_id == ctx.user_id,
+            LmsCourseLink.program_id == program_id,
+            LmsAnnouncement.changes_error.is_not(None),
+        )
+        .order_by(LmsAnnouncement.posted_at.desc())
+    )
+    if announcement_ids is not None:
+        query = query.where(LmsAnnouncement.id.in_(list(announcement_ids)))
+    return [(a, li) for a, li in (await ctx.db.execute(query)).all()]
+
+
+async def failed(ctx: Ctx, program_id: str) -> list[tuple[LmsAnnouncement, LmsCourseLink]]:
+    """The Program's announcements whose changes could not be read, newest first."""
+    return await _failed_rows(ctx, program_id)
+
+
+async def read_again(ctx: Ctx, program_id: str, announcement_ids: Sequence[str]) -> int:
+    """Reads these again (the user asked: another background AI call), each course's in one job.
+    Ones that no longer failed, or whose course no longer syncs, are left as they are."""
+    by_link: dict[str, list[LmsAnnouncement]] = {}
+    links: dict[str, LmsCourseLink] = {}
+    for row, link in await _failed_rows(ctx, program_id, announcement_ids):
+        if not link.sync_enabled:
+            continue
+        row.changes_error = None
+        by_link.setdefault(link.id, []).append(row)
+        links[link.id] = link
+    for link_id, rows in by_link.items():
+        await enqueue(
+            ctx,
+            "lms.announcement.read",
+            ReadPayload(link_id=link_id, announcement_ids=[r.id for r in rows]),
+        )
+    if by_link:
+        await events.publish(ctx, sync.UPDATED, {"program_id": program_id})
+    return sum(len(rows) for rows in by_link.values())
+
+
+async def dismiss(ctx: Ctx, program_id: str, announcement_ids: Sequence[str]) -> int:
+    """Leaves these unread: no longer listed, never read again."""
+    rows = await _failed_rows(ctx, program_id, announcement_ids)
+    for row, _ in rows:
+        row.changes_error = None
+    if rows:
+        await events.publish(ctx, sync.UPDATED, {"program_id": program_id})
+    return len(rows)

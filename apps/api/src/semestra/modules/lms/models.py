@@ -330,6 +330,9 @@ class LmsAnnouncement(Base, OwnedMixin):
     # When the user opened it here, or the platform said it was read (writes allowed). Null:
     # unread.
     read_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Reading the date changes it makes failed with this error code (M09 §4.7): listed in the
+    # sync panel until the user reads it again or dismisses it.
+    changes_error: Mapped[str | None] = mapped_column(String, default=None)
 
 
 class LmsCalendarEvent(Base, OwnedMixin):

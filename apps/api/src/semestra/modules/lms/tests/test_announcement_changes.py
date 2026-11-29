@@ -193,10 +193,47 @@ async def test_one_announcement_not_read_leaves_the_others(
     [waiting] = status["announcements"]
     assert waiting["title"] == "Lab 3 again"
     assert len(model.shown) == 2
+    # The one not read is listed with why, not lost.
+    [unread] = status["announcements_unread"]
+    assert (unread["title"], unread["course_id"], unread["error_code"]) == (
+        "Lab 3 due Monday", course, "ai.usage_limit_reached",
+    )  # fmt: skip
 
     # Discarded in the review: gone from the panel, and nothing changed.
     await api.call("POST", f"/imports/{waiting['session_id']}:discard", json={})
     assert (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"] == []
+
+    # Read again when the user asks: what it changes waits for review.
+    model.answers["Lab 3 due Monday"] = [
+        {"kind": _leaf("deadline"), "item": _leaf("A1"), "day_text": _leaf("Monday"),
+         "shift": _leaf("later")}
+    ]  # fmt: skip
+    body = {"announcement_ids": [unread["announcement_id"]]}
+    status = await api.call(
+        "POST", f"/programs/{program_id}/lms/sync/announcements:read-again", json=body
+    )
+    assert status["announcements_unread"] == []
+    await api.run_jobs()
+    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    assert [w["title"] for w in status["announcements"]] == ["Lab 3 due Monday"]
+
+
+async def test_one_not_read_can_be_dismissed(
+    api: Api, fake: FakeProvider, clock: Clock, model: Model
+):
+    board = Board(fake)
+    program_id, _, _ = await _course(api)
+    await api.sync(program_id)
+    clock.advance(hours=1)
+    board.post("n1", "Quiz moved", clock.now, html="<p>The quiz moved to Friday.</p>")
+    model.answers = {"Quiz moved": AppError("ai.provider_error", 502)}
+    [unread] = (await api.sync(program_id))["announcements_unread"]
+    body = {"announcement_ids": [unread["announcement_id"]]}
+    status = await api.call(
+        "POST", f"/programs/{program_id}/lms/sync/announcements:dismiss", json=body
+    )
+    assert status["announcements_unread"] == []
+    assert len(model.shown) == 1
 
 
 async def test_one_announcement_not_saved_leaves_the_others(

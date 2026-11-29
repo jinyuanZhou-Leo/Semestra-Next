@@ -2,7 +2,7 @@ import { CircleAlert, School } from 'lucide-react'
 import { type StatusItem, preloadable } from '@/app/extensions'
 import { useNow } from '@/hooks/use-now'
 import { m } from '@/paraglide/messages'
-import { pendingCount, staleCourses } from './labels'
+import { staleCourses, waitingCount } from './labels'
 import { hasSyncLine, syncedAgo, useProgramId, useSync } from './status'
 
 const SyncPanel = preloadable<{ onClose: () => void }>(() => import('./SyncPanel'))
@@ -31,8 +31,8 @@ export function useSyncLine(): StatusItem | null {
       hint: m.lms_sync_hint_reconnect({ provider }),
     }
   }
-  // An announcement's changes are reviewed here, on a computer (M09 §4.3).
-  const pending = pendingCount(status.pending) + status.announcements.length
+  // An announcement's changes are reviewed here, on a computer (M09 §4.7).
+  const pending = waitingCount(status)
   const waiting =
     pending > 0 ? { rank: 'attention' as const, badge: pending } : { rank: 'idle' as const }
   if (status.syncing) {

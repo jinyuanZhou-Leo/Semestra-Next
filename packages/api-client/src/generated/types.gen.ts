@@ -11937,6 +11937,55 @@ export type SyncAnnouncement = {
 };
 
 /**
+ * SyncAnnouncementUnread
+ *
+ * A new announcement whose changes could not be read (M09 §4.7): the model's error, the
+ * monthly AI limit. Listed until the user reads it again or dismisses it.
+ */
+export type SyncAnnouncementUnread = {
+    /**
+     * Announcement Id
+     */
+    announcement_id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course
+     */
+    course: string;
+    /**
+     * Title
+     *
+     * The announcement's title
+     */
+    title: string;
+    /**
+     * Posted At
+     */
+    posted_at: string | null;
+    /**
+     * Error Code
+     *
+     * Why it could not be read
+     */
+    error_code: string;
+};
+
+/**
+ * SyncAnnouncementsInputBody
+ */
+export type SyncAnnouncementsInputBody = {
+    /**
+     * Announcement Ids
+     *
+     * Announcements listed in `announcements_unread`
+     */
+    announcement_ids: Array<string>;
+};
+
+/**
  * SyncChange
  *
  * A recent update of an imported item: a field the sync changed (`kind` field: `old` and
@@ -12456,6 +12505,12 @@ export type SyncStatus = {
      * Announcements whose changes wait for review, newest first
      */
     announcements: Array<SyncAnnouncement>;
+    /**
+     * Announcements Unread
+     *
+     * New announcements whose changes could not be read, newest first
+     */
+    announcements_unread: Array<SyncAnnouncementUnread>;
     /**
      * Ignored
      */
@@ -23486,6 +23541,70 @@ export type LmsSyllabusImportResponses = {
 };
 
 export type LmsSyllabusImportResponse = LmsSyllabusImportResponses[keyof LmsSyllabusImportResponses];
+
+export type LmsSyncAnnouncementDismissData = {
+    body: SyncAnnouncementsInputBody;
+    path: {
+        /**
+         * Program Id
+         *
+         * Program id
+         */
+        program_id: string;
+    };
+    query?: never;
+    url: '/programs/{program_id}/lms/sync/announcements:dismiss';
+};
+
+export type LmsSyncAnnouncementDismissErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type LmsSyncAnnouncementDismissError = LmsSyncAnnouncementDismissErrors[keyof LmsSyncAnnouncementDismissErrors];
+
+export type LmsSyncAnnouncementDismissResponses = {
+    /**
+     * Successful Response
+     */
+    200: SyncStatus;
+};
+
+export type LmsSyncAnnouncementDismissResponse = LmsSyncAnnouncementDismissResponses[keyof LmsSyncAnnouncementDismissResponses];
+
+export type LmsSyncAnnouncementReadAgainData = {
+    body: SyncAnnouncementsInputBody;
+    path: {
+        /**
+         * Program Id
+         *
+         * Program id
+         */
+        program_id: string;
+    };
+    query?: never;
+    url: '/programs/{program_id}/lms/sync/announcements:read-again';
+};
+
+export type LmsSyncAnnouncementReadAgainErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type LmsSyncAnnouncementReadAgainError = LmsSyncAnnouncementReadAgainErrors[keyof LmsSyncAnnouncementReadAgainErrors];
+
+export type LmsSyncAnnouncementReadAgainResponses = {
+    /**
+     * Successful Response
+     */
+    200: SyncStatus;
+};
+
+export type LmsSyncAnnouncementReadAgainResponse = LmsSyncAnnouncementReadAgainResponses[keyof LmsSyncAnnouncementReadAgainResponses];
 
 export type LmsSyncChangeReapplyData = {
     body?: never;

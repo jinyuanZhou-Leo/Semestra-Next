@@ -1,5 +1,7 @@
 import type { SyncChange, SyncConflict, SyncItem, SyncStatus } from '@semestra/api-client'
 import {
+  lmsSyncAnnouncementDismiss,
+  lmsSyncAnnouncementReadAgain,
   lmsSyncChangeReapply,
   lmsSyncChangeRevert,
   lmsSyncDismiss,
@@ -68,6 +70,23 @@ export function useSyncAnswers(programId: string) {
         }),
       )
     },
+    /** Announcements whose changes could not be read: read again, or no longer listed. */
+    readAgain: (ids: readonly string[]) =>
+      void answer(ids, () =>
+        lmsSyncAnnouncementReadAgain({
+          path: { program_id: programId },
+          body: { announcement_ids: [...ids] },
+          throwOnError: true,
+        }),
+      ),
+    dismissUnread: (ids: readonly string[]) =>
+      void answer(ids, () =>
+        lmsSyncAnnouncementDismiss({
+          path: { program_id: programId },
+          body: { announcement_ids: [...ids] },
+          throwOnError: true,
+        }),
+      ),
     restore: (id: string) =>
       void answer([id], () =>
         lmsSyncMaterialRestore({ path: { material_id: id }, throwOnError: true }),
