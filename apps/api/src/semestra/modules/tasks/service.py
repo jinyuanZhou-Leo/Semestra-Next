@@ -370,6 +370,14 @@ class TermLookup:
                         return term.id
         return terms[0].id
 
+    def resolve(self, course_id: str, due: date | None, preferred: str | None) -> str | None:
+        """A course's task belongs to one of the course's terms (M05 §3): `preferred` (the term
+        asked for, or the list's) when the course runs in it, else the inferred one; none when
+        the course is in no term."""
+        if preferred is not None and preferred in self.course_terms.get(course_id, set()):
+            return preferred
+        return self.infer(course_id, due)
+
 
 async def term_lookup(ctx: Ctx, program: AcademicsProgram, course_ids: Iterable[str]) -> TermLookup:
     rows = await academics.courses_by_id(ctx, list(dict.fromkeys(course_ids)))
@@ -381,10 +389,10 @@ async def term_lookup(ctx: Ctx, program: AcademicsProgram, course_ids: Iterable[
     )
 
 
-async def infer_term(
-    ctx: Ctx, program: AcademicsProgram, course_id: str, due: date | None
+async def resolve_term(
+    ctx: Ctx, program: AcademicsProgram, course_id: str, due: date | None, preferred: str | None
 ) -> str | None:
-    return (await term_lookup(ctx, program, [course_id])).infer(course_id, due)
+    return (await term_lookup(ctx, program, [course_id])).resolve(course_id, due, preferred)
 
 
 async def _check_refs(
@@ -446,12 +454,12 @@ async def create_task_row(
         ctx, program, term_id=fields.term_id, course_id=fields.course_id, list_id=fields.list_id
     )
     term_id = fields.term_id
-    if term_id is None and fields.course_id is not None:
-        if terms is None:
-            terms = await term_lookup(ctx, program, [fields.course_id])
-        term_id = terms.infer(fields.course_id, fields.due_date)
     if term_id is None and list_row is not None:
         term_id = list_row.term_id
+    if fields.course_id is not None:
+        if terms is None:
+            terms = await term_lookup(ctx, program, [fields.course_id])
+        term_id = terms.resolve(fields.course_id, fields.due_date, term_id)
     row = TasksItem(
         id=new_id(),
         user_id=ctx.user_id,
@@ -620,9 +628,11 @@ async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
         row.repeat_rule = repeat_rule
         changed.append("repeat")
     if "term_id" not in sent and ("course_id" in sent or "due" in changed) and course_id:
-        term_id = await infer_term(ctx, program, course_id, due_date)
+        term_id = None  # follows the course and the due date again
     elif "term_id" not in sent and "list_id" in sent and list_row and list_row.term_id:
         term_id = list_row.term_id
+    if course_id and (sent & {"term_id", "course_id", "list_id"} or "due" in changed):
+        term_id = await resolve_term(ctx, program, course_id, due_date, term_id)
     for name, value in (("term_id", term_id), ("course_id", course_id)):
         if getattr(row, name) != value:
             setattr(row, name, value)
@@ -760,7 +770,7 @@ async def _next_occurrence(ctx: Ctx, row: TasksItem, text: str) -> TasksItem | N
         return None
     term_id = row.term_id
     if row.course_id is not None:
-        term_id = await infer_term(ctx, program, row.course_id, due) or term_id
+        term_id = await resolve_term(ctx, program, row.course_id, due, None)
     next_row = TasksItem(
         id=new_id(),
         user_id=ctx.user_id,
@@ -841,8 +851,11 @@ async def move_task(ctx: Ctx, inp: TaskMoveInput) -> Task:
     if row.list_id != list_id:
         row.list_id = list_id
         changed.append("list_id")
-        if list_row is not None and list_row.term_id and row.term_id != list_row.term_id:
-            row.term_id = list_row.term_id
+        term_id = list_row.term_id if list_row is not None else None
+        if term_id and row.course_id is not None:
+            term_id = await resolve_term(ctx, program, row.course_id, row.due_date, term_id)
+        if term_id and row.term_id != term_id:
+            row.term_id = term_id
             changed.append("term_id")
     row.position = position
     row.updated_at = ctx.now
@@ -1192,6 +1205,38 @@ async def detach_course(ctx: Ctx, course_id: str) -> None:
         .where(TasksItem.user_id == ctx.user_id, TasksItem.course_id == course_id)
         .values(course_id=None, updated_at=ctx.now)
     )
+
+
+async def follow_course_terms(ctx: Ctx, course_id: str, program_id: str) -> None:
+    """A course's terms changed: its tasks in a term it left (or in none) move to one of its
+    terms, as if just given the course (M05 §3). Runs after the academics commit, so each move
+    is announced."""
+    rows = list(
+        await ctx.db.scalars(
+            select(TasksItem).where(
+                TasksItem.user_id == ctx.user_id, TasksItem.course_id == course_id
+            )
+        )
+    )
+    if not rows:
+        return
+    program = await academics.get_program_row(ctx, program_id)
+    terms = await term_lookup(ctx, program, [course_id])
+    moved = []
+    for row in rows:
+        term_id = terms.resolve(course_id, row.due_date, row.term_id)
+        if term_id != row.term_id:
+            row.term_id = term_id
+            row.updated_at = ctx.now
+            moved.append(row)
+    if not moved:
+        return
+    await ctx.db.flush()
+    for row in moved:
+        # A term's calendar shows the term's tasks.
+        await announce_item(
+            ctx, "updated", row, calendar=row.due_date is not None, changed=["term_id"]
+        )
 
 
 async def remove_term(ctx: Ctx, term_id: str) -> None:

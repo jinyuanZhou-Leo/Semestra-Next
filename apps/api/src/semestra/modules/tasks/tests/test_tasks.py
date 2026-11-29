@@ -350,6 +350,44 @@ async def test_term_views_include_tasks_without_a_term(api: Api):
     assert counts["all"] == 2
 
 
+async def test_a_course_task_is_only_in_the_course_terms(api: Api):
+    s = await api.setup()
+    pid, terms, courses = s["program"], s["terms"], s["courses"]
+    fall_list = await api.call(
+        "POST", f"/programs/{pid}/task-lists", json={"name": "Fall", "term_id": terms["fall"]}
+    )
+    asked = await api.task(pid, "asked", course_id=courses["aps"], term_id=terms["fall"])
+    assert asked["term_id"] == terms["winter"]  # a winter course's task is not in the fall
+    listed = await api.task(pid, "listed", course_id=courses["year"], list_id=fall_list["id"])
+    assert listed["term_id"] == terms["fall"]  # the list's term, one of the course's
+    errand = await api.task(pid, "errand", term_id=terms["winter"])
+    moved = await api.call("POST", f"/tasks/{errand['id']}:move", json={"list_id": fall_list["id"]})
+    assert moved["term_id"] == terms["fall"]
+    winter_work = await api.task(pid, "winter work", course_id=courses["aps"])
+    moved = await api.call(
+        "POST", f"/tasks/{winter_work['id']}:move", json={"list_id": fall_list["id"]}
+    )
+    assert moved["term_id"] == terms["winter"]
+
+
+async def test_tasks_follow_their_course_to_its_new_terms(api: Api):
+    s = await api.setup()
+    pid, terms, courses = s["program"], s["terms"], s["courses"]
+    task = await api.task(pid, "CSC work", course_id=courses["fallonly"])
+    assert task["term_id"] == terms["fall"]
+    await api.call(
+        "PUT", f"/courses/{courses['fallonly']}/terms", json={"term_ids": [terms["winter"]]}
+    )
+    assert (await api.call("GET", f"/tasks/{task['id']}"))["term_id"] == terms["winter"]
+    assert await api.titles(pid, term_id=terms["fall"]) == []
+    assert await api.titles(pid, term_id=terms["winter"]) == ["CSC work"]
+    # A year-long course losing a term: its tasks there move to the term it keeps.
+    year = await api.task(pid, "MAT work", course_id=courses["year"], due_date="2025-10-01")
+    assert year["term_id"] == terms["fall"]
+    await api.call("DELETE", f"/terms/{terms['fall']}")
+    assert (await api.call("GET", f"/tasks/{year['id']}"))["term_id"] == terms["winter"]
+
+
 async def test_sorting_search_and_paging(api: Api):
     s = await api.setup()
     pid = s["program"]
