@@ -179,6 +179,9 @@ class BuildContext:
     source_kind: str = "syllabus"
     # The term the import is about: the target term, or the target course's latest one.
     term_id: str | None = None
+    # The Program's today, for a text read for its dates (`only: dates`): days written relative
+    # to now ("this Friday", "tomorrow") are worked out against it here, never by the model.
+    today: date | None = None
 
 
 class Builder:

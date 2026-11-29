@@ -129,6 +129,11 @@ async def build_context(ctx: Ctx, row: ImportsSession) -> build.BuildContext:
             for course_id in [None, *ids]
         },
         source_kind=row.source_kind,
+        today=(
+            academics.program_today(ctx, await academics.get_program_row(ctx, row.program_id))
+            if row.source_meta.get("only") == "dates"
+            else None
+        ),
         term_id=target.term_id
         or next((c.end_term_id for c in courses if c.id == target.course_id), None),
     )
