@@ -245,13 +245,25 @@ _THIS_WEEK = re.compile(r"\bthis\s+|(?:本|这)\s*(?:个)?\s*(?:周|星期|礼�
 _TODAY = re.compile(r"\btoday\b|\btonight\b|今天|今晚", re.IGNORECASE)
 _TOMORROW = re.compile(r"\btomorrow\b|明天|明晚", re.IGNORECASE)
 _AFTER_TOMORROW = re.compile(r"后天")
+# A calendar day or a week of the term written out ("Fri 2/13", "Friday the 12th", "周五 12月12日",
+# "week 7"): the text is not relative to now even when it also names a weekday.
+_NUMBERED_DAY = re.compile(
+    r"\b\d{1,2}/\d{1,2}\b|\b\d{1,2}(?:st|nd|rd|th)\b|\d{1,2}\s*[日号]", re.IGNORECASE
+)
+
+
+def _names_a_day(text: str) -> bool:
+    return any(
+        pattern.search(text) for pattern in (_ISO, _MONTH_DAY, _ZH_MONTH_DAY, _WEEK, _NUMBERED_DAY)
+    )
 
 
 def relative(text: str | None, posted: date) -> date | None:
     """A day written relative to when a message was posted ("tomorrow", "this Friday", "next
     Monday", "下周三"): an announcement's dates (M09 §4.3). A weekday alone is the next such day
-    from the posting day on."""
-    if not text:
+    from the posting day on. Text that also writes a calendar day or a week of the term is not
+    relative: None."""
+    if not text or _names_a_day(text):
         return None
     if _AFTER_TOMORROW.search(text):
         return posted + timedelta(days=2)

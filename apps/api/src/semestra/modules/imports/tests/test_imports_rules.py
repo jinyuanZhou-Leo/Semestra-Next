@@ -330,6 +330,15 @@ def test_relative_dates():
         ("本周五", date(2026, 1, 16)),
         ("后天", date(2026, 1, 17)),
         ("later", None),
+        # A weekday next to the calendar day it is, or a week of the term, is not relative.
+        ("Fri 2/13", None),
+        ("Friday the 12th", None),
+        ("Friday, December 12", None),
+        ("Monday Dec 14, 2026", None),
+        ("周五 12月12日", None),
+        ("周五 12号", None),
+        ("Friday of week 7", None),
+        ("2026-02-13 (Fri)", None),
     ],
 )
 def test_days_written_relative_to_when_it_was_posted(text: str, expected: date | None):
