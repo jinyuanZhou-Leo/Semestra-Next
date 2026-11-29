@@ -4,6 +4,7 @@ import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from functools import cache
 from pathlib import Path
 from typing import Any, Literal
@@ -162,26 +163,14 @@ _PRICE_PROVIDERS: dict[str, str] = {
 }
 
 
-def estimate_cost(
-    kind: str,
-    base_url: str | None,
-    model: str,
-    input_tokens: int,
-    output_tokens: int,
-    cached_tokens: int | None = None,
-    at: datetime | None = None,
-) -> float | None:
-    """USD estimate from genai-prices (cache reads at their own rate, the price in force at `at`),
+def _price(
+    kind: str, base_url: str | None, model: str, usage: Usage, at: datetime | None
+) -> Decimal | None:
+    """The price genai-prices lists for `usage` (the endpoint's URL first: it names DeepSeek,
+    OpenRouter and the like; then the kind's own provider for first-party kinds behind a proxy),
     or None when the provider or model has no known price. Local models (ollama) are free."""
     if kind == "ollama":
-        return 0.0
-    usage = Usage(
-        input_tokens=input_tokens,
-        cache_read_tokens=min(cached_tokens or 0, input_tokens),
-        output_tokens=output_tokens,
-    )
-    # The endpoint's URL first (it names DeepSeek, OpenRouter and the like), then the kind's own
-    # provider for first-party kinds behind a proxy.
+        return Decimal(0)
     lookups: list[Callable[[], PriceCalculation]] = []
     if base_url:
         lookups.append(
@@ -193,9 +182,36 @@ def estimate_cost(
         )
     for lookup in lookups:
         try:
-            return round(float(lookup().total_price), 6)
+            return lookup().total_price
         # No price for this provider or model, or price data the library rejects: the call still
         # counts, it just has no estimate.
         except LookupError, ValueError:
             continue
     return None
+
+
+def estimate_cost(
+    kind: str,
+    base_url: str | None,
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    cached_tokens: int | None = None,
+    at: datetime | None = None,
+) -> float | None:
+    """USD estimate from genai-prices (cache reads at their own rate, the price in force at `at`),
+    or None when the provider or model has no known price. Local models (ollama) are free."""
+    usage = Usage(
+        input_tokens=input_tokens,
+        cache_read_tokens=min(cached_tokens or 0, input_tokens),
+        output_tokens=output_tokens,
+    )
+    price = _price(kind, base_url, model, usage, at)
+    return None if price is None else round(float(price), 6)
+
+
+def is_free(kind: str, base_url: str | None, model: str, at: datetime | None = None) -> bool:
+    """Whether the model is known to cost nothing (a local model, or a listed price of zero). A
+    model without a known price is not free: nobody knows what it costs."""
+    usage = Usage(input_tokens=1_000_000, output_tokens=1_000_000)
+    return _price(kind, base_url, model, usage, at) == 0

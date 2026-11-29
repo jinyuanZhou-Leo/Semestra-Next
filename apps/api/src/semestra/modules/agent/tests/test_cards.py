@@ -44,6 +44,24 @@ async def test_an_update_shows_before_and_after_and_what_it_clears(agent: Agent)
     assert errands["id"] not in str(card)
 
 
+async def test_a_repeat_change_shows_the_rule_it_had(agent: Agent):
+    program = await agent.program()
+    task = await agent.call(
+        "POST",
+        f"/programs/{program['id']}/tasks",
+        json={"title": "Reading", "due_date": "2026-10-23", "repeat": {"frequency": "weekly"}},
+    )
+    weekly = {"frequency": "weekly", "interval": 1, "weekdays": [], "until": None}
+    stop = await _card(agent, "tasks.item.update", {"task_id": task["id"], "repeat": None})
+    assert stop["changes"] == [{"field": "repeat", "before": weekly, "after": None}]
+    monthly = await _card(
+        agent, "tasks.item.update", {"task_id": task["id"], "repeat": {"frequency": "monthly"}}
+    )
+    assert monthly["changes"] == [
+        {"field": "repeat", "before": weekly, "after": {"frequency": "monthly"}}
+    ]
+
+
 async def test_clearing_the_official_grade_says_so(agent: Agent):
     _, course, _ = await agent.course_with_lab()
     await agent.call(

@@ -337,6 +337,40 @@ def test_days_written_relative_to_when_it_was_posted(text: str, expected: date |
     assert dates.relative(text, date(2026, 1, 15)) == expected
 
 
+@pytest.mark.parametrize(
+    ("text", "shift", "expected"),
+    [
+        # Due Friday Jan 23, posted Thursday Jan 15: an extension to Monday is after Friday.
+        ("Monday", "later", date(2026, 1, 26)),
+        ("Friday", "later", date(2026, 1, 30)),
+        ("Monday", "earlier", date(2026, 1, 19)),
+        ("Thursday", "earlier", date(2026, 1, 22)),
+        ("Wednesday", "earlier", date(2026, 1, 21)),
+        # Not said which way: the next such day from the posting day.
+        ("Monday", None, date(2026, 1, 19)),
+        # Written relative to the posting day: the direction changes nothing.
+        ("next Thursday", "later", date(2026, 1, 22)),
+    ],
+)
+def test_a_weekday_alone_moves_a_date_the_way_it_says(
+    text: str, shift: dates.Shift | None, expected: date | None
+):
+    posted, current = date(2026, 1, 15), date(2026, 1, 23)
+    assert dates.relative(text, posted, current=current, shift=shift) == expected
+
+
+def test_a_late_extension_is_not_before_it_was_posted():
+    # Due Friday Jan 9, extended on Tuesday Jan 13 "to Thursday".
+    assert dates.relative(
+        "Thursday", date(2026, 1, 13), current=date(2026, 1, 9), shift="later"
+    ) == date(2026, 1, 15)
+    # Moved earlier to a day already past: none.
+    assert (
+        dates.relative("Wednesday", date(2026, 1, 15), current=date(2026, 1, 16), shift="earlier")
+        is None
+    )
+
+
 def test_category_and_type_mapping():
     assert build.category_key("Midterm Exam") == "exam"
     assert build.category_key("Problem sets") == "assignment"

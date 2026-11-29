@@ -43,7 +43,7 @@ type Box = { width: number; height: number }
 /**
  * The card at `size` as it would sit on the board: drawn at board size and scaled down only to
  * fit `fit`, so the sizes keep their proportions. It can't be used. `live` draws the card itself
- * with this page's data; otherwise (a size scrolled out of view, or a card that can't show itself
+ * with this page's data; otherwise (any size but the one shown, or a card that can't show itself
  * before it is added) it is an empty card with its icon, so only one copy of a card is mounted.
  */
 function Preview({
@@ -158,36 +158,39 @@ function SizeCarousel({
     observer.observe(element)
     return () => observer.disconnect()
   }
-  // The selected size is drawn live once the carousel is at rest, so mounting the card never
-  // lands in the middle of a slide. Any movement (a drag, a wheel swipe, an arrow, the pager)
-  // starts with `scroll`; it ends with `settle`, or with `reInit`, which jumps to rest.
-  const [moving, setMoving] = useState(false)
+  // At most one size is drawn live. It stays live while it slides away, and the size the
+  // carousel comes to rest on takes over (fading in over its empty card), so mounting a card never
+  // lands in the middle of a slide. A slide ends with `settle`, or with `reInit`, which jumps.
+  const [shown, setShown] = useState(size)
   const reduced = useReducedMotion()
   useEffect(() => {
     if (!api) return
+    const rest = () => {
+      const current = card.sizes[api.selectedScrollSnap()]
+      if (current) setShown(current)
+    }
     const select = () => {
       const next = card.sizes[api.selectedScrollSnap()]
       if (next) onSize(next)
       // Embla has no reduced-motion option: go straight to the slide instead of sliding.
       if (reduced && !api.internalEngine().dragHandler.pointerDown()) {
         api.scrollTo(api.selectedScrollSnap(), true)
+        rest()
       }
     }
     // A drag released in reduced motion lands on its slide at once too.
     const release = () => {
-      if (reduced) api.scrollTo(api.selectedScrollSnap(), true)
+      if (!reduced) return
+      api.scrollTo(api.selectedScrollSnap(), true)
+      rest()
     }
-    const scroll = () => setMoving(true)
-    const rest = () => setMoving(false)
     api.on('select', select)
     api.on('pointerUp', release)
-    api.on('scroll', scroll)
     api.on('settle', rest)
     api.on('reInit', rest)
     return () => {
       api.off('select', select)
       api.off('pointerUp', release)
-      api.off('scroll', scroll)
       api.off('settle', rest)
       api.off('reInit', rest)
     }
@@ -219,13 +222,7 @@ function SizeCarousel({
               className={cn('flex items-center justify-center p-6', paged && 'px-16 pb-16')}
             >
               {fit ? (
-                <Preview
-                  scope={scope}
-                  card={card}
-                  size={s}
-                  fit={fit}
-                  live={s === size && !moving}
-                />
+                <Preview scope={scope} card={card} size={s} fit={fit} live={s === shown} />
               ) : null}
             </CarouselItem>
           ))}
