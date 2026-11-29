@@ -45,10 +45,11 @@ async def export_ics(
     term_id: str | None = None,
     course_ids: Annotated[list[str] | None, Query()] = None,
     exclude_course_ids: Annotated[list[str] | None, Query()] = None,
+    exclude_type_codes: Annotated[list[str] | None, Query()] = None,
 ) -> Response:
     """`schedule.export.ics`: the same parameters as `calendar.occurrence.list`, up to 400 days so
-    a whole year can be exported, plus `exclude_course_ids` for courses hidden in the calendar
-    filters (items without a course stay)."""
+    a whole year can be exported, plus `exclude_course_ids` and `exclude_type_codes` for the
+    courses and event types hidden in the calendar filters (items without one stay)."""
     inp = OccurrencesInput(
         program_id=program_id,
         start=start,
@@ -59,8 +60,14 @@ async def export_ics(
     )
     result = await occurrences(ctx, inp, max_days=common.EXPORT_MAX_RANGE_DAYS)
     program = await academics.get_program_row(ctx, program_id)
-    hidden = set(exclude_course_ids or ())
-    items = [o for o in result.items if o.course_id is None or o.course_id not in hidden]
+    hidden_courses = set(exclude_course_ids or ())
+    hidden_types = set(exclude_type_codes or ())
+    items = [
+        o
+        for o in result.items
+        if (o.course_id is None or o.course_id not in hidden_courses)
+        and (o.type_code is None or o.type_code not in hidden_types)
+    ]
     body = build_calendar(program.name, result.timezone, items, ctx.now)
     return _ics(body, "semestra.ics", cache="no-store")
 

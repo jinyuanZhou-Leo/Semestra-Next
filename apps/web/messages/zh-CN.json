@@ -1307,6 +1307,8 @@
   "schedule_filters": "筛选",
   "schedule_filter_sources": "显示内容",
   "schedule_filter_courses": "课程",
+  "schedule_filter_types": "课程类型",
+  "schedule_filters_active": "筛选（已隐藏部分内容）",
   "schedule_filter_show_cancelled": "显示已取消的课",
   "schedule_previous": "上一页",
   "schedule_next": "下一页",
