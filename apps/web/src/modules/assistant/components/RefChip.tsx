@@ -38,7 +38,10 @@ export function RefChip({ chip, selected = false }: { chip: Chip; selected?: boo
       ) : chip.kind === 'file' ? (
         <FileText aria-hidden />
       ) : (
-        <BookOpen aria-hidden style={course ? { color: inkColor(courseColor(course)) } : undefined} />
+        <BookOpen
+          aria-hidden
+          style={course ? { color: inkColor(courseColor(course)) } : undefined}
+        />
       )}
       <span className="truncate">{chip.label}</span>
     </span>
