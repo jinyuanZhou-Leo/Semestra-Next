@@ -248,7 +248,7 @@ async def test_tasks_reach_the_device(
     assert str(inbox["Old"][1]["STATUS"]) == "COMPLETED"
 
     report = (await device.todos(lists["Errands"]["href"]))["Lab report"][1]
-    assert report.decoded("DUE").isoformat() == "2026-01-20T22:00:00+00:00"  # 17:00 Toronto
+    assert report.decoded("DUE").isoformat() == "2026-01-20T17:00:00-05:00"
     assert str(report["DESCRIPTION"]) == "Section 2"
     [alarm] = report.walk("VALARM")
     assert alarm.decoded("TRIGGER") == report.decoded("DUE")
@@ -377,9 +377,20 @@ async def test_repeats_both_ways(
         False,
     )
     assert str(following["STATUS"]) == "NEEDS-ACTION"
-    assert following.decoded("DUE").isoformat() == "2026-01-23T22:00:00+00:00"
+    # In the Program's time zone, so the device repeats it at 17:00 across daylight saving time.
+    assert following.decoded("DUE").isoformat() == "2026-01-23T17:00:00-05:00"
+    assert following["DUE"].to_ical() == b"20260123T170000"
+    assert following["DUE"].params["TZID"] == "America/Toronto"
     assert following.decoded("DTSTART") == following.decoded("DUE")
     assert following["RRULE"].to_ical() == b"FREQ=WEEKLY;UNTIL=20260320T035959Z"
+    page = await call(client, "GET", f"/programs/{pid}/tasks")
+    [open_one] = page["items"]
+    await call(
+        client,
+        "PATCH",
+        f"/tasks/{open_one['id']}",
+        json={"course_id": s["course"], "flagged": True},
+    )
 
     # Completed on the device the way Reminders does it: a finished copy under a new UID, and
     # the repeating one moved on to its next date. Nothing more is made in Semestra.
@@ -409,6 +420,9 @@ async def test_repeats_both_ways(
         ("2026-01-23", True, False),
         ("2026-01-30", False, True),
     ]
+    # The finished copy is that occurrence: it keeps the course and flag of the repeat.
+    [copied] = [t for t in page["items"] if t["due_date"] == "2026-01-23"]
+    assert (copied["course_id"], copied["flagged"]) == (s["course"], True)
 
     # An old copy of the first one written back (not synced since): it opens again, as written,
     # but the repeat goes on only in the latest task.

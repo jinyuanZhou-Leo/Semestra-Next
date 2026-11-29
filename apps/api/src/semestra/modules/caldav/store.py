@@ -232,6 +232,12 @@ class Store:
 
     async def _create(self, collection: Collection, fields: vtodo.TodoFields) -> TasksItem:
         course_id = await self._course_named(fields.title)
+        flagged = False
+        repeating = await self._repeating(collection, fields) if fields.completed else None
+        if repeating is not None:
+            # Reminders completes a repeat by writing a finished copy under a new UID and moving
+            # the original on: the copy is that occurrence, with its course and flag.
+            course_id, flagged = repeating.course_id, repeating.flagged
         created = await tasks.create_task(
             self.ctx,
             self.program.id,
@@ -245,6 +251,7 @@ class Store:
                 repeat=None if fields.completed else _repeat(fields),
                 list_id=collection.list_id,
                 course_id=course_id,
+                flagged=flagged,
             ),
         )
         if fields.completed:
@@ -383,6 +390,24 @@ class Store:
             # A task made from an assessment goes with the assessment.
             raise Forbidden from e
         return True
+
+    async def _repeating(
+        self, collection: Collection, fields: vtodo.TodoFields
+    ) -> TasksItem | None:
+        """The open repeating task in this list with the same title, which a finished copy
+        written by the device belongs to."""
+        rows = await self._rows(collection)
+        return next(
+            (
+                r
+                for r in rows
+                if r.repeat_rule is not None
+                and r.completed_at is None
+                and r.assessment_id is None
+                and r.title == fields.title
+            ),
+            None,
+        )
 
     async def _course_named(self, title: str) -> str | None:
         """The course whose code the title names, like a task typed in the app (M05 §5)."""

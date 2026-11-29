@@ -92,7 +92,10 @@ def priority_in(incoming: str, current: str) -> str:
 
 
 def _due_moment(due_date: date, due_time: time, zone: ZoneInfo) -> datetime:
-    return datetime.combine(due_date, due_time, zone).astimezone(UTC)
+    """The due time in the Program's time zone. Written with its TZID (and a VTIMEZONE), not as
+    UTC: a repeat counts from DTSTART in DTSTART's own zone (RFC 5545 §3.3.10), so a UTC start
+    would move a 17:00 task to 18:00 once daylight saving time changes."""
+    return datetime.combine(due_date, due_time, zone)
 
 
 def _is_due_alarm(alarm: Any, due: datetime | None) -> bool:
@@ -240,7 +243,8 @@ def render(task: TaskState, uid: str, kept: str | None, zone: ZoneInfo) -> bytes
             alarm = Alarm()
             alarm.add("ACTION", "DISPLAY")
             alarm.add("DESCRIPTION", task.title)
-            alarm.add("TRIGGER", due, parameters={"VALUE": "DATE-TIME"})
+            # An absolute trigger is always UTC (RFC 5545 §3.8.6.3).
+            alarm.add("TRIGGER", due.astimezone(UTC), parameters={"VALUE": "DATE-TIME"})
             todo.subcomponents.insert(0, alarm)
         else:
             todo.add("DUE", task.due_date)
@@ -253,4 +257,11 @@ def render(task: TaskState, uid: str, kept: str | None, zone: ZoneInfo) -> bytes
         todo.add("PERCENT-COMPLETE", 100)
     else:
         todo.add("STATUS", "NEEDS-ACTION")
+    if task.due_date is not None:
+        # The zone's rules for the years around the due date keep the text short; Semestra
+        # writes only the current task of a repeat and rewrites it when the next one comes.
+        calendar.add_missing_timezones(
+            first_date=date(task.due_date.year - 1, 1, 1),
+            last_date=date(task.due_date.year + 5, 1, 1),
+        )
     return calendar.to_ical()
