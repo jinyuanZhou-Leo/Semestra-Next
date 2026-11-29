@@ -1139,7 +1139,7 @@
   "ai_usage_limit_full": "已达上限",
   "ai_usage_spent": "本月已用",
   "ai_usage_resets": "{date} 重置",
-  "ai_budget_note": "费用按公开价格估算；没有公开价格的模型、在服务器上运行的模型和服务器提供的模型不计入。",
+  "ai_budget_note": "费用按公开价格估算；没有公开价格的模型不计入费用，但同样会暂停。在服务器上运行的模型、服务器提供的模型和免费模型不受上限影响。",
   "ai_usage_line_paused": "后台 AI 已暂停",
   "ai_usage_line_paused_hint": "本月 AI 用量已达上限，{date} 恢复。",
   "ai_onboarding_title": "连接 AI",
