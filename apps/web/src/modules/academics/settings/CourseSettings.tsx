@@ -37,7 +37,8 @@ import { Button } from '@/ui/button'
 import { Input } from '@/ui/input'
 import { Empty, EmptyHeader, EmptyTitle } from '@/ui/empty'
 import { Switch } from '@/ui/switch'
-import { ColorPicker, type ColorRef } from '../components/ColorPicker'
+import { ColorPicker } from '@/components/ColorPicker'
+import { type ColorRef, fromColorRef, toColorRef } from '../color'
 import { DeleteCourseDialog } from '../components/DeleteCourseDialog'
 import { invalidateAcademics, useCourse, useTerms } from '../queries'
 import { endChoices, NEXT_TERM, rangeOf, rangeTerms, spanFrom } from '../term-range'
@@ -254,12 +255,14 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
           {() => (
             <ColorPicker
               label={m.academics_course_color()}
-              inheritLabel={m.academics_color_use_subject()}
-              inheritColor={subjectColor(course.subject_color)}
-              value={color}
+              inherit={{
+                label: m.academics_color_use_subject(),
+                color: subjectColor(course.subject_color),
+              }}
+              value={fromColorRef(color)}
               onChange={(next) => {
-                setColor(next)
-                queue({ color: next })
+                setColor(toColorRef(next))
+                queue({ color: toColorRef(next) })
               }}
             />
           )}

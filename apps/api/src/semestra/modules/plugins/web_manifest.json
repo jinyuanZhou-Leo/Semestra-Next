@@ -539,16 +539,7 @@
               "color": {
                 "default": "primary",
                 "type": "string",
-                "enum": [
-                  "primary",
-                  "success",
-                  "subject-1",
-                  "subject-2",
-                  "subject-7",
-                  "subject-9",
-                  "subject-10",
-                  "subject-11"
-                ]
+                "pattern": "^(primary|success|subject-(1[0-2]|[1-9])|#[0-9a-fA-F]{6})$"
               },
               "show_toast": {
                 "default": true,
@@ -673,8 +664,10 @@
                 "default": "subject-3",
                 "type": "string",
                 "enum": [
+                  "subject-2",
                   "subject-3",
                   "subject-4",
+                  "subject-5",
                   "subject-7",
                   "subject-8",
                   "subject-10",

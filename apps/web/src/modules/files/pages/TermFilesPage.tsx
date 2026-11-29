@@ -14,6 +14,7 @@ import type { PageProps } from '@/app/extensions'
 import { useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
+import { inkColor } from '@/lib/subject-color'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { coursesOfTerm, useCourses } from '@/modules/academics/queries'
 import { formatDateTime } from '@/lib/format'
@@ -189,7 +190,7 @@ function NameCell({ row }: CellProps) {
       <Folder
         aria-hidden
         className="size-4 shrink-0"
-        style={{ color: courseColor(course) }}
+        style={{ color: inkColor(courseColor(course)) }}
         fill="currentColor"
         fillOpacity={0.2}
       />
@@ -287,7 +288,7 @@ function FolderTile({ folder }: { folder: Folder }) {
         <Folder
           aria-hidden
           className="size-4 shrink-0"
-          style={{ color: courseColor(course) }}
+          style={{ color: inkColor(courseColor(course)) }}
           fill="currentColor"
           fillOpacity={0.2}
         />

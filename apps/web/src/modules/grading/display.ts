@@ -4,7 +4,7 @@ import { subjectColor } from '@/lib/subject-color'
 import { m } from '@/paraglide/messages'
 import { dayDate } from '@/lib/day'
 
-/** The built-in category colors are names; they map to the theme's subject palette. */
+/** Categories saved before 2.x hold a color name; each is one of the palette's slots. */
 const NAMED_COLORS: Record<string, string> = {
   blue: 'subject-8',
   amber: 'subject-3',
@@ -16,7 +16,12 @@ const NAMED_COLORS: Record<string, string> = {
 }
 
 export function categoryColor(color: string): string {
-  return subjectColor(NAMED_COLORS[color] ?? color)
+  return subjectColor(categoryColorValue(color))
+}
+
+/** A category color as a palette slot or hex (older categories store a color name). */
+export function categoryColorValue(color: string): string {
+  return NAMED_COLORS[color] ?? color
 }
 
 const BUILT_IN_NAMES: Record<string, { en: string; label: () => string }> = {

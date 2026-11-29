@@ -92,6 +92,10 @@
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
+  /* Sticky notes (M14 §4): the note's color at this lightness, a little of its chroma. */
+  --note-lightness: 0.965;
+  --note-chroma: 0.035;
+  --note-ring-lightness: 0.62;
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
@@ -113,19 +117,23 @@
   --sidebar-accent: oklch(0.97 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
-  /* Course and subject colors (M00 §4.6): use subjectColor(), not these directly. */
-  --subject-1: oklch(0.62 0.15 25);
-  --subject-2: oklch(0.62 0.15 55);
-  --subject-3: oklch(0.62 0.15 85);
-  --subject-4: oklch(0.62 0.15 125);
-  --subject-5: oklch(0.62 0.15 155);
-  --subject-6: oklch(0.62 0.15 185);
-  --subject-7: oklch(0.62 0.15 215);
-  --subject-8: oklch(0.62 0.15 245);
-  --subject-9: oklch(0.62 0.15 275);
-  --subject-10: oklch(0.62 0.15 305);
-  --subject-11: oklch(0.62 0.15 335);
-  --subject-12: oklch(0.55 0.02 260);
+  /* Course and subject colors (M00 §4.6): use subjectColor(), not these directly. Neighbours differ
+   * in lightness as well as hue, so small dots stay distinguishable. */
+  /* The brightest lightness a palette or custom color has as a foreground (an icon, a stroke):
+   * inkColor() darkens the light slots to this so they keep 3:1 on the card. */
+  --ink-lightness: 0.58;
+  --subject-1: oklch(0.6 0.2 27);
+  --subject-2: oklch(0.71 0.17 55);
+  --subject-3: oklch(0.8 0.16 88);
+  --subject-4: oklch(0.7 0.19 132);
+  --subject-5: oklch(0.52 0.14 155);
+  --subject-6: oklch(0.62 0.11 198);
+  --subject-7: oklch(0.78 0.12 236);
+  --subject-8: oklch(0.5 0.19 262);
+  --subject-9: oklch(0.58 0.2 295);
+  --subject-10: oklch(0.65 0.24 330);
+  --subject-11: oklch(0.78 0.12 5);
+  --subject-12: oklch(0.45 0.02 260);
 }
 
 .dark {
@@ -133,6 +141,11 @@
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
+  --note-lightness: 0.3;
+  --note-chroma: 0.035;
+  --note-ring-lightness: 0.72;
+  /* Every dark-mode slot already reads on the dark card. */
+  --ink-lightness: 1;
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
@@ -153,19 +166,20 @@
   --sidebar-accent: oklch(0.269 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
-  /* Course and subject colors (M00 §4.6): use subjectColor(), not these directly. */
-  --subject-1: oklch(0.74 0.13 25);
-  --subject-2: oklch(0.74 0.13 55);
-  --subject-3: oklch(0.74 0.13 85);
-  --subject-4: oklch(0.74 0.13 125);
-  --subject-5: oklch(0.74 0.13 155);
-  --subject-6: oklch(0.74 0.13 185);
-  --subject-7: oklch(0.74 0.13 215);
-  --subject-8: oklch(0.74 0.13 245);
-  --subject-9: oklch(0.74 0.13 275);
-  --subject-10: oklch(0.74 0.13 305);
-  --subject-11: oklch(0.74 0.13 335);
-  --subject-12: oklch(0.72 0.02 260);
+  /* Course and subject colors (M00 §4.6): use subjectColor(), not these directly. Neighbours differ
+   * in lightness as well as hue, so small dots stay distinguishable. */
+  --subject-1: oklch(0.68 0.19 27);
+  --subject-2: oklch(0.78 0.15 55);
+  --subject-3: oklch(0.87 0.15 92);
+  --subject-4: oklch(0.82 0.19 132);
+  --subject-5: oklch(0.62 0.15 155);
+  --subject-6: oklch(0.74 0.12 198);
+  --subject-7: oklch(0.88 0.09 236);
+  --subject-8: oklch(0.6 0.18 262);
+  --subject-9: oklch(0.7 0.19 295);
+  --subject-10: oklch(0.74 0.22 330);
+  --subject-11: oklch(0.87 0.09 5);
+  --subject-12: oklch(0.55 0.02 260);
 }
 
 /*
@@ -314,6 +328,31 @@
     transition: none;
     animation: none;
   }
+}
+
+/* The custom color panel (`components/ColorPicker.tsx`, react-colorful). */
+.color-picker .react-colorful {
+  width: 100%;
+  height: 9.5rem;
+  gap: 0.75rem;
+}
+.color-picker .react-colorful__saturation {
+  border-radius: calc(var(--radius) * 0.8);
+  border-bottom: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+.color-picker .react-colorful__hue {
+  flex: 0 0 0.75rem;
+  border-radius: 9999px;
+}
+.color-picker .react-colorful__pointer {
+  width: 1.125rem;
+  height: 1.125rem;
+  border-width: 3px;
+}
+.color-picker .react-colorful__hue-pointer {
+  width: 1rem;
+  height: 1rem;
 }
 
 /*

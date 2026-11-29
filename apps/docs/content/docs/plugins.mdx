@@ -91,6 +91,9 @@ export default defineModule({
   `SettingRow`s from `@/app/settings` (name on the left, control on the right; Switch for on/off,
   `ChoiceControl` for one of several). Pickers that need the full width (icons, colors, a list of
   cities) go in a row of their own or a `SettingsBlock`. The host adds Cancel and Save.
+- A color setting uses `ColorPicker` from `@/components/ColorPicker`, the picker every color in
+  the app uses: the 12 palette colors and a custom color. It stores `subject-<n>` or `#rrggbb`;
+  turn that into a CSS color with `colorVar` from `plugin-kit/colors`.
 
 ### 3.2 Card components
 

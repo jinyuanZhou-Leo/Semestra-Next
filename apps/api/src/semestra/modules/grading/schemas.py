@@ -12,9 +12,16 @@ Weight = Annotated[float, Field(ge=0, le=100)]
 Points = Annotated[float, Field(ge=0, le=100)]
 Note = Annotated[str, Field(max_length=2000)]
 CategoryKey = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$")]
-# One of the built-in color names (resolved to theme tokens by the frontend) or "#rrggbb".
+# A palette slot "subject-<1..12>" or "#rrggbb". Categories saved before 2.x may hold a color name
+# (blue, amber, emerald, violet, cyan, rose, slate); those stay valid and map to a slot.
 CategoryColor = Annotated[
-    str, Field(pattern=r"^(blue|amber|emerald|violet|cyan|rose|slate|#[0-9a-fA-F]{6})$")
+    str,
+    Field(
+        pattern=(
+            r"^(subject-(1[0-2]|[1-9])|#[0-9a-fA-F]{6}"
+            r"|blue|amber|emerald|violet|cyan|rose|slate)$"
+        )
+    ),
 ]
 
 ForecastModel = Literal["auto", "simple_minimum_needed"]
@@ -41,7 +48,7 @@ class ScaleBand(BaseModel):
 class CategoryTemplate(BaseModel):
     key: CategoryKey = Field(description="Stable key such as 'quiz'; unique in the list")
     name: Name = Field(description="Display name")
-    color: CategoryColor = Field(description="Color name or #rrggbb")
+    color: CategoryColor = Field(description="'subject-<1..12>' or '#rrggbb'")
 
 
 class GradingScale(BaseModel):
@@ -130,7 +137,7 @@ class CategoryRef(BaseModel):
 class CategoryCreateInput(BaseModel):
     course_id: Id = Field(description="Course id")
     name: Name = Field(description="Category name, e.g. 'Midterm'")
-    color: CategoryColor = Field(default="slate", description="Color name or #rrggbb")
+    color: CategoryColor = Field(default="subject-12", description="'subject-<1..12>' or '#rrggbb'")
     key: CategoryKey | None = Field(
         default=None, description="Stable key; derived from the name when omitted"
     )
