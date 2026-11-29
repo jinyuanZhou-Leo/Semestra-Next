@@ -12,12 +12,18 @@ from semestra.modules.plugins_builtin.habit_streak.models import HabitCheckin
 from semestra.modules.plugins_builtin.habit_streak.schemas import (
     BACKFILL_DAYS,
     CARD_IDS,
+    DEFAULT_COLOR,
     DEFAULT_GOAL,
+    DEFAULT_ICON,
+    DEFAULT_NAME,
+    DEFAULT_SHOW_TOAST,
     DEFAULT_WEEKLY_TARGET,
     MAX_LIST_DAYS,
     CheckinList,
     CheckinToggleResult,
+    HabitList,
     HabitStreakGet,
+    HabitSummary,
 )
 
 
@@ -86,6 +92,29 @@ async def left_today(ctx: Ctx, instance: instances.CardInstance, today: date) ->
 async def stats(ctx: Ctx, instance_id: str) -> HabitStreakGet:
     instance, today = await _habit(ctx, instance_id)
     return await _stats(ctx, instance, today, await _days(ctx, instance_id))
+
+
+async def list_for_program(ctx: Ctx, program_id: str) -> HabitList:
+    """The Program's habit cards (on any of its boards), each with its stats: what the phone's
+    Today lists to check in (M17 §4.3)."""
+    program = await academics.get_program_row(ctx, program_id)
+    today = academics.program_today(ctx, program)
+    items: list[HabitSummary] = []
+    for instance in await instances.all_card_instances(ctx, card_ids=CARD_IDS):
+        if (await instances.instance_program(ctx, instance)).id != program.id:
+            continue
+        settings = instance.settings
+        items.append(
+            HabitSummary(
+                instance_id=instance.instance_id,
+                name=str(settings.get("name") or DEFAULT_NAME),
+                icon=str(settings.get("icon") or DEFAULT_ICON),
+                color=str(settings.get("color") or DEFAULT_COLOR),
+                show_toast=bool(settings.get("show_toast", DEFAULT_SHOW_TOAST)),
+                stats=await _stats(ctx, instance, today, await _days(ctx, instance.instance_id)),
+            )
+        )
+    return HabitList(items=items)
 
 
 async def list_checkins(ctx: Ctx, instance_id: str, from_date: date, to_date: date) -> CheckinList:

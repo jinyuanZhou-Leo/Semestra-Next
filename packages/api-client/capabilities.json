@@ -553,6 +553,14 @@
       "plugin_id": "habit-streak"
     },
     {
+      "name": "habit__habit__list",
+      "capability": "habit.habit.list",
+      "module": "habit",
+      "effect": "read",
+      "summary": "List the Program's habits with today's state and streaks.",
+      "plugin_id": "habit-streak"
+    },
+    {
       "name": "habit__streak__get",
       "capability": "habit.streak.get",
       "module": "habit",

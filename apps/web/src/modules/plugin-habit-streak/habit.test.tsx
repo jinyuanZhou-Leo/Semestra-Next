@@ -1,10 +1,11 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import type { CardSize } from '@/app/extensions'
 import { API, renderWithQuery, server } from '@/test-utils'
 import HabitRingCard from './HabitRingCard'
+import TodayHabits from './mobile/TodayHabits'
 import { habitSettingsSchema } from './schema'
 
 const success = vi.hoisted(() => vi.fn<(message: string) => void>())
@@ -151,4 +152,36 @@ test('a check-in that leaves the streak on a milestone does not announce it agai
   await waitFor(() => expect(toggles).toHaveLength(1))
   await new Promise((r) => setTimeout(r, 50))
   expect(success).not.toHaveBeenCalled()
+})
+
+test('on a phone Today checks a habit in with one tap and asks before taking it back', async () => {
+  const toggles = mockHabit({ checked: [] })
+  server.use(
+    http.get(`${API}/programs/p1/habits`, () =>
+      HttpResponse.json({
+        items: [
+          {
+            instance_id: 'i1',
+            name: 'Read',
+            icon: 'book',
+            color: 'primary',
+            show_toast: true,
+            stats: { ...stats, checked_today: toggles.length % 2 === 1 },
+          },
+        ],
+      }),
+    ),
+  )
+  renderWithQuery(<TodayHabits programId="p1" />)
+  const check = await screen.findByRole('button', { name: 'Read: Check in' })
+  await userEvent.click(check)
+  await waitFor(() => expect(toggles).toEqual(['2026-01-15']))
+  // Checked in from the answer itself: the button does not go back while the list is read again.
+  await waitFor(() => expect(check).not.toBeDisabled())
+  expect(check).toHaveAttribute('aria-pressed', 'true')
+  await userEvent.click(check)
+  const confirm = await screen.findByRole('alertdialog')
+  expect(toggles).toHaveLength(1)
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Remove check-in' }))
+  await waitFor(() => expect(toggles).toEqual(['2026-01-15', '2026-01-15']))
 })

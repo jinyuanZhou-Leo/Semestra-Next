@@ -5896,6 +5896,16 @@ export type HttpValidationError = {
 };
 
 /**
+ * HabitList
+ */
+export type HabitList = {
+    /**
+     * Items
+     */
+    items: Array<HabitSummary>;
+};
+
+/**
  * HabitStreakGet
  */
 export type HabitStreakGet = {
@@ -5953,6 +5963,37 @@ export type HabitStreakGet = {
      * Checked Today
      */
     checked_today: boolean;
+};
+
+/**
+ * HabitSummary
+ */
+export type HabitSummary = {
+    /**
+     * Instance Id
+     */
+    instance_id: string;
+    /**
+     * Name
+     *
+     * What the user named the habit; empty when unnamed
+     */
+    name: string;
+    /**
+     * Icon
+     */
+    icon: string;
+    /**
+     * Color
+     */
+    color: string;
+    /**
+     * Show Toast
+     *
+     * Whether reaching a streak milestone is announced
+     */
+    show_toast: boolean;
+    stats: HabitStreakGet;
 };
 
 /**
@@ -20897,6 +20938,38 @@ export type HabitCheckinToggleResponses = {
 };
 
 export type HabitCheckinToggleResponse = HabitCheckinToggleResponses[keyof HabitCheckinToggleResponses];
+
+export type HabitHabitListData = {
+    body?: never;
+    path: {
+        /**
+         * Program Id
+         *
+         * Program id; habit cards on any of its boards are listed
+         */
+        program_id: string;
+    };
+    query?: never;
+    url: '/programs/{program_id}/habits';
+};
+
+export type HabitHabitListErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type HabitHabitListError = HabitHabitListErrors[keyof HabitHabitListErrors];
+
+export type HabitHabitListResponses = {
+    /**
+     * Successful Response
+     */
+    200: HabitList;
+};
+
+export type HabitHabitListResponse = HabitHabitListResponses[keyof HabitHabitListResponses];
 
 export type HabitStreakGetData = {
     body?: never;

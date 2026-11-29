@@ -60,6 +60,15 @@ def cards(monkeypatch: pytest.MonkeyPatch) -> FakeCards:
             and (i.card_id, i.scope_type, i.scope_id) == (card_id, scope_type, scope_id)
         ]
 
+    async def all_card_instances(
+        ctx: Ctx, *, card_ids: tuple[str, ...]
+    ) -> list[instances.CardInstance]:
+        return [
+            i
+            for k, i in fake.items.items()
+            if fake.owners[k] == ctx.user_id and i.card_id in card_ids
+        ]
+
     async def update_card_settings(ctx: Ctx, instance_id: str, patch: dict[str, Any]) -> None:
         found = fake.items[instance_id]
         fake.items[instance_id] = instances.CardInstance(
@@ -72,5 +81,6 @@ def cards(monkeypatch: pytest.MonkeyPatch) -> FakeCards:
 
     monkeypatch.setattr(instances, "get_card_instance", get_card_instance)
     monkeypatch.setattr(instances, "list_card_instances", list_card_instances)
+    monkeypatch.setattr(instances, "all_card_instances", all_card_instances)
     monkeypatch.setattr(instances, "update_card_settings", update_card_settings)
     return fake
