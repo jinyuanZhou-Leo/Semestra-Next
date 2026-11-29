@@ -12895,7 +12895,7 @@ export type TaskCreateInputBody = {
     /**
      * Term Id
      *
-     * Term; omit to take the list's term, else the course's term for the due date. A course's task must be in one of the course's terms
+     * Term; inferred from the course and due date when omitted
      */
     term_id?: string | null;
     /**
@@ -13007,7 +13007,7 @@ export type TaskFields = {
     /**
      * Term Id
      *
-     * Term; omit to take the list's term, else the course's term for the due date. A course's task must be in one of the course's terms
+     * Term; inferred from the course and due date when omitted
      */
     term_id?: string | null;
     /**
@@ -13271,7 +13271,7 @@ export type TaskUpdateInputBody = {
     /**
      * Term Id
      *
-     * Term; null clears it. A course's task must be in one of the course's terms
+     * Term; null clears it
      */
     term_id?: string | null;
     /**
