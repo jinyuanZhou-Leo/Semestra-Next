@@ -78,7 +78,7 @@ const REPEATS: readonly [RegExp, (match: RegExpExecArray) => Repeat][] = [
   ],
   [/每(?:隔)?(?:两|2)(?:个)?(?:周|星期)|隔周/u, () => ({ ...every('weekly'), interval: 2 })],
   [
-    /每(?:隔)?\s?(\d{1,2})\s?(天|日|周|星期|个月|年)/u,
+    /每(?:隔)?\s?([1-9]\d?)\s?(天|日|周|星期|个月|年)/u,
     (found) => ({ ...every(UNITS[found[2]!]!), interval: Number(found[1]) }),
   ],
   [/每(?:个)?工作日/u, () => weekly(['mo', 'tu', 'we', 'th', 'fr'])],
@@ -98,7 +98,7 @@ const REPEATS: readonly [RegExp, (match: RegExpExecArray) => Repeat][] = [
     () => ({ ...every('weekly'), interval: 2 }),
   ],
   [
-    /\bevery\s+(\d{1,2})\s+(day|week|month|year)s?\b/i,
+    /\bevery\s+([1-9]\d?)\s+(day|week|month|year)s?\b/i,
     (found) => ({ ...every(UNITS[found[2]!.toLowerCase()]!), interval: Number(found[1]) }),
   ],
   [/\bevery\s+weekday\b/i, () => weekly(['mo', 'tu', 'we', 'th', 'fr'])],
