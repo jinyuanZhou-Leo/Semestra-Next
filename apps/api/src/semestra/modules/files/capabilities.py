@@ -64,7 +64,8 @@ TAGS = ("files",)
 # What agents get back (M00 §3.6): no hashes, storage names, import refs or timestamps.
 _FILE_FIELDS = (
     "id", "course_id", "folder_id", "kind", "display_name", "mime_type", "size_bytes", "url",
-    "pinned", "doc_status", "doc_error_code", "page_count", "ocr_skipped_pages", "source_name",
+    "pinned", "doc_status", "doc_error_code", "page_count", "ocr_skipped_pages", "ocr_paused",
+    "source_name",
     "follows_source", "stored", "unseen",
 )  # fmt: skip
 

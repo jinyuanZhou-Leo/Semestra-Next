@@ -94,7 +94,8 @@ async def process(ctx: JobCtx, payload: ProcessPayload) -> ProcessResult:
     priority=-2,
 )
 async def process_synced(ctx: JobCtx, payload: ProcessPayload) -> ProcessResult:
-    return ProcessResult(page_count=await pipeline.run(ctx, payload.item_id, payload.version))
+    page_count = await pipeline.run(ctx, payload.item_id, payload.version, background=True)
+    return ProcessResult(page_count=page_count)
 
 
 @job_handler("files.store_copy", stages=[("storing", 1)], max_attempts=1)
@@ -169,12 +170,48 @@ async def retry_vectors(ctx: Ctx) -> None:
         await run_as_system(ctx.state, user_id, again)
 
 
+@periodic("files.read_paused", every=timedelta(hours=6), first_after=timedelta(minutes=10))
+async def read_paused(ctx: Ctx) -> None:
+    """Files of the user's own whose scanned pages were left at the monthly AI limit
+    (`FilesDocument.ocr_paused`: read while a source still kept them) are read again from their
+    stored bytes once the limit no longer holds (a new month, a higher limit or none), behind the
+    users' own reads. A source's files are its sync's to read again
+    (`sources.read_again_if_due`): their bytes are on the source's platform."""
+    found = await ctx.db.execute(
+        select(FilesItem.user_id, FilesItem.id)
+        .join(FilesDocument, FilesDocument.id == FilesItem.active_document_id)
+        .where(
+            FilesItem.doc_status == "ready",
+            FilesItem.storage_key.is_not(None),
+            FilesItem.source_kind.is_(None),
+            FilesDocument.ocr_paused,
+        )
+    )
+    waiting: dict[str, list[str]] = {}
+    for user_id, item_id in found.all():
+        waiting.setdefault(user_id, []).append(item_id)
+    for user_id, item_ids in waiting.items():
+
+        async def again(user_ctx: Ctx, item_ids: list[str] = item_ids) -> None:
+            if await ai.usage_limit.paused(user_ctx):
+                return
+            rows = await user_ctx.db.scalars(select(FilesItem).where(FilesItem.id.in_(item_ids)))
+            for row in rows:
+                # Read the way it was read before, whatever the course's setting is now.
+                await service.request_read(user_ctx, row, "upgrade")
+                await events.publish(
+                    user_ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
+                )
+
+        await run_as_system(ctx.state, user_id, again)
+
+
 @periodic("files.reread_outdated", every=timedelta(hours=6), first_after=timedelta(minutes=10))
 async def reread_outdated(ctx: Ctx) -> None:
     """The user's own files read by an older version of a reader that needs no model
     (`readers.outdated`) are read again from their stored bytes, behind the users' own reads, so
     a reader's change reaches the files already read. A source's files are its sync's to read
-    again (`sources.read_again_if_outdated`): their bytes are on the source's platform."""
+    again (`sources.read_again_if_due`): their bytes are on the source's platform."""
     found = await ctx.db.execute(
         select(
             FilesItem.user_id, FilesItem.id, FilesItem.mime_type, FilesDocument.parser_fingerprint

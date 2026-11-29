@@ -50,7 +50,7 @@ def _older(kind: str | None, fingerprint: str) -> bool:
 def outdated(mime: str | None, fingerprint: str) -> bool:
     """A document of a file of type `mime` (the item's, once read) was read by an older version
     of a reader that needs no model: it is to be read again. Who reads it again: the user's own
-    files `jobs.reread_outdated`, a source's files its sync (`sources.read_again_if_outdated`),
+    files `jobs.reread_outdated`, a source's files its sync (`sources.read_again_if_due`),
     which reads its platform within its own limits and retries its failures."""
     kind = KIND_OF_MIME.get(mime or "")
     return kind in REREAD_KINDS and _older(kind, fingerprint)
