@@ -98,13 +98,13 @@ export function FilterPanel({
               <Field key={t.id} orientation="horizontal" className="w-auto gap-2">
                 <Checkbox
                   id={`${id}-type-${t.id}`}
-                  checked={!hiddenTypes.includes(t.code)}
+                  checked={!hiddenTypes.includes(t.id)}
                   onCheckedChange={(on) =>
                     onChange({
                       ...filters,
                       hiddenTypes: on
-                        ? hiddenTypes.filter((code) => code !== t.code)
-                        : [...hiddenTypes, t.code],
+                        ? hiddenTypes.filter((typeId) => typeId !== t.id)
+                        : [...hiddenTypes, t.id],
                     })
                   }
                 />

@@ -564,6 +564,22 @@ test('ICS export leaves out the courses hidden in the filters', async () => {
   expect(urls[0]?.searchParams.getAll('exclude_course_ids')).toEqual(['c1'])
 })
 
+test('the filter button marks hidden items only while those courses and types still exist', async () => {
+  // Hidden before the course and the type were deleted.
+  world.uiState['calendar.filters.t2'] = {
+    sources: {},
+    hiddenCourses: ['gone'],
+    hiddenTypes: ['et-gone'],
+    showCancelled: null,
+  }
+  await openCalendar()
+  expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Lecture' }))
+  expect(
+    await screen.findByRole('button', { name: 'Filters (some items hidden)' }),
+  ).toBeInTheDocument()
+})
+
 test('hiding a class type hides its classes and leaves them out of the .ics export', async () => {
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   URL.createObjectURL ??= () => 'blob:x'

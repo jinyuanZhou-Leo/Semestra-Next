@@ -43,7 +43,7 @@ import type { CalendarSettings } from '../queries'
 import { wallDate } from '../time'
 import { FeedPanel } from './FeedPanel'
 import type { SectionTime } from '../sections'
-import { passesFilters } from '../filters'
+import { type HiddenNow, passesFilters } from '../filters'
 import { meetingGridItems } from './TimetableView'
 import { type GridDay, WeekGrid, minutes, weekDays } from './WeekGrid'
 import { dayDate, dayInWeek, plusDays } from '@/lib/day'
@@ -76,8 +76,8 @@ export type ShareProps = {
   timesPending?: boolean
   sources: readonly CalendarSourceContribution[]
   defaultSources: readonly string[]
-  hiddenCourses: readonly string[]
-  hiddenTypes: readonly string[]
+  /** What the calendar's filters hide: images and .ics files leave it out too. */
+  hidden: HiddenNow
   settings: CalendarSettings
 }
 
@@ -310,8 +310,7 @@ function ImagePanel({
   timesPending = false,
   sources,
   defaultSources,
-  hiddenCourses,
-  hiddenTypes,
+  hidden,
   settings,
   busy,
   setBusy,
@@ -328,7 +327,6 @@ function ImagePanel({
   const [sheets, setSheets] = useState<Sheet[] | null>(null)
 
   const selectedWeeks = range === 'template' ? [] : weekRange.pick(range)
-  const hidden = { hiddenCourses: [...hiddenCourses], hiddenTypes: [...hiddenTypes] }
   const wanted = sources.filter((s) => picked.has(s.source)).map((s) => s.source)
   const fromDay = weekRange.from
 
@@ -633,8 +631,7 @@ function IcsPanel({
   currentWeekStart,
   sources,
   defaultSources,
-  hiddenCourses,
-  hiddenTypes,
+  hidden,
   busy,
   setBusy,
   onDone,
@@ -652,8 +649,8 @@ function IcsPanel({
       end,
       term_id: termId,
       sources: wanted,
-      exclude_course_ids: [...hiddenCourses],
-      exclude_type_codes: [...hiddenTypes],
+      exclude_course_ids: hidden.courses,
+      exclude_type_codes: hidden.typeCodes,
     })
     saveFile(blob, 'semestra.ics')
     onDone()
