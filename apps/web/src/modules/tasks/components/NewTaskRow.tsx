@@ -2,7 +2,9 @@ import type { Course, TaskCreateInputBody } from '@semestra/api-client'
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { type NewTaskPlace, newTaskBody } from '../new-task'
+import { ClipboardPaste } from 'lucide-react'
+import { Button } from '@/ui/button'
+import { importableText, importPastedText, type NewTaskPlace, newTaskBody } from '../new-task'
 import { focusAt, useEditorExit } from './editor-exit'
 import { useNewTaskDraft } from '../draft'
 import { TaskChips } from './TaskChips'
@@ -10,6 +12,7 @@ import { TitleInput } from './TitleInput'
 import { NOTES_MAX, TITLE_MAX } from '../limits'
 
 type Props = {
+  programId: string
   /** Set while the row is open; a new value starts a fresh task. */
   openKey: number | null
   /** Opens the row from its empty circle; without it the row shows only while open. */
@@ -74,6 +77,7 @@ export function NewTaskRow({ openKey, onOpen, onClose, compact, ...editor }: Pro
 }
 
 function NewTaskEditor({
+  programId,
   circle,
   onClose,
   place,
@@ -89,6 +93,10 @@ function NewTaskEditor({
   const titleRef = useRef<HTMLInputElement>(null)
   const closed = useRef(false)
   const [notes, setNotes] = useState('')
+  // Pasted text that reads like more than a title, offered for import while the title is still
+  // what the paste made it: `text` is that title with the line breaks the input dropped, `title`
+  // the input's value right after the paste (null until its change arrives).
+  const [pasted, setPasted] = useState<{ text: string; title: string | null } | null>(null)
   const draft = useNewTaskDraft(place.initial, {
     courses,
     timezone,
@@ -105,6 +113,7 @@ function NewTaskEditor({
     const body = newTaskBody(place, { title: draft.savedTitle, notes, values: draft.values })
     draft.reset()
     setNotes('')
+    setPasted(null)
     // What was typed comes back, so the words read from it are read again.
     void onAdd(body).then((added) => {
       if (!added) draft.setTitle((current) => current || typed)
@@ -117,6 +126,12 @@ function NewTaskEditor({
     onClose()
   }
   useEditorExit(rowRef, { onLeave: () => finish(true), onEscape: () => finish(false) })
+  const importPasted = (text: string) => {
+    // Closed first: the dialog taking focus would otherwise add the title as a task.
+    finish(false)
+    importPastedText(programId, { courseId: draft.values.course_id, termId: place.termId }, text)
+  }
+  const offered = pasted !== null && pasted.title === draft.title ? pasted.text : null
   const keys = (event: React.KeyboardEvent, enterAdds: boolean) => {
     if (event.nativeEvent.isComposing) return
     if (event.key === 'Enter' && (enterAdds || event.metaKey || event.ctrlKey)) {
@@ -148,9 +163,41 @@ function NewTaskEditor({
           )}
           value={draft.title}
           maxLength={TITLE_MAX}
-          onChange={(event) => draft.setTitle(event.target.value)}
+          onChange={(event) => {
+            const title = event.target.value
+            draft.setTitle(title)
+            // The paste's own change fixes the title it made; any later edit withdraws the offer.
+            if (pasted?.title === null) setPasted({ text: pasted.text, title })
+            else if (pasted) setPasted(null)
+          }}
           onKeyDown={(event) => keys(event, true)}
+          onPaste={(event) => {
+            const text = event.clipboardData.getData('text/plain')
+            const { value, selectionStart, selectionEnd } = event.currentTarget
+            const whole = `${value.slice(0, selectionStart ?? value.length)}${text}${value.slice(selectionEnd ?? value.length)}`
+            setPasted(importableText(text) ? { text: whole, title: null } : null)
+          }}
         />
+        <div
+          className={cn(
+            'grid transition-[grid-template-rows,opacity] duration-200 ease-out',
+            offered ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+          )}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <Button
+              variant="link"
+              size="xs"
+              tabIndex={offered ? 0 : -1}
+              aria-hidden={!offered}
+              className={cn('h-auto px-0 py-0.5', !compact && 'text-sm')}
+              onClick={() => offered && importPasted(offered)}
+            >
+              <ClipboardPaste aria-hidden data-icon="inline-start" />
+              {m.tasks_import_pasted()}
+            </Button>
+          </div>
+        </div>
         <textarea
           aria-label={m.tasks_notes_label()}
           placeholder={m.tasks_notes_label()}

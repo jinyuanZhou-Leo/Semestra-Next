@@ -33,7 +33,17 @@ import { storeSession, useItemUpdate } from '../queries'
 import { UnsureMark } from './Evidence'
 import { ItemEditor } from './ItemEditor'
 
-const TYPE_ORDER = ['course', 'course_patch', 'category', 'assessment', 'meeting', 'event', 'task']
+const TYPE_ORDER = [
+  'course',
+  'course_patch',
+  'category',
+  'assessment',
+  'meeting',
+  'event',
+  'event_patch',
+  'task',
+  'task_patch',
+]
 
 /** Items of an open session can be edited; after a commit only the ones that failed. */
 export function isEditable(session: ImportSessionDetail, item: ImportItem): boolean {
@@ -341,6 +351,10 @@ function destination(item: ImportItem): string {
       return m.imports_dest_calendar()
     case 'task':
       return m.imports_dest_tasks()
+    case 'task_patch':
+      return m.imports_dest_update_task()
+    case 'event_patch':
+      return m.imports_dest_update_event()
     default:
       return m.imports_dest_update()
   }

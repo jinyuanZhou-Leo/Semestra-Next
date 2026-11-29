@@ -93,6 +93,11 @@ async def list_events(ctx: Ctx, inp: EventListInput) -> list[OneOffEvent]:
         q = q.where(ScheduleEvent.course_id == inp.course_id)
     if inp.term_id is not None:
         q = q.where(ScheduleEvent.term_id == inp.term_id)
+    if inp.source_refs is not None:
+        q = q.where(
+            ScheduleEvent.source_kind == inp.source_kind,
+            ScheduleEvent.source_ref.in_(inp.source_refs),
+        )
     rows = (await ctx.db.scalars(q.order_by(ScheduleEvent.start_at, ScheduleEvent.id))).all()
     return [event_out(r) for r in rows]
 

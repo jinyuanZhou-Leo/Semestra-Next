@@ -16,6 +16,7 @@ from semestra.modules.imports.service.create import (
     create_session,
     read_upload_bytes,
 )
+from semestra.modules.imports.service.patches import patch_imported
 from semestra.modules.imports.service.retention import cleanup
 from semestra.modules.imports.service.review import (
     bulk_decide,
@@ -59,6 +60,7 @@ __all__ = [
     "get_session_row",
     "get_upload",
     "list_sessions",
+    "patch_imported",
     "preview_add_items",
     "preview_bulk_decide",
     "preview_update_item",

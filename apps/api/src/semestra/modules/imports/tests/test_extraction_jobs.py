@@ -319,11 +319,7 @@ async def test_a_gradebook_import_reads_dates_in_the_course_term_and_finds_earli
     assert by_type(first, "event")[0]["data"]["date"] == "2026-01-12"
     await api.commit(first["id"])
 
+    # Read again, the to-dos and the event are found (the two problem sets told apart) and,
+    # unchanged, left out.
     second = await import_once()
-    await api.commit(second["id"])
-    second = await api.call("GET", f"/imports/{second['id']}")
-    tasks = by_type(second, "task")
-    assert len(tasks) == 3  # the two problem sets are told apart
-    assert all(t["result"]["reused"] is True for t in tasks)
-    assert len({t["result"]["created_id"] for t in tasks}) == 3
-    assert by_type(second, "event")[0]["result"].get("updated_id")
+    assert {i["type"] for i in second["items"]} == {"assessment"}

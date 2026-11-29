@@ -32,6 +32,8 @@ ItemType = Literal[
     "assessment",
     "task",
     "course_patch",
+    "task_patch",
+    "event_patch",
 ]
 Decision = Literal["accept", "reject", "pending"]
 Confidence = Literal["high", "medium", "low"]
@@ -106,6 +108,28 @@ PatchField = Literal[
 class CoursePatchData(BaseModel):
     course_id: Id = Field(description="The existing course")
     changes: dict[PatchField, FieldChange] = Field(description="Changed fields by name")
+
+
+TaskPatchField = Literal["title", "due_date", "due_time"]
+EventPatchField = Literal["title", "date", "start_time", "end_time", "location"]
+
+
+class TaskPatchData(BaseModel):
+    """A to-do an earlier import made, which this one would change (imported again after its
+    deadline moved): only the fields that differ, each one can be left out."""
+
+    task_id: Id = Field(description="The existing to-do")
+    label: Annotated[str, Field(max_length=200)] = Field(description="Its title as it is now")
+    changes: dict[TaskPatchField, FieldChange] = Field(description="Changed fields by name")
+
+
+class EventPatchData(BaseModel):
+    """An event an earlier import made, which this one would change; dates and times are the
+    Program's local ones."""
+
+    event_id: Id = Field(description="The existing event")
+    label: Annotated[str, Field(max_length=200)] = Field(description="Its title as it is now")
+    changes: dict[EventPatchField, FieldChange] = Field(description="Changed fields by name")
 
 
 class MeetingData(BaseModel):
@@ -242,6 +266,8 @@ class TaskData(BaseModel):
 DATA_MODELS: dict[str, type[BaseModel]] = {
     "course": CourseData,
     "course_patch": CoursePatchData,
+    "task_patch": TaskPatchData,
+    "event_patch": EventPatchData,
     "meeting": MeetingData,
     "event": EventData,
     "category": CategoryData,
@@ -320,8 +346,9 @@ class SessionTarget(BaseModel):
     )
     term_id: Id | None = Field(
         default=None,
-        description="Term (kind term, or course's term: without it, the course's current or next "
-        "term; with term_wizard, the existing term the courses are added to, for its real weeks)",
+        description="Term (kind term: without it, the Program's current term; for kind "
+        "course, without it, the course's current or next term; with term_wizard, the existing "
+        "term the courses are added to, for its real weeks)",
     )
     course_id: Id | None = Field(default=None, description="Course (kind course)")
     start_date: date | None = Field(
@@ -405,8 +432,10 @@ class SourceOptions(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    only: Literal["course_info"] | None = Field(
-        default=None, description="course_info keeps just the field changes of the target course"
+    only: Literal["course_info", "dates"] | None = Field(
+        default=None,
+        description="course_info keeps just the field changes of the target course; dates "
+        "(text and syllabus) reads just the deadlines and dated events, as to-dos and events",
     )
     keep_files: bool = Field(
         default=True,
@@ -571,6 +600,14 @@ class CoursePatchFields(CoursePatchData, _Strict):
     pass
 
 
+class TaskPatchFields(TaskPatchData, _Strict):
+    pass
+
+
+class EventPatchFields(EventPatchData, _Strict):
+    pass
+
+
 class MeetingFields(MeetingData, _Strict):
     pass
 
@@ -595,6 +632,8 @@ class TaskFields(TaskData, _Strict):
 STRICT_MODELS: dict[str, type[BaseModel]] = {
     "course": CourseFields,
     "course_patch": CoursePatchFields,
+    "task_patch": TaskPatchFields,
+    "event_patch": EventPatchFields,
     "meeting": MeetingFields,
     "event": EventFields,
     "category": CategoryFields,
