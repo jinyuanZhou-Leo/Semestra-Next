@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { WheelGesturesPlugin } from 'embla-carousel-wheel-gestures'
 import { Plus, Search, SearchX, X } from 'lucide-react'
@@ -19,8 +20,15 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { ScrollArea } from '@/ui/scroll-area'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
-import type { BoardKind, CardContribution, CardSize, Scope } from '../extensions'
+import {
+  preload,
+  type BoardKind,
+  type CardContribution,
+  type CardSize,
+  type Scope,
+} from '../extensions'
 import { useModules } from '../registry'
+import { useReducedMotion } from '../theme'
 import { CardFrame } from './CardFrame'
 import { SPANS } from './layout'
 
@@ -67,18 +75,19 @@ function Preview({
         className="absolute top-0 left-0 origin-top-left rounded-2xl shadow-lg shadow-foreground/10"
         style={{ width, height, transform: `scale(${scale})` }}
       >
-        {!live || card.preview === false ? (
-          <section className="flex h-full flex-col rounded-2xl bg-card text-sm text-card-foreground ring-1 ring-foreground/10">
-            <header className="flex h-9 shrink-0 items-center gap-1.5 px-4 pt-3 pb-1">
-              <card.icon className="size-4 shrink-0 text-muted-foreground" />
-              <h3 className="truncate font-heading font-medium">{card.title()}</h3>
-            </header>
-            <div className="flex flex-1 items-center justify-center text-muted-foreground/40">
-              <card.icon className="size-12" strokeWidth={1.5} />
-            </div>
-          </section>
-        ) : (
-          <div className="size-full duration-300 animate-in fade-in">
+        {/* The empty card stays underneath, so the live card fades in over it (never over a
+            hole) and a size scrolled away falls back to it without a gap. */}
+        <section className="flex h-full flex-col rounded-2xl bg-card text-sm text-card-foreground ring-1 ring-foreground/10">
+          <header className="flex h-9 shrink-0 items-center gap-1.5 px-4 pt-3 pb-1">
+            <card.icon className="size-4 shrink-0 text-muted-foreground" />
+            <h3 className="truncate font-heading font-medium">{card.title()}</h3>
+          </header>
+          <div className="flex flex-1 items-center justify-center text-muted-foreground/40">
+            <card.icon className="size-12" strokeWidth={1.5} />
+          </div>
+        </section>
+        {live && card.preview !== false ? (
+          <div className="absolute inset-0 duration-300 animate-in fade-in motion-reduce:animate-none">
             <CardFrame
               scope={scope}
               card={{
@@ -103,7 +112,7 @@ function Preview({
               onOpenDialog={noop}
             />
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   )
@@ -149,26 +158,48 @@ function SizeCarousel({
     observer.observe(element)
     return () => observer.disconnect()
   }
-  // The size whose card is drawn live. It moves only once a slide has come to rest, so mounting
-  // the card (and its data requests) never lands in the middle of the slide animation.
-  const [shown, setShown] = useState(size)
+  // The selected size is drawn live once the carousel is at rest, so mounting the card never
+  // lands in the middle of a slide. Any movement (a drag, a wheel swipe, an arrow, the pager)
+  // starts with `scroll`; it ends with `settle`, or with `reInit`, which jumps to rest.
+  const [moving, setMoving] = useState(false)
+  const reduced = useReducedMotion()
   useEffect(() => {
     if (!api) return
     const select = () => {
       const next = card.sizes[api.selectedScrollSnap()]
       if (next) onSize(next)
+      // Embla has no reduced-motion option: go straight to the slide instead of sliding.
+      if (reduced && !api.internalEngine().dragHandler.pointerDown()) {
+        api.scrollTo(api.selectedScrollSnap(), true)
+      }
     }
-    const settle = () => {
-      const next = card.sizes[api.selectedScrollSnap()]
-      if (next) setShown(next)
+    // A drag released in reduced motion lands on its slide at once too.
+    const release = () => {
+      if (reduced) api.scrollTo(api.selectedScrollSnap(), true)
     }
+    const scroll = () => setMoving(true)
+    const rest = () => setMoving(false)
     api.on('select', select)
-    api.on('settle', settle)
+    api.on('pointerUp', release)
+    api.on('scroll', scroll)
+    api.on('settle', rest)
+    api.on('reInit', rest)
     return () => {
       api.off('select', select)
-      api.off('settle', settle)
+      api.off('pointerUp', release)
+      api.off('scroll', scroll)
+      api.off('settle', rest)
+      api.off('reInit', rest)
     }
-  }, [api, card, onSize])
+  }, [api, card, onSize, reduced])
+  // The card's code and main data start loading as soon as it is picked, so it is ready (or
+  // nearly) when the first slide comes to rest.
+  const queryClient = useQueryClient()
+  const modules = useModules()
+  useEffect(() => {
+    void preload(card.component)
+    card.prefetch?.(scope, queryClient, { modules })
+  }, [card, scope, queryClient, modules])
   useEffect(() => {
     if (api && index >= 0 && api.selectedScrollSnap() !== index) api.scrollTo(index)
   }, [api, index])
@@ -178,7 +209,7 @@ function SizeCarousel({
         setApi={setApi}
         plugins={plugins}
         opts={opts}
-        className="h-full cursor-grab select-none duration-200 animate-in fade-in zoom-in-95 active:cursor-grabbing *:data-[slot=carousel-content]:h-full *:data-[slot=carousel-content]:mask-x-from-94%"
+        className="h-full cursor-grab select-none duration-200 animate-in fade-in zoom-in-95 active:cursor-grabbing motion-reduce:animate-none *:data-[slot=carousel-content]:h-full *:data-[slot=carousel-content]:mask-x-from-94%"
       >
         <CarouselContent className="ml-0 h-full">
           {card.sizes.map((s) => (
@@ -188,7 +219,13 @@ function SizeCarousel({
               className={cn('flex items-center justify-center p-6', paged && 'px-16 pb-16')}
             >
               {fit ? (
-                <Preview scope={scope} card={card} size={s} fit={fit} live={s === shown} />
+                <Preview
+                  scope={scope}
+                  card={card}
+                  size={s}
+                  fit={fit}
+                  live={s === size && !moving}
+                />
               ) : null}
             </CarouselItem>
           ))}
