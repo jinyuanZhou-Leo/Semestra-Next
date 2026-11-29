@@ -164,7 +164,7 @@ async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
         # An LMS calendar event that is the copy of a class or to-do stays named once (`once`)
         # whether or not those are reminded: turning their reminders off must not bring the same
         # thing back as an event. So with event reminders on, the others are read too.
-        calendar_kinds = (
+        calendar_kinds: list[str] = (
             list(_CALENDAR_KINDS)
             if "event" in leads
             else [kind for kind in leads if kind in _CALENDAR_KINDS]
