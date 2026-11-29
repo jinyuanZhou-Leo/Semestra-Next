@@ -12,8 +12,8 @@ from semestra.core.events import drain
 from semestra.modules import ai as m06
 from semestra.modules.ai.llm import Message
 from semestra.modules.ai.models import AiUsageEvent
-from semestra.modules.ai.tests.conftest import ANTHROPIC, Ai, models_ok
-from semestra.modules.ai.tests.test_calls import anthropic_reply
+from semestra.modules.ai.tests.conftest import ANTHROPIC, COMPAT, OLLAMA, Ai, models_ok
+from semestra.modules.ai.tests.test_calls import anthropic_reply, ollama_reply, openai_reply
 from semestra.modules.ai.tests.test_usage import add_event
 from semestra.testing import collect_events
 
@@ -160,3 +160,32 @@ async def test_the_servers_own_provider_is_outside_the_limit(
     await app.state.ai.drain()
     assert route.call_count == 1
     assert (await limit_state(ai))["spent_usd"] == 1.0
+
+
+async def test_only_models_known_to_be_free_run_past_the_limit(
+    ai: Ai, app: FastAPI, mock: respx.MockRouter
+):
+    """A model without a known price is not free (a self-hosted endpoint may still bill): its
+    background calls pause like any other. A local model costs nothing, so it keeps running."""
+    models_ok(mock)
+    endpoint = await ai.provider("openai_compatible", capabilities=["chat"])
+    ollama = await ai.provider("ollama")
+    unpriced = mock.post(f"{COMPAT}/chat/completions").mock(return_value=openai_reply())
+    free = mock.post(f"{OLLAMA}/v1/chat/completions").mock(return_value=ollama_reply("ok"))
+    await add_event(app, ai.user.id, THIS_MONTH, cost_usd_estimate=1.0)
+    await set_limit(ai, 1.0)
+
+    async def background_title(provider: dict[str, object], model: str) -> None:
+        await ai.call(
+            "PUT",
+            "/ai/assignments",
+            json={"purpose": "title", "provider_id": provider["id"], "model": model},
+        )
+        async with ai.ctx() as ctx:
+            await m06.complete(ctx, "title", HI, source_module="t", background=True)
+
+    with pytest.raises(AppError) as exc:
+        await background_title(endpoint, "ds")
+    assert exc.value.code == "ai.usage_limit_reached"
+    await background_title(ollama, "qwen3:8b")
+    assert (unpriced.call_count, free.call_count) == (0, 1)
