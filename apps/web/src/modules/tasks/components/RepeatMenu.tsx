@@ -9,6 +9,7 @@ import { dayDate, isoDay, isoWeekday } from '@/lib/day'
 import { COLLAPSE } from '@/lib/collapse'
 import { formatDate, weekdayName } from '@/lib/format'
 import { m } from '@/paraglide/messages'
+import { REPEAT_INTERVAL_MAX, REPEAT_INTERVAL_MIN } from '../limits'
 import { Button } from '@/ui/button'
 import { Calendar } from '@/ui/calendar'
 import { Collapsible, CollapsibleContent } from '@/ui/collapsible'
@@ -127,6 +128,20 @@ const FREQUENCY_NAMES: Record<Frequency, () => string> = {
   yearly: m.tasks_repeat_unit_year,
 }
 
+// After the interval: "Every 1 week", "Every 2 weeks".
+const UNIT_ONE: Record<Frequency, () => string> = {
+  daily: m.tasks_repeat_interval_day,
+  weekly: m.tasks_repeat_interval_week,
+  monthly: m.tasks_repeat_interval_month,
+  yearly: m.tasks_repeat_interval_year,
+}
+const UNIT_MANY: Record<Frequency, () => string> = {
+  daily: m.tasks_repeat_interval_days,
+  weekly: m.tasks_repeat_interval_weeks,
+  monthly: m.tasks_repeat_interval_months,
+  yearly: m.tasks_repeat_interval_years,
+}
+
 /** The whole repeat: every N days/weeks/months/years, the weekdays of a weekly one, and the end. */
 function RepeatDialog({
   open,
@@ -168,7 +183,8 @@ function RepeatForm({
   )
   const [interval, setInterval] = useState(String(initial.interval))
   const count = Number(interval)
-  const valid = Number.isInteger(count) && count >= 1 && count <= 99
+  const valid =
+    Number.isInteger(count) && count >= REPEAT_INTERVAL_MIN && count <= REPEAT_INTERVAL_MAX
   const set = (patch: Partial<Repeat>) => setDraft((current) => ({ ...current, ...patch }))
   return (
     <form
@@ -210,7 +226,7 @@ function RepeatForm({
         </SettingRow>
         <Collapsible key="interval" open={draft.frequency === 'weekly'}>
           <SettingRow label={m.tasks_repeat_interval()} htmlFor="task-repeat-interval">
-            <InputGroup className="w-32">
+            <InputGroup className="w-40">
               <InputGroupAddon>
                 <InputGroupText>{m.tasks_repeat_every()}</InputGroupText>
               </InputGroupAddon>
@@ -218,14 +234,16 @@ function RepeatForm({
                 id="task-repeat-interval"
                 type="number"
                 inputMode="numeric"
-                min={1}
-                max={99}
+                min={REPEAT_INTERVAL_MIN}
+                max={REPEAT_INTERVAL_MAX}
                 aria-invalid={valid ? undefined : true}
                 value={interval}
                 onChange={(event) => setInterval(event.target.value)}
               />
               <InputGroupAddon align="inline-end">
-                <InputGroupText>{FREQUENCY_NAMES[draft.frequency]()}</InputGroupText>
+                <InputGroupText>
+                  {(valid && count === 1 ? UNIT_ONE : UNIT_MANY)[draft.frequency]()}
+                </InputGroupText>
               </InputGroupAddon>
             </InputGroup>
           </SettingRow>

@@ -435,16 +435,24 @@ def _ics_event(
 SOURCE_REF_LIMIT = {"task": 200, "event": 500}
 
 
+# Sources that name a date only within their course: a syllabus, and an announcement of the
+# platform (M09 §4.3). Their refs get the course where they are written.
+COURSE_SCOPED = ("syllabus", "lms_announcement")
+
+
 def shared_source_ref(type_: str, data: dict[str, Any], item_id: str, course_id: str | None) -> str:
     """The source of a task or event exactly as it is written (and looked up when read again).
-    Those are told apart across all of the user's (or the Program's) courses, while a syllabus
-    names a date only within its course, so its ref gets the course: importing the same syllabus
-    again, into the wizard's new course or the gradebook, finds what the first import made."""
+    Those are told apart across all of the user's (or the Program's) courses, while a syllabus or
+    an announcement names a date only within its course, so their ref gets the course: importing
+    the same syllabus again, into the wizard's new course or the gradebook, finds what the first
+    import made, and two courses' announcements of a "Midterm" on the same day make two events."""
     ref = data.get("source_ref")
     if not ref:
         ref = f"import:{item_id}"
-    elif course_id is not None and ref.startswith("syllabus:"):
-        ref = f"syllabus:{course_id}:{ref.removeprefix('syllabus:')}"
+    elif course_id is not None:
+        scope, _, rest = ref.partition(":")
+        if scope in COURSE_SCOPED and rest:
+            ref = f"{scope}:{course_id}:{rest}"
     return ref[: SOURCE_REF_LIMIT[type_]]
 
 

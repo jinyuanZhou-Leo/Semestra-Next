@@ -2,11 +2,13 @@
 
 The user sets an amount in US dollars, or none (no limit, the default). What counts is the
 estimated cost of this calendar month's calls in the user's own time zone
-(`academics.zone.home_zone`); models without a known price, the models this server runs itself and
-the server's own provider (the operator's key, not the user's money) neither count nor stop. Once
-the month's cost reaches the limit, calls made with `background=True` (work no one asked for just
-now: files a sync brings, rebuilding the search index, Auto Dream, rewording Sem's suggested
-questions) raise `ai.usage_limit_reached`; what the user starts themselves still runs. The next
+(`academics.zone.home_zone`). The models this server runs itself and the server's own provider (the
+operator's key, not the user's money) neither count nor stop, and nor do models known to be free.
+A model without a known price is not free: its calls add nothing to the sum (there is no estimate)
+but still stop. Once the month's cost reaches the limit, calls made with `background=True` (work
+no one asked for just now: files a sync brings, rebuilding the search index, reading announcements,
+Auto Dream, rewording Sem's suggested questions) raise `ai.usage_limit_reached`; what the user
+starts themselves still runs. The next
 month they run again by themselves: each of them is retried on its own schedule.
 """
 
@@ -20,8 +22,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
-from semestra.modules.ai.adapters.base import Endpoint
+from semestra.modules.ai import catalog
 from semestra.modules.ai.models import AiUsageEvent
+from semestra.modules.ai.resolve import Resolved
 from semestra.modules.ai.schemas import UsageLimit
 from semestra.modules.settings import register_settings
 from semestra.modules.settings import service as settings_service
@@ -102,10 +105,15 @@ async def paused(ctx: Ctx) -> bool:
     return await _spent(ctx.db, ctx.user_id, _month(ctx.now, await _zone(ctx))) >= limit
 
 
-async def check_background(ctx: Ctx, endpoint: Endpoint) -> None:
+async def check_background(ctx: Ctx, resolved: Resolved) -> None:
     """Raises `ai.usage_limit_reached` when this month's cost has reached the user's limit and the
-    call would go to one of the user's own providers."""
-    if endpoint.provider_id is not None and await paused(ctx):
+    call would go to one of the user's own providers with a model not known to be free."""
+    endpoint = resolved.endpoint
+    if endpoint.provider_id is None or catalog.is_free(
+        endpoint.kind, endpoint.base_url, resolved.model, ctx.now
+    ):
+        return
+    if await paused(ctx):
         raise AppError("ai.usage_limit_reached", 429)
 
 

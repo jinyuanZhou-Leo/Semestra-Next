@@ -11,6 +11,8 @@ answers deterministically:
   (`value`, `quote`, `page`, `confidence`) are filled from the document text in the request: lines
   with a date or a percentage become the items, quoted verbatim with their `[page N]`; lines
   with a weekday and hours ("Office hours: Ada, Wed 15:00-16:00, BA 4120") become weekly meetings.
+  An announcement's changes (M09 §4.3) name the listed items by key: a sentence with an item's
+  title and a day, time or room changes it ("Lab 3 is extended to Monday 23:59").
 - Images (vision, OCR): a few lines of Markdown with LaTeX formulas.
 - Embeddings: hashed bag of words, so texts sharing words are close.
 
@@ -270,6 +272,107 @@ class Filler:
         return row.title if row else self.rows[0].title
 
 
+# --- what an announcement changes (M09 §4.3) ----------------------------------------------------
+
+LISTED = re.compile(r"^- ([ATCEL]\d+): (.+?)(?: \((.*)\))?$", re.M)
+DAY_WORDS = r"(?:next |this )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+DAY_TEXT = re.compile(rf"\b{DAY_WORDS}\b", re.I)
+TIME = re.compile(r"\b([01]?\d|2[0-3]):([0-5]\d)\b")
+ROOM = re.compile(r"\bin ([A-Z]{2,}\s?\d{2,})")
+NEW = re.compile(
+    r"\b(review session|extra (?:class|session|lecture)|make-?up (?:class|quiz))\b", re.I
+)
+
+
+def _is_announcement_schema(schema: Json) -> bool:
+    defs = schema.get("$defs", {}) | schema.get("definitions", {})
+    return set(schema.get("properties", {})) == {"changes"} and any(
+        "class_day_text" in d.get("properties", {}) for d in defs.values()
+    )
+
+
+def _leaf(value: Any, quote: str) -> Json:
+    if value is None:
+        return {"value": None, "quote": "", "page": 0, "confidence": 0}
+    return {"value": value, "quote": quote[:200], "page": 1, "confidence": 0.9}
+
+
+def _change_fields(schema: Json) -> Json:
+    """Each field of a change, empty: null, or "" for text."""
+    defs = schema.get("$defs", {}) | schema.get("definitions", {})
+    props = next(
+        d["properties"] for d in defs.values() if "class_day_text" in d.get("properties", {})
+    )
+    out: Json = {}
+    for name, ref in props.items():
+        node = Filler(schema, "").resolve(ref)
+        value = node.get("properties", {}).get("value", {})
+        text = value.get("type") == "string" and "format" not in value
+        out[name] = {"value": "" if text else None, "quote": "", "page": 0, "confidence": 0}
+    return out
+
+
+def _announcement_changes(listing: str, text: str, empty: Json) -> Json:
+    """The changes a teacher's announcement makes to the listed items, read by plain matching:
+    a sentence naming an item's title with a day, time or room changes that item (a class:
+    "no lecture"/"cancelled" with a weekday); "review session" and the like on a day is a new
+    event. Keys and wording follow the instructions, so the import review shows real items."""
+    listed = [(m.group(1), m.group(2).strip()) for m in LISTED.finditer(listing)]
+    sentences = [
+        s.strip()
+        for line in _lines(text)
+        if not line.lstrip().startswith("[")
+        for s in re.split(r"(?<=[.!?])\s+", line)
+        if s.strip()
+    ]
+    changes: list[Json] = []
+    for sentence in sentences:
+        lower = sentence.lower()
+        day = DAY_TEXT.search(sentence)
+        full = DATE.search(sentence)
+        clock = TIME.search(sentence)
+        room = ROOM.search(sentence)
+        later = any(w in lower for w in ("extend", "extension", "postpone", "pushed back"))
+        shift = "later" if later else "earlier" if "moved up" in lower else None
+        fields = {
+            "day_text": _leaf(day.group(0) if day else None, sentence),
+            "day": _leaf(full.group(1) if full else None, sentence),
+            "start_time": _leaf(
+                f"{int(clock.group(1)):02d}:{clock.group(2)}" if clock else None, sentence
+            ),
+            "location": _leaf(room.group(1) if room else None, sentence),
+            "shift": _leaf(shift, sentence),
+        }
+        if match := NEW.search(sentence):
+            if day or full:
+                changes.append(
+                    {"kind": _leaf("new_event", sentence), "item": _leaf(None, sentence),
+                     "title": _leaf(match.group(1).capitalize(), sentence)} | fields
+                )  # fmt: skip
+            continue
+        if re.search(r"\b(no (?:lecture|class|tutorial|lab)|(?:lecture|class) is cancel)", lower):
+            classes = [key for key, _ in listed if key.startswith("C")]
+            if classes and day:
+                changes.append({
+                    "kind": _leaf("class_cancelled", sentence),
+                    "item": _leaf(classes[0], sentence),
+                    "class_day_text": _leaf(day.group(0), sentence),
+                })  # fmt: skip
+            continue
+        if not (day or full or clock or room):
+            continue
+        for key, title in listed:
+            if key[0] in "CL" or title.lower() not in lower:
+                continue
+            kind = "event_changed" if key[0] == "E" else "deadline"
+            changes.append({"kind": _leaf(kind, sentence), "item": _leaf(key, sentence)} | fields)
+            break
+    # Every field is answered (strict structured output): the ones not read are empty.
+    return {
+        "changes": [empty | {k: v for k, v in c.items() if v["value"] is not None} for c in changes]
+    }
+
+
 # --- answers ------------------------------------------------------------------------------------
 
 
@@ -335,6 +438,12 @@ def reply(body: Json) -> tuple[Json, str]:
     if fmt.get("type") == "json_schema":
         schema = fmt["json_schema"].get("schema", {})
         text = "\n".join(_text(m.get("content")) for m in messages if m.get("role") == "user")
+        if _is_announcement_schema(schema):
+            system = "\n".join(
+                _text(m.get("content")) for m in messages if m.get("role") == "system"
+            )
+            content = _announcement_changes(system, text, _change_fields(schema))
+            return {"role": "assistant", "content": json.dumps(content)}, "stop"
         return {
             "role": "assistant",
             "content": json.dumps(Filler(schema, text).fill(schema)),

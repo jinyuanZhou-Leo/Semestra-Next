@@ -21,7 +21,6 @@ import { PRIORITY_NAMES } from '../components/priority'
 import { TaskLinks } from '../components/TaskLinks'
 import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
 import { NOTES_MAX, TITLE_MAX } from '../limits'
-import { coursesForList, listsForCourse } from '../term-rule'
 import { RepeatSelect } from './RepeatSelect'
 
 const NONE = ''
@@ -53,15 +52,6 @@ export function TaskSheet({
   // An assessment's task follows it: title, date and course change in the gradebook.
   const managed = task.assessment_id !== null
   const done = draft.completed_at !== null
-  // Only the combinations the server accepts (M05 §3): the list limits the courses, and back.
-  const courseChoices = coursesForList(
-    courses,
-    lists.find((l) => l.id === draft.list_id),
-  )
-  const listChoices = listsForCourse(
-    lists,
-    courses.find((c) => c.id === draft.course_id),
-  )
   // A change shows at once; one that is not saved (the error toasts) is taken back.
   const save = (body: TaskUpdateInputBody) => {
     const before = draft
@@ -155,7 +145,7 @@ export function TaskSheet({
                   onChange={(event) => save({ course_id: event.target.value || null })}
                 >
                   <NativeSelectOption value={NONE}>{m.tasks_course_none()}</NativeSelectOption>
-                  {courseChoices.map((course) => (
+                  {courses.map((course) => (
                     <NativeSelectOption key={course.id} value={course.id}>
                       {courseLabel(course)}
                     </NativeSelectOption>
@@ -193,7 +183,7 @@ export function TaskSheet({
                   }}
                 >
                   <NativeSelectOption value={NONE}>{m.tasks_view_inbox()}</NativeSelectOption>
-                  {listChoices.map((list) => (
+                  {lists.map((list) => (
                     <NativeSelectOption key={list.id} value={list.id}>
                       {list.name}
                     </NativeSelectOption>
