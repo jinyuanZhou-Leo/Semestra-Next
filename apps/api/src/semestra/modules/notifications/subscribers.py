@@ -43,8 +43,10 @@ async def on_job_finished(ctx: Ctx, event: Event) -> None:
         service.notify_after_commit(ctx, message, user_id=event.user_id)
 
 
-# An import that has been read (with or without a job), or could not be (whatever the reason);
-# the notification opens it where it stands.
+# An import read in the background (a syllabus, a screenshot, pasted text), once it has been read
+# or could not be; the notification opens it where it stands. One read at once (an ICS file, the
+# assistant's own) is in front of the user already, and one the app starts itself (the changes an
+# announcement makes, M09 §4.3) is shown by the LMS sync's status line, not pushed.
 _IMPORTS = {"ready": "import_ready", "failed": "import_failed"}
 
 
@@ -52,7 +54,7 @@ _IMPORTS = {"ready": "import_ready", "failed": "import_failed"}
 @events.subscribe("imports.session.failed")
 async def on_import_read(ctx: Ctx, event: Event) -> None:
     kind = _IMPORTS.get(str(event.data.get("status")))
-    if event.user_id is None or kind is None:
+    if event.user_id is None or kind is None or not event.data.get("background"):
         return
     session_id, program_id = event.data.get("session_id"), event.data.get("program_id")
     message = Message(

@@ -40,7 +40,15 @@ def can_move(current: str, to: SessionStatus) -> bool:
 
 
 def event_data(row: ImportsSession) -> dict[str, Any]:
-    return {"session_id": row.id, "program_id": row.program_id, "status": row.status}
+    """`background`: the import is (or was) read by a background job, which the user may not
+    wait for (M18 tells them when it is done); one read at once, or started by the app itself,
+    is not."""
+    return {
+        "session_id": row.id,
+        "program_id": row.program_id,
+        "status": row.status,
+        "background": row.job_id is not None,
+    }
 
 
 async def announce(ctx: Ctx, row: ImportsSession, extra: dict[str, Any] | None = None) -> None:
