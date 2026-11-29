@@ -657,3 +657,20 @@ def test_course_codes_in_titles():
     assert course_for_title("MAT135 quiz", courses) is None  # two courses start with it
     assert course_for_title("MAT135H5作业", courses) == "b"
     assert course_for_title("call mom", courses) is None
+
+
+async def test_a_reminder_past_its_repeat_end_lands_without_the_repeat(
+    app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None, clock: Clock
+):
+    s = await setup(client)
+    pid = s["program"]
+    device = await connect(app, client, pid)
+    inbox = (await device.lists())["Inbox"]["href"]
+    body = vtodo(
+        "R-9",
+        "Reading",
+        "DUE;TZID=America/Toronto:20260327T170000",
+        "RRULE:FREQ=WEEKLY;UNTIL=20260320T035959Z",
+    )
+    assert (await device.request("PUT", f"{inbox}R-9.ics", body)).status_code == 201
+    assert (await tasks(client, pid))["Reading"]["repeat"] is None

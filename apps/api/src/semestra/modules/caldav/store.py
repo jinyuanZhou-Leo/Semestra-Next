@@ -424,7 +424,11 @@ def _tags(header: str) -> set[str]:
 
 
 def _repeat(fields: vtodo.TodoFields) -> Repeat | None:
+    """The reminder's repeat; none once its end date is past the due date (the repeat is over)."""
     if fields.repeat is None:
+        return None
+    until, due = fields.repeat.until, fields.due_date
+    if until is not None and due is not None and until < due:
         return None
     rule = rules.rule_text(fields.repeat)
     return tasks.repeat_out(rule)

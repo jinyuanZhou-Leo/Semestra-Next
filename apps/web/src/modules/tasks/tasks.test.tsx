@@ -1,5 +1,5 @@
 import type { Task, TaskList } from '@semestra/api-client'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
@@ -8,6 +8,7 @@ import { gradebook } from '@/modules/grading/test-data'
 import { ImportHost } from '@/modules/imports/components/ImportHost'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { SidebarProvider } from '@/ui/sidebar'
+import { Dialog, DialogContent, DialogTitle } from '@/ui/dialog'
 import CounterCard from './cards/CounterCard'
 import NewTaskButton from './cards/NewTaskButton'
 import TodayCard from './cards/TodayCard'
@@ -630,6 +631,19 @@ test('"every …" in a new title makes it repeat, due on the next of its days', 
   })
 })
 
+/** Picks a day in the calendar of the popover a button just opened. */
+async function pickDay(day: RegExp, { nextMonth = false } = {}) {
+  const popover = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>('[data-slot="popover-content"]')
+    if (!el) throw new Error('no calendar open')
+    return el
+  })
+  if (nextMonth) {
+    await userEvent.click(within(popover).getByRole('button', { name: /next month/i }))
+  }
+  await userEvent.click(within(popover).getByRole('button', { name: day }))
+}
+
 test('the custom repeat dialog keeps a new task open while it is used', async () => {
   renderTasksPage()
   await screen.findByText('Lab report')
@@ -640,12 +654,120 @@ test('the custom repeat dialog keeps a new task open while it is used', async ()
   await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Custom…' }))
   const dialog = await screen.findByRole('dialog', { name: 'Repeat' })
   await userEvent.click(within(dialog).getByRole('button', { name: 'Month' }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'End repeat' }))
+  await pickDay(/ 24/, { nextMonth: true })
+  expect(within(dialog).getByRole('button', { name: 'End repeat' }).textContent).toMatch(/24/)
   await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Repeat' })).toBeNull())
   expect(screen.getByRole('textbox', { name: 'New task' })).toBeTruthy()
   await userEvent.type(screen.getByRole('textbox', { name: 'New task' }), '{Enter}')
   await waitFor(() => expect(log.creates).toHaveLength(1))
-  expect(log.creates[0]).toMatchObject({ repeat: { frequency: 'monthly' } })
+  expect(log.creates[0]).toMatchObject({
+    repeat: { frequency: 'monthly', until: expect.stringMatching(/-24$/) },
+  })
+})
+
+test('an open row stays open through its custom repeat dialog, even a click on its backdrop', async () => {
+  items = [task({ id: 't1', title: 'Weekly reading', due_date: '2026-01-16' })]
+  renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Weekly reading' }))
+  const row = within(screen.getByRole('textbox', { name: 'Title' }).closest('li')!)
+  await userEvent.click(row.getByRole('button', { name: 'Repeat' }))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Custom…' }))
+  await screen.findByRole('dialog', { name: 'Repeat' })
+  // The backdrop closes the dialog only.
+  await userEvent.click(document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!)
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Repeat' })).toBeNull())
+  expect(screen.getByRole('textbox', { name: 'Title' })).toBeTruthy()
+  await userEvent.click(row.getByRole('button', { name: 'Repeat' }))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Custom…' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Repeat' })
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(log.updates).toHaveLength(1))
+  expect(log.updates[0]).toEqual({
+    id: 't1',
+    body: { repeat: { frequency: 'weekly', interval: 1, weekdays: [], until: null } },
+  })
+  expect(screen.getByRole('textbox', { name: 'Title' })).toBeTruthy()
+})
+
+test('a dialog opened elsewhere closes the open row, saving it', async () => {
+  renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Lab report' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), ' v2')
+  render(
+    <Dialog open>
+      <DialogContent>
+        <DialogTitle>Elsewhere</DialogTitle>
+      </DialogContent>
+    </Dialog>,
+  )
+  await userEvent.click(await screen.findByRole('heading', { name: 'Elsewhere' }))
+  await waitFor(() => expect(log.updates).toEqual([{ id: 't2', body: { title: 'Lab report v2' } }]))
+  expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull()
+})
+
+test('moving the due date past the end of its repeat ends the repeat', async () => {
+  items = [
+    task({
+      id: 't1',
+      title: 'Weekly reading',
+      due_date: '2026-01-16',
+      repeat: { frequency: 'weekly', interval: 1, weekdays: [], until: '2026-01-23' },
+    }),
+  ]
+  renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Weekly reading' }))
+  const row = within(screen.getByRole('textbox', { name: 'Title' }).closest('li')!)
+  await userEvent.click(row.getByRole('button', { name: /Jan 16/ }))
+  await pickDay(/January 20/)
+  await waitFor(() => expect(log.updates).toHaveLength(1))
+  expect(log.updates[0]).toEqual({ id: 't1', body: { due_date: '2026-01-20' } })
+  await userEvent.click(row.getByRole('button', { name: /Jan 20/ }))
+  await pickDay(/January 30/)
+  await waitFor(() => expect(log.updates).toHaveLength(2))
+  expect(log.updates[1]).toEqual({ id: 't1', body: { due_date: '2026-01-30', repeat: null } })
+})
+
+test('the details set and clear when a repeat ends', async () => {
+  items = [
+    task({
+      id: 't1',
+      title: 'Weekly reading',
+      due_date: '2026-01-16',
+      repeat: { frequency: 'weekly', interval: 1, weekdays: [], until: null },
+    }),
+  ]
+  renderTasksPage()
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'More actions for Weekly reading' }),
+  )
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  const end = within(sheet).getByRole('button', { name: 'End repeat' })
+  expect(end.textContent).toMatch(/Never/)
+  await userEvent.click(end)
+  await pickDay(/January 30/)
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(log.updates).toHaveLength(1))
+  expect(log.updates[0]).toEqual({
+    id: 't1',
+    body: { repeat: { frequency: 'weekly', interval: 1, weekdays: [], until: '2026-01-30' } },
+  })
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Details' })).toBeNull())
+
+  await userEvent.click(screen.getByRole('button', { name: 'More actions for Weekly reading' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const again = await screen.findByRole('dialog', { name: 'Details' })
+  await userEvent.click(within(again).getByRole('button', { name: 'End repeat' }))
+  const popover = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!
+  await userEvent.click(await within(popover).findByRole('button', { name: 'Never' }))
+  await userEvent.click(within(again).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(log.updates).toHaveLength(2))
+  expect(log.updates[1]).toEqual({
+    id: 't1',
+    body: { repeat: { frequency: 'weekly', interval: 1, weekdays: [], until: null } },
+  })
 })
 
 test('tasks in no list are called Unsorted', async () => {

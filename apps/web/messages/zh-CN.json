@@ -3789,6 +3789,7 @@
   "tasks_repeat_end": "结束重复",
   "tasks_repeat_end_never": "永不",
   "error_tasks_repeat_needs_due": "设置重复需要先选日期。",
+  "error_tasks_repeat_ends_before_due": "结束重复不能早于截止日期。",
   "error_tasks_repeat_needs_open": "已完成的待办不能设置重复。",
   "error_tasks_repeat_continues": "这个重复已在之后的待办中继续。",
   "tasks_repeat_weekly_on": "每{weekdays}",

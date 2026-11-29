@@ -1,24 +1,25 @@
-import { type RefObject, useEffect, useEffectEvent } from 'react'
+import { type RefObject, type SyntheticEvent, useEffect, useEffectEvent } from 'react'
 
 /**
- * Layers opened from a row (menus, the calendar, the custom repeat dialog and its backdrop):
- * they render outside the row, but clicks and focus in them stay "inside" it.
+ * The row each press and focus passed through in React's tree. A layer a row opens (a menu, the
+ * calendar, the custom repeat dialog and its backdrop) is portaled out of the row in the page, but
+ * its events still pass through the row in React's tree, so ownership, not the kind of layer,
+ * decides what is "inside" a row: a layer opened elsewhere (the command palette) is outside.
  */
-const POPUPS = [
-  'popover-content',
-  'dropdown-menu-content',
-  'dropdown-menu-sub-content',
-  'select-content',
-  'dialog-content',
-  'dialog-overlay',
-]
-  .map((slot) => `[data-slot="${slot}"]`)
-  .join(',')
+const passedRow = new WeakMap<Event, Element>()
+
+function markRow(event: SyntheticEvent<HTMLElement>) {
+  passedRow.set(event.nativeEvent, event.currentTarget)
+}
+
+/** Spread on the row element that `useEditorExit` watches. */
+export const editorRowProps = { onPointerDownCapture: markRow, onFocusCapture: markRow }
 
 /**
- * How a row open for editing closes (M05 §5.1): a click outside it (not in one of its popups) or
- * tabbing away calls `onLeave`; Esc anywhere in the row calls `onEscape`. A popup takes its own
- * Esc first, and a time field uses Esc to undo just the time.
+ * How a row open for editing closes (M05 §5.1): a click outside it (not in a layer it opened) or
+ * moving focus away calls `onLeave`; Esc anywhere in the row calls `onEscape`. A popup takes its
+ * own Esc first, and a time field uses Esc to undo just the time. The row element carries
+ * `editorRowProps`.
  */
 export function useEditorExit(
   rowRef: RefObject<HTMLElement | null>,
@@ -30,45 +31,44 @@ export function useEditorExit(
     event.preventDefault()
     onEscape()
   })
-  const leave = useEffectEvent((target: EventTarget | null, row: HTMLElement) => {
-    if (target instanceof Node && row.contains(target)) return
-    if (target instanceof Element && target.closest(POPUPS)) return
-    onLeave()
-  })
+  const leave = useEffectEvent(() => onLeave())
   useEffect(() => {
     const row = rowRef.current
     if (!row) return
     // Closing on the click, not the press: closing on the press would shift the rows below
-    // under the pointer, and the click meant for another row's title would miss it.
-    let pressed = false
+    // under the pointer, and the click meant for another row's title would miss it. The press
+    // has been through React's tree by the time of the click, so it tells where the click began.
+    let press: PointerEvent | null = null
     let popupWasOpen = false
-    const onPointerDown = () => {
-      pressed = true
+    const onPointerDown = (event: PointerEvent) => {
+      press = event
       popupWasOpen = row.querySelector('[aria-expanded="true"]') !== null
     }
-    const onPointerUp = () => {
-      pressed = false
-    }
     const onClick = (event: MouseEvent) => {
+      const began = press
+      press = null
+      // A click from the keyboard moved no pointer: focus already told whether it left.
+      if (began === null) return
+      const inside =
+        passedRow.get(began) === row || (event.target instanceof Node && row.contains(event.target))
       // The first click outside an open menu or calendar only closes that popup.
-      if (!popupWasOpen) leave(event.target, row)
+      if (!inside && !popupWasOpen) leave()
       popupWasOpen = false
     }
-    // Tabbing away; focus moved by a press is left to the click.
-    const onFocusOut = (event: FocusEvent) => {
-      if (!pressed && event.relatedTarget) leave(event.relatedTarget, row)
+    // Focus moved by the keyboard (or a layer opened elsewhere); a press is left to its click.
+    // Listened to after React's tree has seen the focus, so its owner is known.
+    const onFocusIn = (event: FocusEvent) => {
+      if (press === null && passedRow.get(event) !== row) leave()
     }
     document.addEventListener('pointerdown', onPointerDown, true)
-    document.addEventListener('pointerup', onPointerUp, true)
     document.addEventListener('click', onClick, true)
-    row.addEventListener('focusout', onFocusOut)
+    document.addEventListener('focusin', onFocusIn)
     row.addEventListener('keydown', escape)
     return () => {
       row.removeEventListener('keydown', escape)
       document.removeEventListener('pointerdown', onPointerDown, true)
-      document.removeEventListener('pointerup', onPointerUp, true)
       document.removeEventListener('click', onClick, true)
-      row.removeEventListener('focusout', onFocusOut)
+      document.removeEventListener('focusin', onFocusIn)
     }
   }, [rowRef])
 }

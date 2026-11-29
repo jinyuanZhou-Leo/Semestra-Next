@@ -417,6 +417,14 @@ def _check_due(due_date: date | None, due_time: time | None, repeat: str | None 
         raise AppError("tasks.invalid_due", 422)
     if repeat is not None and due_date is None:
         raise AppError("tasks.repeat_needs_due", 422)
+    if repeat is not None and due_date is not None and _ended_before(repeat, due_date):
+        raise AppError("tasks.repeat_ends_before_due", 422)
+
+
+def _ended_before(repeat: str, due_date: date) -> bool:
+    """The repeat's end date is before `due_date`: the task is past it."""
+    rule = rules.parse_rule(repeat)
+    return rule is not None and rule.until is not None and rule.until < due_date
 
 
 async def create_task_row(
@@ -581,8 +589,11 @@ async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
         )
     due_date, due_time = _resolved_due(row, inp)
     repeat_rule = repeat_text(inp.repeat) if "repeat" in sent else row.repeat_rule
-    if due_date is None and "repeat" not in sent:
-        # Clearing the date ends the repeat, as it clears the time.
+    if "repeat" not in sent and (
+        due_date is None or (repeat_rule is not None and _ended_before(repeat_rule, due_date))
+    ):
+        # Clearing the date ends the repeat, as it clears the time; so does moving it past the
+        # repeat's end date (M05 §3.4).
         repeat_rule = None
     _check_due(due_date, due_time, repeat_rule)
     course_id = inp.course_id if "course_id" in sent else row.course_id

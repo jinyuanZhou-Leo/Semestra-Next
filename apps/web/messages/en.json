@@ -3789,6 +3789,7 @@
   "tasks_repeat_end": "End repeat",
   "tasks_repeat_end_never": "Never",
   "error_tasks_repeat_needs_due": "A repeat needs a due date.",
+  "error_tasks_repeat_ends_before_due": "A repeat can't end before the task is due.",
   "error_tasks_repeat_needs_open": "A completed task can't repeat.",
   "error_tasks_repeat_continues": "This repeat continues in a later task.",
   "tasks_repeat_weekly_on": "Every {weekdays}",
