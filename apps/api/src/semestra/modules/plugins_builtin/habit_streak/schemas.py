@@ -8,8 +8,12 @@ PLUGIN_ID = "habit-streak"
 CARD_IDS = ("habit.ring",)
 
 # Defaults of the card settings (M14 §2); the card's zod schema uses the same values.
+DEFAULT_NAME = ""
+DEFAULT_ICON = "target"
+DEFAULT_COLOR = "primary"
 DEFAULT_GOAL = "daily"
 DEFAULT_WEEKLY_TARGET = 3
+DEFAULT_SHOW_TOAST = True
 # The daily reminder (M18) is off until the card turns it on.
 DEFAULT_REMIND_AT = "20:00"
 # Check-ins may be changed for today and the seven days before it.
@@ -64,3 +68,22 @@ class HabitStreakGet(BaseModel):
     today: dt.date = Field(description="Today in the Program's time zone")
     week_start: Literal[1, 7] = Field(description="First day of the week: 1 Monday, 7 Sunday")
     checked_today: bool
+
+
+class HabitListInput(BaseModel):
+    program_id: Annotated[str, Field(min_length=1, max_length=64)] = Field(
+        description="Program id; habit cards on any of its boards are listed"
+    )
+
+
+class HabitSummary(BaseModel):
+    instance_id: str
+    name: str = Field(description="What the user named the habit; empty when unnamed")
+    icon: str
+    color: str
+    show_toast: bool = Field(description="Whether reaching a streak milestone is announced")
+    stats: HabitStreakGet
+
+
+class HabitList(BaseModel):
+    items: list[HabitSummary]

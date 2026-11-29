@@ -18,3 +18,15 @@ export type MeetingImportSource = {
 }
 
 export const MEETING_IMPORT_SOURCES = 'schedule.meetingImportSources'
+
+/**
+ * A section of the phone's Today (M17 §4.3), between today's classes and the tasks: habits to
+ * check in. Shown only for today, not for other days of the week strip.
+ */
+export type MobileTodaySection = {
+  id: string
+  order: number
+  component: ComponentType<{ programId: string }>
+}
+
+export const MOBILE_TODAY_SECTIONS = 'schedule.mobileTodaySections'

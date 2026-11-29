@@ -10331,6 +10331,62 @@
         }
       }
     },
+    "/programs/{program_id}/habits": {
+      "get": {
+        "tags": [
+          "habit"
+        ],
+        "summary": "List the Program's habits with today's state and streaks.",
+        "description": "Use to see which habits the user tracks and whether each is done today. Each\ncomes with its card's instance_id for habit.checkin.set.",
+        "operationId": "habitHabitList",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          },
+          {
+            "personalAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "program_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Program id; habit cards on any of its boards are listed",
+              "title": "Program Id"
+            },
+            "description": "Program id; habit cards on any of its boards are listed"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HabitList"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/habit/instances/{instance_id}/stats": {
       "get": {
         "tags": [
@@ -30513,6 +30569,22 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HabitList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HabitSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "HabitList"
+      },
       "HabitStreakGet": {
         "properties": {
           "goal": {
@@ -30586,6 +30658,45 @@
           "checked_today"
         ],
         "title": "HabitStreakGet"
+      },
+      "HabitSummary": {
+        "properties": {
+          "instance_id": {
+            "type": "string",
+            "title": "Instance Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "What the user named the habit; empty when unnamed"
+          },
+          "icon": {
+            "type": "string",
+            "title": "Icon"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "show_toast": {
+            "type": "boolean",
+            "title": "Show Toast",
+            "description": "Whether reaching a streak milestone is announced"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/HabitStreakGet"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instance_id",
+          "name",
+          "icon",
+          "color",
+          "show_toast",
+          "stats"
+        ],
+        "title": "HabitSummary"
       },
       "Health": {
         "properties": {

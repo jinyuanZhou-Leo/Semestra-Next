@@ -3768,5 +3768,7 @@
   "mobile_sync_title": "Sync",
   "mobile_sync_pending": "{count} to review",
   "mobile_sync_import_on_computer": "New assignments are imported on a computer, where you review them.",
-  "mobile_sync_nothing": "Nothing to review"
+  "mobile_sync_nothing": "Nothing to review",
+  "mobile_habits": "Habits",
+  "capability_habit_habit_list_title": "List habits"
 }
