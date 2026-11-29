@@ -58,6 +58,9 @@ class Table:
     id_column: str | None = "id"
     # Columns that never leave the server (secrets, health state).
     exclude: tuple[str, ...] = ()
+    # Columns holding an id that groups rows, not a row's: a new one on import (the same new one
+    # for the same old one), so a backup merged into the account that made it stays apart.
+    group_ids: tuple[str, ...] = ()
     # False: purged with the account, but neither exported nor touched by a "replace" import.
     exported: bool = True
     # Preference rows (all, or those where `column == value`): imported only when asked, and
@@ -215,7 +218,9 @@ class TableAdapter:
             if key not in row:
                 continue
             value = row[key]
-            if key not in table.refs and key != table.id_column:
+            if key in table.group_ids:
+                value = id_map.setdefault(value, new_id()) if isinstance(value, str) else None
+            elif key not in table.refs and key != table.id_column:
                 value = (
                     remap_value(value, id_map)
                     if (_is_json(column) or isinstance(value, str))
