@@ -5,6 +5,6 @@
 <!-- area: overview -->
 <!-- improved -->
 <!-- en -->
-The add card dialog now shows every size a card comes in and what each card does, and keeps its size while you search.
+Add card now shows a live preview of each card with this page's data. Swipe through its sizes and add it at the one you want.
 <!-- zh -->
-添加卡片对话框会显示每张卡片支持的尺寸和用途，搜索时对话框大小保持不变。
+添加卡片时可以用本页数据实时预览，左右滑动切换尺寸，选好后直接添加。

@@ -55,6 +55,7 @@ export default defineModule({
   cards: [{
     id: 'hello.note', scopes: ['program','term','course','today'],
     title, icon, sizes: ['s','m','l'], defaultSize: 'm',
+    description: m.hello_card_description,   // one sentence shown in "Add card"
     component: preloadable(...),
     prefetch: (scope, queryClient) => ...,   // optional: start the card's data with its code (queryClient.prefetchQuery)
     settings: () => import('./schema'),   // optional: loads with the card, see below
@@ -62,6 +63,7 @@ export default defineModule({
     headerActions: ...,        // card header actions (the counter's "reset"); the host shows them on hover
     keepTitleWhenSmall: true,  // optional: keep the title row at size s (hidden by default)
     bleed: true,               // optional: content fills the card edge to edge, no title row at any size
+    preview: false,            // optional: the content needs the card's own saved data, so "Add card" previews it as an empty card with its icon
   }],
   settingsSections: [{ id, level: 'account', pluginId, title, order, namespace: 'plugin.hello-note' }],
   statusItems: [{ id, order, load: () => import('./status').then((line) => line.useStatus) }],   // sidebar status bar (Pomodoro shows the running timer here)

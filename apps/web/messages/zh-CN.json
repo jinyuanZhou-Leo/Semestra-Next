@@ -2705,7 +2705,7 @@
   "lms_unbind_description": "“{title}”和保存的老师评语保持不变，不再跟随 {provider} 上的作业同步。",
   "lms_unbind_confirm": "解除绑定",
   "lms_card_announcements": "公告",
-  "lms_card_announcements_description": "学习平台上的最新课程公告。",
+  "lms_card_announcements_description": "LMS 上的最新课程公告。",
   "lms_announcements_empty": "暂无公告",
   "lms_announcements_page_title": "公告",
   "lms_announcements_no_match": "没有匹配的公告",

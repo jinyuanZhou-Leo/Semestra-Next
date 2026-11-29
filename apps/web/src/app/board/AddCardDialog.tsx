@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { WheelGesturesPlugin } from 'embla-carousel-wheel-gestures'
-import { Plus, SearchX, X } from 'lucide-react'
+import { Plus, Search, SearchX, X } from 'lucide-react'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
@@ -233,6 +233,9 @@ export function AddCardDialog({
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={clearOnEscape(query, () => setQuery(''))}
               />
+              <InputGroupAddon>
+                <Search aria-hidden />
+              </InputGroupAddon>
               <InputGroupAddon align="inline-end">
                 {query ? (
                   <InputGroupButton
@@ -248,13 +251,13 @@ export function AddCardDialog({
             {/* Keyed by the search: a new one starts at the top, and the bar measures the new list. */}
             <ScrollArea key={needle} className="-mx-2 min-h-0 flex-1">
               <div className="space-y-4 px-2 pb-2">
-                {groups.map(({ module, cards }) => (
+                {groups.map(({ module, cards: listed }) => (
                   <section key={module.id} aria-label={module.name()}>
                     <h3 className="mb-1 px-2 text-xs font-medium text-muted-foreground">
                       {module.name()}
                     </h3>
                     <ul className="space-y-0.5">
-                      {cards.map((item) => (
+                      {listed.map((item) => (
                         <li key={item.id}>
                           <button
                             type="button"
