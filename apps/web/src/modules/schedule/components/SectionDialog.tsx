@@ -12,6 +12,7 @@ import {
   settingsTableFeatures,
 } from '@/app/settings'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { WeekdayPicker } from '@/components/WeekdayPicker'
 import { toastError } from '@/lib/errors'
 import { TIME_INPUT } from '@/lib/time-input'
 import { m } from '@/paraglide/messages'
@@ -41,7 +42,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { typeName } from '../labels'
 import { invalidateSchedule, useEventTypes } from '../queries'
 import { nextSectionCode, wholeTerm } from '../sections'
-import { weekdayName } from '../time'
 
 /** A time row; `id` is the meeting it edits, absent for a new one. */
 type Time = {
@@ -94,26 +94,12 @@ type TimeCellProps = CellContext<typeof timeFeatures, Time>
 function WeekdayCell({ row }: TimeCellProps) {
   const { set } = useTimes()
   const t = row.original
-  const weekdays = [1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: String(d), label: weekdayName(d) }))
   return (
-    <Select
-      value={t.weekday}
-      items={weekdays}
-      onValueChange={(v) => v && set(t.key, { weekday: v })}
-    >
-      <SelectTrigger aria-label={m.schedule_weekday()} className="w-full">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          {weekdays.map((d) => (
-            <SelectItem key={d.value} value={d.value}>
-              {d.label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    <WeekdayPicker
+      aria-label={m.schedule_weekday()}
+      value={Number(t.weekday)}
+      onValueChange={(day) => set(t.key, { weekday: String(day) })}
+    />
   )
 }
 
@@ -189,7 +175,7 @@ const timeColumns = timeColumn.columns([
 ])
 
 const TIME_COLUMN_CLASS: Record<string, string> = {
-  weekday: 'w-32',
+  weekday: 'w-0',
   start: 'w-32',
   end: 'w-32',
   location: 'w-full',
@@ -418,7 +404,7 @@ export function SectionDialog({
       onOpenChangeComplete={onOpenChangeComplete}
       onOpenChange={(next) => !save.isPending && onOpenChange(next)}
     >
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-2xl">
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
             {editing ? m.schedule_section_edit() : m.schedule_section_new_title()}

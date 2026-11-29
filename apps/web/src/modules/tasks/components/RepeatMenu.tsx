@@ -2,6 +2,7 @@ import type { Task } from '@semestra/api-client'
 import { CalendarDays } from 'lucide-react'
 import { type ReactElement, type ReactNode, useState } from 'react'
 import { ChoiceControl } from '@/app/settings/choice'
+import { WeekdayPicker } from '@/components/WeekdayPicker'
 import { SettingRow, SettingsGroup } from '@/app/settings/rows'
 import { calendarLocale } from '@/lib/calendar'
 import { dayDate, isoDay } from '@/lib/day'
@@ -30,7 +31,6 @@ import {
 import { ItemSeparator } from '@/ui/item'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
-import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import {
   type Frequency,
   fullRepeat,
@@ -244,29 +244,14 @@ function RepeatForm({
               })}
             >
               {(labelId) => (
-                <ToggleGroup
+                <WeekdayPicker
                   multiple
-                  variant="outline"
-                  size="sm"
-                  spacing={1}
                   aria-labelledby={labelId}
-                  value={draft.weekdays}
-                  // At least one day: a weekly repeat falls on some day of the week.
-                  onValueChange={(days) => {
-                    if (days.length > 0) set({ weekdays: days as Weekday[] })
-                  }}
-                >
-                  {WEEKDAYS.map((day) => (
-                    <ToggleGroupItem
-                      key={day}
-                      value={day}
-                      aria-label={weekdayName(day)}
-                      className="size-8 rounded-full p-0 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                    >
-                      {weekdayName(day, 'narrow')}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
+                  value={draft.weekdays.map((day) => WEEKDAYS.indexOf(day) + 1)}
+                  onValueChange={(days) =>
+                    set({ weekdays: WEEKDAYS.filter((_, index) => days.includes(index + 1)) })
+                  }
+                />
               )}
             </SettingRow>
           </CollapsibleContent>
