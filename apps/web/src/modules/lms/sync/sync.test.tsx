@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { Popover, PopoverContent } from '@/ui/popover'
 import SyncPanel from './SyncPanel'
+import FollowButton from './FollowButton'
 import { AssessmentDialog } from '@/modules/grading/components/AssessmentDialog'
 import { assessment } from '@/modules/grading/test-data'
 import { SyncOnOpen } from './SyncOnOpen'
@@ -611,6 +612,27 @@ test('editing an assessment puts the platform value of a field that differs into
       expect.objectContaining({ due_date: '2026-11-06', due_time: '23:59' }),
     ),
   )
+})
+
+test('a platform value the form refuses stays offered, disabled, with the reason', async () => {
+  const applied = vi.fn<(value: unknown) => void>()
+  server.use(...handlers(status({ different: [MOVED] })))
+  renderWithRouter(
+    <FollowButton
+      targetId="a3"
+      field="due_at"
+      onApply={applied}
+      refuse={() => "A repeat can't end before the task is due."}
+    />,
+    undefined,
+    IN_PROGRAM,
+  )
+  const button = await screen.findByRole('button', { name: 'Use the Canvas value' })
+  expect(button).toHaveAttribute('aria-disabled', 'true')
+  await userEvent.click(button)
+  expect(applied).not.toHaveBeenCalled()
+  await userEvent.hover(button)
+  expect(await screen.findByText("A repeat can't end before the task is due.")).toBeTruthy()
 })
 
 test('new feedback opens the assignment on its submission and feedback', async () => {

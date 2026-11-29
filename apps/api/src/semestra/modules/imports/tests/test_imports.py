@@ -1357,6 +1357,45 @@ async def test_a_deadline_with_a_long_title_is_found_when_read_again(
     assert patch["data"]["changes"]["due_date"]["new"] == "2026-02-13"
 
 
+async def test_a_moved_deadline_a_repeating_to_do_cannot_take_fails_alone(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """A to-do the user made repeat can't be due past the repeat's end (M05 §3.4): that patch
+    fails on its own, with the reason, and the rest of the import is written."""
+    program_id = await api.program()
+    course = await api.course(program_id, await api.term(program_id))
+
+    async def read(*dates: tuple[str, str]) -> dict[str, Any]:
+        fake_ai.append({"important_dates": [
+            {"title": ev(title), "kind": ev("deadline"), "date": ev(date)}
+            for title, date in dates
+        ]})  # fmt: skip
+        session = await api.create(
+            program_id, source_kind="text",
+            target={"kind": "course", "course_id": course["id"]},
+            text="...", source_meta={"only": "dates"},
+        )  # fmt: skip
+        await run_jobs()
+        return await api.call("GET", f"/imports/{session['id']}")
+
+    await api.commit((await read(("Reading", "2026-02-06"), ("Lab", "2026-02-06")))["id"])
+    tasks = (await api.call("GET", f"/programs/{program_id}/tasks"))["items"]
+    by_title = {t["title"]: t for t in tasks}
+    weekly = {"frequency": "weekly", "until": "2026-02-10"}
+    await api.call("PATCH", f"/tasks/{by_title['Reading']['id']}", json={"repeat": weekly})
+    again = await read(("Reading", "2026-02-13"), ("Lab", "2026-02-13"))
+    await api.commit(again["id"])
+    done = await api.call("GET", f"/imports/{again['id']}")
+    results = {i["data"]["label"]: i["result"] for i in by_type(done, "task_patch")}
+    assert results["Reading"]["error_code"] == "tasks.repeat_ends_before_due"
+    assert results["Lab"]["error_code"] is None
+    tasks = (await api.call("GET", f"/programs/{program_id}/tasks"))["items"]
+    assert {t["title"]: t["due_date"] for t in tasks} == {
+        "Reading": "2026-02-06",
+        "Lab": "2026-02-13",
+    }
+
+
 async def test_pasted_text_dates_become_tasks_and_events(
     api: Api, fake_ai: list[dict[str, Any]], run_jobs
 ):

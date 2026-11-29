@@ -256,6 +256,15 @@ export function TaskDetail({
                       setDue(value.date, value.time?.slice(0, 5) ?? null)
                     }
                   }}
+                  // Like the calendar: not past the repeat's end.
+                  refuse={(value) =>
+                    typeof value === 'object' &&
+                    'date' in value &&
+                    draft.repeat?.until &&
+                    value.date > draft.repeat.until
+                      ? m.error_tasks_repeat_ends_before_due()
+                      : null
+                  }
                 />
               </div>
             </Field>

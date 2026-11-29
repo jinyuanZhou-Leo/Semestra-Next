@@ -114,6 +114,49 @@ async def test_imported_assignments_follow_the_platform(api: Api, fake: FakeProv
     ]
 
 
+async def test_a_date_a_repeating_to_do_cannot_take_is_asked_about_not_failed(
+    api: Api, fake: FakeProvider
+):
+    """A to-do the user made repeat can't be due past the repeat's end (M05 §3.4): the
+    platform's later date is asked about instead of followed, and the rest of the sync goes on."""
+    from semestra.modules.lms.schemas.dto import Assignment
+
+    labs = fake.course_assignments["101"]
+    labs.append(
+        Assignment(external_id="a9", name="Reading", due_at=datetime(2026, 2, 9, 17, tzinfo=UTC))
+    )
+    program_id, _ = await _course(api, "a1", "a9")
+    tasks = (await api.call("GET", f"/programs/{program_id}/tasks"))["items"]
+    reading = next(t for t in tasks if t["title"] == "Reading")
+    weekly = {"frequency": "weekly", "until": "2026-02-12"}
+    await api.call("PATCH", f"/tasks/{reading['id']}", json={"repeat": weekly})
+    labs[-1] = labs[-1].model_copy(update={"due_at": datetime(2026, 2, 20, 17, tzinfo=UTC)})
+    labs[0] = labs[0].model_copy(update={"name": "Lab 1 (revised)"})
+    status = await api.sync(program_id)
+    assert [(c["title"], c["field"]) for c in status["recent"]] == [("Lab 1 (revised)", "title")]
+    [asked] = [i for i in status["pending"] if i["kind"] == "conflict"]
+    assert asked["conflicts"] == [
+        {
+            "field": "due_at",
+            "mine": {"date": "2026-02-09", "time": "12:00:00"},
+            "platform": {"date": "2026-02-20", "time": "12:00:00"},
+            "edited": False,
+        }
+    ]
+    task = await api.call("GET", f"/tasks/{reading['id']}")
+    assert (task["due_date"], task["repeat"]["until"]) == ("2026-02-09", "2026-02-12")
+    # Taking it says why it can't be taken while the repeat ends first.
+    url = f"/lms/sync/items/{asked['id']}/fields/due_at:resolve"
+    r = await api.call("POST", url, 422, json={"choice": "platform"})
+    assert r["error"]["code"] == "tasks.repeat_ends_before_due"
+    await api.call(
+        "PATCH", f"/tasks/{reading['id']}", json={"repeat": weekly | {"until": "2026-02-27"}}
+    )
+    status = await api.call("POST", url, json={"choice": "platform"})
+    assert [i for i in status["pending"] if i["kind"] == "conflict"] == []
+    assert (await api.call("GET", f"/tasks/{reading['id']}"))["due_date"] == "2026-02-20"
+
+
 async def test_fields_the_user_does_not_follow_are_asked_about_one_by_one(
     api: Api, fake: FakeProvider
 ):

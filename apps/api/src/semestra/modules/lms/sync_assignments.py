@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 
 from semestra.core.context import Ctx
-from semestra.core.errors import not_found
+from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.modules.academics import service as academics
 from semestra.modules.grading import service as grading
@@ -182,6 +182,10 @@ def differences(ref: LmsImportedRef, local: dict[str, Any], tz: ZoneInfo) -> lis
     return out
 
 
+# What an object refuses because of its own other fields, not the value's range (`fit`).
+REFUSED_BY_OBJECT = frozenset({"tasks.repeat_ends_before_due"})
+
+
 def _args(name: str, value: Any) -> dict[str, Any]:
     """The update arguments that set one field to a value in the common form."""
     if name == "due_at":
@@ -259,7 +263,15 @@ async def _follow(
                 edited = action is Action.CONFLICT
                 conflicts[name] = {"value": p, "raw": platform[name], "edited": edited}
             case Action.APPLY:
-                await write(ctx, ref, name, p)
+                try:
+                    await write(ctx, ref, name, p)
+                except AppError as e:
+                    if e.code not in REFUSED_BY_OBJECT:
+                        raise
+                    # The object can't take it as it stands (a repeating to-do's date past the
+                    # repeat's end): asked about instead; taking it then says why.
+                    conflicts[name] = {"value": p, "raw": platform[name], "edited": False}
+                    continue
                 applied.append(await _log(ctx, ref, name, mine, p, title))
                 advance(snap, ref.target_kind, name, platform[name], tz)
                 conflicts.pop(name, None)
