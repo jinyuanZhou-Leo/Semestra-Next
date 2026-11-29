@@ -3,6 +3,42 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.9.0 (2026-11-29)
+
+### New
+
+- **General:** Search tasks, assessments and files from the command palette (⌘K), grouped by kind.
+- **General:** One color picker everywhere, with clearer colors that are easier to tell apart, a built-in custom color panel, and more colors for grade categories, habits and sticky notes.
+- **Sem:** When Sem applies an import that differs from what you already have, you can choose item by item whether to keep it or take the import.
+- **Overview & Today:** On a phone, Today has a week strip on top: swipe through weeks and tap a day to see its classes, events and tasks.
+- **Terms & courses:** On a phone, a new Courses tab shows your GPA and this term's courses; each course opens its overview, grades, files and announcements, and notifications open there.
+- **Calendar:** Filter the calendar by class type, such as showing only lectures.
+- **Calendar:** Office hours are now a class type: weekly office hours from a syllabus are imported into the timetable alongside lectures and tutorials.
+- **Tasks:** Paste an announcement or email into a new task to import the deadlines and events in it, checked before they're added.
+- **Tasks:** Tasks can repeat daily, weekly, monthly or on a custom schedule; completing one adds the next. Repeats also sync with Apple Reminders.
+- **Import:** Drag a syllabus onto a course's gradebook or overview, or a calendar file or timetable screenshot onto its schedule, to start importing it.
+- **Import:** Importing a syllabus or text again shows changed tasks and events as updates, with each old and new value to accept or leave out.
+- **Canvas:** When an announcement moves a deadline, a class or an exam, the change is listed in the sync status for you to review and import.
+- **Canvas:** On a phone, the Courses tab shows the LMS sync status, where you can sync now and handle pending changes.
+- **Plugins:** On a phone, Today lists your habits so you can check them in with a tap.
+- **AI:** Set a monthly AI spending limit. Once it is reached, background AI work pauses until next month, while everything you start yourself keeps working.
+- **API & MCP:** In MCP clients that support forms, Semestra asks you to confirm deletions, batch changes and imports, lets you pick a course when it is unclear, and lets you settle import conflicts item by item.
+
+### Improved
+
+- **Overview & Today:** Add card now shows a live preview of each card with this page's data. Swipe through its sizes and add it at the one you want.
+- **Notifications:** The daily summary now names your first class, the tasks due today and upcoming exams, and reminders for LMS assignments note when you haven't submitted yet.
+- **Notifications:** Canvas calendar events, such as tutorials, office hours and exams, now get reminders like your own events.
+
+### Fixed
+
+- **General:** Long dialogs now fit the window and scroll smoothly between their title and buttons.
+- **General:** In the command palette, Enter opens the best match instead of asking Sem when results arrive after you type.
+- **General:** Picking days of the week now looks and works the same everywhere, in the order your week starts.
+- **Tasks:** Long course and page menus scroll cleanly inside the menu, and the task row now has a single, larger more button with the flag action inside it.
+- **Import:** On a phone, opening an import's notification now reminds you to review it on a computer.
+- **Import:** Dates pasted as text now update events imported earlier from a syllabus or timetable image instead of adding duplicates.
+
 ## 2.8.0 (2026-11-27)
 
 ### New
