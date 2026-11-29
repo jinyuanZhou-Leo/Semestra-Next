@@ -470,6 +470,28 @@ async def test_events_become_notifications_unless_turned_off(
     assert len(received(push, browser)) == 1
 
 
+async def test_only_an_import_read_in_the_background_is_told(
+    app: FastAPI, client: AsyncClient, user: UserHandle, push: respx.MockRouter
+) -> None:
+    browser = Browser()
+    await call(client, "POST", "/me/notifications/devices", json=browser.subscription())
+
+    async def read(session_id: str, *, background: bool) -> None:
+        data = {
+            "session_id": session_id, "program_id": "p1", "status": "ready",
+            "background": background,
+        }  # fmt: skip
+        await events.dispatch(app.state, Event("imports.session.ready", data, user.id))
+        await drain(app.state)
+
+    # Read at once, or started by the app itself (an announcement's changes): not pushed.
+    await read("s1", background=False)
+    assert received(push, browser) == []
+    await read("s2", background=True)  # a syllabus the user may not wait for
+    [message] = received(push, browser)
+    assert message["url"] == "/p/p1?import=s2"
+
+
 async def test_what_an_lms_sync_did_is_told_per_course_and_kind(
     app: FastAPI,
     client: AsyncClient,

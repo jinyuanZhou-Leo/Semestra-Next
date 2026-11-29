@@ -13,8 +13,6 @@ from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourse
 from semestra.modules.files import sources
 from semestra.modules.files.models import FilesItem
-from semestra.modules.imports import service as imports
-from semestra.modules.imports.models import ImportsSession
 from semestra.modules.lms import (
     announcement_changes,
     rules,
@@ -287,26 +285,16 @@ def _course_label(course: AcademicsCourse | None) -> str:
 
 async def _announcements(ctx: Ctx, program_id: str) -> list[SyncAnnouncement]:
     """The imports of announcements' changes waiting for review (M09 §4.3): each stays until the
-    user goes through it, also once its course no longer syncs (they change the user's own
-    objects, not the platform's); unbinding the Program discards them."""
-    rows = await ctx.db.scalars(
-        select(ImportsSession)
-        .where(
-            ImportsSession.user_id == ctx.user_id,
-            ImportsSession.program_id == program_id,
-            ImportsSession.source_kind == announcement_changes.SOURCE_KIND,
-            ImportsSession.status == "ready",
-        )
-        .order_by(ImportsSession.created_at.desc())
-    )
-    rows = list(rows)
+    user goes through it (or it is 30 days old, as any import, M08), also once its course no
+    longer syncs (they change the user's own objects, not the platform's); unbinding the Program
+    discards them."""
+    rows = await announcement_changes.waiting(ctx, program_id)
     # Named by their course itself: one no longer linked is not among the links' courses.
     ids = [str(row.target.get("course_id") or "") for row in rows]
     courses = {c.id: c for c in await academics.courses_by_id(ctx, ids)}
     out: list[SyncAnnouncement] = []
     for row, course_id in zip(rows, ids, strict=True):
-        meta = row.source_meta.get("announcement") or {}
-        items = await imports.session_items(ctx, row.id)
+        meta = row.meta.get("announcement") or {}
         out.append(
             SyncAnnouncement(
                 session_id=row.id,
@@ -314,7 +302,7 @@ async def _announcements(ctx: Ctx, program_id: str) -> list[SyncAnnouncement]:
                 course=_course_label(courses.get(course_id)),
                 title=str(meta.get("title") or ""),
                 posted_at=_due(meta.get("posted_at")),
-                changes=len(items),
+                changes=row.items,
             )
         )
     return out

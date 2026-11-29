@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import pairwise
+from typing import Literal
 
 _WEEKDAY_WORDS: dict[str, int] = {
     "monday": 1, "mon": 1, "tuesday": 2, "tues": 2, "tue": 2, "wednesday": 3, "wed": 3,
@@ -247,10 +248,23 @@ _TOMORROW = re.compile(r"\btomorrow\b|明天|明晚", re.IGNORECASE)
 _AFTER_TOMORROW = re.compile(r"后天")
 
 
-def relative(text: str | None, posted: date) -> date | None:
+Shift = Literal["later", "earlier"]
+
+
+def relative(
+    text: str | None,
+    posted: date,
+    *,
+    current: date | None = None,
+    shift: Shift | None = None,
+) -> date | None:
     """A day written relative to when a message was posted ("tomorrow", "this Friday", "next
     Monday", "下周三"): an announcement's dates (M09 §4.3). A weekday alone is the next such day
-    from the posting day on."""
+    from the posting day on, unless the message moves something dated `current` and says which
+    way (`shift`): later (an extension, a postponement) is the first such day after `current`,
+    earlier the last such day before it, not before the posting day (None when there is none).
+    So "Lab 3 extension: now due Monday" moves a Friday deadline to the Monday after it, however
+    long before that Friday it is posted."""
     if not text:
         return None
     if _AFTER_TOMORROW.search(text):
@@ -265,4 +279,20 @@ def relative(text: str | None, posted: date) -> date | None:
         return monday + timedelta(days=7 + weekday - 1)
     if _THIS_WEEK.search(text):
         return monday + timedelta(days=weekday - 1)
+    if current is not None and shift == "later":
+        after = max(current, posted - timedelta(days=1))
+        return after + timedelta(days=(weekday - after.isoweekday() - 1) % 7 + 1)
+    if current is not None and shift == "earlier":
+        before = current - timedelta(days=(current.isoweekday() - weekday - 1) % 7 + 1)
+        return before if before >= posted else None
     return posted + timedelta(days=(weekday - posted.isoweekday()) % 7)
+
+
+def weekday_alone(text: str | None) -> bool:
+    """Whether a day is written as a weekday only ("Monday", "周一"), which `relative` reads by
+    the posting day unless told which way a date moves."""
+    if not text or weekday_of(text) is None:
+        return False
+    return not any(
+        p.search(text) for p in (_NEXT_WEEK, _THIS_WEEK, _TODAY, _TOMORROW, _AFTER_TOMORROW)
+    )

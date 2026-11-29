@@ -124,6 +124,32 @@ async def test_m06_calls(app: FastAPI, signed_in: str):
     assert len(vectors.vectors) == 2
 
 
+async def test_announcement_changes_name_the_listed_items(app: FastAPI, signed_in: str):
+    """What `pnpm dev:demo` reads from a teacher's announcement (M09 §4.3): the real schema and
+    instructions, answered with the listed keys."""
+    from semestra.modules.lms.announcement_changes import INSTRUCTIONS, AnnouncementChanges
+
+    listing = "- A1: Lab 3 (due 2026-01-23 23:59)\n- C2: LEC0101 class every Thursday 10:00-11:00"
+    text = "Lab 3 is extended to Monday 23:59. No lecture next Thursday."
+    async with system_ctx(app.state, signed_in) as ctx:
+        read = await m06.extract(
+            ctx,
+            "extraction",
+            AnnouncementChanges,
+            texts=[PageText(1, text)],
+            instructions=INSTRUCTIONS.format(items=listing),
+            source_module="t",
+        )
+    await app.state.ai.drain()
+    [lab, lecture] = read.value.changes
+    assert (lab.kind.value, lab.item.value, lab.day_text.value, lab.shift.value) == (
+        "deadline", "A1", "Monday", "later",
+    )  # fmt: skip
+    assert (lecture.kind.value, lecture.item.value, lecture.class_day_text.value) == (
+        "class_cancelled", "C2", "next Thursday",
+    )  # fmt: skip
+
+
 async def test_assistant_calls_a_tool_then_answers(client: AsyncClient, signed_in: str):
     session = (await client.post("/agent/sessions", json={})).json()
     events: list[tuple[str, Any]] = []
