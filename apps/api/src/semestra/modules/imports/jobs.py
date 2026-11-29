@@ -10,6 +10,7 @@ from semestra.core.errors import AppError
 from semestra.core.events import Event, events
 from semestra.core.jobs import CoreJob, JobCtx, enqueue, job_handler
 from semestra.modules import ai
+from semestra.modules.academics import service as academics
 from semestra.modules.imports import build, deps, extraction, service
 from semestra.modules.imports.models import ImportsSession, ImportsUpload
 from semestra.modules.imports.states import move
@@ -73,6 +74,17 @@ async def _read_source(
         return await extraction.extract_timetable(
             ctx, images, source_ref=row.id, on_segment=on_segment
         )
+    if row.source_meta.get("only") == "dates":
+        program = await academics.get_program_row(ctx, row.program_id)
+        return await extraction.extract_dates(
+            ctx,
+            texts,
+            today=academics.program_today(ctx, program),
+            images=images,
+            label=ref.get("filename") or "text",
+            source_ref=row.id,
+            on_segment=on_segment,
+        )
     return await extraction.extract_syllabus(
         ctx,
         texts,
@@ -96,6 +108,9 @@ def _add_source_items(
     if row.source_kind == "timetable_image":
         timetable = extraction.TimetableExtraction.model_validate(reading)
         added = extraction.from_timetable(timetable, context, builder, source)
+    elif row.source_meta.get("only") == "dates":
+        found = extraction.SyllabusExtraction.model_validate(reading)
+        added = extraction.from_dates(found, context, builder, source)
     else:
         syllabus = extraction.SyllabusExtraction.model_validate(reading)
         added = extraction.from_syllabus(syllabus, context, builder, source)
@@ -202,6 +217,8 @@ async def extract(ctx: JobCtx, payload: ExtractPayload) -> ExtractResult:
         for item in builder.items:
             if item.type == "course_patch":
                 item.decision = "reject"
+        # Read again: what an earlier import made is shown as an update of it.
+        builder.items = await service.patch_imported(ctx, row, builder.items)
     row.job_id = None
     row.updated_at = ctx.now
     if builder.items:

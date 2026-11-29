@@ -1,6 +1,5 @@
 import type { SyncChange, SyncConflict, SyncItem, SyncStatus } from '@semestra/api-client'
 import {
-  importsSessionDiscard,
   lmsSyncChangeReapply,
   lmsSyncChangeRevert,
   lmsSyncDismiss,
@@ -10,7 +9,6 @@ import {
   lmsSyncMaterialRemove,
   lmsSyncMaterialRemoveAll,
   lmsSyncResolve,
-  lmsSyncStatus,
 } from '@semestra/api-client'
 import { lmsSyncStatusQueryKey } from '@semestra/api-client/react-query'
 import { useQueryClient } from '@tanstack/react-query'
@@ -59,12 +57,6 @@ export function useSyncAnswers(programId: string) {
       void answer([`${id}:${field}`], () =>
         lmsSyncFieldResolve({ path: { item_id: id, field }, body: { choice }, throwOnError: true }),
       ),
-    /** Leaves out the changes an announcement mentions (M09 §4.3): their import is discarded. */
-    ignoreAnnouncement: (sessionId: string) =>
-      void answer([sessionId], async () => {
-        await importsSessionDiscard({ path: { session_id: sessionId }, throwOnError: true })
-        return lmsSyncStatus({ path: { program_id: programId }, throwOnError: true })
-      }),
     /** Ignores new items, or reminds of them again. */
     setDismissed: (items: readonly SyncItem[], dismissed: boolean) => {
       const ids = items.map((i) => i.id)

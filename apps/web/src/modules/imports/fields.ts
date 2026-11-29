@@ -48,21 +48,6 @@ export const FIELDS: Record<Exclude<ItemType, `${string}_patch`>, readonly Field
     { key: 'due_date', label: m.imports_field_due_date, kind: 'date' },
     { key: 'due_time', label: m.imports_field_due_time, kind: 'time' },
   ],
-  assessment_update: [
-    { key: 'due_date', label: m.imports_field_due_date, kind: 'date' },
-    { key: 'due_time', label: m.imports_field_due_time, kind: 'time' },
-  ],
-  task_update: [
-    { key: 'due_date', label: m.imports_field_due_date, kind: 'date' },
-    { key: 'due_time', label: m.imports_field_due_time, kind: 'time' },
-  ],
-  event_update: [
-    { key: 'date', label: m.imports_field_date, kind: 'date' },
-    { key: 'all_day', label: m.imports_field_all_day, kind: 'switch' },
-    { key: 'start_time', label: m.imports_field_start_time, kind: 'time' },
-    { key: 'end_time', label: m.imports_field_end_time, kind: 'time' },
-    { key: 'location', label: m.imports_field_location, kind: 'text', wide: true },
-  ],
   class_change: [
     { key: 'original_date', label: m.imports_field_original_date, kind: 'date' },
     { key: 'cancelled', label: m.imports_field_cancelled, kind: 'switch' },
@@ -81,4 +66,10 @@ export const PATCH_LABELS: Record<string, () => string> = {
   instructors: m.imports_field_instructors,
   description: m.imports_field_description,
   website_url: m.imports_field_website,
+  due_date: m.imports_field_due_date,
+  due_time: m.imports_field_due_time,
+  date: m.imports_field_date,
+  start_time: m.imports_field_start_time,
+  end_time: m.imports_field_end_time,
+  location: m.imports_field_location,
 }

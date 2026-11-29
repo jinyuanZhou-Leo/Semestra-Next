@@ -31,13 +31,14 @@ export function PanelActions({ actions }: { actions: RowAction[] }) {
  * What waits for the user (M09 §4.1, rows from `pendingRows`): new assignments to import or
  * ignore, assignments deleted on the platform to keep or delete (after a confirmation), and fields
  * both sides changed; an assignment's row opens its details (M09 §7.3). Above them, announcements
- * that mention changed dates (§4.3), to review or ignore (desktop only: the review is).
+ * that mention changed dates (§4.3), to review (desktop only, as the review is): the review is
+ * where they are imported or, after a confirmation, discarded. There is no "Ignore" here, as an
+ * announcement's changes are not read again once discarded.
  */
 export function PendingSection({
   pending,
   announcements,
   onReview,
-  onIgnore,
   provider,
   broken,
   answers,
@@ -50,8 +51,6 @@ export function PendingSection({
   announcements: readonly SyncAnnouncement[]
   /** Opens the review of an announcement's changes. */
   onReview: (announcement: SyncAnnouncement) => void
-  /** Leaves an announcement's changes out (discards their import). */
-  onIgnore: (announcement: SyncAnnouncement) => void
   provider: string
   /** The connection is broken: nothing can be imported. */
   broken: boolean
@@ -84,13 +83,6 @@ export function PendingSection({
             >
               <PanelActions
                 actions={[
-                  {
-                    id: 'ignore',
-                    label: m.lms_sync_ignore(),
-                    tone: 'quiet',
-                    disabled: answers.busy,
-                    run: () => onIgnore(announcement),
-                  },
                   {
                     id: 'review',
                     label: m.lms_sync_review(),

@@ -7,6 +7,8 @@ import { API, renderWithRouter, server } from '@/test-utils'
 import { CourseInfoFill } from './components/CourseInfoFill'
 import { ImportDialog } from './components/ImportDialog'
 import { ImportHost } from './components/ImportHost'
+import { importPhoneHost } from './components/ImportPhoneHost'
+import ImportNotice from './mobile/ImportNotice'
 import { SessionView } from './components/SessionView'
 import { wizardSource } from './entries'
 import { errorMessage } from '@/lib/errors'
@@ -194,13 +196,11 @@ test("an announcement's changes show old and new values, the sentence that says 
     items: [
       item({
         id: 'u1',
-        type: 'assessment_update',
+        type: 'assessment_patch',
         data: {
           assessment_id: 'as1',
           label: 'Lab 3',
-          due_date: '2026-01-19',
-          due_time: '23:59:00',
-          before: { due_date: '2026-01-23', due_time: '23:59:00' },
+          changes: { due_date: { old: '2026-01-23', new: '2026-01-19', apply: true } },
         },
         evidence: { change: { quote: 'Lab 3 is now due Monday at 11:59 pm.' } },
       }),
@@ -238,18 +238,18 @@ test("an announcement's changes show old and new values, the sentence that says 
 
   const lab = screen.getByText('Lab 3').closest('tr')!
   expect(within(lab).getByText(/Jan 23/).tagName).toBe('S')
-  expect(lab).toHaveTextContent(/Jan 19.*23:59/)
-  expect(lab).toHaveTextContent('Gradebook')
+  expect(lab).toHaveTextContent(/Due date.*Jan 19/)
+  expect(lab).toHaveTextContent('Assessment update')
   const lecture = screen.getByText('LEC0101 · Thu').closest('tr')!
   expect(lecture).toHaveTextContent(/Jan 22.*Cancelled/)
   expect(lecture).toHaveTextContent('Timetable')
   expect(screen.getByText('Review session').closest('tr')).toHaveTextContent('New · Calendar')
 
-  // Opened, a change shows the announcement's words and its new values to edit.
+  // Opened, a change shows the announcement's words and each change, which can be left out.
   await userEvent.click(lab)
   expect(screen.getByText('From the announcement')).toBeInTheDocument()
   expect(screen.getByText('Lab 3 is now due Monday at 11:59 pm.')).toBeInTheDocument()
-  expect(screen.getByLabelText('Due date')).toHaveValue('2026-01-19')
+  expect(screen.getByRole('checkbox', { name: /Due date/ })).toBeChecked()
 })
 
 test('saving commits the accepted items and reports what was written', async () => {
@@ -391,6 +391,41 @@ test('an edit is saved on blur and the commit waits for it', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Import 2 items' }))
   await waitFor(() =>
     expect(calls).toEqual(['patch {"data":{"weight":35},"only_touched":true}', 'commit']),
+  )
+})
+
+test('a to-do imported before shows its changes, each of which can be left out', async () => {
+  const lab = item({
+    id: 't1',
+    type: 'task_patch',
+    data: {
+      task_id: 'task1',
+      label: 'Lab 2 report',
+      changes: { due_date: { old: '2026-02-06', new: '2026-02-13', apply: true } },
+    },
+  })
+  const update = vi.fn<(body: unknown) => void>()
+  server.use(
+    courses(),
+    http.patch(`${API}/imports/s1/items/t1`, async ({ request }) => {
+      update(await request.json())
+      return HttpResponse.json(session({ items: [lab] }))
+    }),
+  )
+  renderWithRouter(
+    <SessionView session={session({ items: [lab] })} mode="direct" onDone={() => {}} />,
+  )
+  const row = (await screen.findByText('Lab 2 report')).closest('tr')!
+  expect(within(row).getByText('Task update')).toBeInTheDocument()
+  await userEvent.click(within(row).getByText('Lab 2 report'))
+  expect(await screen.findByText('Feb 6, 2026')).toBeInTheDocument()
+  expect(screen.getByText('Feb 13, 2026')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('checkbox', { name: /Due date/ }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith({
+      data: { changes: { due_date: { old: '2026-02-06', new: '2026-02-13', apply: false } } },
+      only_touched: true,
+    }),
   )
 })
 
@@ -1006,4 +1041,18 @@ test('a reading the provider refused points to its settings, retrying stays poss
   await userEvent.click(screen.getByRole('button', { name: 'Check provider' }))
   // That provider's edit dialog opens from the settings link.
   expect(router.state.location.search).toEqual({ settings: 'account/ai-providers', item: 'pv1' })
+})
+
+test("on a phone an import's link says to review it on a computer (M17)", async () => {
+  const ImportPhoneHost = importPhoneHost(ImportNotice)
+  // No request for the session: the review needs a computer.
+  const { router } = renderWithRouter(<ImportPhoneHost />, undefined, {
+    path: '/p/$programId/today',
+    at: '/p/p1/today?date=2026-11-28&import=s1',
+  })
+  const notice = await screen.findByRole('dialog', { name: 'Review this import on a computer' })
+  await userEvent.click(within(notice).getByRole('button', { name: 'OK' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  // Closed, the link's parameter goes; the rest of the address stays.
+  expect(router.state.location.href).toBe('/p/p1/today?date=2026-11-28')
 })

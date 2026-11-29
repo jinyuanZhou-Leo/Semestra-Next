@@ -5,6 +5,7 @@ import { delay, http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { gradebook } from '@/modules/grading/test-data'
+import { ImportHost } from '@/modules/imports/components/ImportHost'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { SidebarProvider } from '@/ui/sidebar'
 import CounterCard from './cards/CounterCard'
@@ -226,6 +227,63 @@ test('a checked-off task waits in place, can be unchecked, and is then completed
   await act(() => flushCompletions())
   expect(log.completes).toEqual([{ id: 't2', body: { completed: true } }])
 })
+test('text pasted into a new task can be read for its dates instead, in the import dialog', async () => {
+  server.use(
+    // An earlier import of pasted text still waits for review: new text starts its own.
+    http.get(`${API}/programs/:programId/imports`, () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: 's1',
+            program_id: 'p1',
+            source_kind: 'text',
+            source_meta: { only: 'dates' },
+            target: { kind: 'term', term_id: null },
+            status: 'ready',
+          },
+        ],
+        next_cursor: null,
+      }),
+    ),
+    http.get(`${API}/ai/status`, () =>
+      HttpResponse.json({
+        items: [{ purpose: 'extraction', available: true, provider_id: 'pv1', reason: null }],
+      }),
+    ),
+    http.get(`${API}/files-usage`, () =>
+      HttpResponse.json({ used_bytes: 0, quota_bytes: 1_000_000, max_upload_bytes: 1_000_000 }),
+    ),
+  )
+  renderWithRouter(
+    <SidebarProvider>
+      <TasksPage scope={{ kind: 'program', programId: 'p1' }} />
+      <ImportHost />
+    </SidebarProvider>,
+  )
+  expect(await screen.findByText('Read chapter 3')).toBeTruthy()
+  await userEvent.click(screen.getAllByRole('button', { name: 'New task' })[0]!)
+  const pasted = 'Midterm: Oct 20\nLab 2 due Oct 24'
+  const title = screen.getByRole('textbox', { name: 'New task' })
+  await userEvent.click(title)
+  await userEvent.paste('Old announcement\nQuiz Friday')
+  expect(screen.getByRole('button', { name: 'Import from this text' })).toBeInTheDocument()
+  // Editing the title withdraws the offer: it was for what the paste put there.
+  await userEvent.type(title, '!')
+  expect(screen.queryByRole('button', { name: 'Import from this text' })).toBeNull()
+  await userEvent.clear(title)
+  await userEvent.type(title, 'Buy milk')
+  expect(screen.queryByRole('button', { name: 'Import from this text' })).toBeNull()
+
+  await userEvent.clear(title)
+  await userEvent.paste(pasted)
+  await act(() => userEvent.click(screen.getByRole('button', { name: 'Import from this text' })))
+
+  const dialog = await screen.findByRole('dialog', { name: 'Import from text' }, { timeout: 4000 })
+  expect(await within(dialog).findByRole('textbox')).toHaveValue(pasted)
+  // Nothing was added as a task.
+  expect(log.creates).toHaveLength(0)
+})
+
 test('an empty list says so, and the header button opens a new task in its place', async () => {
   items = []
   renderTasksPage()

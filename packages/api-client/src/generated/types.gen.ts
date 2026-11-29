@@ -2111,7 +2111,7 @@ export type BulkDecideInputBody = {
      *
      * Only items of these types
      */
-    types?: Array<'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch' | 'assessment_update' | 'task_update' | 'event_update' | 'class_change'> | null;
+    types?: Array<'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch' | 'task_patch' | 'event_patch' | 'assessment_patch' | 'class_change'> | null;
     /**
      * Issue Codes
      *
@@ -6114,7 +6114,7 @@ export type ImportItem = {
     /**
      * Type
      */
-    type: 'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch' | 'assessment_update' | 'task_update' | 'event_update' | 'class_change';
+    type: 'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch' | 'task_patch' | 'event_patch' | 'assessment_patch' | 'class_change';
     /**
      * Data
      *
@@ -11207,7 +11207,7 @@ export type SessionTarget = {
     /**
      * Term Id
      *
-     * Term (kind term, or course's term: without it, the course's current or next term; with term_wizard, the existing term the courses are added to, for its real weeks)
+     * Term (kind term: without it, the Program's current term; for kind course, without it, the course's current or next term; with term_wizard, the existing term the courses are added to, for its real weeks)
      */
     term_id?: string | null;
     /**
@@ -11516,9 +11516,9 @@ export type SourceOptions = {
     /**
      * Only
      *
-     * course_info keeps just the field changes of the target course
+     * course_info keeps just the field changes of the target course; dates (text and syllabus) reads just the deadlines and dated events, as to-dos and events
      */
-    only?: 'course_info' | null;
+    only?: 'course_info' | 'dates' | null;
     /**
      * Keep Files
      *
@@ -21287,7 +21287,7 @@ export type ImportsSessionGetData = {
          *
          * Only items of these types
          */
-        types?: Array<'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch' | 'assessment_update' | 'task_update' | 'event_update' | 'class_change'> | null;
+        types?: Array<'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch' | 'task_patch' | 'event_patch' | 'assessment_patch' | 'class_change'> | null;
         /**
          * Fields
          *
@@ -24368,6 +24368,18 @@ export type ScheduleEventListData = {
          * Only this term's events
          */
         term_id?: string | null;
+        /**
+         * Source Kind
+         *
+         * With source_refs: the importer the refs belong to
+         */
+        source_kind?: string | null;
+        /**
+         * Source Refs
+         *
+         * Only the events imported with these refs (of source_kind), e.g. the ones an import would update
+         */
+        source_refs?: Array<string> | null;
     };
     url: '/programs/{program_id}/events';
 };
@@ -25777,6 +25789,18 @@ export type TasksItemQueryData = {
          * Order of the result
          */
         sort?: 'manual' | 'due' | 'priority' | 'created' | 'title';
+        /**
+         * Source Kind
+         *
+         * With source_refs: the importer the refs belong to
+         */
+        source_kind?: 'lms' | 'syllabus' | 'agent' | 'manual' | null;
+        /**
+         * Source Refs
+         *
+         * Only the tasks imported with these refs (of source_kind), e.g. the ones an import would update
+         */
+        source_refs?: Array<string> | null;
         /**
          * Fields
          *

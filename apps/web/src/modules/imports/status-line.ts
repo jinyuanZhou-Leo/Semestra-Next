@@ -12,6 +12,7 @@ import { sessionRequest, useUnfinishedImports } from './unfinished'
 /** What an import is called on its line: the course settings' reading, an LMS, or its source. */
 function importName(session: ImportSession): string {
   if (session.source_meta.only === 'course_info') return m.imports_course_info_title()
+  if (session.source_meta.only === 'dates') return m.imports_dates_title()
   if (session.source_meta.lms) return SOURCE_KIND_LABELS.lms()
   return SOURCE_KIND_LABELS[session.source_kind]()
 }

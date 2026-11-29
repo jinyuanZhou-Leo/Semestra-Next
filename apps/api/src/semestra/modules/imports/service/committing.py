@@ -3,6 +3,7 @@
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import date, datetime, time
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import structlog
 from sqlalchemy import select, update
@@ -14,12 +15,14 @@ from semestra.core.storage import delete_after_commit, get_storage
 from semestra.modules.academics import service as academics
 from semestra.modules.grading import service as grading
 from semestra.modules.imports import dates, deps
+from semestra.modules.imports.build import shared_source_ref, task_source_kind
 from semestra.modules.imports.models import ImportsItem, ImportsSession
 from semestra.modules.imports.schemas import (
     CommitInput,
     ImportSessionDetail,
 )
 from semestra.modules.imports.service.context import revalidate, target_of, term_dates_of
+from semestra.modules.imports.service.patches import event_fields, same_value
 from semestra.modules.imports.service.rows import detail, for_agent, get_session_row, session_items
 from semestra.modules.imports.service.uploads import session_uploads
 from semestra.modules.imports.states import CLOSED, can_move, move
@@ -36,9 +39,9 @@ TYPE_ORDER = {
     "meeting": 2,
     "event": 2,
     "task": 2,
-    "assessment_update": 2,
-    "task_update": 2,
-    "event_update": 2,
+    "task_patch": 2,
+    "event_patch": 2,
+    "assessment_patch": 2,
     "class_change": 2,
 }
 
@@ -396,7 +399,7 @@ async def _write_event(c: _Commit, item: ImportsItem) -> dict[str, Any]:
         "type_code": data.get("type_code"),
         "location": data.get("location"),
         "source_kind": c.row.source_kind,
-        "source_ref": _shared_source_ref(item, course_id),
+        "source_ref": shared_source_ref("event", item.data, item.id, course_id),
     }
     out = await deps.call(
         ctx, "schedule.event.create_many", {"program_id": program_id, "events": [event]}
@@ -406,21 +409,9 @@ async def _write_event(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     return {"updated_id": out["updated_ids"][0]}
 
 
-def _shared_source_ref(item: ImportsItem, course_id: str | None) -> str:
-    """The source of a task or event. Those are told apart across all of the user's (or the
-    Program's) courses, while a syllabus names a date only within its course, so its ref gets the
-    course: importing the same syllabus again, into the wizard's new course or the gradebook,
-    finds what the first import made."""
-    ref = item.data.get("source_ref")
-    if not ref:
-        return f"import:{item.id}"
-    if course_id is not None and ref.startswith("syllabus:"):
-        return f"syllabus:{course_id}:{ref.removeprefix('syllabus:')}"
-    return ref
-
-
 async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
-    """Creates a task, or reuses the one with the same source."""
+    """Creates a task, or reuses the one with the same source (one read again with changes is a
+    `task_patch` instead)."""
     ctx, data, program_id = c.ctx, item.data, c.row.program_id
     course_id = c.course_id(data.get("course_ref"))
     task = {
@@ -430,8 +421,8 @@ async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
         "due_time": data.get("due_time") if data.get("due_date") else None,
         "priority": data.get("priority") if data.get("priority") != "none" else None,
         "course_id": course_id,
-        "source_kind": {"lms": "lms", "agent": "agent"}.get(c.row.source_kind, "syllabus"),
-        "source_ref": _shared_source_ref(item, course_id)[:200],
+        "source_kind": task_source_kind(c.row.source_kind),
+        "source_ref": shared_source_ref("task", item.data, item.id, course_id),
     }
     out = await deps.call(
         ctx, "tasks.item.create_many", {"program_id": program_id, "items": [task]}
@@ -441,60 +432,42 @@ async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     return {"created_id": out["skipped"][0]["task_id"], "reused": True}
 
 
-def _due(data: dict[str, Any]) -> dict[str, Any]:
-    if not data.get("due_date"):
-        raise AppError("import.date_unresolved", 422)
-    return {"due_date": data["due_date"], "due_time": data.get("due_time")}
+def _applied(data: dict[str, Any]) -> dict[str, Any]:
+    return {
+        name: change["new"] for name, change in data["changes"].items() if change.get("apply", True)
+    }
 
 
-async def _write_assessment_update(c: _Commit, item: ImportsItem) -> dict[str, Any]:
-    """A new deadline for an assessment the course has (its to-do follows, M05)."""
-    data = item.data
-    out = await deps.call(
-        c.ctx,
-        "grading.assessment.update",
-        {"assessment_id": data["assessment_id"], **_due(data)},
-    )
-    return {"updated_id": out["id"]}
+def _unchanged_since_read(item: ImportsItem, now: dict[str, Any]) -> None:
+    """A change replaces the value it was read against, never a newer one: when a field it would
+    write holds something else now (the sync followed the platform, the user edited it), the item
+    fails with `import.changed_since_read` and nothing of it is written (M08 §6.2)."""
+    for name, change in item.data["changes"].items():
+        if change.get("apply", True) and not same_value(now.get(name), change.get("old")):
+            raise AppError("import.changed_since_read", 409, field=name)
 
 
-async def _write_task_update(c: _Commit, item: ImportsItem) -> dict[str, Any]:
-    """A new deadline for a to-do."""
-    data = item.data
-    out = await deps.call(c.ctx, "tasks.item.update", {"task_id": data["task_id"], **_due(data)})
-    return {"updated_id": out["id"]}
-
-
-async def _write_event_update(c: _Commit, item: ImportsItem) -> dict[str, Any]:
-    """A calendar event's new day, times or place: only what differs from the event as it was
-    read is sent, so an event over several days keeps its span when only its room changes."""
-    data, before = item.data, item.data.get("before") or {}
-    if not data.get("date"):
-        raise AppError("import.date_unresolved", 422)
-    change: dict[str, Any] = {"event_id": data["event_id"]}
-    when = ("date", "start_time", "end_time", "all_day")
-    if any(data.get(k) != before.get(k) for k in when):
-        day = date.fromisoformat(data["date"])
-        all_day = bool(data.get("all_day")) or not data.get("start_time")
-        start = None if all_day else time.fromisoformat(data["start_time"])
-        end = time.fromisoformat(data["end_time"]) if data.get("end_time") else start
-        change |= {
-            "start_at": _local_iso(day, start),
-            "end_at": _local_iso(day, time(12, 0) if all_day else end),
-            "all_day": all_day,
-        }
-    if data.get("location") != before.get("location"):
-        change["location"] = data.get("location")
-    out = await deps.call(c.ctx, "schedule.event.update", change)
-    return {"updated_id": out["id"]}
+async def _write_assessment_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+    """Gives an assessment of the course the new deadline the user kept (its to-do follows)."""
+    assessment_id = item.data["assessment_id"]
+    changes = _applied(item.data)
+    if not changes:
+        return {"updated_id": assessment_id, "reused": True}
+    course_id = c.row.target.get("course_id")
+    page = await deps.call(c.ctx, "grading.assessment.list", {"course_id": course_id, "limit": 500})
+    now = next((a for a in page.get("items", []) if a["id"] == assessment_id), None)
+    if now is None:
+        raise not_found()
+    _unchanged_since_read(item, now)
+    await deps.call(c.ctx, "grading.assessment.update", {"assessment_id": assessment_id, **changes})
+    return {"updated_id": assessment_id}
 
 
 async def _write_class_change(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """One class cancelled or moved. Written as the user's own change (not `imported`), so a
-    later ICS import of the timetable does not take it back."""
+    later ICS import of the timetable does not take it back; upserting one day's change again
+    replaces it."""
     data = item.data
-    if not data.get("original_date"):
-        raise AppError("import.date_unresolved", 422)
     change: dict[str, Any] = {
         "meeting_id": data["meeting_id"],
         "original_date": data["original_date"],
@@ -511,6 +484,48 @@ async def _write_class_change(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     return {"updated_id": out["id"]}
 
 
+async def _write_task_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+    """Gives a to-do an earlier import made the changes the user kept; the user's own fields
+    (priority, notes, done) stay."""
+    task_id = item.data["task_id"]
+    changes = _applied(item.data)
+    if not changes:
+        return {"updated_id": task_id, "reused": True}
+    _unchanged_since_read(item, await deps.call(c.ctx, "tasks.item.get", {"task_id": task_id}))
+    await deps.call(c.ctx, "tasks.item.update", {"task_id": task_id, **changes})
+    return {"updated_id": task_id}
+
+
+async def _write_event_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+    """Gives an event an earlier import made the changes the user kept, on top of what it says
+    now (a new start without an end keeps its length)."""
+    ctx, event_id = c.ctx, item.data["event_id"]
+    changes = _applied(item.data)
+    if not changes:
+        return {"updated_id": event_id, "reused": True}
+    update: dict[str, Any] = {"event_id": event_id}
+    event = await deps.call(ctx, "schedule.event.get", {"event_id": event_id})
+    program = await academics.get_program_row(ctx, c.row.program_id)
+    now = event_fields(event, ZoneInfo(program.timezone))
+    _unchanged_since_read(item, now)
+    for name in ("title", "location"):
+        if name in changes:
+            update[name] = changes[name]
+    if changes.keys() & {"date", "start_time", "end_time"}:
+        day = date.fromisoformat(changes.get("date", now["date"]))
+        start = changes.get("start_time", now["start_time"])
+        if start is None:  # stays a whole-day event, on its new day
+            update["start_at"] = _local_iso(day, None)
+        else:
+            update |= {"start_at": _local_iso(day, time.fromisoformat(start)), "all_day": False}
+            # It ends when it said (or now says) on its day; one past midnight keeps its length.
+            end = changes.get("end_time") or (start if event["all_day"] else now["end_time"])
+            if time.fromisoformat(end) >= time.fromisoformat(start):
+                update["end_at"] = _local_iso(day, time.fromisoformat(end))
+    await deps.call(ctx, "schedule.event.update", update)
+    return {"updated_id": event_id}
+
+
 _WRITERS: dict[str, Callable[[_Commit, ImportsItem], Awaitable[dict[str, Any]]]] = {
     "course": _write_course,
     "course_patch": _write_course_patch,
@@ -519,9 +534,9 @@ _WRITERS: dict[str, Callable[[_Commit, ImportsItem], Awaitable[dict[str, Any]]]]
     "meeting": _write_meeting,
     "event": _write_event,
     "task": _write_task,
-    "assessment_update": _write_assessment_update,
-    "task_update": _write_task_update,
-    "event_update": _write_event_update,
+    "task_patch": _write_task_patch,
+    "event_patch": _write_event_patch,
+    "assessment_patch": _write_assessment_patch,
     "class_change": _write_class_change,
 }
 

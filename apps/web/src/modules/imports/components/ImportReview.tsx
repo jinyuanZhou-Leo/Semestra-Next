@@ -29,13 +29,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useTargetCategories } from '../categories'
 import {
+  CHANGE_TYPES,
   type Change,
   issueText,
   itemChanges,
   itemTitle,
   itemWeight,
   itemWhen,
-  UPDATE_TYPES,
   unsureFields,
 } from '../labels'
 import { storeSession, useItemUpdate } from '../queries'
@@ -47,13 +47,13 @@ const TYPE_ORDER = [
   'course_patch',
   'category',
   'assessment',
-  'assessment_update',
-  'task_update',
-  'class_change',
-  'event_update',
+  'assessment_patch',
   'meeting',
+  'class_change',
   'event',
+  'event_patch',
   'task',
+  'task_patch',
 ]
 
 /** Items of an open session can be edited; after a commit only the ones that failed. */
@@ -147,7 +147,7 @@ function groupKey(item: ImportItem, targetCourse: string | null | undefined): st
   const ref = item.data.course_ref
   if (typeof ref === 'string' && ref) return ref
   // Changes to what the course has (M09) belong to the session's course.
-  const change = item.type.endsWith('_patch') || UPDATE_TYPES.has(item.type)
+  const change = item.type.endsWith('_patch') || item.type === 'class_change'
   return change && targetCourse ? `course:${targetCourse}` : 'none'
 }
 
@@ -310,9 +310,11 @@ function NameCell({ row }: CellProps) {
 }
 
 function WhenCell({ row }: CellProps) {
+  const { session } = useReview()
   const item = row.original
   const issues = issuesIn(item, 'when')
-  if (UPDATE_TYPES.has(item.type) && issues.length === 0) {
+  // A review of changes shows each one (its "Change" column); others count a change's fields.
+  if (changesOnly(session) && CHANGE_TYPES.has(item.type) && issues.length === 0) {
     return (
       <CellValue item={item} column="when" issues={issues}>
         <ChangeText changes={itemChanges(item)} />
@@ -398,12 +400,12 @@ function destination(item: ImportItem): string {
       return m.imports_dest_calendar()
     case 'task':
       return m.imports_dest_tasks()
-    case 'assessment_update':
-      return m.imports_dest_gradebook()
-    case 'task_update':
-      return m.imports_dest_tasks()
-    case 'event_update':
-      return m.imports_dest_calendar()
+    case 'task_patch':
+      return m.imports_dest_update_task()
+    case 'event_patch':
+      return m.imports_dest_update_event()
+    case 'assessment_patch':
+      return m.imports_dest_update_assessment()
     case 'class_change':
       return m.imports_dest_timetable()
     default:
@@ -560,7 +562,7 @@ function ResultCell({ row }: CellProps) {
       ) : null}
       {item.type === 'category' ? (
         <CategoryDestination item={item} />
-      ) : changesOnly(session) && !UPDATE_TYPES.has(item.type) ? (
+      ) : changesOnly(session) && !CHANGE_TYPES.has(item.type) ? (
         m.imports_dest_new({ destination: destination(item) })
       ) : (
         destination(item)

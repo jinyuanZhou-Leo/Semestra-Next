@@ -12,9 +12,9 @@ import { Input } from '@/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/ui/native-select'
 import { Switch } from '@/ui/switch'
 import { FIELDS, type FieldSpec, PATCH_LABELS } from '../fields'
-import { issueText, SETTLED, unsureFields } from '../labels'
+import { changeValue, issueText, SETTLED, unsureFields } from '../labels'
 import { trackEdit, useItemUpdate } from '../queries'
-import type { CoursePatchData, FieldChange } from '../types'
+import type { FieldChange, PatchData } from '../types'
 import { EvidenceButton, UnsureIcon, useConfirmUnsure } from './Evidence'
 
 type Values = Record<string, unknown>
@@ -31,7 +31,7 @@ export function ItemEditor({ item, editable }: { item: ImportItem; editable: boo
   const confirm = useConfirmUnsure(item)
   return (
     <div className="space-y-4">
-      {unsure.length > 0 && !bound && item.type !== 'course_patch' ? (
+      {unsure.length > 0 && !bound && !item.type.endsWith('_patch') ? (
         // The marked fields below, and one way to keep them all as read (a change's rows each
         // have their own).
         <p className="flex items-center gap-2 text-sm text-warning">
@@ -82,7 +82,7 @@ export function ItemEditor({ item, editable }: { item: ImportItem; editable: boo
           </blockquote>
         </figure>
       ) : null}
-      {item.type === 'course_patch' ? (
+      {item.type.endsWith('_patch') ? (
         <PatchEditor item={item} editable={editable} />
       ) : bound ? null : (
         <FieldsEditor key={`${item.id}:${item.type}`} item={item} editable={editable} />
@@ -253,7 +253,7 @@ function FieldInput({
 export function PatchEditor({ item, editable }: { item: ImportItem; editable: boolean }) {
   const save = useItemUpdate({ onError: toastError })
   const confirm = useConfirmUnsure(item)
-  const { changes } = item.data as CoursePatchData
+  const { changes } = item.data as PatchData
   const toggle = (field: string, change: FieldChange, apply: boolean) =>
     trackEdit(
       save
@@ -297,8 +297,10 @@ export function PatchEditor({ item, editable }: { item: ImportItem; editable: bo
                   </Button>
                 ) : null}
               </div>
-              <p className="text-muted-foreground line-through">{display(change.old) || '—'}</p>
-              <p className="break-words whitespace-pre-wrap">{display(change.new)}</p>
+              <p className="text-muted-foreground line-through">
+                {changeValue(field, change.old) || '—'}
+              </p>
+              <p className="break-words whitespace-pre-wrap">{changeValue(field, change.new)}</p>
             </div>
           </li>
         )
@@ -309,18 +311,6 @@ export function PatchEditor({ item, editable }: { item: ImportItem; editable: bo
 
 function isUnsure(item: ImportItem, field: string): boolean {
   return unsureFields(item, [field]).length > 0
-}
-
-function display(value: unknown): string {
-  if (value == null) return ''
-  if (Array.isArray(value)) {
-    return value
-      .map((v) =>
-        typeof v === 'object' && v ? String((v as { name?: unknown }).name ?? '') : String(v),
-      )
-      .join(', ')
-  }
-  return String(value)
 }
 
 function pick(data: Values, specs: readonly FieldSpec[]): Values {

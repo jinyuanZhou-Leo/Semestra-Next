@@ -131,7 +131,7 @@ test('opening a Program syncs it; new assignments wait in the panel and can be i
   )
 })
 
-test("an announcement's changes wait in the panel: Review opens them, Ignore discards them", async () => {
+test("an announcement's changes wait in the panel until reviewed", async () => {
   const waiting = {
     session_id: 's9',
     course_id: 'c1',
@@ -146,16 +146,10 @@ test("an announcement's changes wait in the panel: Review opens them, Ignore dis
     opened(request)
     return null
   })
-  const discarded = vi.fn<() => void>()
-  let current = status({ announcements: [waiting] })
+  const current = status({ announcements: [waiting] })
   server.use(
     http.get(`${API}/programs/p1/lms/sync`, () => HttpResponse.json(current)),
     ...handlers(current),
-    http.post(`${API}/imports/s9\\:discard`, () => {
-      discarded()
-      current = status()
-      return HttpResponse.json({})
-    }),
   )
   renderWithRouter(<InPopover />, undefined, IN_PROGRAM)
   const row = (await screen.findByText('Lab 3 extension')).closest('[data-slot=item]')!
@@ -169,9 +163,8 @@ test("an announcement's changes wait in the panel: Review opens them, Ignore dis
     sessionId: 's9',
   })
 
-  await userEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Ignore' }))
-  await waitFor(() => expect(discarded).toHaveBeenCalled())
-  await waitFor(() => expect(screen.queryByText('Lab 3 extension')).not.toBeInTheDocument())
+  // Left as it is only in the review, after asking (M09 §4.3).
+  expect(within(row as HTMLElement).queryByRole('button', { name: 'Ignore' })).toBeNull()
   spy.mockRestore()
 })
 

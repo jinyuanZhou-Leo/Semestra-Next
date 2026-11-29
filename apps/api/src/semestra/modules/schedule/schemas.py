@@ -353,6 +353,16 @@ class EventListInput(BaseModel):
     program_id: Id = Field(description="Program id")
     course_id: Id | None = Field(default=None, description="Only this course's events")
     term_id: Id | None = Field(default=None, description="Only this term's events")
+    source_kind: Annotated[str, Field(max_length=32)] | None = Field(
+        default=None, description="With source_refs: the importer the refs belong to"
+    )
+    source_refs: (
+        Annotated[list[Annotated[str, Field(max_length=500)]], Field(max_length=500)] | None
+    ) = Field(
+        default=None,
+        description="Only the events imported with these refs (of source_kind), e.g. the ones "
+        "an import would update",
+    )
 
 
 class EventFields(BaseModel):

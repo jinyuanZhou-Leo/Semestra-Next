@@ -9,6 +9,7 @@ import {
 import { ASSESSMENT_IMPORT_SOURCES } from '@/modules/grading/types'
 import { MEETING_IMPORT_SOURCES } from '@/modules/schedule/types'
 import { m } from '@/paraglide/messages'
+import { importPhoneHost } from './components/ImportPhoneHost'
 import { ImportHost } from './components/ImportHost'
 import { courseFileDrop, meetingSource, syllabusGradingSource, wizardSource } from './entries'
 
@@ -49,7 +50,12 @@ export default defineModule({
   name: m.imports_name,
   description: m.imports_description,
   icon: Import,
-  overlays: [ImportHost],
+  overlays: [
+    {
+      desktop: ImportHost,
+      phone: importPhoneHost(preloadable(() => import('./mobile/ImportNotice'))),
+    },
+  ],
   fileDrops: [
     courseFileDrop('syllabus', ['course/grades', 'course/overview'], m.imports_drop_syllabus),
     courseFileDrop('ics', ['course/schedule'], m.imports_drop_ics),

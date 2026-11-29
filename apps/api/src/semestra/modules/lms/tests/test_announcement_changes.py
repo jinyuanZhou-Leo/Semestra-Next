@@ -9,6 +9,7 @@ import pytest
 
 from semestra.core.errors import AppError
 from semestra.modules import ai
+from semestra.modules.lms import announcement_changes
 from semestra.modules.lms.announcement_changes import (
     AnnouncementChanges,
     Candidate,
@@ -31,10 +32,11 @@ def _leaf(value: Any, quote: str | None = None) -> dict[str, Any]:
 
 
 class Model:
-    """The model's readings, one per announcement read, and what it was shown."""
+    """The model's readings by the announcement's title (none: no change), and what it was
+    shown."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.answers: list[list[dict[str, Any]] | AppError] = []
+        self.answers: dict[str, list[dict[str, Any]] | AppError] = {}
         self.shown: list[tuple[str, str]] = []  # (instructions, text)
 
         async def available(ctx: Any, purpose: str) -> bool:
@@ -44,7 +46,8 @@ class Model:
             assert purpose == "extraction"
             assert kw["background"] is True
             self.shown.append((kw["instructions"], kw["texts"][0].text))
-            answer = self.answers.pop(0)
+            text: str = kw["texts"][0].text
+            answer = next((a for t, a in self.answers.items() if text.startswith(t)), [])
             if isinstance(answer, AppError):
                 raise answer
             return ai.Extraction(value=AnnouncementChanges.model_validate({"changes": answer}))
@@ -99,8 +102,8 @@ async def test_changes_are_offered_for_review_and_written_on_commit(
     clock.advance(hours=1)  # Thursday Jan 15, Toronto
     board.post("n1", "Lab 3 extension", clock.now, html=f"<p>{SAID}</p>")
     board.post("n2", "Welcome!", clock.now, html="<p>Glad to have you all here.</p>")
-    model.answers = [
-        [
+    model.answers = {
+        "Lab 3 extension": [
             {"kind": _leaf("deadline", "Lab 3 is now due Monday at 11:59 pm."),
              "item": _leaf("A1"), "day_text": _leaf("Monday"), "start_time": _leaf("23:59")},
             {"kind": _leaf("class_cancelled", "No lecture next Thursday."),
@@ -110,12 +113,13 @@ async def test_changes_are_offered_for_review_and_written_on_commit(
             # Repeats what Lab 3 has: no change.
             {"kind": _leaf("deadline"), "item": _leaf("A1"), "day": _leaf("2026-01-23")},
         ]
-    ]  # fmt: skip
+    }  # fmt: skip
     status = await api.sync(program_id)
 
-    # Only the announcement that names a day was read, with the course's items listed.
-    [(instructions, text)] = model.shown
-    assert "Lab 3 extension" in text
+    # Each new announcement was read, with the course's items listed; one changing nothing
+    # makes no import.
+    assert len(model.shown) == 2
+    [instructions] = [i for i, text in model.shown if text.startswith("Lab 3 extension")]
     for line in (
         "A1: Lab 3 (due 2026-01-23 23:59)",
         "C2: LEC0101 class every Thursday",
@@ -132,17 +136,18 @@ async def test_changes_are_offered_for_review_and_written_on_commit(
     assert session["status"] == "ready"
     assert session["source_kind"] == "lms_announcement"
     items = {i["type"]: i for i in session["items"]}
-    lab = items["assessment_update"]
+    lab = items["assessment_patch"]
     assert lab["data"]["assessment_id"] == ids["lab"]
-    assert (lab["data"]["due_date"], lab["data"]["due_time"]) == ("2026-01-19", "23:59:00")
-    assert lab["data"]["before"] == {"due_date": "2026-01-23", "due_time": "23:59:00"}
+    assert lab["data"]["changes"] == {
+        "due_date": {"old": "2026-01-23", "new": "2026-01-19", "apply": True}
+    }
     assert lab["evidence"]["change"]["quote"] == "Lab 3 is now due Monday at 11:59 pm."
     lecture = items["class_change"]["data"]
     assert (lecture["meeting_id"], lecture["original_date"], lecture["cancelled"]) == (
         ids["lecture"], "2026-01-22", True,
     )  # fmt: skip
-    midterm = items["event_update"]["data"]
-    assert (midterm["location"], midterm["before"]["location"]) == ("EX100", "EX200")
+    midterm = items["event_patch"]["data"]
+    assert midterm["changes"] == {"location": {"old": "EX200", "new": "EX100", "apply": True}}
     assert all(i["issues"] == [] for i in session["items"])
 
     # Nothing changed before the review is committed.
@@ -176,18 +181,117 @@ async def test_one_announcement_not_read_leaves_the_others(
     # Read newest first.
     board.post("n1", "Lab 3 again", clock.now, html="<p>Lab 3 is now due Tuesday.</p>")
     board.post("n2", "Lab 3 due Monday", clock.now, html="<p>Lab 3 is due Monday.</p>")
-    model.answers = [
-        AppError("ai.usage_limit_reached", 429),  # the monthly limit (M06 §7.1)
-        [{"kind": _leaf("deadline"), "item": _leaf("A1"), "day_text": _leaf("Tuesday")}],
-    ]
+    model.answers = {
+        "Lab 3 due Monday": AppError("ai.usage_limit_reached", 429),  # M06 §7.1
+        "Lab 3 again": [
+            {"kind": _leaf("deadline"), "item": _leaf("A1"), "day_text": _leaf("Tuesday")}
+        ],
+    }
     status = await api.sync(program_id)
     [waiting] = status["announcements"]
     assert waiting["title"] == "Lab 3 again"
     assert len(model.shown) == 2
 
-    # Discarded ("Ignore"): gone from the panel, and nothing changed.
+    # Discarded in the review: gone from the panel, and nothing changed.
     await api.call("POST", f"/imports/{waiting['session_id']}:discard", json={})
     assert (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"] == []
+
+
+async def test_one_announcement_not_saved_leaves_the_others(
+    api: Api, fake: FakeProvider, clock: Clock, model: Model, monkeypatch: pytest.MonkeyPatch
+):
+    board = Board(fake)
+    program_id, term_id, course = await _course(api)
+    await _things(api, program_id, term_id, course)
+    await api.sync(program_id)
+
+    clock.advance(hours=1)
+    board.post("n1", "Lab 3 again", clock.now, html="<p>Lab 3 is now due Tuesday.</p>")
+    board.post("n2", "Lab 3 due Monday", clock.now, html="<p>Lab 3 is due Monday.</p>")
+    deadline = {"kind": _leaf("deadline"), "item": _leaf("A1")}
+    model.answers = {
+        "Lab 3 again": [deadline | {"day_text": _leaf("Tuesday")}],
+        "Lab 3 due Monday": [deadline | {"day_text": _leaf("Monday")}],
+    }
+    save = announcement_changes._save
+
+    async def failing(ctx: Any, link: Any, row: Any, new: Any) -> None:
+        await save(ctx, link, row, new)
+        if row.title == "Lab 3 due Monday":
+            raise RuntimeError("cannot save")
+
+    monkeypatch.setattr(announcement_changes, "_save", failing)
+    [waiting] = (await api.sync(program_id))["announcements"]
+    assert waiting["title"] == "Lab 3 again"
+
+
+async def test_a_change_is_not_written_over_a_newer_value(
+    api: Api, fake: FakeProvider, clock: Clock, model: Model
+):
+    board = Board(fake)
+    program_id, term_id, course = await _course(api)
+    ids = await _things(api, program_id, term_id, course)
+    await api.sync(program_id)
+
+    clock.advance(hours=1)
+    board.post("n1", "Changes", clock.now, html=f"<p>{SAID}</p>")
+    model.answers = {
+        "Changes": [
+            {"kind": _leaf("deadline"), "item": _leaf("A1"), "day_text": _leaf("Monday")},
+            {"kind": _leaf("event_changed"), "item": _leaf("E3"), "location": _leaf("EX100")},
+        ]
+    }
+    [waiting] = (await api.sync(program_id))["announcements"]
+    # The user moves Lab 3 themselves while the review waits.
+    await api.call("PATCH", f"/assessments/{ids['lab']}", json={"due_date": "2026-01-30"})
+
+    await api.commit(waiting["session_id"])
+    session = await api.call("GET", f"/imports/{waiting['session_id']}")
+    items = {i["type"]: i for i in session["items"]}
+    assert items["assessment_patch"]["result"]["error_code"] == "import.changed_since_read"
+    assert items["event_patch"]["result"].get("error_code") is None
+    book = await api.call("GET", f"/courses/{course}/assessments")
+    assert book["items"][0]["due_date"] == "2026-01-30"
+    event = await api.call("GET", f"/events/{ids['midterm']}")
+    assert event["location"] == "EX100"
+
+    # Its old value is the one it was read against, whatever an edit sends.
+    item = items["assessment_patch"]
+    change = {"old": "2026-01-30", "new": "2026-01-19", "apply": True}
+    await api.call(
+        "PATCH",
+        f"/imports/{waiting['session_id']}/items/{item['id']}",
+        json={"data": {"changes": {"due_date": change}}},
+    )
+    session = await api.call("GET", f"/imports/{waiting['session_id']}")
+    [kept] = [i for i in session["items"] if i["id"] == item["id"]]
+    assert kept["data"]["changes"]["due_date"]["old"] == "2026-01-23"
+
+
+async def test_waiting_until_reviewed_or_the_program_is_unbound(
+    api: Api, fake: FakeProvider, clock: Clock, model: Model
+):
+    board = Board(fake)
+    program_id, term_id, course = await _course(api)
+    await _things(api, program_id, term_id, course)
+    await api.sync(program_id)
+
+    clock.advance(hours=1)
+    board.post("n1", "Lab 3", clock.now, html="<p>Lab 3 is now due Monday.</p>")
+    model.answers = {
+        "Lab 3": [{"kind": _leaf("deadline"), "item": _leaf("A1"), "day_text": _leaf("Monday")}]
+    }
+    [waiting] = (await api.sync(program_id))["announcements"]
+    # Still waiting when the course stops syncing, or is unlinked.
+    await api.call("PATCH", f"/courses/{course}/lms-link", json={"sync_enabled": False})
+    assert len((await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]) == 1
+    await api.call("DELETE", f"/courses/{course}/lms-link")
+    session = await api.call("GET", f"/imports/{waiting['session_id']}")
+    assert session["status"] == "ready"
+
+    await api.call("DELETE", f"/programs/{program_id}/lms-binding")
+    session = await api.call("GET", f"/imports/{waiting['session_id']}")
+    assert session["status"] == "discarded"
 
 
 async def test_not_read_when_turned_off_or_without_a_model(
@@ -228,7 +332,8 @@ def test_classes_moved_and_new_sessions():
         course_id="c1", program_id="p1", tz=ZoneInfo("America/Toronto"),
         posted=date(2026, 1, 15), term=None, candidates={"C1": lecture},
     )  # fmt: skip
-    [moved, session, unsure] = build_items(
+    c.candidates["L2"] = Candidate("L2", "platform", "x1", "Lab", "", {})
+    [moved, session] = build_items(
         c,
         _read(
             # Names no class: the course's one class on that day.
@@ -237,19 +342,22 @@ def test_classes_moved_and_new_sessions():
             {"kind": _leaf("new_event"), "title": _leaf("Review session"),
              "day_text": _leaf("Tuesday"), "start_time": _leaf("18:00"),
              "end_time": _leaf("20:00")},
-            # A Friday is no day of the Thursday lecture: the review asks which one.
+            # A Friday is no day of the Thursday lecture: left out.
             {"kind": _leaf("class_cancelled"), "item": _leaf("C1"),
              "class_day_text": _leaf("Friday")},
+            # An event of the platform's calendar follows the platform.
+            {"kind": _leaf("event_changed"), "item": _leaf("L2"), "location": _leaf("MY150")},
+            # A new session on a day that cannot be worked out.
+            {"kind": _leaf("new_event"), "title": _leaf("Quiz"), "day_text": _leaf("soon")},
         ),
     )  # fmt: skip
     assert moved.type == "class_change"
     assert moved.data | {"before": None} == {
         "meeting_id": "m1", "label": "LEC0101 · Thu", "original_date": "2026-01-22",
-        "original_text": None, "cancelled": False, "new_date": None,
+        "cancelled": False, "new_date": None,
         "start_time": "10:00:00", "end_time": "11:00:00", "location": "MY150", "before": None,
     }  # fmt: skip
     assert session.type == "event"
     assert (session.data["date"], session.data["start_time"], session.data["course_ref"]) == (
         "2026-01-20", "18:00:00", "course:c1",
     )  # fmt: skip
-    assert (unsure.data["original_date"], unsure.data["original_text"]) == (None, "Friday")

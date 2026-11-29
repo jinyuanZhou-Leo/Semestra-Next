@@ -25,8 +25,11 @@ export type CourseData = {
 }
 
 export type FieldChange = { old?: unknown; new?: unknown; apply?: boolean }
-/** `course_patch`: the existing course and its changed fields. */
-export type CoursePatchData = { course_id: string; changes: Record<string, FieldChange> }
+/**
+ * Any `*_patch`: an existing thing (a course, an assessment, or a to-do or event an earlier import
+ * or an announcement changes) and its changed fields; `label` names it as it is now.
+ */
+export type PatchData = { label?: string; changes: Record<string, FieldChange> }
 
 export type MeetingData = {
   course_ref: string
@@ -88,42 +91,20 @@ export type TaskData = {
 export type ItemType = ImportItem['type']
 
 /**
- * Changes to what the user has (an LMS announcement's, M09 §4.3): `label` names the thing,
- * `before` holds the values the change replaces, as they were when it was read.
+ * One class of a weekly class time cancelled or moved (an LMS announcement's, M09 §4.3);
+ * `before` holds the class's times and place, shown as the old values.
  */
-type Update<T> = T & { label: string; before: Partial<T> }
-
-export type AssessmentUpdateData = Update<{
-  assessment_id?: string
-  due_date?: string
-  due_time?: string
-  due_text?: string
-}>
-export type TaskUpdateData = Update<{
-  task_id?: string
-  due_date?: string
-  due_time?: string
-  due_text?: string
-}>
-export type EventUpdateData = Update<{
-  event_id?: string
-  date?: string
-  start_time?: string
-  end_time?: string
-  all_day?: boolean
-  location?: string
-  date_text?: string
-}>
-export type ClassChangeData = Update<{
-  meeting_id?: string
-  original_date?: string
-  original_text?: string
+export type ClassChangeData = {
+  meeting_id: string
+  label: string
+  original_date: string
   cancelled?: boolean
   new_date?: string
   start_time?: string
   end_time?: string
   location?: string
-}>
+  before: { start_time?: string; end_time?: string; location?: string }
+}
 
 export type ImportSourceKind = 'ics' | 'syllabus' | 'timetable_image' | 'text'
 
@@ -155,6 +136,8 @@ export type ImportRequest = {
       target: SessionTarget
       /** Passed to `imports.session.create` (e.g. `{ only: 'course_info' }`). */
       sourceMeta?: SourceOptions
+      /** Text already in hand (pasted into the to-do quick add): the picker starts with it. */
+      text?: string
       /** Files already in hand (dropped on a page): the picker starts with them, not reading yet. */
       files?: File[]
     }

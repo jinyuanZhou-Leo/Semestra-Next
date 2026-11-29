@@ -3,25 +3,27 @@ import { errorMessage } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
 import { weekdayName } from '@/modules/schedule/time'
 import { m } from '@/paraglide/messages'
-import { FIELDS } from './fields'
+import { FIELDS, PATCH_LABELS } from './fields'
 import type {
   AssessmentData,
-  AssessmentUpdateData,
   CategoryData,
   ClassChangeData,
   CourseData,
   EventData,
-  EventUpdateData,
   ItemType,
   MeetingData,
+  PatchData,
   TaskData,
 } from './types'
 
-/** The item types that change something the user already has (M09 §4.3). */
-export const UPDATE_TYPES: ReadonlySet<string> = new Set([
-  'assessment_update',
-  'task_update',
-  'event_update',
+/**
+ * Changes to one thing the user has that a review of changes (an announcement's, M09 §4.3) shows
+ * as old → new values.
+ */
+export const CHANGE_TYPES: ReadonlySet<string> = new Set([
+  'assessment_patch',
+  'task_patch',
+  'event_patch',
   'class_change',
 ])
 
@@ -33,9 +35,9 @@ export const TYPE_LABELS: Record<ItemType, () => string> = {
   category: m.imports_type_category,
   assessment: m.imports_type_assessment,
   task: m.imports_type_task,
-  assessment_update: m.imports_type_assessment_update,
-  task_update: m.imports_type_task_update,
-  event_update: m.imports_type_event_update,
+  task_patch: m.imports_type_task_patch,
+  event_patch: m.imports_type_event_patch,
+  assessment_patch: m.imports_type_assessment_patch,
   class_change: m.imports_type_class_change,
 }
 
@@ -57,6 +59,12 @@ export function itemTitle(item: ImportItem): string {
     }
     case 'course_patch':
       return m.imports_patch_title({ count: Object.keys((data.changes as object) ?? {}).length })
+    case 'task_patch':
+    case 'event_patch':
+    case 'assessment_patch':
+      return (data as PatchData).label ?? ''
+    case 'class_change':
+      return (data as ClassChangeData).label
     case 'meeting': {
       const mt = data as MeetingData
       return [mt.section_code || mt.type_code, weekdayName(mt.weekday, 'short')]
@@ -65,11 +73,6 @@ export function itemTitle(item: ImportItem): string {
     }
     case 'category':
       return (data as CategoryData).name
-    case 'assessment_update':
-    case 'task_update':
-    case 'event_update':
-    case 'class_change':
-      return String(data.label ?? '')
     default:
       return String((data as AssessmentData | EventData | TaskData).title ?? '')
   }
@@ -104,6 +107,9 @@ export function itemWhen(item: ImportItem): string {
       return (c.planned_terms ?? 1) > 1 ? m.imports_year_long() : ''
     }
     case 'course_patch':
+    case 'task_patch':
+    case 'event_patch':
+    case 'assessment_patch':
       return m.imports_patch_title({ count: Object.keys((data.changes as object) ?? {}).length })
     default:
       return ''
@@ -116,65 +122,58 @@ export function itemWhen(item: ImportItem): string {
  */
 export type Change = { field?: string; from: string; to: string }
 
+const DATE_FIELDS = new Set(['date', 'due_date'])
+const TIME_FIELDS = new Set(['start_time', 'end_time', 'due_time'])
+
+/** A changed field's value as the review shows it. */
+export function changeValue(field: string, value: unknown): string {
+  if (value == null) return ''
+  if (typeof value === 'string' && DATE_FIELDS.has(field)) return formatDate(value)
+  if (typeof value === 'string' && TIME_FIELDS.has(field)) return hm(value)
+  if (Array.isArray(value)) {
+    return value
+      .map((v) =>
+        typeof v === 'object' && v ? String((v as { name?: unknown }).name ?? '') : String(v),
+      )
+      .join(', ')
+  }
+  return String(value)
+}
+
 /**
- * What a change item changes (M09 §4.3), as the review's "Change" cell shows it: a deadline's
- * old and new day, a class cancelled or moved, an event's new day or room.
+ * What a change item changes (M09 §4.3), as the review's cell shows it: each field the user
+ * keeps, old → new; a class cancelled, or its new day, time and place.
  */
 export function itemChanges(item: ImportItem): Change[] {
-  switch (item.type) {
-    case 'assessment_update':
-    case 'task_update': {
-      const d = item.data as AssessmentUpdateData
-      return [
-        {
-          from: dateTime(d.before.due_date, d.before.due_time),
-          to: dateTime(d.due_date, d.due_time ?? d.before.due_time),
-        },
-      ]
+  if (item.type === 'class_change') {
+    const d = item.data as ClassChangeData
+    const day = formatDate(d.original_date)
+    if (d.cancelled) return [{ from: '', to: `${day} · ${m.imports_change_cancelled()}` }]
+    // The class's span on its day, then where it now is.
+    const span = (start?: string, end?: string) => [hm(start), hm(end)].filter(Boolean).join('–')
+    const was = `${day} ${span(d.before.start_time, d.before.end_time)}`.trim()
+    const now = [d.new_date ? formatDate(d.new_date) : day, span(d.start_time, d.end_time)]
+      .filter(Boolean)
+      .join(' ')
+    const out: Change[] = []
+    if (was !== now) out.push({ from: was, to: now })
+    if ((d.location ?? '') !== (d.before.location ?? '')) {
+      out.push({
+        field: m.imports_field_location(),
+        from: d.before.location ?? '',
+        to: d.location ?? '',
+      })
     }
-    case 'event_update': {
-      const d = item.data as EventUpdateData
-      const before = d.before
-      const out: Change[] = []
-      const when = (e: Partial<EventUpdateData>) =>
-        e.all_day ? formatDate(e.date ?? '') : dateTime(e.date, e.start_time)
-      const was = when(before)
-      const now = when(d)
-      if (was !== now) out.push({ from: was, to: now })
-      if ((d.location ?? '') !== (before.location ?? '')) {
-        out.push({
-          field: m.imports_field_location(),
-          from: before.location ?? '',
-          to: d.location ?? '',
-        })
-      }
-      return out
-    }
-    case 'class_change': {
-      const d = item.data as ClassChangeData
-      const day = d.original_date ? formatDate(d.original_date) : (d.original_text ?? '')
-      if (d.cancelled) return [{ from: '', to: `${day} · ${m.imports_change_cancelled()}` }]
-      const was = `${day} ${hm(d.before.start_time)}`.trim()
-      const now = [
-        d.new_date ? formatDate(d.new_date) : day,
-        hm(d.start_time ?? d.before.start_time),
-      ]
-        .filter(Boolean)
-        .join(' ')
-      const out: Change[] = []
-      if (was !== now) out.push({ from: was, to: now })
-      if ((d.location ?? '') !== (d.before.location ?? '')) {
-        out.push({
-          field: m.imports_field_location(),
-          from: d.before.location ?? '',
-          to: d.location ?? '',
-        })
-      }
-      return out
-    }
-    default:
-      return []
+    return out
   }
+  const { changes } = item.data as PatchData
+  return Object.entries(changes ?? {})
+    .filter(([, change]) => change.apply !== false)
+    .map(([field, change]) => ({
+      field: PATCH_LABELS[field]?.() ?? field,
+      from: changeValue(field, change.old),
+      to: changeValue(field, change.new),
+    }))
 }
 
 /** The review's weight cell: an assessment's share of the grade, a category's total. */

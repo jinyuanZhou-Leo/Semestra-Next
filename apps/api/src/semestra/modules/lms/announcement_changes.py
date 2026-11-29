@@ -1,19 +1,18 @@
 """What a new announcement changes (M09 §4.3): a deadline, a class, a calendar event.
 
 Teachers often move a date only in an announcement ("Lab 3 is now due Monday", "no lecture this
-Thursday", "the midterm is in EX100"), not in the fields the sync reads. When the sync keeps a new
-announcement of a course (`announcements.stage`) that mentions a day, a time or a change, and the
-user lets Semestra read announcements (`lms.read_announcements`) with a model for reading
-documents, a background job reads it: the model only says which of the course's deadlines,
-classes and events it changes and how, as written; which object that is and what day "next
-Monday" means is worked out here. What it finds becomes one import (M08, source
-`lms_announcement`) of changes to the user's own objects, each with the old value and the
-sentence it was read from; the sync panel lists it and nothing is written before the user goes
-through its review. The reading is a background AI call: it stops at the user's monthly limit
-(M06 §7.1), and an announcement not read then is not read later.
+Thursday", "the midterm is in EX100"), not in the fields the sync reads. When the sync keeps new
+announcements of a course (`announcements.stage`), the user lets Semestra read announcements
+(`lms.read_announcements`) and has a model for reading documents, a background job reads each
+one: the model only says which of the course's deadlines, classes and events it changes and how,
+as written; which object that is and what day "next Monday" means is worked out here. What it
+finds becomes one import (M08, source `lms_announcement`) of changes to the user's own objects,
+each with the value it replaces and the sentence it was read from; the sync panel lists it and
+nothing is written before the user goes through its review. An event on the platform's calendar
+follows the platform and is never changed here. The reading is a background AI call: it stops at
+the user's monthly limit (M06 §7.1), and an announcement not read then is not read later.
 """
 
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
@@ -26,6 +25,7 @@ from sqlalchemy import select
 
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
+from semestra.core.events import events
 from semestra.core.jobs import JobCtx, enqueue, job_handler
 from semestra.modules import ai
 from semestra.modules.academics import service as academics
@@ -42,9 +42,11 @@ from semestra.modules.imports.schemas import (
     SessionTarget,
 )
 from semestra.modules.imports.service.context import term_dates_of
+from semestra.modules.imports.service.patches import event_fields, same_value
 from semestra.modules.lms import html
-from semestra.modules.lms.models import LmsAnnouncement, LmsCourseLink
+from semestra.modules.lms.models import LmsAnnouncement, LmsCalendarEvent, LmsCourseLink
 from semestra.modules.lms.settings import reads_announcements
+from semestra.modules.lms.sync import hold
 from semestra.modules.schedule.one_off import list_events
 from semestra.modules.schedule.schemas import EventListInput
 from semestra.modules.schedule.sections import list_sections
@@ -60,30 +62,6 @@ MAX_TEXT = 12_000
 MAX_CANDIDATES = 80
 PAST_DAYS = 7
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-
-# Only an announcement that mentions a day, a time or a change is read (and paid for).
-_WORDS = (
-    r"\b(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day)?\b",
-    r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b",
-    r"\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b",
-    r"\b\d{4}-\d{1,2}-\d{1,2}\b",
-    r"\b\d{1,2}/\d{1,2}\b",
-    r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)",
-    r"\b\d{1,2}:\d{2}\b",
-    r"\b(?:today|tonight|tomorrow|next week|this week)\b",
-    r"\b(?:cancel(?:l?ed|s)?|postpone[ds]?|resched\w*|moved?|extend(?:ed|s)?|extension|"
-    r"delay(?:ed)?|deadline|due|room|location)\b",
-    r"(?:周|星期|礼拜)[一二三四五六日天]",
-    r"\d{1,2}\s*月\s*\d{1,2}\s*[日号]",
-    r"今天|明天|后天|下周|本周|这周|截止|延期|推迟|改到|改为|调到|停课|取消|教室|地点|考场",
-)
-_MENTIONS = re.compile("|".join(_WORDS), re.IGNORECASE)
-
-
-def mentions_dates(text: str) -> bool:
-    """Whether an announcement is worth reading: it names a day, a time, or a change."""
-    return bool(_MENTIONS.search(text))
-
 
 # --- what the model reads -------------------------------------------------------------------
 
@@ -149,11 +127,11 @@ writes the full date. Never work out a date yourself.
 @dataclass
 class Candidate:
     key: str
-    kind: Literal["assessment", "task", "meeting", "event"]
+    kind: Literal["assessment", "task", "meeting", "event", "platform"]
     id: str
     label: str
     line: str  # what the model is shown
-    before: dict[str, Any]
+    before: dict[str, Any]  # the fields a change replaces, as they are now
     weekday: int | None = None  # a meeting's
 
 
@@ -242,27 +220,34 @@ async def _candidates(ctx: Ctx, c: Course) -> None:
             )  # fmt: skip
     events = await list_events(ctx, EventListInput(program_id=c.program_id, course_id=c.course_id))
     for e in events:
-        start, end = e.start_at.astimezone(c.tz), e.end_at.astimezone(c.tz)
-        if end.date() < since:
+        if e.end_at.astimezone(c.tz).date() < since:
             continue
-        when = f"{start.date()}" if e.all_day else f"{start.date()} {_hm(start.time())}"
-        if not e.all_day:
-            when += f"-{_hm(end.time())}"
-        where = f", {e.location}" if e.location else ""
-        found.append(
-            Candidate(
-                f"E{len(found) + 1}", "event", e.id, e.title, f"{e.title} ({when}{where})",
-                {
-                    "date": start.date().isoformat(),
-                    "start_time": None if e.all_day else start.time().isoformat(),
-                    "end_time": None if e.all_day else end.time().isoformat(),
-                    "all_day": e.all_day,
-                    "location": e.location,
-                },
-            )
-        )  # fmt: skip
+        now = event_fields(e.model_dump(), c.tz)
+        line = _when(e.title, e.start_at, e.end_at, e.all_day, e.location, c.tz)
+        found.append(Candidate(f"E{len(found) + 1}", "event", e.id, e.title, line, now))
+    # The platform's own calendar (M09 §4.8): listed so a change to one of its events is not
+    # read as a new event, and left out of the import, as these follow the platform.
+    platform = await ctx.db.scalars(
+        select(LmsCalendarEvent).where(LmsCalendarEvent.link_id == c.link.id)
+    )
+    for p in platform:
+        end_at = p.end_at or p.start_at
+        if end_at.astimezone(c.tz).date() < since:
+            continue
+        line = _when(p.title, p.start_at, end_at, p.all_day, p.location, c.tz)
+        found.append(Candidate(f"L{len(found) + 1}", "platform", p.id, p.title, line, {}))
     # Keys are per kind's letter but numbered over all, so each is unique.
     c.candidates = {x.key: x for x in found[:MAX_CANDIDATES]}
+
+
+def _when(
+    title: str, start_at: datetime, end_at: datetime, all_day: bool, where: str | None, tz: ZoneInfo
+) -> str:
+    start, end = start_at.astimezone(tz), end_at.astimezone(tz)
+    when = f"{start.date()}" if all_day else f"{start.date()} {_hm(start.time())}"
+    if not all_day:
+        when += f"-{_hm(end.time())}"
+    return f"{title} ({when}{f', {where}' if where else ''})"
 
 
 def _listing(c: Course) -> str:
@@ -307,18 +292,29 @@ def _item(
         type=type_,  # pyright: ignore[reportArgumentType]
         data=data,
         evidence={"change": quote} if quote else {},
-        confidence=dict(confidence),
+        confidence={k: v for k, v in confidence.items() if k in data.get("changes", data)},
     )
 
 
-def _changed(data: dict[str, Any], before: dict[str, Any], names: Sequence[str]) -> bool:
-    return any(data.get(n) != before.get(n) for n in names)
+def _patch(before: Mapping[str, Any], new: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """The fields a change sets to another value, each with the value it replaces."""
+    return {
+        name: {"old": before.get(name), "new": value, "apply": True}
+        for name, value in new.items()
+        if value is not None and not same_value(before.get(name), value)
+    }
+
+
+def _short(value: str | None) -> str | None:
+    """A place or a name as the model wrote it, cut to what the fields hold."""
+    return value.strip()[:200] or None if value else None
 
 
 def build_items(c: Course, reading: AnnouncementChanges) -> list[NewItem]:
     """The import items of what the model read: each change matched to the course's object it
-    names, with its new values; one that changes nothing (the sync already took the platform's
-    new date, say) is left out."""
+    names, with the values it replaces; a change whose day cannot be worked out, or that changes
+    nothing (the sync already took the platform's new date, say), is left out, and so is one to
+    an event of the platform's calendar."""
     out: list[NewItem] = []
     seen: set[str] = set()
     for change in reading.changes:
@@ -328,19 +324,19 @@ def build_items(c: Course, reading: AnnouncementChanges) -> list[NewItem]:
         target = c.candidates.get((change.item.value or "").strip().upper())
         day = _day(c, change.day, change.day_text)
         start, end = change.start_time.value, change.end_time.value
+        location = _short(change.location.value)
         if kind == "new_event":
-            title = (change.title.value or "").strip()
-            if not title:
+            title = _short(change.title.value)
+            if not title or day is None:
                 continue
             data = {
                 "course_ref": f"course:{c.course_id}",
-                "title": title[:200],
+                "title": title,
                 "date": _iso(day),
-                "date_text": None if day else change.day_text.value,
                 "start_time": _iso(start),
                 "end_time": _iso(end or start),
                 "all_day": start is None,
-                "location": change.location.value,
+                "location": location,
                 "source_ref": f"{SOURCE_KIND}:{title.lower()[:150]}:{_iso(day)}",
             }
             confidence: dict[str, Confidence] = {
@@ -351,84 +347,65 @@ def build_items(c: Course, reading: AnnouncementChanges) -> list[NewItem]:
             continue
         if target is None:
             target = _only_class(c, kind, change)
-        if target is None:
+        if target is None or target.kind == "platform":
             continue
         if kind == "deadline" and target.kind in ("assessment", "task"):
-            data = {
-                "label": target.label,
-                "due_date": _iso(day) or target.before.get("due_date"),
-                "due_time": _iso(start) or target.before.get("due_time"),
-                "due_text": None if day else change.day_text.value,
-                "before": target.before,
-            }
-            if day is None and start is None:
-                continue
-            if not _changed(data, target.before, ("due_date", "due_time")):
-                continue
+            changes = _patch(target.before, {"due_date": _iso(day), "due_time": _iso(start)})
             id_field = "assessment_id" if target.kind == "assessment" else "task_id"
-            type_ = f"{target.kind}_update"
-            confidence: dict[str, Confidence] = {"due_date": _conf(change.day, change.day_text)}
-            if start is not None:
-                confidence["due_time"] = _conf(change.start_time)
-            item = _item(type_, {id_field: target.id, **data}, change, confidence)
-        elif kind in ("event_changed", "deadline") and target.kind == "event":
-            before = target.before
-            data = {
-                "event_id": target.id,
-                "label": target.label,
-                "date": _iso(day) or before.get("date"),
-                "start_time": _iso(start) or before.get("start_time"),
-                "end_time": _iso(end) or (None if start else before.get("end_time")),
-                "all_day": bool(before.get("all_day")) and start is None,
-                "location": change.location.value or before.get("location"),
-                "before": before,
+            data = {id_field: target.id, "label": target.label[:200], "changes": changes}
+            confidence = {
+                "due_date": _conf(change.day, change.day_text),
+                "due_time": _conf(change.start_time),
             }
-            if data["start_time"] and not data["end_time"]:
-                data["end_time"] = data["start_time"]
-            names = ("date", "start_time", "end_time", "location")
-            if not _changed(data, before, names):
-                continue
-            confidence: dict[str, Confidence] = {
+            item = _item(f"{target.kind}_patch", data, change, confidence)
+        elif kind in ("event_changed", "deadline") and target.kind == "event":
+            new = {"date": _iso(day), "start_time": _iso(start), "end_time": _iso(end)}
+            changes = _patch(target.before, new | {"location": location})
+            data = {"event_id": target.id, "label": target.label[:200], "changes": changes}
+            confidence = {
                 "date": _conf(change.day, change.day_text),
+                "start_time": _conf(change.start_time),
+                "end_time": _conf(change.end_time),
                 "location": _conf(change.location),
             }
-            item = _item("event_update", data, change, confidence)
+            item = _item("event_patch", data, change, confidence)
         elif kind in ("class_cancelled", "class_moved") and target.kind == "meeting":
             original = _day(c, change.class_day, change.class_day_text)
             if original is None and kind == "class_cancelled":
                 original = day  # "no class on Thursday": the one day named
-            if original is not None and original.isoweekday() != target.weekday:
-                original = None  # not a day of that class: the user picks it
+            if original is None or original.isoweekday() != target.weekday:
+                continue  # no day of that class
             moved = kind == "class_moved"
+            if moved and not (day or start or location):
+                continue
             data = {
                 "meeting_id": target.id,
-                "label": target.label,
+                "label": target.label[:200],
                 "original_date": _iso(original),
-                "original_text": (
-                    None if original else change.class_day_text.value or change.day_text.value
-                ),
                 "cancelled": not moved,
-                "new_date": _iso(day) if moved else None,
-                "start_time": (_iso(start) or target.before.get("start_time")) if moved else None,
-                "end_time": (_iso(end) or target.before.get("end_time")) if moved else None,
-                "location": (change.location.value or target.before.get("location"))
-                if moved
-                else None,
                 "before": target.before,
             }
-            if moved and not (day or start or change.location.value):
-                continue
-            confidence: dict[str, Confidence] = {
-                "original_date": _conf(change.class_day, change.class_day_text)
-            }
-            item = _item("class_change", data, change, confidence)
+            if moved:
+                data |= {
+                    "new_date": _iso(day),
+                    "start_time": _iso(start) or target.before.get("start_time"),
+                    "end_time": _iso(end) or target.before.get("end_time"),
+                    "location": location or target.before.get("location"),
+                }
+            confidence = {"original_date": _conf(change.class_day, change.class_day_text)}
+            out_key = f"class_change:{target.id}:{data['original_date']}"
+            if out_key not in seen:
+                seen.add(out_key)
+                out.append(_item("class_change", data, change, confidence))
+            continue
         else:
             continue
-        key = f"{item.type}:{target.id}:{item.data.get('original_date')}"
-        if key in seen:
+        if not item.data["changes"]:
             continue
-        seen.add(key)
-        out.append(item)
+        key = f"{item.type}:{target.id}"
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
     return out
 
 
@@ -461,15 +438,14 @@ class ReadResult(BaseModel):
 
 
 async def queue(ctx: Ctx, link: LmsCourseLink, rows: Sequence[LmsAnnouncement]) -> None:
-    """After the sync kept new announcements of a course: reads the ones that mention a day or a
-    change, when the user lets it and has a model for it."""
-    worth = [r for r in rows if mentions_dates(_text(r))]
-    if not worth or not await reads_announcements(ctx) or not await ai.available(ctx, PURPOSE):
+    """After the sync kept new announcements of a course: reads them, when the user lets it and
+    has a model for it."""
+    if not rows or not await reads_announcements(ctx) or not await ai.available(ctx, PURPOSE):
         return
     await enqueue(
         ctx,
         "lms.announcement.read",
-        ReadPayload(link_id=link.id, announcement_ids=[r.id for r in worth]),
+        ReadPayload(link_id=link.id, announcement_ids=[r.id for r in rows]),
     )
 
 
@@ -519,6 +495,21 @@ async def _save(
     await imports.add_items(ctx, await imports.get_session_row(ctx, detail.id), new)
 
 
+async def discard_waiting(ctx: Ctx, program_id: str) -> None:
+    """When the Program is unbound from the platform: its imports of announcements' changes
+    still waiting for review go with the binding (M09 §4.3)."""
+    rows = await ctx.db.scalars(
+        select(ImportsSession).where(
+            ImportsSession.user_id == ctx.user_id,
+            ImportsSession.program_id == program_id,
+            ImportsSession.source_kind == SOURCE_KIND,
+            ImportsSession.status == "ready",
+        )
+    )
+    for row in list(rows):
+        await imports.discard(ctx, row.id)
+
+
 async def _session_of(ctx: Ctx, announcement_id: str) -> ImportsSession | None:
     rows = await ctx.db.scalars(
         select(ImportsSession).where(
@@ -531,11 +522,14 @@ async def _session_of(ctx: Ctx, announcement_id: str) -> ImportsSession | None:
     )
 
 
-@job_handler("lms.announcement.read", max_attempts=2, listed=False)
+# Not tried again: a reading that failed was paid for (M06 §7.1), and one that is cut off is
+# not read later (an announcement is read once, when the sync first keeps it).
+@job_handler("lms.announcement.read", max_attempts=1, listed=False)
 async def read(ctx: JobCtx, payload: ReadPayload) -> ReadResult:
-    """Reads each announcement on its own, so one that fails (the model's error, the monthly
-    limit) leaves the others; nothing is written until all are read, so the database is not held
-    while the model answers."""
+    """Reads each announcement on its own and saves each one's import on its own, so one that
+    fails (the model's error, the monthly limit, a change that cannot be saved) leaves the
+    others. Nothing is written until all are read, so the database is not held while the model
+    answers."""
     link = await ctx.db.get(LmsCourseLink, payload.link_id)
     total = len(payload.announcement_ids)
     if link is None or link.user_id != ctx.user_id or not link.sync_enabled:
@@ -546,14 +540,28 @@ async def read(ctx: JobCtx, payload: ReadPayload) -> ReadResult:
     for announcement_id in payload.announcement_ids:
         row = await ctx.db.get(LmsAnnouncement, announcement_id)
         if row is None or row.link_id != link.id or await _session_of(ctx, row.id) is not None:
-            continue  # gone, or read before (a job that ran again)
+            continue  # gone, or read before
         try:
             new = await _reading(ctx, link, row)
-        except AppError as exc:
-            log.info("lms_announcement_not_read", code=exc.code, announcement_id=row.id)
+        except Exception as exc:
+            log.info("lms_announcement_not_read", code=_code(exc), announcement_id=row.id)
             continue
         if new:
             found.append((row, new))
+    if not found:
+        return ReadResult(sessions=0, skipped=total)
+    await hold(ctx, link)  # the first write, before the savepoints (`events.savepoint`)
+    saved = 0
     for row, new in found:
-        await _save(ctx, link, row, new)
-    return ReadResult(sessions=len(found), skipped=total - len(found))
+        try:
+            async with events.savepoint(ctx):
+                await _save(ctx, link, row, new)
+        except Exception as exc:
+            log.error("lms_announcement_not_saved", code=_code(exc), announcement_id=row.id)
+            continue
+        saved += 1
+    return ReadResult(sessions=saved, skipped=total - saved)
+
+
+def _code(exc: Exception) -> str:
+    return exc.code if isinstance(exc, AppError) else "common.internal"

@@ -164,12 +164,6 @@ def _item_issues(
                 found.append(_duplicate(item, same, binders.get(same.id)))
     if item.type == "task" and data.get("due_text") and not data.get("due_date"):
         found.append(_issue("import.date_unresolved", text=data["due_text"]))
-    if item.type in ("assessment_update", "task_update") and not data.get("due_date"):
-        found.append(_issue("import.date_unresolved", text=data.get("due_text") or ""))
-    if item.type == "event_update" and not data.get("date"):
-        found.append(_issue("import.date_unresolved", text=data.get("date_text") or ""))
-    if item.type == "class_change" and not data.get("original_date"):
-        found.append(_issue("import.date_unresolved", text=data.get("original_text") or ""))
     if item.type == "event" and not data.get("date"):
         found.append(_issue("import.date_unresolved", text=data.get("date_text") or ""))
     if item.type == "meeting" and not data.get("term_ref"):

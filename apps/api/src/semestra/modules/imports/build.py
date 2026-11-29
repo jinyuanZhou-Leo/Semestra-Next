@@ -157,6 +157,8 @@ class ExistingCourse:
     code: str | None
     title: str
     fields: dict[str, Any]
+    # The terms it runs in: a text read for its dates matches only the target term's courses.
+    term_ids: Sequence[str] = ()
 
 
 @dataclass
@@ -173,6 +175,8 @@ class BuildContext:
     # Each course's categories as `(key, name)` by id; "" is what a new course starts with.
     categories: dict[str, list[tuple[str, str]]] = field(default_factory=lambda: {})
     source_kind: str = "syllabus"
+    # The term the import is about: the target term, or the target course's latest one.
+    term_id: str | None = None
 
 
 class Builder:
@@ -420,3 +424,25 @@ def _ics_event(
         "location": (e.location or None) and e.location[:200],
         "source_ref": e.source_ref[:500],
     }
+
+
+# How long a written source ref may be (M05 tasks, M04 events).
+SOURCE_REF_LIMIT = {"task": 200, "event": 500}
+
+
+def shared_source_ref(type_: str, data: dict[str, Any], item_id: str, course_id: str | None) -> str:
+    """The source of a task or event exactly as it is written (and looked up when read again).
+    Those are told apart across all of the user's (or the Program's) courses, while a syllabus
+    names a date only within its course, so its ref gets the course: importing the same syllabus
+    again, into the wizard's new course or the gradebook, finds what the first import made."""
+    ref = data.get("source_ref")
+    if not ref:
+        ref = f"import:{item_id}"
+    elif course_id is not None and ref.startswith("syllabus:"):
+        ref = f"syllabus:{course_id}:{ref.removeprefix('syllabus:')}"
+    return ref[: SOURCE_REF_LIMIT[type_]]
+
+
+def task_source_kind(session_kind: str) -> str:
+    """The `source_kind` of the tasks an import of this kind writes."""
+    return {"lms": "lms", "agent": "agent"}.get(session_kind, "syllabus")

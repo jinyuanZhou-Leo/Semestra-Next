@@ -167,7 +167,6 @@ function Panel({
                 sessionId: announcement.session_id,
               })
             }}
-            onIgnore={(announcement) => answers.ignoreAnnouncement(announcement.session_id)}
             broken={Boolean(broken)}
             onImport={(items) => void importItems(items)}
             onDelete={deleting.show}

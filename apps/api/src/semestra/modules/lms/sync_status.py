@@ -266,12 +266,7 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
             "syncing": bool(busy),
             "round": SyncRound(done=round_[0], total=round_[1]) if round_ else None,
             "pending": pending,
-            "announcements": await _announcements(
-                ctx,
-                program_id,
-                {li.course_id for li in by_link.values() if li.id not in paused},
-                label,
-            ),
+            "announcements": await _announcements(ctx, program_id, label),
             "ignored": ignored,
             "recent": recent,
             "different": different,
@@ -286,10 +281,11 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
 
 
 async def _announcements(
-    ctx: Ctx, program_id: str, course_ids: set[str], label: Callable[[str], str]
+    ctx: Ctx, program_id: str, label: Callable[[str], str]
 ) -> list[SyncAnnouncement]:
-    """The imports of announcements' changes waiting for review (M09 §4.3), of courses that
-    sync."""
+    """The imports of announcements' changes waiting for review (M09 §4.3): each stays until the
+    user goes through it, also once its course no longer syncs (they change the user's own
+    objects, not the platform's); unbinding the Program discards them."""
     rows = await ctx.db.scalars(
         select(ImportsSession)
         .where(
@@ -302,9 +298,7 @@ async def _announcements(
     )
     out: list[SyncAnnouncement] = []
     for row in rows:
-        course_id = row.target.get("course_id")
-        if course_id not in course_ids:
-            continue
+        course_id = str(row.target.get("course_id") or "")
         meta = row.source_meta.get("announcement") or {}
         items = await imports.session_items(ctx, row.id)
         out.append(

@@ -2,12 +2,16 @@ import type { ImportSessionDetail } from '@semestra/api-client'
 import { useState } from 'react'
 import { isReading } from '../status'
 
-/** Sources the model reads (or Sem builds): reading them again takes time and AI usage. */
+/**
+ * Sources the model reads (or Sem builds): reading them again takes time and AI usage (an
+ * announcement's changes are not read again at all, M09 §4.3).
+ */
 const READ_BY_AI = new Set<ImportSessionDetail['source_kind']>([
   'syllabus',
   'timetable_image',
   'text',
   'agent',
+  'lms_announcement',
 ])
 
 /** What the user can change in the review: an item's type, fields and decision. */
