@@ -82,8 +82,10 @@ export function useNewTaskDraft(
     else shown.course_id = t.course_id
   }
   const repeat = found('repeat')
-  // "每周五 …" alone says when it starts: the next of its days, else today.
-  if (repeat?.kind === 'repeat' && !shown.due_date) {
+  // "每周五 …" without a date says when it starts: the next of its days, else today. It wins
+  // over the date a view starts with (Today, Scheduled), not over one picked or typed.
+  const startsTheDate = repeat !== undefined && !date && !picked.includes('date')
+  if (repeat?.kind === 'repeat' && startsTheDate) {
     shown.due_date = firstDue(repeat.repeat, isoDay(wallNow(timezone)))
   }
   const pick = (kind: TokenKind | 'time') => setPicked((current) => [...current, kind])
@@ -94,7 +96,7 @@ export function useNewTaskDraft(
     values: shown,
     /** The chips set by the title, tinted like its words. */
     fromTitle: {
-      date: date !== undefined || (repeat !== undefined && !values.due_date),
+      date: date !== undefined || startsTheDate,
       repeat: repeat !== undefined,
       time: date?.due_time != null && !picked.includes('time'),
       priority: found('priority') !== undefined,
@@ -112,7 +114,7 @@ export function useNewTaskDraft(
       if ('repeat' in body) pick('repeat')
       // A repeat picked by hand keeps the date that came with the typed one ("every Fri").
       const carried =
-        'repeat' in body && body.repeat && !date && !values.due_date && shown.due_date
+        'repeat' in body && body.repeat && startsTheDate && shown.due_date
           ? { due_date: shown.due_date }
           : {}
       setValues((current) => {

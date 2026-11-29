@@ -9,14 +9,20 @@ from semestra.modules.imports.service.committing import (
     commit,
     register_commit_hook,
 )
-from semestra.modules.imports.service.context import build_context, revalidate
+from semestra.modules.imports.service.context import build_context, revalidate, term_dates_of
 from semestra.modules.imports.service.create import (
     add_items,
     add_items_capability,
     create_session,
     read_upload_bytes,
 )
-from semestra.modules.imports.service.patches import patch_imported
+from semestra.modules.imports.service.patches import (
+    class_day,
+    event_fields,
+    patch_imported,
+    same_day,
+    same_value,
+)
 from semestra.modules.imports.service.retention import cleanup
 from semestra.modules.imports.service.review import (
     bulk_decide,
@@ -33,9 +39,11 @@ from semestra.modules.imports.service.review import (
 from semestra.modules.imports.service.rows import (
     AGENT_ITEM_FIELDS,
     AGENT_PAGE,
+    ModuleSession,
     detail,
     for_agent,
     get_session_row,
+    module_sessions,
     session_items,
     wait_while_extracting,
 )
@@ -45,10 +53,12 @@ __all__ = [
     "AGENT_ITEM_FIELDS",
     "AGENT_PAGE",
     "CommitHook",
+    "ModuleSession",
     "add_items",
     "add_items_capability",
     "build_context",
     "bulk_decide",
+    "class_day",
     "cleanup",
     "commit",
     "commit_conflicts",
@@ -56,10 +66,12 @@ __all__ = [
     "create_session",
     "detail",
     "discard",
+    "event_fields",
     "for_agent",
     "get_session_row",
     "get_upload",
     "list_sessions",
+    "module_sessions",
     "patch_imported",
     "preview_add_items",
     "preview_bulk_decide",
@@ -68,8 +80,11 @@ __all__ = [
     "register_commit_hook",
     "resolve_commit_conflicts",
     "revalidate",
+    "same_day",
+    "same_value",
     "session_items",
     "store_upload",
+    "term_dates_of",
     "update_item",
     "wait_while_extracting",
 ]

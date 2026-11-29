@@ -92,3 +92,30 @@ def test_rules_round_trip_through_rrule_text_and_unknown_parts_are_refused():
         "FREQ=MONTHLY;BYDAY=MO",
     ):
         assert rules.parse_rule(text) is None
+
+
+def test_month_end_repeats_fall_on_the_last_day_and_return_to_their_own_day():
+    monthly = rules.RepeatRule("monthly")
+    rule = rules.anchored(monthly, date(2027, 1, 31))
+    assert rules.next_due(rule, date(2027, 1, 31), date(2027, 1, 31)) == date(2027, 2, 28)
+    assert rules.next_due(rule, date(2027, 2, 28), date(2027, 2, 28)) == date(2027, 3, 31)
+    # A rule written before the anchor existed takes it from the due date.
+    assert rules.next_due(monthly, date(2027, 1, 30), date(2027, 1, 30)) == date(2027, 2, 28)
+    # The last day of a short month keeps the anchor it had; another day replaces it.
+    assert rules.anchored(monthly, date(2027, 2, 28), rule).month_day == 31
+    assert rules.anchored(monthly, date(2027, 2, 27), rule).month_day is None
+    leap = rules.anchored(rules.RepeatRule("yearly"), date(2028, 2, 29))
+    assert rules.next_due(leap, date(2028, 2, 29), date(2028, 2, 29)) == date(2029, 2, 28)
+    assert rules.next_due(leap, date(2029, 2, 28), date(2029, 2, 28)) == date(2030, 2, 28)
+    assert rules.next_due(leap, date(2031, 2, 28), date(2031, 2, 28)) == date(2032, 2, 29)
+
+
+def test_the_month_end_anchor_is_written_in_the_standard_rrule_form():
+    rule = rules.anchored(rules.RepeatRule("monthly", 2), date(2027, 1, 31))
+    assert rules.rule_text(rule) == "FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=28,29,30,31;BYSETPOS=-1"
+    assert rules.parse_rule(rules.rule_text(rule)) == rule
+    leap = rules.anchored(rules.RepeatRule("yearly"), date(2028, 2, 29))
+    assert rules.rule_text(leap) == "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1"
+    assert rules.parse_rule(rules.rule_text(leap)) == leap
+    assert rules.parse_rule("FREQ=MONTHLY;BYMONTHDAY=15") is None
+    assert rules.parse_rule("FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=1") is None

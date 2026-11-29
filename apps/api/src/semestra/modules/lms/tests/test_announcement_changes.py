@@ -1,6 +1,7 @@
 """Changed dates in new announcements (M09 §4.3): read in the background, offered for review as
 changes to the user's deadlines, classes and events, written only on commit."""
 
+import re
 from datetime import date
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -105,7 +106,8 @@ async def test_changes_are_offered_for_review_and_written_on_commit(
     model.answers = {
         "Lab 3 extension": [
             {"kind": _leaf("deadline", "Lab 3 is now due Monday at 11:59 pm."),
-             "item": _leaf("A1"), "day_text": _leaf("Monday"), "start_time": _leaf("23:59")},
+             "item": _leaf("A1"), "day_text": _leaf("Monday"), "shift": _leaf("later"),
+             "start_time": _leaf("23:59")},
             {"kind": _leaf("class_cancelled", "No lecture next Thursday."),
              "item": _leaf("C2"), "class_day_text": _leaf("next Thursday")},
             {"kind": _leaf("event_changed", "The midterm is in EX100."),
@@ -139,7 +141,7 @@ async def test_changes_are_offered_for_review_and_written_on_commit(
     lab = items["assessment_patch"]
     assert lab["data"]["assessment_id"] == ids["lab"]
     assert lab["data"]["changes"] == {
-        "due_date": {"old": "2026-01-23", "new": "2026-01-19", "apply": True}
+        "due_date": {"old": "2026-01-23", "new": "2026-01-26", "apply": True}
     }
     assert lab["evidence"]["change"]["quote"] == "Lab 3 is now due Monday at 11:59 pm."
     lecture = items["class_change"]["data"]
@@ -156,7 +158,7 @@ async def test_changes_are_offered_for_review_and_written_on_commit(
     await api.commit(waiting["session_id"])
     book = await api.call("GET", f"/courses/{course}/assessments")
     assert (book["items"][0]["due_date"], book["items"][0]["due_time"]) == (
-        "2026-01-19",
+        "2026-01-26",
         "23:59:00",
     )
     sections = await api.call("GET", f"/courses/{course}/sections")
@@ -237,7 +239,8 @@ async def test_a_change_is_not_written_over_a_newer_value(
     board.post("n1", "Changes", clock.now, html=f"<p>{SAID}</p>")
     model.answers = {
         "Changes": [
-            {"kind": _leaf("deadline"), "item": _leaf("A1"), "day_text": _leaf("Monday")},
+            {"kind": _leaf("deadline"), "item": _leaf("A1"), "day_text": _leaf("Monday"),
+             "shift": _leaf("later")},
             {"kind": _leaf("event_changed"), "item": _leaf("E3"), "location": _leaf("EX100")},
             {"kind": _leaf("class_cancelled"), "item": _leaf("C2"),
              "class_day_text": _leaf("next Thursday")},
@@ -268,7 +271,7 @@ async def test_a_change_is_not_written_over_a_newer_value(
 
     # Its old value is the one it was read against, whatever an edit sends.
     item = items["assessment_patch"]
-    change = {"old": "2026-01-30", "new": "2026-01-19", "apply": True}
+    change = {"old": "2026-01-30", "new": "2026-01-26", "apply": True}
     await api.call(
         "PATCH",
         f"/imports/{waiting['session_id']}/items/{item['id']}",
@@ -402,3 +405,174 @@ def test_a_class_day_that_already_says_so_is_left_out():
     )  # fmt: skip
     # Moved after it was cancelled: shown over the cancellation, which is what it replaces.
     assert moved.data["before"]["day"]["kind"] == "cancelled"
+
+
+async def test_the_same_new_event_in_two_courses_makes_one_in_each(
+    api: Api, fake: FakeProvider, clock: Clock, model: Model
+):
+    # The teacher posts one announcement to both linked courses.
+    board = Board(fake)
+    program_id, term_id, first = await _course(api)
+    second = await api.course(program_id, term_id, code="APS106H1")
+    await api.link(second, "102")
+    await api.sync(program_id)
+
+    clock.advance(hours=1)
+    post = board.post("n1", "Midterm", clock.now, html="<p>The midterm is on Feb 12 at 6 pm.</p>")
+    board.posts.insert(
+        0, post.model_copy(update={"external_id": "n2", "external_course_id": "102"})
+    )
+    model.answers = {
+        "Midterm": [
+            {"kind": _leaf("new_event"), "title": _leaf("Midterm"), "day": _leaf("2026-02-12"),
+             "start_time": _leaf("18:00")}
+        ]
+    }  # fmt: skip
+    waiting = (await api.sync(program_id))["announcements"]
+    assert {w["course_id"] for w in waiting} == {first, second}
+    for w in waiting:
+        await api.commit(w["session_id"])
+
+    events = await api.call("GET", f"/programs/{program_id}/events")
+    assert sorted(e["course_id"] for e in events["items"] if e["title"] == "Midterm") == sorted(
+        [first, second]
+    )
+
+
+async def test_a_course_with_many_assignments_still_lists_its_classes_and_events(
+    api: Api, fake: FakeProvider, clock: Clock, model: Model
+):
+    board = Board(fake)
+    program_id, term_id, course = await _course(api)
+    await _things(api, program_id, term_id, course)
+    many = [
+        {
+            "title": f"Exercise {n}",
+            "weight": 0.5,
+            "due_date": f"2026-0{3 + n // 28}-{n % 28 + 1:02d}",
+        }
+        for n in range(170)
+        if 3 + n // 28 <= 9
+    ]
+    await api.call("POST", f"/courses/{course}/assessments:batch", json={"assessments": many})
+    await api.sync(program_id)
+
+    clock.advance(hours=1)
+    board.post("n1", "No lecture", clock.now, html="<p>No lecture next Thursday.</p>")
+    await api.sync(program_id)
+    [(instructions, _)] = model.shown
+    listed = [line for line in instructions.splitlines() if re.match(r"- [ATCEL]\d+: ", line)]
+    assert len(listed) == announcement_changes.MAX_CANDIDATES
+    assert any("Lab 3 (due 2026-01-23" in line for line in listed)
+    assert any("LEC0101 class every Thursday" in line for line in listed)
+    assert any("Midterm (2026-02-12" in line for line in listed)
+    # The farthest deadlines are the ones left out.
+    assert not any("Exercise 169" in line for line in listed)
+
+
+async def test_an_import_of_announcement_changes_is_never_started_by_hand(api: Api):
+    program_id, _, course = await _course(api)
+    target = {"kind": "course", "course_id": course}
+    for kind in ("lms_announcement", "lms"):
+        await api.call(
+            "POST",
+            f"/programs/{program_id}/imports",
+            json={"source_kind": kind, "target": target},
+            status=422,
+        )
+
+
+def _thursday_course(**candidates: Candidate) -> Course:
+    return Course(
+        link=None,  # pyright: ignore[reportArgumentType]
+        course_id="c1", program_id="p1", tz=ZoneInfo("America/Toronto"),
+        posted=date(2026, 1, 15), term=None, candidates=dict(candidates),
+    )  # fmt: skip
+
+
+MIDTERM = Candidate(
+    "A1", "assessment", "a1", "Midterm", "", {"due_date": "2026-02-12", "due_time": "18:00:00"}
+)
+LAB = Candidate("A2", "assessment", "a2", "Lab 3", "", {"due_date": "2026-01-23", "due_time": None})
+LECTURE = Candidate(
+    "C3", "meeting", "m1", "LEC0101 · Thu", "",
+    {"start_time": "10:00:00", "end_time": "11:00:00", "location": "BA1130"}, weekday=4,
+)  # fmt: skip
+
+
+def test_the_object_decides_the_change_whatever_the_kind_says():
+    c = _thursday_course(A1=MIDTERM, C3=LECTURE)
+    [midterm, lecture] = build_items(
+        c,
+        _read(
+            # The midterm is an assessment: its new day is its new due day.
+            {"kind": _leaf("event_changed"), "item": _leaf("A1"), "day": _leaf("2026-02-14")},
+            # A class's room change put as an event change: that Thursday's class moves room.
+            {"kind": _leaf("event_changed"), "item": _leaf("C3"),
+             "day_text": _leaf("next Thursday"), "location": _leaf("MY150")},
+            # A deadline is not cancelled here.
+            {"kind": _leaf("class_cancelled"), "item": _leaf("A1"), "day_text": _leaf("Friday")},
+        ),
+    )  # fmt: skip
+    assert midterm.type == "assessment_patch"
+    assert midterm.data["changes"] == {
+        "due_date": {"old": "2026-02-12", "new": "2026-02-14", "apply": True}
+    }
+    assert lecture.type == "class_change"
+    assert (lecture.data["original_date"], lecture.data["cancelled"]) == ("2026-01-22", False)
+    assert (lecture.data["new_date"], lecture.data["location"]) == (None, "MY150")
+
+
+def test_a_weekday_alone_follows_the_way_the_date_moves():
+    c = _thursday_course(A2=LAB)
+    said = {"kind": _leaf("deadline"), "item": _leaf("A2"), "day_text": _leaf("Monday")}
+    # Posted Thursday Jan 15, due Friday Jan 23.
+    [later] = build_items(c, _read(said | {"shift": _leaf("later")}))
+    assert later.data["changes"]["due_date"]["new"] == "2026-01-26"
+    [earlier] = build_items(c, _read(said | {"shift": _leaf("earlier")}))
+    assert earlier.data["changes"]["due_date"] == {
+        "old": "2026-01-23", "new": "2026-01-19", "apply": True
+    }  # fmt: skip
+    # Not said which way, and the next Monday comes before the deadline: offered unticked.
+    [unsure] = build_items(c, _read(said))
+    assert unsure.data["changes"]["due_date"] == {
+        "old": "2026-01-23", "new": "2026-01-19", "apply": False
+    }  # fmt: skip
+    assert unsure.confidence["due_date"] == "low"
+
+
+def test_a_new_event_the_course_already_has_is_left_out():
+    c = _thursday_course()
+    c.known = {("midterm", "2026-02-12")}
+    new = {"kind": _leaf("new_event"), "start_time": _leaf("18:00")}
+    [review] = build_items(
+        c,
+        _read(
+            new | {"title": _leaf("MIDTERM"), "day": _leaf("2026-02-12")},
+            new | {"title": _leaf("Review session"), "day": _leaf("2026-02-10")},
+        ),
+    )
+    assert review.data["title"] == "Review session"
+
+
+def test_a_change_naming_no_class_is_not_matched_by_its_new_day():
+    tutorial = Candidate(
+        "C4", "meeting", "m2", "TUT0101 · Wed", "",
+        {"start_time": "14:00:00", "end_time": "15:00:00", "location": "GB119"}, weekday=3,
+    )  # fmt: skip
+    lab = Candidate(
+        "C5", "meeting", "m3", "PRA0101 · Fri", "",
+        {"start_time": "09:00:00", "end_time": "12:00:00", "location": "BA3128"}, weekday=5,
+    )  # fmt: skip
+    c = _thursday_course(C3=LECTURE, C4=tutorial, C5=lab)
+    assert build_items(
+        c,
+        _read(
+            # "The lecture moves to Wednesday at 4": Wednesday is the new day, not the tutorial.
+            {"kind": _leaf("class_moved"), "day_text": _leaf("Wednesday"),
+             "start_time": _leaf("16:00")},
+            # An event not listed, now on Friday in MY150: not the Friday lab.
+            {"kind": _leaf("event_changed"), "day_text": _leaf("Friday"),
+             "location": _leaf("MY150")},
+        ),
+    ) == []  # fmt: skip

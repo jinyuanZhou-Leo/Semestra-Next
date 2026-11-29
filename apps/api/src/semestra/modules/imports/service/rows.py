@@ -3,8 +3,11 @@
 import asyncio
 import time as time_
 from collections.abc import Collection
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from semestra.core.context import Ctx
 from semestra.core.errors import not_found
@@ -54,6 +57,57 @@ async def session_items(ctx: Ctx, session_id: str) -> list[ImportsItem]:
             )
         ).all()
     )
+
+
+@dataclass(frozen=True)
+class ModuleSession:
+    """An import another module started (`create_session(module_meta=…)`), as that module
+    reads it back: what it kept with the session, and how many items wait."""
+
+    id: str
+    program_id: str
+    status: str
+    target: dict[str, Any]
+    meta: dict[str, Any]
+    created_at: datetime
+    items: int
+
+
+async def module_sessions(
+    ctx: Ctx,
+    source_kind: str,
+    *,
+    program_id: str | None = None,
+    statuses: Collection[str] | None = None,
+) -> list[ModuleSession]:
+    """The user's imports of one source, newest first, with their item counts (one query each),
+    so the module that started them never reads the import tables itself."""
+    query = select(ImportsSession).where(
+        ImportsSession.user_id == ctx.user_id, ImportsSession.source_kind == source_kind
+    )
+    if program_id is not None:
+        query = query.where(ImportsSession.program_id == program_id)
+    if statuses is not None:
+        query = query.where(ImportsSession.status.in_(list(statuses)))
+    rows = list(await ctx.db.scalars(query.order_by(ImportsSession.created_at.desc())))
+    counts: dict[str, int] = {}
+    if rows:
+        counted = await ctx.db.execute(
+            select(ImportsItem.session_id, func.count())
+            .where(
+                ImportsItem.user_id == ctx.user_id,
+                ImportsItem.session_id.in_([r.id for r in rows]),
+            )
+            .group_by(ImportsItem.session_id)
+        )
+        counts = {session_id: n for session_id, n in counted.all()}
+    return [
+        ModuleSession(
+            r.id, r.program_id, r.status, dict(r.target), dict(r.source_meta), r.created_at,
+            counts.get(r.id, 0),
+        )
+        for r in rows
+    ]  # fmt: skip
 
 
 def session_out(row: ImportsSession) -> ImportSession:

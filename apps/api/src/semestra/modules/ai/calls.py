@@ -339,7 +339,7 @@ async def complete_with(
     (`_no_reasoning`), and a reply cut off at the output limit raises `ai.output_truncated`
     instead of passing for the whole answer."""
     if background:
-        await usage_limit.check_background(ctx, resolved.endpoint)
+        await usage_limit.check_background(ctx, resolved)
     prepared = await _prepare_messages(resolved, messages, rasterize)
     call = _Call(ctx, resolved, source_module, source_ref, time.monotonic(), prepared)
     history = convert.to_messages(prepared)
@@ -437,7 +437,7 @@ async def structured_with[T: BaseModel](
     background: bool = False,
 ) -> tuple[T, Usage]:
     if background:
-        await usage_limit.check_background(ctx, resolved.endpoint)
+        await usage_limit.check_background(ctx, resolved)
     prepared = await _prepare_messages(resolved, messages, rasterize)
     call = _Call(ctx, resolved, source_module, source_ref, time.monotonic(), prepared)
     history = convert.to_messages(prepared)
@@ -537,7 +537,7 @@ async def embed(
     resolved = await resolve_provider(ctx, "embedding")
     ep = resolved.endpoint
     if background:
-        await usage_limit.check_background(ctx, ep)
+        await usage_limit.check_background(ctx, resolved)
     rt = runtime(ctx.state)
     key = (ep.base_url, ep.provider_id)
     vectors: list[list[float]] = []

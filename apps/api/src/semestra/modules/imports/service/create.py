@@ -121,6 +121,11 @@ async def read_upload_bytes(ctx: Ctx, upload: ImportsUpload) -> bytes:
     return b"".join([chunk async for chunk in get_storage(ctx).open(upload.storage_key)])
 
 
+# Imports another module starts with what it keeps for its commit hook (`module_meta`): the
+# platform's assignments and the changes announcements make (M09).
+MODULE_KINDS = ("lms", "lms_announcement")
+
+
 async def create_session(
     ctx: Ctx, inp: SessionCreateInput, *, module_meta: dict[str, Any] | None = None
 ) -> ImportSessionDetail:
@@ -129,6 +134,11 @@ async def create_session(
     program = await academics.get_program_row(ctx, inp.program_id)
     target = await _check_target(ctx, program, inp.target)
     kind = inp.source_kind
+    if kind in MODULE_KINDS and module_meta is None:
+        # Started by the module itself (M09), never through the capability.
+        raise AppError(
+            "common.validation", 422, errors=[{"loc": ["source_kind"], "code": "invalid"}]
+        )
     files = [*inp.upload_ids, *inp.attachment_ids]
     if kind in ("ics", "timetable_image") and not files:
         raise AppError(
