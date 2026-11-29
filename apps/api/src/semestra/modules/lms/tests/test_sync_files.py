@@ -1933,6 +1933,31 @@ async def test_scanned_pages_of_synced_files_are_read_like_any_file(
     assert fake_ai.ocr_calls == 1
 
 
+async def test_scanned_pages_left_at_the_monthly_ai_limit_are_read_once_it_lifts(
+    api: Api, fake: FakeProvider, fake_ai: FakeAi
+):
+    """Reading a synced file is background work: at the user's AI limit its scanned pages wait,
+    and the next sync once the limit no longer holds reads the file again (M06 §7.1)."""
+    fake_ai.enabled.add("ocr")
+    fake_ai.paused = True
+    fake.course_file_list = [_file("201", "Scan 201.pdf", "Lectures", mime_type="application/pdf")]
+    fake.file_bytes["201"] = make_pdf(["scan"], scanned={0})
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    scan = (await _files(api, course))[1]["Scan 201.pdf"]
+    assert scan["doc_status"] == "ready"  # its text is searchable meanwhile
+    assert (scan["ocr_skipped_pages"], scan["ocr_paused"]) == (1, True)
+
+    await api.sync(program_id)  # still at the limit
+    assert fake_ai.ocr_calls == 0
+
+    fake_ai.paused = False  # a new month, or a higher limit
+    await api.sync(program_id)
+    scan = (await _files(api, course))[1]["Scan 201.pdf"]
+    assert (scan["ocr_skipped_pages"], scan["ocr_paused"]) == (0, False)
+    assert fake_ai.ocr_calls == 1
+
+
 async def _version(app: FastAPI, item_id: str) -> str | None:
     """The version the item's text is read for (`content.version`)."""
     async with app.state.session_factory() as db:

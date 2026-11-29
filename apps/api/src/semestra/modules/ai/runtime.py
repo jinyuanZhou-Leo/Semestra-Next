@@ -89,10 +89,27 @@ class AiRuntime:
             gave_up()
 
     def record_usage(self, state: State, event: AiUsageEvent) -> None:
-        async def write(db: Any) -> None:
-            db.add(event)
+        """Saves a call's usage. The call that takes the month's cost to the user's limit sends
+        `ai.usage.limit_reached`, so the paused background work shows (`ai.status.get`)."""
+        cost, user_id = event.cost_usd_estimate, event.user_id
 
-        self._spawn(state, write)
+        async def write(db: Any) -> bool:
+            db.add(event)
+            if not cost or user_id is None or event.instance:
+                return False
+            from semestra.core.context import system_ctx
+            from semestra.modules.ai import usage_limit
+
+            # The insert takes SQLite's write lock before the month is summed, so no other call
+            # is saved in between: of calls saved together, exactly the one that crosses says so.
+            await db.flush()
+            async with system_ctx(state, user_id) as ctx:
+                return await usage_limit.crossed(ctx, db, cost, event.created_at)
+
+        async def saved() -> None:
+            await events.dispatch(state, Event("ai.usage.limit_reached", {}, user_id))
+
+        self._spawn(state, write, saved=saved)
 
     def mark_provider(
         self,

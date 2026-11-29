@@ -909,6 +909,7 @@
                       "doc_error_code",
                       "page_count",
                       "ocr_skipped_pages",
+                      "ocr_paused",
                       "job_id",
                       "created_at",
                       "updated_at",
@@ -21213,6 +21214,9 @@
             "type": "array",
             "title": "Items"
           },
+          "usage_limit": {
+            "$ref": "#/components/schemas/UsageLimit"
+          },
           "local": {
             "items": {
               "$ref": "#/components/schemas/LocalModels"
@@ -21223,7 +21227,8 @@
         },
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "usage_limit"
         ],
         "title": "AiStatusGet"
       },
@@ -31828,6 +31833,11 @@
             "type": "integer",
             "title": "Ocr Skipped Pages"
           },
+          "ocr_paused": {
+            "type": "boolean",
+            "title": "Ocr Paused",
+            "description": "The skipped pages wait for the monthly AI limit to lift, then are read"
+          },
           "job_id": {
             "anyOf": [
               {
@@ -31879,6 +31889,7 @@
           "doc_error_code",
           "page_count",
           "ocr_skipped_pages",
+          "ocr_paused",
           "job_id",
           "created_at",
           "updated_at",
@@ -44692,6 +44703,42 @@
           "cost_complete"
         ],
         "title": "UsageDay"
+      },
+      "UsageLimit": {
+        "properties": {
+          "monthly_limit_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Limit Usd"
+          },
+          "spent_usd": {
+            "type": "number",
+            "title": "Spent Usd"
+          },
+          "reached": {
+            "type": "boolean",
+            "title": "Reached"
+          },
+          "resets_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Resets On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "monthly_limit_usd",
+          "spent_usd",
+          "reached",
+          "resets_on"
+        ],
+        "title": "UsageLimit"
       },
       "UsageRow": {
         "properties": {

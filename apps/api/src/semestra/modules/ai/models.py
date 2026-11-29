@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Float, ForeignKey, Index, Integer, String
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from semestra.core.db import Base, OwnedMixin, TimestampMixin, new_id
@@ -67,6 +67,9 @@ class AiUsageEvent(Base, OwnedMixin):
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cached_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     cost_usd_estimate: Mapped[float | None] = mapped_column(Float, default=None)
+    # Made with the server's own provider (the operator's key): shown in usage, but not the
+    # user's money, so outside the monthly limit (`usage_limit`).
+    instance: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String)  # 'ok' | 'error'
     error_code: Mapped[str | None] = mapped_column(String, default=None)
