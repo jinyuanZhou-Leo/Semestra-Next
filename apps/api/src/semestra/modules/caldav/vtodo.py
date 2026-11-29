@@ -2,17 +2,21 @@
 
 A client's own text is kept (`CaldavItem.ical`) and sent back with only the properties Semestra
 owns rewritten, so what Semestra cannot store (extra alerts, X-APPLE-*) survives a round trip.
-Semestra owns the title, notes, due date and time, priority and completion, plus the one alert at
-the due time; everything else is left as the client wrote it. Tasks do not repeat: a repeat rule
-is dropped, so completing the task ends it on every device.
+Semestra owns the title, notes, due date and time, repeat, priority and completion, plus the one
+alert at the due time; everything else is left as the client wrote it. A repeat Semestra cannot
+keep ("the first Monday of the month", a count) is dropped, so the device shows what Semestra
+does; single dates added or skipped (RDATE, EXDATE) are dropped too.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from icalendar import Alarm, Calendar, Todo
+from icalendar import Alarm, Calendar, Todo, vRecur
+
+from semestra.modules.tasks import rules
+from semestra.modules.tasks.rules import RepeatRule
 
 PRODID = "-//Semestra//Semestra//EN"
 # Properties written from the task; the rest of a client's VTODO is kept.
@@ -21,6 +25,7 @@ OWNED = (
     "DESCRIPTION",
     "DUE",
     "DTSTART",
+    "RRULE",
     "PRIORITY",
     "STATUS",
     "COMPLETED",
@@ -28,9 +33,8 @@ OWNED = (
     "DTSTAMP",
     "LAST-MODIFIED",
 )
-# Repeat rules. Semestra has no repeating tasks; keeping a rule would let the device advance the
-# due date on completion while Semestra sees an open task forever.
-REPEAT = ("RRULE", "RDATE", "EXDATE")
+# Single repeat dates added or skipped: Semestra has no such thing.
+REPEAT = ("RDATE", "EXDATE")
 TITLE_MAX = 300
 NOTES_MAX = 20_000
 
@@ -52,6 +56,8 @@ class TaskState:
     due_date: date | None
     due_time: time | None
     priority: str
+    # An RRULE value (tasks.rules), on an open task with a due date.
+    repeat_rule: str | None
     completed_at: datetime | None
     updated_at: datetime
     created_at: datetime
@@ -66,6 +72,7 @@ class TodoFields:
     due_time: time | None
     # One of high/medium/low/none: the client cannot tell high from urgent (`priority_in`).
     priority: str
+    repeat: RepeatRule | None
     completed: bool
 
 
@@ -129,6 +136,7 @@ def parse(body: bytes, zone: ZoneInfo) -> tuple[TodoFields, str]:
         priority = "none"
     fields = TodoFields(
         uid=uid,
+        repeat=_repeat_in(todo, zone) if due_date is not None else None,
         title=title,
         notes=notes,
         due_date=due_date,
@@ -143,6 +151,37 @@ def parse(body: bytes, zone: ZoneInfo) -> tuple[TodoFields, str]:
     for name in (*OWNED, *REPEAT):
         todo.pop(name, None)
     return fields, calendar.to_ical().decode()
+
+
+def _repeat_in(todo: Todo, zone: ZoneInfo) -> RepeatRule | None:
+    value = todo.get("RRULE")
+    if value is None or isinstance(value, list):
+        return None
+    rule = rules.parse_rule(value.to_ical().decode())
+    until = (value.get("UNTIL") or [None])[0]
+    if rule is not None and isinstance(until, datetime):
+        # A UTC time ends the repeat on that day in the Program's time zone (Reminders writes the
+        # end of the local day).
+        local = until.astimezone(zone) if until.tzinfo else until
+        rule = replace(rule, until=local.date())
+    return rule
+
+
+def _repeat_out(text: str, due: date | datetime, zone: ZoneInfo) -> vRecur | None:
+    rule = rules.parse_rule(text)
+    if rule is None:
+        return None
+    recur = vRecur.from_ical(
+        rules.rule_text(RepeatRule(rule.frequency, rule.interval, rule.weekdays))
+    )
+    if rule.until is not None:
+        # UNTIL has the type of DTSTART: a date, or the end of that day as a UTC time.
+        recur["UNTIL"] = (
+            datetime.combine(rule.until, time(23, 59, 59), zone).astimezone(UTC)
+            if isinstance(due, datetime)
+            else rule.until
+        )
+    return recur
 
 
 def _due_in(todo: Todo, zone: ZoneInfo) -> tuple[date | None, time | None]:
@@ -183,6 +222,16 @@ def render(task: TaskState, uid: str, kept: str | None, zone: ZoneInfo) -> bytes
     if task.notes:
         todo.add("DESCRIPTION", task.notes)
     if task.due_date is not None:
+        due_value: date | datetime = (
+            _due_moment(task.due_date, task.due_time, zone)
+            if task.due_time is not None
+            else task.due_date
+        )
+        repeat = _repeat_out(task.repeat_rule, due_value, zone) if task.repeat_rule else None
+        if repeat is not None:
+            # A repeat counts from DTSTART (RFC 5545 §3.8.5.3): the due date.
+            todo.add("DTSTART", due_value)
+            todo.add("RRULE", repeat)
         if task.due_time is not None:
             due = _due_moment(task.due_date, task.due_time, zone)
             todo.add("DUE", due)
