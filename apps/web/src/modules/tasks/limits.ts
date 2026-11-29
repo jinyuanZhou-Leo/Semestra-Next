@@ -1,4 +1,5 @@
 import {
+  RepeatSchema,
   TaskCreateInputBodySchema,
   TaskListCreateInputBodySchema,
 } from '@semestra/api-client/schemas'
@@ -7,3 +8,5 @@ import {
 export const TITLE_MAX = TaskCreateInputBodySchema.properties.title.maxLength
 export const NOTES_MAX = TaskCreateInputBodySchema.properties.notes.maxLength
 export const LIST_NAME_MAX = TaskListCreateInputBodySchema.properties.name.maxLength
+export const REPEAT_INTERVAL_MIN = RepeatSchema.properties.interval.minimum
+export const REPEAT_INTERVAL_MAX = RepeatSchema.properties.interval.maximum

@@ -1,6 +1,7 @@
 """Pure task rules (M05 §3): overdue, ordering, fuzzy matching and repeats. No database access."""
 
-from dataclasses import dataclass
+import calendar
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from difflib import SequenceMatcher
 from typing import Literal
@@ -88,7 +89,14 @@ def fits_between(position: float, before: float | None, after: float | None) -> 
 #
 # A repeat is stored as an iCalendar RRULE value (RFC 5545 §3.3.10), the form CalDAV clients
 # send, and read with dateutil. Only the shapes the app can edit are kept: a frequency, an
-# interval, weekdays for a weekly repeat and an end date.
+# interval, weekdays for a weekly repeat and an end date, plus the month-end anchor below.
+#
+# Month end: a monthly repeat due on the 29th, 30th or 31st falls on the last day of a month
+# that has no such day, then returns to its own day (Jan 31 → Feb 28 → Mar 31), and a yearly
+# one due on Feb 29 falls on Feb 28 outside leap years. This is what Outlook, Todoist and
+# Things do for "every month"; plain RFC 5545 would skip those months instead. The rule keeps
+# the anchor day in the standard iCalendar form for it ("the last of the 28th to 31st":
+# BYMONTHDAY=28,29,30,31;BYSETPOS=-1), so a CalDAV device computes the same dates.
 
 WEEKDAYS = ("mo", "tu", "we", "th", "fr", "sa", "su")
 FREQUENCIES = ("daily", "weekly", "monthly", "yearly")
@@ -101,6 +109,9 @@ class RepeatRule:
     # Weekly only; empty means the due date's weekday.
     weekdays: tuple[str, ...] = ()
     until: date | None = None
+    # Monthly: the day of the month (29 to 31) it falls on, or the month's last day when shorter;
+    # yearly: 29 for Feb 29. None when the due date's own day exists in every period.
+    month_day: int | None = None
 
 
 def rule_text(rule: RepeatRule) -> str:
@@ -110,6 +121,12 @@ def rule_text(rule: RepeatRule) -> str:
     if rule.frequency == "weekly" and rule.weekdays:
         days = sorted(set(rule.weekdays), key=WEEKDAYS.index)
         parts.append("BYDAY=" + ",".join(d.upper() for d in days))
+    month_days = _month_days(rule)
+    if month_days:
+        if rule.frequency == "yearly":
+            parts.append("BYMONTH=2")
+        parts.append("BYMONTHDAY=" + ",".join(str(d) for d in month_days))
+        parts.append("BYSETPOS=-1")
     if rule.until is not None:
         parts.append(f"UNTIL={rule.until:%Y%m%d}")
     return ";".join(parts)
@@ -117,7 +134,7 @@ def rule_text(rule: RepeatRule) -> str:
 
 def parse_rule(text: str) -> RepeatRule | None:
     """The rule of an RRULE value, or None when it has parts the app cannot keep (a count,
-    "first Monday of the month", several month days...)."""
+    "first Monday of the month", several month days other than the month-end anchor...)."""
     values: dict[str, str] = {}
     for part in text.strip().removeprefix("RRULE:").split(";"):
         key, sep, value = part.partition("=")
@@ -147,20 +164,92 @@ def parse_rule(text: str) -> RepeatRule | None:
             until = datetime.strptime(raw[:8], "%Y%m%d").date()
         except ValueError:
             return None
+    month_day: int | None = None
+    if "BYMONTHDAY" in values:
+        month_day = _anchor_of(frequency, values)
+        if month_day is None:
+            return None
     if values:
         return None
-    return RepeatRule(frequency, interval, weekdays, until)
+    return RepeatRule(frequency, interval, weekdays, until, month_day)
+
+
+def repeat_fields(text: str | None) -> dict[str, object] | None:
+    """A stored rule in the API's form (`schemas.Repeat`): frequency, interval, weekdays, until."""
+    rule = parse_rule(text) if text else None
+    if rule is None:
+        return None
+    return {
+        "frequency": rule.frequency,
+        "interval": rule.interval,
+        "weekdays": list(rule.weekdays),
+        "until": rule.until.isoformat() if rule.until else None,
+    }
+
+
+def _month_days(rule: RepeatRule) -> list[int]:
+    if rule.month_day is None or rule.frequency not in ("monthly", "yearly"):
+        return []
+    return list(range(28, rule.month_day + 1))
+
+
+def _anchor_of(frequency: str, values: dict[str, str]) -> int | None:
+    """The anchor day of the month-end form `rule_text` writes (taking its parts out of
+    `values`), or None for any other use of BYMONTHDAY."""
+    days = values.pop("BYMONTHDAY")
+    if values.pop("BYSETPOS", None) != "-1":
+        return None
+    if frequency == "yearly":
+        if values.pop("BYMONTH", None) != "2":
+            return None
+        candidates = (29,)
+    elif frequency == "monthly":
+        candidates = (29, 30, 31)
+    else:
+        return None
+    for day in candidates:
+        if days == ",".join(str(d) for d in range(28, day + 1)):
+            return day
+    return None
+
+
+def anchored(rule: RepeatRule, due: date, previous: RepeatRule | None = None) -> RepeatRule:
+    """`rule` with the month-end anchor of a repeat due on `due`. A task that fell on the last
+    day of a short month keeps the anchor of the rule it had (`previous`), so editing it, or
+    the next task after it, returns to the 31st rather than staying on the 28th."""
+    day: int | None = None
+    if rule.frequency == "monthly" and due.day >= 29:
+        day = due.day
+    elif rule.frequency == "yearly" and (due.month, due.day) == (2, 29):
+        day = 29
+    kept = previous.month_day if previous and previous.frequency == rule.frequency else None
+    last = calendar.monthrange(due.year, due.month)[1]
+    if (
+        kept is not None
+        and due.day == last
+        and kept > due.day
+        and (rule.frequency == "monthly" or due.month == 2)
+    ):
+        day = kept
+    return replace(rule, month_day=day)
 
 
 def next_due(rule: RepeatRule, due: date, today: date) -> date | None:
     """The due date of the next task when one is completed: the first repeat date after its
-    due date that is not already past, or None once the repeat has ended."""
+    due date that is not already past, or None once the repeat has ended. A rule stored before
+    the month-end anchor existed takes it from the due date."""
+    if rule.month_day is None:
+        rule = anchored(rule, due)
     weekdays = [_WEEKDAY[d] for d in rule.weekdays] if rule.weekdays else None
+    month_days = _month_days(rule)
     dates = rrule(
         _FREQ[rule.frequency],
         dtstart=datetime.combine(due, time()),
         interval=rule.interval,
         byweekday=weekdays,
+        bymonth=2 if month_days and rule.frequency == "yearly" else None,
+        bymonthday=month_days or None,
+        bysetpos=-1 if month_days else None,
         until=datetime.combine(rule.until, time()) if rule.until else None,
     )
     after = max(due, today - timedelta(days=1))

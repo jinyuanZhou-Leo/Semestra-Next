@@ -429,6 +429,31 @@ async def test_completing_a_repeating_task_creates_the_next_one(api: Api, clock:
     assert len((await api.call("GET", f"/programs/{pid}/tasks"))["items"]) == 2
 
 
+async def test_a_monthly_repeat_on_the_31st_falls_on_the_last_day_of_shorter_months(
+    api: Api, clock: Clock
+):
+    clock.now = datetime(2026, 1, 30, 15, tzinfo=UTC)
+    s = await api.setup()
+    pid = s["program"]
+    task = await api.task(pid, "Rent", due_date="2026-01-31", repeat={"frequency": "monthly"})
+    dues: list[str] = []
+    for _ in range(3):
+        await api.call("POST", f"/tasks/{task['id']}:complete", json={})
+        [task] = (await api.call("GET", f"/programs/{pid}/tasks"))["items"]
+        dues.append(task["due_date"])
+        # Editing the Feb 28 task keeps it returning to the 31st.
+        await api.call("PATCH", f"/tasks/{task['id']}", json={"title": "Rent!"})
+        task = await api.call(
+            "PATCH", f"/tasks/{task['id']}", json={"repeat": {"frequency": "monthly"}}
+        )
+    assert dues == ["2026-02-28", "2026-03-31", "2026-04-30"]
+    # Moved to the 15th, it repeats on the 15th.
+    moved = await api.call("PATCH", f"/tasks/{task['id']}", json={"due_date": "2026-04-15"})
+    await api.call("POST", f"/tasks/{moved['id']}:complete", json={})
+    [following] = (await api.call("GET", f"/programs/{pid}/tasks"))["items"]
+    assert following["due_date"] == "2026-05-15"
+
+
 async def test_a_repeat_ends_on_its_end_date_and_needs_a_due_date(api: Api, clock: Clock):
     clock.now = datetime(2026, 2, 4, 15, tzinfo=UTC)
     s = await api.setup()

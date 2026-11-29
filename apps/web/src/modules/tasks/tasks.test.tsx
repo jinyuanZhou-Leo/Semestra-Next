@@ -312,7 +312,19 @@ test('the Today card shows what is due and its add button adds a task due today'
   await userEvent.click(screen.getByRole('button', { name: 'New task' }))
   await userEvent.type(screen.getByRole('textbox', { name: 'New task' }), 'Call home{Enter}')
   await waitFor(() => expect(log.creates).toHaveLength(1))
-  expect(log.creates[0]?.due_date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  const today = log.creates[0]?.due_date as string
+  expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  // "every <day>" there starts on the next of its days, not on the card's today.
+  const weekday = (new Date(`${today}T12:00:00`).getDay() + 2) % 7
+  const name = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][weekday]
+  await userEvent.type(
+    screen.getByRole('textbox', { name: 'New task' }),
+    `Gym every ${name}{Enter}`,
+  )
+  await waitFor(() => expect(log.creates).toHaveLength(2))
+  const due = log.creates[1]?.due_date as string
+  expect(due).not.toBe(today)
+  expect(new Date(`${due}T12:00:00`).getDay()).toBe(weekday)
 })
 
 test('the counter card shows the open count', async () => {
