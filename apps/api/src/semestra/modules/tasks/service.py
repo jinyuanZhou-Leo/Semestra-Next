@@ -111,12 +111,17 @@ def repeat_out(text: str | None) -> Repeat | None:
     )
 
 
-def repeat_text(repeat: Repeat | None) -> str | None:
+def repeat_text(
+    repeat: Repeat | None, due_date: date | None, previous: str | None = None
+) -> str | None:
+    """The stored rule of a repeat on a task due on `due_date`, with the month-end anchor
+    (`rules.anchored`; `previous` is the rule the task had)."""
     if repeat is None:
         return None
-    return rules.rule_text(
-        rules.RepeatRule(repeat.frequency, repeat.interval, tuple(repeat.weekdays), repeat.until)
-    )
+    rule = rules.RepeatRule(repeat.frequency, repeat.interval, tuple(repeat.weekdays), repeat.until)
+    if due_date is not None:
+        rule = rules.anchored(rule, due_date, rules.parse_rule(previous) if previous else None)
+    return rules.rule_text(rule)
 
 
 def task_out(row: TasksItem, now_local: datetime) -> Task:
@@ -501,7 +506,7 @@ async def create_task_row(
 ) -> TasksItem:
     """Validates and inserts one task (no events). Shared by the capabilities and auto tasks.
     A batch passes `terms` loaded once for all its courses."""
-    repeat_rule = repeat_text(fields.repeat)
+    repeat_rule = repeat_text(fields.repeat, fields.due_date)
     _check_due(fields.due_date, fields.due_time, repeat_rule)
     if repeat_rule is not None and completed_at is not None:
         raise AppError("tasks.repeat_needs_open", 409)
@@ -654,7 +659,14 @@ async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
             "common.validation", 422, errors=[{"loc": [f], "code": "none_not_allowed"} for f in bad]
         )
     due_date, due_time = _resolved_due(row, inp)
-    repeat_rule = repeat_text(inp.repeat) if "repeat" in sent else row.repeat_rule
+    repeat_rule = row.repeat_rule
+    if "repeat" in sent or due_date != row.due_date:
+        # A new date or rule takes the month-end anchor again (`rules.anchored`).
+        repeat_rule = repeat_text(
+            inp.repeat if "repeat" in sent else repeat_out(row.repeat_rule),
+            due_date,
+            row.repeat_rule,
+        )
     if due_date is None and "repeat" not in sent:
         # Clearing the date ends the repeat, as it clears the time.
         repeat_rule = None
@@ -833,6 +845,9 @@ async def _next_occurrence(ctx: Ctx, row: TasksItem, text: str) -> TasksItem | N
     due = rules.next_due(rule, row.due_date, _now_local(ctx, program).date())
     if due is None:
         return None
+    # The next task keeps the month-end anchor of this one (Feb 28 still returns to the 31st).
+    rule = rules.anchored(rule, row.due_date, rule)
+    text = rules.rule_text(rules.anchored(rule, due, rule))
     term_id, _ = settle(
         await _lookup_for(ctx, program, row.course_id),
         row.course_id,

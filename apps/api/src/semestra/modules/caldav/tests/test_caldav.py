@@ -707,3 +707,34 @@ async def test_a_reminder_moved_past_its_repeat_end_comes_in_whole(
     ).status_code == 204
     task = (await tasks(client, pid))["Reading"]
     assert (task["due_date"], task["repeat"]) == ("2026-03-06", None)
+
+
+async def test_a_month_end_repeat_reaches_the_device_in_the_same_form(
+    app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None, clock: Clock
+):
+    s = await setup(client)
+    pid = s["program"]
+    device = await connect(app, client, pid)
+    inbox = (await device.lists())["Inbox"]["href"]
+    body = vtodo(
+        "R-7",
+        "Rent",
+        "DTSTART;VALUE=DATE:20260131",
+        "DUE;VALUE=DATE:20260131",
+        "RRULE:FREQ=MONTHLY",
+    )
+    assert (await device.request("PUT", f"{inbox}R-7.ics", body)).status_code == 201
+    [(href, todo)] = await device.all_todos(inbox)
+    assert todo["RRULE"].to_ical() == b"FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1"
+    # Moved on by the device to Feb 28, the next date in that form: it keeps returning to the 31st.
+    moved_on = vtodo(
+        "R-7",
+        "Rent",
+        "DTSTART;VALUE=DATE:20260228",
+        "DUE;VALUE=DATE:20260228",
+        "RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1",
+    )
+    assert (await device.request("PUT", href, moved_on)).status_code == 204
+    task = (await tasks(client, pid))["Rent"]
+    await call(client, "POST", f"/tasks/{task['id']}:complete", json={})
+    assert (await tasks(client, pid))["Rent"]["due_date"] == "2026-03-31"

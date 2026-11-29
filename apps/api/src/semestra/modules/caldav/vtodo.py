@@ -171,9 +171,11 @@ def _repeat_out(text: str, due: date | datetime, zone: ZoneInfo) -> vRecur | Non
     rule = rules.parse_rule(text)
     if rule is None:
         return None
-    recur = vRecur.from_ical(
-        rules.rule_text(RepeatRule(rule.frequency, rule.interval, rule.weekdays))
-    )
+    day = due.astimezone(zone).date() if isinstance(due, datetime) else due
+    # A rule stored before the month-end anchor existed takes it from the due date, so the
+    # device repeats the way Semestra does.
+    anchored = rule if rule.month_day is not None else rules.anchored(rule, day)
+    recur = vRecur.from_ical(rules.rule_text(replace(anchored, until=None)))
     if rule.until is not None:
         # UNTIL has the type of DTSTART: a date, or the end of that day as a UTC time.
         recur["UNTIL"] = (
