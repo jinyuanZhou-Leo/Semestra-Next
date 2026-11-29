@@ -195,6 +195,10 @@ export function prefetchCalendarPage(
   void queryClient.prefetchQuery(academicsTermGetWeeksOptions({ path: { term_id: termId } }))
   const settings = queryClient.fetchQuery(calendarSettingsOptions(termId))
   const courses = queryClient.fetchQuery(courseListOptions(programId, termId))
+  // The filter panel lists them.
+  const types = queryClient.fetchQuery(
+    scheduleEventTypeListOptions({ path: { program_id: programId } }),
+  )
   const opening = preload
     ? Promise.resolve()
     : Promise.all([
@@ -232,7 +236,7 @@ export function prefetchCalendarPage(
         )
       })
   // The page's own queries report errors.
-  Promise.all([settings, courses, opening]).catch(() => undefined)
+  Promise.all([settings, courses, types, opening]).catch(() => undefined)
 }
 
 /** `useCalendarSettings` plus whether the Program's values are still loading (defaults only). */

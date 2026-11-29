@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { type CardSettings, preloadable } from '@/app/extensions'
-import { COLOR_TOKENS } from '../plugin-kit/colors'
+import { STORED_PLUGIN_COLOR, pluginColor } from '../plugin-kit/colors'
 
 /** Icons a habit can use: a short list of lucide names, so the bundle keeps only these. */
 export const HABIT_ICONS = [
@@ -34,7 +34,11 @@ export const habitSettingsSchema = z.object({
   icon: z.enum(HABIT_ICONS).default('target'),
   goal: z.enum(['daily', 'weekly']).default('daily'),
   weekly_target: z.number().int().min(1).max(7).default(3),
-  color: z.enum(COLOR_TOKENS).default('primary'),
+  color: z
+    .string()
+    .regex(STORED_PLUGIN_COLOR)
+    .default('primary')
+    .transform((color) => pluginColor(color, 'primary')),
   show_toast: z.boolean().default(true),
   // A daily notification at this time (Program time zone) while today is not checked in (M18).
   remind: z.boolean().default(false),

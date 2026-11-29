@@ -4450,10 +4450,10 @@ export const CategoryCreateInputBodySchema = {
         },
         color: {
             type: 'string',
-            pattern: '^(blue|amber|emerald|violet|cyan|rose|slate|#[0-9a-fA-F]{6})$',
+            pattern: '^(subject-(1[0-2]|[1-9])|#[0-9a-fA-F]{6}|blue|amber|emerald|violet|cyan|rose|slate)$',
             title: 'Color',
-            description: 'Color name or #rrggbb',
-            default: 'slate'
+            description: '\'subject-<1..12>\' or \'#rrggbb\'',
+            default: 'subject-12'
         },
         key: {
             anyOf: [
@@ -4584,9 +4584,9 @@ export const CategoryTemplateSchema = {
         },
         color: {
             type: 'string',
-            pattern: '^(blue|amber|emerald|violet|cyan|rose|slate|#[0-9a-fA-F]{6})$',
+            pattern: '^(subject-(1[0-2]|[1-9])|#[0-9a-fA-F]{6}|blue|amber|emerald|violet|cyan|rose|slate)$',
             title: 'Color',
-            description: 'Color name or #rrggbb'
+            description: '\'subject-<1..12>\' or \'#rrggbb\''
         }
     },
     type: 'object',
@@ -4618,7 +4618,7 @@ export const CategoryUpdateInputBodySchema = {
             anyOf: [
                 {
                     type: 'string',
-                    pattern: '^(blue|amber|emerald|violet|cyan|rose|slate|#[0-9a-fA-F]{6})$'
+                    pattern: '^(subject-(1[0-2]|[1-9])|#[0-9a-fA-F]{6}|blue|amber|emerald|violet|cyan|rose|slate)$'
                 },
                 {
                     type: 'null'
@@ -22547,7 +22547,7 @@ export const TaskCreateInputBodySchema = {
                 }
             ],
             title: 'Term Id',
-            description: 'Term; inferred from the course and due date when omitted'
+            description: 'Term; omit to take the list\'s term, else the course\'s term for the due date. A course\'s task must be in one of the course\'s terms'
         },
         course_id: {
             anyOf: [
@@ -22757,7 +22757,7 @@ export const TaskFieldsSchema = {
                 }
             ],
             title: 'Term Id',
-            description: 'Term; inferred from the course and due date when omitted'
+            description: 'Term; omit to take the list\'s term, else the course\'s term for the due date. A course\'s task must be in one of the course\'s terms'
         },
         course_id: {
             anyOf: [
@@ -23258,7 +23258,7 @@ export const TaskUpdateInputBodySchema = {
                 }
             ],
             title: 'Term Id',
-            description: 'Term; null clears it'
+            description: 'Term; null clears it. A course\'s task must be in one of the course\'s terms'
         },
         course_id: {
             anyOf: [

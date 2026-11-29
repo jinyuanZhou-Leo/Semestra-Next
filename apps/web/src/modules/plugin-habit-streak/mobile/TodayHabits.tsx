@@ -6,7 +6,7 @@ import { MobileList, MobileSection } from '@/app/mobile/MobilePage'
 import { Ring } from '@/components/Ring'
 import { m } from '@/paraglide/messages'
 import { Toggle } from '@/ui/toggle'
-import { colorTint, colorVar } from '../../plugin-kit/colors'
+import { colorInk, colorTint } from '../../plugin-kit/colors'
 import { HabitIcon } from '../icons'
 import { useCheckinFlow } from '../useCheckinFlow'
 
@@ -38,7 +38,7 @@ export default function TodayHabits({ programId }: { programId: string }) {
 function HabitRow({ habit }: { habit: HabitSummary }) {
   const { stats } = habit
   const name = habit.name || m.habit_default_name()
-  const color = colorVar(habit.color)
+  const color = colorInk(habit.color)
   const { press, dialog, pending } = useCheckinFlow(
     habit.instance_id,
     { show_toast: habit.show_toast, goal: stats.goal },

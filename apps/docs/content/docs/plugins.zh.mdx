@@ -65,6 +65,7 @@ export default defineModule({
 - 卡片设置随卡片加载，不进首屏：`settings` 导入一个文件，它默认导出 `{ schema, component?, fields? } satisfies CardSettings`。`schema` 是 zod schema；`component`（自定义表单，用 `preloadable()`）可省，省略则按 schema 自动生成表单。
 - 有自己 `component` 且要读数据的设置分区，在 manifest 写 `prefetch: (scope, queryClient) => queryClient.ensureQueryData(...)`，用和分区里查询相同的 options。设置对话框会让上一个分组留在屏幕上，等新分组的代码和数据都到了再换上，不会先转圈再把页面撑高。用 `namespace` 的分区不用写，对话框会读它的 schema 和值。
 - 自定义的卡片设置表单和设置分区长一个样：用 `@/app/settings` 的 `SettingsGroup` + `SettingRow`（名称在左、控件在右；开关用 Switch，多选一用 `ChoiceControl`），需要整行宽度的选择器（图标、颜色、城市列表）单独占一行或放进 `SettingsBlock`。取消和保存按钮由宿主提供。
+- 颜色设置用 `@/components/ColorPicker` 的 `ColorPicker`，与应用里其他颜色选择相同：12 种调色板颜色加自定义颜色。值是 `subject-<n>` 或 `#rrggbb`，用 `plugin-kit/colors` 的 `colorVar` 换成 CSS 颜色。
 
 ### 3.2 卡片组件
 

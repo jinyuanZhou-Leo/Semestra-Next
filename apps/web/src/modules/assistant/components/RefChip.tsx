@@ -2,6 +2,7 @@ import type { Course } from '@semestra/api-client'
 import { BookOpen, CalendarRange, FileText, Minimize2, Sparkles } from 'lucide-react'
 import { createContext, use } from 'react'
 import { useDialogTarget } from '@/lib/dialog-target'
+import { inkColor } from '@/lib/subject-color'
 import { courseColor } from '@/modules/academics/color'
 import { cn } from '@/lib/utils'
 import { PreviewDialog } from '@/modules/files/components/PreviewDialog'
@@ -37,7 +38,10 @@ export function RefChip({ chip, selected = false }: { chip: Chip; selected?: boo
       ) : chip.kind === 'file' ? (
         <FileText aria-hidden />
       ) : (
-        <BookOpen aria-hidden style={course ? { color: courseColor(course) } : undefined} />
+        <BookOpen
+          aria-hidden
+          style={course ? { color: inkColor(courseColor(course)) } : undefined}
+        />
       )}
       <span className="truncate">{chip.label}</span>
     </span>

@@ -201,11 +201,24 @@ async def _apply(
     if (task.due_date, task.due_time) != (due_date, due_time):
         task.due_date, task.due_time = due_date, due_time
         changed.append("due")
-    if task.course_id != info.course_id or "due" in changed:
+    if task.course_id != info.course_id or "due" in changed or "list_id" in changed:
         if task.course_id != info.course_id:
             task.course_id = info.course_id
             changed.append("course_id")
-        task.term_id = terms.infer(info.course_id, due_date)
+        term_id, stays = service.settle(
+            terms,
+            info.course_id,
+            due_date,
+            list_term=await service.list_term_of(ctx, task.list_id),
+            current=task.term_id,
+            refresh=True,
+        )
+        if not stays:
+            # Its course is not in the term of the list it was filed in (M05 §3).
+            await service.to_inbox(ctx, [task])
+            if "list_id" not in changed:
+                changed.append("list_id")
+        task.term_id = term_id
     if info.scored and task.completed_at is None:
         task.completed_at = ctx.now
         changed.append("completed_at")

@@ -532,6 +532,17 @@ async def test_ics_export_and_feed(api: Api, client: AsyncClient):
         params={"start": "2026-01-05", "end": "2026-04-25", "exclude_course_ids": [course_id]},
     )
     assert list(Calendar.from_ical(hidden.content).walk("VEVENT")) == []
+    # So do the event types hidden there.
+    hidden_type = await client.get(
+        f"/programs/{program_id}/calendar.ics",
+        params={"start": "2026-01-05", "end": "2026-04-25", "exclude_type_codes": ["LEC"]},
+    )
+    assert list(Calendar.from_ical(hidden_type.content).walk("VEVENT")) == []
+    other_type = await client.get(
+        f"/programs/{program_id}/calendar.ics",
+        params={"start": "2026-01-05", "end": "2026-04-25", "exclude_type_codes": ["TUT"]},
+    )
+    assert len(list(Calendar.from_ical(other_type.content).walk("VEVENT"))) == 15
 
     assert (await api.call("GET", f"/programs/{program_id}/calendar-feed"))["feed"] is None
     created = await api.call("POST", f"/programs/{program_id}/calendar-feed", json={})
@@ -616,7 +627,9 @@ async def test_cleanup_on_course_and_term_changes(api: Api, app: FastAPI):
     # and clients hear about it after the clean-up commits.
     with collect_events(app, user_id) as pushed:
         await api.call("PUT", f"/courses/{course_id}/terms", json={"term_ids": [term_id]})
-    assert [m["type"] for m in pushed][-3:] == [
+    # The academics event itself is pushed once all its subscribers are done, whenever that is.
+    cleanup = [m["type"] for m in pushed if not m["type"].startswith("academics.")]
+    assert cleanup[-3:] == [
         "schedule.section.deleted",
         "schedule.event.updated",
         "calendar.changed",

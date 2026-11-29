@@ -691,6 +691,23 @@ test('an open row stays open through its custom repeat dialog, even a click on i
   expect(screen.getByRole('textbox', { name: 'Title' })).toBeTruthy()
 })
 
+test('custom repeat days are saved in week order, whatever order they were picked in', async () => {
+  items = [task({ id: 't1', title: 'Weekly reading', due_date: '2026-01-16' })]
+  renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Weekly reading' }))
+  const row = within(screen.getByRole('textbox', { name: 'Title' }).closest('li')!)
+  await userEvent.click(row.getByRole('button', { name: 'Repeat' }))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Custom…' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Repeat' }))
+  await userEvent.click(dialog.getByRole('button', { name: 'Wednesday' }))
+  await userEvent.click(dialog.getByRole('button', { name: 'Monday' }))
+  await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(log.updates).toHaveLength(1))
+  expect(log.updates[0]).toMatchObject({
+    body: { repeat: { frequency: 'weekly', weekdays: ['mo', 'we', 'fr'] } },
+  })
+})
+
 test('a dialog opened elsewhere closes the open row, saving it', async () => {
   renderTasksPage()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Lab report' }))
@@ -923,4 +940,45 @@ test('the command palette lists open tasks before finished ones that match bette
   const { queryClient } = renderWithRouter(<p />)
   const found = await searchTasks('lab', { kind: 'program', programId: 'p1' }, queryClient)
   expect(found.map((r) => r.id)).toEqual(['o1', 'd1', 'd2', 'd3', 'd4'])
+})
+
+test("the details offer only the courses of a term list's term, and back", async () => {
+  lists = [
+    {
+      id: 'fall',
+      program_id: 'p1',
+      term_id: 't1',
+      name: 'Fall list',
+      color: null,
+      icon: null,
+      position: 1,
+      created_at: stamp,
+      updated_at: stamp,
+    } as TaskList,
+  ]
+  items = [
+    task({ id: 't1', title: 'Read chapter 3', list_id: 'fall', term_id: 't1' }),
+    task({ id: 't2', title: 'Lab report', course_id: 'c1', term_id: 't2' }),
+  ]
+  renderTasksPage()
+  const options = async (sheet: HTMLElement, name: string) => {
+    await userEvent.click(within(sheet).getByRole('combobox', { name }))
+    const shown = (await screen.findAllByRole('option')).map((o) => o.textContent)
+    await userEvent.keyboard('{Escape}')
+    return shown
+  }
+  const details = async (title: string) => {
+    await userEvent.click(await screen.findByRole('button', { name: `More actions for ${title}` }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+    return screen.findByRole('dialog', { name: 'Details' })
+  }
+  // In the fall list: only the courses that run in the fall (the year-long one).
+  let sheet = await details('Read chapter 3')
+  const courses = await options(sheet, 'Course')
+  expect(courses.some((c) => c?.includes('ESC180Y1'))).toBe(true)
+  expect(courses.some((c) => c?.includes('APS105H1'))).toBe(false)
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
+  // A winter course's task: the fall list is not offered.
+  sheet = await details('Lab report')
+  expect(await options(sheet, 'List')).not.toContain('Fall list')
 })

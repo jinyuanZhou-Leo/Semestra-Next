@@ -8,11 +8,9 @@ import { Clock2 } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
 import { SettingRow, SettingsGroup } from '@/app/settings'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { calendarLocale } from '@/lib/calendar'
+import { WeekdayPicker } from '@/components/WeekdayPicker'
 import { toastError } from '@/lib/errors'
-import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { TIME_INPUT } from '@/lib/time-input'
-import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import {
@@ -27,10 +25,8 @@ import {
 import { FieldError } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
-import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { sectionLabel } from '../labels'
 import { invalidateSchedule } from '../queries'
-import { weekdayName } from '../time'
 
 /**
  * Edits one time of a section (M04 §5.3): its day, hours, room and an optional title. What the
@@ -52,7 +48,7 @@ export function MeetingDialog({
 }) {
   const fid = useId()
   const queryClient = useQueryClient()
-  const [weekday, setWeekday] = useState(String(meeting.weekday))
+  const [weekday, setWeekday] = useState(meeting.weekday)
   const [start, setStart] = useState(meeting.start_time.slice(0, 5))
   const [end, setEnd] = useState(meeting.end_time.slice(0, 5))
   const [location, setLocation] = useState(meeting.location ?? '')
@@ -86,7 +82,7 @@ export function MeetingDialog({
     update.mutate({
       path: { meeting_id: meeting.id },
       body: {
-        weekday: Number(weekday),
+        weekday,
         start_time: start,
         end_time: end,
         location: location.trim() || null,
@@ -95,14 +91,7 @@ export function MeetingDialog({
     })
   }
 
-  // The week as the calendar shows it: Sunday first when the week starts on Sunday.
-  const weekdays =
-    calendarLocale().weekStartsOn === 0 ? [7, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 7]
   const timeError = touched && timeInvalid
-  // One character a day where that tells the days apart (一…日), otherwise the short names.
-  const narrow = weekdays.map((day) => weekdayName(day, 'narrow'))
-  const dayLabels =
-    new Set(narrow).size === 7 ? narrow : weekdays.map((d) => weekdayName(d, 'short'))
 
   return (
     <Dialog
@@ -120,24 +109,11 @@ export function MeetingDialog({
             <SettingsGroup>
               <SettingRow label={m.schedule_weekday()}>
                 {(labelId) => (
-                  <ToggleGroup
+                  <WeekdayPicker
                     aria-labelledby={labelId}
-                    size="sm"
-                    className={SEGMENTED}
-                    value={[weekday]}
-                    onValueChange={(next) => next[0] && setWeekday(next[0])}
-                  >
-                    {weekdays.map((day, index) => (
-                      <ToggleGroupItem
-                        key={day}
-                        value={String(day)}
-                        aria-label={weekdayName(day)}
-                        className={cn(SEGMENT, 'min-w-8 px-2')}
-                      >
-                        {dayLabels[index]}
-                      </ToggleGroupItem>
-                    ))}
-                  </ToggleGroup>
+                    value={weekday}
+                    onValueChange={setWeekday}
+                  />
                 )}
               </SettingRow>
               <SettingRow

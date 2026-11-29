@@ -166,7 +166,7 @@ export function GradeComposition({ gradebook }: { gradebook: Gradebook }) {
     ...slice,
     key: sliceKey(slice.id),
     name: slice.category ? categoryName(slice.category) : m.grading_category_none(),
-    color: categoryColor(slice.category?.color ?? 'slate'),
+    color: categoryColor(slice.category?.color ?? 'subject-12'),
   }))
 
   const legend = useTable({

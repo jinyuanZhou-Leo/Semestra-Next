@@ -102,15 +102,15 @@ _PRESETS: dict[str, tuple[float, Sequence[tuple[int, int, float, str | None]]]] 
 PRESET_IDS = tuple(_PRESETS)
 DEFAULT_PRESET = "uoft_4_0"
 
-# Built-in assessment categories; `color` names resolve to theme tokens in the frontend.
+# Built-in assessment categories; `color` is a palette slot (`subject-<n>`, a theme token).
 BUILTIN_CATEGORIES: list[dict[str, str]] = [
-    {"key": "quiz", "name": "Quiz", "color": "blue"},
-    {"key": "exam", "name": "Exam", "color": "amber"},
-    {"key": "assignment", "name": "Assignment", "color": "emerald"},
-    {"key": "project", "name": "Project", "color": "violet"},
-    {"key": "lab", "name": "Lab", "color": "cyan"},
-    {"key": "presentation", "name": "Presentation", "color": "rose"},
-    {"key": "participation", "name": "Participation", "color": "slate"},
+    {"key": "quiz", "name": "Quiz", "color": "subject-8"},
+    {"key": "exam", "name": "Exam", "color": "subject-3"},
+    {"key": "assignment", "name": "Assignment", "color": "subject-5"},
+    {"key": "project", "name": "Project", "color": "subject-9"},
+    {"key": "lab", "name": "Lab", "color": "subject-7"},
+    {"key": "presentation", "name": "Presentation", "color": "subject-11"},
+    {"key": "participation", "name": "Participation", "color": "subject-12"},
 ]
 
 

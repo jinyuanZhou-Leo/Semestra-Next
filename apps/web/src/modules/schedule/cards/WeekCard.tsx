@@ -10,7 +10,8 @@ import { useProgramTimezone } from '../hooks'
 import { weekGridItems } from '../occurrence'
 import { useOpenOccurrence } from '../open'
 import { useCalendarSettings, useOccurrences } from '../queries'
-import { todayIn, wallDate, weekdayName } from '../time'
+import { weekdayName } from '@/lib/format'
+import { todayIn, wallDate } from '../time'
 import { dayDate, isoWeekday, plusDays } from '@/lib/day'
 
 export const WEEK_SOURCES = ['schedule.meetings', 'schedule.events']

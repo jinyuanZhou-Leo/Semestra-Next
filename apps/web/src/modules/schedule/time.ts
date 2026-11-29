@@ -1,6 +1,5 @@
 import { TZDate } from '@date-fns/tz'
 import { format } from 'date-fns'
-import { intl } from '@/lib/format'
 
 /**
  * Calendar times are shown in the Program's time zone, whatever the browser's is (M04 §2).
@@ -33,11 +32,4 @@ export function hhmm(local: Date): string {
 /** Today's date in `tz`. */
 export function todayIn(tz: string): string {
   return format(new TZDate(Date.now(), tz), 'yyyy-MM-dd')
-}
-
-/** Localized weekday name; `weekday` is 1 = Monday … 7 = Sunday. */
-export function weekdayName(weekday: number, width: 'long' | 'short' | 'narrow' = 'long'): string {
-  // 2024-01-01 was a Monday.
-  const date = new Date(2024, 0, weekday)
-  return intl(Intl.DateTimeFormat, { weekday: width }).format(date)
 }

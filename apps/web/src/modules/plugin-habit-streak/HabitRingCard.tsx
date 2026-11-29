@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Toggle } from '@/ui/toggle'
 import { Burst } from '../plugin-kit/Burst'
-import { colorVar } from '../plugin-kit/colors'
+import { colorInk, colorVar } from '../plugin-kit/colors'
 import { Ring } from '@/components/Ring'
 import { HISTORY_WEEKS, columnsRange } from './grid'
 import { HabitHistory } from './HabitHistory'
@@ -37,6 +37,7 @@ export default function HabitRingCard({ instanceId, size, settings }: CardProps<
   if (!stats) return <CardSkeleton />
 
   const color = colorVar(settings.color)
+  const ink = colorInk(settings.color)
   const name = settings.name || m.habit_default_name()
   const checkedToday = stats.checked_today
   const weekly = stats.goal === 'weekly'
@@ -57,9 +58,9 @@ export default function HabitRingCard({ instanceId, size, settings }: CardProps<
       onPressedChange={() => press(stats.today, checkedToday)}
       className="h-auto min-w-0 shrink-0 rounded-full bg-transparent p-0 hover:bg-transparent aria-pressed:bg-transparent"
     >
-      <Ring ratio={stats.period_done / stats.period_target} color={color} className={RING[fit]}>
+      <Ring ratio={stats.period_done / stats.period_target} color={ink} className={RING[fit]}>
         {checkedToday ? (
-          <Check aria-hidden className="size-7" style={{ color }} />
+          <Check aria-hidden className="size-7" style={{ color: ink }} />
         ) : (
           <HabitIcon name={settings.icon} aria-hidden className="size-7 text-muted-foreground" />
         )}

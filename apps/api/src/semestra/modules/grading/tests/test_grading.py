@@ -183,15 +183,24 @@ async def test_new_courses_start_with_the_programs_default_categories(api: Api):
     assert book["result"]["basis"] == "percentage"
     assert book["summary"]["status"] == "in_progress"
     assert book["summary"]["weights_ok"] is False  # nothing to weigh yet
-    # Changing the Program's template affects courses created afterwards only.
+    # Changing the Program's template affects courses created afterwards only. Colors are palette
+    # slots; a color name saved before 2.x (and in older backups) is still accepted.
+    templates = [
+        {"key": "hw", "name": "Homework", "color": "subject-4"},
+        {"key": "old", "name": "Old", "color": "blue"},
+    ]
     await api.call(
         "PUT",
         f"/programs/{program['id']}/grading-scale",
-        json={"default_categories": [{"key": "hw", "name": "Homework", "color": "blue"}]},
+        json={"default_categories": templates},
     )
     term = (await api.call("GET", f"/programs/{program['id']}/terms"))["items"][0]
     later = await api.course(program["id"], [term["id"]])
-    assert [c["key"] for c in (await api.gradebook(later["id"]))["categories"]] == ["hw"]
+    later_categories = (await api.gradebook(later["id"]))["categories"]
+    assert [(c["key"], c["color"]) for c in later_categories] == [
+        ("hw", "subject-4"),
+        ("old", "blue"),
+    ]
     assert len((await api.gradebook(course["id"]))["categories"]) == 7
 
 

@@ -4,7 +4,7 @@ import { firstDayOfWeek, formatTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { weekdayName } from '../time'
+import { weekdayName } from '@/lib/format'
 
 /** One block on the grid; times are minutes after midnight in the Program's time zone. */
 export type GridItem = {

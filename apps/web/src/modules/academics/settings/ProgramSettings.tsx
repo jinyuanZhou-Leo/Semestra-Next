@@ -23,12 +23,11 @@ import {
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { toastError } from '@/lib/errors'
-import { subjectColor } from '@/lib/subject-color'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { ColorDotPicker } from '../components/ColorDotPicker'
-import type { ColorRef } from '../components/ColorPicker'
+import { ColorPickerButton } from '@/components/ColorPicker'
+import { type ColorRef, fromColorRef, toColorRef } from '../color'
 import { TimezoneSelect } from '../components/TimezoneSelect'
 import { invalidateAcademics, useCourses, usePrograms, useProgram } from '../queries'
 
@@ -161,7 +160,6 @@ function ProgramDanger({ program }: { program: Program }) {
 
 type SubjectRow = {
   subject: string
-  value: ColorRef | null
   /** The color its courses show: the subject's own, or the default the server picked. */
   color: string | null
   courses: string[]
@@ -173,13 +171,15 @@ type SubjectCellProps = CellContext<typeof settingsTableFeatures, SubjectRow>
 
 function SubjectColorCell({ row }: SubjectCellProps) {
   const setColor = use(SetSubjectColorContext)
-  const { subject, value, color } = row.original
+  const { subject, color } = row.original
   return (
-    <ColorDotPicker
+    <ColorPickerButton
       label={m.academics_subject_color_of({ subject })}
-      color={color}
-      value={value}
-      onChange={(next) => next && setColor(subject, next)}
+      value={color}
+      onChange={(next) => {
+        const ref = toColorRef(next)
+        if (ref) setColor(subject, ref)
+      }}
     />
   )
 }
@@ -211,10 +211,6 @@ const subjectColumns = subjectColumn.columns([
 ])
 
 const SUBJECT_COLUMN_CLASS: Record<string, string> = { color: 'w-20' }
-
-function refColor(ref: ColorRef): string {
-  return 'palette' in ref ? subjectColor(`subject-${ref.palette}`) : ref.hex
-}
 
 /** One color per subject code; every course of the subject follows unless it has its own. */
 export function SubjectColorsSection({ scope }: SettingsSectionProps) {
@@ -255,8 +251,7 @@ export function SubjectColorsSection({ scope }: SettingsSectionProps) {
           const follower = members.find((c) => c.color === null)
           return {
             subject,
-            value: own,
-            color: own ? refColor(own) : follower ? subjectColor(follower.resolved_color) : null,
+            color: own ? fromColorRef(own) : (follower?.resolved_color ?? null),
             courses: members.map((c) => c.code ?? c.title),
           }
         })

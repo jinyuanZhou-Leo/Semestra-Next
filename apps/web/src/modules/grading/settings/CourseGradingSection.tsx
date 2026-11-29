@@ -33,8 +33,8 @@ import { Button } from '@/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import { Input } from '@/ui/input'
 import { Switch } from '@/ui/switch'
-import { CategoryColorSelect } from '../components/CategoryColorSelect'
-import { categoryName } from '../display'
+import { ColorPickerButton } from '@/components/ColorPicker'
+import { categoryColorValue, categoryName } from '../display'
 import { invalidateGrading, useGradebook } from '../queries'
 import { forecastOptions } from './forecast-options'
 
@@ -147,10 +147,10 @@ function CategoryColorCell({ row }: CategoryCellProps) {
   const { update } = useCategoryHandlers()
   const category = row.original
   return (
-    <CategoryColorSelect
+    <ColorPickerButton
       label={`${m.grading_category_color()}: ${categoryName(category)}`}
-      value={category.color}
-      onChange={(color) => update(category, { color })}
+      value={categoryColorValue(category.color)}
+      onChange={(color) => color && update(category, { color })}
     />
   )
 }

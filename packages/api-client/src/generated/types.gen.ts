@@ -2458,7 +2458,7 @@ export type CategoryCreateInputBody = {
     /**
      * Color
      *
-     * Color name or #rrggbb
+     * 'subject-<1..12>' or '#rrggbb'
      */
     color?: string;
     /**
@@ -2546,7 +2546,7 @@ export type CategoryTemplate = {
     /**
      * Color
      *
-     * Color name or #rrggbb
+     * 'subject-<1..12>' or '#rrggbb'
      */
     color: string;
 };
@@ -12895,7 +12895,7 @@ export type TaskCreateInputBody = {
     /**
      * Term Id
      *
-     * Term; inferred from the course and due date when omitted
+     * Term; omit to take the list's term, else the course's term for the due date. A course's task must be in one of the course's terms
      */
     term_id?: string | null;
     /**
@@ -13007,7 +13007,7 @@ export type TaskFields = {
     /**
      * Term Id
      *
-     * Term; inferred from the course and due date when omitted
+     * Term; omit to take the list's term, else the course's term for the due date. A course's task must be in one of the course's terms
      */
     term_id?: string | null;
     /**
@@ -13271,7 +13271,7 @@ export type TaskUpdateInputBody = {
     /**
      * Term Id
      *
-     * Term; null clears it
+     * Term; null clears it. A course's task must be in one of the course's terms
      */
     term_id?: string | null;
     /**
