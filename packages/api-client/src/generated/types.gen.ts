@@ -11937,6 +11937,61 @@ export type SyncAnnouncement = {
 };
 
 /**
+ * SyncAnnouncementUnread
+ *
+ * A new announcement whose changes could not be read (M09 §4.7): the model's error, the
+ * monthly AI limit. `failed` until the user reads it again or ignores it; `reading` while the
+ * reading the user asked for runs; `ignored` among the ignored items, where it can still be read
+ * again.
+ */
+export type SyncAnnouncementUnread = {
+    /**
+     * Announcement Id
+     */
+    announcement_id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course
+     */
+    course: string;
+    /**
+     * Title
+     *
+     * The announcement's title
+     */
+    title: string;
+    /**
+     * Posted At
+     */
+    posted_at: string | null;
+    /**
+     * State
+     */
+    state: 'failed' | 'ignored' | 'reading';
+    /**
+     * Error Code
+     *
+     * Why it could not be read, the last time
+     */
+    error_code: string;
+};
+
+/**
+ * SyncAnnouncementsInputBody
+ */
+export type SyncAnnouncementsInputBody = {
+    /**
+     * Announcement Ids
+     *
+     * Announcements listed in `announcements_unread`
+     */
+    announcement_ids: Array<string>;
+};
+
+/**
  * SyncChange
  *
  * A recent update of an imported item: a field the sync changed (`kind` field: `old` and
@@ -12456,6 +12511,12 @@ export type SyncStatus = {
      * Announcements whose changes wait for review, newest first
      */
     announcements: Array<SyncAnnouncement>;
+    /**
+     * Announcements Unread
+     *
+     * New announcements whose changes could not be read, newest first
+     */
+    announcements_unread: Array<SyncAnnouncementUnread>;
     /**
      * Ignored
      */
@@ -23486,6 +23547,70 @@ export type LmsSyllabusImportResponses = {
 };
 
 export type LmsSyllabusImportResponse = LmsSyllabusImportResponses[keyof LmsSyllabusImportResponses];
+
+export type LmsSyncAnnouncementIgnoreData = {
+    body: SyncAnnouncementsInputBody;
+    path: {
+        /**
+         * Program Id
+         *
+         * Program id
+         */
+        program_id: string;
+    };
+    query?: never;
+    url: '/programs/{program_id}/lms/sync/announcements:ignore';
+};
+
+export type LmsSyncAnnouncementIgnoreErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type LmsSyncAnnouncementIgnoreError = LmsSyncAnnouncementIgnoreErrors[keyof LmsSyncAnnouncementIgnoreErrors];
+
+export type LmsSyncAnnouncementIgnoreResponses = {
+    /**
+     * Successful Response
+     */
+    200: SyncStatus;
+};
+
+export type LmsSyncAnnouncementIgnoreResponse = LmsSyncAnnouncementIgnoreResponses[keyof LmsSyncAnnouncementIgnoreResponses];
+
+export type LmsSyncAnnouncementReadAgainData = {
+    body: SyncAnnouncementsInputBody;
+    path: {
+        /**
+         * Program Id
+         *
+         * Program id
+         */
+        program_id: string;
+    };
+    query?: never;
+    url: '/programs/{program_id}/lms/sync/announcements:read-again';
+};
+
+export type LmsSyncAnnouncementReadAgainErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type LmsSyncAnnouncementReadAgainError = LmsSyncAnnouncementReadAgainErrors[keyof LmsSyncAnnouncementReadAgainErrors];
+
+export type LmsSyncAnnouncementReadAgainResponses = {
+    /**
+     * Successful Response
+     */
+    200: SyncStatus;
+};
+
+export type LmsSyncAnnouncementReadAgainResponse = LmsSyncAnnouncementReadAgainResponses[keyof LmsSyncAnnouncementReadAgainResponses];
 
 export type LmsSyncChangeReapplyData = {
     body?: never;

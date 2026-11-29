@@ -1,12 +1,12 @@
 import type { SyncItem, SyncStatus } from '@semestra/api-client'
-import { CloudDownload, FileMinus } from 'lucide-react'
+import { CloudDownload, FileMinus, Megaphone } from 'lucide-react'
 import { IconAction } from '@/components/IconAction'
 import { PanelFold, PanelMoreList, PanelRow } from '@/components/StatusPanel'
 import { formatTimeAgo } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import type { SyncAnswers } from './answers'
-import { fieldLabel, formatValue } from './labels'
+import { fieldLabel, formatValue, unreadReason } from './labels'
 import { type CourseOf, fieldIcon } from './rows'
 import { PanelActions } from './PendingSection'
 import { ignoredRows } from './pending-rows'
@@ -16,7 +16,8 @@ import { UnreadableList } from './UnreadableList'
  * The folded lists at the panel's end (M09 §4.1): what the platform did not give (表 5c), fields
  * set apart from the platform (each can take the platform's value again, unless it is out of
  * Semestra's range), materials the user removed and new items the user ignored (each can be
- * restored).
+ * restored), with the ignored announcements whose changes could not be read (each can be read
+ * again, §4.7).
  */
 export function MoreSections({
   programId,
@@ -41,9 +42,11 @@ export function MoreSections({
 }) {
   const { busy, leaving } = answers
   const { different, removed_materials: removed, ignored, unreadable } = status
+  const unread = status.announcements_unread.filter((a) => a.state === 'ignored')
   if (
     different.length === 0 &&
     ignored.length === 0 &&
+    unread.length === 0 &&
     removed.length === 0 &&
     unreadable.length === 0
   )
@@ -129,8 +132,30 @@ export function MoreSections({
           ))}
         </PanelMoreList>
       ) : null}
-      {ignored.length > 0 ? (
-        <PanelMoreList label={m.lms_sync_panel_ignored()} count={ignored.length}>
+      {ignored.length + unread.length > 0 ? (
+        <PanelMoreList label={m.lms_sync_panel_ignored()} count={ignored.length + unread.length}>
+          {unread.map((announcement) => (
+            <PanelFold
+              key={announcement.announcement_id}
+              leaving={leaving(announcement.announcement_id)}
+            >
+              <PanelRow
+                icon={Megaphone}
+                title={announcement.title}
+                {...course(announcement.course_id, announcement.course)}
+                detail={unreadReason(announcement.error_code)}
+              >
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => answers.readAgain([announcement.announcement_id])}
+                >
+                  {m.lms_sync_read_again()}
+                </Button>
+              </PanelRow>
+            </PanelFold>
+          ))}
           {ignoredRows(ignored, { provider, answers, broken, onImport }).map((row) => (
             <PanelFold key={row.key} leaving={leaving(row.key)}>
               <PanelRow

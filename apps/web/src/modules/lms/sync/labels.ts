@@ -41,10 +41,29 @@ export function formatValue(field: string, value: unknown): string {
 }
 
 /**
- * How many answers wait: one per field asked about, one per removed or new item (what the sync
- * counts, M09 §4.1). The desktop adds one per announcement whose changes wait for review
- * (§4.3), which is reviewed on a computer only.
+ * What waits for the user in the sync (M09 §4.1): the questions about assignments, and the
+ * announcements whose changes wait for review or could not be read (§4.7; not the ignored ones
+ * or the ones being read again).
  */
+export function waitingCount(status: {
+  pending: readonly SyncItem[]
+  announcements: readonly unknown[]
+  announcements_unread: readonly { state: string }[]
+}): number {
+  return (
+    pendingCount(status.pending) +
+    status.announcements.length +
+    status.announcements_unread.filter((a) => a.state === 'failed').length
+  )
+}
+
+/** Why an announcement's changes were not read: the monthly AI limit, or any other error. */
+export function unreadReason(errorCode: string): string {
+  return errorCode === 'ai.usage_limit_reached'
+    ? m.lms_sync_announcement_unread_limit()
+    : m.lms_sync_announcement_unread_failed()
+}
+
 export function pendingCount(items: readonly SyncItem[]): number {
   return items.reduce(
     (n, item) => n + (item.kind === 'conflict' ? (item.conflicts ?? []).length : 1),

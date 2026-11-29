@@ -171,6 +171,8 @@ class AnnouncementRow(BaseModel):
     updated_at: datetime | None = None
     attachments: list[dict[str, Any]] = []
     read_at: datetime | None = None
+    changes_state: str | None = None
+    changes_error: str | None = None
 
 
 class CalendarEventRow(BaseModel):

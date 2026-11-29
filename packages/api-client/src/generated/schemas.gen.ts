@@ -21028,6 +21028,88 @@ export const SyncAnnouncementSchema = {
     description: 'A new announcement that changes dates of the course\'s deadlines, classes or events: its\nimport waits for review (M09 §4.3).'
 } as const;
 
+export const SyncAnnouncementUnreadSchema = {
+    properties: {
+        announcement_id: {
+            type: 'string',
+            title: 'Announcement Id'
+        },
+        course_id: {
+            type: 'string',
+            title: 'Course Id'
+        },
+        course: {
+            type: 'string',
+            title: 'Course'
+        },
+        title: {
+            type: 'string',
+            title: 'Title',
+            description: 'The announcement\'s title'
+        },
+        posted_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Posted At'
+        },
+        state: {
+            type: 'string',
+            enum: [
+                'failed',
+                'ignored',
+                'reading'
+            ],
+            title: 'State'
+        },
+        error_code: {
+            type: 'string',
+            title: 'Error Code',
+            description: 'Why it could not be read, the last time'
+        }
+    },
+    type: 'object',
+    required: [
+        'announcement_id',
+        'course_id',
+        'course',
+        'title',
+        'posted_at',
+        'state',
+        'error_code'
+    ],
+    title: 'SyncAnnouncementUnread',
+    description: 'A new announcement whose changes could not be read (M09 §4.7): the model\'s error, the\nmonthly AI limit. `failed` until the user reads it again or ignores it; `reading` while the\nreading the user asked for runs; `ignored` among the ignored items, where it can still be read\nagain.'
+} as const;
+
+export const SyncAnnouncementsInputBodySchema = {
+    properties: {
+        announcement_ids: {
+            items: {
+                type: 'string',
+                maxLength: 64,
+                minLength: 1
+            },
+            type: 'array',
+            maxItems: 200,
+            minItems: 1,
+            title: 'Announcement Ids',
+            description: 'Announcements listed in `announcements_unread`'
+        }
+    },
+    type: 'object',
+    required: [
+        'announcement_ids'
+    ],
+    title: 'SyncAnnouncementsInputBody'
+} as const;
+
 export const SyncChangeSchema = {
     properties: {
         id: {
@@ -21776,6 +21858,14 @@ export const SyncStatusSchema = {
             title: 'Announcements',
             description: 'Announcements whose changes wait for review, newest first'
         },
+        announcements_unread: {
+            items: {
+                $ref: '#/components/schemas/SyncAnnouncementUnread'
+            },
+            type: 'array',
+            title: 'Announcements Unread',
+            description: 'New announcements whose changes could not be read, newest first'
+        },
         ignored: {
             items: {
                 $ref: '#/components/schemas/SyncItem'
@@ -21859,6 +21949,7 @@ export const SyncStatusSchema = {
         'syncing',
         'pending',
         'announcements',
+        'announcements_unread',
         'ignored',
         'recent',
         'different',

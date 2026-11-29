@@ -39,13 +39,17 @@ class Model:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.answers: dict[str, list[dict[str, Any]] | AppError] = {}
         self.shown: list[tuple[str, str]] = []  # (instructions, text)
+        # The month's cost reached the limit: background calls stop, ones the user asked for
+        # run (M06 §7.1).
+        self.limit_reached = False
 
         async def available(ctx: Any, purpose: str) -> bool:
             return True
 
         async def extract(ctx: Any, purpose: str, schema: Any, **kw: Any) -> Any:
             assert purpose == "extraction"
-            assert kw["background"] is True
+            if kw["background"] and self.limit_reached:
+                raise AppError("ai.usage_limit_reached", 429)
             self.shown.append((kw["instructions"], kw["texts"][0].text))
             text: str = kw["texts"][0].text
             answer = next((a for t, a in self.answers.items() if text.startswith(t)), [])
@@ -184,7 +188,7 @@ async def test_one_announcement_not_read_leaves_the_others(
     board.post("n1", "Lab 3 again", clock.now, html="<p>Lab 3 is now due Tuesday.</p>")
     board.post("n2", "Lab 3 due Monday", clock.now, html="<p>Lab 3 is due Monday.</p>")
     model.answers = {
-        "Lab 3 due Monday": AppError("ai.usage_limit_reached", 429),  # M06 §7.1
+        "Lab 3 due Monday": AppError("ai.provider_error", 502),
         "Lab 3 again": [
             {"kind": _leaf("deadline"), "item": _leaf("A1"), "day_text": _leaf("Tuesday")}
         ],
@@ -193,10 +197,132 @@ async def test_one_announcement_not_read_leaves_the_others(
     [waiting] = status["announcements"]
     assert waiting["title"] == "Lab 3 again"
     assert len(model.shown) == 2
+    # The one not read is listed with why, not lost.
+    [unread] = status["announcements_unread"]
+    assert (unread["title"], unread["course_id"], unread["state"], unread["error_code"]) == (
+        "Lab 3 due Monday", course, "failed", "ai.provider_error",
+    )  # fmt: skip
 
     # Discarded in the review: gone from the panel, and nothing changed.
     await api.call("POST", f"/imports/{waiting['session_id']}:discard", json={})
     assert (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"] == []
+
+    # Read again when the user asks: shown as being read until done, then what it changes
+    # waits for review.
+    model.answers["Lab 3 due Monday"] = [
+        {"kind": _leaf("deadline"), "item": _leaf("A1"), "day_text": _leaf("Monday"),
+         "shift": _leaf("later")}
+    ]  # fmt: skip
+    status = await _read_again(api, program_id, unread)
+    assert [u["state"] for u in status["announcements_unread"]] == ["reading"]
+    await api.run_jobs()
+    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    assert status["announcements_unread"] == []
+    assert [w["title"] for w in status["announcements"]] == ["Lab 3 due Monday"]
+
+
+async def _read_again(api: Api, program_id: str, unread: dict[str, Any]) -> dict[str, Any]:
+    body = {"announcement_ids": [unread["announcement_id"]]}
+    return await api.call(
+        "POST", f"/programs/{program_id}/lms/sync/announcements:read-again", json=body
+    )
+
+
+async def _not_read(api: Api, fake: FakeProvider, clock: Clock, model: Model) -> tuple[str, str]:
+    """A course whose announcement "Quiz moved" was not read: the monthly limit."""
+    board = Board(fake)
+    program_id, _, course = await _course(api)
+    await api.sync(program_id)
+    clock.advance(hours=1)
+    board.post("n1", "Quiz moved", clock.now, html="<p>The quiz moved to Friday.</p>")
+    model.limit_reached = True
+    await api.sync(program_id)
+    return program_id, course
+
+
+async def test_one_not_read_for_the_limit_is_read_when_the_user_asks(
+    api: Api, fake: FakeProvider, clock: Clock, model: Model
+):
+    program_id, _ = await _not_read(api, fake, clock, model)
+    [unread] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
+    assert (unread["state"], unread["error_code"]) == ("failed", "ai.usage_limit_reached")
+    assert model.shown == []
+    # The limit stops only background calls: the user asked for this one.
+    await _read_again(api, program_id, unread)
+    await api.run_jobs()
+    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    assert status["announcements_unread"] == []  # read: it changes nothing
+    assert len(model.shown) == 1
+
+
+async def test_one_not_read_can_be_ignored_and_read_again_later(
+    api: Api, fake: FakeProvider, clock: Clock, model: Model
+):
+    program_id, _ = await _not_read(api, fake, clock, model)
+    [unread] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
+    body = {"announcement_ids": [unread["announcement_id"]]}
+    status = await api.call(
+        "POST", f"/programs/{program_id}/lms/sync/announcements:ignore", json=body
+    )
+    # Among the ignored, like an ignored new assignment, and never read on its own.
+    assert [u["state"] for u in status["announcements_unread"]] == ["ignored"]
+    clock.advance(hours=1)
+    model.limit_reached = False
+    await api.sync(program_id)
+    assert model.shown == []
+    await _read_again(api, program_id, unread)
+    await api.run_jobs()
+    assert (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"] == []
+    assert len(model.shown) == 1
+
+
+async def test_a_reading_again_that_ends_failed_is_not_left_being_read(
+    api: Api, fake: FakeProvider, clock: Clock, model: Model, monkeypatch: pytest.MonkeyPatch
+):
+    program_id, _ = await _not_read(api, fake, clock, model)
+    [unread] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
+    model.answers["Quiz moved"] = [
+        {"kind": _leaf("new_event"), "title": _leaf("Quiz"), "day_text": _leaf("next Friday")}
+    ]
+
+    async def broken(*_: Any) -> None:
+        raise RuntimeError("the job ends outside one announcement's reading")
+
+    monkeypatch.setattr(announcement_changes, "hold", broken)
+    await _read_again(api, program_id, unread)
+    await api.run_jobs()
+    [after] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
+    # Failed again, with its reason, to read again or ignore.
+    assert (after["state"], after["error_code"]) == ("failed", "ai.usage_limit_reached")
+
+
+async def test_ones_not_read_are_offered_only_while_they_can_be_read(
+    api: Api, fake: FakeProvider, clock: Clock, model: Model
+):
+    program_id, course = await _not_read(api, fake, clock, model)
+
+    async def unread() -> list[dict[str, Any]]:
+        return (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
+
+    [listed] = await unread()
+    # A paused course's are not offered, and come back as they were when it syncs again.
+    await api.call("PATCH", f"/courses/{course}/lms-link", json={"sync_enabled": False})
+    assert await unread() == []
+    await api.call("PATCH", f"/courses/{course}/lms-link", json={"sync_enabled": True})
+    assert [u["state"] for u in await unread()] == ["failed"]
+    # Nor while reading announcements is turned off.
+    await api.call("PATCH", "/me/settings/lms", json={"values": {"read_announcements": False}})
+    assert await unread() == []
+    await api.call("PATCH", "/me/settings/lms", json={"values": {"read_announcements": True}})
+    # Reading turned off before the job ran: it is back as it was, not gone.
+    await _read_again(api, program_id, listed)
+    await api.call("PATCH", "/me/settings/lms", json={"values": {"read_announcements": False}})
+    await api.run_jobs()
+    await api.call("PATCH", "/me/settings/lms", json={"values": {"read_announcements": True}})
+    assert [(u["state"], u["error_code"]) for u in await unread()] == [
+        ("failed", "ai.usage_limit_reached")
+    ]
+    assert model.shown == []
 
 
 async def test_one_announcement_not_saved_leaves_the_others(

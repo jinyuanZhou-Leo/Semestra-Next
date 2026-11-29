@@ -16,10 +16,11 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/ui/drawer'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
+import { Spinner } from '@/ui/spinner'
 import { useAssignmentDetails } from '../assignment/target'
 import { type SyncAnswers, useSyncAnswers } from '../sync/answers'
 import { CalendarLines } from '../sync/CalendarNote'
-import { pendingCount } from '../sync/labels'
+import { unreadReason, waitingCount } from '../sync/labels'
 import { ignoredRows, pendingRows, type SyncRow } from '../sync/pending-rows'
 import { ProblemList } from '../sync/ProblemList'
 import type { CourseOf } from '../sync/rows'
@@ -41,7 +42,7 @@ export default function SyncSection({
   const now = useNow()
   const [open, setOpen] = useState(false)
   if (!hasSyncLine(status) || !provider) return null
-  const pending = pendingCount(status.pending)
+  const pending = waitingCount(status)
   const broken = Boolean(status.connection_error)
   const meta = broken
     ? m.lms_sync_meta_reconnect()
@@ -104,10 +105,12 @@ const HEADER = 'flex-row items-center gap-3 pb-3 group-data-[swipe-axis=y]/drawe
 const VARIANT = { quiet: 'ghost', main: 'default', danger: 'destructive' } as const
 
 /**
- * The sheet: "Sync now" (or "Reconnect"), what did not sync, then the questions of the desktop
- * panel (`pendingRows`), the parts not updated and the ignored items. A row opens the
- * assignment's details. New assignments are imported on a computer, where the import is
- * reviewed; here they can be ignored, or asked about again once ignored.
+ * The sheet: "Sync now" (or "Reconnect"), what did not sync, then what waits for the user as
+ * on the desktop panel: announcements whose changes wait for review or could not be read
+ * (M09 §4.7), the questions about assignments (`pendingRows`), then the parts not updated and the
+ * ignored items. A row opens the assignment's details. New assignments and announcements'
+ * changes are reviewed on a computer; here new assignments can be ignored, and announcements not
+ * read can be read again or ignored.
  */
 function Sheet({
   programId,
@@ -150,6 +153,8 @@ function Sheet({
   }
   const nothing =
     pending.length === 0 &&
+    status.announcements.length === 0 &&
+    status.announcements_unread.length === 0 &&
     ignored.length === 0 &&
     status.problems.length === 0 &&
     status.unreadable.length === 0
@@ -203,6 +208,7 @@ function Sheet({
             </EmptyHeader>
           </Empty>
         ) : null}
+        <Announcements status={status} answers={answers} colors={colors} />
         {pending.length > 0 ? (
           <Rows
             label={m.lms_sync_pending()}
@@ -309,6 +315,114 @@ function Rows({
         ))}
       </MobileList>
       {note ? <p className="px-1 pt-1.5 text-xs text-muted-foreground">{note}</p> : null}
+    </section>
+  )
+}
+
+/**
+ * Announcements in the sheet (M09 §4.7): one whose changes wait for review says how many (the
+ * review is on a computer); one whose changes could not be read says why, to read again or ignore;
+ * an ignored one can still be read again; one being read again says so.
+ */
+function Announcements({
+  status,
+  answers,
+  colors,
+}: {
+  status: SyncStatus
+  answers: SyncAnswers
+  colors: Map<string, string>
+}) {
+  if (status.announcements.length === 0 && status.announcements_unread.length === 0) return null
+  const rows = [
+    ...status.announcements.map((a) => ({
+      key: a.session_id,
+      title: a.title,
+      courseId: a.course_id,
+      course: a.course,
+      detail: m.lms_sync_announcement_changes({ count: a.changes }),
+      unread: null,
+    })),
+    ...status.announcements_unread.map((a) => ({
+      key: a.announcement_id,
+      title: a.title,
+      courseId: a.course_id,
+      course: a.course,
+      detail:
+        a.state === 'reading'
+          ? m.lms_sync_announcement_reading()
+          : a.state === 'ignored'
+            ? `${m.lms_sync_panel_ignored()} · ${unreadReason(a.error_code)}`
+            : unreadReason(a.error_code),
+      unread: a.state,
+    })),
+  ]
+  return (
+    <section>
+      <h3 className="px-1 pb-1.5 text-xs font-medium text-muted-foreground">
+        {m.lms_area_announcements()}
+      </h3>
+      <MobileList label={m.lms_area_announcements()}>
+        {rows.map((row) => (
+          <li
+            key={row.key}
+            className={cn(
+              'flex items-center gap-2 pr-3 transition-opacity',
+              answers.leaving(row.key) && 'opacity-0',
+            )}
+          >
+            <div className="min-w-0 flex-1 py-3 pl-4">
+              <span className="line-clamp-2 font-medium">{row.title}</span>
+              <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span
+                  aria-hidden
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: colors.get(row.courseId) }}
+                />
+                <span>{row.course}</span>
+                {row.unread ? null : (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span className="truncate">{row.detail}</span>
+                  </>
+                )}
+              </span>
+              {row.unread ? (
+                <span className="mt-0.5 block text-xs text-muted-foreground">{row.detail}</span>
+              ) : null}
+            </div>
+            {row.unread === 'reading' ? (
+              <Spinner className="size-4 shrink-0 text-muted-foreground" />
+            ) : row.unread ? (
+              <div className="flex shrink-0 gap-1.5">
+                {row.unread === 'failed' ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={answers.busy}
+                    onClick={() => answers.ignoreUnread([row.key])}
+                  >
+                    {m.lms_sync_ignore()}
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant={row.unread === 'failed' ? 'default' : 'outline'}
+                  disabled={answers.busy}
+                  onClick={() => answers.readAgain([row.key])}
+                >
+                  {m.lms_sync_read_again()}
+                </Button>
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </MobileList>
+      {status.announcements.length > 0 ? (
+        <p className="px-1 pt-1.5 text-xs text-muted-foreground">
+          {m.mobile_sync_review_on_computer()}
+        </p>
+      ) : null}
     </section>
   )
 }
