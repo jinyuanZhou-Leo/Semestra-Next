@@ -350,90 +350,6 @@ async def test_term_views_include_tasks_without_a_term(api: Api):
     assert counts["all"] == 2
 
 
-async def test_a_task_has_one_term(api: Api):
-    """A term's list puts its tasks in that term; a course's task is in one of the course's
-    terms; anything asked that contradicts this is refused, never swapped (M05 §3)."""
-    s = await api.setup()
-    pid, terms, courses = s["program"], s["terms"], s["courses"]
-    fall_list = await api.call(
-        "POST", f"/programs/{pid}/task-lists", json={"name": "Fall", "term_id": terms["fall"]}
-    )
-    lst = fall_list["id"]
-
-    async def refused(code: str, method: str, url: str, **body: Any) -> None:
-        error = await api.call(method, url, 422, json=body)
-        assert error["error"]["code"] == code
-
-    tasks = f"/programs/{pid}/tasks"
-    await refused(
-        "tasks.course_not_in_term",
-        "POST",
-        tasks,
-        title="t",
-        course_id=courses["aps"],
-        term_id=terms["fall"],
-    )
-    await refused(
-        "tasks.course_not_in_term", "POST", tasks, title="t", course_id=courses["aps"], list_id=lst
-    )
-    await refused(
-        "tasks.list_in_other_term", "POST", tasks, title="t", list_id=lst, term_id=terms["winter"]
-    )
-    # A year-long course runs in the fall: its task in the fall list is in the fall, whatever
-    # its date.
-    listed = await api.task(pid, "listed", course_id=courses["year"], list_id=lst)
-    assert listed["term_id"] == terms["fall"]
-    later = await api.call("PATCH", f"/tasks/{listed['id']}", json={"due_date": "2026-02-01"})
-    assert later["term_id"] == terms["fall"]
-    await refused(
-        "tasks.course_not_in_term", "PATCH", f"/tasks/{listed['id']}", course_id=courses["aps"]
-    )
-    errand = await api.task(pid, "errand", term_id=terms["winter"])
-    moved = await api.call("POST", f"/tasks/{errand['id']}:move", json={"list_id": lst})
-    assert moved["term_id"] == terms["fall"]
-    winter_work = await api.task(pid, "winter work", course_id=courses["aps"])
-    await refused(
-        "tasks.course_not_in_term", "POST", f"/tasks/{winter_work['id']}:move", list_id=lst
-    )
-    await refused(
-        "tasks.course_not_in_term", "PATCH", f"/tasks/{winter_work['id']}", term_id=terms["fall"]
-    )
-    # The list and the term's views agree.
-    fall = await api.titles(pid, term_id=terms["fall"])
-    assert sorted(await api.titles(pid, list_id=lst, term_id=terms["fall"])) == ["errand", "listed"]
-    assert {"errand", "listed"} <= set(fall)
-    assert "winter work" not in fall
-    counts = await api.call(
-        "GET", f"/programs/{pid}/task-counts", params={"term_id": terms["fall"]}
-    )
-    assert counts["lists"] == {lst: 2}
-
-
-async def test_tasks_follow_their_course_to_its_new_terms(api: Api):
-    s = await api.setup()
-    pid, terms, courses = s["program"], s["terms"], s["courses"]
-    fall_list = await api.call(
-        "POST", f"/programs/{pid}/task-lists", json={"name": "Fall", "term_id": terms["fall"]}
-    )
-    task = await api.task(pid, "CSC work", course_id=courses["fallonly"])
-    filed = await api.task(pid, "CSC filed", course_id=courses["fallonly"], list_id=fall_list["id"])
-    assert task["term_id"] == filed["term_id"] == terms["fall"]
-    await api.call(
-        "PUT", f"/courses/{courses['fallonly']}/terms", json={"term_ids": [terms["winter"]]}
-    )
-    assert (await api.call("GET", f"/tasks/{task['id']}"))["term_id"] == terms["winter"]
-    # Its course left the term of its list: it goes to the inbox, as when a term is deleted.
-    filed = await api.call("GET", f"/tasks/{filed['id']}")
-    assert (filed["term_id"], filed["list_id"]) == (terms["winter"], None)
-    assert await api.titles(pid, term_id=terms["fall"]) == []
-    assert sorted(await api.titles(pid, term_id=terms["winter"])) == ["CSC filed", "CSC work"]
-    # A year-long course losing a term: its tasks there move to the term it keeps.
-    year = await api.task(pid, "MAT work", course_id=courses["year"], due_date="2025-10-01")
-    assert year["term_id"] == terms["fall"]
-    await api.call("DELETE", f"/terms/{terms['fall']}")
-    assert (await api.call("GET", f"/tasks/{year['id']}"))["term_id"] == terms["winter"]
-
-
 async def test_sorting_search_and_paging(api: Api):
     s = await api.setup()
     pid = s["program"]
@@ -1080,13 +996,22 @@ async def test_deleting_a_list_with_its_tasks_announces_them(
     assert "calendar.changed" in [m["type"] for m in messages]
 
 
-async def test_a_program_list_shows_only_the_term_tasks_on_a_term_page(api: Api):
+async def test_a_term_list_shows_its_tasks_whatever_term_their_course_gives_them(api: Api):
     s = await api.setup()
     pid, fall, winter = s["program"], s["terms"]["fall"], s["terms"]["winter"]
+    aps = s["courses"]["aps"]  # a winter course
+    fall_list = await api.call(
+        "POST", f"/programs/{pid}/task-lists", json={"name": "Fall list", "term_id": fall}
+    )
     shared = await api.call("POST", f"/programs/{pid}/task-lists", json={"name": "Shared"})
+    task = await api.task(pid, "Winter work", list_id=fall_list["id"], course_id=aps)
+    assert task["term_id"] == winter
+    assert await api.titles(pid, list_id=fall_list["id"], term_id=fall) == ["Winter work"]
+    counts = await api.call("GET", f"/programs/{pid}/task-counts", params={"term_id": fall})
+    assert counts["lists"] == {fall_list["id"]: 1}
+    # A Program-wide list still shows only the term's tasks on a term page.
     await api.task(pid, "Winter errand", list_id=shared["id"], term_id=winter)
     assert await api.titles(pid, list_id=shared["id"], term_id=fall) == []
-    assert await api.titles(pid, list_id=shared["id"], term_id=winter) == ["Winter errand"]
 
 
 async def test_pages_report_the_total(api: Api):

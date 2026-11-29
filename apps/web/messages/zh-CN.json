@@ -3806,8 +3806,6 @@
   "error_tasks_repeat_ends_before_due": "结束重复不能早于截止日期。",
   "error_tasks_repeat_needs_open": "已完成的待办不能设置重复。",
   "error_tasks_repeat_continues": "这个重复已在之后的待办中继续。",
-  "error_tasks_course_not_in_term": "这门课程不在这个学期，待办不能放进这个学期或它的列表。",
-  "error_tasks_list_in_other_term": "这个列表属于另一个学期。",
   "tasks_repeat_weekly_on": "每{weekdays}",
   "mobile_sync_title": "同步",
   "mobile_sync_pending": "{count} 项待处理",
