@@ -4,8 +4,8 @@ Weekly office hours are a section of the course like its lectures and tutorials 
 every Program gets the built-in type OH ("Office hours") after its other types. A Program that
 already has a type with the code OH (one the user added) keeps it as it is.
 
-Revision ID: 0079
-Revises: 0078
+Revision ID: 0081
+Revises: 0080
 Create Date: 2026-11-29 01:00:00.000000
 
 """
@@ -17,8 +17,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0079"
-down_revision: str | Sequence[str] | None = "0078"
+revision: str = "0081"
+down_revision: str | Sequence[str] | None = "0080"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
