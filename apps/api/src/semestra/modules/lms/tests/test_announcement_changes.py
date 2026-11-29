@@ -553,3 +553,26 @@ def test_a_new_event_the_course_already_has_is_left_out():
         ),
     )
     assert review.data["title"] == "Review session"
+
+
+def test_a_change_naming_no_class_is_not_matched_by_its_new_day():
+    tutorial = Candidate(
+        "C4", "meeting", "m2", "TUT0101 · Wed", "",
+        {"start_time": "14:00:00", "end_time": "15:00:00", "location": "GB119"}, weekday=3,
+    )  # fmt: skip
+    lab = Candidate(
+        "C5", "meeting", "m3", "PRA0101 · Fri", "",
+        {"start_time": "09:00:00", "end_time": "12:00:00", "location": "BA3128"}, weekday=5,
+    )  # fmt: skip
+    c = _thursday_course(C3=LECTURE, C4=tutorial, C5=lab)
+    assert build_items(
+        c,
+        _read(
+            # "The lecture moves to Wednesday at 4": Wednesday is the new day, not the tutorial.
+            {"kind": _leaf("class_moved"), "day_text": _leaf("Wednesday"),
+             "start_time": _leaf("16:00")},
+            # An event not listed, now on Friday in MY150: not the Friday lab.
+            {"kind": _leaf("event_changed"), "day_text": _leaf("Friday"),
+             "location": _leaf("MY150")},
+        ),
+    ) == []  # fmt: skip

@@ -551,12 +551,12 @@ def _as_day(data: Mapping[str, Any]) -> dict[str, Any]:
 
 def _only_class(c: Course, kind: str, change: ChangeX) -> Candidate | None:
     """A class change that names no class: the course's one class on that weekday."""
-    if kind not in ("class_cancelled", "class_moved", "event_changed"):
+    if kind not in ("class_cancelled", "class_moved"):
         return None
-    day = (
-        _day(c, change.class_day, change.class_day_text).day
-        or _day(c, change.day, change.day_text).day
-    )
+    # Only the day the class was on names it: a moved class's new day is no class of its own.
+    day = _day(c, change.class_day, change.class_day_text).day
+    if day is None and kind == "class_cancelled":
+        day = _day(c, change.day, change.day_text).day
     if day is None:
         return None
     on_day = [
