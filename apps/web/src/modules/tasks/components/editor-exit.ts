@@ -38,11 +38,26 @@ export function useEditorExit(
     // Closing on the click, not the press: closing on the press would shift the rows below
     // under the pointer, and the click meant for another row's title would miss it. The press
     // has been through React's tree by the time of the click, so it tells where the click began.
+    // The press a click comes from; dropped when it is cancelled (a touch that scrolled) or a key
+    // goes down, so a later click from the keyboard is not taken for it.
     let press: PointerEvent | null = null
+    // Held down: focus it moves is left to its click.
+    let pressing = false
     let popupWasOpen = false
     const onPointerDown = (event: PointerEvent) => {
       press = event
+      pressing = true
       popupWasOpen = row.querySelector('[aria-expanded="true"]') !== null
+    }
+    const onPointerUp = () => {
+      pressing = false
+    }
+    const onPointerCancel = () => {
+      press = null
+      pressing = false
+    }
+    const onKeyDown = () => {
+      press = null
     }
     const onClick = (event: MouseEvent) => {
       const began = press
@@ -55,20 +70,28 @@ export function useEditorExit(
       if (!inside && !popupWasOpen) leave()
       popupWasOpen = false
     }
-    // Focus moved by the keyboard (or a layer opened elsewhere); a press is left to its click.
-    // Listened to after React's tree has seen the focus, so its owner is known.
+    // Focus moved by the keyboard (or a layer opened elsewhere). Listened to after React's tree
+    // has seen the focus, so its owner is known.
     const onFocusIn = (event: FocusEvent) => {
-      if (press === null && passedRow.get(event) !== row) leave()
+      if (!pressing && passedRow.get(event) !== row) leave()
     }
-    document.addEventListener('pointerdown', onPointerDown, true)
-    document.addEventListener('click', onClick, true)
-    document.addEventListener('focusin', onFocusIn)
+    const listeners = [
+      ['pointerdown', onPointerDown, true],
+      ['pointerup', onPointerUp, true],
+      ['pointercancel', onPointerCancel, true],
+      ['keydown', onKeyDown, true],
+      ['click', onClick, true],
+      ['focusin', onFocusIn, false],
+    ] as const
+    for (const [type, listener, capture] of listeners) {
+      document.addEventListener(type, listener as EventListener, capture)
+    }
     row.addEventListener('keydown', escape)
     return () => {
       row.removeEventListener('keydown', escape)
-      document.removeEventListener('pointerdown', onPointerDown, true)
-      document.removeEventListener('click', onClick, true)
-      document.removeEventListener('focusin', onFocusIn)
+      for (const [type, listener, capture] of listeners) {
+        document.removeEventListener(type, listener as EventListener, capture)
+      }
     }
   }, [rowRef])
 }

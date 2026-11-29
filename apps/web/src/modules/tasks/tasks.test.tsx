@@ -1,5 +1,5 @@
 import type { Task, TaskList } from '@semestra/api-client'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
@@ -703,6 +703,18 @@ test('a dialog opened elsewhere closes the open row, saving it', async () => {
     </Dialog>,
   )
   await userEvent.click(await screen.findByRole('heading', { name: 'Elsewhere' }))
+  await waitFor(() => expect(log.updates).toEqual([{ id: 't2', body: { title: 'Lab report v2' } }]))
+  expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull()
+})
+
+test('a cancelled press (a touch that scrolled) does not keep the row open when focus leaves', async () => {
+  renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Lab report' }))
+  const title = screen.getByRole('textbox', { name: 'Title' })
+  await userEvent.type(title, ' v2')
+  fireEvent.pointerDown(title)
+  fireEvent.pointerCancel(title)
+  act(() => screen.getByRole('button', { name: 'More actions for Read chapter 3' }).focus())
   await waitFor(() => expect(log.updates).toEqual([{ id: 't2', body: { title: 'Lab report v2' } }]))
   expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull()
 })
