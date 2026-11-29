@@ -3789,6 +3789,9 @@
   "mobile_sync_nothing": "Nothing to review",
   "mobile_habits": "Habits",
   "capability_habit_habit_list_title": "List habits",
+  "mobile_import_title": "Review this import on a computer",
+  "mobile_import_description": "Imported items are checked one by one before they are added.",
+  "mobile_import_ok": "OK",
   "settings_ai_usage_monthly_limit_usd_label": "Monthly limit",
   "settings_ai_usage_monthly_limit_usd_description": "Background AI pauses once this month's estimated cost reaches it."
 }
