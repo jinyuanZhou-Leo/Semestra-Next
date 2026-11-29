@@ -797,7 +797,7 @@
       "capability": "schedule.event.create_many",
       "module": "schedule",
       "effect": "write",
-      "summary": "Add one or more one-off events: exams, office hours, make-up classes, appointments.",
+      "summary": "Add one or more one-off events: exams, make-up classes, appointments.",
       "plugin_id": null
     },
     {
@@ -813,7 +813,7 @@
       "capability": "schedule.event.list",
       "module": "schedule",
       "effect": "read",
-      "summary": "List one-off events (exams, office hours, make-up classes) of a Program.",
+      "summary": "List one-off events (exams, make-up classes, single appointments) of a Program.",
       "plugin_id": null
     },
     {
@@ -845,7 +845,7 @@
       "capability": "schedule.event_type.list",
       "module": "schedule",
       "effect": "read",
-      "summary": "List the class and event types of a Program (LEC, PRA, TUT, ...).",
+      "summary": "List the class and event types of a Program (LEC, PRA, TUT, OH, ...).",
       "plugin_id": null
     },
     {
@@ -1145,7 +1145,7 @@
         "en": "Edit the timetable",
         "zh-CN": "编辑课表"
       },
-      "description": "Use when the user wants to add, change, cancel, move or hide classes, change a room, keep only their own tutorial, or add, change or delete one-off events such as exams and office hours.",
+      "description": "Use when the user wants to add, change, cancel, move or hide classes, change a room, keep only their own tutorial, or add, change or delete one-off events such as exams, or weekly office hours.",
       "tools": [
         "academics__course__find",
         "calendar__occurrence__list",

@@ -28,7 +28,16 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useTargetCategories } from '../categories'
-import { issueText, itemTitle, itemWhen, itemWeight, unsureFields } from '../labels'
+import {
+  CHANGE_TYPES,
+  type Change,
+  issueText,
+  itemChanges,
+  itemTitle,
+  itemWeight,
+  itemWhen,
+  unsureFields,
+} from '../labels'
 import { storeSession, useItemUpdate } from '../queries'
 import { UnsureMark } from './Evidence'
 import { ItemEditor } from './ItemEditor'
@@ -38,7 +47,9 @@ const TYPE_ORDER = [
   'course_patch',
   'category',
   'assessment',
+  'assessment_patch',
   'meeting',
+  'class_change',
   'event',
   'event_patch',
   'task',
@@ -79,6 +90,10 @@ const FIELDS: Record<'name' | 'when' | 'weight', readonly string[]> = {
     'all_day',
     'weekday',
     'planned_terms',
+    'original_date',
+    'new_date',
+    'cancelled',
+    'location',
   ],
   weight: ['weight', 'weight_total'],
 }
@@ -131,8 +146,9 @@ function groupKey(item: ImportItem, targetCourse: string | null | undefined): st
   if (item.type === 'course_patch') return `course:${String(item.data.course_id)}`
   const ref = item.data.course_ref
   if (typeof ref === 'string' && ref) return ref
-  // Changes to existing assessments and tasks (M09) belong to the session's course.
-  return item.type.endsWith('_patch') && targetCourse ? `course:${targetCourse}` : 'none'
+  // Changes to what the course has (M09) belong to the session's course.
+  const change = item.type.endsWith('_patch') || item.type === 'class_change'
+  return change && targetCourse ? `course:${targetCourse}` : 'none'
 }
 
 /** Courses first, each with its categories, assessments, meetings and events (M08 §6.2). */
@@ -174,6 +190,8 @@ type ReviewState = {
   session: ImportSessionDetail
   expanded: string | null
   busy: boolean
+  /** How many columns the table shows. */
+  span: number
   toggle: (item: ImportItem) => void
   open: (item: ImportItem) => void
   decide: (item: ImportItem, accept: boolean) => void
@@ -292,13 +310,44 @@ function NameCell({ row }: CellProps) {
 }
 
 function WhenCell({ row }: CellProps) {
+  const { session } = useReview()
   const item = row.original
   const issues = issuesIn(item, 'when')
+  // A review of changes shows each one (its "Change" column); others count a change's fields.
+  if (changesOnly(session) && CHANGE_TYPES.has(item.type) && issues.length === 0) {
+    return (
+      <CellValue item={item} column="when" issues={issues}>
+        <ChangeText changes={itemChanges(item)} />
+      </CellValue>
+    )
+  }
   const when = itemWhen(item)
   return (
     <CellValue item={item} column="when" issues={issues}>
       {when || (issues.length > 0 ? m.imports_pick_date() : '—')}
     </CellValue>
+  )
+}
+
+/** "~~Jan 23 23:59~~ → Jan 19 23:59", each change after the other. */
+function ChangeText({ changes }: { changes: Change[] }) {
+  if (changes.length === 0) return '—'
+  return (
+    <span className="truncate">
+      {changes.map((change, i) => (
+        <Fragment key={change.field ?? i}>
+          {i > 0 ? ' · ' : null}
+          {change.field ? `${change.field} ` : null}
+          {change.from ? (
+            <>
+              <s className="text-muted-foreground">{change.from || '—'}</s>
+              {' → '}
+            </>
+          ) : null}
+          {change.to || '—'}
+        </Fragment>
+      ))}
+    </span>
   )
 }
 
@@ -355,6 +404,10 @@ function destination(item: ImportItem): string {
       return m.imports_dest_update_task()
     case 'event_patch':
       return m.imports_dest_update_event()
+    case 'assessment_patch':
+      return m.imports_dest_update_assessment()
+    case 'class_change':
+      return m.imports_dest_timetable()
     default:
       return m.imports_dest_update()
   }
@@ -507,7 +560,13 @@ function ResultCell({ row }: CellProps) {
       {done ? (
         <CircleCheck aria-label={m.imports_row_done()} className="size-4 shrink-0 text-success" />
       ) : null}
-      {item.type === 'category' ? <CategoryDestination item={item} /> : destination(item)}
+      {item.type === 'category' ? (
+        <CategoryDestination item={item} />
+      ) : changesOnly(session) && !CHANGE_TYPES.has(item.type) ? (
+        m.imports_dest_new({ destination: destination(item) })
+      ) : (
+        destination(item)
+      )}
     </span>
   )
 }
@@ -545,6 +604,19 @@ const columns = column.columns([
   column.display({ id: 'result', header: () => m.imports_column_result(), cell: ResultCell }),
 ])
 
+/** A review of changes (an announcement's, M09 §4.3): what changes instead of when and weight. */
+const changeColumns = column.columns([
+  column.display({ id: 'accept', header: () => null, cell: AcceptCell }),
+  column.display({ id: 'name', header: () => m.imports_column_name(), cell: NameCell }),
+  column.display({ id: 'when', header: () => m.imports_column_change(), cell: WhenCell }),
+  column.display({ id: 'result', header: () => m.imports_column_result(), cell: ResultCell }),
+])
+
+/** An import of changes to what the user has, with at most a few new events among them. */
+function changesOnly(session: ImportSessionDetail): boolean {
+  return session.source_kind === 'lms_announcement'
+}
+
 /** Fixed widths (with `table-fixed`): opening an item never moves the columns. */
 const WIDTHS: Record<string, string> = {
   accept: 'w-10',
@@ -552,11 +624,12 @@ const WIDTHS: Record<string, string> = {
   weight: 'w-20',
   result: 'w-52',
 }
+const CHANGE_WIDTHS: Record<string, string> = { ...WIDTHS, when: 'w-80', result: 'w-36' }
 
 /** "Weights total 100% (incl. 6 already in the gradebook)" on a course's heading. */
 /** The heading of a group's to-dos, whose box decides them all. */
 function SubHeading({ label, items }: { label: string; items: ImportItem[] }) {
-  const { session, busy, decideMany } = useReview()
+  const { session, busy, decideMany, span } = useReview()
   const accepted = items.filter((i) => i.decision === 'accept').length
   return (
     <TableRow className="h-10 bg-muted/20 hover:bg-muted/20">
@@ -569,7 +642,7 @@ function SubHeading({ label, items }: { label: string; items: ImportItem[] }) {
           onCheckedChange={(on) => decideMany(items, on)}
         />
       </TableCell>
-      <TableCell colSpan={columns.length - 1} className="py-1.5 font-medium">
+      <TableCell colSpan={span - 1} className="py-1.5 font-medium">
         {label}
       </TableCell>
     </TableRow>
@@ -633,7 +706,15 @@ export function ImportReview({
     onError: toastError,
     onSuccess: (result) => storeSession(queryClient, result.session),
   })
-  const table = useTable({ features, columns, data: session.items, getRowId: (item) => item.id })
+  const changes = changesOnly(session)
+  const shown = changes ? changeColumns : columns
+  const widths = changes ? CHANGE_WIDTHS : WIDTHS
+  const table = useTable({
+    features,
+    columns: shown,
+    data: session.items,
+    getRowId: (item) => item.id,
+  })
   const rows = new Map(table.getRowModel().rows.map((row) => [row.id, row]))
   const groups = groupItems(session.items, courseName, session.target.course_id)
   const families = new Map(groups.flatMap((g) => g.families))
@@ -650,6 +731,7 @@ export function ImportReview({
     session,
     expanded,
     busy,
+    span: shown.length,
     toggle: (item) => setExpanded(expanded === item.id ? null : item.id),
     open: (item) => setExpanded(item.id),
     decide: (item, accept) =>
@@ -695,7 +777,7 @@ export function ImportReview({
                   <TableHead
                     key={h.id}
                     scope="col"
-                    className={cn('h-auto py-2 text-muted-foreground', WIDTHS[h.column.id])}
+                    className={cn('h-auto py-2 text-muted-foreground', widths[h.column.id])}
                   >
                     <table.FlexRender header={h} />
                   </TableHead>
@@ -718,7 +800,7 @@ export function ImportReview({
                         onCheckedChange={(on) => state.decideMany(group.items, on)}
                       />
                     </TableCell>
-                    <TableCell colSpan={columns.length - 1} className="py-1.5">
+                    <TableCell colSpan={shown.length - 1} className="py-1.5">
                       <span className="flex items-center gap-3">
                         <span className="min-w-0 flex-1 truncate font-medium">{group.label}</span>
                         <WeightTotal session={session} groupKey={group.key} />
@@ -755,7 +837,7 @@ export function ImportReview({
                         {isOpen ? (
                           <TableRow className="hover:bg-transparent">
                             <TableCell
-                              colSpan={columns.length}
+                              colSpan={shown.length}
                               className="bg-muted/20 whitespace-normal"
                             >
                               <div className="py-2 pr-2 pl-10">

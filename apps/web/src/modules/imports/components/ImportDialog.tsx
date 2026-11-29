@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { invalidateOperations } from '@/app/api'
 import { AiGate } from '@/components/AiRequired'
+import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -112,7 +113,9 @@ export function ImportDialog({
           : SOURCES[files.source].hint()
         : courseInfo
           ? m.imports_review_hint()
-          : null
+          : session
+            ? announcementOf(session)
+            : null
   const purpose = files ? SOURCES[files.source].purpose : undefined
 
   // A failure stays waiting until the user has seen it; closing the dialog that shows it is that.
@@ -204,5 +207,16 @@ export function ImportDialog({
 function sessionTitle(session: ImportSessionDetail) {
   if (session.source_meta.only === 'course_info') return m.imports_course_info_review_title()
   if (session.source_meta.only === 'dates') return m.imports_dates_title()
+  if (session.source_kind === 'lms_announcement') return m.imports_announcement_review_title()
   return SOURCE_KIND_LABELS[session.source_kind]()
 }
+
+/** The announcement whose changes are reviewed (M09 §4.3): its title and when it was posted. */
+function announcementOf(session: ImportSessionDetail): string | null {
+  const announcement = (session.source_meta as { announcement?: Announcement }).announcement
+  if (session.source_kind !== 'lms_announcement' || !announcement) return null
+  const posted = announcement.posted_at ? formatDate(announcement.posted_at) : null
+  return [announcement.title, posted].filter(Boolean).join(' · ')
+}
+
+type Announcement = { title?: string; posted_at?: string | null }

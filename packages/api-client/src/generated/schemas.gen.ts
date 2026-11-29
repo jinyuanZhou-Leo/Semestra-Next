@@ -3877,7 +3877,9 @@ export const BulkDecideInputBodySchema = {
                             'task',
                             'course_patch',
                             'task_patch',
-                            'event_patch'
+                            'event_patch',
+                            'assessment_patch',
+                            'class_change'
                         ]
                     },
                     type: 'array'
@@ -10635,7 +10637,9 @@ export const ImportItemSchema = {
                 'task',
                 'course_patch',
                 'task_patch',
-                'event_patch'
+                'event_patch',
+                'assessment_patch',
+                'class_change'
             ],
             title: 'Type'
         },
@@ -10919,6 +10923,7 @@ export const ImportSessionSchema = {
                 'syllabus',
                 'timetable_image',
                 'lms',
+                'lms_announcement',
                 'text',
                 'agent'
             ],
@@ -11037,6 +11042,7 @@ export const ImportSessionDetailSchema = {
                 'syllabus',
                 'timetable_image',
                 'lms',
+                'lms_announcement',
                 'text',
                 'agent'
             ],
@@ -19392,6 +19398,7 @@ export const SessionCreateInputBodySchema = {
                 'syllabus',
                 'timetable_image',
                 'lms',
+                'lms_announcement',
                 'text',
                 'agent'
             ],
@@ -20970,6 +20977,57 @@ export const SuggestionListSchema = {
     title: 'SuggestionList'
 } as const;
 
+export const SyncAnnouncementSchema = {
+    properties: {
+        session_id: {
+            type: 'string',
+            title: 'Session Id',
+            description: 'The import of its changes (M08)'
+        },
+        course_id: {
+            type: 'string',
+            title: 'Course Id'
+        },
+        course: {
+            type: 'string',
+            title: 'Course'
+        },
+        title: {
+            type: 'string',
+            title: 'Title',
+            description: 'The announcement\'s title'
+        },
+        posted_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Posted At'
+        },
+        changes: {
+            type: 'integer',
+            title: 'Changes',
+            description: 'How many changes it makes'
+        }
+    },
+    type: 'object',
+    required: [
+        'session_id',
+        'course_id',
+        'course',
+        'title',
+        'posted_at',
+        'changes'
+    ],
+    title: 'SyncAnnouncement',
+    description: 'A new announcement that changes dates of the course\'s deadlines, classes or events: its\nimport waits for review (M09 §4.3).'
+} as const;
+
 export const SyncChangeSchema = {
     properties: {
         id: {
@@ -21710,6 +21768,14 @@ export const SyncStatusSchema = {
             title: 'Pending',
             description: 'What waits for the user, newest first'
         },
+        announcements: {
+            items: {
+                $ref: '#/components/schemas/SyncAnnouncement'
+            },
+            type: 'array',
+            title: 'Announcements',
+            description: 'Announcements whose changes wait for review, newest first'
+        },
         ignored: {
             items: {
                 $ref: '#/components/schemas/SyncItem'
@@ -21792,6 +21858,7 @@ export const SyncStatusSchema = {
         'synced_at',
         'syncing',
         'pending',
+        'announcements',
         'ignored',
         'recent',
         'different',

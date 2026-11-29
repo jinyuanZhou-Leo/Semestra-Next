@@ -1,4 +1,5 @@
-"""One-off events: exams, office hours, make-up classes (M04 §2)."""
+"""One-off events: exams, make-up classes, a single extra office hour (M04 §2). Weekly office
+hours are a section (type OH)."""
 
 from collections.abc import Sequence
 from datetime import UTC, datetime, time, timedelta

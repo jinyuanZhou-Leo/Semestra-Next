@@ -166,7 +166,7 @@ async def calendar_occurrences(ctx: Ctx, inp: OccurrencesInput) -> Occurrences:
 
 @capability(
     name="schedule.event_type.list",
-    summary="List the class and event types of a Program (LEC, PRA, TUT, ...).",
+    summary="List the class and event types of a Program (LEC, PRA, TUT, OH, ...).",
     description="Use to find valid type codes before creating meetings or events.",
     effect="read",
     http=Http("GET", "/programs/{program_id}/event-types"),
@@ -194,7 +194,9 @@ async def event_type_create(ctx: Ctx, inp: EventTypeCreateInput) -> EventType:
     name="schedule.event_type.update",
     record=("event_type_id", owned_row(ScheduleEventType)),
     summary="Rename a custom type, or change the color or icon of any type.",
-    description="Built-in types (LEC, PRA, TUT) keep their name; their color and icon can change.",
+    description=(
+        "Built-in types (LEC, PRA, TUT, OH) keep their name; their color and icon can change."
+    ),
     effect="write",
     http=Http("PATCH", "/event-types/{event_type_id}"),
     tags=TAGS,
@@ -450,7 +452,7 @@ async def schedule_conflicts(ctx: Ctx, inp: TermRef) -> ConflictList:
 
 @capability(
     name="schedule.event.list",
-    summary="List one-off events (exams, office hours, make-up classes) of a Program.",
+    summary="List one-off events (exams, make-up classes, single appointments) of a Program.",
     description="""Optionally only one course's or one term's. For a date range use
 calendar.occurrence.list.""",
     effect="read",
@@ -477,9 +479,9 @@ async def event_get(ctx: Ctx, inp: EventRef) -> OneOffEvent:
 
 @capability(
     name="schedule.event.create",
-    summary="Add a one-off event: an exam, office hour, make-up class or appointment.",
+    summary="Add a one-off event: an exam, make-up class or appointment.",
     description="""Times without an offset are read in the Program's time zone. For something
-that repeats weekly use schedule.meeting.create.""",
+that repeats weekly (classes, office hours) use schedule.meeting.create.""",
     effect="write",
     expose=("http",),  # Sem and MCP use create_many, with one item or more
     http=Http("POST", "/programs/{program_id}/events"),
@@ -491,10 +493,10 @@ async def event_create(ctx: Ctx, inp: EventCreateInput) -> OneOffEvent:
 
 @capability(
     name="schedule.event.create_many",
-    summary="Add one or more one-off events: exams, office hours, make-up classes, appointments.",
+    summary="Add one or more one-off events: exams, make-up classes, appointments.",
     description="""Times without an offset are read in the Program's time zone. For something
-that repeats weekly use schedule.section.create_many. An item with the same source_kind and
-source_ref as an existing event of the Program updates it.""",
+that repeats weekly (classes, office hours) use schedule.section.create_many. An item with the
+same source_kind and source_ref as an existing event of the Program updates it.""",
     effect="write",
     confirm=("events",),
     http=Http("POST", "/programs/{program_id}/events:batch"),

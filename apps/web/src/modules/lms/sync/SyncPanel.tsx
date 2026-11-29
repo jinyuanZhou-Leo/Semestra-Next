@@ -16,6 +16,7 @@ import { Button } from '@/ui/button'
 import { PopoverDescription, PopoverHeader, PopoverTitle } from '@/ui/popover'
 import { Progress } from '@/ui/progress'
 import { Spinner } from '@/ui/spinner'
+import { openImport } from '@/modules/imports/launcher'
 import { importAssignments } from '../import/assignments'
 import { useSyncAnswers } from './answers'
 import { ScrollArea } from '@/ui/scroll-area'
@@ -31,7 +32,7 @@ import { syncHeadline, useProgramId, useSync } from './status'
 /**
  * The panel of the LMS status line (M09 §4.1). The header (platform, last sync, "Sync now")
  * stays put while the rest scrolls: what waits for the user (new assignments, values both sides
- * changed, items deleted on the platform), what the sync changed lately (each assignment change
+ * changed, items deleted on the platform, announcements that mention changed dates), what the sync changed lately (each assignment change
  * can be put back, and that undone; course materials that came, changed or went open from here),
  * the fields the user set apart from the platform (each can take the platform's value again), the
  * ignored new items and the materials the user removed (each can be restored), every list grouped
@@ -156,6 +157,16 @@ function Panel({
           <PendingSection
             {...shared}
             pending={status.pending}
+            announcements={status.announcements}
+            onReview={(announcement) => {
+              onClose()
+              void openImport({
+                programId,
+                mode: 'direct',
+                source: 'session',
+                sessionId: announcement.session_id,
+              })
+            }}
             broken={Boolean(broken)}
             onImport={(items) => void importItems(items)}
             onDelete={deleting.show}

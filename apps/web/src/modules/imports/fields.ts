@@ -24,6 +24,7 @@ export const FIELDS: Record<Exclude<ItemType, `${string}_patch`>, readonly Field
     { key: 'first_date', label: m.imports_field_first_date, kind: 'date' },
     { key: 'last_date', label: m.imports_field_last_date, kind: 'date' },
     { key: 'location', label: m.imports_field_location, kind: 'text', wide: true },
+    { key: 'instructor', label: m.imports_field_instructor, kind: 'text', wide: true },
   ],
   event: [
     { key: 'title', label: m.imports_field_title, kind: 'text', wide: true },
@@ -47,6 +48,14 @@ export const FIELDS: Record<Exclude<ItemType, `${string}_patch`>, readonly Field
     { key: 'title', label: m.imports_field_title, kind: 'text', wide: true },
     { key: 'due_date', label: m.imports_field_due_date, kind: 'date' },
     { key: 'due_time', label: m.imports_field_due_time, kind: 'time' },
+  ],
+  class_change: [
+    { key: 'original_date', label: m.imports_field_original_date, kind: 'date' },
+    { key: 'cancelled', label: m.imports_field_cancelled, kind: 'switch' },
+    { key: 'new_date', label: m.imports_field_new_date, kind: 'date' },
+    { key: 'start_time', label: m.imports_field_start_time, kind: 'time' },
+    { key: 'end_time', label: m.imports_field_end_time, kind: 'time' },
+    { key: 'location', label: m.imports_field_location, kind: 'text', wide: true },
   ],
 }
 

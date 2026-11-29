@@ -183,6 +183,75 @@ test('the review groups items by course, marks problems and values to check on t
   )
 })
 
+test("an announcement's changes show old and new values, the sentence that says them and where each goes", async () => {
+  server.use(courses())
+  const changes = session({
+    source_kind: 'lms_announcement',
+    source_refs: [],
+    source_meta: {
+      lms: { kind: 'announcement', link_id: 'l1' },
+      announcement: { id: 'n1', title: 'Lab 3 extension', posted_at: '2026-01-15T15:00:00Z' },
+    } as ImportSessionDetail['source_meta'],
+    summary: { counts: {}, accepted: {}, issues: {} },
+    items: [
+      item({
+        id: 'u1',
+        type: 'assessment_patch',
+        data: {
+          assessment_id: 'as1',
+          label: 'Lab 3',
+          changes: { due_date: { old: '2026-01-23', new: '2026-01-19', apply: true } },
+        },
+        evidence: { change: { quote: 'Lab 3 is now due Monday at 11:59 pm.' } },
+      }),
+      item({
+        id: 'u2',
+        type: 'class_change',
+        position: 1,
+        data: {
+          meeting_id: 'm1',
+          label: 'LEC0101 · Thu',
+          original_date: '2026-01-22',
+          cancelled: true,
+          before: { start_time: '10:00:00', end_time: '11:00:00', location: 'BA1130' },
+        },
+      }),
+      item({
+        id: 'e1',
+        type: 'event',
+        position: 2,
+        data: { course_ref: 'course:c1', title: 'Review session', date: '2026-01-20' },
+      }),
+    ],
+  })
+  server.use(http.get(`${API}/imports/s1`, () => HttpResponse.json(changes)))
+  renderWithRouter(
+    <ImportDialog
+      request={{ programId: 'p1', mode: 'direct', source: 'session', sessionId: 's1' }}
+      onClose={() => {}}
+    />,
+  )
+  expect(await screen.findByText('Review changes in the announcement')).toBeInTheDocument()
+  expect(screen.getByText(/Lab 3 extension · /)).toBeInTheDocument()
+  expect(screen.getByRole('columnheader', { name: 'Change' })).toBeInTheDocument()
+  expect(screen.queryByRole('columnheader', { name: 'Weight' })).not.toBeInTheDocument()
+
+  const lab = screen.getByText('Lab 3').closest('tr')!
+  expect(within(lab).getByText(/Jan 23/).tagName).toBe('S')
+  expect(lab).toHaveTextContent(/Due date.*Jan 19/)
+  expect(lab).toHaveTextContent('Assessment update')
+  const lecture = screen.getByText('LEC0101 · Thu').closest('tr')!
+  expect(lecture).toHaveTextContent(/Jan 22.*Cancelled/)
+  expect(lecture).toHaveTextContent('Timetable')
+  expect(screen.getByText('Review session').closest('tr')).toHaveTextContent('New · Calendar')
+
+  // Opened, a change shows the announcement's words and each change, which can be left out.
+  await userEvent.click(lab)
+  expect(screen.getByText('From the announcement')).toBeInTheDocument()
+  expect(screen.getByText('Lab 3 is now due Monday at 11:59 pm.')).toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: /Due date/ })).toBeChecked()
+})
+
 test('saving commits the accepted items and reports what was written', async () => {
   server.use(courses())
   const commit = vi.fn<(body: unknown) => void>()

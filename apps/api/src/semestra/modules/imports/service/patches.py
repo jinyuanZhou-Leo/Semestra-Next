@@ -1,5 +1,6 @@
 """Read again (M08 §3.4): a to-do or event an earlier import made becomes an update of it."""
 
+from collections.abc import Iterable
 from datetime import datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -15,7 +16,8 @@ def _course_id(data: dict[str, Any]) -> str | None:
     return str(data.get("course_ref") or "").removeprefix("course:") or None
 
 
-def _same(a: Any, b: Any) -> bool:
+def same_value(a: Any, b: Any) -> bool:
+    """Whether a field holds the same value (a time with or without seconds is one time)."""
     if isinstance(a, str) and isinstance(b, str):
         try:  # "23:59" and "23:59:00" are one time
             return time.fromisoformat(a) == time.fromisoformat(b)
@@ -24,12 +26,32 @@ def _same(a: Any, b: Any) -> bool:
     return a == b
 
 
+EXCEPTION_FIELDS = ("kind", "new_date", "new_start_time", "new_end_time", "new_location")
+
+
+def class_day(exceptions: Iterable[Any], day: str) -> dict[str, Any] | None:
+    """What one day of a weekly class already says (cancelled, or moved where), as a class
+    change reads and checks it; None when the class is held as usual."""
+    for exc in exceptions:
+        data = exc if isinstance(exc, dict) else exc.model_dump(mode="json")
+        if str(data["original_date"]) == day:
+            return {name: data.get(name) for name in EXCEPTION_FIELDS}
+    return None
+
+
+def same_day(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
+    """Whether two readings of a class day (`class_day`) say the same."""
+    if a is None or b is None:
+        return a is b
+    return all(same_value(a.get(n), b.get(n)) for n in EXCEPTION_FIELDS)
+
+
 def _changes(now: dict[str, Any], new: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """The fields the import would change: one it could not read (no value) changes nothing."""
     return {
         name: {"old": now.get(name), "new": value, "apply": True}
         for name, value in new.items()
-        if value is not None and not _same(now.get(name), value)
+        if value is not None and not same_value(now.get(name), value)
     }
 
 

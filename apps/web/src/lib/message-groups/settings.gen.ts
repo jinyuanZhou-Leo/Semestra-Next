@@ -133,6 +133,8 @@ export const settingsMessages = {
   settings_lms_materials_store_option_online_description: m.settings_lms_materials_store_option_online_description,
   settings_lms_materials_sync_description: m.settings_lms_materials_sync_description,
   settings_lms_materials_sync_label: m.settings_lms_materials_sync_label,
+  settings_lms_read_announcements_description: m.settings_lms_read_announcements_description,
+  settings_lms_read_announcements_label: m.settings_lms_read_announcements_label,
   settings_lms_sync_every_label: m.settings_lms_sync_every_label,
   settings_lms_sync_every_option_15m: m.settings_lms_sync_every_option_15m,
   settings_lms_sync_every_option_1d: m.settings_lms_sync_every_option_1d,

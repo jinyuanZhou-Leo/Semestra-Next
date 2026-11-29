@@ -23,12 +23,14 @@ from semestra.core.jobs import periodic
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram
 from semestra.modules.academics.zone import home_zone
-from semestra.modules.notifications import service, texts
+from semestra.modules.notifications import digest, service, texts
 from semestra.modules.notifications.models import NotificationsDevice, NotificationsReminder
 from semestra.modules.notifications.settings import NotificationsSettings
+from semestra.modules.notifications.sources import CALENDAR, once
 from semestra.modules.schedule.calendar import OccurrenceQuery, collect
 from semestra.modules.settings import service as settings_service
 from semestra.modules.tasks import service as tasks
+from semestra.modules.tasks.models import TasksItem
 
 log = structlog.get_logger()
 
@@ -38,14 +40,9 @@ REPLAN_EVERY = timedelta(hours=6)
 # A reminder the tick missed by more than this (the server was down) is dropped, not sent late.
 STALE = timedelta(minutes=15)
 
-# Deadlines are reminded through the to-dos, not the calendar: an assessment's deadline is its
-# to-do's, and checking that to-do off (handed in) must stop the reminder. The LMS calendar's
-# events (M09 §4.8) are events like the user's own.
-_LMS = "lms.events"
-_CALENDAR = ("schedule.meetings", "schedule.events", _LMS)
 # Kind → setting holding its lead in minutes.
 _LEADS = {"class": "class_reminder", "event": "event_reminder", "task": "task_reminder"}
-_DIGEST_GROUP = {"class": "classes", "event": "events"}
+_CALENDAR_KINDS = ("class", "event")
 
 
 @dataclass(frozen=True)
@@ -67,16 +64,16 @@ async def _calendar_items(
     q = OccurrenceQuery(program_id, start, end)
     return [
         _Item(o.id, o.kind, o.title, o.start_at, o.location, o.course_id, o.source)
-        for o in await collect(ctx, q, _CALENDAR, kinds)  # pyright: ignore[reportArgumentType]
+        for o in await collect(ctx, q, CALENDAR, kinds)  # pyright: ignore[reportArgumentType]
         if not o.all_day and o.status not in ("cancelled", "done")
     ]
 
 
 async def _open_tasks(
     ctx: Ctx, program: AcademicsProgram, start: datetime, end: datetime
-) -> tuple[list[_Item], int]:
-    """Open to-dos due in [start, end): those with a time as items, and how many have only a
-    date within it (they count in the daily summary but get no reminder of their own)."""
+) -> list[_Item]:
+    """Open to-dos due at a time in [start, end): those with a date only get no reminder of
+    their own (the daily summary names them)."""
     zone = ZoneInfo(program.timezone)
     rows = await tasks.program_rows(
         ctx,
@@ -86,31 +83,16 @@ async def _open_tasks(
         due_to=end.astimezone(zone).date(),
     )
     items: list[_Item] = []
-    dated = 0
     for r in rows:
         assert r.due_date is not None
         if r.due_time is None:
-            day = datetime.combine(r.due_date, time(), tzinfo=zone)
-            dated += start <= day < end
             continue
         at = datetime.combine(r.due_date, r.due_time, tzinfo=zone)
         if start <= at < end:
             items.append(
                 _Item(f"tasks.item:{r.id}", "task", r.title, at.astimezone(UTC), None, r.course_id)
             )
-    return items, dated
-
-
-def _once(items: list[_Item]) -> list[_Item]:
-    """Drops an LMS calendar event that starts with a class or to-do of the same course: the
-    platform often lists the lecture of the timetable, or the exam whose assessment is a to-do,
-    and one thing is reminded once."""
-    taken = {(i.course_id, i.start_at) for i in items if i.source != _LMS}
-    return [
-        i
-        for i in items
-        if not (i.source == _LMS and i.course_id and (i.course_id, i.start_at) in taken)
-    ]
+    return items
 
 
 @dataclass(frozen=True)
@@ -179,12 +161,12 @@ async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
     rows: list[dict[str, object]] = []
     for program in programs:
         items: list[_Item] = []
-        calendar_kinds = [kind for kind in leads if kind in _DIGEST_GROUP]
+        calendar_kinds = [kind for kind in leads if kind in _CALENDAR_KINDS]
         if calendar_kinds:
             items += await _calendar_items(ctx, program.id, since, end, calendar_kinds)
         if "task" in leads:
-            items += (await _open_tasks(ctx, program, since, end))[0]
-        for item in _once(items):
+            items += await _open_tasks(ctx, program, since, end)
+        for item in once(items):
             lead = leads[item.kind]
             fire_at = item.start_at - timedelta(minutes=lead)
             if fire_at < since:
@@ -264,7 +246,7 @@ async def _message(ctx: Ctx, row: NotificationsReminder) -> service.Message | No
     prefs = await settings_service.get_preferences(ctx)
     locale = ctx.user.locale if ctx.user and ctx.user.locale else ctx.locale
     if row.kind == "digest":
-        return await _digest(ctx, program, zone, locale)
+        return await digest.message(ctx, program, locale, prefs.time_format)
     if row.kind in _EXTRA:
         return await _EXTRA[row.kind].message(ctx, row)
     p = row.params
@@ -272,12 +254,21 @@ async def _message(ctx: Ctx, row: NotificationsReminder) -> service.Message | No
     lead = int(p["lead"])
     when = texts.clock(start, locale, prefs.time_format)
     page = "tasks" if row.kind == "task" else "today"
+    note = None
+    if row.kind == "task":
+        # A platform assignment handed in needs no reminder; one still to hand in says so.
+        task_id = row.key.split(":", 2)[1]
+        state = await _hand_in(ctx, program.id, task_id)
+        if state == "done":
+            return None
+        if state == "pending":
+            note = texts.word(locale, "not_submitted")
     return service.Message(
         kind=f"{row.kind}_{'now' if lead == 0 else 'soon'}",
         params={
             "title": p["title"],
             "lead": texts.lead(locale, lead),
-            "details": texts.details(locale, when, p.get("location")),
+            "details": texts.details(locale, note, when, p.get("location")),
         },
         url=f"/p/{program.id}/{page}",
         hidden_only=False,
@@ -286,30 +277,15 @@ async def _message(ctx: Ctx, row: NotificationsReminder) -> service.Message | No
     )
 
 
-async def _digest(
-    ctx: Ctx, program: AcademicsProgram, zone: ZoneInfo, locale: str
-) -> service.Message | None:
-    local = ctx.now.astimezone(zone)
-    start = datetime.combine(local.date(), time(), tzinfo=zone)
-    end = start + timedelta(days=1)
-    counts = defaultdict[str, int](int)
-    timed, dated = await _open_tasks(ctx, program, start, end)
-    calendar = await _calendar_items(ctx, program.id, ctx.now, end, list(_DIGEST_GROUP))
-    for item in _once(calendar + timed):
-        if item.kind in _DIGEST_GROUP:
-            counts[_DIGEST_GROUP[item.kind]] += 1
-    # To-dos already past due today are not "today's" any more; date-only ones still are.
-    counts["tasks"] = dated + sum(item.start_at >= ctx.now for item in timed)
-    parts = [texts.count(locale, k, counts[k]) for k in ("classes", "events", "tasks") if counts[k]]
-    if not parts:
+async def _hand_in(ctx: Ctx, program_id: str, task_id: str) -> str | None:
+    task = await ctx.db.get(TasksItem, task_id)
+    if task is None:
         return None
-    return service.Message(
-        kind="digest",
-        params={"summary": texts.word(locale, "join").join(parts)},
-        url=f"/p/{program.id}/today",
-        hidden_only=False,
-        tag=f"digest:{program.id}",
-    )
+    # Imported here: the LMS sync sends notifications, so the modules import each other.
+    from semestra.modules.lms import assignment as lms_assignment
+
+    states = await lms_assignment.hand_in(ctx, program_id)
+    return states.get(task.id) or (states.get(task.assessment_id) if task.assessment_id else None)
 
 
 async def send_due(state: State) -> None:

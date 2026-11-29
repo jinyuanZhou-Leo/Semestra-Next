@@ -7,6 +7,7 @@ const BUILTIN_NAMES: Record<string, () => string> = {
   LEC: m.schedule_type_lec,
   PRA: m.schedule_type_pra,
   TUT: m.schedule_type_tut,
+  OH: m.schedule_type_oh,
 }
 
 /** Built-in types are named in the user's language; custom ones as the user named them. */

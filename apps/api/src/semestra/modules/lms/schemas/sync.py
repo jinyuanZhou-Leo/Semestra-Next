@@ -222,6 +222,18 @@ class SyncRound(BaseModel):
     total: int = Field(description="Courses in this sync")
 
 
+class SyncAnnouncement(BaseModel):
+    """A new announcement that changes dates of the course's deadlines, classes or events: its
+    import waits for review (M09 §4.3)."""
+
+    session_id: str = Field(description="The import of its changes (M08)")
+    course_id: str
+    course: str
+    title: str = Field(description="The announcement's title")
+    posted_at: datetime | None
+    changes: int = Field(description="How many changes it makes")
+
+
 class SyncStatus(BaseModel):
     program_id: str
     provider: str | None = Field(description="The bound connection's provider, if any")
@@ -235,6 +247,9 @@ class SyncStatus(BaseModel):
         default=None, description="Progress of a sync the user asked for, while it runs"
     )
     pending: list[SyncItem] = Field(description="What waits for the user, newest first")
+    announcements: list[SyncAnnouncement] = Field(
+        description="Announcements whose changes wait for review, newest first",
+    )
     ignored: list[SyncItem]
     recent: list[SyncChange] = Field(description="What the sync changed lately, newest first")
     different: list[SyncDifference] = Field(

@@ -42,7 +42,8 @@ export function formatValue(field: string, value: unknown): string {
 
 /**
  * How many answers wait: one per field asked about, one per removed or new item (what the sync
- * counts, M09 §4.1).
+ * counts, M09 §4.1). The desktop adds one per announcement whose changes wait for review
+ * (§4.3), which is reviewed on a computer only.
  */
 export function pendingCount(items: readonly SyncItem[]): number {
   return items.reduce(

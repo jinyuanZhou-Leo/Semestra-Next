@@ -124,7 +124,7 @@ class ScheduleMeetingException(Base, OwnedMixin):
 
 
 class ScheduleEvent(Base, OwnedMixin, TimestampMixin):
-    """A one-off event: an exam, office hour or make-up class."""
+    """A one-off event: an exam, a make-up class or a single extra office hour."""
 
     __tablename__ = "schedule_events"
     __table_args__ = (

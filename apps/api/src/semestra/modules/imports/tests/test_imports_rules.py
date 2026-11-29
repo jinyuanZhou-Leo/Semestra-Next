@@ -315,6 +315,28 @@ def test_relative_dates():
     assert dates.resolve("TBA", term) is None
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Monday", date(2026, 1, 19)),
+        ("Thursday", date(2026, 1, 15)),
+        ("this Friday", date(2026, 1, 16)),
+        ("this Monday", date(2026, 1, 12)),
+        ("next Thursday", date(2026, 1, 22)),
+        ("next week Tuesday", date(2026, 1, 20)),
+        ("tomorrow at noon", date(2026, 1, 16)),
+        ("tonight", date(2026, 1, 15)),
+        ("下周三", date(2026, 1, 21)),
+        ("本周五", date(2026, 1, 16)),
+        ("后天", date(2026, 1, 17)),
+        ("later", None),
+    ],
+)
+def test_days_written_relative_to_when_it_was_posted(text: str, expected: date | None):
+    # Posted on Thursday, January 15.
+    assert dates.relative(text, date(2026, 1, 15)) == expected
+
+
 def test_category_and_type_mapping():
     assert build.category_key("Midterm Exam") == "exam"
     assert build.category_key("Problem sets") == "assignment"

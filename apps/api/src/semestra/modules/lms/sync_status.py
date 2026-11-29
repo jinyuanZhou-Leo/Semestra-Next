@@ -10,9 +10,19 @@ from sqlalchemy import delete, func, select, update
 
 from semestra.core.context import Ctx
 from semestra.modules.academics import service as academics
+from semestra.modules.academics.models import AcademicsCourse
 from semestra.modules.files import sources
 from semestra.modules.files.models import FilesItem
-from semestra.modules.lms import rules, service, sync, sync_assignments, sync_state
+from semestra.modules.imports import service as imports
+from semestra.modules.imports.models import ImportsSession
+from semestra.modules.lms import (
+    announcement_changes,
+    rules,
+    service,
+    sync,
+    sync_assignments,
+    sync_state,
+)
 from semestra.modules.lms.models import (
     LmsAssignment,
     LmsCourseLink,
@@ -23,6 +33,7 @@ from semestra.modules.lms.models import (
 )
 from semestra.modules.lms.providers.base import get_provider
 from semestra.modules.lms.schemas.sync import (
+    SyncAnnouncement,
     SyncChange,
     SyncConflict,
     SyncDifference,
@@ -68,6 +79,7 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
         synced_at=None,
         syncing=False,
         pending=[],
+        announcements=[],
         ignored=[],
         recent=[],
         different=[],
@@ -95,8 +107,7 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
     }
 
     def label(course_id: str) -> str:
-        c = courses.get(course_id)
-        return (c.alias or c.code or c.title) if c is not None else ""
+        return _course_label(courses.get(course_id))
 
     refs = list(
         await ctx.db.scalars(
@@ -256,6 +267,7 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
             "syncing": bool(busy),
             "round": SyncRound(done=round_[0], total=round_[1]) if round_ else None,
             "pending": pending,
+            "announcements": await _announcements(ctx, program_id),
             "ignored": ignored,
             "recent": recent,
             "different": different,
@@ -267,6 +279,45 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
             **_calendars(list(by_link.values()), connection.provider, error),
         }
     )
+
+
+def _course_label(course: AcademicsCourse | None) -> str:
+    return (course.alias or course.code or course.title) if course is not None else ""
+
+
+async def _announcements(ctx: Ctx, program_id: str) -> list[SyncAnnouncement]:
+    """The imports of announcements' changes waiting for review (M09 §4.3): each stays until the
+    user goes through it, also once its course no longer syncs (they change the user's own
+    objects, not the platform's); unbinding the Program discards them."""
+    rows = await ctx.db.scalars(
+        select(ImportsSession)
+        .where(
+            ImportsSession.user_id == ctx.user_id,
+            ImportsSession.program_id == program_id,
+            ImportsSession.source_kind == announcement_changes.SOURCE_KIND,
+            ImportsSession.status == "ready",
+        )
+        .order_by(ImportsSession.created_at.desc())
+    )
+    rows = list(rows)
+    # Named by their course itself: one no longer linked is not among the links' courses.
+    ids = [str(row.target.get("course_id") or "") for row in rows]
+    courses = {c.id: c for c in await academics.courses_by_id(ctx, ids)}
+    out: list[SyncAnnouncement] = []
+    for row, course_id in zip(rows, ids, strict=True):
+        meta = row.source_meta.get("announcement") or {}
+        items = await imports.session_items(ctx, row.id)
+        out.append(
+            SyncAnnouncement(
+                session_id=row.id,
+                course_id=course_id,
+                course=_course_label(courses.get(course_id)),
+                title=str(meta.get("title") or ""),
+                posted_at=_due(meta.get("posted_at")),
+                changes=len(items),
+            )
+        )
+    return out
 
 
 def _calendars(links: list[LmsCourseLink], provider: str, error: str | None) -> dict[str, int]:
