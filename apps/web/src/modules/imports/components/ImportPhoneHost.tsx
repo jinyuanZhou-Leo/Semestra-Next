@@ -1,19 +1,23 @@
 import { useLocation, useRouter } from '@tanstack/react-router'
-import { type ComponentType, Suspense } from 'react'
+import { type ComponentType, Suspense, useState } from 'react'
 
 export type ImportNoticeProps = { open: boolean; onClose: () => void }
 
 /**
  * `ImportHost` on a phone (M17 §2): an import is reviewed item by item, which needs a computer,
  * so a notification's `?import=<session>` shows `Notice` (from the manifest, loaded on demand)
- * instead of the review. Closing it takes the parameter off the address.
+ * instead of the review. Closing it takes the parameter off the address; once shown, the notice
+ * stays mounted so the drawer can slide away (like `assignmentHost`).
  */
 export function importPhoneHost(Notice: ComponentType<ImportNoticeProps>) {
   return function ImportPhoneHost() {
     const router = useRouter()
     const { pathname, searchStr, hash } = useLocation()
     const params = new URLSearchParams(searchStr)
-    if (!params.has('import')) return null
+    const open = params.has('import')
+    const [used, setUsed] = useState(false)
+    if (open && !used) setUsed(true)
+    if (!used) return null
     const close = () => {
       params.delete('import')
       const query = params.toString()
@@ -21,7 +25,7 @@ export function importPhoneHost(Notice: ComponentType<ImportNoticeProps>) {
     }
     return (
       <Suspense fallback={null}>
-        <Notice open onClose={close} />
+        <Notice open={open} onClose={close} />
       </Suspense>
     )
   }
