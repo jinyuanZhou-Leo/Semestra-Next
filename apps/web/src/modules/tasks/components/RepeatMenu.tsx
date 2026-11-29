@@ -5,9 +5,9 @@ import { ChoiceControl } from '@/app/settings/choice'
 import { WeekdayPicker } from '@/components/WeekdayPicker'
 import { SettingRow, SettingsGroup } from '@/app/settings/rows'
 import { calendarLocale } from '@/lib/calendar'
-import { dayDate, isoDay } from '@/lib/day'
+import { dayDate, isoDay, isoWeekday } from '@/lib/day'
 import { COLLAPSE } from '@/lib/collapse'
-import { formatDate } from '@/lib/format'
+import { formatDate, weekdayName } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Calendar } from '@/ui/calendar'
@@ -40,9 +40,9 @@ import {
   presetOf,
   presetRepeat,
   type Repeat,
-  type Weekday,
+  isoOf,
   WEEKDAYS,
-  weekdayName,
+  weekdayOfDate,
 } from '../repeat'
 
 type Choice = Preset | 'none' | 'custom'
@@ -106,7 +106,7 @@ export function RepeatMenu({
           repeat ?? {
             frequency: 'weekly',
             interval: 1,
-            weekdays: [weekdayOf(dueDate)],
+            weekdays: [weekdayOfDate(dueDate)],
             until: null,
           }
         }
@@ -118,11 +118,6 @@ export function RepeatMenu({
       />
     </>
   )
-}
-
-function weekdayOf(day: string): Weekday {
-  // getDay() counts from Sunday.
-  return WEEKDAYS[(dayDate(day).getDay() + 6) % 7] ?? 'mo'
 }
 
 const FREQUENCY_NAMES: Record<Frequency, () => string> = {
@@ -168,7 +163,7 @@ function RepeatForm({
   // A weekly repeat on the due date's weekday shows that day picked.
   const [draft, setDraft] = useState(() =>
     initial.frequency === 'weekly' && initial.weekdays.length === 0
-      ? { ...initial, weekdays: [weekdayOf(dueDate)] }
+      ? { ...initial, weekdays: [weekdayOfDate(dueDate)] }
       : initial,
   )
   const [interval, setInterval] = useState(String(initial.interval))
@@ -184,7 +179,7 @@ function RepeatForm({
         // Only the due date's weekday is the plain weekly repeat ("Weekly"), which follows the date.
         const weekdays =
           draft.frequency !== 'weekly' ||
-          (draft.weekdays.length === 1 && draft.weekdays[0] === weekdayOf(dueDate))
+          (draft.weekdays.length === 1 && draft.weekdays[0] === weekdayOfDate(dueDate))
             ? []
             : draft.weekdays
         onSubmit({ ...draft, interval: count, weekdays })
@@ -202,7 +197,7 @@ function RepeatForm({
               onChange={(frequency) =>
                 set(
                   frequency === 'weekly' && draft.weekdays.length === 0
-                    ? { frequency, weekdays: [weekdayOf(dueDate)] }
+                    ? { frequency, weekdays: [weekdayOfDate(dueDate)] }
                     : { frequency },
                 )
               }
@@ -240,16 +235,16 @@ function RepeatForm({
               label={m.tasks_repeat_weekdays_label()}
               description={m.tasks_repeat_weekdays_description({
                 date: formatDate(dueDate, { short: true }),
-                weekday: weekdayName(weekdayOf(dueDate)),
+                weekday: weekdayName(isoWeekday(dayDate(dueDate)), 'short'),
               })}
             >
               {(labelId) => (
                 <WeekdayPicker
                   multiple
                   aria-labelledby={labelId}
-                  value={draft.weekdays.map((day) => WEEKDAYS.indexOf(day) + 1)}
+                  value={draft.weekdays.map(isoOf)}
                   onValueChange={(days) =>
-                    set({ weekdays: WEEKDAYS.filter((_, index) => days.includes(index + 1)) })
+                    set({ weekdays: WEEKDAYS.filter((day) => days.includes(isoOf(day))) })
                   }
                 />
               )}

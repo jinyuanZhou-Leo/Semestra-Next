@@ -1,5 +1,5 @@
 import { calendarLocale } from '@/lib/calendar'
-import { intl } from '@/lib/format'
+import { weekdayName } from '@/lib/format'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 
 type Choice =
@@ -24,8 +24,8 @@ type Props = Choice & {
 export function WeekdayPicker(props: Props) {
   const days = calendarLocale().weekStartsOn === 0 ? [7, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 7]
   // One character a day where that tells the days apart (一…日), otherwise the short names.
-  const narrow = days.map((day) => weekdayLabel(day, 'narrow'))
-  const labels = new Set(narrow).size === 7 ? narrow : days.map((d) => weekdayLabel(d, 'short'))
+  const narrow = days.map((day) => weekdayName(day, 'narrow'))
+  const labels = new Set(narrow).size === 7 ? narrow : days.map((d) => weekdayName(d, 'short'))
   const value = props.multiple ? props.value.map(String) : [String(props.value)]
 
   return (
@@ -49,7 +49,7 @@ export function WeekdayPicker(props: Props) {
         <ToggleGroupItem
           key={day}
           value={String(day)}
-          aria-label={weekdayLabel(day, 'long')}
+          aria-label={weekdayName(day, 'long')}
           className="h-8 min-w-8 rounded-full px-2 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
         >
           {labels[index]}
@@ -57,9 +57,4 @@ export function WeekdayPicker(props: Props) {
       ))}
     </ToggleGroup>
   )
-}
-
-function weekdayLabel(day: number, width: 'long' | 'short' | 'narrow'): string {
-  // 2024-01-01 was a Monday.
-  return intl(Intl.DateTimeFormat, { weekday: width }).format(new Date(2024, 0, day))
 }

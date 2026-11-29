@@ -187,3 +187,9 @@ export function formatUsd(value: number): string {
     maximumFractionDigits: value !== 0 && Math.abs(value) < 0.01 ? 4 : 2,
   }).format(value)
 }
+
+/** Localized weekday name; `weekday` is ISO: 1 = Monday … 7 = Sunday. */
+export function weekdayName(weekday: number, width: 'long' | 'short' | 'narrow' = 'long'): string {
+  // 2024-01-01 was a Monday.
+  return intl(Intl.DateTimeFormat, { weekday: width }).format(new Date(2024, 0, weekday))
+}
