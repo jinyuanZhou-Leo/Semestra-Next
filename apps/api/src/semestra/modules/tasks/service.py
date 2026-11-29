@@ -100,15 +100,8 @@ def _now_local(ctx: Ctx, program: AcademicsProgram) -> datetime:
 
 
 def repeat_out(text: str | None) -> Repeat | None:
-    rule = rules.parse_rule(text) if text else None
-    if rule is None:
-        return None
-    return Repeat(
-        frequency=rule.frequency,  # pyright: ignore[reportArgumentType]
-        interval=rule.interval,
-        weekdays=list(rule.weekdays),  # pyright: ignore[reportArgumentType]
-        until=rule.until,
-    )
+    fields = rules.repeat_fields(text)
+    return Repeat.model_validate(fields) if fields is not None else None
 
 
 def repeat_text(

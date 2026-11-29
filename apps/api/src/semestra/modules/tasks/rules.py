@@ -174,6 +174,19 @@ def parse_rule(text: str) -> RepeatRule | None:
     return RepeatRule(frequency, interval, weekdays, until, month_day)
 
 
+def repeat_fields(text: str | None) -> dict[str, object] | None:
+    """A stored rule in the API's form (`schemas.Repeat`): frequency, interval, weekdays, until."""
+    rule = parse_rule(text) if text else None
+    if rule is None:
+        return None
+    return {
+        "frequency": rule.frequency,
+        "interval": rule.interval,
+        "weekdays": list(rule.weekdays),
+        "until": rule.until.isoformat() if rule.until else None,
+    }
+
+
 def _month_days(rule: RepeatRule) -> list[int]:
     if rule.month_day is None or rule.frequency not in ("monthly", "yearly"):
         return []
