@@ -31,6 +31,7 @@ export function newTaskPlace(
     initial: {
       due_date: smart === 'today' || smart === 'scheduled' ? today : null,
       due_time: null,
+      repeat: null,
       priority,
       course_id: courseId ?? (selection.kind === 'course' ? selection.courseId : null),
       flagged: smart === 'flagged',
@@ -49,6 +50,7 @@ export function newTaskBody(
   if (values.due_date) {
     body.due_date = values.due_date
     if (values.due_time) body.due_time = values.due_time
+    if (values.repeat) body.repeat = values.repeat
   }
   // Left out while untouched, so the Program's default applies even before the settings load.
   if (values.priority !== place.initial.priority) body.priority = values.priority

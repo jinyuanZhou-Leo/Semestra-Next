@@ -1,5 +1,5 @@
 import type { Course, Task, TaskUpdateInputBody } from '@semestra/api-client'
-import { CalendarDays, Check, Clock2, Flag, GraduationCap } from 'lucide-react'
+import { CalendarDays, Check, Clock2, Flag, GraduationCap, Repeat2 } from 'lucide-react'
 import { useState } from 'react'
 import { formatTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -22,6 +22,8 @@ import { TIME_INPUT } from '@/lib/time-input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { dayDate, isoDay } from '@/lib/day'
 import { dueLabel } from '../due'
+import { fullRepeat, repeatLabel, repeatText } from '../repeat'
+import { RepeatMenu } from './RepeatMenu'
 import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
 import { PRIORITY_NAMES, PriorityMarks } from './priority'
 
@@ -35,7 +37,10 @@ export const TITLE_TINT =
   'bg-primary/12 text-primary hover:bg-primary/18 dark:bg-primary/35 dark:text-foreground dark:hover:bg-primary/45'
 
 /** What the chips show and change: a saved task, or a new one being typed. */
-export type ChipValues = Pick<Task, 'due_date' | 'due_time' | 'priority' | 'course_id' | 'flagged'>
+export type ChipValues = Pick<
+  Task,
+  'due_date' | 'due_time' | 'repeat' | 'priority' | 'course_id' | 'flagged'
+>
 
 /**
  * The property chips under a task being edited in place or added (M05 §5.1), like Reminders: due
@@ -48,6 +53,7 @@ export function TaskChips({
   hideCourse,
   overdue = false,
   managed = false,
+  done = false,
   fromTitle,
   onChange,
 }: {
@@ -60,8 +66,16 @@ export function TaskChips({
   overdue?: boolean
   /** An assessment's task follows it: date, time and course change in the gradebook. */
   managed?: boolean
+  /** A completed task: its repeat went on to the next one, and it takes no new one. */
+  done?: boolean
   /** Chips set by a new task's title, tinted like the words in it. */
-  fromTitle?: { date?: boolean; time?: boolean; priority?: boolean; course?: boolean }
+  fromTitle?: {
+    date?: boolean
+    time?: boolean
+    repeat?: boolean
+    priority?: boolean
+    course?: boolean
+  }
   onChange: (body: TaskUpdateInputBody) => void
 }) {
   const [dateOpen, setDateOpen] = useState(false)
@@ -108,7 +122,7 @@ export function TaskChips({
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  onChange({ due_date: null, due_time: null })
+                  onChange({ due_date: null, due_time: null, repeat: null })
                   setDateOpen(false)
                 }}
               >
@@ -120,6 +134,26 @@ export function TaskChips({
       </Popover>
       {task.due_date ? (
         <TimeChip task={task} disabled={managed} tinted={fromTitle?.time} onChange={onChange} />
+      ) : null}
+      {/* An assessment's task is due once: it has no repeat to pick. */}
+      {task.due_date && !managed && !done ? (
+        <RepeatMenu
+          repeat={task.repeat}
+          dueDate={task.due_date}
+          onChange={(repeat) => onChange({ repeat })}
+          trigger={
+            <Button
+              type="button"
+              variant={task.repeat ? 'secondary' : 'outline'}
+              size="xs"
+              aria-label={task.repeat ? repeatText(fullRepeat(task.repeat)) : undefined}
+              className={cn(chipClass(task.repeat !== null), fromTitle?.repeat && TITLE_TINT)}
+            />
+          }
+        >
+          <Repeat2 aria-hidden />
+          {task.repeat ? repeatLabel(fullRepeat(task.repeat)) : m.tasks_repeat_field()}
+        </RepeatMenu>
       ) : null}
       <DropdownMenu>
         <DropdownMenuTrigger

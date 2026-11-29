@@ -4,8 +4,8 @@
 user's monthly AI limit was reached while a source's file was read (M06 §7.1): the file is read
 again once the limit lifts. Existing documents were not paused.
 
-Revision ID: 0078
-Revises: 0077
+Revision ID: 0079
+Revises: 0078
 Create Date: 2026-11-28 19:00:00.000000
 
 """
@@ -16,8 +16,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0078"
-down_revision: str | Sequence[str] | None = "0077"
+revision: str = "0079"
+down_revision: str | Sequence[str] | None = "0078"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -4,8 +4,8 @@
 it shows in the user's usage but stays outside the monthly limit (M06 §7.1). Earlier calls are
 left counted.
 
-Revision ID: 0079
-Revises: 0078
+Revision ID: 0080
+Revises: 0079
 Create Date: 2026-11-28 23:30:00.000000
 
 """
@@ -16,8 +16,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0079"
-down_revision: str | Sequence[str] | None = "0078"
+revision: str = "0080"
+down_revision: str | Sequence[str] | None = "0079"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

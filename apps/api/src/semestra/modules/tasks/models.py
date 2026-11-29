@@ -61,6 +61,15 @@ class TasksItem(Base, OwnedMixin, TimestampMixin):
             unique=True,
             sqlite_where=text("assessment_id IS NOT NULL"),
         ),
+        # A repeat goes on in one task at a time (M05 §3.4): completing it twice, or giving an
+        # earlier task of it its repeat back, never makes a second line of tasks.
+        Index(
+            "uq_tasks_items_repeat",
+            "user_id",
+            "repeat_series",
+            unique=True,
+            sqlite_where=text("repeat_rule IS NOT NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
@@ -84,6 +93,12 @@ class TasksItem(Base, OwnedMixin, TimestampMixin):
     priority: Mapped[str] = mapped_column(String, default="none")
     flagged: Mapped[bool] = mapped_column(Boolean, default=False)
     completed_at: Mapped[datetime | None] = mapped_column(default=None)
+    # An iCalendar RRULE value (rules.parse_rule); only on an open task with a due date.
+    # Completing the task creates the next one, which takes the rule over.
+    repeat_rule: Mapped[str | None] = mapped_column(String, default=None)
+    # The tasks of one repeat share it and keep it once done; the one holding `repeat_rule` is
+    # where the repeat goes on. Its own id, not a task's: a backup keeps it as it is.
+    repeat_series: Mapped[str | None] = mapped_column(String, default=None)
     position: Mapped[float] = mapped_column(Float, default=0.0)
     source_kind: Mapped[str | None] = mapped_column(String, default=None)
     source_ref: Mapped[str | None] = mapped_column(String, default=None)

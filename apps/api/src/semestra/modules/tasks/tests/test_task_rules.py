@@ -52,3 +52,43 @@ def test_match_score_prefers_prefixes_and_ignores_spaces_and_case():
 def test_auto_title():
     assert rules.auto_title("APS105H1", "Midterm") == "APS105H1 · Midterm"
     assert rules.auto_title(None, "Midterm") == "Midterm"
+
+
+def test_next_due_is_the_first_repeat_date_after_the_due_date_not_already_past():
+    weekly = rules.RepeatRule("weekly")
+    friday = date(2026, 11, 27)
+    # Done early or on time: the next week.
+    assert rules.next_due(weekly, friday, date(2026, 11, 25)) == date(2026, 12, 4)
+    # Done three weeks late: the next one still to come, not one already past.
+    assert rules.next_due(weekly, friday, date(2026, 12, 16)) == date(2026, 12, 18)
+    # Due today counts as still to come.
+    assert rules.next_due(weekly, friday, date(2026, 12, 18)) == date(2026, 12, 18)
+
+
+def test_next_due_follows_weekdays_interval_and_end():
+    mon_wed = rules.RepeatRule("weekly", weekdays=("mo", "we"))
+    assert rules.next_due(mon_wed, date(2026, 11, 23), date(2026, 11, 23)) == date(2026, 11, 25)
+    assert rules.next_due(mon_wed, date(2026, 11, 25), date(2026, 11, 25)) == date(2026, 11, 30)
+    biweekly = rules.RepeatRule("weekly", interval=2)
+    assert rules.next_due(biweekly, date(2026, 11, 27), date(2026, 11, 27)) == date(2026, 12, 11)
+    monthly = rules.RepeatRule("monthly", until=date(2026, 12, 31))
+    assert rules.next_due(monthly, date(2026, 11, 30), date(2026, 11, 30)) == date(2026, 12, 30)
+    assert rules.next_due(monthly, date(2026, 12, 30), date(2026, 12, 30)) is None
+
+
+def test_rules_round_trip_through_rrule_text_and_unknown_parts_are_refused():
+    rule = rules.RepeatRule("weekly", 2, ("we", "mo"), date(2026, 12, 18))
+    text = rules.rule_text(rule)
+    assert text == "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20261218"
+    assert rules.parse_rule(text) == rules.RepeatRule("weekly", 2, ("mo", "we"), date(2026, 12, 18))
+    # Apple Reminders writes UNTIL as a UTC time and a week start.
+    assert rules.parse_rule("FREQ=DAILY;UNTIL=20261218T045959Z;WKST=MO") == rules.RepeatRule(
+        "daily", until=date(2026, 12, 18)
+    )
+    for text in (
+        "FREQ=MONTHLY;BYDAY=1MO",
+        "FREQ=DAILY;COUNT=5",
+        "FREQ=HOURLY",
+        "FREQ=MONTHLY;BYDAY=MO",
+    ):
+        assert rules.parse_rule(text) is None
