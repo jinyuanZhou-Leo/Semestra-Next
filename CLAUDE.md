@@ -121,6 +121,7 @@ docs/                设计稿与模块规格
 - **拖放文件统一用两个组件**：空框等文件放入（导入、备份恢复）用 `components/FileDropzone.tsx`（react-dropzone，类型/大小校验与报错 toast 都在里面）；把文件拖到已有内容上（文件页、Sem 对话）用 `components/FileDropOverlay.tsx` 的虚线框 + 底部胶囊提示，落点用 react-dropzone 或 files 模块的 `useFileDrop`（整窗口）+ `dropTargetProps`（文件夹行）。不要再手写 `onDragOver`/`onDrop` 或另画一种提示层。
 - **表格多选的批量操作统一用 `components/SelectionToolbar.tsx`**（M00 §4.8）：勾选后把筛选与搜索换成“已选 N 项 + 各操作按钮 + 取消选择”，不要再手写选择栏；选择状态用 `components/row-selection.tsx`（`useRowSelection(当前显示的行 id)`、`RowSelectionContext`、`SelectCheckbox`/`SelectAllCheckbox`），不要放进单元格共用的 context；行抽成 `memo` 组件并传 `selected`，勾选时只重绘该行与各复选框（见 `CoursesTable` 的 `CourseRow`、`AssessmentTable` 的 `AssessmentCells`）。单元格读的 context 值里不要放 `useMutation()` 返回的对象（每次渲染都是新对象，整个值跟着失效，所有单元格重绘），解构出 `mutate` 再用。
 - **对话框关于某个东西（编辑的行、要删的项）时用 `useDialogTarget`**（`lib/dialog-target.ts`，M00 §4.8）：目标等关闭动画结束才清空，`{...x.props}` 铺到对话框上；不要 `open={x !== null}` + 关闭时 `setX(null)`，也不要 `{x ? <Dialog open /> : null}`。
+- **选星期用 `WeekdayPicker`**（`components/WeekdayPicker.tsx`，shadcn `ToggleGroup`）：一排圆形按钮，单选或 `multiple` 多选，至少保留一天，顺序跟随一周起始日；不要再用下拉或另写一组按钮。
 - **以色块选颜色用 `ColorSwatch`**（`components/ColorSwatch.tsx`，放进 `RadioGroup`）：选中时外圈由外向内收缩、对勾从左向右显现，选中态外径与其他色块相同；样式在 `theme.css` 的 `.color-swatch`，对勾依赖 shadcn `RadioGroupItem` 的 indicator `<span>`（`settings-page.test.tsx` 钉住）。下拉/弹层里的色块传 `menu`（只有静态圆环）。新的色块选择别再手写 `ring-offset` 那套。
 - **颜色用令牌，不要写死**：强调色通过 `data-accent` 切换 `--accent-hue`，所以组件只用 `bg-primary` 之类的令牌；手写 `oklch(...)`、`sky-500` 会在换强调色后不跟随。
 - **语言与时间格式变化会重挂载应用子树**：消息是普通函数，不是响应式的；不要在模块级缓存 `m.xxx()` 的结果，在渲染时调用。

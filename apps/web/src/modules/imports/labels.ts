@@ -1,7 +1,7 @@
 import type { ImportItem, ImportSession, Issue } from '@semestra/api-client'
 import { errorMessage } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
-import { weekdayName } from '@/modules/schedule/time'
+import { weekdayName } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { FIELDS, PATCH_LABELS } from './fields'
 import type {

@@ -1,6 +1,6 @@
 import type { Repeat as ApiRepeat } from '@semestra/api-client'
-import { formatDate, intl } from '@/lib/format'
-import { dayDate, plusDays } from '@/lib/day'
+import { formatDate, intl, weekdayName } from '@/lib/format'
+import { dayDate, isoWeekday, plusDays } from '@/lib/day'
 import { m } from '@/paraglide/messages'
 
 /** A repeat with every field filled in (the API leaves defaults out). */
@@ -58,11 +58,17 @@ function sameDays(a: readonly Weekday[], b: readonly Weekday[]): boolean {
   return a.length === b.length && b.every((d) => a.includes(d))
 }
 
-/** Short weekday names in the UI language, Monday first ("Mon", "周一"). */
-export function weekdayName(day: Weekday, width: 'short' | 'narrow' = 'short'): string {
-  // 2024-01-01 was a Monday.
-  const date = new Date(2024, 0, 1 + WEEKDAYS.indexOf(day))
-  return intl(Intl.DateTimeFormat, { weekday: width }).format(date)
+/** A repeat weekday as an ISO weekday (1 = Monday … 7 = Sunday), and back. */
+export function isoOf(day: Weekday): number {
+  return WEEKDAYS.indexOf(day) + 1
+}
+export function weekdayOfIso(weekday: number): Weekday {
+  return WEEKDAYS[weekday - 1] ?? 'mo'
+}
+
+/** The repeat weekday a date falls on. */
+export function weekdayOfDate(day: string): Weekday {
+  return weekdayOfIso(isoWeekday(dayDate(day)))
 }
 
 const EVERY: Record<Frequency, (count: { count: number }) => string> = {
@@ -85,7 +91,7 @@ export function repeatLabel(repeat: Repeat): string {
       : EVERY[repeat.frequency]({ count: repeat.interval })
   if (repeat.weekdays.length === 0) return base
   const weekdays = intl(Intl.ListFormat, { type: 'conjunction', style: 'narrow' }).format(
-    WEEKDAYS.filter((d) => repeat.weekdays.includes(d)).map((d) => weekdayName(d)),
+    WEEKDAYS.filter((d) => repeat.weekdays.includes(d)).map((d) => weekdayName(isoOf(d), 'short')),
   )
   if (repeat.frequency === 'weekly' && repeat.interval === 1)
     return m.tasks_repeat_weekly_on({ weekdays })
@@ -106,7 +112,7 @@ export function firstDue(repeat: Repeat, today: string): string {
   if (repeat.weekdays.length === 0) return today
   for (let ahead = 0; ahead < 7; ahead++) {
     const day = plusDays(today, ahead)
-    if (repeat.weekdays.includes(WEEKDAYS[(dayDate(day).getDay() + 6) % 7]!)) return day
+    if (repeat.weekdays.includes(weekdayOfDate(day))) return day
   }
   return today
 }

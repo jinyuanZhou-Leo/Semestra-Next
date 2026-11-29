@@ -24,6 +24,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/ui/dropdown-menu'
+import { ScrollArea } from '@/ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { courseColor, courseLabel } from '../color'
 import { coursePath, termPath, termsAndCoursesPath } from '../paths'
@@ -57,25 +58,27 @@ function SiblingMenu({
         </TooltipTrigger>
         <TooltipContent>{menuLabel}</TooltipContent>
       </Tooltip>
-      <DropdownMenuContent className="max-h-80 w-60 overflow-y-auto">
-        {siblings.map((s) => (
-          <DropdownMenuItem
-            key={s.id}
-            render={<HistoryLink href={s.href} />}
-            aria-current={s.id === activeId ? 'true' : undefined}
-            className={cn(s.id === activeId && 'font-medium')}
-          >
-            {s.dot ? (
-              <span
-                aria-hidden
-                className="size-2 shrink-0 rounded-full"
-                style={{ backgroundColor: s.dot }}
-              />
-            ) : null}
-            <span className="truncate">{s.label}</span>
-            {s.shortcut ? <DropdownMenuShortcut>{s.shortcut}</DropdownMenuShortcut> : null}
-          </DropdownMenuItem>
-        ))}
+      <DropdownMenuContent className="w-60">
+        <ScrollArea>
+          {siblings.map((s) => (
+            <DropdownMenuItem
+              key={s.id}
+              render={<HistoryLink href={s.href} />}
+              aria-current={s.id === activeId ? 'true' : undefined}
+              className={cn(s.id === activeId && 'font-medium')}
+            >
+              {s.dot ? (
+                <span
+                  aria-hidden
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: s.dot }}
+                />
+              ) : null}
+              <span className="truncate">{s.label}</span>
+              {s.shortcut ? <DropdownMenuShortcut>{s.shortcut}</DropdownMenuShortcut> : null}
+            </DropdownMenuItem>
+          ))}
+        </ScrollArea>
       </DropdownMenuContent>
     </DropdownMenu>
   )
