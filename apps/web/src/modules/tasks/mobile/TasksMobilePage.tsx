@@ -11,6 +11,7 @@ import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/ui/nat
 import { Skeleton } from '@/ui/skeleton'
 import { useTaskActions } from '../actions'
 import { newTaskPlace } from '../new-task'
+import { coursesForList } from '../term-rule'
 import {
   useProgramTimezone,
   useProgramToday,
@@ -118,7 +119,11 @@ export default function TasksMobilePage({ scope }: PageProps) {
         open={adding}
         onClose={() => setAdding(false)}
         place={newTaskPlace(selection, { today, priority: settings.default_priority })}
-        courses={courses}
+        // A term's list takes only that term's courses (M05 §3).
+        courses={coursesForList(
+          courses,
+          lists.find((list) => selection.kind === 'list' && list.id === selection.listId),
+        )}
         today={today}
         timezone={timezone}
         smartParsing={settings.smart_parsing}
