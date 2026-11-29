@@ -226,6 +226,7 @@ export type SettingsGroup =
   | 'ai-providers'
   | 'ai-models'
   | 'ai-usage'
+  | 'ai-budget'
   | 'ai-sem'
   | 'api-mcp'
   | 'tasks'
@@ -449,12 +450,25 @@ export type CalendarSourceContribution = {
   create?: { label: Message; form: Preloadable<CalendarCreateProps> }
 }
 
-export type SearchResult = { id: string; title: string; subtitle?: string; to: string }
+export type SearchResult = {
+  id: string
+  title: string
+  subtitle?: string
+  to: string
+  /** Instead of the provider's icon (a file's type). */
+  icon?: LucideIcon
+}
 
-/** Results for the global search (command palette, M10). */
+/**
+ * Results for the global search (command palette, M10), shown as a group of their own under
+ * `title`. Keep `search` light (import its code on demand): manifests are part of the entry.
+ */
 export type SearchProviderContribution = {
   id: string
   title: Message
+  icon: LucideIcon
+  /** Where its group sits among the others: tasks 10, assessments 20, files 30, announcements 40. */
+  order: number
   /** Read through `queryClient`, so data a page has loaded is searched without asking again. */
   search: (
     query: string,
@@ -568,6 +582,26 @@ export type KeptQueries = {
 }
 
 /**
+ * What files dropped on a page start (M08: an import of them). While files are dragged over the
+ * page, the first contribution for it whose `accept` takes them all shows its `label` in the drop
+ * overlay, and gets them when they are dropped.
+ */
+export type FileDropContribution = {
+  id: string
+  /** The pages it is offered on, as `<scope kind>/<page id>` (e.g. `course/grades`). */
+  pages: readonly string[]
+  /** MIME type → extensions, as react-dropzone's `accept`. */
+  accept: Readonly<Record<string, readonly string[]>>
+  /**
+   * What dropping does, as the overlay says it: "Drop to import the syllabus". Read from the query
+   * cache when the drag starts, so it can say what is really going to happen (an import already
+   * waiting opens instead).
+   */
+  label: (scope: Scope, queryClient: QueryClient) => string
+  onDrop: (scope: Scope, files: File[]) => void
+}
+
+/**
  * A component of the whole signed-in app (`overlays`). One that looks different on a phone (M17:
  * a dialog there is a page that slides up) gives both, and the shell that is on screen picks.
  */
@@ -615,6 +649,8 @@ export type ModuleManifest = {
    * through a function (the import review that `launch()` of an import source opens, M08).
    */
   overlays?: readonly Overlay[]
+  /** What files dropped on a page start, e.g. an import (M08). */
+  fileDrops?: readonly FileDropContribution[]
   /** Contributions to other modules' extension points, keyed `'<module>.<point>'`. */
   extensions?: Readonly<Record<string, readonly unknown[]>>
   /** Cards placed on new boards of each kind, appended in registry order (M10 §2). */

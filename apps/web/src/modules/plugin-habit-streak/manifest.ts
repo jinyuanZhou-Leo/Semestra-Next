@@ -1,5 +1,6 @@
 import { Flame } from 'lucide-react'
 import { defineModule, preloadable } from '@/app/extensions'
+import { MOBILE_TODAY_SECTIONS, type MobileTodaySection } from '@/modules/schedule/types'
 import { m } from '@/paraglide/messages'
 
 /**
@@ -25,4 +26,13 @@ export default defineModule({
       multiple: true,
     },
   ],
+  extensions: {
+    [MOBILE_TODAY_SECTIONS]: [
+      {
+        id: 'habit.today',
+        order: 10,
+        component: preloadable(() => import('./mobile/TodayHabits')),
+      },
+    ] satisfies MobileTodaySection[],
+  },
 })

@@ -108,7 +108,9 @@ export function SourcePicker({
       ? request.target.course_id
       : null
   const [from, setFrom] = useState<'upload' | 'course'>('upload')
-  const [files, setFiles] = useState<File[]>([])
+  const [files, setFiles] = useState<File[]>(() =>
+    spec.multiple ? (request.files ?? []) : (request.files ?? []).slice(0, 1),
+  )
   const [picked, setPicked] = useState<string[]>([])
   const [keepFiles, setKeepFiles] = useState(true)
   const [text, setText] = useState('')

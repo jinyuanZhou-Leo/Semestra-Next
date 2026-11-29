@@ -150,6 +150,7 @@ ADAPTER = table_adapter(
                 # When the assessment was not imported the task stays, as a plain one.
                 "assessment_id": "optional",
             },
+            group_ids=("repeat_series",),
         ),
     ),
 )

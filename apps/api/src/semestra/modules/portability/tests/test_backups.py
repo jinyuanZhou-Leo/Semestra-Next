@@ -233,6 +233,14 @@ async def test_round_trip_into_another_account(
         )
         task_ref = await db.scalar(select(TasksItem.source_ref).where(TasksItem.user_id == bob.id))
         assert task_ref == assessment
+        # The tasks of a repeat still share one (new) series, so the done one cannot start it
+        # over.
+        series = await db.scalars(
+            select(TasksItem.repeat_series).where(
+                TasksItem.user_id == bob.id, TasksItem.title == "Weekly reading"
+            )
+        )
+        assert len(set(series)) == 1
         # The LMS connection comes without its token; the link and import record follow the ids.
         lms = await db.scalar(select(LmsConnection).where(LmsConnection.user_id == bob.id))
         assert lms is not None

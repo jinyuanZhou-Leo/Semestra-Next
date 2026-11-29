@@ -88,6 +88,7 @@ async def populate(
     one of (preferences, tab bars, ...), to add a second Program to the same user."""
     u = {"user_id": user_id}
     task_id = new_id()
+    repeat_series = new_id()
     program = AcademicsProgram(**u, name=name, timezone="America/Toronto", subject_colors={})
     db.add(program)
     await db.flush()
@@ -423,6 +424,19 @@ async def populate(
                 due_date=date(2025, 10, 19),
                 source_kind="assessment",
                 source_ref=assessment_id,
+            ),
+            # A repeat: the done task and the next one, which holds the rule.
+            *(
+                TasksItem(
+                    **u,
+                    program_id=program.id,
+                    title="Weekly reading",
+                    due_date=date(2025, 10, day),
+                    completed_at=NOW if day == 3 else None,
+                    repeat_rule=None if day == 3 else "FREQ=WEEKLY",
+                    repeat_series=repeat_series,
+                )
+                for day in (3, 10)
             ),
             PomodoroSession(
                 **u,

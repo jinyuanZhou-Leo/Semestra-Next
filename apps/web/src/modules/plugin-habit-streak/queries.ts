@@ -1,4 +1,4 @@
-import type { HabitStreakGet } from '@semestra/api-client'
+import type { HabitList, HabitStreakGet } from '@semestra/api-client'
 import {
   habitCheckinToggleMutation,
   habitCheckinListOptions,
@@ -31,7 +31,10 @@ export function useHabitCheckins(instanceId: string, range: { from: string; to: 
   })
 }
 
-/** Toggles a day; the response carries the new stats, which the card shows after the refetch. */
+/**
+ * Toggles a day. The response carries the new stats: the Program's habit list (the phone's Today)
+ * takes them at once, so its button does not go back before a refetch; the cards refetch theirs.
+ */
 export function useToggleCheckin(
   instanceId: string,
   onToggled?: (stats: HabitStreakGet, checked: boolean) => void,
@@ -47,6 +50,16 @@ export function useToggleCheckin(
           queryKey: [{ _id: id, path: { instance_id: instanceId } }],
         })
       }
+      queryClient.setQueriesData<HabitList>({ queryKey: [{ _id: 'habitHabitList' }] }, (list) =>
+        list
+          ? {
+              ...list,
+              items: list.items.map((habit) =>
+                habit.instance_id === instanceId ? { ...habit, stats: result.stats } : habit,
+              ),
+            }
+          : list,
+      )
       onToggled?.(result.stats, result.checked)
     },
   })

@@ -1,5 +1,7 @@
 import { importsSessionCommit } from '@semestra/api-client'
 import { toast } from 'sonner'
+import type { QueryClient } from '@tanstack/react-query'
+import type { FileDropContribution, Scope } from '@/app/extensions'
 import type {
   CourseDraft,
   CreatedCourseMapping,
@@ -13,7 +15,7 @@ import { importDetail } from './entry-detail'
 import { openImport } from './launcher'
 import { SOURCES } from './sources'
 import type { CourseData, ImportRequest, ImportSourceKind } from './types'
-import { wizardTarget } from './unfinished'
+import { type ImportKey, matchesKey, unfinishedImportsOptions, wizardTarget } from './unfinished'
 
 /**
  * The import sources M08 contributes to other modules' extension points (M08 §6.1). Each one
@@ -145,6 +147,46 @@ export function meetingSource(source: 'ics' | 'timetable_image'): MeetingImportS
         source,
         target: { kind: 'course', course_id: courseId, term_id: termId },
         mode: 'direct',
+      })
+    },
+  }
+}
+
+/**
+ * Files dropped on a course page open the import that page offers, with them picked (M08 §6.1):
+ * a syllabus on the gradebook or the course overview, a calendar file or a timetable screenshot
+ * on the course schedule. Reading starts when the user presses "Read", as from the menu. When
+ * that import is already under way, the overlay says the drop opens it instead, and it does.
+ */
+export function courseFileDrop(
+  source: 'syllabus' | 'ics' | 'timetable_image',
+  pages: readonly string[],
+  label: () => string,
+): FileDropContribution {
+  const key = (courseId: string): ImportKey => ({
+    source,
+    target: { kind: 'course', course_id: courseId },
+  })
+  const waiting = (scope: Scope, queryClient: QueryClient) =>
+    scope.kind === 'course' &&
+    (queryClient
+      .getQueryData(unfinishedImportsOptions(scope.programId).queryKey)
+      ?.items.some((session) => matchesKey(session, key(scope.courseId))) ??
+      false)
+  return {
+    id: `imports.${source}`,
+    pages,
+    accept: SOURCES[source].accept ?? {},
+    label: (scope, queryClient) =>
+      waiting(scope, queryClient) ? m.imports_drop_resume() : label(),
+    onDrop: (scope, files) => {
+      if (scope.kind !== 'course') return
+      void openImport({
+        programId: scope.programId,
+        source,
+        target: { kind: 'course', course_id: scope.courseId },
+        mode: 'direct',
+        files,
       })
     },
   }

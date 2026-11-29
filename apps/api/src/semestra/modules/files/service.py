@@ -148,6 +148,7 @@ async def item_outs(ctx: Ctx, rows: Sequence[FilesItem]) -> list[ItemOut]:
                 doc_error_code=r.doc_error_code,
                 page_count=doc.page_count if doc else None,
                 ocr_skipped_pages=doc.ocr_skipped_pages if doc else 0,
+                ocr_paused=doc.ocr_paused if doc else False,
                 job_id=jobs.get(r.id),
                 created_at=r.created_at,
                 updated_at=r.updated_at,
