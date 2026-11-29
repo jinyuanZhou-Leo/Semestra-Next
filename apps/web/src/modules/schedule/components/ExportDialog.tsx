@@ -337,8 +337,7 @@ function ImagePanel({
       path: { program_id: programId },
       query: { ...part, term_id: termId, sources: wanted },
     })
-  const visible = (items: readonly Occurrence[]) =>
-    items.filter((o) => passesFilters(hidden, o))
+  const visible = (items: readonly Occurrence[]) => items.filter((o) => passesFilters(hidden, o))
 
   const sheetOf = (week: TermWeek, items: readonly Occurrence[]): Sheet => {
     const inWeek = items.filter((o) => {

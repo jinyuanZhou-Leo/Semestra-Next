@@ -663,7 +663,10 @@ function TermCalendar({
           <TimetableView
             termId={term.id}
             times={times.filter(({ section }) =>
-              passesFilters(filters, { course_id: section.course_id, type_code: section.type_code }),
+              passesFilters(filters, {
+                course_id: section.course_id,
+                type_code: section.type_code,
+              }),
             )}
             courses={courses}
             dayStart={settings.day_start}

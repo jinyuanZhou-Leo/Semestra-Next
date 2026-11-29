@@ -517,7 +517,9 @@ test('hiding a course in the filters hides its classes and is remembered per ter
       expect(log.requests).toContainEqual({
         method: 'PUT',
         path: '/me/ui-state/calendar.filters.t2',
-        body: { value: { sources: {}, hiddenCourses: ['c1'], showCancelled: null } },
+        body: {
+          value: { sources: {}, hiddenCourses: ['c1'], hiddenTypes: [], showCancelled: null },
+        },
       }),
     { timeout: 2000 },
   )
@@ -560,6 +562,32 @@ test('ICS export leaves out the courses hidden in the filters', async () => {
   await userEvent.click(within(dialog).getByRole('button', { name: 'Download .ics' }))
   await waitFor(() => expect(urls).toHaveLength(1))
   expect(urls[0]?.searchParams.getAll('exclude_course_ids')).toEqual(['c1'])
+})
+
+test('hiding a class type hides its classes and leaves them out of the .ics export', async () => {
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  URL.createObjectURL ??= () => 'blob:x'
+  URL.revokeObjectURL ??= () => {}
+  const urls: URL[] = []
+  server.use(
+    http.get(`${API}/programs/:id/calendar.ics`, ({ request }) => {
+      urls.push(new URL(request.url))
+      return new HttpResponse('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n', {
+        headers: { 'content-type': 'text/calendar' },
+      })
+    }),
+  )
+  await openCalendar()
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Lecture' }))
+  await waitFor(() =>
+    expect(screen.queryByText('APS105H1', { selector: '[data-testid=calendar] li' })).toBeNull(),
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Export' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: /Calendar file/ }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Download .ics' }))
+  await waitFor(() => expect(urls).toHaveLength(1))
+  expect(urls[0]?.searchParams.getAll('exclude_type_codes')).toEqual(['LEC'])
 })
 
 test("the today card shows the now line after the day's last class", async () => {
