@@ -488,6 +488,7 @@ export type AiStatusGet = {
      * Items
      */
     items: Array<PurposeStatus>;
+    usage_limit: UsageLimit;
     /**
      * Local
      */
@@ -657,6 +658,76 @@ export type Assessment = {
      * Updated At
      */
     updated_at: string;
+};
+
+/**
+ * AssessmentCandidate
+ */
+export type AssessmentCandidate = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course Code
+     */
+    course_code: string | null;
+    /**
+     * Course Title
+     */
+    course_title: string;
+    /**
+     * In Current Term
+     *
+     * The course runs in the current term
+     */
+    in_current_term: boolean;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Category Id
+     */
+    category_id: string | null;
+    /**
+     * Category Name
+     */
+    category_name: string | null;
+    /**
+     * Due At
+     */
+    due_at: string | null;
+    /**
+     * Weight
+     */
+    weight: number;
+    /**
+     * Score Percentage
+     */
+    score_percentage: number | null;
+    /**
+     * Score
+     *
+     * Match quality from 0 to 1
+     */
+    score: number;
+};
+
+/**
+ * AssessmentCandidates
+ */
+export type AssessmentCandidates = {
+    /**
+     * Items
+     *
+     * Best match first
+     */
+    items: Array<AssessmentCandidate>;
 };
 
 /**
@@ -5183,6 +5254,12 @@ export type FileMatch = {
      */
     course_id: string;
     /**
+     * Folder Id
+     *
+     * Folder it is in; none at the course's top level
+     */
+    folder_id: string | null;
+    /**
      * Display Name
      */
     display_name: string;
@@ -5819,6 +5896,16 @@ export type HttpValidationError = {
 };
 
 /**
+ * HabitList
+ */
+export type HabitList = {
+    /**
+     * Items
+     */
+    items: Array<HabitSummary>;
+};
+
+/**
  * HabitStreakGet
  */
 export type HabitStreakGet = {
@@ -5876,6 +5963,37 @@ export type HabitStreakGet = {
      * Checked Today
      */
     checked_today: boolean;
+};
+
+/**
+ * HabitSummary
+ */
+export type HabitSummary = {
+    /**
+     * Instance Id
+     */
+    instance_id: string;
+    /**
+     * Name
+     *
+     * What the user named the habit; empty when unnamed
+     */
+    name: string;
+    /**
+     * Icon
+     */
+    icon: string;
+    /**
+     * Color
+     */
+    color: string;
+    /**
+     * Show Toast
+     *
+     * Whether reaching a streak milestone is announced
+     */
+    show_toast: boolean;
+    stats: HabitStreakGet;
 };
 
 /**
@@ -6542,6 +6660,12 @@ export type ItemOut = {
      * Ocr Skipped Pages
      */
     ocr_skipped_pages: number;
+    /**
+     * Ocr Paused
+     *
+     * The skipped pages wait for the monthly AI limit to lift, then are read
+     */
+    ocr_paused: boolean;
     /**
      * Job Id
      */
@@ -10064,6 +10188,39 @@ export type Removed = {
 };
 
 /**
+ * Repeat
+ *
+ * How a task repeats. Completing it creates the next task, due on the first repeat date
+ * after its due date that is not already past; the completed task keeps no repeat.
+ */
+export type Repeat = {
+    /**
+     * Frequency
+     *
+     * Repeat every day, week, month or year
+     */
+    frequency: 'daily' | 'weekly' | 'monthly' | 'yearly';
+    /**
+     * Interval
+     *
+     * Every this many days/weeks/months/years
+     */
+    interval?: number;
+    /**
+     * Weekdays
+     *
+     * Weekly only: the days of the week; empty means the due date's weekday
+     */
+    weekdays?: Array<'mo' | 'tu' | 'we' | 'th' | 'fr' | 'sa' | 'su'>;
+    /**
+     * Until
+     *
+     * Last possible due date; none = forever
+     */
+    until?: string | null;
+};
+
+/**
  * ResolvedSettings
  */
 export type ResolvedSettings = {
@@ -12461,6 +12618,10 @@ export type Task = {
      */
     overdue: boolean;
     /**
+     * Set on a task that repeats
+     */
+    repeat: Repeat | null;
+    /**
      * Position
      */
     position: number;
@@ -12486,6 +12647,56 @@ export type Task = {
      * Updated At
      */
     updated_at: string;
+};
+
+/**
+ * TaskCandidate
+ */
+export type TaskCandidate = {
+    /**
+     * Task Id
+     */
+    task_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Course Id
+     */
+    course_id: string | null;
+    /**
+     * Due Date
+     */
+    due_date: string | null;
+    /**
+     * Completed
+     */
+    completed: boolean;
+    /**
+     * Source Kind
+     */
+    source_kind: 'lms' | 'syllabus' | 'agent' | 'manual' | null;
+    /**
+     * Assessment Id
+     *
+     * Set when title, due date and course follow a gradebook assessment
+     */
+    assessment_id: string | null;
+    /**
+     * Score
+     */
+    score: number;
+};
+
+/**
+ * TaskCandidates
+ */
+export type TaskCandidates = {
+    /**
+     * Items
+     */
+    items: Array<TaskCandidate>;
 };
 
 /**
@@ -12627,6 +12838,10 @@ export type TaskCreateInputBody = {
      */
     flagged?: boolean;
     /**
+     * Repeat the task; needs a due date
+     */
+    repeat?: Repeat | null;
+    /**
      * Term Id
      *
      * Term; inferred from the course and due date when omitted
@@ -12734,6 +12949,10 @@ export type TaskFields = {
      * Flag the task
      */
     flagged?: boolean;
+    /**
+     * Repeat the task; needs a due date
+     */
+    repeat?: Repeat | null;
     /**
      * Term Id
      *
@@ -12994,6 +13213,10 @@ export type TaskUpdateInputBody = {
      * Flag
      */
     flagged?: boolean | null;
+    /**
+     * Repeat; needs a due date. Null stops repeating
+     */
+    repeat?: Repeat | null;
     /**
      * Term Id
      *
@@ -13916,6 +14139,28 @@ export type UsageDay = {
      * Cost Complete
      */
     cost_complete: boolean;
+};
+
+/**
+ * UsageLimit
+ */
+export type UsageLimit = {
+    /**
+     * Monthly Limit Usd
+     */
+    monthly_limit_usd: number | null;
+    /**
+     * Spent Usd
+     */
+    spent_usd: number;
+    /**
+     * Reached
+     */
+    reached: boolean;
+    /**
+     * Resets On
+     */
+    resets_on: string;
 };
 
 /**
@@ -15598,7 +15843,7 @@ export type FilesItemListData = {
          *
          * Agent/MCP only: return just these fields of each item (and its id)
          */
-        fields?: Array<'course_id' | 'folder_id' | 'kind' | 'display_name' | 'original_name' | 'mime_type' | 'size_bytes' | 'sha256' | 'url' | 'stored' | 'follows_source' | 'pinned' | 'source_kind' | 'source_name' | 'unseen' | 'doc_status' | 'doc_error_code' | 'page_count' | 'ocr_skipped_pages' | 'job_id' | 'created_at' | 'updated_at' | 'modified_at'> | null;
+        fields?: Array<'course_id' | 'folder_id' | 'kind' | 'display_name' | 'original_name' | 'mime_type' | 'size_bytes' | 'sha256' | 'url' | 'stored' | 'follows_source' | 'pinned' | 'source_kind' | 'source_name' | 'unseen' | 'doc_status' | 'doc_error_code' | 'page_count' | 'ocr_skipped_pages' | 'ocr_paused' | 'job_id' | 'created_at' | 'updated_at' | 'modified_at'> | null;
         /**
          * Cursor
          *
@@ -19989,6 +20234,57 @@ export type GradingAssessmentDeleteManyResponses = {
 
 export type GradingAssessmentDeleteManyResponse = GradingAssessmentDeleteManyResponses[keyof GradingAssessmentDeleteManyResponses];
 
+export type GradingAssessmentFindData = {
+    body?: never;
+    path: {
+        /**
+         * Program Id
+         *
+         * Program to search when no course is given
+         */
+        program_id: string | null;
+    };
+    query: {
+        /**
+         * Query
+         *
+         * How the user named it: 'Lab 3', 'midterm', 'assignment 2'
+         */
+        query: string;
+        /**
+         * Course Id
+         *
+         * Search only this course; otherwise the whole Program, the current term's courses first
+         */
+        course_id?: string | null;
+        /**
+         * Limit
+         *
+         * Max candidates
+         */
+        limit?: number;
+    };
+    url: '/programs/{program_id}/assessment-matches';
+};
+
+export type GradingAssessmentFindErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type GradingAssessmentFindError = GradingAssessmentFindErrors[keyof GradingAssessmentFindErrors];
+
+export type GradingAssessmentFindResponses = {
+    /**
+     * Successful Response
+     */
+    200: AssessmentCandidates;
+};
+
+export type GradingAssessmentFindResponse = GradingAssessmentFindResponses[keyof GradingAssessmentFindResponses];
+
 export type GradingAssessmentUpcomingData = {
     body?: never;
     path: {
@@ -20642,6 +20938,38 @@ export type HabitCheckinToggleResponses = {
 };
 
 export type HabitCheckinToggleResponse = HabitCheckinToggleResponses[keyof HabitCheckinToggleResponses];
+
+export type HabitHabitListData = {
+    body?: never;
+    path: {
+        /**
+         * Program Id
+         *
+         * Program id; habit cards on any of its boards are listed
+         */
+        program_id: string;
+    };
+    query?: never;
+    url: '/programs/{program_id}/habits';
+};
+
+export type HabitHabitListErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type HabitHabitListError = HabitHabitListErrors[keyof HabitHabitListErrors];
+
+export type HabitHabitListResponses = {
+    /**
+     * Successful Response
+     */
+    200: HabitList;
+};
+
+export type HabitHabitListResponse = HabitHabitListResponses[keyof HabitHabitListResponses];
 
 export type HabitStreakGetData = {
     body?: never;
@@ -25409,7 +25737,7 @@ export type TasksItemQueryData = {
          *
          * Agent/MCP only: return just these fields of each task (and its id)
          */
-        fields?: Array<'program_id' | 'term_id' | 'course_id' | 'list_id' | 'title' | 'notes' | 'due_date' | 'due_time' | 'priority' | 'flagged' | 'completed_at' | 'overdue' | 'position' | 'source_kind' | 'source_ref' | 'assessment_id' | 'created_at' | 'updated_at'> | null;
+        fields?: Array<'program_id' | 'term_id' | 'course_id' | 'list_id' | 'title' | 'notes' | 'due_date' | 'due_time' | 'priority' | 'flagged' | 'completed_at' | 'overdue' | 'repeat' | 'position' | 'source_kind' | 'source_ref' | 'assessment_id' | 'created_at' | 'updated_at'> | null;
         /**
          * Cursor
          *
@@ -25603,6 +25931,57 @@ export type TasksItemUpdateResponses = {
 };
 
 export type TasksItemUpdateResponse = TasksItemUpdateResponses[keyof TasksItemUpdateResponses];
+
+export type TasksItemFindData = {
+    body?: never;
+    path: {
+        /**
+         * Program Id
+         *
+         * Program; defaults to the scope's
+         */
+        program_id: string | null;
+    };
+    query: {
+        /**
+         * Query
+         *
+         * Words from the task's title, e.g. 'lab report'
+         */
+        query: string;
+        /**
+         * Include Completed
+         *
+         * Also search completed tasks
+         */
+        include_completed?: boolean;
+        /**
+         * Limit
+         *
+         * Most candidates
+         */
+        limit?: number;
+    };
+    url: '/programs/{program_id}/task-matches';
+};
+
+export type TasksItemFindErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type TasksItemFindError = TasksItemFindErrors[keyof TasksItemFindErrors];
+
+export type TasksItemFindResponses = {
+    /**
+     * Successful Response
+     */
+    200: TaskCandidates;
+};
+
+export type TasksItemFindResponse = TasksItemFindResponses[keyof TasksItemFindResponses];
 
 export type TasksItemMoveData = {
     body: TaskMoveInputBody;

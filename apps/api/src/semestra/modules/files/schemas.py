@@ -82,6 +82,9 @@ class ItemOut(BaseModel):
     # From the active document.
     page_count: int | None
     ocr_skipped_pages: int
+    ocr_paused: bool = Field(
+        description="The skipped pages wait for the monthly AI limit to lift, then are read"
+    )
     # The unfinished processing job, so the UI can show its progress.
     job_id: str | None
     created_at: datetime
@@ -115,6 +118,7 @@ ItemField = Literal[
     "doc_error_code",
     "page_count",
     "ocr_skipped_pages",
+    "ocr_paused",
     "job_id",
     "created_at",
     "updated_at",
@@ -438,6 +442,7 @@ class FileMatch(BaseModel):
 
     id: str
     course_id: str
+    folder_id: str | None = Field(description="Folder it is in; none at the course's top level")
     display_name: str
     mime_type: str | None
     updated_at: datetime

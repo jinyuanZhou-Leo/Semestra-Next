@@ -21,6 +21,7 @@ import { PRIORITY_NAMES } from '../components/priority'
 import { TaskLinks } from '../components/TaskLinks'
 import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
 import { NOTES_MAX, TITLE_MAX } from '../limits'
+import { RepeatSelect } from './RepeatSelect'
 
 const NONE = ''
 
@@ -101,7 +102,9 @@ export function TaskSheet({
                     disabled={managed}
                     onChange={(event) => {
                       const due = event.target.value || null
-                      save({ due_date: due, due_time: due ? draft.due_time : null })
+                      save(
+                        due ? { due_date: due } : { due_date: null, due_time: null, repeat: null },
+                      )
                     }}
                   />
                 </Field>
@@ -122,6 +125,16 @@ export function TaskSheet({
                   </InputGroup>
                 </Field>
               </div>
+              {draft.due_date && !managed && !done ? (
+                <Field>
+                  <FieldLabel htmlFor="task-sheet-repeat">{m.tasks_repeat_field()}</FieldLabel>
+                  <RepeatSelect
+                    id="task-sheet-repeat"
+                    repeat={draft.repeat}
+                    onChange={(repeat) => save({ repeat })}
+                  />
+                </Field>
+              ) : null}
               <Field>
                 <FieldLabel htmlFor="task-sheet-course">{m.tasks_course_label()}</FieldLabel>
                 <NativeSelect

@@ -909,6 +909,7 @@
                       "doc_error_code",
                       "page_count",
                       "ocr_skipped_pages",
+                      "ocr_paused",
                       "job_id",
                       "created_at",
                       "updated_at",
@@ -8964,6 +8965,114 @@
         }
       }
     },
+    "/programs/{program_id}/assessment-matches": {
+      "get": {
+        "tags": [
+          "grading"
+        ],
+        "summary": "Find assessments by how the user names them: 'Lab 3', 'midterm'.",
+        "description": "Use first whenever the user refers to an assessment in words to get its id, then\nupdate it. Searches the given course; otherwise the Program, ranking the current term's courses\nfirst. Returns candidates with their course and a score; ask the user when the top candidates are\nclose. When none matches, read the course's grading.assessment.list before creating one: the\nuser may call it something else (\"Q2\" for \"Quiz 2\").",
+        "operationId": "gradingAssessmentFind",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          },
+          {
+            "personalAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "program_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Program to search when no course is given",
+              "title": "Program Id"
+            },
+            "description": "Program to search when no course is given"
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "How the user named it: 'Lab 3', 'midterm', 'assignment 2'",
+              "title": "Query"
+            },
+            "description": "How the user named it: 'Lab 3', 'midterm', 'assignment 2'"
+          },
+          {
+            "name": "course_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Search only this course; otherwise the whole Program, the current term's courses first",
+              "title": "Course Id"
+            },
+            "description": "Search only this course; otherwise the whole Program, the current term's courses first"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "Max candidates",
+              "default": 5,
+              "title": "Limit"
+            },
+            "description": "Max candidates"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentCandidates"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/programs/{program_id}/upcoming-assessments": {
       "get": {
         "tags": [
@@ -10206,6 +10315,62 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CheckinToggleResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/programs/{program_id}/habits": {
+      "get": {
+        "tags": [
+          "habit"
+        ],
+        "summary": "List the Program's habits with today's state and streaks.",
+        "description": "Use to see which habits the user tracks and whether each is done today. Each\ncomes with its card's instance_id for habit.checkin.set.",
+        "operationId": "habitHabitList",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          },
+          {
+            "personalAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "program_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Program id; habit cards on any of its boards are listed",
+              "title": "Program Id"
+            },
+            "description": "Program id; habit cards on any of its boards are listed"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HabitList"
                 }
               }
             }
@@ -18985,7 +19150,7 @@
           "tasks"
         ],
         "summary": "Mark a task done, or reopen it with completed=false.",
-        "description": "Completing a task never changes grades, even if it came from an assessment.",
+        "description": "Completing a task never changes grades, even if it came from an assessment.\nCompleting a repeating task creates the next one (same fields, next due date) that carries the\nrepeat on; the completed task no longer repeats.",
         "operationId": "tasksItemComplete",
         "security": [
           {
@@ -19147,7 +19312,7 @@
           "tasks"
         ],
         "summary": "Create a task (a to-do or reminder), optionally with a due date, course and list.",
-        "description": "Always pass the course and due date when the user's words or the current scope\ngive them. Dates are in the Program's time zone; a time needs a date. The term is inferred from\nthe course and due date. Omit list_id to put the task in the inbox. Use tasks.item.create_many\nfor several tasks.",
+        "description": "Always pass the course and due date when the user's words or the current scope\ngive them. Dates are in the Program's time zone; a time needs a date. The term is inferred from\nthe course and due date. Omit list_id to put the task in the inbox. For something done regularly\n('every Friday', 'weekly reading') create one task with `repeat` and the first due date, not one\ntask per week. Use tasks.item.create_many for several tasks.",
         "operationId": "tasksItemCreate",
         "security": [
           {
@@ -19431,6 +19596,7 @@
                       "flagged",
                       "completed_at",
                       "overdue",
+                      "repeat",
                       "position",
                       "source_kind",
                       "source_ref",
@@ -19684,8 +19850,8 @@
         "tags": [
           "tasks"
         ],
-        "summary": "Change a task's title, notes, due date and time, priority, flag, list or course.",
-        "description": "Partial update: only the fields that are sent change; null clears the nullable\nones (due_date, due_time, course_id, list_id, term_id). Use tasks.item.complete to finish a task\nand tasks.item.move to reorder it. A task with source_kind assessment takes its title, due date and\ncourse from the assessment: changing those is refused (tasks.managed_by_assessment); change the\nassessment instead.",
+        "summary": "Change a task's title, notes, due date and time, repeat, priority, flag, list or course.",
+        "description": "Partial update: only the fields that are sent change; null clears the nullable\nones (due_date, due_time, repeat, course_id, list_id, term_id); clearing the due date also ends\nthe repeat. Use tasks.item.complete to finish a task\nand tasks.item.move to reorder it. A task with an assessment_id takes its title, due date and\ncourse from the assessment: changing those is refused (tasks.managed_by_assessment); change the\nassessment instead.",
         "operationId": "tasksItemUpdate",
         "security": [
           {
@@ -19728,6 +19894,106 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/programs/{program_id}/task-matches": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Find tasks by words of their title ('that lab report').",
+        "description": "Use whenever the user refers to a task in words and you need its id. If the two\nbest candidates score similarly, ask which one is meant.",
+        "operationId": "tasksItemFind",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          },
+          {
+            "personalAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "program_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Program; defaults to the scope's",
+              "title": "Program Id"
+            },
+            "description": "Program; defaults to the scope's"
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Words from the task's title, e.g. 'lab report'",
+              "title": "Query"
+            },
+            "description": "Words from the task's title, e.g. 'lab report'"
+          },
+          {
+            "name": "include_completed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Also search completed tasks",
+              "default": false,
+              "title": "Include Completed"
+            },
+            "description": "Also search completed tasks"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "Most candidates",
+              "default": 5,
+              "title": "Limit"
+            },
+            "description": "Most candidates"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCandidates"
                 }
               }
             }
@@ -20948,6 +21214,9 @@
             "type": "array",
             "title": "Items"
           },
+          "usage_limit": {
+            "$ref": "#/components/schemas/UsageLimit"
+          },
           "local": {
             "items": {
               "$ref": "#/components/schemas/LocalModels"
@@ -20958,7 +21227,8 @@
         },
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "usage_limit"
         ],
         "title": "AiStatusGet"
       },
@@ -21284,6 +21554,129 @@
           "updated_at"
         ],
         "title": "Assessment"
+      },
+      "AssessmentCandidate": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "course_id": {
+            "type": "string",
+            "title": "Course Id"
+          },
+          "course_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Code"
+          },
+          "course_title": {
+            "type": "string",
+            "title": "Course Title"
+          },
+          "in_current_term": {
+            "type": "boolean",
+            "title": "In Current Term",
+            "description": "The course runs in the current term"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Name"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "weight": {
+            "type": "number",
+            "title": "Weight"
+          },
+          "score_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Percentage"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score",
+            "description": "Match quality from 0 to 1"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "course_id",
+          "course_code",
+          "course_title",
+          "in_current_term",
+          "title",
+          "category_id",
+          "category_name",
+          "due_at",
+          "weight",
+          "score_percentage",
+          "score"
+        ],
+        "title": "AssessmentCandidate"
+      },
+      "AssessmentCandidates": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AssessmentCandidate"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Best match first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "AssessmentCandidates"
       },
       "AssessmentCategory": {
         "properties": {
@@ -29112,6 +29505,18 @@
             "type": "string",
             "title": "Course Id"
           },
+          "folder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id",
+            "description": "Folder it is in; none at the course's top level"
+          },
           "display_name": {
             "type": "string",
             "title": "Display Name"
@@ -29137,6 +29542,7 @@
         "required": [
           "id",
           "course_id",
+          "folder_id",
           "display_name",
           "mime_type",
           "updated_at"
@@ -30168,6 +30574,22 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HabitList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HabitSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "HabitList"
+      },
       "HabitStreakGet": {
         "properties": {
           "goal": {
@@ -30241,6 +30663,45 @@
           "checked_today"
         ],
         "title": "HabitStreakGet"
+      },
+      "HabitSummary": {
+        "properties": {
+          "instance_id": {
+            "type": "string",
+            "title": "Instance Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "What the user named the habit; empty when unnamed"
+          },
+          "icon": {
+            "type": "string",
+            "title": "Icon"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "show_toast": {
+            "type": "boolean",
+            "title": "Show Toast",
+            "description": "Whether reaching a streak milestone is announced"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/HabitStreakGet"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instance_id",
+          "name",
+          "icon",
+          "color",
+          "show_toast",
+          "stats"
+        ],
+        "title": "HabitSummary"
       },
       "Health": {
         "properties": {
@@ -31372,6 +31833,11 @@
             "type": "integer",
             "title": "Ocr Skipped Pages"
           },
+          "ocr_paused": {
+            "type": "boolean",
+            "title": "Ocr Paused",
+            "description": "The skipped pages wait for the monthly AI limit to lift, then are read"
+          },
           "job_id": {
             "anyOf": [
               {
@@ -31423,6 +31889,7 @@
           "doc_error_code",
           "page_count",
           "ocr_skipped_pages",
+          "ocr_paused",
           "job_id",
           "created_at",
           "updated_at",
@@ -37633,6 +38100,66 @@
         ],
         "title": "Removed"
       },
+      "Repeat": {
+        "properties": {
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly",
+              "yearly"
+            ],
+            "title": "Frequency",
+            "description": "Repeat every day, week, month or year"
+          },
+          "interval": {
+            "type": "integer",
+            "maximum": 99.0,
+            "minimum": 1.0,
+            "title": "Interval",
+            "description": "Every this many days/weeks/months/years",
+            "default": 1
+          },
+          "weekdays": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "mo",
+                "tu",
+                "we",
+                "th",
+                "fr",
+                "sa",
+                "su"
+              ]
+            },
+            "type": "array",
+            "maxItems": 7,
+            "title": "Weekdays",
+            "description": "Weekly only: the days of the week; empty means the due date's weekday"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until",
+            "description": "Last possible due date; none = forever"
+          }
+        },
+        "type": "object",
+        "required": [
+          "frequency"
+        ],
+        "title": "Repeat",
+        "description": "How a task repeats. Completing it creates the next task, due on the first repeat date\nafter its due date that is not already past; the completed task keeps no repeat."
+      },
       "ResolvedSettings": {
         "properties": {
           "namespace": {
@@ -41535,6 +42062,17 @@
             "title": "Overdue",
             "description": "Unfinished and past its due moment (Program time zone)"
           },
+          "repeat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Repeat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on a task that repeats"
+          },
           "position": {
             "type": "number",
             "title": "Position"
@@ -41605,6 +42143,7 @@
           "flagged",
           "completed_at",
           "overdue",
+          "repeat",
           "position",
           "source_kind",
           "source_ref",
@@ -41613,6 +42152,106 @@
           "updated_at"
         ],
         "title": "Task"
+      },
+      "TaskCandidate": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "course_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Id"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "completed": {
+            "type": "boolean",
+            "title": "Completed"
+          },
+          "source_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "lms",
+                  "syllabus",
+                  "agent",
+                  "manual"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Kind"
+          },
+          "assessment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assessment Id",
+            "description": "Set when title, due date and course follow a gradebook assessment"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "title",
+          "course_id",
+          "due_date",
+          "completed",
+          "source_kind",
+          "assessment_id",
+          "score"
+        ],
+        "title": "TaskCandidate"
+      },
+      "TaskCandidates": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCandidate"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "TaskCandidates"
       },
       "TaskClearInputBody": {
         "properties": {
@@ -41816,6 +42455,17 @@
             "description": "Flag the task",
             "default": false
           },
+          "repeat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Repeat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Repeat the task; needs a due date"
+          },
           "term_id": {
             "anyOf": [
               {
@@ -42010,6 +42660,17 @@
             "title": "Flagged",
             "description": "Flag the task",
             "default": false
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Repeat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Repeat the task; needs a due date"
           },
           "term_id": {
             "anyOf": [
@@ -42490,6 +43151,17 @@
             ],
             "title": "Flagged",
             "description": "Flag"
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Repeat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Repeat; needs a due date. Null stops repeating"
           },
           "term_id": {
             "anyOf": [
@@ -44031,6 +44703,42 @@
           "cost_complete"
         ],
         "title": "UsageDay"
+      },
+      "UsageLimit": {
+        "properties": {
+          "monthly_limit_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Limit Usd"
+          },
+          "spent_usd": {
+            "type": "number",
+            "title": "Spent Usd"
+          },
+          "reached": {
+            "type": "boolean",
+            "title": "Reached"
+          },
+          "resets_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Resets On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "monthly_limit_usd",
+          "spent_usd",
+          "reached",
+          "resets_on"
+        ],
+        "title": "UsageLimit"
       },
       "UsageRow": {
         "properties": {

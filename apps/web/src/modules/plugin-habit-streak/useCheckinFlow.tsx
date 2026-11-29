@@ -10,13 +10,13 @@ import { useToggleCheckin } from './queries'
 import type { HabitSettings } from './schema'
 
 /**
- * Check in or out of a day, shared by both habit cards: checking happens at once, removing a
+ * Check in or out of a day, shared by both habit cards and the phone's Today: checking happens at once, removing a
  * check-in asks first (M14 §2). Reaching 7, 30 or 100 in a row calls `onMilestone`; a check-in
  * that leaves the streak where it was (an extra or backfilled day) does not.
  */
 export function useCheckinFlow(
   instanceId: string,
-  settings: HabitSettings,
+  settings: Pick<HabitSettings, 'show_toast' | 'goal'>,
   options: { toast: boolean; currentStreak: number | undefined; onMilestone?: () => void },
 ) {
   const removing = useDialogTarget<string>()
