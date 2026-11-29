@@ -194,7 +194,9 @@ async def event_type_create(ctx: Ctx, inp: EventTypeCreateInput) -> EventType:
     name="schedule.event_type.update",
     record=("event_type_id", owned_row(ScheduleEventType)),
     summary="Rename a custom type, or change the color or icon of any type.",
-    description="Built-in types (LEC, PRA, TUT, OH) keep their name; their color and icon can change.",
+    description=(
+        "Built-in types (LEC, PRA, TUT, OH) keep their name; their color and icon can change."
+    ),
     effect="write",
     http=Http("PATCH", "/event-types/{event_type_id}"),
     tags=TAGS,

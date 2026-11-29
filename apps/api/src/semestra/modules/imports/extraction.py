@@ -102,7 +102,9 @@ class SyllabusExtraction(BaseModel):
 class TimetableCellX(BaseModel):
     course_code: E[str] = Field(default_factory=E[str])
     title: E[str] = Field(default_factory=E[str])
-    type: E[str] = Field(default_factory=E[str], description="LEC, TUT, PRA, lab, office hours, ...")
+    type: E[str] = Field(
+        default_factory=E[str], description="LEC, TUT, PRA, lab, office hours, ..."
+    )
     section: E[str] = Field(default_factory=E[str], description="E.g. 'LEC0101'")
     weekday: E[int] = Field(default_factory=E[int], description="1 = Monday .. 7 = Sunday")
     start_time: E[time] = Field(default_factory=E[time], description="HH:MM, 24-hour")

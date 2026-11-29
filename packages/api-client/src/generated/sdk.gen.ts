@@ -6627,7 +6627,7 @@ export const scheduleEventUpdate = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * List the class and event types of a Program (LEC, PRA, TUT, ...).
+ * List the class and event types of a Program (LEC, PRA, TUT, OH, ...).
  *
  * Use to find valid type codes before creating meetings or events.
  */
@@ -6714,7 +6714,7 @@ export const scheduleEventTypeDelete = <ThrowOnError extends boolean = false>(op
 /**
  * Rename a custom type, or change the color or icon of any type.
  *
- * Built-in types (LEC, PRA, TUT) keep their name; their color and icon can change.
+ * Built-in types (LEC, PRA, TUT, OH) keep their name; their color and icon can change.
  */
 export const scheduleEventTypeUpdate = <ThrowOnError extends boolean = false>(options: Options<ScheduleEventTypeUpdateData, ThrowOnError>): RequestResult<ScheduleEventTypeUpdateResponses, ScheduleEventTypeUpdateErrors, ThrowOnError> => (options.client ?? client).patch<ScheduleEventTypeUpdateResponses, ScheduleEventTypeUpdateErrors, ThrowOnError>({
     security: [

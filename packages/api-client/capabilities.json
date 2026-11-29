@@ -837,7 +837,7 @@
       "capability": "schedule.event_type.list",
       "module": "schedule",
       "effect": "read",
-      "summary": "List the class and event types of a Program (LEC, PRA, TUT, ...).",
+      "summary": "List the class and event types of a Program (LEC, PRA, TUT, OH, ...).",
       "plugin_id": null
     },
     {

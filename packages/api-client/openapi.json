@@ -17092,7 +17092,7 @@
         "tags": [
           "schedule"
         ],
-        "summary": "List the class and event types of a Program (LEC, PRA, TUT, ...).",
+        "summary": "List the class and event types of a Program (LEC, PRA, TUT, OH, ...).",
         "description": "Use to find valid type codes before creating meetings or events.",
         "operationId": "scheduleEventTypeList",
         "security": [
@@ -17203,7 +17203,7 @@
           "schedule"
         ],
         "summary": "Rename a custom type, or change the color or icon of any type.",
-        "description": "Built-in types (LEC, PRA, TUT) keep their name; their color and icon can change.",
+        "description": "Built-in types (LEC, PRA, TUT, OH) keep their name; their color and icon can change.",
         "operationId": "scheduleEventTypeUpdate",
         "security": [
           {
