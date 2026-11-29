@@ -1,4 +1,4 @@
-"""Migration 0082: tasks left in a term their course no longer runs in move to its terms."""
+"""Migration 0082: every task brought in line with the one rule of a task's term (M05 §3)."""
 
 import sqlite3
 from pathlib import Path
@@ -31,30 +31,42 @@ def test_migration_moves_tasks_into_their_course_terms(tmp_path: Path):
             "INSERT INTO academics_course_terms (course_id, term_id, user_id) VALUES (?, ?, 'u')",
             (course_id, term_id),
         )
-    tasks = [
-        ("stale", "winter-course", "fall", None),  # the course moved to the winter
-        ("none", "winter-course", None, None),
-        ("by-date", "year", None, "2025-10-01"),
-        ("kept", "year", "winter", "2025-10-01"),  # in one of its course's terms: kept
-        ("plain", None, "fall", None),
-    ]
-    for task_id, course_id, term_id, due in tasks:
+    for list_id, term_id in (("fall-list", "fall"), ("shared", None)):
         db.execute(
-            "INSERT INTO tasks_items (id, program_id, course_id, term_id, due_date, title, notes,"
-            " priority, flagged, position, user_id, created_at, updated_at)"
-            " VALUES (?, 'p', ?, ?, ?, 't', '', 'none', 0, 1, 'u', '2026-01-01', '2026-01-01')",
-            (task_id, course_id, term_id, due),
+            "INSERT INTO tasks_lists (id, program_id, term_id, name, position, user_id,"
+            " created_at, updated_at) VALUES (?, 'p', ?, ?, 1, 'u', '2026-01-01', '2026-01-01')",
+            (list_id, term_id, list_id),
+        )
+    tasks = [
+        ("stale", "winter-course", "fall", None, None),  # the course moved to the winter
+        ("none", "winter-course", None, None, "shared"),
+        ("by-date", "year", None, "2025-10-01", None),
+        ("kept", "year", "winter", "2025-10-01", None),  # in one of its course's terms
+        ("plain", None, "fall", None, None),
+        ("filed-year", "year", "winter", "2026-02-01", "fall-list"),  # the list's term
+        ("filed-other", "winter-course", "winter", None, "fall-list"),  # to the inbox
+        ("filed-plain", None, None, None, "fall-list"),
+    ]
+    for task_id, course_id, term_id, due, list_id in tasks:
+        db.execute(
+            "INSERT INTO tasks_items (id, program_id, course_id, term_id, due_date, list_id,"
+            " title, notes, priority, flagged, position, user_id, created_at, updated_at) VALUES"
+            " (?, 'p', ?, ?, ?, ?, 't', '', 'none', 0, 1, 'u', '2026-01-01', '2026-01-01')",
+            (task_id, course_id, term_id, due, list_id),
         )
     db.commit()
     db.close()
     command.upgrade(cfg, "head")
     db = sqlite3.connect(path)
-    got = dict(db.execute("SELECT id, term_id FROM tasks_items").fetchall())
+    got = {i: (t, li) for i, t, li in db.execute("SELECT id, term_id, list_id FROM tasks_items")}
     db.close()
     assert got == {
-        "stale": "winter",
-        "none": "winter",
-        "by-date": "fall",
-        "kept": "winter",
-        "plain": "fall",
+        "stale": ("winter", None),
+        "none": ("winter", "shared"),
+        "by-date": ("fall", None),
+        "kept": ("winter", None),
+        "plain": ("fall", None),
+        "filed-year": ("fall", "fall-list"),
+        "filed-other": ("winter", None),
+        "filed-plain": ("fall", "fall-list"),
     }

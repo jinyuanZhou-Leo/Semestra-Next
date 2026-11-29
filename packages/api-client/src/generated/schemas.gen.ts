@@ -22547,7 +22547,7 @@ export const TaskCreateInputBodySchema = {
                 }
             ],
             title: 'Term Id',
-            description: 'Term; inferred from the course and due date when omitted'
+            description: 'Term; omit to take the list\'s term, else the course\'s term for the due date. A course\'s task must be in one of the course\'s terms'
         },
         course_id: {
             anyOf: [
@@ -22757,7 +22757,7 @@ export const TaskFieldsSchema = {
                 }
             ],
             title: 'Term Id',
-            description: 'Term; inferred from the course and due date when omitted'
+            description: 'Term; omit to take the list\'s term, else the course\'s term for the due date. A course\'s task must be in one of the course\'s terms'
         },
         course_id: {
             anyOf: [
@@ -23258,7 +23258,7 @@ export const TaskUpdateInputBodySchema = {
                 }
             ],
             title: 'Term Id',
-            description: 'Term; null clears it'
+            description: 'Term; null clears it. A course\'s task must be in one of the course\'s terms'
         },
         course_id: {
             anyOf: [

@@ -268,7 +268,7 @@ async def delete_list(ctx: Ctx, list_id: str, *, delete_tasks: bool) -> TaskList
     kept = [r for r in items if r not in doomed]
     result = TaskListDeleteResult(deleted_task_count=len(doomed), moved_task_count=len(kept))
     await delete_rows(ctx, row.program_id, doomed)
-    await _to_inbox(ctx, kept)
+    await to_inbox(ctx, kept)
     await ctx.db.delete(row)
     await ctx.db.flush()
     await events.publish(
@@ -291,7 +291,7 @@ async def delete_rows(ctx: Ctx, program_id: str, rows: Sequence[TasksItem]) -> N
         await events.publish(ctx, "calendar.changed", {"program_id": program_id})
 
 
-async def _to_inbox(ctx: Ctx, items: Iterable[TasksItem]) -> None:
+async def to_inbox(ctx: Ctx, items: Iterable[TasksItem]) -> None:
     """Moves tasks to the end of the Program's inbox, keeping their relative order."""
     ordered = sorted(items, key=lambda i: (i.position, i.created_at))
     if not ordered:
@@ -370,13 +370,63 @@ class TermLookup:
                         return term.id
         return terms[0].id
 
-    def resolve(self, course_id: str, due: date | None, preferred: str | None) -> str | None:
-        """A course's task belongs to one of the course's terms (M05 §3): `preferred` (the term
-        asked for, or the list's) when the course runs in it, else the inferred one; none when
-        the course is in no term."""
-        if preferred is not None and preferred in self.course_terms.get(course_id, set()):
-            return preferred
-        return self.infer(course_id, due)
+    def runs_in(self, course_id: str, term_id: str | None) -> bool:
+        return term_id is not None and term_id in self.course_terms.get(course_id, set())
+
+
+_UNSET: Any = object()
+
+
+def settle(
+    terms: TermLookup | None,
+    course_id: str | None,
+    due: date | None,
+    *,
+    list_term: str | None,
+    current: str | None,
+    refresh: bool = False,
+) -> tuple[str | None, bool]:
+    """The one rule of a task's term (M05 §3), as `(term_id, stays_in_list)`: a term's list puts
+    its tasks in that term; a course's task is in one of the course's terms (the one it is in, or
+    inferred from the due date when `refresh` or it is not in one); other tasks keep theirs. A
+    course's task cannot stay in a term's list of a term the course is not in. `terms` covers
+    `course_id`."""
+    if list_term is not None and (
+        course_id is None or (terms and terms.runs_in(course_id, list_term))
+    ):
+        return list_term, True
+    if course_id is None or terms is None:
+        return current, list_term is None
+    if not refresh and terms.runs_in(course_id, current):
+        return current, list_term is None
+    return terms.infer(course_id, due), list_term is None
+
+
+def placed_term(
+    terms: TermLookup | None,
+    course_id: str | None,
+    due: date | None,
+    *,
+    list_term: str | None,
+    current: str | None,
+    asked: str | None = _UNSET,
+    refresh: bool = False,
+) -> str | None:
+    """`settle` for a write the user (or Sem) asked for: a term or list that contradicts the
+    rule is refused, never swapped for another one."""
+    if asked is not _UNSET and list_term is not None and asked != list_term:
+        raise AppError("tasks.list_in_other_term", 422, term_id=asked, list_term_id=list_term)
+    if course_id is not None and terms is not None:
+        for term_id in (asked if asked is not _UNSET else None, list_term):
+            if term_id is not None and not terms.runs_in(course_id, term_id):
+                raise AppError(
+                    "tasks.course_not_in_term", 422, course_id=course_id, term_id=term_id
+                )
+    if asked is not _UNSET:
+        if course_id is not None and asked is None:
+            raise AppError("tasks.course_not_in_term", 422, course_id=course_id, term_id=None)
+        current, refresh = asked, False
+    return settle(terms, course_id, due, list_term=list_term, current=current, refresh=refresh)[0]
 
 
 async def term_lookup(ctx: Ctx, program: AcademicsProgram, course_ids: Iterable[str]) -> TermLookup:
@@ -389,10 +439,15 @@ async def term_lookup(ctx: Ctx, program: AcademicsProgram, course_ids: Iterable[
     )
 
 
-async def resolve_term(
-    ctx: Ctx, program: AcademicsProgram, course_id: str, due: date | None, preferred: str | None
-) -> str | None:
-    return (await term_lookup(ctx, program, [course_id])).resolve(course_id, due, preferred)
+async def _lookup_for(
+    ctx: Ctx, program: AcademicsProgram, course_id: str | None
+) -> TermLookup | None:
+    return None if course_id is None else await term_lookup(ctx, program, [course_id])
+
+
+async def list_term_of(ctx: Ctx, list_id: str | None) -> str | None:
+    row = await ctx.db.get(TasksList, list_id) if list_id else None
+    return row.term_id if row is not None else None
 
 
 async def _check_refs(
@@ -453,13 +508,16 @@ async def create_task_row(
     list_row = await _check_refs(
         ctx, program, term_id=fields.term_id, course_id=fields.course_id, list_id=fields.list_id
     )
-    term_id = fields.term_id
-    if term_id is None and list_row is not None:
-        term_id = list_row.term_id
-    if fields.course_id is not None:
-        if terms is None:
-            terms = await term_lookup(ctx, program, [fields.course_id])
-        term_id = terms.resolve(fields.course_id, fields.due_date, term_id)
+    if terms is None:
+        terms = await _lookup_for(ctx, program, fields.course_id)
+    term_id = placed_term(
+        terms,
+        fields.course_id,
+        fields.due_date,
+        list_term=list_row.term_id if list_row is not None else None,
+        current=None,
+        asked=fields.term_id if fields.term_id is not None else _UNSET,
+    )
     row = TasksItem(
         id=new_id(),
         user_id=ctx.user_id,
@@ -627,12 +685,19 @@ async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
             row.repeat_series = await _resumed_series(ctx, row)
         row.repeat_rule = repeat_rule
         changed.append("repeat")
-    if "term_id" not in sent and ("course_id" in sent or "due" in changed) and course_id:
-        term_id = None  # follows the course and the due date again
-    elif "term_id" not in sent and "list_id" in sent and list_row and list_row.term_id:
-        term_id = list_row.term_id
-    if course_id and (sent & {"term_id", "course_id", "list_id"} or "due" in changed):
-        term_id = await resolve_term(ctx, program, course_id, due_date, term_id)
+    if sent & {"term_id", "course_id", "list_id"} or "due" in changed:
+        term_id = placed_term(
+            await _lookup_for(ctx, program, course_id),
+            course_id,
+            due_date,
+            list_term=list_row.term_id
+            if list_row is not None
+            else await list_term_of(ctx, list_id),
+            current=row.term_id,
+            asked=inp.term_id if "term_id" in sent else _UNSET,
+            # A new course or date: the term follows them again.
+            refresh="course_id" in sent or "due" in changed,
+        )
     for name, value in (("term_id", term_id), ("course_id", course_id)):
         if getattr(row, name) != value:
             setattr(row, name, value)
@@ -768,9 +833,14 @@ async def _next_occurrence(ctx: Ctx, row: TasksItem, text: str) -> TasksItem | N
     due = rules.next_due(rule, row.due_date, _now_local(ctx, program).date())
     if due is None:
         return None
-    term_id = row.term_id
-    if row.course_id is not None:
-        term_id = await resolve_term(ctx, program, row.course_id, due, None)
+    term_id, _ = settle(
+        await _lookup_for(ctx, program, row.course_id),
+        row.course_id,
+        due,
+        list_term=await list_term_of(ctx, row.list_id),
+        current=row.term_id,
+        refresh=True,
+    )
     next_row = TasksItem(
         id=new_id(),
         user_id=ctx.user_id,
@@ -851,10 +921,14 @@ async def move_task(ctx: Ctx, inp: TaskMoveInput) -> Task:
     if row.list_id != list_id:
         row.list_id = list_id
         changed.append("list_id")
-        term_id = list_row.term_id if list_row is not None else None
-        if term_id and row.course_id is not None:
-            term_id = await resolve_term(ctx, program, row.course_id, row.due_date, term_id)
-        if term_id and row.term_id != term_id:
+        term_id = placed_term(
+            await _lookup_for(ctx, program, row.course_id),
+            row.course_id,
+            row.due_date,
+            list_term=list_row.term_id if list_row is not None else None,
+            current=row.term_id,
+        )
+        if row.term_id != term_id:
             row.term_id = term_id
             changed.append("term_id")
     row.position = position
@@ -879,7 +953,7 @@ async def delete_task(ctx: Ctx, task_id: str) -> None:
 
 async def _completed_rows(ctx: Ctx, inp: TaskClearInput) -> list[TasksItem]:
     """The completed tasks `clear_completed` deletes (its card counts the same rows)."""
-    term_id = await _term_for_view(ctx, inp.term_id, inp.list_id)
+    term_id = inp.term_id
     stmt = _program_query(
         select(TasksItem),
         ctx,
@@ -915,15 +989,6 @@ def _term_filter(term_id: str | None) -> Any:
     if term_id is None:
         return None
     return (TasksItem.term_id == term_id) | TasksItem.term_id.is_(None)
-
-
-async def _term_for_view(ctx: Ctx, term_id: str | None, list_id: str | None) -> str | None:
-    """The term filter of a view. A term's own list shows all of its tasks: one whose course
-    puts it in another term (a year-long course) is still in the list it was filed in."""
-    if term_id is None or list_id is None:
-        return term_id
-    row = await ctx.db.get(TasksList, list_id)
-    return None if row is not None and row.term_id is not None else term_id
 
 
 async def program_rows(
@@ -1035,7 +1100,7 @@ async def query_tasks(ctx: Ctx, inp: TaskQueryInput) -> TaskPage:
     normalized in Python) read every matching row."""
     program = await academics.get_program_row(ctx, inp.program_id)
     now_local = _now_local(ctx, program)
-    term_id = await _term_for_view(ctx, inp.term_id, inp.list_id)
+    term_id = inp.term_id
     stmt = _program_query(
         select(TasksItem),
         ctx,
@@ -1152,22 +1217,6 @@ async def counts(
 
     lists = await per(TasksItem.list_id)
     courses = await per(TasksItem.course_id)
-    if term_id is not None:
-        # A term's own lists count all their tasks, as the list shows them (`_term_for_view`).
-        own = select(TasksList.id).where(
-            TasksList.user_id == ctx.user_id, TasksList.term_id.is_not(None)
-        )
-        per_list = select(TasksItem.list_id, func.count()).where(
-            TasksItem.user_id == ctx.user_id,
-            TasksItem.program_id == program.id,
-            TasksItem.completed_at.is_(None),
-            TasksItem.list_id.in_(own),
-        )
-        if course_id is not None:
-            per_list = per_list.where(TasksItem.course_id == course_id)
-        for list_id, count in (await ctx.db.execute(per_list.group_by(TasksItem.list_id))).all():
-            if list_id is not None:
-                lists[list_id] = count
     today_n, overdue_n, scheduled_n, all_n, inbox_n, flagged_n, completed_n = totals
     return TaskCounts(
         today=today_n,
@@ -1207,10 +1256,50 @@ async def detach_course(ctx: Ctx, course_id: str) -> None:
     )
 
 
+async def settle_rows(
+    ctx: Ctx, program: AcademicsProgram, rows: Sequence[TasksItem]
+) -> list[TasksItem]:
+    """Brings these tasks of one Program back in line with the rule of a task's term (`settle`)
+    after something outside the tasks changed under them; returns the ones it changed. A task
+    whose course left the term of its list goes to the inbox (as when a term is deleted)."""
+    terms = await term_lookup(ctx, program, (r.course_id for r in rows if r.course_id))
+    list_ids = {r.list_id for r in rows if r.list_id}
+    list_terms = (
+        dict(
+            (
+                await ctx.db.execute(
+                    select(TasksList.id, TasksList.term_id).where(TasksList.id.in_(list_ids))
+                )
+            ).all()
+        )
+        if list_ids
+        else {}
+    )
+    changed: list[TasksItem] = []
+    unfiled: list[TasksItem] = []
+    for row in rows:
+        term_id, stays = settle(
+            terms,
+            row.course_id,
+            row.due_date,
+            list_term=list_terms.get(row.list_id) if row.list_id else None,
+            current=row.term_id,
+        )
+        if not stays:
+            unfiled.append(row)
+        if term_id != row.term_id or not stays:
+            row.term_id = term_id
+            row.updated_at = ctx.now
+            changed.append(row)
+    await to_inbox(ctx, unfiled)
+    await ctx.db.flush()
+    return changed
+
+
 async def follow_course_terms(ctx: Ctx, course_id: str, program_id: str) -> None:
-    """A course's terms changed: its tasks in a term it left (or in none) move to one of its
-    terms, as if just given the course (M05 §3). Runs after the academics commit, so each move
-    is announced."""
+    """A course's terms changed (M05 §3): its tasks in a term it left move to one of its terms,
+    and those in a list of such a term to the inbox. Runs after the academics commit, so each
+    change is announced."""
     rows = list(
         await ctx.db.scalars(
             select(TasksItem).where(
@@ -1221,22 +1310,22 @@ async def follow_course_terms(ctx: Ctx, course_id: str, program_id: str) -> None
     if not rows:
         return
     program = await academics.get_program_row(ctx, program_id)
-    terms = await term_lookup(ctx, program, [course_id])
-    moved = []
-    for row in rows:
-        term_id = terms.resolve(course_id, row.due_date, row.term_id)
-        if term_id != row.term_id:
-            row.term_id = term_id
-            row.updated_at = ctx.now
-            moved.append(row)
-    if not moved:
-        return
-    await ctx.db.flush()
-    for row in moved:
+    for row in await settle_rows(ctx, program, rows):
         # A term's calendar shows the term's tasks.
         await announce_item(
-            ctx, "updated", row, calendar=row.due_date is not None, changed=["term_id"]
+            ctx, "updated", row, calendar=row.due_date is not None, changed=["term_id", "list_id"]
         )
+
+
+async def settle_account(ctx: Ctx) -> None:
+    """Every task of the user in line with the rule of a task's term (after a backup import,
+    which may hold tasks written before the rule)."""
+    rows = list(await ctx.db.scalars(select(TasksItem).where(TasksItem.user_id == ctx.user_id)))
+    by_program: dict[str, list[TasksItem]] = {}
+    for row in rows:
+        by_program.setdefault(row.program_id, []).append(row)
+    for program_id, group in by_program.items():
+        await settle_rows(ctx, await academics.get_program_row(ctx, program_id), group)
 
 
 async def remove_term(ctx: Ctx, term_id: str) -> None:
@@ -1245,7 +1334,7 @@ async def remove_term(ctx: Ctx, term_id: str) -> None:
     lists = list(await ctx.db.scalars(select(TasksList).where(TasksList.term_id == term_id)))
     for list_row in lists:
         items = await ctx.db.scalars(select(TasksItem).where(TasksItem.list_id == list_row.id))
-        await _to_inbox(ctx, items)
+        await to_inbox(ctx, items)
         await ctx.db.delete(list_row)
     await ctx.db.execute(
         update(TasksItem)
