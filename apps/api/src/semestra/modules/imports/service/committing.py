@@ -15,7 +15,7 @@ from semestra.core.storage import delete_after_commit, get_storage
 from semestra.modules.academics import service as academics
 from semestra.modules.grading import service as grading
 from semestra.modules.imports import dates, deps
-from semestra.modules.imports.build import shared_source_ref, task_source_kind
+from semestra.modules.imports.build import shared_source_ref, written_source_kind
 from semestra.modules.imports.models import ImportsItem, ImportsSession
 from semestra.modules.imports.schemas import (
     CommitInput,
@@ -415,7 +415,7 @@ async def _write_event(c: _Commit, item: ImportsItem) -> dict[str, Any]:
         "term_id": term_id if course_id is None else None,
         "type_code": data.get("type_code"),
         "location": data.get("location"),
-        "source_kind": c.row.source_kind,
+        "source_kind": written_source_kind("event", c.row.source_kind),
         "source_ref": shared_source_ref("event", item.data, item.id, course_id),
     }
     out = await deps.call(
@@ -438,7 +438,7 @@ async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
         "due_time": data.get("due_time") if data.get("due_date") else None,
         "priority": data.get("priority") if data.get("priority") != "none" else None,
         "course_id": course_id,
-        "source_kind": task_source_kind(c.row.source_kind),
+        "source_kind": written_source_kind("task", c.row.source_kind),
         "source_ref": shared_source_ref("task", item.data, item.id, course_id),
     }
     out = await deps.call(

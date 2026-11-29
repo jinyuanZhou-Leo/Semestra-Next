@@ -5,7 +5,8 @@ Subscription links are not exported: their token is a credential. They go with t
 
 Version 1 (up to 1.15) had no sections: each meeting carried its section's type, code,
 instructor and weeks. `_v1_to_v2` groups them into sections the way migration 0037 does.
-Backups made before migration 0081 get the built-in office hours type (`_0081`).
+Backups made before migration 0081 get the built-in office hours type (`_0081`); before 0084,
+events read from a text or timetable image get the source kind `syllabus` (`_0084`).
 """
 
 from typing import Any
@@ -118,6 +119,22 @@ def _0081(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
 
 
 register_reshape("0081", "schedule", _0081)
+
+
+def _0084(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    """Events read from a pasted text or a timetable image get the source kind `syllabus`, as
+    migration 0084 does."""
+    del archive
+    events = [
+        {**e, "source_kind": "syllabus"}
+        if isinstance(e, dict) and e.get("source_kind") in ("text", "timetable_image")
+        else e
+        for e in payload.get("events") or []
+    ]
+    return {**payload, "events": events}
+
+
+register_reshape("0084", "schedule", _0084)
 
 
 ADAPTER = table_adapter(

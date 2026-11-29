@@ -1620,3 +1620,44 @@ async def test_pasted_text_dates_become_tasks_and_events(
         source_meta={"only": "dates"},
     )  # fmt: skip
     assert err["error"]["code"] == "common.validation"
+
+
+async def test_a_date_pasted_after_the_syllabus_updates_the_event_read_from_it(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """Events read from a syllabus, pasted text or a timetable image are one source: the
+    midterm a pasted announcement moves is the syllabus's midterm, not a second one."""
+    from semestra.modules.files.tests.conftest import make_pdf
+
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    course = await api.course(program_id, term_id)
+    fake_ai.append({"important_dates": [
+        {"title": ev("Midterm"), "kind": ev("exam"), "date": ev("2026-03-03")},
+    ]})  # fmt: skip
+    upload = await api.upload("syllabus.pdf", make_pdf(["Midterm: March 3"]), "application/pdf")
+    first = await api.create(
+        program_id, source_kind="syllabus",
+        target={"kind": "course", "course_id": course["id"], "term_id": term_id},
+        upload_ids=[upload],
+    )  # fmt: skip
+    await run_jobs()
+    first = await api.call("GET", f"/imports/{first['id']}")
+    assert [e["data"]["title"] for e in by_type(first, "event")] == ["Midterm"]
+    done = await api.commit(first["id"])
+    assert done["failed"] == 0
+
+    fake_ai.append({"important_dates": [
+        {"title": ev("Midterm"), "kind": ev("exam"), "date": ev("2026-03-05")},
+    ]})  # fmt: skip
+    again = await api.create(
+        program_id, source_kind="text", target={"kind": "course", "course_id": course["id"]},
+        text="Midterm moved to March 5", source_meta={"only": "dates"},
+    )  # fmt: skip
+    await run_jobs()
+    again = await api.call("GET", f"/imports/{again['id']}")
+    assert by_type(again, "event") == []
+    (moved,) = by_type(again, "event_patch")
+    assert moved["data"]["changes"]["date"] == {
+        "old": "2026-03-03", "new": "2026-03-05", "apply": True,
+    }  # fmt: skip
