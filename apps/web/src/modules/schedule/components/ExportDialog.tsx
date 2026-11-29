@@ -431,34 +431,35 @@ function ImagePanel({
 
   return (
     <>
-      <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_36rem]">
-        <figure className="flex min-w-0 flex-col gap-2">
-          <div
-            className={cn(
-              theme,
-              'overflow-hidden rounded-xl border bg-background p-3 text-foreground shadow-xs',
-            )}
-          >
-            {previewSheet ? (
-              <ExportSheet
-                sheet={previewSheet}
-                dayStart={minutes(settings.day_start)}
-                dayEnd={minutes(settings.day_end)}
-                hideCancelled={cancelled === 'hide'}
-                compact
-                brand
-              />
-            ) : null}
-          </div>
-          <figcaption className="text-xs text-muted-foreground">
-            {pages > 1
-              ? m.schedule_export_preview_more({ count: pages })
-              : m.schedule_export_preview()}
-          </figcaption>
-        </figure>
-        {/* The options scroll on their own; the preview beside them stays in view. */}
-        <ScrollArea className="*:data-[slot=scroll-area-viewport]:max-h-[min(40rem,75vh)]">
-          <div className="flex flex-col gap-4 pr-3">
+      {/* A short window scrolls the body between the title and the button (M00 §4.8); the
+          preview stays in view beside the options. */}
+      <ScrollArea>
+        <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_36rem]">
+          <figure className="flex min-w-0 flex-col gap-2 self-start sm:sticky sm:top-0">
+            <div
+              className={cn(
+                theme,
+                'overflow-hidden rounded-xl border bg-background p-3 text-foreground shadow-xs',
+              )}
+            >
+              {previewSheet ? (
+                <ExportSheet
+                  sheet={previewSheet}
+                  dayStart={minutes(settings.day_start)}
+                  dayEnd={minutes(settings.day_end)}
+                  hideCancelled={cancelled === 'hide'}
+                  compact
+                  brand
+                />
+              ) : null}
+            </div>
+            <figcaption className="text-xs text-muted-foreground">
+              {pages > 1
+                ? m.schedule_export_preview_more({ count: pages })
+                : m.schedule_export_preview()}
+            </figcaption>
+          </figure>
+          <div className="flex flex-col gap-4">
             <SettingsGroup>
               {[
                 <SettingRow
@@ -513,7 +514,10 @@ function ImagePanel({
                         value: 'strike',
                         label: m.settings_calendar_cancelled_display_option_strike(),
                       },
-                      { value: 'hide', label: m.settings_calendar_cancelled_display_option_hide() },
+                      {
+                        value: 'hide',
+                        label: m.settings_calendar_cancelled_display_option_hide(),
+                      },
                     ]}
                   />
                 )}
@@ -533,8 +537,8 @@ function ImagePanel({
               </SettingRow>
             </SettingsGroup>
           </div>
-        </ScrollArea>
-      </div>
+        </div>
+      </ScrollArea>
       <DialogFooter>
         <Button
           disabled={busy || (range === 'template' ? timesPending : wanted.length === 0 || !fromDay)}
