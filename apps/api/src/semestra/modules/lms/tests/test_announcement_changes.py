@@ -471,7 +471,7 @@ async def test_a_course_with_many_assignments_still_lists_its_classes_and_events
 
 
 async def test_an_import_of_announcement_changes_is_never_started_by_hand(api: Api):
-    program_id, term_id, course = await _course(api)
+    program_id, _, course = await _course(api)
     target = {"kind": "course", "course_id": course}
     for kind in ("lms_announcement", "lms"):
         await api.call(
