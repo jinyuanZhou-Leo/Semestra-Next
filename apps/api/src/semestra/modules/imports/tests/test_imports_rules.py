@@ -321,7 +321,7 @@ def test_relative_dates():
         ("Monday", date(2026, 1, 19)),
         ("Thursday", date(2026, 1, 15)),
         ("this Friday", date(2026, 1, 16)),
-        ("this Monday", date(2026, 1, 12)),
+        ("this Monday", date(2026, 1, 19)),  # never a day before it was posted
         ("next Thursday", date(2026, 1, 22)),
         ("next week Tuesday", date(2026, 1, 20)),
         ("tomorrow at noon", date(2026, 1, 16)),
@@ -344,6 +344,12 @@ def test_relative_dates():
 def test_days_written_relative_to_when_it_was_posted(text: str, expected: date | None):
     # Posted on Thursday, January 15.
     assert dates.relative(text, date(2026, 1, 15)) == expected
+
+
+@pytest.mark.parametrize("text", ["this Friday", "Friday", "本周五", "这周五"])
+def test_this_weekday_written_on_a_weekend_is_the_coming_one(text: str):
+    # Posted on Sunday, November 29: never the Friday that has gone.
+    assert dates.relative(text, date(2026, 11, 29)) == date(2026, 12, 4)
 
 
 def test_category_and_type_mapping():

@@ -241,7 +241,6 @@ def rhythm(held: Sequence[date], weekday: int, term: TermDates) -> Rhythm:
 
 
 _NEXT_WEEK = re.compile(r"\bnext\s+(?:week\s*)?|下\s*(?:个)?\s*(?:周|星期|礼拜)", re.IGNORECASE)
-_THIS_WEEK = re.compile(r"\bthis\s+|(?:本|这)\s*(?:个)?\s*(?:周|星期|礼拜)", re.IGNORECASE)
 _TODAY = re.compile(r"\btoday\b|\btonight\b|今天|今晚", re.IGNORECASE)
 _TOMORROW = re.compile(r"\btomorrow\b|明天|明晚", re.IGNORECASE)
 _AFTER_TOMORROW = re.compile(r"后天")
@@ -260,9 +259,9 @@ def _names_a_day(text: str) -> bool:
 
 def relative(text: str | None, posted: date) -> date | None:
     """A day written relative to when a message was posted ("tomorrow", "this Friday", "next
-    Monday", "下周三"): an announcement's dates (M09 §4.3). A weekday alone is the next such day
-    from the posting day on. Text that also writes a calendar day or a week of the term is not
-    relative: None."""
+    Monday", "下周三"): an announcement's dates (M09 §4.3). A weekday alone or with "this" is the
+    next such day from the posting day on, never one before it. Text that also writes a calendar
+    day or a week of the term is not relative: None."""
     if not text or _names_a_day(text):
         return None
     if _AFTER_TOMORROW.search(text):
@@ -275,6 +274,5 @@ def relative(text: str | None, posted: date) -> date | None:
     monday = posted - timedelta(days=posted.weekday())
     if _NEXT_WEEK.search(text):
         return monday + timedelta(days=7 + weekday - 1)
-    if _THIS_WEEK.search(text):
-        return monday + timedelta(days=weekday - 1)
+    # "this Friday" or "本周五" written on a weekend is the coming one, not a day already gone.
     return posted + timedelta(days=(weekday - posted.isoweekday()) % 7)
