@@ -92,7 +92,7 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
             "tasks.item.query",
             {
                 "program_id": row.program_id,
-                "source_kind": build.task_source_kind(row.source_kind),
+                "source_kind": build.written_source_kind("task", row.source_kind),
                 "source_refs": list(wanted["task"])[:500],
                 "completed": "include",
                 "limit": 500,
@@ -121,7 +121,7 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
             "schedule.event.list",
             {
                 "program_id": row.program_id,
-                "source_kind": row.source_kind,
+                "source_kind": build.written_source_kind("event", row.source_kind),
                 "source_refs": list(wanted["event"])[:500],
             },
         )
