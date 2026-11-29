@@ -1422,6 +1422,7 @@
   "board_add_card_search": "搜索卡片",
   "board_add_card_none": "没有匹配的卡片",
   "board_add_card_taken": "本页已有",
+  "board_add_card_submit": "添加",
   "board_default_menu": "默认布局",
   "board_default_save": "设为默认布局",
   "board_default_saved": "同类新页面将使用这个布局。",

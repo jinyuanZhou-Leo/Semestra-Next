@@ -1422,6 +1422,7 @@
   "board_add_card_search": "Search cards",
   "board_add_card_none": "No matching cards",
   "board_add_card_taken": "Already on this page",
+  "board_add_card_submit": "Add",
   "board_default_menu": "Default layout",
   "board_default_save": "Use as default layout",
   "board_default_saved": "New pages of this kind will start with this layout.",

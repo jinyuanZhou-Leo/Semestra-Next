@@ -160,6 +160,11 @@ export type CardContribution = {
   settings?: () => Promise<{ default: CardSettings }>
   multiple: boolean
   /**
+   * `false` for a card whose content needs its own saved data (keyed by its instance) and so can't
+   * show itself before it is added: "Add card" previews it as an empty card with its icon.
+   */
+  preview?: false
+  /**
    * Starts the card's main data along with its code when a page shows the board it is on, so it
    * does not wait for the card to mount (like `PageContribution.prefetch`, but not for a hovered
    * link). Only data that does not depend on the card's settings. `scope` is the page's (the

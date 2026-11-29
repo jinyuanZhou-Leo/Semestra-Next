@@ -25,6 +25,7 @@ export default defineModule({
       component: preloadable(() => import('./HabitRingCard')),
       settings: () => import('./schema'),
       multiple: true,
+      preview: false,
     },
   ],
   extensions: {
