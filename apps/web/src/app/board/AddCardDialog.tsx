@@ -1,13 +1,20 @@
 import { useEffect, useState } from 'react'
 import { WheelGesturesPlugin } from 'embla-carousel-wheel-gestures'
-import { SearchX, X } from 'lucide-react'
+import { Plus, SearchX, X } from 'lucide-react'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
-import { Carousel, CarouselContent, CarouselItem, type CarouselApi } from '@/ui/carousel'
+import {
+  Carousel,
+  CarouselContent,
+  CarouselItem,
+  CarouselNext,
+  CarouselPrevious,
+  type CarouselApi,
+} from '@/ui/carousel'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { ScrollArea } from '@/ui/scroll-area'
@@ -124,19 +131,28 @@ function SizeCarousel({
       setApi={setApi}
       plugins={plugins}
       opts={{ startIndex: Math.max(index, 0), duration: 22 }}
-      className="h-full cursor-grab mask-x-from-94% select-none duration-200 animate-in fade-in zoom-in-95 active:cursor-grabbing *:data-[slot=carousel-content]:h-full"
+      className="h-full cursor-grab select-none duration-200 animate-in fade-in zoom-in-95 active:cursor-grabbing *:data-[slot=carousel-content]:h-full *:data-[slot=carousel-content]:mask-x-from-94%"
     >
       <CarouselContent className="ml-0 h-full">
         {card.sizes.map((s) => (
           <CarouselItem
             key={s}
             aria-label={s.toUpperCase()}
-            className="flex items-center justify-center p-6"
+            className={cn(
+              'flex items-center justify-center p-6',
+              card.sizes.length > 1 && 'px-16 pb-16',
+            )}
           >
             <Preview scope={scope} card={card} size={s} />
           </CarouselItem>
         ))}
       </CarouselContent>
+      {card.sizes.length > 1 ? (
+        <>
+          <CarouselPrevious className="left-3 cursor-default shadow-sm disabled:opacity-0" />
+          <CarouselNext className="right-3 cursor-default shadow-sm disabled:opacity-0" />
+        </>
+      ) : null}
     </Carousel>
   )
 }
@@ -280,7 +296,7 @@ export function AddCardDialog({
           </div>
           {card && size ? (
             <div className="flex min-w-0 flex-1 flex-col gap-4">
-              <div className="min-h-0 flex-1 overflow-hidden rounded-2xl bg-muted/60">
+              <div className="relative min-h-0 flex-1 overflow-hidden rounded-2xl bg-muted/60">
                 <SizeCarousel
                   key={card.id}
                   scope={scope}
@@ -288,19 +304,11 @@ export function AddCardDialog({
                   size={size}
                   onSize={(next) => setSized({ card: card.id, size: next })}
                 />
-              </div>
-              <div className="flex items-end gap-4">
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <p className="truncate font-heading font-medium">{card.title()}</p>
-                  {card.description ? (
-                    <p className="line-clamp-2 text-muted-foreground">{card.description()}</p>
-                  ) : null}
-                </div>
                 {card.sizes.length > 1 ? (
                   <ToggleGroup
                     aria-label={m.board_card_size({ card: card.title() })}
                     size="sm"
-                    className={SEGMENTED}
+                    className={cn(SEGMENTED, 'absolute bottom-4 left-1/2 -translate-x-1/2')}
                     value={[size]}
                     onValueChange={(value) =>
                       value[0] && setSized({ card: card.id, size: value[0] as CardSize })
@@ -313,7 +321,16 @@ export function AddCardDialog({
                     ))}
                   </ToggleGroup>
                 ) : null}
-                <Button disabled={taken(card)} onClick={() => onAdd(card, size)}>
+              </div>
+              <div className="flex items-center gap-4">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="truncate font-heading font-medium">{card.title()}</p>
+                  {card.description ? (
+                    <p className="line-clamp-2 text-muted-foreground">{card.description()}</p>
+                  ) : null}
+                </div>
+                <Button size="lg" disabled={taken(card)} onClick={() => onAdd(card, size)}>
+                  {taken(card) ? null : <Plus aria-hidden data-icon="inline-start" />}
                   {taken(card) ? m.board_add_card_taken() : m.board_add_card_submit()}
                 </Button>
               </div>
