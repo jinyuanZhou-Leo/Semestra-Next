@@ -1,38 +1,50 @@
 import { useState } from 'react'
-import { Check, SearchX, X } from 'lucide-react'
+import { SearchX, X } from 'lucide-react'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { ScrollArea } from '@/ui/scroll-area'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import type { BoardKind, CardContribution, CardSize } from '../extensions'
+import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/item'
+import type { BoardKind, CardContribution } from '../extensions'
 import { useModules } from '../registry'
 import { SPANS } from './layout'
 
-/** One grid cell of the silhouette, in rem; cells are 0.25rem apart like the board's gap. */
-const CELL = 1.75
+/** One board cell in the size pictures, in px; cells are 2px apart like the board's gap. */
+const CELL = 12
 
-/** The card's first size as a silhouette on the board's grid, with its icon in the middle. */
-function CardShape({ card }: { card: CardContribution }) {
-  const [w, h] = SPANS[card.sizes[0] as CardSize]
+/**
+ * The sizes a card comes in, each drawn as its shape on the board with the letter the board's size
+ * control uses beneath it. The size the card is added at is drawn in the accent colour.
+ */
+function Sizes({ card }: { card: CardContribution }) {
   return (
-    <span
-      aria-hidden
-      className="flex items-center justify-center rounded-lg bg-background text-muted-foreground shadow-xs ring-1 ring-foreground/10"
-      style={{
-        width: `${w * CELL + (w - 1) * 0.25}rem`,
-        height: `${h * CELL + (h - 1) * 0.25}rem`,
-      }}
-    >
-      <card.icon className="size-4" />
+    <span aria-hidden className="flex shrink-0 items-end gap-3">
+      {card.sizes.map((size) => {
+        const [w, h] = SPANS[size]
+        return (
+          <span key={size} className="flex flex-col items-center gap-1">
+            <span
+              className={cn(
+                'rounded-[3px]',
+                size === card.defaultSize ? 'bg-primary' : 'bg-muted-foreground/30',
+              )}
+              style={{ width: w * CELL + (w - 1) * 2, height: h * CELL + (h - 1) * 2 }}
+            />
+            <span className="text-[10px] leading-none font-medium text-muted-foreground">
+              {size.toUpperCase()}
+            </span>
+          </span>
+        )
+      })}
     </span>
   )
 }
 
-function CardTile({
+function CardRow({
   card,
   taken,
   onAdd,
@@ -41,45 +53,39 @@ function CardTile({
   taken: boolean
   onAdd: (card: CardContribution) => void
 }) {
-  const tile = (
-    <button
-      type="button"
-      aria-disabled={taken || undefined}
-      aria-label={card.title()}
-      onClick={() => {
-        if (!taken) onAdd(card)
-      }}
-      className="group/tile flex w-full flex-col gap-2.5 rounded-2xl p-1.5 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-disabled:cursor-default"
-    >
-      <span className="relative flex h-20 items-center justify-center rounded-xl bg-muted/70 transition-colors group-hover/tile:bg-muted group-aria-disabled/tile:bg-muted/40 group-aria-disabled/tile:opacity-50">
-        <CardShape card={card} />
-        {taken ? (
-          <span className="absolute top-2 right-2 flex size-5 items-center justify-center rounded-full bg-foreground/70 text-background">
-            <Check className="size-3" strokeWidth={3} />
-          </span>
-        ) : null}
-      </span>
-      <span className="min-w-0 px-0.5 group-aria-disabled/tile:opacity-50">
-        <span className="block truncate font-medium">{card.title()}</span>
-        {card.description ? (
-          <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-            {card.description()}
-          </span>
-        ) : null}
-      </span>
-    </button>
-  )
-  if (!taken) return tile
   return (
-    <Tooltip>
-      <TooltipTrigger render={tile} />
-      <TooltipContent>{m.board_add_card_taken()}</TooltipContent>
-    </Tooltip>
+    <Item
+      variant="outline"
+      className="h-full flex-nowrap items-center hover:bg-muted aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
+      render={
+        <button
+          type="button"
+          aria-disabled={taken || undefined}
+          aria-label={card.title()}
+          onClick={() => {
+            if (!taken) onAdd(card)
+          }}
+        />
+      }
+    >
+      <ItemMedia variant="icon" className={cn('self-center', taken && 'opacity-50')}>
+        <card.icon aria-hidden />
+      </ItemMedia>
+      <ItemContent className={cn('min-w-0', taken && 'opacity-50')}>
+        <ItemTitle className="w-full truncate">{card.title()}</ItemTitle>
+        <ItemDescription className="line-clamp-2">
+          {taken ? m.board_add_card_taken() : card.description?.()}
+        </ItemDescription>
+      </ItemContent>
+      <span className={cn(taken && 'opacity-50')}>
+        <Sizes card={card} />
+      </span>
+    </Item>
   )
 }
 
 /**
- * "Add card" (M10 §5.2): the cards of installed modules that fit this board, in module order.
+ * "Add card" (M10 §5.2): the cards of installed modules that fit this board, grouped by module.
  * A card that allows one instance and is already on the board is shown but can't be added. The
  * dialog keeps one height, so searching never resizes it.
  */
@@ -99,16 +105,19 @@ export function AddCardDialog({
 }) {
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
-  const cards = useModules().flatMap((module) =>
-    (module.cards ?? []).filter(
-      (card) =>
-        card.scopes.includes(kind) &&
-        (!needle ||
-          card.title().toLowerCase().includes(needle) ||
-          card.description?.().toLowerCase().includes(needle) ||
-          module.name().toLowerCase().includes(needle)),
-    ),
-  )
+  const groups = useModules()
+    .map((module) => ({
+      module,
+      cards: (module.cards ?? []).filter(
+        (card) =>
+          card.scopes.includes(kind) &&
+          (!needle ||
+            card.title().toLowerCase().includes(needle) ||
+            card.description?.().toLowerCase().includes(needle) ||
+            module.name().toLowerCase().includes(needle)),
+      ),
+    }))
+    .filter((group) => group.cards.length > 0)
 
   return (
     <Dialog
@@ -145,7 +154,7 @@ export function AddCardDialog({
         </InputGroup>
         {/* Keyed by the search: a new one starts at the top, and the bar measures the new list. */}
         <ScrollArea key={needle}>
-          {cards.length === 0 ? (
+          {groups.length === 0 ? (
             <Empty>
               <EmptyHeader>
                 <EmptyMedia variant="icon">
@@ -160,17 +169,26 @@ export function AddCardDialog({
               </EmptyContent>
             </Empty>
           ) : (
-            <ul className="grid grid-cols-2 gap-x-2 gap-y-3 pt-1 pb-4 sm:grid-cols-3">
-              {cards.map((card) => (
-                <li key={card.id}>
-                  <CardTile
-                    card={card}
-                    taken={!card.multiple && present.has(card.id)}
-                    onAdd={onAdd}
-                  />
-                </li>
+            <div className="space-y-5 pt-1 pb-4">
+              {groups.map(({ module, cards }) => (
+                <section key={module.id} aria-label={module.name()}>
+                  <h3 className="mb-2 text-xs font-medium text-muted-foreground">
+                    {module.name()}
+                  </h3>
+                  <ul className="grid gap-2 sm:grid-cols-2">
+                    {cards.map((card) => (
+                      <li key={card.id}>
+                        <CardRow
+                          card={card}
+                          taken={!card.multiple && present.has(card.id)}
+                          onAdd={onAdd}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               ))}
-            </ul>
+            </div>
           )}
         </ScrollArea>
       </DialogContent>

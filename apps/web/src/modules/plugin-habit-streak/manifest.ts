@@ -18,6 +18,7 @@ export default defineModule({
       id: 'habit.ring',
       scopes: ['program', 'term', 'course', 'today'],
       title: m.habit_ring_title,
+      description: m.habit_ring_description,
       icon: Flame,
       sizes: ['s', 'm', 'l'],
       defaultSize: 's',

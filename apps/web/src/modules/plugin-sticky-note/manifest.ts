@@ -15,6 +15,7 @@ export default defineModule({
       id: 'sticky.note',
       scopes: ['program', 'term', 'course', 'today'],
       title: m.sticky_card_title,
+      description: m.sticky_card_description,
       icon: StickyNote,
       sizes: ['s', 'm', 'l', 'xl'],
       defaultSize: 'm',
