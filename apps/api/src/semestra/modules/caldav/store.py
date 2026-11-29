@@ -285,25 +285,33 @@ class Store:
                     }
                 ),
             )
-        if changes:
-            await tasks.update_task(
-                self.ctx, TaskUpdateInput.model_validate({"task_id": task.id, **changes})
-            )
-        if fields.completed != (task.completed_at is not None):
-            await tasks.set_completed(self.ctx, task.id, fields.completed)
+        reopened = task.completed_at is not None and not fields.completed
+        if reopened:
+            # Open first: only an open task takes a repeat.
+            await tasks.set_completed(self.ctx, task.id, False)
         if repeat_changed:
-            await self._set_repeat(task, repeat)
+            # With the date, so a date moved past the old end date arrives with its new end.
+            changes["repeat"] = repeat
+        if changes:
+            await self._apply(task, changes)
+        if fields.completed and task.completed_at is None:
+            await tasks.set_completed(self.ctx, task.id, True)
 
-    async def _set_repeat(self, task: TasksItem, repeat: Repeat | None) -> None:
-        """The device's repeat, unless Semestra holds it elsewhere: an older copy of a task that
-        already made its next one does not start the repeat over (M05 §11)."""
+    async def _apply(self, task: TasksItem, changes: dict[str, object]) -> None:
+        """The device's changes; its repeat only if Semestra does not hold it elsewhere: an older
+        copy of a task that already made its next one does not start the repeat over (M05 §11)."""
         try:
             await tasks.update_task(
-                self.ctx, TaskUpdateInput.model_validate({"task_id": task.id, "repeat": repeat})
+                self.ctx, TaskUpdateInput.model_validate({"task_id": task.id, **changes})
             )
         except AppError as e:
             if e.code != "tasks.repeat_continues":
                 raise
+            rest = {k: v for k, v in changes.items() if k != "repeat"}
+            if rest:
+                await tasks.update_task(
+                    self.ctx, TaskUpdateInput.model_validate({"task_id": task.id, **rest})
+                )
 
     async def _remember(self, task_id: str, uid: str, name: str, kept: str) -> None:
         """Keeps the device's name, UID and text for the task (another task that had this name

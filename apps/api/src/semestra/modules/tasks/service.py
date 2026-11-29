@@ -589,11 +589,8 @@ async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
         )
     due_date, due_time = _resolved_due(row, inp)
     repeat_rule = repeat_text(inp.repeat) if "repeat" in sent else row.repeat_rule
-    if "repeat" not in sent and (
-        due_date is None or (repeat_rule is not None and _ended_before(repeat_rule, due_date))
-    ):
-        # Clearing the date ends the repeat, as it clears the time; so does moving it past the
-        # repeat's end date (M05 §3.4).
+    if due_date is None and "repeat" not in sent:
+        # Clearing the date ends the repeat, as it clears the time.
         repeat_rule = None
     _check_due(due_date, due_time, repeat_rule)
     course_id = inp.course_id if "course_id" in sent else row.course_id

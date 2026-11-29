@@ -44,7 +44,7 @@ import {
 } from '../types'
 import { PRIORITY_NAMES, PriorityMarks } from './priority'
 import { EndRepeatPicker, RepeatMenu } from './RepeatMenu'
-import { fullRepeat, type Repeat, repeatLabel, repeatOnMove } from '../repeat'
+import { fullRepeat, type Repeat, repeatLabel } from '../repeat'
 import { NOTES_MAX, TITLE_MAX } from '../limits'
 
 type Draft = {
@@ -111,7 +111,6 @@ export function TaskDetail({
       ...c,
       due_date,
       due_time: due_time === undefined ? c.due_time : due_time,
-      repeat: repeatOnMove(c.repeat, due_date),
     }))
   }
   const repeatDue = draft.due_date ?? lastDue
@@ -204,6 +203,10 @@ export function TaskDetail({
                       mode="single"
                       selected={draft.due_date ? dayDate(draft.due_date) : undefined}
                       defaultMonth={draft.due_date ? dayDate(draft.due_date) : undefined}
+                      // Not past the repeat's end (M05 §3.4).
+                      disabled={
+                        draft.repeat?.until ? { after: dayDate(draft.repeat.until) } : undefined
+                      }
                       onSelect={(date) => (date ? setDue(isoDay(date)) : set('due_date', null))}
                     />
                   </PopoverContent>

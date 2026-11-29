@@ -17,14 +17,6 @@ export function fullRepeat(repeat: ApiRepeat): Repeat {
 }
 export type Frequency = Repeat['frequency']
 
-/**
- * The repeat once the due date moves to `due`: moving past its end date ends it, as the server
- * does (M05 §3.4), so the end is never before the due date.
- */
-export function repeatOnMove<R extends ApiRepeat>(repeat: R | null, due: string): R | null {
-  return repeat?.until && repeat.until < due ? null : repeat
-}
-
 export const WEEKDAYS: readonly Weekday[] = ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su']
 const WORKDAYS: readonly Weekday[] = ['mo', 'tu', 'we', 'th', 'fr']
 

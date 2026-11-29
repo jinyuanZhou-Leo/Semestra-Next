@@ -674,3 +674,36 @@ async def test_a_reminder_past_its_repeat_end_lands_without_the_repeat(
     )
     assert (await device.request("PUT", f"{inbox}R-9.ics", body)).status_code == 201
     assert (await tasks(client, pid))["Reading"]["repeat"] is None
+
+
+async def test_a_reminder_moved_past_its_repeat_end_comes_in_whole(
+    app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None, clock: Clock
+):
+    s = await setup(client)
+    pid = s["program"]
+    device = await connect(app, client, pid)
+    inbox = (await device.lists())["Inbox"]["href"]
+
+    def put(due: str, until: str) -> bytes:
+        return vtodo(
+            "R-8",
+            "Reading",
+            f"DUE;TZID=America/Toronto:{due}T170000",
+            f"RRULE:FREQ=WEEKLY;UNTIL={until}",
+        )
+
+    assert (
+        await device.request("PUT", f"{inbox}R-8.ics", put("20260116", "20260131T045959Z"))
+    ).status_code == 201
+    # Moved past the end together with a later end: both land.
+    assert (
+        await device.request("PUT", f"{inbox}R-8.ics", put("20260206", "20260228T045959Z"))
+    ).status_code == 204
+    task = (await tasks(client, pid))["Reading"]
+    assert (task["due_date"], task["repeat"]["until"]) == ("2026-02-06", "2026-02-27")
+    # Moved past an end it keeps: the repeat is over.
+    assert (
+        await device.request("PUT", f"{inbox}R-8.ics", put("20260306", "20260228T045959Z"))
+    ).status_code == 204
+    task = (await tasks(client, pid))["Reading"]
+    assert (task["due_date"], task["repeat"]) == ("2026-03-06", None)

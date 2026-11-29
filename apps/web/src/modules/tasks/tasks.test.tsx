@@ -719,7 +719,7 @@ test('a cancelled press (a touch that scrolled) does not keep the row open when 
   expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull()
 })
 
-test('moving the due date past the end of its repeat ends the repeat', async () => {
+test('the due date cannot move past the end of its repeat', async () => {
   items = [
     task({
       id: 't1',
@@ -736,9 +736,15 @@ test('moving the due date past the end of its repeat ends the repeat', async () 
   await waitFor(() => expect(log.updates).toHaveLength(1))
   expect(log.updates[0]).toEqual({ id: 't1', body: { due_date: '2026-01-20' } })
   await userEvent.click(row.getByRole('button', { name: /Jan 20/ }))
-  await pickDay(/January 30/)
-  await waitFor(() => expect(log.updates).toHaveLength(2))
-  expect(log.updates[1]).toEqual({ id: 't1', body: { due_date: '2026-01-30', repeat: null } })
+  const popover = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!
+  expect(within(popover).getByRole('button', { name: /January 23/ })).toHaveProperty(
+    'disabled',
+    false,
+  )
+  expect(within(popover).getByRole('button', { name: /January 30/ })).toHaveProperty(
+    'disabled',
+    true,
+  )
 })
 
 test('the details set and clear when a repeat ends', async () => {
