@@ -78,29 +78,31 @@ function Preview({
             </div>
           </section>
         ) : (
-          <CardFrame
-            scope={scope}
-            card={{
-              id: `preview:${card.id}`,
-              cardId: card.id,
-              size,
-              x: 0,
-              y: 0,
-              positions: [],
-              settings: {},
-            }}
-            contribution={card}
-            editing={false}
-            movable={false}
-            selected={false}
-            toolbarHidden
-            toolbarBelow={false}
-            toolbarStart={false}
-            onSelect={noop}
-            onMove={noop}
-            onResize={noop}
-            onOpenDialog={noop}
-          />
+          <div className="size-full duration-300 animate-in fade-in">
+            <CardFrame
+              scope={scope}
+              card={{
+                id: `preview:${card.id}`,
+                cardId: card.id,
+                size,
+                x: 0,
+                y: 0,
+                positions: [],
+                settings: {},
+              }}
+              contribution={card}
+              editing={false}
+              movable={false}
+              selected={false}
+              toolbarHidden
+              toolbarBelow={false}
+              toolbarStart={false}
+              onSelect={noop}
+              onMove={noop}
+              onResize={noop}
+              onOpenDialog={noop}
+            />
+          </div>
         )}
       </div>
     </div>
@@ -124,6 +126,12 @@ function SizeCarousel({
 }) {
   const [api, setApi] = useState<CarouselApi>()
   const [plugins] = useState(() => [WheelGesturesPlugin()])
+  // Fixed for the carousel's life: Embla re-initialises (and jumps without animating) whenever
+  // its options change, so the start can't follow the size chosen afterwards.
+  const [opts] = useState(() => ({
+    startIndex: Math.max(card.sizes.indexOf(size), 0),
+    duration: 22,
+  }))
   const [stage, setStage] = useState<Box | null>(null)
   const index = card.sizes.indexOf(size)
   const paged = card.sizes.length > 1
@@ -141,15 +149,24 @@ function SizeCarousel({
     observer.observe(element)
     return () => observer.disconnect()
   }
+  // The size whose card is drawn live. It moves only once a slide has come to rest, so mounting
+  // the card (and its data requests) never lands in the middle of the slide animation.
+  const [shown, setShown] = useState(size)
   useEffect(() => {
     if (!api) return
     const select = () => {
       const next = card.sizes[api.selectedScrollSnap()]
       if (next) onSize(next)
     }
+    const settle = () => {
+      const next = card.sizes[api.selectedScrollSnap()]
+      if (next) setShown(next)
+    }
     api.on('select', select)
+    api.on('settle', settle)
     return () => {
       api.off('select', select)
+      api.off('settle', settle)
     }
   }, [api, card, onSize])
   useEffect(() => {
@@ -160,7 +177,7 @@ function SizeCarousel({
       <Carousel
         setApi={setApi}
         plugins={plugins}
-        opts={{ startIndex: Math.max(index, 0), duration: 22 }}
+        opts={opts}
         className="h-full cursor-grab select-none duration-200 animate-in fade-in zoom-in-95 active:cursor-grabbing *:data-[slot=carousel-content]:h-full *:data-[slot=carousel-content]:mask-x-from-94%"
       >
         <CarouselContent className="ml-0 h-full">
@@ -171,7 +188,7 @@ function SizeCarousel({
               className={cn('flex items-center justify-center p-6', paged && 'px-16 pb-16')}
             >
               {fit ? (
-                <Preview scope={scope} card={card} size={s} fit={fit} live={s === size} />
+                <Preview scope={scope} card={card} size={s} fit={fit} live={s === shown} />
               ) : null}
             </CarouselItem>
           ))}
