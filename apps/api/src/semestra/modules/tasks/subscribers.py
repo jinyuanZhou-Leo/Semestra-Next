@@ -15,6 +15,11 @@ async def on_term_deleting(ctx: Ctx, event: Event) -> None:
     await service.remove_term(ctx, event.data["term_id"])
 
 
+@events.subscribe("academics.course.terms_changed")
+async def on_course_terms_changed(ctx: Ctx, event: Event) -> None:
+    await service.follow_course_terms(ctx, event.data["course_id"], event.data["program_id"])
+
+
 @events.subscribe("academics.program.deleting", in_transaction=True)
 async def on_program_deleting(ctx: Ctx, event: Event) -> None:
     await service.remove_program(ctx, event.data["program_id"])

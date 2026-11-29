@@ -289,6 +289,48 @@ async def test_a_backup_with_the_dropped_course_order_still_imports(
     assert "term_course_order" not in done["report"]["imported"]["academics"]
 
 
+async def test_a_restored_task_gets_its_course_term(
+    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs, run_jobs: RunJobs
+) -> None:
+    """A backup from before the rule of a task's term (M05 §3) may hold a course's task in no
+    term (or in one the course is not in): restored, it is in the course's term."""
+    alice = await make_user(email="alice@example.com")
+    await _seed(app, alice)
+    await login_as(client, alice)
+    source = zipfile.ZipFile(io.BytesIO(await _export(client, run_jobs)))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name in source.namelist():
+            data = source.read(name)
+            if name == "data/tasks.json":
+                payload = json.loads(data)
+                for item in payload["items"]:
+                    if item.get("course_id"):
+                        item["term_id"] = None
+                data = json.dumps(payload).encode()
+            z.writestr(name, data)
+
+    bob = await make_user(email="bob@example.com")
+    async with _client(app) as bob_client:
+        await login_as(bob_client, bob)
+        upload_id = (await _upload(bob_client, out.getvalue())).json()["id"]
+        started = await bob_client.post(f"/me/imports/{upload_id}:start", json={"mode": "merge"})
+        assert started.status_code == 200, started.text
+        await run_jobs()
+        assert (await bob_client.get(f"/me/imports/{upload_id}")).json()["status"] == "imported"
+    async with app.state.session_factory() as db:
+        term_id = await db.scalar(select(AcademicsTerm.id).where(AcademicsTerm.user_id == bob.id))
+        restored = list(
+            await db.scalars(
+                select(TasksItem).where(
+                    TasksItem.user_id == bob.id, TasksItem.course_id.is_not(None)
+                )
+            )
+        )
+    assert restored
+    assert all(t.term_id == term_id for t in restored)
+
+
 async def test_merge_into_the_same_account_renames_and_selects_programs(
     app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs, run_jobs: RunJobs
 ) -> None:

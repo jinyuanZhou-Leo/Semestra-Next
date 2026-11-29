@@ -50,6 +50,7 @@ import { type EditFocus, SortableTaskRow, TaskRow } from '../components/TaskRow'
 import { TaskListsColumn, TasksViewMenu, useTaskSelection } from '../components/TaskLists'
 import { type ScrollRequest, VirtualTaskList } from '../components/VirtualTaskList'
 import { newTaskPlace } from '../new-task'
+import { coursesForList } from '../term-rule'
 import {
   useProgramTimezone,
   useProgramToday,
@@ -210,9 +211,15 @@ export default function TasksPage({ scope }: PageProps) {
     setDetailId(id)
   }
   const hideCourse = Boolean(courseId)
+  // The courses a task of each list may have (M05 §3), one array per list so rows stay memoized.
+  const listCourses = new Map(
+    (lists.data?.items ?? []).map((l) => [l.id, coursesForList(courses, l)] as const),
+  )
+  const coursesIn = (listId: string | null | undefined) =>
+    (listId ? listCourses.get(listId) : undefined) ?? courses
   const rowProps = (task: Task) => ({
     task,
-    courses,
+    courses: coursesIn(task.list_id),
     today,
     selected: task.id === selectedId,
     onSelect: setSelectedId,
@@ -289,7 +296,7 @@ export default function TasksPage({ scope }: PageProps) {
       onOpen={openNew}
       onClose={() => setNewKey(null)}
       place={place}
-      courses={courses}
+      courses={coursesIn(place.listId)}
       today={today}
       timezone={timezone}
       hideCourse={hideCourse}

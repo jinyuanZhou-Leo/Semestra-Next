@@ -46,6 +46,7 @@ import { PRIORITY_NAMES, PriorityMarks } from './priority'
 import { EndRepeatPicker, RepeatMenu } from './RepeatMenu'
 import { fullRepeat, type Repeat, repeatLabel } from '../repeat'
 import { NOTES_MAX, TITLE_MAX } from '../limits'
+import { coursesForList, listsForCourse } from '../term-rule'
 
 type Draft = {
   title: string
@@ -138,6 +139,15 @@ export function TaskDetail({
   // An assessment's task follows it: its title, due date and course change in the gradebook.
   const managed = task.assessment_id !== null
   const taskCourse = courses.find((c) => c.id === task.course_id)
+  // Only the combinations the server accepts (M05 §3): the list limits the courses, and back.
+  const courseChoices = coursesForList(
+    courses,
+    lists.find((l) => l.id === draft.list_id),
+  )
+  const listChoices = listsForCourse(
+    lists,
+    courses.find((c) => c.id === draft.course_id),
+  )
   const sections = useExtensions<TaskDetailSection>(TASK_DETAIL_SECTIONS)
   const listName = (list: TaskList) => list.name
   return (
@@ -343,7 +353,7 @@ export function TaskDetail({
               onValueChange={(value) => set('list_id', value)}
               items={[
                 { value: null, label: m.tasks_view_inbox() },
-                ...lists.map((l) => ({ value: l.id, label: listName(l) })),
+                ...listChoices.map((l) => ({ value: l.id, label: listName(l) })),
               ]}
             >
               <SelectTrigger id="task-list" className="w-full">
@@ -352,7 +362,7 @@ export function TaskDetail({
               <SelectContent>
                 <SelectGroup>
                   <SelectItem value={null}>{m.tasks_view_inbox()}</SelectItem>
-                  {lists.map((l) => (
+                  {listChoices.map((l) => (
                     <SelectItem key={l.id} value={l.id}>
                       {listName(l)}
                     </SelectItem>
@@ -376,7 +386,7 @@ export function TaskDetail({
                 onValueChange={(value) => set('course_id', value)}
                 items={[
                   { value: null, label: m.tasks_course_none() },
-                  ...courses.map((c) => ({ value: c.id, label: courseLabel(c) })),
+                  ...courseChoices.map((c) => ({ value: c.id, label: courseLabel(c) })),
                 ]}
               >
                 <SelectTrigger id="task-course" className="w-full">
@@ -390,7 +400,7 @@ export function TaskDetail({
                 <SelectContent>
                   <SelectGroup>
                     <SelectItem value={null}>{m.tasks_course_none()}</SelectItem>
-                    {courses.map((c) => (
+                    {courseChoices.map((c) => (
                       <SelectItem key={c.id} value={c.id}>
                         <CourseOption course={c} />
                       </SelectItem>
