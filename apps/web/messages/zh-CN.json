@@ -3789,6 +3789,9 @@
   "mobile_sync_nothing": "没有待处理的项目",
   "mobile_habits": "习惯",
   "capability_habit_habit_list_title": "查看习惯",
+  "mobile_import_title": "请在电脑上审核导入",
+  "mobile_import_description": "导入的内容需要逐项核对后才会添加。",
+  "mobile_import_ok": "知道了",
   "settings_ai_usage_monthly_limit_usd_label": "每月上限",
   "settings_ai_usage_monthly_limit_usd_description": "本月估算费用达到上限后，后台 AI 暂停。"
 }

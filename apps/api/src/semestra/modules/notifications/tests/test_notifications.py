@@ -3,7 +3,7 @@
 import json
 import os
 from collections.abc import Awaitable, Callable, Iterator
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import http_ece
@@ -19,7 +19,7 @@ from sqlalchemy import select
 from semestra.core.context import system_ctx
 from semestra.core.events import Event, drain, events
 from semestra.modules.auth.models import AuthSession
-from semestra.modules.lms.schemas.dto import Submission
+from semestra.modules.lms.schemas.dto import LmsCalendarEvent, Submission
 from semestra.modules.lms.tests.conftest import FakeProvider
 from semestra.modules.notifications import reminders, texts, webpush
 from semestra.modules.notifications.models import NotificationsDevice, NotificationsReminder
@@ -412,6 +412,12 @@ async def test_an_assignment_to_hand_in_on_the_platform_is_reminded_as_not_submi
     labs[1] = labs[1].model_copy(
         update={"due_at": due, "submission": Submission(submitted_at=clock.now)}
     )
+    # The platform's calendar lists Lab 1 again, at its due time: it is the to-do, named once.
+    fake.events = [
+        LmsCalendarEvent(external_id="e1", external_course_id="101", title="Lab 1", start_at=due),
+        LmsCalendarEvent(external_id="e2", external_course_id="101", title="Office hours",
+                         start_at=due - timedelta(hours=8)),
+    ]  # fmt: skip
     await call(client, "PATCH", "/me/settings/lms", json={"values": {"complete_submitted": False}})
     started = await call(
         client, "POST", f"/courses/{course_id}/lms/imports:assignments",
@@ -430,7 +436,7 @@ async def test_an_assignment_to_hand_in_on_the_platform_is_reminded_as_not_submi
     await reminders.replan_user(app.state, user.id)
     await reminders.send_due(app.state)
     [summary] = received(push, browser)
-    assert summary["title"] == "Today: 1 task due"
+    assert summary["title"] == "Today: 1 event, 1 task due"
     assert summary["body"] == "Due today: APS105H1 · Lab 1"
 
     clock.advance(hours=15)  # 23:00

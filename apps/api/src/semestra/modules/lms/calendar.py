@@ -6,7 +6,7 @@ The course sync's `calendar` stage reads all of a course's events, of any date, 
 `lms_calendar_events`, following the platform's edits and deletions; the `lms.events` calendar
 source reads the stored rows only, so the calendar shows them without asking the platform. How
 the list read is noted in `area_reads["calendar"]` (表 3c). Courses with sync off are left out.
-The events get no reminders: those come from the timetable and the to-dos.
+They are reminded as events (M18): a change here publishes `calendar.changed`, which replans.
 """
 
 from datetime import date, timedelta

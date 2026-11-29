@@ -1,5 +1,6 @@
-"""Reminders (M18 §4): classes, one-off events, to-dos with a due time, the daily summary, and
-those of other modules (`reminder_source`: a habit not checked in yet).
+"""Reminders (M18 §4): classes, one-off events (the user's and the LMS calendar's), to-dos with a
+due time, the daily summary, and those of other modules (`reminder_source`: a habit not checked
+in yet).
 
 Planning reads the calendar (M04 sources) for classes and events and the open to-dos (M05, which
 include the one of each dated assessment) for the next `HORIZON`, and stores one row per reminder;
@@ -25,7 +26,7 @@ from semestra.modules.academics.zone import home_zone
 from semestra.modules.notifications import digest, service, texts
 from semestra.modules.notifications.models import NotificationsDevice, NotificationsReminder
 from semestra.modules.notifications.settings import NotificationsSettings
-from semestra.modules.notifications.sources import CALENDAR
+from semestra.modules.notifications.sources import CALENDAR, once
 from semestra.modules.schedule.calendar import OccurrenceQuery, collect
 from semestra.modules.settings import service as settings_service
 from semestra.modules.tasks import service as tasks
@@ -53,6 +54,8 @@ class _Item:
     title: str
     start_at: datetime
     location: str | None = None
+    course_id: str | None = None
+    source: str | None = None
 
 
 async def _calendar_items(
@@ -60,7 +63,7 @@ async def _calendar_items(
 ) -> list[_Item]:
     q = OccurrenceQuery(program_id, start, end)
     return [
-        _Item(o.id, o.kind, o.title, o.start_at, o.location)
+        _Item(o.id, o.kind, o.title, o.start_at, o.location, o.course_id, o.source)
         for o in await collect(ctx, q, CALENDAR, kinds)  # pyright: ignore[reportArgumentType]
         if not o.all_day and o.status not in ("cancelled", "done")
     ]
@@ -86,7 +89,9 @@ async def _open_tasks(
             continue
         at = datetime.combine(r.due_date, r.due_time, tzinfo=zone)
         if start <= at < end:
-            items.append(_Item(f"tasks.item:{r.id}", "task", r.title, at.astimezone(UTC)))
+            items.append(
+                _Item(f"tasks.item:{r.id}", "task", r.title, at.astimezone(UTC), None, r.course_id)
+            )
     return items
 
 
@@ -161,7 +166,7 @@ async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
             items += await _calendar_items(ctx, program.id, since, end, calendar_kinds)
         if "task" in leads:
             items += await _open_tasks(ctx, program, since, end)
-        for item in items:
+        for item in once(items):
             lead = leads[item.kind]
             fire_at = item.start_at - timedelta(minutes=lead)
             if fire_at < since:

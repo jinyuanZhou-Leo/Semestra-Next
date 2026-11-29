@@ -15,7 +15,7 @@ from semestra.core.context import Ctx
 from semestra.modules.academics.models import AcademicsProgram
 from semestra.modules.grading import service as grading
 from semestra.modules.notifications import service, texts
-from semestra.modules.notifications.sources import CALENDAR
+from semestra.modules.notifications.sources import CALENDAR, once
 from semestra.modules.schedule.calendar import OccurrenceQuery, collect
 from semestra.modules.tasks import service as tasks
 
@@ -53,22 +53,6 @@ async def message(
     today = local.date()
     day_end = datetime.combine(today + timedelta(days=1), time(), tzinfo=zone)
 
-    # Classes and events still to come today.
-    occurrences = [
-        o
-        for o in await collect(
-            ctx,
-            OccurrenceQuery(program.id, ctx.now, day_end),
-            CALENDAR,
-            ("class", "event"),
-        )
-        if o.status not in ("cancelled", "done")
-    ]
-    # All-day classes and events have no time to name and are not counted, as in the reminders.
-    classes = [o for o in occurrences if o.kind == "class" and not o.all_day]
-    events = sum(1 for o in occurrences if o.kind == "event" and not o.all_day)
-    exams: list[_Due] = []
-
     rows = await tasks.program_rows(
         ctx, program.id, open_only=True, due_to=today + timedelta(days=EXAM_DAYS)
     )
@@ -80,6 +64,30 @@ async def message(
     categories = await grading.category_keys(
         ctx, [r.assessment_id for r in rows if r.assessment_id is not None]
     )
+    # Classes and events still to come today; an LMS event that starts with a class or to-do of
+    # its course is that class or to-do (`sources.once`).
+    timed_today = [
+        (r.course_id, datetime.combine(today, r.due_time, tzinfo=zone))
+        for r in rows
+        if r.due_date == today and r.due_time is not None
+    ]
+    occurrences = once(
+        [
+            o
+            for o in await collect(
+                ctx,
+                OccurrenceQuery(program.id, ctx.now, day_end),
+                CALENDAR,
+                ("class", "event"),
+            )
+            if o.status not in ("cancelled", "done")
+        ],
+        timed_today,
+    )
+    # All-day classes and events have no time to name and are not counted, as in the reminders.
+    classes = [o for o in occurrences if o.kind == "class" and not o.all_day]
+    events = sum(1 for o in occurrences if o.kind == "event" and not o.all_day)
+    exams: list[_Due] = []
     due: list[_Due] = []
     overdue = 0
     for r in rows:
