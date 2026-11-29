@@ -138,3 +138,25 @@ async def test_of_calls_saved_together_the_one_that_crosses_tells_open_pages(ai:
         await app.state.ai.drain()
         await drain(app.state)
     assert pushed.count({"type": "ai.usage.limit_reached", "data": {}}) == 1
+
+
+async def test_the_servers_own_provider_is_outside_the_limit(
+    ai: Ai, app: FastAPI, mock: respx.MockRouter
+):
+    """The operator's key is not the user's money: its calls neither count nor pause."""
+    settings = app.state.settings
+    settings.instance_ai_kind = "anthropic"
+    settings.instance_ai_base_url = ANTHROPIC
+    settings.instance_ai_api_key = "sk-instance"
+    settings.instance_ai_chat_model = "claude-sonnet-5-5"
+    route = mock.post(f"{ANTHROPIC}/v1/messages").mock(
+        return_value=anthropic_reply(input_tokens=200_000, output_tokens=20_000)
+    )
+    await add_event(app, ai.user.id, THIS_MONTH, cost_usd_estimate=1.0)
+    await set_limit(ai, 1.0)
+
+    async with ai.ctx() as ctx:
+        await m06.complete(ctx, "chat", HI, source_module="t", background=True)
+    await app.state.ai.drain()
+    assert route.call_count == 1
+    assert (await limit_state(ai))["spent_usd"] == 1.0

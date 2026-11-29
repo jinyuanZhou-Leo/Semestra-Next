@@ -1,20 +1,37 @@
 import type { SyncAnnouncement, SyncItem } from '@semestra/api-client'
-import { ClipboardPlus, Megaphone, Trash2 } from 'lucide-react'
+import { Megaphone } from 'lucide-react'
 import { PanelFold, PanelHeading, PanelRow } from '@/components/StatusPanel'
-import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { ItemGroup } from '@/ui/item'
 import { useAssignmentDetails } from '../assignment/target'
 import type { SyncAnswers } from './answers'
-import { fieldLabel, pendingCount } from './labels'
-import { type CourseOf, fieldIcon, Values } from './rows'
+import { pendingCount } from './labels'
+import { type RowAction, pendingRows } from './pending-rows'
+import type { CourseOf } from './rows'
+
+/** How the panel draws a row's answers (`RowAction.tone`). */
+export const PANEL_VARIANT = { quiet: 'ghost', main: 'outline', danger: 'destructive' } as const
+
+export function PanelActions({ actions }: { actions: RowAction[] }) {
+  return actions.map((action) => (
+    <Button
+      key={action.id}
+      size="xs"
+      variant={PANEL_VARIANT[action.tone]}
+      disabled={action.disabled}
+      onClick={action.run}
+    >
+      {action.label}
+    </Button>
+  ))
+}
 
 /**
- * What waits for the user (M09 §4.1): new assignments to import or ignore, assignments deleted on
- * the platform to keep or delete (after a confirmation), fields both sides changed, and
- * announcements that mention changed dates (M09 §4.3) to review or ignore. An assignment's row
- * opens its details (M09 §7.3).
+ * What waits for the user (M09 §4.1, rows from `pendingRows`): new assignments to import or
+ * ignore, assignments deleted on the platform to keep or delete (after a confirmation), and fields
+ * both sides changed; an assignment's row opens its details (M09 §7.3). Above them, announcements
+ * that mention changed dates (§4.3), to review or ignore (desktop only: the review is).
  */
 export function PendingSection({
   pending,
@@ -44,21 +61,20 @@ export function PendingSection({
   onDelete: (item: SyncItem) => void
   onClose: () => void
 }) {
-  const { busy, leaving } = answers
   const details = useAssignmentDetails()
-  const show = (item: SyncItem) => () => {
-    onClose()
-    details.open(item.course_id, item.external_id)
-  }
   if (pending.length === 0 && announcements.length === 0) return null
+  const rows = pendingRows(pending, { provider, answers, broken, onImport, onDelete })
   return (
     <section className="flex flex-col gap-1">
-      <PanelHeading count={pendingCount({ pending, announcements })}>
+      <PanelHeading count={pendingCount(pending) + announcements.length}>
         {m.lms_sync_pending()}
       </PanelHeading>
       <ItemGroup className="gap-0 has-data-[size=xs]:gap-0">
         {announcements.map((announcement) => (
-          <PanelFold key={announcement.session_id} leaving={leaving(announcement.session_id)}>
+          <PanelFold
+            key={announcement.session_id}
+            leaving={answers.leaving(announcement.session_id)}
+          >
             <PanelRow
               icon={Megaphone}
               title={announcement.title}
@@ -66,121 +82,43 @@ export function PendingSection({
               detail={m.lms_sync_announcement_changes({ count: announcement.changes })}
               onOpen={() => onReview(announcement)}
             >
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={busy}
-                onClick={() => onIgnore(announcement)}
-              >
-                {m.lms_sync_ignore()}
-              </Button>
-              <Button size="xs" variant="outline" onClick={() => onReview(announcement)}>
-                {m.lms_sync_review()}
-              </Button>
+              <PanelActions
+                actions={[
+                  {
+                    id: 'ignore',
+                    label: m.lms_sync_ignore(),
+                    tone: 'quiet',
+                    disabled: answers.busy,
+                    run: () => onIgnore(announcement),
+                  },
+                  {
+                    id: 'review',
+                    label: m.lms_sync_review(),
+                    tone: 'main',
+                    disabled: false,
+                    run: () => onReview(announcement),
+                  },
+                ]}
+              />
             </PanelRow>
           </PanelFold>
         ))}
-        {pending.map((item) =>
-          item.kind === 'new' ? (
-            <PanelFold key={item.id} leaving={leaving(item.id)}>
-              <PanelRow
-                icon={ClipboardPlus}
-                title={item.title}
-                {...course(item.course_id, item.course)}
-                detail={
-                  item.due_at
-                    ? m.lms_sync_panel_new_due({ due: formatDate(item.due_at, { short: true }) })
-                    : m.lms_sync_kind_new()
-                }
-                onOpen={show(item)}
-              >
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => answers.setDismissed([item], true)}
-                >
-                  {m.lms_sync_ignore()}
-                </Button>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={broken}
-                  onClick={() => onImport([item])}
-                >
-                  {m.lms_sync_import()}
-                </Button>
-              </PanelRow>
-            </PanelFold>
-          ) : item.kind === 'removed' ? (
-            <PanelFold key={item.id} leaving={leaving(item.id)}>
-              <PanelRow
-                icon={Trash2}
-                title={item.title}
-                {...course(item.course_id, item.course)}
-                detail={m.lms_sync_removed({ provider })}
-                onOpen={show(item)}
-              >
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => answers.settle(item, 'keep')}
-                >
-                  {m.lms_sync_keep()}
-                </Button>
-                <Button
-                  size="xs"
-                  variant="destructive"
-                  disabled={busy}
-                  onClick={() => onDelete(item)}
-                >
-                  {m.lms_sync_delete()}
-                </Button>
-              </PanelRow>
-            </PanelFold>
-          ) : (
-            (item.conflicts ?? []).map((conflict) => (
-              <PanelFold
-                key={`${item.id}:${conflict.field}`}
-                leaving={leaving(`${item.id}:${conflict.field}`)}
-              >
-                <PanelRow
-                  icon={fieldIcon(conflict.field)}
-                  title={m.lms_sync_change({
-                    title: item.title,
-                    field: fieldLabel(conflict.field),
-                  })}
-                  {...course(item.course_id, item.course)}
-                  detail={
-                    <>
-                      <Values field={conflict.field} from={conflict.mine} to={conflict.platform} />
-                      {conflict.edited ? ` · ${m.lms_sync_yours_changed()}` : null}
-                    </>
-                  }
-                  onOpen={show(item)}
-                >
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => answers.resolveField(item.id, conflict.field, 'mine')}
-                  >
-                    {m.lms_sync_keep()}
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => answers.resolveField(item.id, conflict.field, 'platform')}
-                  >
-                    {m.lms_sync_update()}
-                  </Button>
-                </PanelRow>
-              </PanelFold>
-            ))
-          ),
-        )}
+        {rows.map((row) => (
+          <PanelFold key={row.key} leaving={answers.leaving(row.key)}>
+            <PanelRow
+              icon={row.icon}
+              title={row.title}
+              {...course(row.item.course_id, row.item.course)}
+              detail={row.detail}
+              onOpen={() => {
+                onClose()
+                details.open(row.item.course_id, row.item.external_id)
+              }}
+            >
+              <PanelActions actions={row.actions} />
+            </PanelRow>
+          </PanelFold>
+        ))}
       </ItemGroup>
     </section>
   )

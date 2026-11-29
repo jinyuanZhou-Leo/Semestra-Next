@@ -74,3 +74,41 @@ test('a title with nothing else in it stays as typed', () => {
   expect(read('Hello! world').tokens).toEqual([])
   expect(read('Read chapter 3').tokens).toEqual([])
 })
+
+test('reads "every …" as a repeat, in Chinese and English, and only then', () => {
+  expect(read('每周五 读第 3 章', 'zh-CN')).toMatchObject({
+    title: '读第 3 章',
+    tokens: [{ kind: 'repeat', text: '每周五', repeat: { frequency: 'weekly', weekdays: ['fr'] } }],
+  })
+  expect(read('每两周交周报', 'zh-CN').tokens).toMatchObject([
+    { kind: 'repeat', repeat: { frequency: 'weekly', interval: 2, weekdays: [] } },
+  ])
+  expect(read('problem set every Mon and Wed').tokens).toMatchObject([
+    { kind: 'repeat', repeat: { frequency: 'weekly', weekdays: ['mo', 'we'] } },
+  ])
+  expect(read('quiz every 2 weeks Fri 5pm')).toMatchObject({
+    title: 'quiz',
+    tokens: [
+      { kind: 'repeat', repeat: { interval: 2 } },
+      { kind: 'date', due_date: '2026-11-13', due_time: '17:00' },
+    ],
+  })
+  expect(read('Weekly reading').tokens).toEqual([])
+})
+
+test('reads a time written with the repeat ("every Fri 5pm")', () => {
+  expect(read('lab every Fri 5pm')).toMatchObject({
+    title: 'lab',
+    tokens: [
+      { kind: 'repeat', text: 'every Fri', repeat: { weekdays: ['fr'] } },
+      { kind: 'date', text: '5pm', due_date: '2026-11-13', due_time: '17:00' },
+    ],
+  })
+  expect(read('每周五下午5点 交实验', 'zh-CN')).toMatchObject({
+    title: '交实验',
+    tokens: [
+      { kind: 'repeat', text: '每周五', repeat: { weekdays: ['fr'] } },
+      { kind: 'date', text: '下午5点', due_date: '2026-11-13', due_time: '17:00' },
+    ],
+  })
+})

@@ -172,13 +172,20 @@ async def retry_vectors(ctx: Ctx) -> None:
 
 @periodic("files.read_paused", every=timedelta(hours=6), first_after=timedelta(minutes=10))
 async def read_paused(ctx: Ctx) -> None:
-    """A source's files whose scanned pages were left at the user's monthly AI limit
-    (`FilesDocument.ocr_paused`) are read again once the limit no longer holds them (a new month,
-    a higher limit or none), behind the users' own reads."""
+    """Files of the user's own whose scanned pages were left at the monthly AI limit
+    (`FilesDocument.ocr_paused`: read while a source still kept them) are read again from their
+    stored bytes once the limit no longer holds (a new month, a higher limit or none), behind the
+    users' own reads. A source's files are its sync's to read again
+    (`sources.read_again_if_due`): their bytes are on the source's platform."""
     found = await ctx.db.execute(
         select(FilesItem.user_id, FilesItem.id)
         .join(FilesDocument, FilesDocument.id == FilesItem.active_document_id)
-        .where(FilesItem.doc_status == "ready", FilesDocument.ocr_paused)
+        .where(
+            FilesItem.doc_status == "ready",
+            FilesItem.storage_key.is_not(None),
+            FilesItem.source_kind.is_(None),
+            FilesDocument.ocr_paused,
+        )
     )
     waiting: dict[str, list[str]] = {}
     for user_id, item_id in found.all():
@@ -204,7 +211,7 @@ async def reread_outdated(ctx: Ctx) -> None:
     """The user's own files read by an older version of a reader that needs no model
     (`readers.outdated`) are read again from their stored bytes, behind the users' own reads, so
     a reader's change reaches the files already read. A source's files are its sync's to read
-    again (`sources.read_again_if_outdated`): their bytes are on the source's platform."""
+    again (`sources.read_again_if_due`): their bytes are on the source's platform."""
     found = await ctx.db.execute(
         select(
             FilesItem.user_id, FilesItem.id, FilesItem.mime_type, FilesDocument.parser_fingerprint

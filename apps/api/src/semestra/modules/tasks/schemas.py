@@ -8,6 +8,8 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 Priority = Literal["none", "low", "medium", "high", "urgent"]
 SourceKind = Literal["lms", "syllabus", "agent", "manual"]
+Frequency = Literal["daily", "weekly", "monthly", "yearly"]
+Weekday = Literal["mo", "tu", "we", "th", "fr", "sa", "su"]
 View = Literal["today", "scheduled", "all", "completed", "inbox", "flagged"]
 Sort = Literal["manual", "due", "priority", "created", "title"]
 
@@ -83,6 +85,22 @@ class TaskListOrderInput(BaseModel):
 # --- tasks ----------------------------------------------------------------------------------
 
 
+class Repeat(BaseModel):
+    """How a task repeats. Completing it creates the next task, due on the first repeat date
+    after its due date that is not already past; the completed task keeps no repeat."""
+
+    frequency: Frequency = Field(description="Repeat every day, week, month or year")
+    interval: Annotated[int, Field(ge=1, le=99)] = Field(
+        default=1, description="Every this many days/weeks/months/years"
+    )
+    weekdays: list[Weekday] = Field(
+        default_factory=list,
+        max_length=7,
+        description="Weekly only: the days of the week; empty means the due date's weekday",
+    )
+    until: date | None = Field(default=None, description="Last possible due date; none = forever")
+
+
 class Task(BaseModel):
     id: str
     program_id: str
@@ -97,6 +115,7 @@ class Task(BaseModel):
     flagged: bool
     completed_at: datetime | None
     overdue: bool = Field(description="Unfinished and past its due moment (Program time zone)")
+    repeat: Repeat | None = Field(description="Set on a task that repeats")
     position: float
     source_kind: SourceKind | None
     source_ref: str | None
@@ -121,6 +140,7 @@ TaskField = Literal[
     "flagged",
     "completed_at",
     "overdue",
+    "repeat",
     "position",
     "source_kind",
     "source_ref",
@@ -141,6 +161,7 @@ class TaskFields(BaseModel):
         default=None, description="Priority; omit for the Program's default"
     )
     flagged: bool = Field(default=False, description="Flag the task")
+    repeat: Repeat | None = Field(default=None, description="Repeat the task; needs a due date")
     term_id: Id | None = Field(
         default=None, description="Term; inferred from the course and due date when omitted"
     )
@@ -187,6 +208,9 @@ class TaskUpdateInput(BaseModel):
     due_time: time | None = Field(default=None, description="Due time; null clears it")
     priority: Priority | None = Field(default=None, description="Priority")
     flagged: bool | None = Field(default=None, description="Flag")
+    repeat: Repeat | None = Field(
+        default=None, description="Repeat; needs a due date. Null stops repeating"
+    )
     term_id: Id | None = Field(default=None, description="Term; null clears it")
     course_id: Id | None = Field(default=None, description="Course; null clears it")
     list_id: Id | None = Field(default=None, description="List; null moves to the inbox")

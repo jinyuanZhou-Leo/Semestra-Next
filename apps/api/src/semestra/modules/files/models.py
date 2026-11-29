@@ -159,7 +159,8 @@ class FilesDocument(Base, OwnedMixin):
     # Pages that needed OCR but had no vision model (the UI suggests configuring AI).
     ocr_skipped_pages: Mapped[int] = mapped_column(Integer, default=0)
     # Those pages were left because the user's monthly AI limit was reached (M06 §7.1): the file
-    # is read again once it lifts (`jobs.read_paused`).
+    # is read again once it lifts, by its source's next sync (`sources.read_again_if_due`), or
+    # from its stored bytes once it is the user's own (`jobs.read_paused`).
     ocr_paused: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
 

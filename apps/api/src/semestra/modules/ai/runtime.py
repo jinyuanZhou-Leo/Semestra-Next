@@ -95,7 +95,7 @@ class AiRuntime:
 
         async def write(db: Any) -> bool:
             db.add(event)
-            if not cost or user_id is None:
+            if not cost or user_id is None or event.instance:
                 return False
             from semestra.core.context import system_ctx
             from semestra.modules.ai import usage_limit

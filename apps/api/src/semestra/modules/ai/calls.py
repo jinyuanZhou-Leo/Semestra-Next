@@ -159,6 +159,7 @@ def _finish(
             output_tokens=usage.output_tokens,
             cached_tokens=usage.cached_tokens,
             cost_usd_estimate=cost,
+            instance=ep.provider_id is None,
             duration_ms=duration_ms,
             status="error" if error else "ok",
             error_code=error_code,
@@ -338,7 +339,7 @@ async def complete_with(
     (`_no_reasoning`), and a reply cut off at the output limit raises `ai.output_truncated`
     instead of passing for the whole answer."""
     if background:
-        await usage_limit.check_background(ctx)
+        await usage_limit.check_background(ctx, resolved.endpoint)
     prepared = await _prepare_messages(resolved, messages, rasterize)
     call = _Call(ctx, resolved, source_module, source_ref, time.monotonic(), prepared)
     history = convert.to_messages(prepared)
@@ -436,7 +437,7 @@ async def structured_with[T: BaseModel](
     background: bool = False,
 ) -> tuple[T, Usage]:
     if background:
-        await usage_limit.check_background(ctx)
+        await usage_limit.check_background(ctx, resolved.endpoint)
     prepared = await _prepare_messages(resolved, messages, rasterize)
     call = _Call(ctx, resolved, source_module, source_ref, time.monotonic(), prepared)
     history = convert.to_messages(prepared)
@@ -533,10 +534,10 @@ async def embed(
             vectors=vectors,
             provider_kind="local",
         )
-    if background:
-        await usage_limit.check_background(ctx)
     resolved = await resolve_provider(ctx, "embedding")
     ep = resolved.endpoint
+    if background:
+        await usage_limit.check_background(ctx, ep)
     rt = runtime(ctx.state)
     key = (ep.base_url, ep.provider_id)
     vectors: list[list[float]] = []

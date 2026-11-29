@@ -1182,6 +1182,131 @@ export const AssessmentSchema = {
     title: 'Assessment'
 } as const;
 
+export const AssessmentCandidateSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        course_id: {
+            type: 'string',
+            title: 'Course Id'
+        },
+        course_code: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Course Code'
+        },
+        course_title: {
+            type: 'string',
+            title: 'Course Title'
+        },
+        in_current_term: {
+            type: 'boolean',
+            title: 'In Current Term',
+            description: 'The course runs in the current term'
+        },
+        title: {
+            type: 'string',
+            title: 'Title'
+        },
+        category_id: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Category Id'
+        },
+        category_name: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Category Name'
+        },
+        due_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due At'
+        },
+        weight: {
+            type: 'number',
+            title: 'Weight'
+        },
+        score_percentage: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Score Percentage'
+        },
+        score: {
+            type: 'number',
+            title: 'Score',
+            description: 'Match quality from 0 to 1'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'course_id',
+        'course_code',
+        'course_title',
+        'in_current_term',
+        'title',
+        'category_id',
+        'category_name',
+        'due_at',
+        'weight',
+        'score_percentage',
+        'score'
+    ],
+    title: 'AssessmentCandidate'
+} as const;
+
+export const AssessmentCandidatesSchema = {
+    properties: {
+        items: {
+            items: {
+                $ref: '#/components/schemas/AssessmentCandidate'
+            },
+            type: 'array',
+            title: 'Items',
+            description: 'Best match first'
+        }
+    },
+    type: 'object',
+    required: [
+        'items'
+    ],
+    title: 'AssessmentCandidates'
+} as const;
+
 export const AssessmentCategorySchema = {
     properties: {
         id: {
@@ -9131,6 +9256,18 @@ export const FileMatchSchema = {
             type: 'string',
             title: 'Course Id'
         },
+        folder_id: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Folder Id',
+            description: 'Folder it is in; none at the course\'s top level'
+        },
         display_name: {
             type: 'string',
             title: 'Display Name'
@@ -9156,6 +9293,7 @@ export const FileMatchSchema = {
     required: [
         'id',
         'course_id',
+        'folder_id',
         'display_name',
         'mime_type',
         'updated_at'
@@ -10208,6 +10346,23 @@ export const HTTPValidationErrorSchema = {
     title: 'HTTPValidationError'
 } as const;
 
+export const HabitListSchema = {
+    properties: {
+        items: {
+            items: {
+                $ref: '#/components/schemas/HabitSummary'
+            },
+            type: 'array',
+            title: 'Items'
+        }
+    },
+    type: 'object',
+    required: [
+        'items'
+    ],
+    title: 'HabitList'
+} as const;
+
 export const HabitStreakGetSchema = {
     properties: {
         goal: {
@@ -10281,6 +10436,46 @@ export const HabitStreakGetSchema = {
         'checked_today'
     ],
     title: 'HabitStreakGet'
+} as const;
+
+export const HabitSummarySchema = {
+    properties: {
+        instance_id: {
+            type: 'string',
+            title: 'Instance Id'
+        },
+        name: {
+            type: 'string',
+            title: 'Name',
+            description: 'What the user named the habit; empty when unnamed'
+        },
+        icon: {
+            type: 'string',
+            title: 'Icon'
+        },
+        color: {
+            type: 'string',
+            title: 'Color'
+        },
+        show_toast: {
+            type: 'boolean',
+            title: 'Show Toast',
+            description: 'Whether reaching a streak milestone is announced'
+        },
+        stats: {
+            $ref: '#/components/schemas/HabitStreakGet'
+        }
+    },
+    type: 'object',
+    required: [
+        'instance_id',
+        'name',
+        'icon',
+        'color',
+        'show_toast',
+        'stats'
+    ],
+    title: 'HabitSummary'
 } as const;
 
 export const HealthSchema = {
@@ -17820,6 +18015,67 @@ export const RemovedSchema = {
     title: 'Removed'
 } as const;
 
+export const RepeatSchema = {
+    properties: {
+        frequency: {
+            type: 'string',
+            enum: [
+                'daily',
+                'weekly',
+                'monthly',
+                'yearly'
+            ],
+            title: 'Frequency',
+            description: 'Repeat every day, week, month or year'
+        },
+        interval: {
+            type: 'integer',
+            maximum: 99,
+            minimum: 1,
+            title: 'Interval',
+            description: 'Every this many days/weeks/months/years',
+            default: 1
+        },
+        weekdays: {
+            items: {
+                type: 'string',
+                enum: [
+                    'mo',
+                    'tu',
+                    'we',
+                    'th',
+                    'fr',
+                    'sa',
+                    'su'
+                ]
+            },
+            type: 'array',
+            maxItems: 7,
+            title: 'Weekdays',
+            description: 'Weekly only: the days of the week; empty means the due date\'s weekday'
+        },
+        until: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Until',
+            description: 'Last possible due date; none = forever'
+        }
+    },
+    type: 'object',
+    required: [
+        'frequency'
+    ],
+    title: 'Repeat',
+    description: 'How a task repeats. Completing it creates the next task, due on the first repeat date\nafter its due date that is not already past; the completed task keeps no repeat.'
+} as const;
+
 export const ResolvedSettingsSchema = {
     properties: {
         namespace: {
@@ -21853,6 +22109,17 @@ export const TaskSchema = {
             title: 'Overdue',
             description: 'Unfinished and past its due moment (Program time zone)'
         },
+        repeat: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Repeat'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Set on a task that repeats'
+        },
         position: {
             type: 'number',
             title: 'Position'
@@ -21923,6 +22190,7 @@ export const TaskSchema = {
         'flagged',
         'completed_at',
         'overdue',
+        'repeat',
         'position',
         'source_kind',
         'source_ref',
@@ -21931,6 +22199,108 @@ export const TaskSchema = {
         'updated_at'
     ],
     title: 'Task'
+} as const;
+
+export const TaskCandidateSchema = {
+    properties: {
+        task_id: {
+            type: 'string',
+            title: 'Task Id'
+        },
+        title: {
+            type: 'string',
+            title: 'Title'
+        },
+        course_id: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Course Id'
+        },
+        due_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Date'
+        },
+        completed: {
+            type: 'boolean',
+            title: 'Completed'
+        },
+        source_kind: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'lms',
+                        'syllabus',
+                        'agent',
+                        'manual'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Source Kind'
+        },
+        assessment_id: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Assessment Id',
+            description: 'Set when title, due date and course follow a gradebook assessment'
+        },
+        score: {
+            type: 'number',
+            title: 'Score'
+        }
+    },
+    type: 'object',
+    required: [
+        'task_id',
+        'title',
+        'course_id',
+        'due_date',
+        'completed',
+        'source_kind',
+        'assessment_id',
+        'score'
+    ],
+    title: 'TaskCandidate'
+} as const;
+
+export const TaskCandidatesSchema = {
+    properties: {
+        items: {
+            items: {
+                $ref: '#/components/schemas/TaskCandidate'
+            },
+            type: 'array',
+            title: 'Items'
+        }
+    },
+    type: 'object',
+    required: [
+        'items'
+    ],
+    title: 'TaskCandidates'
 } as const;
 
 export const TaskClearInputBodySchema = {
@@ -22139,6 +22509,17 @@ export const TaskCreateInputBodySchema = {
             description: 'Flag the task',
             default: false
         },
+        repeat: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Repeat'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Repeat the task; needs a due date'
+        },
         term_id: {
             anyOf: [
                 {
@@ -22337,6 +22718,17 @@ export const TaskFieldsSchema = {
             title: 'Flagged',
             description: 'Flag the task',
             default: false
+        },
+        repeat: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Repeat'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Repeat the task; needs a due date'
         },
         term_id: {
             anyOf: [
@@ -22827,6 +23219,17 @@ export const TaskUpdateInputBodySchema = {
             ],
             title: 'Flagged',
             description: 'Flag'
+        },
+        repeat: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Repeat'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Repeat; needs a due date. Null stops repeating'
         },
         term_id: {
             anyOf: [

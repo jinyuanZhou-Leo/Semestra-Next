@@ -42,15 +42,13 @@ export function formatValue(field: string, value: unknown): string {
 
 /**
  * How many answers wait: one per field asked about, one per removed or new item (what the sync
- * counts, M09 §4.1), one per announcement whose changes wait for review (§4.3).
+ * counts, M09 §4.1). The desktop adds one per announcement whose changes wait for review
+ * (§4.3), which is reviewed on a computer only.
  */
-export function pendingCount(status: {
-  pending: readonly SyncItem[]
-  announcements: readonly SyncAnnouncement[]
-}): number {
-  return status.pending.reduce(
+export function pendingCount(items: readonly SyncItem[]): number {
+  return items.reduce(
     (n, item) => n + (item.kind === 'conflict' ? (item.conflicts ?? []).length : 1),
-    status.announcements.length,
+    0,
   )
 }
 

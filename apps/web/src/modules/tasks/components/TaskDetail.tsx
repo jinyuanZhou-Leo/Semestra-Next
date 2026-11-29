@@ -1,5 +1,5 @@
 import type { Course, Task, TaskList } from '@semestra/api-client'
-import { CalendarDays, Clock2, Trash2, X } from 'lucide-react'
+import { CalendarDays, Clock2, Repeat2, Trash2, X } from 'lucide-react'
 import { Suspense, useState } from 'react'
 import { useHotkey } from '@/app/hotkeys'
 import { useExtensions } from '@/app/registry'
@@ -41,6 +41,8 @@ import {
   type TaskDetailSection,
 } from '../types'
 import { PRIORITY_NAMES, PriorityMarks } from './priority'
+import { RepeatMenu } from './RepeatMenu'
+import { fullRepeat, type Repeat, repeatText } from '../repeat'
 import { NOTES_MAX, TITLE_MAX } from '../limits'
 
 type Draft = {
@@ -48,6 +50,7 @@ type Draft = {
   notes: string
   due_date: string | null
   due_time: string | null
+  repeat: Repeat | null
   priority: Priority
   flagged: boolean
   list_id: string | null
@@ -60,6 +63,7 @@ function draftOf(task: Task): Draft {
     notes: task.notes,
     due_date: task.due_date,
     due_time: task.due_time?.slice(0, 5) ?? null,
+    repeat: task.repeat ? fullRepeat(task.repeat) : null,
     priority: task.priority,
     flagged: task.flagged,
     list_id: task.list_id,
@@ -89,7 +93,11 @@ export function TaskDetail({
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const base = draftOf(task)
-  const dirty = (Object.keys(base) as (keyof Draft)[]).some((key) => base[key] !== draft[key])
+  const changed = (key: keyof Draft) =>
+    key === 'repeat'
+      ? JSON.stringify(base.repeat) !== JSON.stringify(draft.repeat)
+      : base[key] !== draft[key]
+  const dirty = (Object.keys(base) as (keyof Draft)[]).some(changed)
   const valid = draft.title.trim().length > 0
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }))
@@ -99,9 +107,13 @@ export function TaskDetail({
     setSaving(true)
     const body: Record<string, unknown> = {}
     for (const key of Object.keys(base) as (keyof Draft)[]) {
-      if (base[key] !== draft[key]) body[key] = key === 'title' ? draft.title.trim() : draft[key]
+      if (changed(key)) body[key] = key === 'title' ? draft.title.trim() : draft[key]
     }
-    if (draft.due_date === null) delete body.due_time
+    // Clearing the date clears the time and the repeat with it.
+    if (draft.due_date === null) {
+      delete body.due_time
+      delete body.repeat
+    }
     const saved = (await actions.update(task.id, body)) !== undefined
     setSaving(false)
     // Saving finishes the edit; on failure the panel stays open with the changes (the error toasts).
@@ -204,7 +216,12 @@ export function TaskDetail({
                           size="icon"
                           aria-label={m.tasks_due_clear()}
                           onClick={() =>
-                            setDraft((c) => ({ ...c, due_date: null, due_time: null }))
+                            setDraft((c) => ({
+                              ...c,
+                              due_date: null,
+                              due_time: null,
+                              repeat: null,
+                            }))
                           }
                         />
                       }
@@ -230,6 +247,20 @@ export function TaskDetail({
               </div>
             </Field>
           )}
+          {!managed && draft.due_date && task.completed_at === null ? (
+            <Field>
+              <FieldLabel>{m.tasks_repeat_field()}</FieldLabel>
+              <RepeatMenu
+                repeat={draft.repeat}
+                dueDate={draft.due_date}
+                onChange={(repeat) => set('repeat', repeat)}
+                trigger={<Button variant="outline" className="justify-start font-normal" />}
+              >
+                <Repeat2 aria-hidden />
+                {draft.repeat ? repeatText(draft.repeat) : m.tasks_repeat_none()}
+              </RepeatMenu>
+            </Field>
+          ) : null}
           <Field>
             <FieldLabel>{m.tasks_priority_field()}</FieldLabel>
             <ToggleGroup
