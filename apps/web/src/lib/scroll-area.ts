@@ -5,3 +5,10 @@
  */
 export const FRAMED_SCROLLBAR =
   '**:data-[slot=scroll-area-scrollbar]:my-2 **:data-[slot=scroll-area-scrollbar]:h-auto **:data-[slot=scroll-area-thumb]:bg-muted-foreground/40'
+
+/**
+ * A `ScrollArea` for the items of a dropdown menu that can grow long: put it inside
+ * `DropdownMenuContent` around the items, so the scrollbar sits inside the menu's rounded padding
+ * instead of against its edge.
+ */
+export const MENU_SCROLL = '[&>[data-slot=scroll-area-viewport]]:max-h-72'

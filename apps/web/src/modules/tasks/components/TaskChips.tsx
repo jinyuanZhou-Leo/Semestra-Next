@@ -19,6 +19,8 @@ import {
 } from '@/ui/dropdown-menu'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { TIME_INPUT } from '@/lib/time-input'
+import { MENU_SCROLL } from '@/lib/scroll-area'
+import { ScrollArea } from '@/ui/scroll-area'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { dayDate, isoDay } from '@/lib/day'
 import { dueLabel } from '../due'
@@ -219,12 +221,14 @@ export function TaskChips({
               {course ? courseLabel(course) : m.tasks_course_label()}
             </span>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
-            <CourseMenuItems
-              courseId={task.course_id}
-              courses={courses}
-              onPick={(courseId) => onChange({ course_id: courseId })}
-            />
+          <DropdownMenuContent align="start">
+            <ScrollArea className={MENU_SCROLL}>
+              <CourseMenuItems
+                courseId={task.course_id}
+                courses={courses}
+                onPick={(courseId) => onChange({ course_id: courseId })}
+              />
+            </ScrollArea>
           </DropdownMenuContent>
         </DropdownMenu>
       )}

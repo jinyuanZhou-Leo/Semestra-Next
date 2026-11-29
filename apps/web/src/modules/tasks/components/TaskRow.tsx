@@ -31,6 +31,8 @@ import { MotionLi, useRowPresence } from './presence'
 import { RepeatMark } from './RepeatMark'
 import { dueLabel } from '../due'
 import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
+import { MENU_SCROLL } from '@/lib/scroll-area'
+import { ScrollArea } from '@/ui/scroll-area'
 import { TaskLinks } from './TaskLinks'
 import { PRIORITY_NAMES, PriorityMarks, TaskPriority } from './priority'
 import { CourseMenuItems, TaskChips } from './TaskChips'
@@ -213,12 +215,14 @@ function CourseTag({
       >
         {dot}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="max-h-72 overflow-y-auto">
-        <CourseMenuItems
-          courseId={task.course_id}
-          courses={courses}
-          onPick={(courseId) => void actions.update(task.id, { course_id: courseId })}
-        />
+      <DropdownMenuContent align="end">
+        <ScrollArea className={MENU_SCROLL}>
+          <CourseMenuItems
+            courseId={task.course_id}
+            courses={courses}
+            onPick={(courseId) => void actions.update(task.id, { course_id: courseId })}
+          />
+        </ScrollArea>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -407,30 +411,6 @@ export const TaskRow = memo(function TaskRow({
       </div>
       {/* Revealed on hover, focus, selection or editing; always shown where there is no hover (touch). */}
       <div className="flex shrink-0 items-center opacity-0 group-hover/row:opacity-100 group-data-selected/row:opacity-100 group-data-editing/row:opacity-100 focus-within:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100">
-        {/* While open, the flag chip under the title takes its place. */}
-        {editing ? null : (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={task.flagged ? m.tasks_unflag() : m.tasks_flag()}
-                  aria-pressed={task.flagged}
-                  className="text-muted-foreground"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    void actions.update(task.id, { flagged: !task.flagged })
-                  }}
-                />
-              }
-            >
-              <Flag aria-hidden className={cn(task.flagged && 'fill-current text-primary')} />
-            </TooltipTrigger>
-            <TooltipContent>{task.flagged ? m.tasks_unflag() : m.tasks_flag()}</TooltipContent>
-          </Tooltip>
-        )}
         <RowMenu
           task={task}
           onEdit={() => onEdit(task.id)}
@@ -465,7 +445,7 @@ function RowMenu({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-xs"
+                  size="icon-sm"
                   aria-label={label}
                   className="text-muted-foreground"
                   onClick={(event) => event.stopPropagation()}
@@ -483,6 +463,12 @@ function RowMenu({
           <DropdownMenuItem onClick={onEdit}>
             <PanelRight aria-hidden />
             {m.tasks_edit_details()}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => void actions.update(task.id, { flagged: !task.flagged })}
+          >
+            <Flag aria-hidden />
+            {task.flagged ? m.tasks_unflag() : m.tasks_flag()}
           </DropdownMenuItem>
           <TaskLinks task={task} shape="item" />
           <DropdownMenuSub>
