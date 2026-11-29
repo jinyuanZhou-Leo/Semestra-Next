@@ -1417,6 +1417,26 @@ async def test_a_moved_deadline_a_repeating_to_do_cannot_take_fails_alone(
     }
 
 
+async def test_days_pasted_text_writes_relative_to_now_are_worked_out_here(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """ "This Friday" is worked out from the Program's today (Thursday 2026-01-15), as an
+    announcement's days are, not taken from the model's arithmetic."""
+    program_id = await api.program()
+    course = await api.course(program_id, await api.term(program_id))
+    fake_ai.append({"important_dates": [
+        {"title": ev("Lab 2 report"), "kind": ev("deadline"),
+         "date_text": ev("this Friday"), "date": ev("2026-01-23")},
+    ]})  # fmt: skip
+    session = await api.create(
+        program_id, source_kind="text", target={"kind": "course", "course_id": course["id"]},
+        text="Lab 2 report is due this Friday.", source_meta={"only": "dates"},
+    )  # fmt: skip
+    await run_jobs()
+    (task,) = by_type(await api.call("GET", f"/imports/{session['id']}"), "task")
+    assert task["data"]["due_date"] == "2026-01-16"
+
+
 async def test_pasted_text_dates_become_tasks_and_events(
     api: Api, fake_ai: list[dict[str, Any]], run_jobs
 ):
