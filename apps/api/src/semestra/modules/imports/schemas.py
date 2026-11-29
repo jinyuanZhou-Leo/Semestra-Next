@@ -13,7 +13,9 @@ from pydantic_core import PydanticCustomError
 
 from semestra.modules.academics.schemas import Credits, Id, Instructor
 
-SourceKind = Literal["ics", "syllabus", "timetable_image", "lms", "text", "agent"]
+SourceKind = Literal[
+    "ics", "syllabus", "timetable_image", "lms", "lms_announcement", "text", "agent"
+]
 SessionStatus = Literal[
     "extracting",
     "waiting_files",
@@ -34,6 +36,8 @@ ItemType = Literal[
     "course_patch",
     "task_patch",
     "event_patch",
+    "assessment_patch",
+    "class_change",
 ]
 Decision = Literal["accept", "reject", "pending"]
 Confidence = Literal["high", "medium", "low"]
@@ -111,6 +115,7 @@ class CoursePatchData(BaseModel):
 
 
 TaskPatchField = Literal["title", "due_date", "due_time"]
+AssessmentPatchField = Literal["due_date", "due_time"]
 EventPatchField = Literal["title", "date", "start_time", "end_time", "location"]
 
 
@@ -130,6 +135,34 @@ class EventPatchData(BaseModel):
     event_id: Id = Field(description="The existing event")
     label: Annotated[str, Field(max_length=200)] = Field(description="Its title as it is now")
     changes: dict[EventPatchField, FieldChange] = Field(description="Changed fields by name")
+
+
+class AssessmentPatchData(BaseModel):
+    """A new deadline for an assessment of the course, read from an announcement (M09 §4.3)."""
+
+    assessment_id: Id = Field(description="The existing assessment")
+    label: Annotated[str, Field(max_length=200)] = Field(description="Its name as it is now")
+    changes: dict[AssessmentPatchField, FieldChange] = Field(description="Changed fields by name")
+
+
+class ClassChangeData(BaseModel):
+    """One class of a weekly class time cancelled or moved, read from an announcement
+    (M09 §4.3); written as a change of that day (M04)."""
+
+    meeting_id: Id = Field(description="The weekly class time")
+    label: Annotated[str, Field(max_length=200)] = Field(
+        description="The class, as the review shows it ('LEC0101 · Thu')"
+    )
+    original_date: Day = Field(description="The class day that changes")
+    cancelled: bool = Field(default=False, description="No class that day")
+    # Moved: the class's new day, times and place (the meeting's own when not sent).
+    new_date: Day | None = Field(default=None, description="Moved to this day")
+    start_time: time | None = Field(default=None, description="New start time")
+    end_time: time | None = Field(default=None, description="New end time")
+    location: Text200 | None = Field(default=None, description="New room or place")
+    before: dict[str, Any] = Field(
+        default_factory=dict, description="The class's times and place, shown as the old values"
+    )
 
 
 class MeetingData(BaseModel):
@@ -268,6 +301,8 @@ DATA_MODELS: dict[str, type[BaseModel]] = {
     "course_patch": CoursePatchData,
     "task_patch": TaskPatchData,
     "event_patch": EventPatchData,
+    "assessment_patch": AssessmentPatchData,
+    "class_change": ClassChangeData,
     "meeting": MeetingData,
     "event": EventData,
     "category": CategoryData,
@@ -608,6 +643,14 @@ class EventPatchFields(EventPatchData, _Strict):
     pass
 
 
+class AssessmentPatchFields(AssessmentPatchData, _Strict):
+    pass
+
+
+class ClassChangeFields(ClassChangeData, _Strict):
+    pass
+
+
 class MeetingFields(MeetingData, _Strict):
     pass
 
@@ -634,6 +677,8 @@ STRICT_MODELS: dict[str, type[BaseModel]] = {
     "course_patch": CoursePatchFields,
     "task_patch": TaskPatchFields,
     "event_patch": EventPatchFields,
+    "assessment_patch": AssessmentPatchFields,
+    "class_change": ClassChangeFields,
     "meeting": MeetingFields,
     "event": EventFields,
     "category": CategoryFields,

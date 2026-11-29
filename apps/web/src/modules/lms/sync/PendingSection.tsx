@@ -1,4 +1,5 @@
-import type { SyncItem } from '@semestra/api-client'
+import type { SyncAnnouncement, SyncItem } from '@semestra/api-client'
+import { Megaphone } from 'lucide-react'
 import { PanelFold, PanelHeading, PanelRow } from '@/components/StatusPanel'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -29,10 +30,15 @@ export function PanelActions({ actions }: { actions: RowAction[] }) {
 /**
  * What waits for the user (M09 §4.1, rows from `pendingRows`): new assignments to import or
  * ignore, assignments deleted on the platform to keep or delete (after a confirmation), and fields
- * both sides changed. A row opens the assignment's details (M09 §7.3).
+ * both sides changed; an assignment's row opens its details (M09 §7.3). Above them, announcements
+ * that mention changed dates (§4.3), to review (desktop only, as the review is): the review is
+ * where they are imported or, after a confirmation, discarded. There is no "Ignore" here, as an
+ * announcement's changes are not read again once discarded.
  */
 export function PendingSection({
   pending,
+  announcements,
+  onReview,
   provider,
   broken,
   answers,
@@ -42,6 +48,9 @@ export function PendingSection({
   onClose,
 }: {
   pending: readonly SyncItem[]
+  announcements: readonly SyncAnnouncement[]
+  /** Opens the review of an announcement's changes. */
+  onReview: (announcement: SyncAnnouncement) => void
   provider: string
   /** The connection is broken: nothing can be imported. */
   broken: boolean
@@ -52,12 +61,40 @@ export function PendingSection({
   onClose: () => void
 }) {
   const details = useAssignmentDetails()
-  if (pending.length === 0) return null
+  if (pending.length === 0 && announcements.length === 0) return null
   const rows = pendingRows(pending, { provider, answers, broken, onImport, onDelete })
   return (
     <section className="flex flex-col gap-1">
-      <PanelHeading count={pendingCount(pending)}>{m.lms_sync_pending()}</PanelHeading>
+      <PanelHeading count={pendingCount(pending) + announcements.length}>
+        {m.lms_sync_pending()}
+      </PanelHeading>
       <ItemGroup className="gap-0 has-data-[size=xs]:gap-0">
+        {announcements.map((announcement) => (
+          <PanelFold
+            key={announcement.session_id}
+            leaving={answers.leaving(announcement.session_id)}
+          >
+            <PanelRow
+              icon={Megaphone}
+              title={announcement.title}
+              {...course(announcement.course_id, announcement.course)}
+              detail={m.lms_sync_announcement_changes({ count: announcement.changes })}
+              onOpen={() => onReview(announcement)}
+            >
+              <PanelActions
+                actions={[
+                  {
+                    id: 'review',
+                    label: m.lms_sync_review(),
+                    tone: 'main',
+                    disabled: false,
+                    run: () => onReview(announcement),
+                  },
+                ]}
+              />
+            </PanelRow>
+          </PanelFold>
+        ))}
         {rows.map((row) => (
           <PanelFold key={row.key} leaving={answers.leaving(row.key)}>
             <PanelRow

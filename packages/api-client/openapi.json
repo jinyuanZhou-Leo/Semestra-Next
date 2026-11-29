@@ -10943,7 +10943,9 @@
                       "task",
                       "course_patch",
                       "task_patch",
-                      "event_patch"
+                      "event_patch",
+                      "assessment_patch",
+                      "class_change"
                     ],
                     "type": "string"
                   }
@@ -24298,7 +24300,9 @@
                     "task",
                     "course_patch",
                     "task_patch",
-                    "event_patch"
+                    "event_patch",
+                    "assessment_patch",
+                    "class_change"
                   ]
                 },
                 "type": "array"
@@ -30949,7 +30953,9 @@
               "task",
               "course_patch",
               "task_patch",
-              "event_patch"
+              "event_patch",
+              "assessment_patch",
+              "class_change"
             ],
             "title": "Type"
           },
@@ -31229,6 +31235,7 @@
               "syllabus",
               "timetable_image",
               "lms",
+              "lms_announcement",
               "text",
               "agent"
             ],
@@ -31346,6 +31353,7 @@
               "syllabus",
               "timetable_image",
               "lms",
+              "lms_announcement",
               "text",
               "agent"
             ],
@@ -39550,6 +39558,7 @@
               "syllabus",
               "timetable_image",
               "lms",
+              "lms_announcement",
               "text",
               "agent"
             ],
@@ -41101,6 +41110,56 @@
         ],
         "title": "SuggestionList"
       },
+      "SyncAnnouncement": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id",
+            "description": "The import of its changes (M08)"
+          },
+          "course_id": {
+            "type": "string",
+            "title": "Course Id"
+          },
+          "course": {
+            "type": "string",
+            "title": "Course"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "The announcement's title"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "changes": {
+            "type": "integer",
+            "title": "Changes",
+            "description": "How many changes it makes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "course_id",
+          "course",
+          "title",
+          "posted_at",
+          "changes"
+        ],
+        "title": "SyncAnnouncement",
+        "description": "A new announcement that changes dates of the course's deadlines, classes or events: its\nimport waits for review (M09 §4.3)."
+      },
       "SyncChange": {
         "properties": {
           "id": {
@@ -41815,6 +41874,14 @@
             "title": "Pending",
             "description": "What waits for the user, newest first"
           },
+          "announcements": {
+            "items": {
+              "$ref": "#/components/schemas/SyncAnnouncement"
+            },
+            "type": "array",
+            "title": "Announcements",
+            "description": "Announcements whose changes wait for review, newest first"
+          },
           "ignored": {
             "items": {
               "$ref": "#/components/schemas/SyncItem"
@@ -41897,6 +41964,7 @@
           "synced_at",
           "syncing",
           "pending",
+          "announcements",
           "ignored",
           "recent",
           "different",

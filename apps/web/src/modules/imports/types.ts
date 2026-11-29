@@ -26,8 +26,8 @@ export type CourseData = {
 
 export type FieldChange = { old?: unknown; new?: unknown; apply?: boolean }
 /**
- * Any `*_patch`: an existing thing (a course, or a to-do or event an earlier import made) and its
- * changed fields; `label` names a to-do or event as it is now.
+ * Any `*_patch`: an existing thing (a course, an assessment, or a to-do or event an earlier import
+ * or an announcement changes) and its changed fields; `label` names it as it is now.
  */
 export type PatchData = { label?: string; changes: Record<string, FieldChange> }
 
@@ -89,6 +89,34 @@ export type TaskData = {
 }
 
 export type ItemType = ImportItem['type']
+
+/**
+ * One class of a weekly class time cancelled or moved (an LMS announcement's, M09 §4.3);
+ * `before` holds the class's times and place, shown as the old values.
+ */
+export type ClassChangeData = {
+  meeting_id: string
+  label: string
+  original_date: string
+  cancelled?: boolean
+  new_date?: string
+  start_time?: string
+  end_time?: string
+  location?: string
+  before: {
+    start_time?: string
+    end_time?: string
+    location?: string
+    /** What that day already said when it was read: cancelled, or moved (M04). */
+    day?: {
+      kind: 'cancelled' | 'moved'
+      new_date?: string | null
+      new_start_time?: string | null
+      new_end_time?: string | null
+      new_location?: string | null
+    } | null
+  }
+}
 
 export type ImportSourceKind = 'ics' | 'syllabus' | 'timetable_image' | 'text'
 

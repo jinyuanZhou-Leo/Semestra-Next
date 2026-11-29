@@ -2,7 +2,6 @@ import type { ImportItem } from '@semestra/api-client'
 import { CircleAlert, ScanSearch } from 'lucide-react'
 import { useId, useState } from 'react'
 import { toastError } from '@/lib/errors'
-import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { weekdayName } from '@/modules/schedule/time'
 import { m } from '@/paraglide/messages'
@@ -13,7 +12,7 @@ import { Input } from '@/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/ui/native-select'
 import { Switch } from '@/ui/switch'
 import { FIELDS, type FieldSpec, PATCH_LABELS } from '../fields'
-import { issueText, SETTLED, unsureFields } from '../labels'
+import { changeValue, issueText, SETTLED, unsureFields } from '../labels'
 import { trackEdit, useItemUpdate } from '../queries'
 import type { FieldChange, PatchData } from '../types'
 import { EvidenceButton, UnsureIcon, useConfirmUnsure } from './Evidence'
@@ -72,6 +71,17 @@ export function ItemEditor({ item, editable }: { item: ImportItem; editable: boo
           ))}
         </ul>
       ) : null}
+      {item.evidence.change?.quote ? (
+        // A change read from an announcement (M09 §4.3): the sentence that says it.
+        <figure className="space-y-1 text-sm">
+          <figcaption className="text-xs text-muted-foreground">
+            {m.imports_announcement_quote()}
+          </figcaption>
+          <blockquote className="border-l-2 pl-3 break-words whitespace-pre-wrap">
+            {item.evidence.change.quote}
+          </blockquote>
+        </figure>
+      ) : null}
       {item.type.endsWith('_patch') ? (
         <PatchEditor item={item} editable={editable} />
       ) : bound ? null : (
@@ -107,9 +117,13 @@ function FieldsEditor({ item, editable }: { item: ImportItem; editable: boolean 
 
   return (
     <div className="grid grid-cols-2 gap-3">
-      {/* A category going into an existing one keeps that one's name. */}
+      {/* A category going into an existing one keeps that one's name; a cancelled class only
+          has its day. */}
       {specs
         .filter((spec) => !(item.type === 'category' && spec.key === 'name' && item.data.key))
+        .filter(
+          (spec) => !(item.type === 'class_change' && values.cancelled && movedOnly(spec.key)),
+        )
         .map((spec) => (
           <FieldInput
             key={spec.key}
@@ -123,6 +137,10 @@ function FieldsEditor({ item, editable }: { item: ImportItem; editable: boolean 
         ))}
     </div>
   )
+}
+
+function movedOnly(key: string): boolean {
+  return key !== 'original_date' && key !== 'cancelled'
 }
 
 function FieldInput({
@@ -166,7 +184,7 @@ function FieldInput({
           id={id}
           checked={on}
           disabled={disabled}
-          onCheckedChange={(next) => onChange(spec.key === 'planned_terms' ? (next ? 2 : 1) : next)}
+          onCheckedChange={(next) => choose(spec.key === 'planned_terms' ? (next ? 2 : 1) : next)}
         />
       )
       break
@@ -280,9 +298,9 @@ export function PatchEditor({ item, editable }: { item: ImportItem; editable: bo
                 ) : null}
               </div>
               <p className="text-muted-foreground line-through">
-                {display(field, change.old) || '—'}
+                {changeValue(field, change.old) || '—'}
               </p>
-              <p className="break-words whitespace-pre-wrap">{display(field, change.new)}</p>
+              <p className="break-words whitespace-pre-wrap">{changeValue(field, change.new)}</p>
             </div>
           </li>
         )
@@ -291,25 +309,8 @@ export function PatchEditor({ item, editable }: { item: ImportItem; editable: bo
   )
 }
 
-const DATE_FIELDS = new Set(['date', 'due_date'])
-const TIME_FIELDS = new Set(['start_time', 'end_time', 'due_time'])
-
 function isUnsure(item: ImportItem, field: string): boolean {
   return unsureFields(item, [field]).length > 0
-}
-
-function display(field: string, value: unknown): string {
-  if (value == null) return ''
-  if (typeof value === 'string' && DATE_FIELDS.has(field)) return formatDate(value)
-  if (typeof value === 'string' && TIME_FIELDS.has(field)) return value.slice(0, 5)
-  if (Array.isArray(value)) {
-    return value
-      .map((v) =>
-        typeof v === 'object' && v ? String((v as { name?: unknown }).name ?? '') : String(v),
-      )
-      .join(', ')
-  }
-  return String(value)
 }
 
 function pick(data: Values, specs: readonly FieldSpec[]): Values {

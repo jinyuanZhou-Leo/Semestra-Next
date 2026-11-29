@@ -114,7 +114,7 @@ const sections = () => import('./settings/sections')
  * without asking, the to-dos it completes). Each hides the fields of the other.
  */
 const LMS_FIELDS = {
-  general: ['sync_every', 'allow_writes', 'display'],
+  general: ['sync_every', 'allow_writes', 'display', 'read_announcements'],
   assignments: [
     'follow_title',
     'follow_due_at',
@@ -485,6 +485,18 @@ export default defineModule({
     'lms.sync.updated': [
       (data) => [{ _id: 'lmsSyncStatus', path: { program_id: data.program_id } }],
     ],
+    // The changes an announcement mentions were read, reviewed or ignored (M09 §4.3): the panel
+    // lists the ones waiting for review.
+    ...Object.fromEntries(
+      ['ready', 'committed', 'discarded', 'up_to_date'].map((status) => [
+        `imports.session.${status}`,
+        [
+          (data: { program_id?: unknown }) => [
+            { _id: 'lmsSyncStatus', path: { program_id: data.program_id } },
+          ],
+        ],
+      ]),
+    ),
     // The sync stored a course's announcements, or one was read: the lists and unread counts.
     'lms.announcement.updated': [
       (data) => [

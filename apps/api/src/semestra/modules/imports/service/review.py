@@ -57,7 +57,9 @@ async def update_item(ctx: Ctx, inp: ItemUpdateInput) -> ImportSessionDetail:
             raise AppError("common.validation", 422, errors=errors)
         merged = {**item.data, **inp.data}
         if item.type.endswith("_patch") and "changes" in inp.data:
-            merged["changes"] = {**item.data.get("changes", {}), **inp.data["changes"]}
+            merged["changes"] = _merged_changes(item.data.get("changes", {}), inp.data["changes"])
+        if "before" in item.data:
+            merged["before"] = item.data["before"]  # what it was read against stays as read
         for name in ("course_ref", "category_ref"):
             ref = merged.get(name)
             if (
@@ -100,6 +102,21 @@ def _with_contents(items: list[ImportsItem], chosen: list[ImportsItem]) -> list[
 
 def _written(item: ImportsItem) -> bool:
     return bool(item.result and not item.result.get("error_code"))
+
+
+def _merged_changes(
+    stored: dict[str, dict[str, Any]], edits: dict[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """A change's fields as edited, its old value as it was read: the commit writes it only over
+    that value (M08 §6.2), so a change can only be made to a field the item already changes."""
+    unknown = [name for name in edits if name not in stored]
+    if unknown:
+        errors = [{"loc": ["data", "changes", n], "code": "invalid"} for n in unknown]
+        raise AppError("common.validation", 422, errors=errors)
+    merged = dict(stored)
+    for name, edit in edits.items():
+        merged[name] = {**stored[name], **(edit or {}), "old": stored[name].get("old")}
+    return merged
 
 
 def _switched(item: ImportsItem, to: str) -> dict[str, Any]:

@@ -31,7 +31,8 @@ export function useSyncLine(): StatusItem | null {
       hint: m.lms_sync_hint_reconnect({ provider }),
     }
   }
-  const pending = status.pending.length > 0 ? pendingCount(status.pending) : 0
+  // An announcement's changes are reviewed here, on a computer (M09 §4.3).
+  const pending = pendingCount(status.pending) + status.announcements.length
   const waiting =
     pending > 0 ? { rank: 'attention' as const, badge: pending } : { rank: 'idle' as const }
   if (status.syncing) {

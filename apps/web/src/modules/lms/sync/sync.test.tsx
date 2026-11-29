@@ -57,6 +57,7 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
     synced_at: new Date().toISOString(),
     syncing: false,
     pending: [],
+    announcements: [],
     ignored: [],
     recent: [],
     different: [],
@@ -128,6 +129,43 @@ test('opening a Program syncs it; new assignments wait in the panel and can be i
   await waitFor(() =>
     expect(dismissed).toHaveBeenCalledWith({ assignment_ids: ['r1'], dismissed: true }),
   )
+})
+
+test("an announcement's changes wait in the panel until reviewed", async () => {
+  const waiting = {
+    session_id: 's9',
+    course_id: 'c1',
+    course: 'CSC148',
+    title: 'Lab 3 extension',
+    posted_at: '2026-01-15T15:00:00Z',
+    changes: 2,
+  }
+  const opened = vi.fn<(request: unknown) => void>()
+  const spy = vi.spyOn(await import('@/modules/imports/launcher'), 'openImport')
+  spy.mockImplementation(async (request) => {
+    opened(request)
+    return null
+  })
+  const current = status({ announcements: [waiting] })
+  server.use(
+    http.get(`${API}/programs/p1/lms/sync`, () => HttpResponse.json(current)),
+    ...handlers(current),
+  )
+  renderWithRouter(<InPopover />, undefined, IN_PROGRAM)
+  const row = (await screen.findByText('Lab 3 extension')).closest('[data-slot=item]')!
+  expect(row).toHaveTextContent('Changes mentioned · 2')
+
+  await userEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Review' }))
+  expect(opened).toHaveBeenCalledWith({
+    programId: 'p1',
+    mode: 'direct',
+    source: 'session',
+    sessionId: 's9',
+  })
+
+  // Left as it is only in the review, after asking (M09 §4.3).
+  expect(within(row as HTMLElement).queryByRole('button', { name: 'Ignore' })).toBeNull()
+  spy.mockRestore()
 })
 
 test('a value changed on both sides is settled from the panel', async () => {

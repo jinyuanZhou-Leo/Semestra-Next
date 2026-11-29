@@ -21,12 +21,14 @@ function importName(session: ImportSession): string {
  * The imports' line in the status bar (M08 §6.3): the one way back to an import that is still
  * being read, waits for review or failed while the user was away, from any page. Clicking it
  * opens the import dialog where the import stands (a failure says why; closing it is seeing it).
- * Term-wizard imports have their way back in the wizard instead.
+ * Term-wizard imports have their way back in the wizard instead, an announcement's changes in
+ * the LMS sync panel (M09 §4.3).
  */
 export function useImportLine(): StatusItem | null {
   const { programId } = useParams({ strict: false }) as { programId?: string }
   const list = (useUnfinishedImports(programId).data?.items ?? []).filter(
-    (session) => session.target.kind !== 'term_wizard',
+    (session) =>
+      session.target.kind !== 'term_wizard' && session.source_kind !== 'lms_announcement',
   )
   const failed = list.filter((session) => session.status === 'failed')
   const ready = list.filter((session) => session.status === 'ready')
