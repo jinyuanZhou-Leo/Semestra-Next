@@ -695,3 +695,60 @@
     max-height: min(18rem, calc(var(--available-height) - 0.75rem));
   }
 }
+
+/*
+ * A dialog whose body can grow long scrolls it in a shadcn ScrollArea placed directly inside
+ * `DialogContent`, or inside a `<form>` that is (header and footer stay put). The dialog becomes a
+ * flex column no taller than the window, the scroll area takes the room left and is the one scroll
+ * container, and its bar sits in the dialog's padding, clear of the content and the rounded
+ * corners. The edges fade while there is more to scroll. A dialog that should keep its height while
+ * its body changes (a search) sets its own `h-*`. `display` is unlayered so it wins over the
+ * content's `grid` (and a form's `contents`) utility.
+ */
+[data-slot='dialog-content']:has(> [data-slot='scroll-area'], > form > [data-slot='scroll-area']),
+[data-slot='dialog-content'] > form:has(> [data-slot='scroll-area']) {
+  display: flex;
+  flex-direction: column;
+}
+
+@layer base {
+  [data-slot='dialog-content']:has(
+    > [data-slot='scroll-area'],
+    > form > [data-slot='scroll-area']
+  ) {
+    max-height: calc(100dvh - 2rem);
+  }
+
+  [data-slot='dialog-content'] > form:has(> [data-slot='scroll-area']) {
+    flex: 1 1 auto;
+    gap: inherit;
+    min-height: 0;
+  }
+
+  :is([data-slot='dialog-content'], [data-slot='dialog-content'] > form)
+    > [data-slot='scroll-area'] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    margin: -0.25rem -1rem;
+  }
+
+  :is([data-slot='dialog-content'], [data-slot='dialog-content'] > form)
+    > [data-slot='scroll-area']
+    > [data-slot='scroll-area-viewport'] {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0.25rem 1rem;
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      #000 var(--scroll-fade-top),
+      #000 calc(100% - var(--scroll-fade-bottom)),
+      transparent
+    );
+    animation: scroll-fade linear both;
+    animation-timeline: scroll(self);
+  }
+}

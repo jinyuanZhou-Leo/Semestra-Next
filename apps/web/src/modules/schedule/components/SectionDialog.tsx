@@ -38,6 +38,7 @@ import {
 } from '@/ui/select'
 import { Switch } from '@/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
+import { ScrollArea } from '@/ui/scroll-area'
 import { typeName } from '../labels'
 import { invalidateSchedule, useEventTypes } from '../queries'
 import { nextSectionCode, wholeTerm } from '../sections'
@@ -418,183 +419,185 @@ export function SectionDialog({
       onOpenChangeComplete={onOpenChangeComplete}
       onOpenChange={(next) => !save.isPending && onOpenChange(next)}
     >
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             {editing ? m.schedule_section_edit() : m.schedule_section_new_title()}
           </DialogTitle>
         </DialogHeader>
-        <form noValidate onSubmit={submit} className="flex min-h-0 flex-col gap-6">
-          <div className="-mx-1 flex min-h-0 flex-col gap-6 overflow-y-auto px-1">
-            <div className="grid grid-cols-3 gap-4">
-              <Field>
-                <FieldLabel htmlFor={`${fid}-type`}>{m.schedule_type()}</FieldLabel>
-                <Select
-                  value={type}
-                  items={typeItems}
-                  onValueChange={(next) => {
-                    if (!next) return
-                    setType(next)
-                    if (!codeEdited) setCode(nextSectionCode(next, sections))
-                  }}
-                >
-                  <SelectTrigger id={`${fid}-type`} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {typeItems.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`${fid}-code`}>{m.schedule_section_code()}</FieldLabel>
-                <Input
-                  id={`${fid}-code`}
-                  placeholder={`${type}0101`}
-                  value={code}
-                  onChange={(e) => {
-                    setCode(e.target.value)
-                    setCodeEdited(true)
-                  }}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`${fid}-instructor`}>{m.schedule_instructor()}</FieldLabel>
-                <Input
-                  id={`${fid}-instructor`}
-                  value={instructor}
-                  onChange={(e) => setInstructor(e.target.value)}
-                />
-              </Field>
-            </div>
+        <form noValidate onSubmit={submit}>
+          <ScrollArea>
+            <div className="flex flex-col gap-6">
+              <div className="grid grid-cols-3 gap-4">
+                <Field>
+                  <FieldLabel htmlFor={`${fid}-type`}>{m.schedule_type()}</FieldLabel>
+                  <Select
+                    value={type}
+                    items={typeItems}
+                    onValueChange={(next) => {
+                      if (!next) return
+                      setType(next)
+                      if (!codeEdited) setCode(nextSectionCode(next, sections))
+                    }}
+                  >
+                    <SelectTrigger id={`${fid}-type`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {typeItems.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={`${fid}-code`}>{m.schedule_section_code()}</FieldLabel>
+                  <Input
+                    id={`${fid}-code`}
+                    placeholder={`${type}0101`}
+                    value={code}
+                    onChange={(e) => {
+                      setCode(e.target.value)
+                      setCodeEdited(true)
+                    }}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={`${fid}-instructor`}>{m.schedule_instructor()}</FieldLabel>
+                  <Input
+                    id={`${fid}-instructor`}
+                    value={instructor}
+                    onChange={(e) => setInstructor(e.target.value)}
+                  />
+                </Field>
+              </div>
 
-            {target ? (
-              <Alert className="animate-in fade-in slide-in-from-top-1 duration-200">
-                <Merge aria-hidden />
-                <AlertTitle>{m.schedule_section_merge_title({ section: trimmed })}</AlertTitle>
-                <AlertDescription>
-                  {m.schedule_section_merge_description({ section: trimmed })}
-                </AlertDescription>
-              </Alert>
-            ) : null}
-
-            <section aria-labelledby={`${fid}-times`} className="space-y-3">
-              <h3 id={`${fid}-times`} className="text-sm font-medium">
-                {m.schedule_section_times()}
-              </h3>
-              <TimesTable
-                times={times}
-                state={timesState}
-                onAdd={() => setTimes((all) => [...all, nextTime(all)])}
-              />
-              {touched && badTimes.size > 0 ? (
-                <FieldError>{m.error_schedule_time_range_invalid()}</FieldError>
+              {target ? (
+                <Alert className="animate-in fade-in slide-in-from-top-1 duration-200">
+                  <Merge aria-hidden />
+                  <AlertTitle>{m.schedule_section_merge_title({ section: trimmed })}</AlertTitle>
+                  <AlertDescription>
+                    {m.schedule_section_merge_description({ section: trimmed })}
+                  </AlertDescription>
+                </Alert>
               ) : null}
-            </section>
 
-            {/* Merged times take the other section's weeks, so there is nothing to set here. */}
-            {target ? null : (
-              <SettingsGroup>
-                <SettingRow label={m.schedule_weeks()}>
-                  {(labelId) => (
-                    <ChoiceControl<WeeksMode>
-                      labelId={labelId}
-                      value={mode}
-                      onChange={setMode}
-                      options={modes}
-                    />
-                  )}
-                </SettingRow>
-                {mode === 'custom'
-                  ? [
-                      <SettingRow
-                        key="recurrence"
-                        label={m.schedule_recurrence()}
-                        className="animate-in fade-in slide-in-from-top-1 duration-200"
-                      >
-                        {(labelId) => (
-                          <div className="flex items-center gap-2">
-                            {recurrence === 'biweekly' ? (
-                              <Input
-                                type="number"
-                                min={1}
-                                aria-label={m.schedule_anchor_week()}
-                                className="w-20"
-                                value={anchorWeek}
-                                onChange={(e) => setAnchorWeek(e.target.value)}
+              <section aria-labelledby={`${fid}-times`} className="space-y-3">
+                <h3 id={`${fid}-times`} className="text-sm font-medium">
+                  {m.schedule_section_times()}
+                </h3>
+                <TimesTable
+                  times={times}
+                  state={timesState}
+                  onAdd={() => setTimes((all) => [...all, nextTime(all)])}
+                />
+                {touched && badTimes.size > 0 ? (
+                  <FieldError>{m.error_schedule_time_range_invalid()}</FieldError>
+                ) : null}
+              </section>
+
+              {/* Merged times take the other section's weeks, so there is nothing to set here. */}
+              {target ? null : (
+                <SettingsGroup>
+                  <SettingRow label={m.schedule_weeks()}>
+                    {(labelId) => (
+                      <ChoiceControl<WeeksMode>
+                        labelId={labelId}
+                        value={mode}
+                        onChange={setMode}
+                        options={modes}
+                      />
+                    )}
+                  </SettingRow>
+                  {mode === 'custom'
+                    ? [
+                        <SettingRow
+                          key="recurrence"
+                          label={m.schedule_recurrence()}
+                          className="animate-in fade-in slide-in-from-top-1 duration-200"
+                        >
+                          {(labelId) => (
+                            <div className="flex items-center gap-2">
+                              {recurrence === 'biweekly' ? (
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  aria-label={m.schedule_anchor_week()}
+                                  className="w-20"
+                                  value={anchorWeek}
+                                  onChange={(e) => setAnchorWeek(e.target.value)}
+                                />
+                              ) : null}
+                              <ChoiceControl<'weekly' | 'biweekly'>
+                                labelId={labelId}
+                                value={recurrence}
+                                onChange={setRecurrence}
+                                options={[
+                                  { value: 'weekly', label: m.schedule_recurrence_weekly() },
+                                  { value: 'biweekly', label: m.schedule_recurrence_biweekly() },
+                                ]}
                               />
-                            ) : null}
-                            <ChoiceControl<'weekly' | 'biweekly'>
-                              labelId={labelId}
-                              value={recurrence}
-                              onChange={setRecurrence}
-                              options={[
-                                { value: 'weekly', label: m.schedule_recurrence_weekly() },
-                                { value: 'biweekly', label: m.schedule_recurrence_biweekly() },
-                              ]}
+                            </div>
+                          )}
+                        </SettingRow>,
+                        <SettingRow
+                          key="range"
+                          label={m.schedule_weeks_span()}
+                          description={
+                            touched && weeksInvalid ? (
+                              <span className="text-destructive">
+                                {m.error_schedule_week_range_invalid()}
+                              </span>
+                            ) : undefined
+                          }
+                          className="animate-in fade-in slide-in-from-top-1 duration-200"
+                        >
+                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                            <Input
+                              type="number"
+                              min={1}
+                              aria-label={m.schedule_start_week()}
+                              aria-invalid={(touched && weeksInvalid) || undefined}
+                              className="w-20"
+                              value={startWeek}
+                              onChange={(e) => setStartWeek(e.target.value)}
+                            />
+                            –
+                            <Input
+                              type="number"
+                              min={1}
+                              aria-label={m.schedule_end_week()}
+                              aria-invalid={(touched && weeksInvalid) || undefined}
+                              placeholder={m.schedule_end_week_placeholder()}
+                              className="w-24"
+                              value={endWeek}
+                              onChange={(e) => setEndWeek(e.target.value)}
                             />
                           </div>
-                        )}
-                      </SettingRow>,
-                      <SettingRow
-                        key="range"
-                        label={m.schedule_weeks_span()}
-                        description={
-                          touched && weeksInvalid ? (
-                            <span className="text-destructive">
-                              {m.error_schedule_week_range_invalid()}
-                            </span>
-                          ) : undefined
-                        }
-                        className="animate-in fade-in slide-in-from-top-1 duration-200"
-                      >
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <Input
-                            type="number"
-                            min={1}
-                            aria-label={m.schedule_start_week()}
-                            aria-invalid={(touched && weeksInvalid) || undefined}
-                            className="w-20"
-                            value={startWeek}
-                            onChange={(e) => setStartWeek(e.target.value)}
-                          />
-                          –
-                          <Input
-                            type="number"
-                            min={1}
-                            aria-label={m.schedule_end_week()}
-                            aria-invalid={(touched && weeksInvalid) || undefined}
-                            placeholder={m.schedule_end_week_placeholder()}
-                            className="w-24"
-                            value={endWeek}
-                            onChange={(e) => setEndWeek(e.target.value)}
-                          />
-                        </div>
-                      </SettingRow>,
-                      <SettingRow
-                        key="breaks"
-                        label={m.schedule_skip_breaks()}
-                        className="animate-in fade-in slide-in-from-top-1 duration-200"
-                      >
-                        {(labelId) => (
-                          <Switch
-                            aria-labelledby={labelId}
-                            checked={skipBreaks}
-                            onCheckedChange={setSkipBreaks}
-                          />
-                        )}
-                      </SettingRow>,
-                    ]
-                  : null}
-              </SettingsGroup>
-            )}
-          </div>
+                        </SettingRow>,
+                        <SettingRow
+                          key="breaks"
+                          label={m.schedule_skip_breaks()}
+                          className="animate-in fade-in slide-in-from-top-1 duration-200"
+                        >
+                          {(labelId) => (
+                            <Switch
+                              aria-labelledby={labelId}
+                              checked={skipBreaks}
+                              onCheckedChange={setSkipBreaks}
+                            />
+                          )}
+                        </SettingRow>,
+                      ]
+                    : null}
+                </SettingsGroup>
+              )}
+            </div>
+          </ScrollArea>
 
           <DialogFooter>
             <DialogClose

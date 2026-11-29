@@ -10,6 +10,7 @@ import { m } from '@/paraglide/messages'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/ui/item'
+import { ScrollArea } from '@/ui/scroll-area'
 import {
   Select,
   SelectContent,
@@ -104,9 +105,9 @@ function ConnectionFilter({ tokens, initial }: { tokens: TokenOut[]; initial: st
           </SelectGroup>
         </SelectContent>
       </Select>
-      <div className="-mx-6 max-h-[60vh] overflow-y-auto px-6">
+      <ScrollArea>
         <Changes tokenId={tokenId} />
-      </div>
+      </ScrollArea>
     </>
   )
 }

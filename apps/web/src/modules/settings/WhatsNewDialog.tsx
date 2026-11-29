@@ -6,6 +6,7 @@ import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
+import { ScrollArea } from '@/ui/scroll-area'
 import {
   Dialog,
   DialogContent,
@@ -95,7 +96,7 @@ export default function WhatsNewDialog({
       <DialogContent
         // "Got it", not the changelog link: Enter dismisses the dialog.
         initialFocus={done}
-        className="flex max-h-[min(40rem,85vh)] flex-col gap-5 sm:max-w-lg"
+        className="max-h-[min(40rem,85vh)] gap-5 sm:max-w-lg"
       >
         <DialogHeader className="gap-2">
           <Badge variant="secondary">
@@ -113,26 +114,28 @@ export default function WhatsNewDialog({
               : formatDate(latest.date)}
           </DialogDescription>
         </DialogHeader>
-        <div className="-mx-6 min-h-0 flex-1 space-y-6 overflow-y-auto px-6">
-          {announcement.releases.map((release) => (
-            <section key={release.version} className="space-y-3">
-              {several ? (
-                <h3 className="font-heading text-sm font-medium">
-                  {release.version}
-                  <span className="ml-2 font-normal text-muted-foreground">
-                    {formatDate(release.date)}
-                  </span>
-                </h3>
-              ) : null}
-              <ReleaseNotes release={release} />
-            </section>
-          ))}
-          {announcement.more > 0 ? (
-            <p className="text-xs text-muted-foreground">
-              {m.settings_whats_new_more({ count: announcement.more })}
-            </p>
-          ) : null}
-        </div>
+        <ScrollArea>
+          <div className="space-y-6">
+            {announcement.releases.map((release) => (
+              <section key={release.version} className="space-y-3">
+                {several ? (
+                  <h3 className="font-heading text-sm font-medium">
+                    {release.version}
+                    <span className="ml-2 font-normal text-muted-foreground">
+                      {formatDate(release.date)}
+                    </span>
+                  </h3>
+                ) : null}
+                <ReleaseNotes release={release} />
+              </section>
+            ))}
+            {announcement.more > 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {m.settings_whats_new_more({ count: announcement.more })}
+              </p>
+            ) : null}
+          </div>
+        </ScrollArea>
         <DialogFooter className="items-center border-t pt-4 sm:justify-between">
           <Button variant="link" className="px-0" onClick={openAbout}>
             {m.settings_whats_new_all()}

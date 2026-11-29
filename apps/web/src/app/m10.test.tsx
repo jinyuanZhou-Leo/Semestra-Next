@@ -131,6 +131,36 @@ test('a single-instance card removed while editing comes back when added again',
   expect(adds).toBe(0)
 })
 
+test('a single-instance card already on the board cannot be added again', async () => {
+  wideScreen()
+  let adds = 0
+  server.use(
+    http.get(`${API}/storage/usage`, () =>
+      HttpResponse.json({ used_bytes: 0, quota_bytes: 1, by_module: {} }),
+    ),
+    http.get(`${API}/layouts/boards/term/t1`, () =>
+      HttpResponse.json(board([{ instance_id: 'c1', card_id: 'template.storage' }])),
+    ),
+    http.post(`${API}/layouts/boards/term/t1/cards`, () => {
+      adds += 1
+      return HttpResponse.json({})
+    }),
+  )
+  renderWithRouter(
+    <ModuleRegistry value={[template]}>
+      <CardGrid scope={scope} />
+    </ModuleRegistry>,
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Edit layout' }))
+  await user.click(screen.getByRole('button', { name: 'Add card' }))
+  const card = await screen.findByRole('button', { name: 'Storage' })
+  expect(card).toHaveAttribute('aria-disabled', 'true')
+  await user.click(card)
+  expect(screen.getByRole('dialog', { name: 'Add card' })).toBeInTheDocument()
+  expect(adds).toBe(0)
+})
+
 test('a selected card shows its toolbar; narrow boards cannot drag or resize by the corner', async () => {
   server.use(
     http.get(`${API}/storage/usage`, () =>
