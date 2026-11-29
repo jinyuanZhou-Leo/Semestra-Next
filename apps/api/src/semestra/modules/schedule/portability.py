@@ -5,7 +5,7 @@ Subscription links are not exported: their token is a credential. They go with t
 
 Version 1 (up to 1.15) had no sections: each meeting carried its section's type, code,
 instructor and weeks. `_v1_to_v2` groups them into sections the way migration 0037 does.
-Backups made before migration 0078 get the built-in office hours type (`_0078`).
+Backups made before migration 0079 get the built-in office hours type (`_0079`).
 """
 
 from typing import Any
@@ -85,8 +85,8 @@ def _v1_to_v2(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     return {**payload, "sections": sections, "meetings": meetings}
 
 
-def _0078(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
-    """Every Program gets the built-in type OH after its other types, as migration 0078 does; a
+def _0079(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    """Every Program gets the built-in type OH after its other types, as migration 0079 does; a
     Program with an OH type of its own keeps it."""
     types = [t for t in payload.get("event_types") or [] if isinstance(t, dict)]
     last: dict[str, int] = {}
@@ -115,7 +115,7 @@ def _0078(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     return {**payload, "event_types": [*types, *added]}
 
 
-register_reshape("0078", "schedule", _0078)
+register_reshape("0079", "schedule", _0079)
 
 
 ADAPTER = table_adapter(
