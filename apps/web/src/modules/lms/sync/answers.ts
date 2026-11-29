@@ -1,6 +1,6 @@
 import type { SyncChange, SyncConflict, SyncItem, SyncStatus } from '@semestra/api-client'
 import {
-  lmsSyncAnnouncementDismiss,
+  lmsSyncAnnouncementIgnore,
   lmsSyncAnnouncementReadAgain,
   lmsSyncChangeReapply,
   lmsSyncChangeRevert,
@@ -46,6 +46,19 @@ export function useSyncAnswers(programId: string) {
     setLeaving((current) => current.filter((id) => !ids.includes(id)))
   }
 
+  /** An answer whose rows stay where they are, showing what it started (`busy` meanwhile). */
+  const start = async (key: string, send: () => Promise<{ data: SyncStatus }>) => {
+    setToggling(key)
+    let next: SyncStatus | null = null
+    try {
+      next = (await send()).data
+    } catch (error) {
+      toastError(error)
+    }
+    if (next) updated(next)
+    setToggling(null)
+  }
+
   return {
     busy: leaving.length > 0 || toggling !== null,
     leaving: (id: string) => leaving.includes(id),
@@ -70,18 +83,19 @@ export function useSyncAnswers(programId: string) {
         }),
       )
     },
-    /** Announcements whose changes could not be read: read again, or no longer listed. */
+    /** Reads again announcements whose changes could not be read: each shows as being read. */
     readAgain: (ids: readonly string[]) =>
-      void answer(ids, () =>
+      void start(`read:${ids.join(',')}`, () =>
         lmsSyncAnnouncementReadAgain({
           path: { program_id: programId },
           body: { announcement_ids: [...ids] },
           throwOnError: true,
         }),
       ),
-    dismissUnread: (ids: readonly string[]) =>
+    /** Moves announcements whose changes could not be read to the ignored items. */
+    ignoreUnread: (ids: readonly string[]) =>
       void answer(ids, () =>
-        lmsSyncAnnouncementDismiss({
+        lmsSyncAnnouncementIgnore({
           path: { program_id: programId },
           body: { announcement_ids: [...ids] },
           throwOnError: true,

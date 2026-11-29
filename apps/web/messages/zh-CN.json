@@ -3835,6 +3835,7 @@
   "lms_sync_announcement_unread_limit": "AI 用量已达上限，未检查日期",
   "lms_sync_announcement_unread_failed": "未能检查日期变化",
   "lms_sync_read_again": "重新读取",
+  "lms_sync_announcement_reading": "正在重新读取…",
   "mobile_sync_review_on_computer": "公告中的变化请在电脑上核对。",
   "color_red": "红色",
   "color_orange": "橙色",

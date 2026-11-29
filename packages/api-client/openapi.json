@@ -15139,14 +15139,14 @@
         }
       }
     },
-    "/programs/{program_id}/lms/sync/announcements:dismiss": {
+    "/programs/{program_id}/lms/sync/announcements:ignore": {
       "post": {
         "tags": [
           "lms"
         ],
-        "summary": "Stop listing announcements whose date changes could not be read.",
-        "description": "They are not read again.",
-        "operationId": "lmsSyncAnnouncementDismiss",
+        "summary": "Ignore announcements whose date changes could not be read.",
+        "description": "They move to the ignored items (`state` `ignored`), like ignored new\nassignments: not asked about again, and they can still be read again.",
+        "operationId": "lmsSyncAnnouncementIgnore",
         "security": [
           {
             "sessionCookie": []
@@ -15208,7 +15208,7 @@
           "lms"
         ],
         "summary": "Read again the date changes of announcements that could not be read.",
-        "description": "For announcements listed in `announcements_unread`: each is read again in the\nbackground (an AI call, counted toward the monthly limit); what it changes waits for review.",
+        "description": "For announcements listed in `announcements_unread`: each is read again in the\nbackground (an AI call the user started, so the monthly limit does not stop it; its cost counts);\neach is `reading` until then, and what it changes waits for review.",
         "operationId": "lmsSyncAnnouncementReadAgain",
         "security": [
           {
@@ -41317,10 +41317,19 @@
             ],
             "title": "Posted At"
           },
+          "state": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "ignored",
+              "reading"
+            ],
+            "title": "State"
+          },
           "error_code": {
             "type": "string",
             "title": "Error Code",
-            "description": "Why it could not be read"
+            "description": "Why it could not be read, the last time"
           }
         },
         "type": "object",
@@ -41330,10 +41339,11 @@
           "course",
           "title",
           "posted_at",
+          "state",
           "error_code"
         ],
         "title": "SyncAnnouncementUnread",
-        "description": "A new announcement whose changes could not be read (M09 §4.7): the model's error, the\nmonthly AI limit. Listed until the user reads it again or dismisses it."
+        "description": "A new announcement whose changes could not be read (M09 §4.7): the model's error, the\nmonthly AI limit. `failed` until the user reads it again or ignores it; `reading` while the\nreading the user asked for runs; `ignored` among the ignored items, where it can still be read\nagain."
       },
       "SyncAnnouncementsInputBody": {
         "properties": {

@@ -571,6 +571,13 @@ def _only_class(c: Course, kind: str, change: ChangeX) -> Candidate | None:
 class ReadPayload(BaseModel):
     link_id: str
     announcement_ids: list[str]
+    # The user asked to read these again: a call they started, which the monthly limit does
+    # not stop (M06 §7.1).
+    asked: bool = False
+
+
+# Where reading an announcement that failed stands (`LmsAnnouncement.changes_state`).
+FAILED, IGNORED, READING = "failed", "ignored", "reading"
 
 
 class ReadResult(BaseModel):
@@ -594,7 +601,9 @@ def _text(row: LmsAnnouncement) -> str:
     return f"{row.title}\n\n{html.to_text(row.html) or ''}".strip()[:MAX_TEXT]
 
 
-async def _reading(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement) -> list[NewItem]:
+async def _reading(
+    ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement, *, background: bool = True
+) -> list[NewItem]:
     """What one announcement changes, as import items. Only reads the database."""
     c = await _course(ctx, link, row.posted_at)
     weekday = c.posted.strftime("%A")
@@ -608,7 +617,7 @@ async def _reading(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement) -> list[
         source_module="lms",
         source_ref=row.id,
         label="announcement",
-        background=True,
+        background=background,
     )
     return build_items(c, extraction.value)
 
@@ -664,24 +673,31 @@ async def _read_before(ctx: Ctx) -> set[str]:
 async def read(ctx: JobCtx, payload: ReadPayload) -> ReadResult:
     """Reads each announcement on its own and saves each one's import on its own, so one that
     fails (the model's error, the monthly limit, a change that cannot be saved) leaves the
-    others; one that fails keeps its error code (`changes_error`), which the sync panel lists
-    for the user to read it again or dismiss. Nothing is written until all are read, so the
+    others; one that fails is kept as failed with its error code, which the sync status lists
+    for the user to read it again or ignore. Nothing is written until all are read, so the
     database is not held while the model answers."""
     link = await ctx.db.get(LmsCourseLink, payload.link_id)
     total = len(payload.announcement_ids)
-    if link is None or link.user_id != ctx.user_id or not link.sync_enabled:
+    if link is None or link.user_id != ctx.user_id:
         return ReadResult(sessions=0, skipped=total)
-    if not await reads_announcements(ctx):
+    rows = [
+        row
+        for announcement_id in payload.announcement_ids
+        if (row := await ctx.db.get(LmsAnnouncement, announcement_id)) is not None
+        and row.link_id == link.id
+    ]
+    if not link.sync_enabled or not await reads_announcements(ctx):
+        await _not_read(ctx, link, rows)
         return ReadResult(sessions=0, skipped=total)
     found: list[tuple[LmsAnnouncement, list[NewItem]]] = []
     failed: list[tuple[LmsAnnouncement, str]] = []
+    done: list[LmsAnnouncement] = []
     read_before = await _read_before(ctx)
-    for announcement_id in payload.announcement_ids:
-        row = await ctx.db.get(LmsAnnouncement, announcement_id)
-        if row is None or row.link_id != link.id or row.id in read_before:
-            continue  # gone, or read before
+    for row in rows:
+        if row.id in read_before:
+            continue  # read before
         try:
-            new = await _reading(ctx, link, row)
+            new = await _reading(ctx, link, row, background=not payload.asked)
         except AppError as exc:  # the model's error, the monthly limit (M06 §7.1)
             log.info("lms_announcement_not_read", code=exc.code, announcement_id=row.id)
             failed.append((row, exc.code))
@@ -692,7 +708,10 @@ async def read(ctx: JobCtx, payload: ReadPayload) -> ReadResult:
             continue
         if new:
             found.append((row, new))
-    if not found and not failed:
+        else:
+            done.append(row)
+    asked = [row for row in rows if row.changes_state is not None]
+    if not found and not failed and not asked:
         return ReadResult(sessions=0, skipped=total)
     await hold(ctx, link)  # the first write, before the savepoints (`events.savepoint`)
     saved = 0
@@ -704,12 +723,28 @@ async def read(ctx: JobCtx, payload: ReadPayload) -> ReadResult:
             log.exception("lms_announcement_not_saved", announcement_id=row.id)
             failed.append((row, "common.internal"))
             continue
+        done.append(row)
         saved += 1
+    for row in done:
+        row.changes_state = row.changes_error = None
     for row, code in failed:
-        row.changes_error = code
-    if failed:
-        await events.publish(ctx, sync.UPDATED, {"program_id": link.program_id})
+        row.changes_state, row.changes_error = FAILED, code
+    for row in asked:
+        if row.changes_state == READING:  # read before by another reading: nothing to show
+            row.changes_state = row.changes_error = None
+    # The sync status changes: a failure to list, or a reading the user asked for is over.
+    await events.publish(ctx, sync.UPDATED, {"program_id": link.program_id})
     return ReadResult(sessions=saved, skipped=total - saved)
+
+
+async def _not_read(ctx: Ctx, link: LmsCourseLink, rows: Sequence[LmsAnnouncement]) -> None:
+    """A reading that could not start (the course stopped syncing, reading was turned off):
+    the ones the user asked to read again are back as they were, failed."""
+    reading = [row for row in rows if row.changes_state == READING]
+    for row in reading:
+        row.changes_state = FAILED
+    if reading:
+        await events.publish(ctx, sync.UPDATED, {"program_id": link.program_id})
 
 
 # --- what the user does with one that could not be read ---------------------------------------
@@ -718,13 +753,18 @@ async def read(ctx: JobCtx, payload: ReadPayload) -> ReadResult:
 async def _failed_rows(
     ctx: Ctx, program_id: str, announcement_ids: Sequence[str] | None = None
 ) -> list[tuple[LmsAnnouncement, LmsCourseLink]]:
+    """The Program's announcements not read, of courses that sync, while reading is on: one
+    that cannot be read now is not offered (a paused course's come back when it syncs again)."""
+    if not await reads_announcements(ctx):
+        return []
     query = (
         select(LmsAnnouncement, LmsCourseLink)
         .join(LmsCourseLink, LmsCourseLink.id == LmsAnnouncement.link_id)
         .where(
             LmsAnnouncement.user_id == ctx.user_id,
             LmsCourseLink.program_id == program_id,
-            LmsAnnouncement.changes_error.is_not(None),
+            LmsCourseLink.sync_enabled.is_(True),
+            LmsAnnouncement.changes_state.is_not(None),
         )
         .order_by(LmsAnnouncement.posted_at.desc())
     )
@@ -734,37 +774,41 @@ async def _failed_rows(
 
 
 async def failed(ctx: Ctx, program_id: str) -> list[tuple[LmsAnnouncement, LmsCourseLink]]:
-    """The Program's announcements whose changes could not be read, newest first."""
+    """The Program's announcements whose changes could not be read (failed, ignored, or being
+    read again), newest first."""
     return await _failed_rows(ctx, program_id)
 
 
 async def read_again(ctx: Ctx, program_id: str, announcement_ids: Sequence[str]) -> int:
-    """Reads these again (the user asked: another background AI call), each course's in one job.
-    Ones that no longer failed, or whose course no longer syncs, are left as they are."""
+    """Reads these again, each course's in one job: the user asked, so the monthly limit does
+    not stop it. Each shows as being read until its job is over."""
     by_link: dict[str, list[LmsAnnouncement]] = {}
-    links: dict[str, LmsCourseLink] = {}
     for row, link in await _failed_rows(ctx, program_id, announcement_ids):
-        if not link.sync_enabled:
+        if row.changes_state == READING:
             continue
-        row.changes_error = None
+        row.changes_state = READING
         by_link.setdefault(link.id, []).append(row)
-        links[link.id] = link
     for link_id, rows in by_link.items():
         await enqueue(
             ctx,
             "lms.announcement.read",
-            ReadPayload(link_id=link_id, announcement_ids=[r.id for r in rows]),
+            ReadPayload(link_id=link_id, announcement_ids=[r.id for r in rows], asked=True),
         )
     if by_link:
         await events.publish(ctx, sync.UPDATED, {"program_id": program_id})
     return sum(len(rows) for rows in by_link.values())
 
 
-async def dismiss(ctx: Ctx, program_id: str, announcement_ids: Sequence[str]) -> int:
-    """Leaves these unread: no longer listed, never read again."""
-    rows = await _failed_rows(ctx, program_id, announcement_ids)
-    for row, _ in rows:
-        row.changes_error = None
+async def ignore(ctx: Ctx, program_id: str, announcement_ids: Sequence[str]) -> int:
+    """Moves these to the ignored ones, like new assignments the user ignores: not asked about
+    again, and they can still be read again from there."""
+    rows = [
+        row
+        for row, _ in await _failed_rows(ctx, program_id, announcement_ids)
+        if row.changes_state == FAILED
+    ]
+    for row in rows:
+        row.changes_state = IGNORED
     if rows:
         await events.publish(ctx, sync.UPDATED, {"program_id": program_id})
     return len(rows)

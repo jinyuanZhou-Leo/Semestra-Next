@@ -11940,7 +11940,9 @@ export type SyncAnnouncement = {
  * SyncAnnouncementUnread
  *
  * A new announcement whose changes could not be read (M09 §4.7): the model's error, the
- * monthly AI limit. Listed until the user reads it again or dismisses it.
+ * monthly AI limit. `failed` until the user reads it again or ignores it; `reading` while the
+ * reading the user asked for runs; `ignored` among the ignored items, where it can still be read
+ * again.
  */
 export type SyncAnnouncementUnread = {
     /**
@@ -11966,9 +11968,13 @@ export type SyncAnnouncementUnread = {
      */
     posted_at: string | null;
     /**
+     * State
+     */
+    state: 'failed' | 'ignored' | 'reading';
+    /**
      * Error Code
      *
-     * Why it could not be read
+     * Why it could not be read, the last time
      */
     error_code: string;
 };
@@ -23542,7 +23548,7 @@ export type LmsSyllabusImportResponses = {
 
 export type LmsSyllabusImportResponse = LmsSyllabusImportResponses[keyof LmsSyllabusImportResponses];
 
-export type LmsSyncAnnouncementDismissData = {
+export type LmsSyncAnnouncementIgnoreData = {
     body: SyncAnnouncementsInputBody;
     path: {
         /**
@@ -23553,26 +23559,26 @@ export type LmsSyncAnnouncementDismissData = {
         program_id: string;
     };
     query?: never;
-    url: '/programs/{program_id}/lms/sync/announcements:dismiss';
+    url: '/programs/{program_id}/lms/sync/announcements:ignore';
 };
 
-export type LmsSyncAnnouncementDismissErrors = {
+export type LmsSyncAnnouncementIgnoreErrors = {
     /**
      * Default Response
      */
     default: ErrorResponse;
 };
 
-export type LmsSyncAnnouncementDismissError = LmsSyncAnnouncementDismissErrors[keyof LmsSyncAnnouncementDismissErrors];
+export type LmsSyncAnnouncementIgnoreError = LmsSyncAnnouncementIgnoreErrors[keyof LmsSyncAnnouncementIgnoreErrors];
 
-export type LmsSyncAnnouncementDismissResponses = {
+export type LmsSyncAnnouncementIgnoreResponses = {
     /**
      * Successful Response
      */
     200: SyncStatus;
 };
 
-export type LmsSyncAnnouncementDismissResponse = LmsSyncAnnouncementDismissResponses[keyof LmsSyncAnnouncementDismissResponses];
+export type LmsSyncAnnouncementIgnoreResponse = LmsSyncAnnouncementIgnoreResponses[keyof LmsSyncAnnouncementIgnoreResponses];
 
 export type LmsSyncAnnouncementReadAgainData = {
     body: SyncAnnouncementsInputBody;

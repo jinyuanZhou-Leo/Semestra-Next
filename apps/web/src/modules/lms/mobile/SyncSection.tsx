@@ -16,6 +16,7 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/ui/drawer'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
+import { Spinner } from '@/ui/spinner'
 import { useAssignmentDetails } from '../assignment/target'
 import { type SyncAnswers, useSyncAnswers } from '../sync/answers'
 import { CalendarLines } from '../sync/CalendarNote'
@@ -207,7 +208,7 @@ function Sheet({
             </EmptyHeader>
           </Empty>
         ) : null}
-        <Announcements status={status} answers={answers} colors={colors} broken={broken} />
+        <Announcements status={status} answers={answers} colors={colors} />
         {pending.length > 0 ? (
           <Rows
             label={m.lms_sync_pending()}
@@ -320,18 +321,17 @@ function Rows({
 
 /**
  * Announcements in the sheet (M09 §4.7): one whose changes wait for review says how many (the
- * review is on a computer); one whose changes could not be read says why, to read again or ignore.
+ * review is on a computer); one whose changes could not be read says why, to read again or ignore;
+ * an ignored one can still be read again; one being read again says so.
  */
 function Announcements({
   status,
   answers,
   colors,
-  broken,
 }: {
   status: SyncStatus
   answers: SyncAnswers
   colors: Map<string, string>
-  broken: boolean
 }) {
   if (status.announcements.length === 0 && status.announcements_unread.length === 0) return null
   const rows = [
@@ -348,8 +348,13 @@ function Announcements({
       title: a.title,
       courseId: a.course_id,
       course: a.course,
-      detail: unreadReason(a.error_code),
-      unread: a.announcement_id,
+      detail:
+        a.state === 'reading'
+          ? m.lms_sync_announcement_reading()
+          : a.state === 'ignored'
+            ? `${m.lms_sync_panel_ignored()} · ${unreadReason(a.error_code)}`
+            : unreadReason(a.error_code),
+      unread: a.state,
     })),
   ]
   return (
@@ -386,19 +391,24 @@ function Announcements({
                 <span className="mt-0.5 block text-xs text-muted-foreground">{row.detail}</span>
               ) : null}
             </div>
-            {row.unread ? (
+            {row.unread === 'reading' ? (
+              <Spinner className="size-4 shrink-0 text-muted-foreground" />
+            ) : row.unread ? (
               <div className="flex shrink-0 gap-1.5">
+                {row.unread === 'failed' ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={answers.busy}
+                    onClick={() => answers.ignoreUnread([row.key])}
+                  >
+                    {m.lms_sync_ignore()}
+                  </Button>
+                ) : null}
                 <Button
                   size="sm"
-                  variant="ghost"
+                  variant={row.unread === 'failed' ? 'default' : 'outline'}
                   disabled={answers.busy}
-                  onClick={() => answers.dismissUnread([row.key])}
-                >
-                  {m.lms_sync_ignore()}
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={answers.busy || broken}
                   onClick={() => answers.readAgain([row.key])}
                 >
                   {m.lms_sync_read_again()}

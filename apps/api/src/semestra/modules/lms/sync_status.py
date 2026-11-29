@@ -4,6 +4,7 @@ reminders. Read from the database only, so it answers at once while courses sync
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select, update
@@ -323,6 +324,7 @@ async def _announcements_unread(ctx: Ctx, program_id: str) -> list[SyncAnnouncem
             course=_course_label(courses.get(li.course_id)),
             title=a.title,
             posted_at=a.posted_at,
+            state=cast(Any, a.changes_state),
             error_code=a.changes_error or "common.internal",
         )
         for a, li in rows

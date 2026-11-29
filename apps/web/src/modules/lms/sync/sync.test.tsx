@@ -181,6 +181,7 @@ const NOT_READ = {
   course: 'CSC148',
   title: 'Quiz 2 moved',
   posted_at: '2026-01-15T15:00:00Z',
+  state: 'failed' as const,
   error_code: 'ai.usage_limit_reached',
 }
 
@@ -190,11 +191,15 @@ test('an announcement whose changes could not be read says why and is read again
     ...handlers(status({ announcements_unread: [NOT_READ] })),
     http.post(`${API}/programs/p1/lms/sync/announcements\\:read-again`, async ({ request }) => {
       sent('read-again', await request.json())
-      return HttpResponse.json(status())
+      return HttpResponse.json(
+        status({ announcements_unread: [{ ...NOT_READ, state: 'reading' }] }),
+      )
     }),
-    http.post(`${API}/programs/p1/lms/sync/announcements\\:dismiss`, async ({ request }) => {
-      sent('dismiss', await request.json())
-      return HttpResponse.json(status())
+    http.post(`${API}/programs/p1/lms/sync/announcements\\:ignore`, async ({ request }) => {
+      sent('ignore', await request.json())
+      return HttpResponse.json(
+        status({ announcements_unread: [{ ...NOT_READ, state: 'ignored' }] }),
+      )
     }),
   )
   renderWithRouter(<InPopover />, undefined, IN_PROGRAM)
@@ -202,6 +207,28 @@ test('an announcement whose changes could not be read says why and is read again
   expect(row).toHaveTextContent('AI limit reached; dates not checked')
   await userEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Read again' }))
   await waitFor(() => expect(sent).toHaveBeenCalledWith('read-again', { announcement_ids: ['a7'] }))
+  // It stays, saying it is being read, until its reading is over.
+  expect(await screen.findByText('Reading again…')).toBeInTheDocument()
+})
+
+test('an announcement not read that is ignored goes to the ignored items, to read again later', async () => {
+  const sent = vi.fn<(body: unknown) => void>()
+  server.use(
+    ...handlers(status({ announcements_unread: [NOT_READ] })),
+    http.post(`${API}/programs/p1/lms/sync/announcements\\:ignore`, async ({ request }) => {
+      sent(await request.json())
+      return HttpResponse.json(
+        status({ announcements_unread: [{ ...NOT_READ, state: 'ignored' }] }),
+      )
+    }),
+  )
+  renderWithRouter(<InPopover />, undefined, IN_PROGRAM)
+  const row = (await screen.findByText('Quiz 2 moved')).closest('[data-slot=item]')!
+  await userEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Ignore' }))
+  await waitFor(() => expect(sent).toHaveBeenCalledWith({ announcement_ids: ['a7'] }))
+  await userEvent.click(await screen.findByRole('button', { name: /Ignored/ }))
+  const ignored = (await screen.findByText('Quiz 2 moved')).closest('[data-slot=item]')!
+  expect(within(ignored as HTMLElement).getByRole('button', { name: 'Read again' })).toBeEnabled()
 })
 
 test('a value changed on both sides is settled from the panel', async () => {
@@ -822,7 +849,7 @@ test('on a phone announcements that wait are counted and listed', async () => {
   const dismissed = vi.fn<(body: unknown) => void>()
   server.use(
     ...handlers(status({ announcements: [waiting], announcements_unread: [NOT_READ] })),
-    http.post(`${API}/programs/p1/lms/sync/announcements\\:dismiss`, async ({ request }) => {
+    http.post(`${API}/programs/p1/lms/sync/announcements\\:ignore`, async ({ request }) => {
       dismissed(await request.json())
       return HttpResponse.json(status({ announcements: [waiting] }))
     }),

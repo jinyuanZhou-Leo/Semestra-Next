@@ -21059,10 +21059,19 @@ export const SyncAnnouncementUnreadSchema = {
             ],
             title: 'Posted At'
         },
+        state: {
+            type: 'string',
+            enum: [
+                'failed',
+                'ignored',
+                'reading'
+            ],
+            title: 'State'
+        },
         error_code: {
             type: 'string',
             title: 'Error Code',
-            description: 'Why it could not be read'
+            description: 'Why it could not be read, the last time'
         }
     },
     type: 'object',
@@ -21072,10 +21081,11 @@ export const SyncAnnouncementUnreadSchema = {
         'course',
         'title',
         'posted_at',
+        'state',
         'error_code'
     ],
     title: 'SyncAnnouncementUnread',
-    description: 'A new announcement whose changes could not be read (M09 §4.7): the model\'s error, the\nmonthly AI limit. Listed until the user reads it again or dismisses it.'
+    description: 'A new announcement whose changes could not be read (M09 §4.7): the model\'s error, the\nmonthly AI limit. `failed` until the user reads it again or ignores it; `reading` while the\nreading the user asked for runs; `ignored` among the ignored items, where it can still be read\nagain.'
 } as const;
 
 export const SyncAnnouncementsInputBodySchema = {

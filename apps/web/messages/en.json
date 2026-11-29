@@ -3835,6 +3835,7 @@
   "lms_sync_announcement_unread_limit": "AI limit reached; dates not checked",
   "lms_sync_announcement_unread_failed": "Dates not checked",
   "lms_sync_read_again": "Read again",
+  "lms_sync_announcement_reading": "Reading again…",
   "mobile_sync_review_on_computer": "Changes in announcements are reviewed on a computer.",
   "color_red": "Red",
   "color_orange": "Orange",

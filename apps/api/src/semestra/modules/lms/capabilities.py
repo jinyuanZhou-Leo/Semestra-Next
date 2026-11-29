@@ -845,7 +845,8 @@ async def sync_dismiss(ctx: Ctx, inp: SyncDismissInput) -> SyncStatus:
     name="lms.sync.announcement.read_again",
     summary="Read again the date changes of announcements that could not be read.",
     description="""For announcements listed in `announcements_unread`: each is read again in the
-background (an AI call, counted toward the monthly limit); what it changes waits for review.""",
+background (an AI call the user started, so the monthly limit does not stop it; its cost counts);
+each is `reading` until then, and what it changes waits for review.""",
     effect="write",
     http=Http("POST", "/programs/{program_id}/lms/sync/announcements:read-again"),
     expose=HTTP_ONLY,
@@ -857,16 +858,17 @@ async def sync_announcement_read_again(ctx: Ctx, inp: SyncAnnouncementsInput) ->
 
 
 @capability(
-    name="lms.sync.announcement.dismiss",
-    summary="Stop listing announcements whose date changes could not be read.",
-    description="They are not read again.",
+    name="lms.sync.announcement.ignore",
+    summary="Ignore announcements whose date changes could not be read.",
+    description="""They move to the ignored items (`state` `ignored`), like ignored new
+assignments: not asked about again, and they can still be read again.""",
     effect="write",
-    http=Http("POST", "/programs/{program_id}/lms/sync/announcements:dismiss"),
+    http=Http("POST", "/programs/{program_id}/lms/sync/announcements:ignore"),
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def sync_announcement_dismiss(ctx: Ctx, inp: SyncAnnouncementsInput) -> SyncStatus:
-    await announcement_changes.dismiss(ctx, inp.program_id, inp.announcement_ids)
+async def sync_announcement_ignore(ctx: Ctx, inp: SyncAnnouncementsInput) -> SyncStatus:
+    await announcement_changes.ignore(ctx, inp.program_id, inp.announcement_ids)
     return await sync_status.status(ctx, inp.program_id)
 
 

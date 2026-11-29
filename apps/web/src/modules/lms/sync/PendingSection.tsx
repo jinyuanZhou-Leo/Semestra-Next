@@ -4,6 +4,7 @@ import { PanelFold, PanelHeading, PanelRow } from '@/components/StatusPanel'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { ItemGroup } from '@/ui/item'
+import { Spinner } from '@/ui/spinner'
 import { useAssignmentDetails } from '../assignment/target'
 import type { SyncAnswers } from './answers'
 import { unreadReason, waitingCount } from './labels'
@@ -34,7 +35,8 @@ export function PanelActions({ actions }: { actions: RowAction[] }) {
  * that mention changed dates (§4.7), to review (desktop only, as the review is): the review is
  * where they are imported or, after a confirmation, discarded. There is no "Ignore" here, as an
  * announcement's changes are not read again once discarded. Then the announcements whose changes
- * could not be read (the monthly AI limit, the model's error), to read again or ignore.
+ * could not be read (the monthly AI limit, the model's error), to read again or ignore (to the
+ * ignored items, where they can still be read again), and the ones being read again.
  */
 export function PendingSection({
   pending,
@@ -64,7 +66,8 @@ export function PendingSection({
   onClose: () => void
 }) {
   const details = useAssignmentDetails()
-  if (pending.length === 0 && announcements.length === 0 && unread.length === 0) return null
+  const listed = unread.filter((a) => a.state !== 'ignored')
+  if (pending.length === 0 && announcements.length === 0 && listed.length === 0) return null
   const rows = pendingRows(pending, { provider, answers, broken, onImport, onDelete })
   return (
     <section className="flex flex-col gap-1">
@@ -98,7 +101,7 @@ export function PendingSection({
             </PanelRow>
           </PanelFold>
         ))}
-        {unread.map((announcement) => (
+        {listed.map((announcement) => (
           <PanelFold
             key={announcement.announcement_id}
             leaving={answers.leaving(announcement.announcement_id)}
@@ -107,26 +110,34 @@ export function PendingSection({
               icon={Megaphone}
               title={announcement.title}
               {...course(announcement.course_id, announcement.course)}
-              detail={unreadReason(announcement.error_code)}
+              detail={
+                announcement.state === 'reading'
+                  ? m.lms_sync_announcement_reading()
+                  : unreadReason(announcement.error_code)
+              }
             >
-              <PanelActions
-                actions={[
-                  {
-                    id: 'ignore',
-                    label: m.lms_sync_ignore(),
-                    tone: 'quiet',
-                    disabled: answers.busy,
-                    run: () => answers.dismissUnread([announcement.announcement_id]),
-                  },
-                  {
-                    id: 'read-again',
-                    label: m.lms_sync_read_again(),
-                    tone: 'main',
-                    disabled: answers.busy || broken,
-                    run: () => answers.readAgain([announcement.announcement_id]),
-                  },
-                ]}
-              />
+              {announcement.state === 'reading' ? (
+                <Spinner className="size-4 text-muted-foreground" />
+              ) : (
+                <PanelActions
+                  actions={[
+                    {
+                      id: 'ignore',
+                      label: m.lms_sync_ignore(),
+                      tone: 'quiet',
+                      disabled: answers.busy,
+                      run: () => answers.ignoreUnread([announcement.announcement_id]),
+                    },
+                    {
+                      id: 'read-again',
+                      label: m.lms_sync_read_again(),
+                      tone: 'main',
+                      disabled: answers.busy,
+                      run: () => answers.readAgain([announcement.announcement_id]),
+                    },
+                  ]}
+                />
+              )}
             </PanelRow>
           </PanelFold>
         ))}
