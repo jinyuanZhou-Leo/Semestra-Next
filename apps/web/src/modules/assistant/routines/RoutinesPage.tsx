@@ -404,12 +404,13 @@ function RoutineDetail({
   }
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 pt-2">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
+      {/* The title keeps 15rem before the controls move under it (as `ViewHeader`). */}
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-60">
           <h2 className="truncate font-heading text-lg font-semibold">{routine.title}</h2>
           <p className="text-sm text-muted-foreground">{whenText(routine, timezone)}</p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Switch
             checked={routine.enabled}
             aria-label={m.routines_enabled({ title: routine.title })}

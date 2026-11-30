@@ -186,7 +186,7 @@ export function AiRequired({
   if (!gate) return content
   if (gate.block === 'usage_limit') {
     return (
-      <span className="inline-flex items-center gap-3">
+      <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-2">
         <UsageLimitNotice size="sm" />
         {content}
       </span>
