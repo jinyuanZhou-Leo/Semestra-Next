@@ -9,8 +9,9 @@ as written; which object that is and what day "next Monday" means is worked out 
 finds becomes one import (M08, source `lms_announcement`) of changes to the user's own objects,
 each with the value it replaces and the sentence it was read from; the sync panel lists it and
 nothing is written before the user goes through its review. An event on the platform's calendar
-follows the platform and is never changed here. The reading is a background AI call: it stops at
-the user's monthly limit (M06 §7.1), and an announcement not read then is not read later.
+follows the platform and is never changed here. Read on sync, it is a background AI call: it
+stops at the user's monthly limit (M06 §7.1), and an announcement not read then waits for the user
+to read it again (from the sync panel), which is checked against the limit when it starts.
 """
 
 from collections.abc import Mapping, Sequence
@@ -571,8 +572,8 @@ def _only_class(c: Course, kind: str, change: ChangeX) -> Candidate | None:
 class ReadPayload(BaseModel):
     link_id: str
     announcement_ids: list[str]
-    # The user asked to read these again: a call they started, which the monthly limit does
-    # not stop (M06 §7.1).
+    # The user asked to read these again: work they started, checked against the monthly limit
+    # when it starts and then read to the end (M06 §7.1).
     asked: bool = False
 
 
@@ -801,8 +802,9 @@ async def failed(ctx: Ctx, program_id: str) -> list[tuple[LmsAnnouncement, LmsCo
 
 
 async def read_again(ctx: Ctx, program_id: str, announcement_ids: Sequence[str]) -> int:
-    """Reads these again, each course's in one job: the user asked, so the monthly limit does
-    not stop it. Each shows as being read until its job is over."""
+    """Reads these again, each course's in one job: the user asked, so the monthly limit is
+    checked when it starts, not at each announcement. Each shows as being read until its job is
+    over."""
     by_link: dict[str, list[LmsAnnouncement]] = {}
     for row, link in await _failed_rows(ctx, program_id, announcement_ids):
         if row.changes_state == READING:
