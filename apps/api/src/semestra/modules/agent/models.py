@@ -247,6 +247,9 @@ class AgentRoutine(Base, OwnedMixin):
     event: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), default=None)
     # The preset it was added from (`presets.PRESETS`); it never changes the routine afterwards.
     preset: Mapped[str | None] = mapped_column(String, default=None)
+    # What its runs may do without anyone there (`routine_rules.Permission`): read | draft |
+    # write | all. A run never shows a card; what this does not allow is not run.
+    permission: Mapped[str] = mapped_column(String, default="draft", server_default="draft")
     enabled: Mapped[bool] = mapped_column(default=True)
     next_run_at: Mapped[datetime | None] = mapped_column(default=None)
     # When it was last turned on: only what happens after it starts runs.
@@ -293,6 +296,24 @@ class AgentRoutineRun(Base, OwnedMixin):
     trigger: Mapped[list[dict[str, Any]] | None] = mapped_column(
         JSON(none_as_null=True), default=None
     )
+    # Capabilities the run wanted but the routine may not use (its permission): not run.
+    skipped: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), default=None)
     # The first time the user opened that conversation (the unread dot until then).
     seen_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column()
+
+
+class AgentPresetOffer(Base, OwnedMixin):
+    """A preset routine Semestra added to a Program on its own (the announcement routine when
+    the Program is bound to a learning platform, M12 自动任务): added once, so one the user
+    deleted is not added again."""
+
+    __tablename__ = "agent_preset_offers"
+    __table_args__ = (Index("ux_agent_preset_offers", "program_id", "preset", unique=True),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
+    program_id: Mapped[str] = mapped_column(
+        String, ForeignKey("academics_programs.id", ondelete="CASCADE")
+    )
+    preset: Mapped[str] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column()

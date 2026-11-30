@@ -10,8 +10,10 @@ memory overwrites the one with the same name; the import keeps to the 60-memory 
 rules a conversation keeps to. Archives from before memories had names (schema version 1:
 `category` and `content`) are converted by `_v1_to_v2`.
 Routines travel switched off (a restored backup never starts running prompts on its own) and
-with no next run; their runs, like the conversations they opened, stay. Older backups have no
-routines, which needs no new schema version.
+with no next run, keeping what they may do; their runs, like the conversations they opened,
+stay. Which presets Semestra added to a Program on its own travels with the Program, so a routine
+deleted before the backup is not added again. Older backups have neither, which needs no new
+schema version.
 """
 
 from typing import Any
@@ -28,6 +30,7 @@ from semestra.modules.agent.models import (
     AgentMemory,
     AgentMessage,
     AgentPreferences,
+    AgentPresetOffer,
     AgentProposal,
     AgentRoutine,
     AgentRoutineRun,
@@ -107,6 +110,12 @@ ADAPTER = table_adapter(
         Table(AgentMcpChange, "mcp_changes", exported=False),
         Table(AgentRoutine, "routines", refs={"program_id": "required"}, transform=_routine),
         Table(AgentRoutineRun, "routine_runs", exported=False),
+        Table(
+            AgentPresetOffer,
+            "preset_offers",
+            refs={"program_id": "required"},
+            upsert_on=("program_id", "preset"),
+        ),
         Table(
             AgentMemory,
             "memories",

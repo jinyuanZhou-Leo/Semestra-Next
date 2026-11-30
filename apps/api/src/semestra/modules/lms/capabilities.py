@@ -430,7 +430,7 @@ and calendar events it moves, cancels or adds, and puts what it finds in an impo
 reviews (`review_url`); nothing changes before that. One read before is not read again: its import
 is given. Give the user each `review_url`; when every one is `nothing`, nothing changed.""",
     effect="write",
-    never_ask=True,
+    draft=True,
     http=Http("POST", "/courses/{course_id}/lms/announcements:find-changes"),
     tags=TAGS,
 )
@@ -714,6 +714,7 @@ async def file_save(ctx: Ctx, inp: FileSaveInput) -> SavedFile:
     description="""Creates an import the user reviews (imports.session.get); committing it creates
 the courses and links them to the LMS in one go.""",
     effect="write",
+    draft=True,
     http=Http("POST", "/programs/{program_id}/lms/imports:courses"),
     preview=previews.preview_course_import,
     tags=TAGS,
@@ -731,6 +732,7 @@ before are left out. With `into` gradebook, assignments imported as tasks (`impo
 task) become assessments and keep their to-do. The user reviews it, then commit it like any import
 (imports.session.commit).""",
     effect="write",
+    draft=True,
     http=Http("POST", "/courses/{course_id}/lms/imports:assignments"),
     preview=previews.preview_assignment_import,
     tags=TAGS,
@@ -791,6 +793,7 @@ async def unbind_assignment(ctx: Ctx, inp: AssessmentRef) -> AssignmentBinding:
     description="""Starts an AI extraction the user reviews; needs an AI model. Then wait for it and
 commit it like any import (imports.session.get, imports.session.commit).""",
     effect="write",
+    draft=True,
     http=Http("POST", "/courses/{course_id}/lms/imports:syllabus"),
     tags=TAGS,
 )

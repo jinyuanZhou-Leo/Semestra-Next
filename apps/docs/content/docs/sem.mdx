@@ -103,18 +103,32 @@ the Sem page, select **New**, and give it a name and the prompt, then choose whe
 
 In the prompt you can use `/` for skills and `@` for courses and files, as in a conversation.
 
+**Permissions** set what the routine may do on its own, since nobody is there to approve during a
+run:
+
+- **Read only**: it reads your data and tells you what it found.
+- **Create drafts** (the default): it can also prepare imports, such as date changes from an
+  announcement, which take effect only after you review them.
+- **Edit data**: it can change your data directly, but not delete anything.
+- **Full access**: it can do anything, including deleting. Semestra asks you to confirm before you
+  choose it.
+
+Whatever the permission doesn't allow isn't done, and the run lists it. Setting up or changing a
+routine always needs you, whatever the permission.
+
 **Presets** below the list are ready-made routines, such as a daily plan, a weekly review or date
 changes in announcements. Select one to open it filled in, change anything you like, and create
 it; it's then your own routine. A preset you've already added is marked **Added**.
 
 You can also ask Sem to set one up, such as "every Friday afternoon, look at next week's
 deadlines and put them in order". Sem shows the name, prompt and time first, and creates it only
-once you approve. Changing an existing routine works the same way. To simply be reminded at a
+once you approve, along with the permissions it asks for. Changing an existing routine works the
+same way. To simply be reminded at a
 time, a [task](/docs/tasks) with a due time is enough.
 
 Each run starts a new conversation named after the routine and the date, marked as a routine in
-the conversation list. Sem doesn't ask you questions during a run; changes follow your
-[approval settings](#approve-changes), so the ones that need approval wait for you. A routine on a
+the conversation list. Sem doesn't ask you questions during a run, and nothing waits for your
+approval: changes happen or not according to the routine's permissions. A routine on a
 schedule sees the previous run's result, so you can ask it what changed since last time.
 
 A routine on an event runs a few minutes after the first event, with everything that happened in

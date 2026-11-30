@@ -16785,6 +16785,17 @@ export const PresetOutSchema = {
                     type: 'null'
                 }
             ]
+        },
+        permission: {
+            type: 'string',
+            enum: [
+                'read',
+                'draft',
+                'write',
+                'all'
+            ],
+            title: 'Permission',
+            description: 'What a routine added from it may do'
         }
     },
     type: 'object',
@@ -16795,7 +16806,8 @@ export const PresetOutSchema = {
         'prompt',
         'references',
         'schedule',
-        'event'
+        'event',
+        'permission'
     ],
     title: 'PresetOut'
 } as const;
@@ -18642,6 +18654,18 @@ export const RoutineCreateInputBodySchema = {
             title: 'Preset',
             description: 'The preset it is added from (agent.preset.list)'
         },
+        permission: {
+            type: 'string',
+            enum: [
+                'read',
+                'draft',
+                'write',
+                'all'
+            ],
+            title: 'Permission',
+            description: 'What its runs may do on their own: `read` only reads; `draft` also prepares imports the user reviews; `write` also changes data, never deletes; `all` may also delete. A run never asks: what this does not allow is not run, and the run lists it.',
+            default: 'draft'
+        },
         enabled: {
             type: 'boolean',
             title: 'Enabled',
@@ -18742,6 +18766,17 @@ export const RoutineOutSchema = {
             title: 'Preset',
             description: 'The preset it was added from'
         },
+        permission: {
+            type: 'string',
+            enum: [
+                'read',
+                'draft',
+                'write',
+                'all'
+            ],
+            title: 'Permission',
+            description: 'What its runs may do on their own: `read` only reads; `draft` also prepares imports the user reviews; `write` also changes data, never deletes; `all` may also delete. A run never asks: what this does not allow is not run, and the run lists it.'
+        },
         enabled: {
             type: 'boolean',
             title: 'Enabled'
@@ -18794,6 +18829,7 @@ export const RoutineOutSchema = {
         'schedule',
         'event',
         'preset',
+        'permission',
         'enabled',
         'next_run_at',
         'last_run',
@@ -18846,14 +18882,13 @@ export const RoutineRunOutSchema = {
                 'queued',
                 'running',
                 'done',
-                'waiting',
                 'quiet',
                 'failed',
                 'skipped',
                 'missed'
             ],
             title: 'Status',
-            description: '`waiting`: it ran and Sem waits for the user to confirm a change; `queued`: an event\'s run gathering what else happens before it starts; `quiet`: Sem found nothing to tell'
+            description: '`queued`: an event\'s run gathering what else happens before it starts; `quiet`: Sem found nothing to tell'
         },
         trigger: {
             anyOf: [
@@ -18881,6 +18916,14 @@ export const RoutineRunOutSchema = {
             ],
             title: 'Reason',
             description: 'Error code of a failed or skipped run'
+        },
+        skipped: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Skipped',
+            description: 'Capabilities the run wanted but the routine\'s permission does not allow'
         },
         session_id: {
             anyOf: [
@@ -18912,6 +18955,7 @@ export const RoutineRunOutSchema = {
         'status',
         'trigger',
         'reason',
+        'skipped',
         'session_id',
         'unread',
         'summary'
@@ -18986,6 +19030,24 @@ export const RoutineUpdateInputBodySchema = {
                 }
             ],
             description: 'New event (a scheduled routine becomes an event\'s one)'
+        },
+        permission: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'read',
+                        'draft',
+                        'write',
+                        'all'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Permission',
+            description: 'What its runs may do on their own: `read` only reads; `draft` also prepares imports the user reviews; `write` also changes data, never deletes; `all` may also delete. A run never asks: what this does not allow is not run, and the run lists it.'
         },
         enabled: {
             anyOf: [

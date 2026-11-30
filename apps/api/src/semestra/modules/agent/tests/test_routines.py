@@ -9,7 +9,7 @@ import pytest
 
 from semestra.core.context import Ctx
 from semestra.core.jobs import run_periodic
-from semestra.modules.agent.routine_rules import Schedule, next_run
+from semestra.modules.agent.routine_rules import Schedule, allows, next_run
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, say
 from semestra.testing import Clock
 
@@ -312,6 +312,91 @@ async def test_sem_always_asks_before_setting_up_a_routine(agent: Agent, model: 
                    "day": None}},
         {"field": "next_run_at", "after": "2026-01-16T23:00:00+00:00"},
         {"field": "prompt", "after": "Review this week's grades and feedback"},
+        {"field": "permission", "after": "draft"},
     ]  # fmt: skip
     assert preview["link"]["to"].endswith("/assistant/routines")
     assert (await agent.call("GET", "/agent/routines"))["items"] == []
+
+
+# --- what a run may do ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("permission", "created", "deleted"),
+    [("read", False, False), ("draft", False, False), ("write", True, False), ("all", True, True)],
+)
+async def test_a_run_does_what_its_permission_allows_and_lists_the_rest(
+    agent: Agent,
+    model: FakeModel,
+    run_jobs: RunJobs,
+    permission: str,
+    created: bool,
+    deleted: bool,
+):
+    routine = await _routine(agent, permission=permission)
+    assert routine["permission"] == permission
+    program_id = routine["program_id"]
+    old = await agent.call("POST", f"/programs/{program_id}/tasks", json={"title": "Old reading"})
+    model.then(
+        call("search_tools", {"queries": ["tasks item delete"]}),
+        call("search_tools", {"queries": ["agent routine create"]}),
+        call("tasks.item.create", {"title": "Lab report"}),
+        call("tasks.item.delete", {"task_id": old["id"]}),
+        call("ask_user", {"question": "Which lab?", "options": ["Lab 3", "Lab 4"]}),
+        call("agent.routine.create", {"title": "Again", "prompt": "x", "schedule": DAILY_8}),
+        say("Done."),
+    )
+    await agent.call("POST", f"/agent/routines/{routine['id']}:run")
+    await run_jobs()
+    await agent.app.state.agent.drain()
+
+    # Nothing waits for the user: no card in the run's conversation.
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    assert run["status"] == "done", run["reason"]
+    assert (await agent.detail(run["session_id"]))["proposals"] == []
+    titles = {
+        t["title"] for t in (await agent.call("GET", f"/programs/{program_id}/tasks"))["items"]
+    }
+    assert ("Lab report" in titles) is created
+    assert ("Old reading" not in titles) is deleted
+    assert run["skipped"] == [
+        *([] if created else ["tasks.item.create"]),
+        *([] if deleted else ["tasks.item.delete"]),
+        "agent.routine.create",  # setting up routines always needs the user
+    ]
+    assert len((await agent.call("GET", "/agent/routines"))["items"]) == 1
+    # The model was told what it may do, and why a call did not run.
+    assert "let it" in " ".join(str(p) for p in model.prompts()[0])
+    errors = {str(r.content) for r in model.results(-1) if "agent.routine" in str(r.content)}
+    assert any("agent.routine_not_allowed" in e for e in errors)
+    assert any("agent.routine_cannot_ask" in e for e in errors)
+
+
+def test_drafts_need_the_draft_level_and_deletes_full_access():
+    levels = ("read", "draft", "write", "all")
+    assert [allows(p, "read", draft=False) for p in levels] == [True] * 4
+    assert [allows(p, "write", draft=True) for p in levels] == [False, True, True, True]
+    assert [allows(p, "write", draft=False) for p in levels] == [False, False, True, True]
+    assert [allows(p, "destructive", draft=False) for p in levels] == [False, False, False, True]
+
+
+async def test_a_routine_keeps_its_permission_and_sem_shows_a_change(
+    agent: Agent, model: FakeModel
+):
+    routine = await _routine(agent)
+    assert routine["permission"] == "draft"
+    changed = await agent.call(
+        "PATCH", f"/agent/routines/{routine['id']}", json={"permission": "read"}
+    )
+    assert changed["permission"] == "read"
+    session = await agent.session()
+    model.then(
+        call("search_tools", {"queries": ["agent routine update"]}),
+        call("agent.routine.update", {"id": routine["id"], "permission": "all"}),
+        say("Confirm to let it delete."),
+    )
+    await agent.send(session["id"], "let my morning plan do anything")
+    [proposal] = (await agent.detail(session["id"]))["proposals"]
+    assert proposal["preview"]["changes"] == [
+        {"field": "permission", "before": "read", "after": "all"}
+    ]

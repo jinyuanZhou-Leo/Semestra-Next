@@ -524,7 +524,7 @@ async def test_only_an_import_read_in_the_background_is_told(
     assert message["url"] == "/p/p1?import=s2"
 
 
-async def test_a_routine_tells_its_result_unless_run_by_hand_or_waiting(
+async def test_a_routine_tells_its_result_unless_run_by_hand(
     app: FastAPI, client: AsyncClient, user: UserHandle, push: respx.MockRouter
 ) -> None:
     browser = Browser()
@@ -540,7 +540,6 @@ async def test_a_routine_tells_its_result_unless_run_by_hand_or_waiting(
         await drain(app.state)
 
     await finish("done", manual=True)  # the user watched it run
-    await finish("waiting")  # told as an approval instead
     assert received(push, browser) == []
     await finish("done")
     [message] = received(push, browser)

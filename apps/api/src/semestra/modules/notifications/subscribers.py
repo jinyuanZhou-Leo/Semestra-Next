@@ -80,8 +80,8 @@ async def on_proposals(ctx: Ctx, event: Event) -> None:
 
 @events.subscribe("agent.routine.finished")
 async def on_routine_finished(ctx: Ctx, event: Event) -> None:
-    """A routine ran on schedule: its result, held through quiet hours like other news. One that
-    waits for a confirmation is told by `approval`; "Run now" is watched by the user."""
+    """A routine ran on its own: its result, held through quiet hours like other news. "Run now"
+    is watched by the user."""
     status = event.data.get("status")
     if event.user_id is None or event.data.get("manual") or status not in ("done", "failed"):
         return

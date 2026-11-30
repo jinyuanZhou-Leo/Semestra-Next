@@ -59,6 +59,7 @@ imports.session.get with wait_seconds to wait for it. Never write a document's c
 the modules' own create capabilities instead of importing it. The assistant gets `summary` and
 the first {service.AGENT_PAGE} items; read the rest with imports.session.get.""",
     effect="write",
+    draft=True,
     http=Http("POST", "/programs/{program_id}/imports"),
     tags=TAGS,
     agent_default_fields=service.AGENT_ITEM_FIELDS,
@@ -133,6 +134,7 @@ type does not have are refused. The item's issues are checked again afterwards. 
 an HTTP caller with `only_touched`) gets the session's `summary` with only the items this change
 touched: the edited one and those whose decision or issues changed with it.""",
     effect="write",
+    draft=True,
     http=Http("PATCH", "/imports/{session_id}/items/{item_id}"),
     preview=service.preview_update_item,
     tags=TAGS,
@@ -151,6 +153,7 @@ filter; they combine (an item must match all given). Rejecting a course item als
 that belong to it (its meetings, assessments, categories, events and tasks), so leaving a course out
 takes only its id. The assistant gets `changed` and the session's `summary`, without its items.""",
     effect="write",
+    draft=True,
     http=Http("POST", "/imports/{session_id}/items:decide"),
     preview=service.preview_bulk_decide,
     tags=TAGS,
@@ -188,6 +191,7 @@ in `course_ref` (a course item's `key`) or to existing courses with `course:<id>
 its own fields; unknown fields are refused. The user still reviews the items before commit.
 Returns the session's `summary` and the added items.""",
     effect="write",
+    draft=True,
     expose=("agent", "mcp"),
     preview=_add_preview,
     tags=TAGS,

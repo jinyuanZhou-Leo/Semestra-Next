@@ -172,3 +172,23 @@ class EventTrigger(BaseModel):
         if self.course_ids is None:
             return True
         return course_id in self.course_ids if course_id is not None else self.inbox
+
+
+# What a run may do without anyone confirming it (M12 自动任务 · 权限), set with the routine:
+# read only, also prepare drafts the user reviews (`Capability.draft`: an import), also change
+# data, or anything (deleting too). Nothing else asks during a run: what it may not do is skipped.
+Permission = Literal["read", "draft", "write", "all"]
+
+# A run's own tool: marks that it has nothing to tell (`routines.routine_quiet`).
+QUIET_TOOL = "agent.routine.quiet"
+
+
+def allows(permission: Permission, effect: str, *, draft: bool) -> bool:
+    """Whether a run may make a call of this `effect` (`read`, `write`, `destructive`)."""
+    if effect == "read":
+        return True
+    if effect == "destructive":
+        return permission == "all"
+    if draft:
+        return permission != "read"
+    return permission in ("write", "all")

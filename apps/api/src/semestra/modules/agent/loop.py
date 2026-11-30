@@ -19,7 +19,7 @@ tools (what is done, what is left) and the turn pauses: the user can press Conti
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, cast
 
 import structlog
 from pydantic import ValidationError
@@ -81,10 +81,12 @@ from semestra.modules.agent.display import make_preview
 from semestra.modules.agent.models import (
     AgentMessage,
     AgentProposal,
+    AgentRoutine,
     AgentRoutineRun,
     AgentSession,
 )
 from semestra.modules.agent.outcome import Outcome
+from semestra.modules.agent.routine_rules import QUIET_TOOL, Permission, allows
 from semestra.modules.agent.runtime import ChatLike, agent_ctx
 from semestra.modules.agent.store import (
     Answer,
@@ -293,6 +295,37 @@ def _skipped(turn: Turn, call: ToolCallPart, code: str, **params: Any) -> SkipTo
     return SkipToolExecution(_tool_return(cap, call.tool_call_id, result, turn))
 
 
+async def _in_routine_run(
+    turn: Turn, call: ToolCallPart, args: dict[str, Any], permission: Permission
+) -> dict[str, Any]:
+    """A routine's run has nobody to answer a card (M12 自动任务 · 权限): what the routine may
+    do runs at once, as an approved card would (a conflict keeps its default); anything else is
+    not run, and the run lists it. Questions back go nowhere either."""
+    if call.tool_name == tools.ASK_USER:
+        raise _skipped(turn, call, "agent.routine_cannot_ask")
+    cap = turn.caps.get(tools.capability_name(call.tool_name))
+    if cap is None or cap.effect == "read" or cap.name == QUIET_TOOL or cap.name in memory.WRITES:
+        return args
+    if not cap.always_ask and allows(permission, cap.effect, draft=cap.draft):
+        return args
+    await asyncio.shield(_note_skipped(turn, cap.name))
+    raise _skipped(turn, call, "agent.routine_not_allowed", permission=permission)
+
+
+async def _note_skipped(turn: Turn, name: str) -> None:
+    """Adds what was not run to the run's list, in a transaction of its own."""
+    async with agent_ctx(turn.state, turn.user_id, scope=None) as c:
+        run = await c.db.scalar(
+            select(AgentRoutineRun).where(
+                AgentRoutineRun.session_id == turn.session_id,
+                AgentRoutineRun.status == "running",
+            )
+        )
+        if run is not None and name not in (run.skipped or []):
+            run.skipped = [*(run.skipped or []), name]
+            await c.db.commit()
+
+
 class _Hooks(AbstractCapability[Turn]):
     """Limits, confirmation cards, skill tools, which reasoning goes back, compaction."""
 
@@ -318,6 +351,8 @@ class _Hooks(AbstractCapability[Turn]):
             raise _skipped(turn, call, "agent.repeated_call", times=counters.repeats)
         if counters.repeats >= REPEAT_BLOCK:
             raise _skipped(turn, call, "agent.repeated_call", times=counters.repeats)
+        if turn.permission is not None:
+            return await _in_routine_run(turn, call, args, turn.permission)
         if call.tool_name == tools.ASK_USER:
             try:
                 asked = tools.AskUser.model_validate(args)
@@ -333,7 +368,9 @@ class _Hooks(AbstractCapability[Turn]):
         auto = (
             cap.effect == "write"
             and not cap.always_ask
-            and (cap.never_ask or cap.name in turn.auto_approve or cap.name in memory.WRITES)
+            and (
+                cap.name in turn.auto_approve or cap.name == QUIET_TOOL or cap.name in memory.WRITES
+            )
         )
         if auto and cap.conflicts is None:
             return args
@@ -506,20 +543,14 @@ async def _messages(
     return out
 
 
-# A routine's run marks itself as having nothing to tell (`routines.routine_quiet`): shown right
-# away in a run, never elsewhere.
-QUIET_TOOL = "agent.routine.quiet"
-
-
-async def _routine_run(ctx: Ctx, session_id: str) -> bool:
-    return (
-        await ctx.db.scalar(
-            select(AgentRoutineRun.id).where(
-                AgentRoutineRun.session_id == session_id, AgentRoutineRun.status == "running"
-            )
-        )
-        is not None
+async def _routine_run(ctx: Ctx, session_id: str) -> Permission | None:
+    """What the routine whose run this conversation is may do; None outside a run."""
+    found = await ctx.db.scalar(
+        select(AgentRoutine.permission)
+        .join(AgentRoutineRun, AgentRoutineRun.routine_id == AgentRoutine.id)
+        .where(AgentRoutineRun.session_id == session_id, AgentRoutineRun.status == "running")
     )
+    return cast(Permission, found) if found is not None else None
 
 
 async def _prepare(
@@ -560,7 +591,9 @@ async def _prepare(
         available = [c for c in available if c.name not in memory.TOOLS]
     if not await chats.offered(ctx, session):
         available = [c for c in available if c.name not in chats.TOOLS]
-    if not await _routine_run(ctx, session.id):
+    # The quiet tool is offered in a routine's run, never elsewhere.
+    permission = await _routine_run(ctx, session.id)
+    if permission is None:
         available = [c for c in available if c.name != QUIET_TOOL]
     prefs = await service.get_preferences(ctx)
     visible = skills.visible_skills(available)
@@ -573,6 +606,7 @@ async def _prepare(
         model=model,
         caps={c.name: c for c in available},
         auto_approve=frozenset(prefs.auto_approve),
+        permission=permission,
         skills={s.name: s for s in visible},
         counters=Counters.load(st.pop("turn", None)),
         memo=st,

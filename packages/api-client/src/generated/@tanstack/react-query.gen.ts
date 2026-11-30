@@ -1904,8 +1904,10 @@ export const agentRoutineListOptions = (options?: Options<AgentRoutineListData>)
  * once, daily, weekly on chosen days, or monthly on a day) or `event` (only the kinds listed;
  * other things cannot start a routine, never imitate them with a frequent schedule). The prompt
  * runs without this conversation, so write it to stand on its own; for an event, the run's
- * message lists what happened. For a preset (agent.preset.list) pass its `preset`, title, prompt
- * and trigger. At most 10 routines can be on across all Programs.
+ * message lists what happened. `permission` is what its runs may do without the user there: give
+ * the least the prompt needs (`read` to tell, `draft` to prepare imports, more only when the user
+ * asks for it). For a preset (agent.preset.list) pass its `preset`, title, prompt, trigger and
+ * permission. At most 10 routines can be on across all Programs.
  */
 export const agentRoutineCreateMutation = (options?: Partial<Options<AgentRoutineCreateData>>): UseMutationOptions<AgentRoutineCreateResponse, AgentRoutineCreateError, Options<AgentRoutineCreateData>> => {
     const mutationOptions: UseMutationOptions<AgentRoutineCreateResponse, AgentRoutineCreateError, Options<AgentRoutineCreateData>> = {
@@ -1961,7 +1963,7 @@ export const agentRoutineGetOptions = (options: Options<AgentRoutineGetData>) =>
 });
 
 /**
- * Change a routine's name, prompt, schedule or event, or turn it on or off.
+ * Change a routine's name, prompt, schedule, event or permission, or turn it on or off.
  *
  * Only the fields sent are changed. Changes apply from its next run.
  */

@@ -12,6 +12,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { fieldLabel, formatValue } from '../labels'
 import { scheduleText } from '../routines/schedule'
+import { type Permission, permissionLabel } from '../routines/permission'
 import { eventText } from '../routines/trigger'
 import type { Change } from '../stream'
 
@@ -174,6 +175,9 @@ function changeText(
   if (change.field === 'card' && typeof value === 'string') return cardTitles.get(value) ?? value
   if (change.field === 'schedule' && typeof value === 'object') {
     return scheduleText(value as unknown as Schedule)
+  }
+  if (change.field === 'permission' && typeof value === 'string') {
+    return permissionLabel(value as Permission)
   }
   if (change.field === 'event' && typeof value === 'object') {
     // The card has the courses' names next to their ids.

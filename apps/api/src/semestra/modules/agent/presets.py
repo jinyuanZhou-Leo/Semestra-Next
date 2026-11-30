@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from semestra.core.context import DEFAULT_LOCALE, SUPPORTED_LOCALES
 from semestra.modules.agent import skills
-from semestra.modules.agent.routine_rules import EventTrigger, Schedule
+from semestra.modules.agent.routine_rules import EventTrigger, Permission, Schedule
 from semestra.modules.agent.schemas import MessageReference
 
 _DIR = Path(__file__).resolve().parent / "preset_texts"
@@ -40,12 +40,21 @@ class Preset:
     event: EventTrigger | None = None
     # The skill its prompt starts with.
     skill: str | None = None
+    # What its runs may do (`routine_rules.Permission`): only what the prompt needs.
+    permission: Permission = "read"
 
 
 LMS_SKILL = "use-lms"
+# Added on its own when a Program is bound to a learning platform (`routines.on_program_bound`).
+ANNOUNCEMENT_PRESET: PresetId = "announcement_changes"
 
 PRESETS: tuple[Preset, ...] = (
-    Preset("announcement_changes", event=EventTrigger(kind="announcement"), skill=LMS_SKILL),
+    Preset(
+        ANNOUNCEMENT_PRESET,
+        event=EventTrigger(kind="announcement"),
+        skill=LMS_SKILL,
+        permission="draft",  # it prepares an import the user reviews
+    ),
     Preset(
         "daily_plan",
         schedule=Schedule(kind="weekly", time="08:00", weekdays=["mo", "tu", "we", "th", "fr"]),
@@ -75,6 +84,7 @@ class PresetOut(BaseModel):
     )
     schedule: Schedule | None
     event: EventTrigger | None
+    permission: Permission = Field(description="What a routine added from it may do")
 
 
 def _skill_title(name: str, locale: str) -> str:
@@ -99,4 +109,5 @@ def preset_out(preset: Preset, locale: str) -> PresetOut:
         references=references,
         schedule=preset.schedule,
         event=preset.event,
+        permission=preset.permission,
     )

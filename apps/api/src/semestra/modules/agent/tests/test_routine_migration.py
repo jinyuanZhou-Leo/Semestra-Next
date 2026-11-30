@@ -1,5 +1,6 @@
 """Upgrading to routines on events (migration 0088): reading announcements for changed dates
-becomes a routine the user can see, turn off and change, for the users who had it on."""
+becomes a routine the user can see, turn off and change, for the users who had it on; it is on
+only where a chat model can run it. Routines from before may prepare drafts."""
 
 import json
 import sqlite3
@@ -42,6 +43,22 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
             "updated_at) VALUES (?, 'c', ?, '2026-01-01', '2026-01-01')",
             (program, user),
         )
+    # zh can chat (a provider that always does); en has a compatible endpoint with no model
+    # chosen for chat, which cannot.
+    providers = (("ai-zh", "zh", "anthropic"), ("ai-en", "en", "openai_compatible"))
+    for provider, user, kind in providers:
+        db.execute(
+            "INSERT INTO ai_providers (id, kind, display_name, capabilities, enabled, user_id, "
+            "created_at, updated_at) VALUES (?, ?, 'x', '[\"chat\"]', 1, ?, '2026-01-01', "
+            "'2026-01-01')",
+            (provider, kind, user),
+        )
+    db.execute(
+        'INSERT INTO agent_routines (id, user_id, program_id, title, prompt, "references", '
+        "schedule, enabled, created_at, updated_at) VALUES ('r-old', 'none', 'p-none', 'Plan', "
+        '\'Plan my day\', \'[]\', \'{"kind": "daily", "time": "08:00"}\', 1, '
+        "'2026-01-01', '2026-01-01')"
+    )
     db.execute(
         "INSERT INTO academics_courses (id, program_id, title, code, subject_code, credits, "
         "include_in_gpa, instructors, planned_terms, sort_order, user_id, created_at, "
@@ -66,17 +83,29 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
     command.upgrade(cfg, "head")
     db = sqlite3.connect(path)
     routines = db.execute(
-        "SELECT id, user_id, program_id, title, event, schedule, preset, enabled "
-        "FROM agent_routines ORDER BY user_id"
+        "SELECT id, user_id, program_id, title, event, schedule, preset, enabled, permission "
+        "FROM agent_routines WHERE preset IS NOT NULL ORDER BY user_id"
     ).fetchall()
-    assert [(r[1], r[2], r[3], r[6], r[7]) for r in routines] == [
-        ("en", "p-en", "Date changes in announcements", "announcement_changes", 1),
-        ("zh", "p-zh", "公告中的日期变化", "announcement_changes", 1),
+    assert [(r[1], r[2], r[3], r[6], r[7], r[8]) for r in routines] == [
+        ("en", "p-en", "Date changes in announcements", "announcement_changes", 0, "draft"),
+        ("zh", "p-zh", "公告中的日期变化", "announcement_changes", 1, "draft"),
+    ]
+    assert db.execute("SELECT permission FROM agent_routines WHERE id = 'r-old'").fetchall() == [
+        ("draft",)
+    ]
+    # Offered once: a deleted one is not added again when the Program is bound anew.
+    offers = db.execute("SELECT user_id, program_id, preset FROM agent_preset_offers ORDER BY 1")
+    assert offers.fetchall() == [
+        ("en", "p-en", "announcement_changes"),
+        ("zh", "p-zh", "announcement_changes"),
     ]
     assert all(json.loads(r[4])["kind"] == "announcement" and r[5] is None for r in routines)
     # As the preset adds it today: with the LMS skill.
     for (prompt, references), locale in zip(
-        db.execute('SELECT prompt, "references" FROM agent_routines ORDER BY user_id'),
+        db.execute(
+            'SELECT prompt, "references" FROM agent_routines WHERE preset IS NOT NULL '
+            "ORDER BY user_id"
+        ),
         ("en", "zh-CN"),
         strict=True,
     ):

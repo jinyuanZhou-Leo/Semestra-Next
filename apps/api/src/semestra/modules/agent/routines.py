@@ -42,18 +42,25 @@ from semestra.core.jobs import JobCtx, enqueue, job_handler, periodic
 from semestra.modules.agent import current, service
 from semestra.modules.agent.models import (
     AgentMessage,
-    AgentProposal,
+    AgentPresetOffer,
     AgentRoutine,
     AgentRoutineRun,
     AgentSession,
 )
-from semestra.modules.agent.presets import BY_ID, PresetId, PresetOut, preset_out
+from semestra.modules.agent.presets import (
+    ANNOUNCEMENT_PRESET,
+    BY_ID,
+    PresetId,
+    PresetOut,
+    preset_out,
+)
 from semestra.modules.agent.presets import PRESETS as ALL_PRESETS
 from semestra.modules.agent.routine_rules import (
     CATCH_UP,
     DAILY_RUNS,
     FILE_WAIT,
     EventTrigger,
+    Permission,
     Schedule,
     next_run,
 )
@@ -85,7 +92,13 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 Prompt = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PROMPT_MAX)
 ]
-RunStatus = Literal["queued", "running", "done", "waiting", "quiet", "failed", "skipped", "missed"]
+RunStatus = Literal["queued", "running", "done", "quiet", "failed", "skipped", "missed"]
+
+_PERMISSION_HELP = (
+    "What its runs may do on their own: `read` only reads; `draft` also prepares imports the "
+    "user reviews; `write` also changes data, never deletes; `all` may also delete. A run never "
+    "asks: what this does not allow is not run, and the run lists it."
+)
 
 _PROMPT_HELP = (
     "What Sem should do each time, written so it stands on its own: it runs later in a new "
@@ -117,12 +130,14 @@ class RoutineRunOut(BaseModel):
     scheduled_for: datetime
     manual: bool
     status: RunStatus = Field(
-        description="`waiting`: it ran and Sem waits for the user to confirm a change; "
-        "`queued`: an event's run gathering what else happens before it starts; `quiet`: Sem "
-        "found nothing to tell"
+        description="`queued`: an event's run gathering what else happens before it starts; "
+        "`quiet`: Sem found nothing to tell"
     )
     trigger: list[TriggerItem] | None = Field(description="What an event's run is about")
     reason: str | None = Field(description="Error code of a failed or skipped run")
+    skipped: list[str] = Field(
+        description="Capabilities the run wanted but the routine's permission does not allow"
+    )
     session_id: str | None
     unread: bool
     summary: str = Field(description="The start of Sem's answer")
@@ -137,6 +152,7 @@ class RoutineOut(BaseModel):
     schedule: Schedule | None = Field(description="When it runs; null for an event's routine")
     event: EventTrigger | None = Field(description="What it runs on; null for a scheduled one")
     preset: PresetId | None = Field(description="The preset it was added from")
+    permission: Permission = Field(description=_PERMISSION_HELP)
     enabled: bool
     next_run_at: datetime | None
     last_run: RoutineRunOut | None
@@ -171,6 +187,7 @@ class RoutineCreateInput(BaseModel):
     preset: PresetId | None = Field(
         default=None, description="The preset it is added from (agent.preset.list)"
     )
+    permission: Permission = Field(default="draft", description=_PERMISSION_HELP)
     enabled: bool = Field(default=True, description="Whether it runs")
 
     @model_validator(mode="after")
@@ -193,6 +210,7 @@ class RoutineUpdateInput(BaseModel):
     event: EventTrigger | None = Field(
         default=None, description="New event (a scheduled routine becomes an event's one)"
     )
+    permission: Permission | None = Field(default=None, description=_PERMISSION_HELP)
     enabled: bool | None = Field(default=None, description="Turn it on or off")
 
     @model_validator(mode="after")
@@ -287,30 +305,9 @@ async def _answer_text(ctx: Ctx, session_id: str) -> str:
     return "\n\n".join(p for p in parts if p).strip()
 
 
-async def _waiting(ctx: Ctx, session_ids: list[str]) -> set[str]:
-    if not session_ids:
-        return set()
-    return set(
-        (
-            await ctx.db.scalars(
-                select(AgentProposal.session_id).where(
-                    AgentProposal.session_id.in_(session_ids),
-                    AgentProposal.status == "pending",
-                    AgentProposal.created_at > ctx.now - timedelta(hours=24),
-                )
-            )
-        ).all()
-    )
-
-
 async def _runs_out(ctx: Ctx, rows: list[AgentRoutineRun]) -> list[RoutineRunOut]:
-    sessions = [r.session_id for r in rows if r.session_id]
-    waiting = await _waiting(ctx, sessions)
     out: list[RoutineRunOut] = []
     for r in rows:
-        status: RunStatus = r.status  # pyright: ignore[reportAssignmentType]
-        if status == "done" and r.session_id in waiting:
-            status = "waiting"
         summary = ""
         if r.session_id and r.status in ("done", "quiet", "failed"):
             summary = (await _answer_text(ctx, r.session_id)).split("\n", 1)[0][:200]
@@ -320,11 +317,12 @@ async def _runs_out(ctx: Ctx, rows: list[AgentRoutineRun]) -> list[RoutineRunOut
                 routine_id=r.routine_id,
                 scheduled_for=r.scheduled_for,
                 manual=r.manual,
-                status=status,
+                status=r.status,  # pyright: ignore[reportArgumentType]
                 trigger=[TriggerItem.model_validate(i) for i in r.trigger]
                 if r.trigger is not None
                 else None,
                 reason=r.reason,
+                skipped=r.skipped or [],
                 session_id=r.session_id,
                 unread=r.session_id is not None
                 and r.seen_at is None
@@ -383,6 +381,7 @@ async def _out(ctx: Ctx, rows: list[AgentRoutine]) -> list[RoutineOut]:
             schedule=schedule_of(r),
             event=event_of(r),
             preset=r.preset,  # pyright: ignore[reportArgumentType]
+            permission=r.permission,  # pyright: ignore[reportArgumentType]
             enabled=r.enabled,
             next_run_at=r.next_run_at,
             last_run=by_routine.get(r.id),
@@ -507,6 +506,7 @@ async def create(ctx: Ctx, inp: RoutineCreateInput) -> AgentRoutine:
         schedule=inp.schedule.model_dump(mode="json") if inp.schedule is not None else None,
         event=inp.event.model_dump(mode="json") if inp.event is not None else None,
         preset=inp.preset,
+        permission=inp.permission,
         enabled=inp.enabled,
         created_at=ctx.now,
         updated_at=ctx.now,
@@ -524,25 +524,32 @@ async def on_program_bound(ctx: Ctx, event: Event) -> None:
     announcements change (the preset `announcement_changes`), as reading them was on by default
     before it was a routine and as upgraded accounts got it (migration 0088): it is listed on the
     routines page, where it can be turned off or changed. Once per Program: one already added
-    (even if turned off since) is left alone, and one the user deleted is not added again. It is
-    added off when no model can run it or the account's limit of routines on is reached."""
+    (even if turned off since) is left alone, and one the user deleted is not added again
+    (`AgentPresetOffer`). It is added off when no model can run it or the account's limit of
+    routines on is reached."""
     from semestra.modules import ai
-    from semestra.modules.settings import service as settings
 
     if not event.data.get("added") or ctx.user is None:
         return
     program_id = str(event.data["program_id"])
-    added = await ctx.db.scalar(
-        select(AgentRoutine.id).where(
-            AgentRoutine.user_id == ctx.user_id,
-            AgentRoutine.program_id == program_id,
-            AgentRoutine.preset == "announcement_changes",
+    offered = await ctx.db.scalar(
+        select(AgentPresetOffer.id).where(
+            AgentPresetOffer.user_id == ctx.user_id,
+            AgentPresetOffer.program_id == program_id,
+            AgentPresetOffer.preset == ANNOUNCEMENT_PRESET,
         )
     )
-    key = _declined_key(program_id)
-    if added is not None or (await settings.get_ui_state(ctx, [key], [])).items:
+    if offered is not None:
         return
-    preset = preset_out(BY_ID["announcement_changes"], ctx.user.locale or ctx.locale)
+    ctx.db.add(
+        AgentPresetOffer(
+            user_id=ctx.user_id,
+            program_id=program_id,
+            preset=ANNOUNCEMENT_PRESET,
+            created_at=ctx.now,
+        )
+    )
+    preset = preset_out(BY_ID[ANNOUNCEMENT_PRESET], ctx.user.locale or ctx.locale)
     # On only when it can run: with a model to run it and a free place among the routines on.
     enabled = await ai.available(ctx, "chat")
     if enabled:
@@ -559,6 +566,7 @@ async def on_program_bound(ctx: Ctx, event: Event) -> None:
             references=preset.references,
             event=preset.event,
             preset=preset.id,
+            permission=preset.permission,
             enabled=enabled,
         ),
     )
@@ -590,6 +598,8 @@ async def update_routine(ctx: Ctx, inp: RoutineUpdateInput) -> AgentRoutine:
         # Another kind of event, or another lead, looks at what happens from now.
         if before is None or (before.kind, before.lead) != (inp.event.kind, inp.event.lead):
             was_on = False
+    if inp.permission is not None:
+        row.permission = inp.permission
     if inp.enabled is not None:
         row.enabled = inp.enabled
     await _plan(ctx, row, was_on=was_on)
@@ -599,18 +609,8 @@ async def update_routine(ctx: Ctx, inp: RoutineUpdateInput) -> AgentRoutine:
     return row
 
 
-def _declined_key(program_id: str) -> str:
-    """Kept (with the account's interface state) once the user deleted a Program's announcement
-    routine: binding the Program to a platform again does not bring it back."""
-    return f"agent.announcement_routine_deleted.{program_id}"
-
-
 async def delete_routine(ctx: Ctx, routine_id: str) -> None:
-    from semestra.modules.settings import service as settings
-
     row = await _row(ctx, routine_id)
-    if row.preset == "announcement_changes":
-        await settings.set_ui_state(ctx, _declined_key(row.program_id), True)
     await ctx.db.delete(row)
     await ctx.db.flush()
     await events.publish(ctx, UPDATED, {"routine_id": routine_id, "deleted": True})
@@ -658,6 +658,7 @@ async def preview_create(ctx: Ctx, inp: RoutineCreateInput) -> dict[str, Any]:
         await _trigger_change(ctx, inp.schedule, inp.event),
         *await _next_change(ctx, inp.program_id, inp.schedule, inp.enabled),
         {"field": "prompt", "after": inp.prompt},
+        {"field": "permission", "after": inp.permission},
     ]
     if not inp.enabled:
         changes.append({"field": "enabled", "after": False})
@@ -681,6 +682,8 @@ async def preview_update(ctx: Ctx, inp: RoutineUpdateInput) -> dict[str, Any]:
             changes += [{"field": before["field"], "before": before["after"]}, after]
     if inp.prompt is not None and inp.prompt != row.prompt:
         changes.append({"field": "prompt", "before": row.prompt, "after": inp.prompt})
+    if inp.permission is not None and inp.permission != row.permission:
+        changes.append({"field": "permission", "before": row.permission, "after": inp.permission})
     if inp.enabled is not None and inp.enabled != row.enabled:
         changes.append({"field": "enabled", "before": row.enabled, "after": inp.enabled})
     enabled = row.enabled if inp.enabled is None else inp.enabled
@@ -744,8 +747,10 @@ create a to-do with a due time instead. Give `schedule` (wall-clock in the Progr
 once, daily, weekly on chosen days, or monthly on a day) or `event` (only the kinds listed;
 other things cannot start a routine, never imitate them with a frequent schedule). The prompt
 runs without this conversation, so write it to stand on its own; for an event, the run's
-message lists what happened. For a preset (agent.preset.list) pass its `preset`, title, prompt
-and trigger. At most {MAX_ENABLED} routines can be on across all Programs.""",
+message lists what happened. `permission` is what its runs may do without the user there: give
+the least the prompt needs (`read` to tell, `draft` to prepare imports, more only when the user
+asks for it). For a preset (agent.preset.list) pass its `preset`, title, prompt, trigger and
+permission. At most {MAX_ENABLED} routines can be on across all Programs.""",
     effect="write",
     http=Http("POST", "/agent/routines"),
     expose=AGENT_AND_HTTP,
@@ -760,7 +765,7 @@ async def routine_create(ctx: Ctx, inp: RoutineCreateInput) -> RoutineOut:
 
 @capability(
     name="agent.routine.update",
-    summary="Change a routine's name, prompt, schedule or event, or turn it on or off.",
+    summary="Change a routine's name, prompt, schedule, event or permission, or turn it on or off.",
     description="Only the fields sent are changed. Changes apply from its next run.",
     effect="write",
     http=Http("PATCH", "/agent/routines/{id}"),
@@ -885,7 +890,6 @@ should see or decide; answer briefly as usual after calling it.""",
     effect="write",
     expose=("agent",),
     tags=TAGS,
-    never_ask=True,
     agent_core=True,
 )
 async def routine_quiet(ctx: Ctx, inp: QuietInput) -> Quiet:
@@ -1154,8 +1158,7 @@ async def on_program_updated(ctx: Ctx, event: Event) -> None:
 
 
 async def _finish(ctx: Ctx, run: AgentRoutineRun, status: str, reason: str | None) -> None:
-    waiting = run.session_id is not None and bool(await _waiting(ctx, [run.session_id]))
-    if status == "done" and run.reason == QUIET and not waiting:
+    if status == "done" and run.reason == QUIET:
         # Nothing to tell: not notified, and kept out of the conversations (still in the runs).
         status = "quiet"
         run.seen_at = ctx.now
@@ -1179,7 +1182,7 @@ async def _finish(ctx: Ctx, run: AgentRoutineRun, status: str, reason: str | Non
             "title": routine.title,
             "program_id": routine.program_id,
             "session_id": run.session_id,
-            "status": "waiting" if status == "done" and waiting else status,
+            "status": status,
             "reason": reason,
             "manual": run.manual,
             "summary": (await _answer_text(ctx, run.session_id))[:400],
@@ -1261,6 +1264,7 @@ async def _open(ctx: Ctx, payload: RunPayload) -> str:
             "title": routine.title,
             "scheduled_for": run.scheduled_for.isoformat(),
             "manual": run.manual,
+            "permission": routine.permission,
         },
         *skill_blocks,
         {"type": "text", "text": routine.prompt},

@@ -9530,6 +9530,12 @@ export type PresetOut = {
     references: Array<MessageReference>;
     schedule: Schedule | null;
     event: EventTrigger | null;
+    /**
+     * Permission
+     *
+     * What a routine added from it may do
+     */
+    permission: 'read' | 'draft' | 'write' | 'all';
 };
 
 /**
@@ -10543,6 +10549,12 @@ export type RoutineCreateInputBody = {
      */
     preset?: 'announcement_changes' | 'daily_plan' | 'weekly_review' | 'grade_insight' | 'assignment_brief' | 'due_check' | null;
     /**
+     * Permission
+     *
+     * What its runs may do on their own: `read` only reads; `draft` also prepares imports the user reviews; `write` also changes data, never deletes; `all` may also delete. A run never asks: what this does not allow is not run, and the run lists it.
+     */
+    permission?: 'read' | 'draft' | 'write' | 'all';
+    /**
      * Enabled
      *
      * Whether it runs
@@ -10598,6 +10610,12 @@ export type RoutineOut = {
      * The preset it was added from
      */
     preset: 'announcement_changes' | 'daily_plan' | 'weekly_review' | 'grade_insight' | 'assignment_brief' | 'due_check' | null;
+    /**
+     * Permission
+     *
+     * What its runs may do on their own: `read` only reads; `draft` also prepares imports the user reviews; `write` also changes data, never deletes; `all` may also delete. A run never asks: what this does not allow is not run, and the run lists it.
+     */
+    permission: 'read' | 'draft' | 'write' | 'all';
     /**
      * Enabled
      */
@@ -10656,9 +10674,9 @@ export type RoutineRunOut = {
     /**
      * Status
      *
-     * `waiting`: it ran and Sem waits for the user to confirm a change; `queued`: an event's run gathering what else happens before it starts; `quiet`: Sem found nothing to tell
+     * `queued`: an event's run gathering what else happens before it starts; `quiet`: Sem found nothing to tell
      */
-    status: 'queued' | 'running' | 'done' | 'waiting' | 'quiet' | 'failed' | 'skipped' | 'missed';
+    status: 'queued' | 'running' | 'done' | 'quiet' | 'failed' | 'skipped' | 'missed';
     /**
      * Trigger
      *
@@ -10671,6 +10689,12 @@ export type RoutineRunOut = {
      * Error code of a failed or skipped run
      */
     reason: string | null;
+    /**
+     * Skipped
+     *
+     * Capabilities the run wanted but the routine's permission does not allow
+     */
+    skipped: Array<string>;
     /**
      * Session Id
      */
@@ -10717,6 +10741,12 @@ export type RoutineUpdateInputBody = {
      * New event (a scheduled routine becomes an event's one)
      */
     event?: EventTrigger | null;
+    /**
+     * Permission
+     *
+     * What its runs may do on their own: `read` only reads; `draft` also prepares imports the user reviews; `write` also changes data, never deletes; `all` may also delete. A run never asks: what this does not allow is not run, and the run lists it.
+     */
+    permission?: 'read' | 'draft' | 'write' | 'all' | null;
     /**
      * Enabled
      *

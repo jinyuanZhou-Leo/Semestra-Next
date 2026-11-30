@@ -5,8 +5,13 @@ the two. Its runs can gather what happened (`trigger`) before they start. Readin
 announcements for changed dates becomes a preset routine (M12 自动任务): the LMS account setting
 `read_announcements` and the announcements' `changes_state`/`changes_error` go. Each Program
 bound to a learning platform of a user who had the setting on (the default) gets that routine,
-turned on, so nothing changes without the user seeing it; announcements whose reading had failed
-become a failed run of it, which the user can run again.
+on when the user has a chat model to run it (off otherwise, like a newly bound Program), and
+recorded as offered (`agent_preset_offers`) so a deleted one does not come back; announcements
+whose reading had failed become a failed run of it, which the user can run again.
+
+A routine also gets what its runs may do on their own (`permission`, M12 自动任务 · 权限): the
+routines from before, the announcement one included, may prepare drafts for the user to review
+(`draft`). A run lists what it wanted to do but was not allowed (`skipped`).
 
 Revision ID: 0088
 Revises: 0087
@@ -25,6 +30,7 @@ import sqlalchemy as sa
 from alembic import op
 
 import semestra.core.db
+from semestra.core.config import get_settings
 
 # revision identifiers, used by Alembic.
 revision: str = "0088"
@@ -50,6 +56,11 @@ TEXTS = {
     ),
 }
 
+# Provider kinds as of this migration (`ai/catalog`): the ones that always chat, and the ones
+# with a chat model of their own (any other needs the user's model choice for chat).
+CHAT_KINDS = {"anthropic", "openai", "gemini"}
+DEFAULT_CHAT_MODEL = {"anthropic", "openai", "gemini", "ollama"}
+
 DT = semestra.core.db.UTCDateTime(timezone=True)
 JSON = sa.JSON(none_as_null=True)
 
@@ -64,6 +75,7 @@ routines = sa.table(
     sa.column("schedule", JSON),
     sa.column("event", JSON),
     sa.column("preset", sa.String),
+    sa.column("permission", sa.String),
     sa.column("enabled", sa.Boolean),
     sa.column("next_run_at", DT),
     sa.column("armed_at", DT),
@@ -81,6 +93,14 @@ runs = sa.table(
     sa.column("reason", sa.String),
     sa.column("trigger", JSON),
     sa.column("seen_at", DT),
+    sa.column("created_at", DT),
+)
+offers = sa.table(
+    "agent_preset_offers",
+    sa.column("id", sa.String),
+    sa.column("user_id", sa.String),
+    sa.column("program_id", sa.String),
+    sa.column("preset", sa.String),
     sa.column("created_at", DT),
 )
 
@@ -101,11 +121,42 @@ def upgrade() -> None:
         batch.add_column(sa.Column("event", sa.JSON(), nullable=True))
         batch.add_column(sa.Column("preset", sa.String(), nullable=True))
         batch.add_column(sa.Column("armed_at", DT, nullable=True))
+        batch.add_column(
+            sa.Column("permission", sa.String(), server_default="draft", nullable=False)
+        )
         batch.create_check_constraint(
             "ck_agent_routines_one_trigger", "(schedule IS NULL) <> (event IS NULL)"
         )
     with op.batch_alter_table("agent_routine_runs") as batch:
         batch.add_column(sa.Column("trigger", sa.JSON(), nullable=True))
+        batch.add_column(sa.Column("skipped", sa.JSON(), nullable=True))
+    op.create_table(
+        "agent_preset_offers",
+        sa.Column("id", sa.String(), nullable=False),
+        sa.Column("program_id", sa.String(), nullable=False),
+        sa.Column("preset", sa.String(), nullable=False),
+        sa.Column("created_at", DT, nullable=False),
+        sa.Column("user_id", sa.String(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["program_id"],
+            ["academics_programs.id"],
+            name=op.f("fk_agent_preset_offers_program_id_academics_programs"),
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["user_id"],
+            ["auth_users.id"],
+            name=op.f("fk_agent_preset_offers_user_id_auth_users"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_agent_preset_offers")),
+    )
+    op.create_index(
+        "ux_agent_preset_offers", "agent_preset_offers", ["program_id", "preset"], unique=True
+    )
+    op.create_index(
+        op.f("ix_agent_preset_offers_user_id"), "agent_preset_offers", ["user_id"], unique=False
+    )
     op.create_index(
         "ux_agent_routine_runs_queued",
         "agent_routine_runs",
@@ -119,8 +170,37 @@ def upgrade() -> None:
         batch.drop_column("changes_state")
 
 
+def _chat_users(conn: sa.Connection) -> set[str] | None:
+    """Users with a chat model (M06 §4 as of this migration); None when the instance has one,
+    which every user has."""
+    settings = get_settings()
+    if settings.instance_ai_kind and settings.instance_ai_chat_model:
+        return None
+    chosen = {
+        (user_id, provider_id)
+        for user_id, provider_id in conn.execute(
+            sa.text(
+                "SELECT user_id, provider_id FROM ai_model_assignments "
+                "WHERE purpose = 'chat' AND provider_id IS NOT NULL AND model IS NOT NULL "
+                "AND model != ''"
+            )
+        ).all()
+    }
+    users: set[str] = set()
+    providers = conn.execute(
+        sa.text("SELECT id, user_id, kind, capabilities FROM ai_providers WHERE enabled = 1")
+    ).all()
+    for provider_id, user_id, kind, raw in providers:
+        capabilities = raw if not isinstance(raw, str) else json.loads(raw)
+        chats = kind in CHAT_KINDS or "chat" in (capabilities or [])
+        if chats and (kind in DEFAULT_CHAT_MODEL or (user_id, provider_id) in chosen):
+            users.add(user_id)
+    return users
+
+
 def _announcement_routines() -> None:
     conn = op.get_bind()
+    chat = _chat_users(conn)
     now = datetime.now(UTC)
     off: set[str] = set()
     settings = conn.execute(
@@ -160,11 +240,21 @@ def _announcement_routines() -> None:
                 schedule=None,
                 event={"kind": "announcement", "course_ids": None, "inbox": False, "lead": None},
                 preset="announcement_changes",
-                enabled=True,
+                permission="draft",
+                enabled=chat is None or user_id in chat,
                 next_run_at=None,
                 armed_at=now,
                 created_at=now,
                 updated_at=now,
+            )
+        )
+        conn.execute(
+            offers.insert().values(
+                id=_new_id(),
+                user_id=user_id,
+                program_id=program_id,
+                preset="announcement_changes",
+                created_at=now,
             )
         )
     # Announcements whose reading failed (or was being read again) and that the user did not
@@ -221,11 +311,16 @@ def downgrade() -> None:
         batch.add_column(sa.Column("changes_error", sa.String(), nullable=True))
     conn = op.get_bind()
     conn.execute(sa.text("DELETE FROM agent_routines WHERE event IS NOT NULL"))
+    op.drop_index(op.f("ix_agent_preset_offers_user_id"), table_name="agent_preset_offers")
+    op.drop_index("ux_agent_preset_offers", table_name="agent_preset_offers")
+    op.drop_table("agent_preset_offers")
     op.drop_index("ux_agent_routine_runs_queued", table_name="agent_routine_runs")
     with op.batch_alter_table("agent_routine_runs") as batch:
+        batch.drop_column("skipped")
         batch.drop_column("trigger")
     with op.batch_alter_table("agent_routines") as batch:
         batch.drop_constraint("ck_agent_routines_one_trigger", type_="check")
+        batch.drop_column("permission")
         batch.drop_column("armed_at")
         batch.drop_column("preset")
         batch.drop_column("event")

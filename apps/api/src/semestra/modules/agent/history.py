@@ -152,11 +152,12 @@ async def user_request(
             content.append(f"[Note] {block.get('text', '')}")
         elif kind == "routine":
             how = "The user ran it now" if block.get("manual") else "It runs on its own"
+            may = ROUTINE_PERMISSION.get(block.get("permission") or "draft", "")
             content.append(
                 f"[This message is the user's routine {json.dumps(block.get('title', ''))} "
                 f"(id {block.get('routine_id')}), due {block.get('scheduled_for')}. {how}; "
                 "the user reads the answer later, so answer without asking questions back. "
-                "When there is nothing the user needs to see, call agent.routine.quiet]"
+                f"{may} When there is nothing the user needs to see, call agent.routine.quiet]"
             )
         elif kind == "trigger":
             content.append(trigger_text(block.get("items") or []))
@@ -180,6 +181,16 @@ async def user_request(
     if revealed:
         parts.append(ToolAvailabilityDeltaPart(tools_added=revealed))
     return ModelRequest(parts=parts, timestamp=row.created_at)
+
+
+# What a routine's run is told it may do (`routine_rules.allows`); the rest is not run.
+ROUTINE_PERMISSION = {
+    "read": "The user let it only read: changes are not run.",
+    "draft": "The user let it read and prepare imports the user reviews later: other changes "
+    "are not run.",
+    "write": "The user let it read and change their data but not delete: deletes are not run.",
+    "all": "The user let it read, change and delete their data.",
+}
 
 
 # What an event's run is told of each kind of thing that happened (`routine_events`).

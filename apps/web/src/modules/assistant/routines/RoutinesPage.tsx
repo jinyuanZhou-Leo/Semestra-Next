@@ -28,7 +28,6 @@ import {
   RotateCcw,
   Sparkles,
   Sun,
-  Timer,
   Trash2,
   Zap,
 } from 'lucide-react'
@@ -71,6 +70,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { FileRefChip, RefChip } from '../components/RefChip'
 import { SessionColumn } from '../components/SessionColumn'
 import { useSessionEditing } from '../components/SessionList'
+import { capabilityTitle } from '../labels'
 import { segments } from '../prompt'
 import { presetsOptions, routineSaved } from './queries'
 import { RoutineDialog } from './RoutineDialog'
@@ -610,7 +610,6 @@ const STATUS: Record<
   running: { icon: null, label: m.routines_status_running, className: '' },
   quiet: { icon: Sparkles, label: m.routines_status_quiet, className: 'text-muted-foreground/60' },
   done: { icon: Check, label: m.routines_status_done, className: 'text-muted-foreground' },
-  waiting: { icon: Timer, label: m.routines_status_waiting, className: 'text-primary' },
   failed: { icon: CircleAlert, label: m.routines_status_failed, className: 'text-destructive' },
   skipped: {
     icon: CircleSlash,
@@ -719,6 +718,13 @@ function RunRow({
           {run.unread ? <UnreadDot label={m.routines_unread()} /> : null}
         </ItemTitle>
         {detail ? <ItemDescription className="line-clamp-1">{detail}</ItemDescription> : null}
+        {run.skipped.length ? (
+          <ItemDescription className="line-clamp-1">
+            {m.routines_skipped({
+              actions: run.skipped.map(capabilityTitle).join(m.routines_list_separator()),
+            })}
+          </ItemDescription>
+        ) : null}
       </ItemContent>
       {again ? (
         <ItemActions className="relative z-10">

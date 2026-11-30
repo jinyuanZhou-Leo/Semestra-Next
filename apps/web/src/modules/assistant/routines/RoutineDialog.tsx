@@ -10,6 +10,7 @@ import { type FormEvent, useId, useRef, useState } from 'react'
 import { toApiError } from '@/app/api'
 import { ChoiceControl } from '@/app/settings/choice'
 import { SettingRow, SettingsGroup } from '@/app/settings/rows'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DateField } from '@/components/DateField'
 import { WeekdayPicker } from '@/components/WeekdayPicker'
 import type { DialogTargetProps } from '@/lib/dialog-target'
@@ -34,6 +35,7 @@ import { Item, ItemContent, ItemTitle } from '@/ui/item'
 import { Label } from '@/ui/label'
 import { PromptEditor, type PromptEditorHandle } from '../components/PromptEditor'
 import { EMPTY_PROMPT, type PromptValue, promptDoc } from '../prompt'
+import { PERMISSIONS, type Permission, permissionHint, permissionLabel } from './permission'
 import { routineSaved } from './queries'
 import { CoursePicker } from './CoursePicker'
 import { codeOf, isoOf } from './schedule'
@@ -66,10 +68,11 @@ type Draft = {
   courseIds: string[] | null
   inbox: boolean
   lead: Lead
+  permission: Permission
 }
 
 /** What a new or saved routine starts the form with: its own, or a preset's. */
-type Source = Pick<RoutineOut, 'title' | 'schedule' | 'event'>
+type Source = Pick<RoutineOut, 'title' | 'schedule' | 'event' | 'permission'>
 
 function draftOf(source: Source | null, today: string): Draft {
   const s = source?.schedule
@@ -86,6 +89,7 @@ function draftOf(source: Source | null, today: string): Draft {
     courseIds: e?.course_ids ?? null,
     inbox: e?.inbox ?? false,
     lead: e?.lead ?? '1d',
+    permission: source?.permission ?? 'draft',
   }
 }
 
@@ -179,6 +183,8 @@ function RoutineForm({
   )
   const [touched, setTouched] = useState(false)
   const [timePassed, setTimePassed] = useState(false)
+  // Full access waits for a confirmation before the form takes it.
+  const [confirmAll, setConfirmAll] = useState(false)
   const editor = useRef<PromptEditorHandle>(null)
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setTimePassed(false)
@@ -216,6 +222,7 @@ function RoutineForm({
       title: draft.title.trim(),
       prompt: value.text.trim(),
       references: value.references,
+      permission: draft.permission,
       ...trigger,
     }
     if (routine) update.mutate({ path: { id: routine.id }, body })
@@ -398,6 +405,38 @@ function RoutineForm({
               </SettingRow>,
             ]}
       </SettingsGroup>
+      <SettingsGroup>
+        <SettingRow label={m.routines_permission()}>
+          {(labelId) => (
+            <ChoiceControl
+              select
+              labelId={labelId}
+              selectClassName="w-44"
+              value={draft.permission}
+              onChange={(permission) =>
+                permission === 'all' ? setConfirmAll(true) : set('permission', permission)
+              }
+              options={PERMISSIONS.map((permission) => ({
+                value: permission,
+                label: permissionLabel(permission),
+                hint: permissionHint(permission),
+                destructive: permission === 'all',
+              }))}
+            />
+          )}
+        </SettingRow>
+      </SettingsGroup>
+      <ConfirmDialog
+        open={confirmAll}
+        onOpenChange={setConfirmAll}
+        title={m.routines_permission_all_confirm_title()}
+        description={m.routines_permission_all_confirm_description()}
+        confirmLabel={m.routines_permission_all_confirm()}
+        onConfirm={() => {
+          set('permission', 'all')
+          setConfirmAll(false)
+        }}
+      />
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>
           {m.common_cancel()}

@@ -22,6 +22,8 @@ export type ChoiceOption<T extends string> = {
   icon?: LucideIcon
   /** Shown when it is the value, but cannot be picked (a select only). */
   disabled?: boolean
+  /** Gives up a safeguard (allows deleting): shown in red, in the list and once picked. */
+  destructive?: boolean
 }
 
 /**
@@ -135,10 +137,15 @@ export function ChoiceControl<T extends string>({
                 : null
             }
             return (
-              <>
+              <span
+                className={cn(
+                  'flex items-center gap-1.5',
+                  option.destructive && 'text-destructive',
+                )}
+              >
                 {option.icon ? <option.icon aria-hidden /> : null}
                 {option.label}
-              </>
+              </span>
             )
           }}
         </SelectValue>
@@ -147,7 +154,12 @@ export function ChoiceControl<T extends string>({
         <SelectGroup>
           {follow ? <SelectItem value={FOLLOW}>{follow.full}</SelectItem> : null}
           {options.map((o) => (
-            <SelectItem key={o.value} value={o.value} disabled={o.disabled}>
+            <SelectItem
+              key={o.value}
+              value={o.value}
+              disabled={o.disabled}
+              className={cn(o.destructive && 'text-destructive focus:text-destructive')}
+            >
               {o.icon ? <o.icon aria-hidden className="self-center" /> : null}
               {o.hint ? (
                 <span className="flex flex-col gap-0.5 whitespace-normal">

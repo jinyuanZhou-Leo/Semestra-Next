@@ -747,11 +747,7 @@ async def check_token_call(ctx: Ctx, cap: Capability) -> None:
 def _auto_approvable(name: str) -> bool:
     cap = capability(name)
     return (
-        cap is not None
-        and "agent" in cap.expose
-        and cap.effect == "write"
-        and not cap.always_ask
-        and not cap.never_ask
+        cap is not None and "agent" in cap.expose and cap.effect == "write" and not cap.always_ask
     )
 
 

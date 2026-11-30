@@ -30,6 +30,7 @@ function routine(overrides: Partial<RoutineOut> = {}): RoutineOut {
     },
     event: null,
     preset: null,
+    permission: 'draft',
     enabled: true,
     next_run_at: '2026-12-01T13:00:00Z',
     last_run: null,
@@ -48,6 +49,7 @@ function run(overrides: Partial<RoutineRunOut> = {}): RoutineRunOut {
     manual: false,
     status: 'done',
     reason: null,
+    skipped: [],
     session_id: 's1',
     unread: false,
     summary: 'Two classes and a quiz today.',
@@ -65,6 +67,7 @@ const PRESETS: PresetOut[] = [
     references: [{ kind: 'skill', id: 'use-lms', label: 'Use the LMS' }],
     schedule: null,
     event: { kind: 'announcement', course_ids: null, inbox: false, lead: null },
+    permission: 'draft',
   },
   {
     id: 'daily_plan',
@@ -72,6 +75,7 @@ const PRESETS: PresetOut[] = [
     description: "Today's classes and what to do first.",
     prompt: 'Plan my day.',
     references: [],
+    permission: 'read',
     schedule: {
       kind: 'weekly',
       time: '08:00',
@@ -197,6 +201,36 @@ test('a new weekly routine is created with the days and time chosen', async () =
   })
 })
 
+test('full access is taken only once confirmed, and a new routine is created with it', async () => {
+  const calls = serve([routine()])
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New routine' })
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Clean up')
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Prompt' }), 'Tidy my to-dos')
+  const permission = within(dialog).getByRole('combobox', { name: 'Permissions' })
+  expect(permission).toHaveTextContent('Create drafts')
+
+  await userEvent.click(permission)
+  await userEvent.click(await screen.findByRole('option', { name: /Full access/ }))
+  const confirm = await screen.findByRole('alertdialog', { name: 'Give this routine full access?' })
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(permission).toHaveTextContent('Create drafts'))
+
+  await userEvent.click(permission)
+  await userEvent.click(await screen.findByRole('option', { name: /Full access/ }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Allow full access' }))
+  await waitFor(() => expect(permission).toHaveTextContent('Full access'))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      method: 'POST',
+      path: '/agent/routines',
+      body: expect.objectContaining({ title: 'Clean up', permission: 'all' }),
+    }),
+  )
+})
+
 test('a routine shows its runs, a skipped run says why, and Run now opens the new run', async () => {
   const calls = serve(
     [routine()],
@@ -208,7 +242,7 @@ test('a routine shows its runs, a skipped run says why, and Run now opens the ne
         session_id: null,
         summary: '',
       }),
-      run({ unread: true }),
+      run({ unread: true, skipped: ['tasks.item.delete'] }),
     ],
   )
   const navigate = show('r1')
@@ -216,6 +250,8 @@ test('a routine shows its runs, a skipped run says why, and Run now opens the ne
   expect(screen.getByText('Two classes and a quiz today.')).toBeInTheDocument()
   expect(screen.getByText('New result')).toBeInTheDocument()
   expect(screen.getByText('Did not run: the previous run had not finished')).toBeInTheDocument()
+  // What the routine's permission did not allow is listed with the run.
+  expect(screen.getByText('Not allowed: Delete a task')).toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('button', { name: 'Nov 30 8:00 AM' }))
   expect(navigate.session).toHaveBeenCalledWith('s1')
