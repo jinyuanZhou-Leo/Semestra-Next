@@ -3,8 +3,8 @@
 A routine is a prompt with a schedule in a Program; each run is a new conversation. The runs
 table is the routine's history (skipped and missed runs too) and the unread dot.
 
-Revision ID: 0086
-Revises: 0085
+Revision ID: 0087
+Revises: 0086
 Create Date: 2026-11-30 14:11:09.218061
 
 """
@@ -17,8 +17,8 @@ from alembic import op
 import semestra.core.db
 
 # revision identifiers, used by Alembic.
-revision: str = "0086"
-down_revision: str | Sequence[str] | None = "0085"
+revision: str = "0087"
+down_revision: str | Sequence[str] | None = "0086"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
