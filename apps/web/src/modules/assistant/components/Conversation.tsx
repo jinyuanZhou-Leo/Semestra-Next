@@ -211,7 +211,6 @@ function UserMessage({
                 })}
           </Link>
         ) : null}
-        {item.trigger?.length ? <TriggerChips items={item.trigger} /> : null}
         {item.attachments.length > 0 ? (
           <AttachmentGroup className="justify-end">
             {item.attachments.map((att) => (
@@ -276,6 +275,9 @@ function UserMessage({
                   <RefChip key={i} chip={part} />
                 ),
               )}
+              {item.trigger?.length ? (
+                <TriggerChips items={item.trigger} className="mt-2" />
+              ) : null}
             </BubbleContent>
           </Bubble>
         ) : null}

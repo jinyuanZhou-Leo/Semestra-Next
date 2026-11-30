@@ -114,7 +114,7 @@ const sections = () => import('./settings/sections')
  * without asking, the to-dos it completes). Each hides the fields of the other.
  */
 const LMS_FIELDS = {
-  general: ['sync_every', 'allow_writes', 'display', 'read_announcements'],
+  general: ['sync_every', 'allow_writes', 'display'],
   assignments: [
     'follow_title',
     'follow_due_at',

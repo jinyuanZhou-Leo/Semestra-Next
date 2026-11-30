@@ -60,14 +60,18 @@ const PRESETS: PresetOut[] = [
   {
     id: 'announcement_changes',
     title: 'Date changes in announcements',
-    prompt: 'Read these new announcements for changed dates.',
+    description: 'Lines up changed dates for you to review.',
+    prompt: '/Use the LMS Read these new announcements for changed dates.',
+    references: [{ kind: 'skill', id: 'use-lms', label: 'Use the LMS' }],
     schedule: null,
     event: { kind: 'announcement', course_ids: null, inbox: false, lead: null },
   },
   {
     id: 'daily_plan',
     title: 'Daily plan',
+    description: "Today's classes and what to do first.",
     prompt: 'Plan my day.',
+    references: [],
     schedule: {
       kind: 'weekly',
       time: '08:00',
@@ -260,6 +264,7 @@ test('a preset opens the new routine filled in, and one already added says so', 
   expect(added).toBeDisabled()
   expect(added).toHaveTextContent('Added')
   const card = screen.getByRole('button', { name: /Date changes in announcements/ })
+  expect(card).toHaveTextContent('Lines up changed dates for you to review.')
   expect(card).toHaveTextContent('New announcement')
   await userEvent.click(card)
   const dialog = await screen.findByRole('dialog', { name: 'New routine' })
@@ -273,7 +278,8 @@ test('a preset opens the new routine filled in, and one already added says so', 
       path: '/agent/routines',
       body: expect.objectContaining({
         preset: 'announcement_changes',
-        prompt: 'Read these new announcements for changed dates.',
+        prompt: '/Use the LMS Read these new announcements for changed dates.',
+        references: [{ kind: 'skill', id: 'use-lms', label: 'Use the LMS' }],
         event: { kind: 'announcement', course_ids: null, inbox: false, lead: null },
       }),
     }),
@@ -296,7 +302,7 @@ test('a run on events says what it ran on, and one with nothing new can run agai
     [run({ id: 'u3', status: 'quiet', summary: '', trigger: [item('Lab moved'), item('Quiz')] })],
   )
   const navigate = show('r1')
-  expect(await screen.findByText('New announcement · All courses')).toBeInTheDocument()
+  expect(await screen.findByText('New announcement in any course')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Run now' })).not.toBeInTheDocument()
   expect(
     screen.getByRole('button', { name: 'Nov 30 8:00 AM · New announcement · 2' }),

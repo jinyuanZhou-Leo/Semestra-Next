@@ -1,6 +1,5 @@
 import type { PresetOut, RoutineOut, RoutineRunOut } from '@semestra/api-client'
 import {
-  agentPresetListOptions,
   agentRoutineDeleteMutation,
   agentRoutineGetOptions,
   agentRoutineListOptions,
@@ -73,7 +72,7 @@ import { FileRefChip, RefChip } from '../components/RefChip'
 import { SessionColumn } from '../components/SessionColumn'
 import { useSessionEditing } from '../components/SessionList'
 import { segments } from '../prompt'
-import { routineSaved } from './queries'
+import { presetsOptions, routineSaved } from './queries'
 import { RoutineDialog } from './RoutineDialog'
 import { wallTime } from './schedule'
 import { triggerItemText } from './TriggerChips'
@@ -416,27 +415,6 @@ const PRESET_ICONS: Record<PresetOut['id'], LucideIcon> = {
   due_check: AlarmClock,
 }
 
-function presetText(id: PresetOut['id']): string {
-  switch (id) {
-    case 'announcement_changes':
-      return m.routines_preset_announcement_changes()
-    case 'daily_plan':
-      return m.routines_preset_daily_plan()
-    case 'weekly_review':
-      return m.routines_preset_weekly_review()
-    case 'grade_insight':
-      return m.routines_preset_grade_insight()
-    case 'assignment_brief':
-      return m.routines_preset_assignment_brief()
-    case 'due_check':
-      return m.routines_preset_due_check()
-  }
-}
-
-/**
- * Ready-made routines, as in Claude Desktop: one opens the new routine dialog filled in, for the
- * user to change before it is created. One already added from (in this Program) says so.
- */
 function Presets({
   added,
   onAdd,
@@ -444,7 +422,7 @@ function Presets({
   added: ReadonlySet<string | null | undefined>
   onAdd: (preset: PresetOut) => void
 }) {
-  const presets = useQuery(agentPresetListOptions()).data?.items ?? []
+  const presets = useQuery(presetsOptions()).data?.items ?? []
   if (presets.length === 0) return null
   return (
     <section className="mt-4 space-y-3">
@@ -476,7 +454,7 @@ function Presets({
                   </span>
                 ) : null}
               </span>
-              <span className="text-sm text-muted-foreground">{presetText(preset.id)}</span>
+              <span className="text-sm text-muted-foreground">{preset.description}</span>
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-3.5">
                 <RoutineIcon routine={preset} />
                 {presetTriggerText(preset)}
@@ -546,7 +524,10 @@ function RoutineDetail({
             aria-label={m.routines_enabled({ title: routine.title })}
             onCheckedChange={(on) => actions.toggle(routine, on)}
           />
-          {routine.event ? null : (
+          {routine.event ? (
+            // No "Run now"; what keeps "Run again" in its runs off is said here all the same.
+            <AiRequired purpose="chat">{() => null}</AiRequired>
+          ) : (
             <AiRequired purpose="chat">
               <Button
                 variant="outline"

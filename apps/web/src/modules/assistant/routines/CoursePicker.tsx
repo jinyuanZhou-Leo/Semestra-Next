@@ -67,11 +67,12 @@ export function CoursePicker({
     <Popover>
       <PopoverTrigger
         render={
+          // Looks like the other choices of the dialog (`ChoiceControl`'s select).
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             aria-labelledby={labelId}
-            className="w-44 justify-between font-normal"
+            className="w-44 justify-between gap-1.5 rounded-3xl bg-input/50 px-3 font-normal hover:bg-input/70 aria-expanded:bg-input/70"
           />
         }
       >

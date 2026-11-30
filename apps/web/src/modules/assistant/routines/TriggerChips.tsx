@@ -9,6 +9,7 @@ import {
   Megaphone,
   NotebookPen,
 } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import type { EventKind } from './trigger'
 
 const ICONS: Record<EventKind, LucideIcon> = {
@@ -26,13 +27,19 @@ export function triggerItemText(item: Pick<TriggerItem, 'course' | 'title'>): st
 }
 
 /**
- * What a routine's run on events ran on (M12 自动任务), over its conversation: each opens where
- * it is in the app (the announcement, the assignment, the file, the to-do).
+ * What a routine's run on events ran on (M12 自动任务), in its message under the prompt: each
+ * opens where it is in the app (the announcement, the assignment, the file, the to-do).
  */
-export function TriggerChips({ items }: { items: readonly TriggerItem[] }) {
+export function TriggerChips({
+  items,
+  className,
+}: {
+  items: readonly TriggerItem[]
+  className?: string
+}) {
   const navigate = useNavigate()
   return (
-    <div className="flex flex-wrap justify-end gap-1.5">
+    <div className={cn('flex flex-wrap gap-1.5 whitespace-normal', className)}>
       {items.map((item) => {
         const Icon = ICONS[item.event as EventKind] ?? Megaphone
         return (

@@ -68,24 +68,34 @@ export function leadLabel(lead: Lead): string {
   }
 }
 
-/** "CSC343, MAT137" or "All courses", with the to-dos of no course when they count. */
+/** "CSC343, MAT137" or "any course", with the to-dos of no course when they count. */
 export function coursesText(
   event: Pick<EventTrigger, 'course_ids' | 'inbox'>,
   names: ReadonlyMap<string, string>,
 ): string {
-  if (!event.course_ids) return m.routines_courses_all()
+  if (!event.course_ids) return m.routines_courses_any()
   const listed = event.course_ids.map((id) => names.get(id)).filter((n) => n !== undefined)
   if (event.inbox) listed.push(m.tasks_view_inbox())
   return listed.join(m.routines_list_separator())
 }
 
-/** When an event routine runs: "When CSC343 has a new announcement", "1 day before due". */
+/** When an event routine runs: "New announcement in CSC343", "1 day before due in any course". */
 export function eventText(event: EventTrigger, names: ReadonlyMap<string, string>): string {
   const courses = coursesText(event, names)
-  if (event.kind === 'due_soon') {
-    return m.routines_when_due_soon({ courses, lead: leadLabel(event.lead ?? '1d') })
+  switch (event.kind) {
+    case 'announcement':
+      return m.routines_when_announcement({ courses })
+    case 'assignment':
+      return m.routines_when_assignment({ courses })
+    case 'grade':
+      return m.routines_when_grade({ courses })
+    case 'due_changed':
+      return m.routines_when_due_changed({ courses })
+    case 'file':
+      return m.routines_when_file({ courses })
+    case 'due_soon':
+      return m.routines_when_due_soon({ courses, lead: leadLabel(event.lead ?? '1d') })
   }
-  return m.routines_when_event({ courses, event: eventLabel(event.kind) })
 }
 
 /** What a routine runs on, scheduled or on an event. */
@@ -97,17 +107,27 @@ export function triggerText(
   return routine.schedule ? scheduleText(routine.schedule) : ''
 }
 
-/** What a preset runs on, before it is the user's own: "On new announcement", "Every weekday at 08:00". */
+/** What a preset runs on, before it is the user's own: "New announcement", "Every weekday at 08:00". */
 export function presetTriggerText(preset: {
   schedule?: Schedule | null
   event?: EventTrigger | null
 }): string {
   const event = preset.event
   if (!event) return preset.schedule ? scheduleText(preset.schedule) : ''
-  if (event.kind === 'due_soon') {
-    return m.routines_preset_when_due_soon({ lead: leadLabel(event.lead ?? '1d') })
+  switch (event.kind) {
+    case 'announcement':
+      return m.routines_preset_when_announcement()
+    case 'assignment':
+      return m.routines_preset_when_assignment()
+    case 'grade':
+      return m.routines_preset_when_grade()
+    case 'due_changed':
+      return m.routines_preset_when_due_changed()
+    case 'file':
+      return m.routines_preset_when_file()
+    case 'due_soon':
+      return m.routines_preset_when_due_soon({ lead: leadLabel(event.lead ?? '1d') })
   }
-  return m.routines_preset_when_event({ event: eventLabel(event.kind) })
 }
 
 /** "New announcement · 2": what a run ran on, in its history and over its conversation. */

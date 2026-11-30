@@ -2,6 +2,7 @@ import { agentRoutineListOptions, agentSessionListOptions } from '@semestra/api-
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { RoutineDialog } from '@/modules/assistant/routines/RoutineDialog'
 import { RoutinesPage } from '@/modules/assistant/routines/RoutinesPage'
+import { presetsOptions } from '@/modules/assistant/routines/queries'
 import { useRoutinesNavigate } from '@/modules/assistant/routines/navigate'
 
 /**
@@ -14,9 +15,13 @@ export const Route = createFileRoute('/_authed/p/$programId/assistant/routines/'
   loader: ({ context, params }) => {
     // The conversations column starts with the page, as on the chat page.
     void context.queryClient.prefetchQuery(agentSessionListOptions({ query: { limit: 100 } }))
-    return context.queryClient.ensureQueryData(
-      agentRoutineListOptions({ query: { program_id: params.programId } }),
-    )
+    // The presets below the list come with it, so the page does not grow once they arrive.
+    return Promise.all([
+      context.queryClient.ensureQueryData(
+        agentRoutineListOptions({ query: { program_id: params.programId } }),
+      ),
+      context.queryClient.ensureQueryData(presetsOptions()),
+    ])
   },
   component: Routines,
 })
