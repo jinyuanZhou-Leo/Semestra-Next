@@ -9,12 +9,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Folder, FolderInput, FolderSync } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import {
-  USAGE_LIMIT_CODE,
-  UsageLimitNotice,
-  useAiGate,
-  useProviderProblem,
-} from '@/components/AiRequired'
+import { UsageLimitNotice, useAiGate, useAiProblem } from '@/components/AiRequired'
 import { JobProgress } from '@/components/JobProgress'
 import { useElementHeight } from '@/hooks/use-element-size'
 import { useJob } from '@/hooks/use-job'
@@ -149,11 +144,7 @@ export function OrganizeDialog({
     // Kept at 100% once read, until the plan arrives: one change of height, not two.
     body = (
       <>
-        {job.error_code === USAGE_LIMIT_CODE ? (
-          <UsageLimitNotice onFix={close} />
-        ) : (
-          <JobProgress jobId={job.id} job={job} />
-        )}
+        <JobProgress jobId={job.id} job={job} />
         {failed ? null : (
           <p className="text-sm text-muted-foreground">{m.files_organize_background_hint()}</p>
         )}
@@ -211,7 +202,10 @@ export function OrganizeDialog({
   )
 }
 
-/** A failed reading: a provider's problem leads to its settings, anything else can be retried. */
+/**
+ * A failed reading: a provider's problem leads to its settings, anything else can be retried.
+ * (The monthly AI limit does not fail it: the files it would place are left, see `Left`.)
+ */
 function Failed({
   code,
   starting,
@@ -223,18 +217,18 @@ function Failed({
   onRetry: () => void
   onClose: () => void
 }) {
-  const provider = useProviderProblem('title', code)
+  const problem = useAiProblem('title', code)
   return (
     <>
       <DialogClose render={<Button variant="outline" />}>{m.common_close()}</DialogClose>
-      {code === USAGE_LIMIT_CODE ? null : provider ? (
+      {problem ? (
         <Button
           onClick={() => {
             onClose()
-            provider.fix()
+            problem.fix()
           }}
         >
-          {provider.action}
+          {problem.action}
         </Button>
       ) : (
         <Button disabled={starting} onClick={onRetry}>
@@ -247,11 +241,12 @@ function Failed({
 
 /**
  * The user's own files the plan leaves where they are; without a model to place them, that is
- * why, with where to add one.
+ * why, with where to add one (at the monthly AI limit, the limit's notice).
  */
-function Left({ count }: { count: number }) {
+function Left({ count, onFix }: { count: number; onFix: () => void }) {
   const gate = useAiGate('title')
   if (count === 0) return null
+  if (gate?.block === 'usage_limit') return <UsageLimitNotice onFix={onFix} />
   if (!gate) {
     return <p className="text-sm text-muted-foreground">{m.files_organize_left({ count })}</p>
   }
@@ -341,7 +336,7 @@ function Review({
             <EmptyTitle>{m.files_organize_nothing()}</EmptyTitle>
           </EmptyHeader>
         </Empty>
-        <Left count={left} />
+        <Left count={left} onFix={onDone} />
         <DialogFooter>{discardButton}</DialogFooter>
       </>
     )
@@ -425,7 +420,7 @@ function Review({
           )
         })}
       </div>
-      <Left count={left} />
+      <Left count={left} onFix={onDone} />
       <DialogFooter>
         {/* The plan is as it was when read: files added since are not in it. */}
         <Button

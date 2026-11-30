@@ -36,7 +36,7 @@ import { type ReactNode, useEffect, useEffectEvent, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
 import { ShellToolbar } from '@/app/host/ShellToolbar'
 import { RowMenu } from '@/app/settings/SettingsTable'
-import { AiRequired, UsageLimitNotice, useAiGate } from '@/components/AiRequired'
+import { AiRequired, useAiGate } from '@/components/AiRequired'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { errorText, toastError } from '@/lib/errors'
@@ -229,9 +229,8 @@ function useRoutineActions(
         { onSuccess: (result) => setStarted({ routineId: run.routine_id, runId: result.run_id }) },
       ),
     running: runNow.isPending || runAgain.isPending,
-    // Nothing would answer now (no model, the monthly AI limit): said beside the button.
+    // Nothing would answer now (no model, the monthly AI limit): said beside the detail's button.
     blocked: gate?.blocking ?? false,
-    limited: gate?.block === 'usage_limit',
   }
 }
 
@@ -528,8 +527,9 @@ function RoutineDetail({
   }
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 pt-2">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
+      {/* The title keeps 15rem before the controls move under it (as `ViewHeader`). */}
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-60">
           <h2 className="truncate font-heading text-lg font-semibold">{routine.title}</h2>
           <p className="text-sm text-muted-foreground">
             <span>{whenText(routine, timezone, names)}</span>
@@ -539,7 +539,7 @@ function RoutineDetail({
             </span>
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Switch
             checked={routine.enabled}
             aria-label={m.routines_enabled({ title: routine.title })}
@@ -574,7 +574,6 @@ function RoutineDetail({
           </RowMenu>
         </div>
       </div>
-      {actions.limited ? <UsageLimitNotice /> : null}
       <section className="space-y-3">
         <h3 className="font-heading text-sm font-medium">{m.routines_prompt()}</h3>
         <p className="rounded-2xl border px-4 py-3 text-sm leading-6 whitespace-pre-wrap">

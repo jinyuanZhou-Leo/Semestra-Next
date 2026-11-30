@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { invalidateOperations } from '@/app/api'
 import { AiAction } from '@/components/AiAction'
-import { USAGE_LIMIT_CODE, UsageLimitNotice, useProviderProblem } from '@/components/AiRequired'
+import { UsageLimitNotice, useAiProblem } from '@/components/AiRequired'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useJob } from '@/hooks/use-job'
 import { errorMessage, toastError } from '@/lib/errors'
@@ -116,8 +116,8 @@ export function SessionView({
   const [expanded, setExpanded] = useState<string | null>(null)
   const failedCode =
     session.status === 'failed' ? (session.error_code ?? 'import.no_content') : null
-  // A rejected key, no credit, unreachable: the way forward is the provider's settings.
-  const provider = useProviderProblem(
+  // The monthly AI limit, a rejected key, no credit, unreachable: the way forward is a setting.
+  const problem = useAiProblem(
     (session.source_kind in SOURCES
       ? SOURCES[session.source_kind as ImportSourceKind].purpose
       : undefined) ?? 'extraction',
@@ -152,13 +152,13 @@ export function SessionView({
     )
   }
 
-  if (failedCode === USAGE_LIMIT_CODE) {
+  if (problem?.limit) {
     // Closing it is having seen it, as below.
     return <UsageLimitNotice className={className} onFix={() => onDone(null)} />
   }
 
   if (failedCode) {
-    const reason = provider?.title ?? errorMessage({ error: { code: failedCode, params: {} } })
+    const reason = problem?.title ?? errorMessage({ error: { code: failedCode, params: {} } })
     // Nothing to review: the dialog's body says why, centered. Closing it is having seen it
     // (the import then ends); a provider's problem is fixed in its settings.
     return (
@@ -175,17 +175,17 @@ export function SessionView({
           <EmptyDescription>{reason}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent className="flex-row justify-center">
-          <Button variant={provider ? 'outline' : 'default'} onClick={() => onDone(null)}>
+          <Button variant={problem ? 'outline' : 'default'} onClick={() => onDone(null)}>
             {m.common_close()}
           </Button>
-          {provider ? (
+          {problem ? (
             <Button
               onClick={() => {
                 onDone(null)
-                provider.fix()
+                problem.fix()
               }}
             >
-              {provider.action}
+              {problem.action}
             </Button>
           ) : null}
         </EmptyContent>

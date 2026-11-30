@@ -2139,6 +2139,7 @@
   "files_ocr_skipped_local": "Scanned pages not read: {count}. This server couldn't read them, usually because its OCR model couldn't be downloaded. Process the file again.",
   "files_ocr_skipped_process": "Scanned pages not read: {count}. Process the file again to read them.",
   "files_ocr_paused": "Scanned pages not read yet: {count}. Your monthly AI limit has been reached; they're read automatically once it lifts.",
+  "files_search_paused": "Search by meaning is added automatically once your monthly AI limit resets. Keyword search works meanwhile.",
   "files_open_in": "Open in…",
   "files_open_new_tab": "Open in new tab",
   "files_page_single": "p. {page}",

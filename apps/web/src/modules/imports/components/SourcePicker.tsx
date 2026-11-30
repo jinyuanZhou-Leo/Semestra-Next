@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, RotateCcw } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { AiAction, type AiActionState } from '@/components/AiAction'
-import { USAGE_LIMIT_CODE, UsageLimitNotice, useProviderProblem } from '@/components/AiRequired'
+import { UsageLimitNotice, useAiProblem } from '@/components/AiRequired'
 import { FileDropzone } from '@/components/FileDropzone'
 import { useJob } from '@/hooks/use-job'
 import { invalidateOperations, postWithProgress } from '@/app/api'
@@ -158,8 +158,9 @@ export function SourcePicker({
       error = { code, text: errorMessage({ error: { code, params: {} } }) }
     }
   }
-  // A rejected key, no credit or an unreachable provider: fixed in its settings, not by retrying.
-  const provider = useProviderProblem(spec.purpose ?? 'extraction', error?.code)
+  // The monthly AI limit, or a rejected key, no credit or an unreachable provider: fixed in the
+  // settings, not by retrying.
+  const problem = useAiProblem(spec.purpose ?? 'extraction', error?.code)
   const locked = state === 'running' || state === 'success'
 
   useEffect(() => {
@@ -394,25 +395,25 @@ export function SourcePicker({
           </Field>
         ) : null}
       </div>
-      {error?.code === USAGE_LIMIT_CODE ? <UsageLimitNotice /> : null}
+      {problem?.limit ? <UsageLimitNotice /> : null}
       <DialogFooter className="items-center">
         <div className="mr-auto flex min-w-0 items-center">
-          {error?.code === USAGE_LIMIT_CODE ? null : error ? (
-            <FooterError text={provider?.title ?? error.text} />
+          {problem?.limit ? null : error ? (
+            <FooterError text={problem?.title ?? error.text} />
           ) : extracting && onBackground ? (
             <Button variant="ghost" onClick={onBackground}>
               {m.imports_continue_in_background()}
             </Button>
           ) : null}
         </div>
-        {provider ? (
+        {problem && !problem.limit ? (
           // Only the provider's settings fix it: that is the way forward, retrying comes second.
           <>
             <Button variant="outline" onClick={start}>
               <RotateCcw aria-hidden />
               {m.ai_action_retry()}
             </Button>
-            <Button onClick={provider.fix}>{provider.action}</Button>
+            <Button onClick={problem.fix}>{problem.action}</Button>
           </>
         ) : (
           action

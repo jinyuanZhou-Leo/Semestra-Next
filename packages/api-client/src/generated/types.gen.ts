@@ -6782,6 +6782,12 @@ export type ItemOut = {
      */
     ocr_paused: boolean;
     /**
+     * Vectors Paused
+     *
+     * Searchable by keyword only until the monthly AI limit lifts: search by meaning is added then
+     */
+    vectors_paused?: boolean;
+    /**
      * Job Id
      */
     job_id: string | null;
@@ -11179,6 +11185,12 @@ export type SearchResult = {
      * Mode Used
      */
     mode_used: 'hybrid' | 'keyword' | 'semantic';
+    /**
+     * Usage Limited
+     *
+     * Search by meaning was skipped: this month's AI usage limit is reached, so the results matched by keyword only. Tell the user when it matters
+     */
+    usage_limited?: boolean;
     /**
      * Citations
      *
@@ -16522,7 +16534,7 @@ export type FilesItemListData = {
          *
          * Agent/MCP only: return just these fields of each item (and its id)
          */
-        fields?: Array<'course_id' | 'folder_id' | 'kind' | 'display_name' | 'original_name' | 'mime_type' | 'size_bytes' | 'sha256' | 'url' | 'stored' | 'follows_source' | 'pinned' | 'source_kind' | 'source_name' | 'unseen' | 'doc_status' | 'doc_error_code' | 'page_count' | 'ocr_skipped_pages' | 'ocr_paused' | 'job_id' | 'created_at' | 'updated_at' | 'modified_at'> | null;
+        fields?: Array<'course_id' | 'folder_id' | 'kind' | 'display_name' | 'original_name' | 'mime_type' | 'size_bytes' | 'sha256' | 'url' | 'stored' | 'follows_source' | 'pinned' | 'source_kind' | 'source_name' | 'unseen' | 'doc_status' | 'doc_error_code' | 'page_count' | 'ocr_skipped_pages' | 'ocr_paused' | 'vectors_paused' | 'job_id' | 'created_at' | 'updated_at' | 'modified_at'> | null;
         /**
          * Cursor
          *

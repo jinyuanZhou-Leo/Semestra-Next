@@ -15,9 +15,16 @@ from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.core.jobs import CoreJob, enqueue, withdraw
 from semestra.core.storage import delete_after_commit
+from semestra.modules import ai
 from semestra.modules.academics import service as academics
 from semestra.modules.files import content, indexing
-from semestra.modules.files.models import FilesDocument, FilesFolder, FilesIndexState, FilesItem
+from semestra.modules.files.models import (
+    FilesChunk,
+    FilesDocument,
+    FilesFolder,
+    FilesIndexState,
+    FilesItem,
+)
 from semestra.modules.files.parse.detect import DOCX, PPTX, XLSX
 from semestra.modules.files.schemas import CopyOut, FileType, ItemOut, ItemRef
 from semestra.modules.files.vectors import get_vector_store
@@ -121,6 +128,7 @@ async def item_outs(ctx: Ctx, rows: Sequence[FilesItem]) -> list[ItemOut]:
             if key is not None:
                 jobs[keys[key]] = job_id
     saving = await _saving(ctx, [r.id for r in rows if content.follows_source(r)])
+    vectors_paused = await _vectors_paused(ctx, rows)
     names = await content.source_names(ctx, rows)
     out: list[ItemOut] = []
     for r in rows:
@@ -149,6 +157,7 @@ async def item_outs(ctx: Ctx, rows: Sequence[FilesItem]) -> list[ItemOut]:
                 page_count=doc.page_count if doc else None,
                 ocr_skipped_pages=doc.ocr_skipped_pages if doc else 0,
                 ocr_paused=doc.ocr_paused if doc else False,
+                vectors_paused=r.id in vectors_paused,
                 job_id=jobs.get(r.id),
                 created_at=r.created_at,
                 updated_at=r.updated_at,
@@ -158,6 +167,43 @@ async def item_outs(ctx: Ctx, rows: Sequence[FilesItem]) -> list[ItemOut]:
             )
         )
     return out
+
+
+async def _vectors_paused(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
+    """Which of these read files wait for the monthly AI limit for their vectors: searchable by
+    keyword until then, and `jobs.retry_vectors` adds them once it lifts. Files it would not
+    retry (failed `pipeline.VECTOR_RETRIES` times) or that could get no vectors anyway (no vector
+    store) are not waiting."""
+    from semestra.modules.files.pipeline import VECTOR_RETRIES  # pipeline imports this module
+
+    ready = {r.id: r.active_document_id for r in rows if r.doc_status == "ready"}
+    if not ready or not await ai.usage_limit.stops(ctx, "embedding"):
+        return set()
+    if not await get_vector_store().available(ctx.db):
+        return set()
+    indexed: dict[str, tuple[str | None, int]] = {
+        item_id: (document_id, failures or 0)
+        for item_id, document_id, failures in await ctx.db.execute(
+            select(
+                FilesIndexState.item_id,
+                FilesIndexState.vector_document_id,
+                FilesIndexState.vector_failures,
+            ).where(FilesIndexState.item_id.in_(list(ready)))
+        )
+    }
+    with_text = set(
+        await ctx.db.scalars(
+            select(FilesChunk.document_id)
+            .where(FilesChunk.document_id.in_([d for d in ready.values() if d]))
+            .distinct()
+        )
+    )
+    waiting: set[str] = set()
+    for item_id, document_id in ready.items():
+        vectors_of, failures = indexed.get(item_id, (None, 0))
+        if document_id in with_text and vectors_of != document_id and failures < VECTOR_RETRIES:
+            waiting.add(item_id)
+    return waiting
 
 
 STORE_KINDS = ("files.store_copy", "files.store_synced_copies")

@@ -81,9 +81,11 @@ class _Work:
     document_id: str = field(default_factory=new_id)
     thumbnail_keys: list[str] = field(default_factory=lambda: [])
     document_written: bool = False
-    # OCR stopped at the user's monthly AI limit (`ai.usage_limit`), leaving the pages for OCR
-    # unread: the document says so (`FilesDocument.ocr_paused`), and the file is read again once
-    # the limit lifts. The vectors wait as well (`jobs.retry_vectors`).
+    # Read without the user asking (a source's files): the AI calls pause at the user's monthly
+    # limit (`ai.usage_limit`), leaving the pages for OCR unread and the vectors for later.
+    background: bool = False
+    # OCR stopped at that limit: the document says so (`FilesDocument.ocr_paused`), and the file
+    # is read again once the limit lifts.
     ocr_paused: bool = False
 
 
@@ -186,13 +188,16 @@ async def mark_failed(ctx: Ctx, item_id: str, job: CoreJob) -> None:
     )
 
 
-async def run(ctx: JobCtx, item_id: str, version: str | None = None) -> int:
+async def run(
+    ctx: JobCtx, item_id: str, version: str | None = None, *, background: bool = False
+) -> int:
     """Processes one item at `version` (`service.request_read`); returns its page count. A
     failure ends the job with the reason as its error code, which `mark_failed` records on the
-    item."""
+    item. `background`: see `_Work.background`."""
     work = await _begin(ctx, item_id, version)
     if work is None:
         return 0
+    work.background = background
     try:
         return await _run(ctx, work)
     except JobCancelled:
@@ -422,6 +427,7 @@ async def _ocr(
                         source_module="files",
                         source_ref=work.item_id,
                         transcribe=True,
+                        background=work.background,
                     )
                 except AppError as exc:
                     log.warning("files_ocr_page_failed", code=exc.code, page=index + 1)
@@ -523,7 +529,7 @@ async def _embed(
             await ctx.check_cancelled()
             await ctx.stage("embedding", current=number + 1, total=len(batches))
             batch_space, dim, vectors = await embed_texts(
-                ctx, [embedding_text(h, t) for _, h, t in batch]
+                ctx, [embedding_text(h, t) for _, h, t in batch], background=work.background
             )
             if space is not None and batch_space != space:
                 raise AppError("ai.embedding_changed", 409)
@@ -643,7 +649,7 @@ async def reindex_vectors(ctx: JobCtx, *, retry: bool = False) -> int:
     for _ in range(REINDEX_RESTARTS):
         try:
             # One short text tells which space the current model writes to.
-            space, _, _ = await embed_texts(ctx, ["semestra"])
+            space, _, _ = await embed_texts(ctx, ["semestra"], background=True)
             done += await _reindex_into(ctx, store, space, retry=retry)
             break
         except _SpaceChanged:
@@ -739,7 +745,7 @@ async def _embed_stale(
             for start in range(0, len(refs), BATCH_SIZE):
                 batch = refs[start : start + BATCH_SIZE]
                 batch_space, dim, vectors = await embed_texts(
-                    ctx, [embedding_text(h, t) for _, h, t in batch]
+                    ctx, [embedding_text(h, t) for _, h, t in batch], background=True
                 )
                 if batch_space != space:
                     raise _SpaceChanged

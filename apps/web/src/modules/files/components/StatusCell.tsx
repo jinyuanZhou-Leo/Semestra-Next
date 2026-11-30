@@ -1,7 +1,8 @@
 import type { ItemOut } from '@semestra/api-client'
 import { filesItemReprocessMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CircleAlert, FileSearch, RotateCw, ScanText } from 'lucide-react'
+import { CircleAlert, CirclePause, FileSearch, RotateCw, ScanText } from 'lucide-react'
+import { USAGE_LIMIT_CODE, useAiProblem } from '@/components/AiRequired'
 import { JobProgress } from '@/components/JobProgress'
 import { useAiStatus } from '@/hooks/use-ai-status'
 import { errorMessage, toastError } from '@/lib/errors'
@@ -109,18 +110,59 @@ export function StatusCell({ item, compact = false }: { item: ItemOut; compact?:
       </span>
     )
   }
+  if (item.doc_status === 'ready' && (item.ocr_paused || item.vectors_paused)) {
+    return <AiPaused item={item} />
+  }
   if (item.doc_status === 'ready' && item.ocr_skipped_pages > 0) {
-    return <OcrSkipped count={item.ocr_skipped_pages} paused={item.ocr_paused} />
+    return <OcrSkipped count={item.ocr_skipped_pages} paused={false} />
   }
   return null
+}
+
+/**
+ * A file read at the monthly AI limit (M06 §7.1): its scanned pages or its search by meaning wait
+ * for the limit to lift, then are added by themselves. While the limit holds it is said as
+ * everywhere, with the way to it, and the tooltip says what waits.
+ */
+function AiPaused({ item }: { item: ItemOut }) {
+  const ocr = item.ocr_paused && item.ocr_skipped_pages > 0
+  const { block } = useAiStatus(ocr ? 'ocr' : 'embedding')
+  const limit = useAiProblem(ocr ? 'ocr' : 'embedding', USAGE_LIMIT_CODE)
+  if (block !== 'usage_limit' || !limit) {
+    // Lifted: read again shortly, by itself.
+    return ocr ? <OcrSkipped count={item.ocr_skipped_pages} paused /> : null
+  }
+  const detail = ocr
+    ? m.files_ocr_paused({ count: item.ocr_skipped_pages })
+    : m.files_search_paused()
+  // One icon per row (the sidebar's status line says it in words): the tooltip says what waits,
+  // and it leads to the limit.
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-muted-foreground"
+            aria-label={detail}
+            onClick={limit.fix}
+          />
+        }
+      >
+        <CirclePause aria-hidden />
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64">{detail}</TooltipContent>
+    </Tooltip>
+  )
 }
 
 /**
  * Scanned pages that were not read. With this server's own OCR the usual cause is that its model
  * could not be downloaded; with a provider set up, that the file was synced from the LMS (whose
  * scanned pages are read only when the course's setting says so) or the provider failed on them:
- * processing it again reads them. Without either, a model has to be chosen first. A synced file
- * read at the monthly AI limit is read again by itself once the limit lifts (`paused`).
+ * processing it again reads them. Without either, a model has to be chosen first. Pages left at
+ * the monthly AI limit (`paused`) are read again by themselves.
  */
 function OcrSkipped({ count, paused }: { count: number; paused: boolean }) {
   const { status, available } = useAiStatus('ocr')

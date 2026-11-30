@@ -389,6 +389,7 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
         source_module: str,
         query: bool = False,
         retry: bool = True,
+        background: bool = False,
     ) -> ai.EmbeddingResult:
         check_paused()
         if fake.fail_embedding or (
@@ -408,8 +409,12 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
     async def paused(ctx: Any) -> bool:
         return fake.paused
 
+    async def stops(ctx: Any, purpose: str) -> bool:
+        return fake.paused and purpose in fake.enabled
+
     monkeypatch.setattr(ai, "available", available)
     monkeypatch.setattr(ai.usage_limit, "paused", paused)
+    monkeypatch.setattr(ai.usage_limit, "stops", stops)
     monkeypatch.setattr(ai, "resolve_provider", resolve_provider)
     monkeypatch.setattr(ai, "complete", complete)
     monkeypatch.setattr(ai, "complete_with", complete_with)

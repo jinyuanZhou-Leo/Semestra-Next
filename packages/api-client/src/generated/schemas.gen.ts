@@ -11857,6 +11857,12 @@ export const ItemOutSchema = {
             title: 'Ocr Paused',
             description: 'The skipped pages wait for the monthly AI limit to lift, then are read'
         },
+        vectors_paused: {
+            type: 'boolean',
+            title: 'Vectors Paused',
+            description: 'Searchable by keyword only until the monthly AI limit lifts: search by meaning is added then',
+            default: false
+        },
         job_id: {
             anyOf: [
                 {
@@ -19808,6 +19814,12 @@ export const SearchResultSchema = {
                 'semantic'
             ],
             title: 'Mode Used'
+        },
+        usage_limited: {
+            type: 'boolean',
+            title: 'Usage Limited',
+            description: 'Search by meaning was skipped: this month\'s AI usage limit is reached, so the results matched by keyword only. Tell the user when it matters',
+            default: false
         },
         citations: {
             items: {
