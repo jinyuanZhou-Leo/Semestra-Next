@@ -548,15 +548,15 @@ function RoutineDetail({
           />
           {routine.event ? null : (
             <AiRequired purpose="chat">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={actions.running}
-              onClick={() => actions.runNow(routine)}
-            >
-              <Play aria-hidden />
-              {m.routines_run_now()}
-            </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={actions.running}
+                onClick={() => actions.runNow(routine)}
+              >
+                <Play aria-hidden />
+                {m.routines_run_now()}
+              </Button>
             </AiRequired>
           )}
           <RowMenu label={m.routines_actions({ title: routine.title })}>
