@@ -140,10 +140,6 @@ beforeEach(() => {
   server.use(
     http.get(`${API}/ai/status`, () => HttpResponse.json({ items: [] })),
     http.post(`${API}/me/ui-state\\:get`, () => HttpResponse.json({ items: {} })),
-    http.get(`${API}/programs/p1/terms`, () => HttpResponse.json({ items: [] })),
-    http.get(`${API}/courses/c1`, () =>
-      HttpResponse.json(course({ id: 'c1', code: 'APS105H1', term_ids: ['t1'] })),
-    ),
     http.get(`${API}/courses/c1/files\\:organize`, () =>
       HttpResponse.json({ job: null, plan: null }),
     ),
@@ -1198,7 +1194,7 @@ test('a search in a folder covers its subfolders, and can widen to the course', 
   await user.click(await screen.findByRole('button', { name: 'Week 1' }))
   await user.type(screen.getByRole('searchbox'), 'notes')
   const scopes = screen.getByRole('group', { name: 'Search in' })
-  expect(within(scopes).getByRole('button', { name: 'Week 1' })).toHaveAttribute(
+  expect(within(scopes).getByRole('button', { name: 'This folder' })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
@@ -1206,7 +1202,7 @@ test('a search in a folder covers its subfolders, and can widen to the course', 
   expect(screen.queryByText('Week 2')).not.toBeInTheDocument()
   await waitFor(() => expect(searches.at(-1)).toMatchObject({ folder_id: 'f1' }))
 
-  await user.click(within(scopes).getByRole('button', { name: 'APS105H1' }))
+  await user.click(within(scopes).getByRole('button', { name: 'This course' }))
   expect(await screen.findByText('Week 2')).toBeInTheDocument()
   await waitFor(() => expect(searches.at(-1)).toMatchObject({ folder_id: null }))
 })

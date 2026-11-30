@@ -22,7 +22,6 @@ import { toastError } from '@/lib/errors'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { courseLabel } from '@/modules/academics/color'
-import { useCourse } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import {
   Breadcrumb,
@@ -95,14 +94,22 @@ export default function CourseFilesPage({ scope }: PageProps) {
 /** The term a course is opened from on the term's files page, which a search can widen to. */
 export type TermScope = {
   id: string
-  name: string
   courses: readonly Course[]
   /** Opens a folder of another course of the term. */
   openFolder: (courseId: string, folderId: string) => void
 }
 
-/** Where a search looks (M07 §6.1): the folder shown, the course, or on a term page the term. */
+/**
+ * Where a search looks (M07 §6.1): the folder shown (at a course's top level on a term page, the
+ * course) or everything the page holds: the course, or on a term page the term.
+ */
 type SearchScope = 'folder' | 'course' | 'term'
+
+const SCOPE_LABELS: Record<SearchScope, () => string> = {
+  folder: () => m.files_search_scope_folder(),
+  course: () => m.files_search_scope_course(),
+  term: () => m.files_search_scope_term(),
+}
 
 /**
  * A course's files with its folders, searching and uploads. On the term page it is one course
@@ -133,7 +140,6 @@ export function CourseFiles({
   const [search, setSearch] = useState('')
   // The scope picked for this search; a new search starts where the student is.
   const [picked, setPicked] = useState<SearchScope | null>(null)
-  const course = useCourse(courseId, { enabled: name === undefined }).data
   const action = useDialogTarget<ItemAction>()
   const preview = usePreviewLocation(location)
   const link = useExternalLink()
@@ -160,17 +166,11 @@ export function CourseFiles({
   if (trailIds.join('/') !== path.join('/')) setPath(trailIds)
   const searching = search.trim().length > 0
   if (!searching && picked !== null) setPicked(null)
-  const scopes: SearchScope[] = [
-    ...(folder ? ['folder' as const] : []),
-    'course',
-    ...(term ? ['term' as const] : []),
-  ]
-  const searchScope = picked !== null && scopes.includes(picked) ? picked : (scopes[0] ?? 'course')
-  const scopeLabels: Record<SearchScope, string> = {
-    folder: folder?.name ?? '',
-    course: name ?? (course ? courseLabel(course) : m.files_all_files()),
-    term: term?.name ?? '',
-  }
+  // This folder (or on a term page this course) and everything the page holds.
+  const narrow: SearchScope = folder ? 'folder' : 'course'
+  const wide: SearchScope = term ? 'term' : 'course'
+  const scopes = narrow === wide ? [wide] : [narrow, wide]
+  const searchScope = picked !== null && scopes.includes(picked) ? picked : narrow
   // The term's other courses, only while the search covers the term.
   const termLists = useQueries({
     queries: (searchScope === 'term' && term ? term.courses : []).map((c) =>
@@ -335,12 +335,8 @@ export function CourseFiles({
                     }}
                   >
                     {scopes.map((s) => (
-                      <ToggleGroupItem
-                        key={s}
-                        value={s}
-                        className={cn(SEGMENT, 'min-w-0 max-w-48')}
-                      >
-                        <span className="truncate">{scopeLabels[s]}</span>
+                      <ToggleGroupItem key={s} value={s} className={SEGMENT}>
+                        {SCOPE_LABELS[s]()}
                       </ToggleGroupItem>
                     ))}
                   </ToggleGroup>
