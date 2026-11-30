@@ -1396,3 +1396,20 @@ async def test_own_files_read_by_an_older_reader_are_read_again(fx: Fx):
     assert (await fx.call("GET", f"/files/{page['id']}"))["doc_status"] == "ready"
     await run_periodic(fx.app.state, "files.reread_outdated")
     assert (await fx.call("GET", f"/files/{page['id']}"))["doc_status"] == "ready"  # up to date
+
+
+async def test_a_file_that_gave_up_on_vectors_is_not_said_to_wait_for_the_limit(
+    fx: Fx, fake_ai: FakeAi
+):
+    """Only files `files.retry_vectors` will retry once the limit lifts wait for it."""
+    from semestra.core.jobs import run_periodic
+    from semestra.modules.files import pipeline
+
+    fake_ai.enabled.add("embedding")
+    fake_ai.fail_embedding_on = "midterm"
+    item = await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
+    for _ in range(pipeline.VECTOR_RETRIES + 1):
+        await run_periodic(fx.app.state, "files.retry_vectors")
+        await fx.run_jobs()
+    fake_ai.paused = True
+    assert (await fx.call("GET", f"/files/{item['id']}"))["vectors_paused"] is False

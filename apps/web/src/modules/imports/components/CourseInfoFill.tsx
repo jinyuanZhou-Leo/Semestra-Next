@@ -217,7 +217,9 @@ export function CourseInfoFill({
         <SettingRow
           label={m.imports_course_info_title()}
           description={
-            note ? (
+            // A reading stopped by the monthly limit is not a reason to keep: while the limit
+            // holds the pick button's notice says it, and once raised the user just reads again.
+            note && !problem?.limit ? (
               <span className={failedCode ? 'text-destructive' : undefined}>
                 {problem?.title ?? note}
               </span>

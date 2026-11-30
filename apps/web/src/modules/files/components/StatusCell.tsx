@@ -111,7 +111,7 @@ export function StatusCell({ item, compact = false }: { item: ItemOut; compact?:
     )
   }
   if (item.doc_status === 'ready' && (item.ocr_paused || item.vectors_paused)) {
-    return <AiPaused item={item} compact={compact} />
+    return <AiPaused item={item} />
   }
   if (item.doc_status === 'ready' && item.ocr_skipped_pages > 0) {
     return <OcrSkipped count={item.ocr_skipped_pages} paused={false} />
@@ -124,7 +124,7 @@ export function StatusCell({ item, compact = false }: { item: ItemOut; compact?:
  * for the limit to lift, then are added by themselves. While the limit holds it is said as
  * everywhere, with the way to it, and the tooltip says what waits.
  */
-function AiPaused({ item, compact }: { item: ItemOut; compact: boolean }) {
+function AiPaused({ item }: { item: ItemOut }) {
   const ocr = item.ocr_paused && item.ocr_skipped_pages > 0
   const { block } = useAiStatus(ocr ? 'ocr' : 'embedding')
   const limit = useAiProblem(ocr ? 'ocr' : 'embedding', USAGE_LIMIT_CODE)
@@ -135,34 +135,25 @@ function AiPaused({ item, compact }: { item: ItemOut; compact: boolean }) {
   const detail = ocr
     ? m.files_ocr_paused({ count: item.ocr_skipped_pages })
     : m.files_search_paused()
-  if (compact) {
-    return (
-      <Tooltip>
-        <TooltipTrigger
-          render={<Button variant="ghost" size="icon-xs" aria-label={detail} onClick={limit.fix} />}
-        >
-          <CirclePause aria-hidden />
-        </TooltipTrigger>
-        <TooltipContent className="max-w-64">{detail}</TooltipContent>
-      </Tooltip>
-    )
-  }
+  // One icon per row (the sidebar's status line says it in words): the tooltip says what waits,
+  // and it leads to the limit.
   return (
-    <span className="flex min-w-0 items-center gap-2">
-      <Tooltip>
-        <TooltipTrigger
-          render={<span className="flex min-w-0 items-center gap-1.5 text-muted-foreground" />}
-        >
-          <CirclePause aria-hidden className="size-4 shrink-0" />
-          <span className="truncate text-xs">{limit.title}</span>
-          <span className="sr-only">{detail}</span>
-        </TooltipTrigger>
-        <TooltipContent className="max-w-64">{detail}</TooltipContent>
-      </Tooltip>
-      <Button variant="outline" size="xs" onClick={limit.fix}>
-        {limit.action}
-      </Button>
-    </span>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-muted-foreground"
+            aria-label={detail}
+            onClick={limit.fix}
+          />
+        }
+      >
+        <CirclePause aria-hidden />
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64">{detail}</TooltipContent>
+    </Tooltip>
   )
 }
 

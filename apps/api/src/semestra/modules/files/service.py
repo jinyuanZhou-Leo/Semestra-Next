@@ -170,17 +170,25 @@ async def item_outs(ctx: Ctx, rows: Sequence[FilesItem]) -> list[ItemOut]:
 
 
 async def _vectors_paused(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
-    """Which of these read files wait for the monthly AI limit for their vectors (searchable by
-    keyword until then; `jobs.retry_vectors` adds them once it lifts)."""
+    """Which of these read files wait for the monthly AI limit for their vectors: searchable by
+    keyword until then, and `jobs.retry_vectors` adds them once it lifts. Files it would not
+    retry (failed `pipeline.VECTOR_RETRIES` times) or that could get no vectors anyway (no vector
+    store) are not waiting."""
+    from semestra.modules.files.pipeline import VECTOR_RETRIES  # pipeline imports this module
+
     ready = {r.id: r.active_document_id for r in rows if r.doc_status == "ready"}
     if not ready or not await ai.usage_limit.stops(ctx, "embedding"):
         return set()
-    indexed: dict[str, str | None] = {
-        item_id: document_id
-        for item_id, document_id in await ctx.db.execute(
-            select(FilesIndexState.item_id, FilesIndexState.vector_document_id).where(
-                FilesIndexState.item_id.in_(list(ready))
-            )
+    if not await get_vector_store().available(ctx.db):
+        return set()
+    indexed: dict[str, tuple[str | None, int]] = {
+        item_id: (document_id, failures or 0)
+        for item_id, document_id, failures in await ctx.db.execute(
+            select(
+                FilesIndexState.item_id,
+                FilesIndexState.vector_document_id,
+                FilesIndexState.vector_failures,
+            ).where(FilesIndexState.item_id.in_(list(ready)))
         )
     }
     with_text = set(
@@ -190,11 +198,12 @@ async def _vectors_paused(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
             .distinct()
         )
     )
-    return {
-        item_id
-        for item_id, document_id in ready.items()
-        if document_id in with_text and indexed.get(item_id) != document_id
-    }
+    waiting: set[str] = set()
+    for item_id, document_id in ready.items():
+        vectors_of, failures = indexed.get(item_id, (None, 0))
+        if document_id in with_text and vectors_of != document_id and failures < VECTOR_RETRIES:
+            waiting.add(item_id)
+    return waiting
 
 
 STORE_KINDS = ("files.store_copy", "files.store_synced_copies")

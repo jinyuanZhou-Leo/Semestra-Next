@@ -164,7 +164,8 @@ export function useAiProblem(
 /**
  * An AI entry point outside a dialog (a settings row, a page's button). While the feature can't
  * run, the button stays visible but disabled and one plain line beside it says what is needed,
- * with a link to fix it: nothing hides in a hover. A function child renders the entry itself.
+ * with a link to fix it: nothing hides in a hover. At the monthly limit that is the limit's notice
+ * (`UsageLimitNotice`, small), as everywhere else. A function child renders the entry itself.
  */
 export function AiRequired({
   purpose,
@@ -183,6 +184,14 @@ export function AiRequired({
         ? cloneElement(children, { disabled: true })
         : children
   if (!gate) return content
+  if (gate.block === 'usage_limit') {
+    return (
+      <span className="inline-flex items-center gap-3">
+        <UsageLimitNotice size="sm" />
+        {content}
+      </span>
+    )
+  }
   return (
     <span className="inline-flex items-center gap-3">
       <span className="text-xs text-muted-foreground">
@@ -217,23 +226,41 @@ export function AiGate({ purpose, children }: { purpose?: AiPurpose; children: R
 }
 
 /**
- * This month's AI usage reached the user's limit (M06 §7.1): how it is said wherever there is
- * room for a row (Sem, an import, a failed task, a sync's announcements, file search), with the
- * date it resets and the way to the limit; a single button says it in `AiRequired`'s line. `onFix` runs first (a dialog closing before the settings open).
+ * This month's AI usage reached the user's limit (M06 §7.1): the one way it is said, with the way
+ * to the limit. Where there is room for a row (Sem, an import, a failed task, a sync's
+ * announcements, file search) it also says the date it resets; `size="sm"` is the same notice in
+ * a button's height, beside a disabled entry (`AiRequired`). `onFix` runs first (a dialog closing
+ * before the settings open).
  */
-export function UsageLimitNotice({ onFix, className }: { onFix?: () => void; className?: string }) {
+export function UsageLimitNotice({
+  size = 'default',
+  onFix,
+  className,
+}: {
+  size?: 'default' | 'sm'
+  onFix?: () => void
+  className?: string
+}) {
   const limit = useUsageLimit()
+  const small = size === 'sm'
   return (
-    <Item variant="muted" className={cn('rounded-2xl', className)}>
-      <ItemMedia variant="icon">
+    <Item
+      variant="muted"
+      size={small ? 'xs' : 'default'}
+      className={cn(small ? 'w-auto flex-nowrap rounded-xl py-1 pr-1' : 'rounded-2xl', className)}
+    >
+      <ItemMedia variant="icon" className={small ? 'size-6 [&_svg]:size-3.5' : undefined}>
         <CirclePause aria-hidden />
       </ItemMedia>
-      <ItemContent>
-        <ItemTitle>{limit.title}</ItemTitle>
-        <ItemDescription>{limit.description}</ItemDescription>
+      <ItemContent className={small ? 'min-w-0' : undefined}>
+        <ItemTitle className={small ? 'text-xs whitespace-nowrap' : undefined}>
+          {limit.title}
+        </ItemTitle>
+        {small ? null : <ItemDescription>{limit.description}</ItemDescription>}
       </ItemContent>
       <ItemActions>
         <Button
+          size={small ? 'xs' : 'default'}
           onClick={() => {
             onFix?.()
             limit.fix()
