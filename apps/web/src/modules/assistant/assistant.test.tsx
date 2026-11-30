@@ -1099,7 +1099,9 @@ test('an answer that paused after a loop can be continued', async () => {
     }),
   )
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
-  expect(await screen.findByText('Sem paused: it kept repeating the same step.')).toBeInTheDocument()
+  expect(
+    await screen.findByText('Sem paused: it kept repeating the same step.'),
+  ).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
   expect(await screen.findByText('All 20 imported.')).toBeInTheDocument()
   expect(continued).toBe(true)

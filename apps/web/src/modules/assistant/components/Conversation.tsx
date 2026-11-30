@@ -305,9 +305,7 @@ function AssistantMessage({
 function PausedNotice({ onContinue }: { onContinue: () => void }) {
   return (
     <div className="ml-1 flex items-center gap-2">
-      <span className="text-xs text-muted-foreground">
-        {m.assistant_paused_loop()}
-      </span>
+      <span className="text-xs text-muted-foreground">{m.assistant_paused_loop()}</span>
       <Button variant="outline" size="xs" onClick={onContinue}>
         <Play data-icon="inline-start" />
         {m.assistant_continue()}
