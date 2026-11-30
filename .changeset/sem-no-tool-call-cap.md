@@ -5,6 +5,6 @@
 
 <!-- area: sem -->
 <!-- en -->
-Sem can now make any number of tool calls in one reply, so tasks that touch many items, such as a whole term, no longer stop partway.
+Sem no longer stops after a fixed number of actions, so long tasks such as setting up a whole term can finish in one go.
 <!-- zh -->
-Sem 在一条回复里可以进行任意多次工具调用，涉及大量内容的任务（如整个学期）不再中途停下。
+Sem 不再在执行固定数量的操作后停下，整个学期的设置这类长任务可以一次完成。

@@ -32,6 +32,7 @@ CORE_LIMIT = 20
 # Longer results are cut for the model, which can read on with `read_tool_result`.
 RESULT_LIMIT = 12_000
 BATCH_RESULT_LIMIT = 48_000  # all results of one model response together
+MIN_RESULT_SHOWN = 1_000  # what each result shows at least, however full the response is
 READ_RESULT = "read_tool_result"
 SEARCH_TOOLS = "search_tools"
 LOAD_CAPABILITY = "load_capability"

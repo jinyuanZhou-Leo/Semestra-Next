@@ -83,7 +83,6 @@ import {
   pausedReason,
   type ViewItem,
 } from '../transcript'
-import type { PauseReason } from '../stream'
 import { useChat } from '../use-chat'
 import { AttachmentSaveMenu } from './AttachmentSaveMenu'
 import {
@@ -302,12 +301,12 @@ function AssistantMessage({
   )
 }
 
-/** Under an answer that stopped at a limit: why, and a button to go on. */
-function PausedNotice({ reason, onContinue }: { reason: PauseReason; onContinue: () => void }) {
+/** Under an answer that paused because Sem kept repeating a step: why, and a button to go on. */
+function PausedNotice({ onContinue }: { onContinue: () => void }) {
   return (
     <div className="ml-1 flex items-center gap-2">
       <span className="text-xs text-muted-foreground">
-        {reason === 'loop' ? m.assistant_paused_loop() : m.assistant_paused_request_limit()}
+        {m.assistant_paused_loop()}
       </span>
       <Button variant="outline" size="xs" onClick={onContinue}>
         <Play data-icon="inline-start" />
@@ -779,7 +778,6 @@ export function Conversation({
                                   ) : null}
                                   {paused && item === lastAssistant ? (
                                     <PausedNotice
-                                      reason={paused}
                                       onContinue={() => {
                                         setSent((n) => n + 1)
                                         void chat.resume()

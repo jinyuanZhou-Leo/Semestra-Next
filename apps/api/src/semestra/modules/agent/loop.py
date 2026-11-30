@@ -10,10 +10,10 @@ message is stored as soon as it is complete (`store.Store`), so a stopped or fai
 what was said. Each step opens its own short database session; the model streams outside any
 transaction.
 
-Tool calls are not capped: a response may hold any number of them. Per user message the model gets
-`REQUEST_LIMIT` requests, counted across approvals. At that limit, or when it repeats one call
-`REPEAT_PAUSE` times, the model answers once more without tools (what is done, what is left) and
-the turn pauses: the user can press Continue (`decisions.continue_turn`).
+Neither tool calls nor model requests are capped: a turn runs until the model answers, the user
+presses Stop, or the model repeats one call `REPEAT_PAUSE` times. Then it answers once more without
+tools (what is done, what is left) and the turn pauses: the user can press Continue
+(`decisions.continue_turn`).
 """
 
 import asyncio
@@ -95,20 +95,12 @@ from semestra.modules.ai import Message, wrap_untrusted
 
 log = structlog.get_logger()
 
-REQUEST_LIMIT = 50
 REPEAT_BLOCK = 3  # the same call with the same arguments this many times in a row: not run
-REPEAT_PAUSE = 5  # ... this many times: the turn pauses as at the limit
+REPEAT_PAUSE = 5  # ... this many times: the turn pauses
 TOOL_RETRIES = 5  # unknown tools and bad search arguments, per tool and run
 TITLE_MAX_CHARS = 20
 
 PAUSE_NOTES: dict[str, str] = {
-    "request_limit": (
-        "You reached the limit of model requests for this message, so the turn was paused. "
-        "Every result above is what really happened. Do not call tools now. Going only by those "
-        "results, tell the user in a few sentences what is saved (changes that succeeded), what "
-        "is still a draft or not done, and what you are unsure of. They can press Continue to "
-        "let you go on."
-    ),
     "loop": (
         "You repeated the same tool call several times without progress, so the turn was paused. "
         "Calls whose result is agent.repeated_call were not run; every other result above is "
@@ -129,8 +121,10 @@ def _tool_return(cap: Capability | None, call_id: str, result: Outcome, turn: Tu
     text = result.content
     # One response may hold any number of calls; together their results stay within
     # `BATCH_RESULT_LIMIT`, because compaction never clears the last step's results. What does not
-    # fit is read on with `read_tool_result`, as with a long single result.
-    room = max(0, tools.BATCH_RESULT_LIMIT - turn.batch_chars)
+    # fit is read on with `read_tool_result`, as with a long single result. Every result shows at
+    # least `MIN_RESULT_SHOWN` characters, so whether a call worked (a write's result, an error) is
+    # never hidden.
+    room = max(tools.MIN_RESULT_SHOWN, tools.BATCH_RESULT_LIMIT - turn.batch_chars)
     shown = tools.page(text, call_id, limit=room)
     turn.batch_chars += len(shown)
     meta = outcome.result_meta(cap, result)
@@ -711,11 +705,8 @@ async def _run(prepared: Prepared) -> AsyncIterator[Event]:
                     await store.sync([*run.all_messages(), node.request])
                     if cancel.is_set():
                         return
-                    if turn.counters.requests >= REQUEST_LIMIT:
-                        turn.counters.pause = "request_limit"
                     if turn.counters.pause is not None:
                         break
-                    turn.counters.requests += 1
                     answer = Answer(new_id())
                     yield event("message_start", message_id=answer.message_id)
                     async with node.stream(run.ctx) as stream:
@@ -819,7 +810,7 @@ async def _save_memo(turn: Turn) -> None:
 async def _close(prepared: Prepared, messages: list[ModelMessage]) -> AsyncIterator[Event]:
     turn = prepared.turn
     cancel = turn.cancel
-    reason = turn.counters.pause or "request_limit"
+    reason = turn.counters.pause or "loop"
     async with agent_ctx(turn.state, turn.user_id, scope=None) as ctx:
         session = await service.get_session_row(ctx, turn.session_id)
         row = service.add_message(

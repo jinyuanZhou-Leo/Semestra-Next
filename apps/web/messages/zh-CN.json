@@ -1785,7 +1785,6 @@
   "assistant_files_menu": "文件",
   "assistant_mentions_menu": "引用",
   "assistant_continue": "继续",
-  "assistant_paused_request_limit": "Sem 执行了较多步骤，已暂停。",
   "assistant_paused_loop": "Sem 一直在重复同一步，已暂停。",
   "assistant_regenerate": "重新生成",
   "assistant_rename": "重命名",

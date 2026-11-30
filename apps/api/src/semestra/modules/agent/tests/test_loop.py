@@ -824,21 +824,30 @@ async def test_one_batch_cannot_fill_the_window(
     agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch
 ):
     # Compaction never clears the last step's results, so together they have a bound: what does
-    # not fit is read on with `read_tool_result`.
+    # not fit is read on with `read_tool_result`. A small result (a write's, an error) is never
+    # hidden, however full the response is.
+    monkeypatch.setattr(loop.tools, "RESULT_LIMIT", 300)
     monkeypatch.setattr(loop.tools, "BATCH_RESULT_LIMIT", 300)
+    monkeypatch.setattr(loop.tools, "MIN_RESULT_SHOWN", 300)
     program = await agent.program()
+    for name in ("Fall 2026", "Winter 2027", "Summer 2027"):
+        await agent.call(
+            "POST",
+            f"/programs/{program['id']}/terms",
+            json={"name": name, "start_date": "2026-09-08", "end_date": "2026-12-20"},
+        )
     session = await agent.session()
     model.then(
         calls(
-            [("academics.term.list", {"program_id": program["id"]})] * 1
-            + [("academics.term.list", {"program_id": f"p{i}"}) for i in range(30)]
+            [("academics.term.list", {"program_id": program["id"]})]
+            + [("academics.term.list", {"program_id": f"p{i}"}) for i in range(5)]
         ),
         say("Done."),
     )
     await agent.send(session["id"], "go")
     shown = [str(r.content) for r in model.results(1)]
-    assert sum(len(c) for c in shown) < 300 + 30 * 150
-    assert any("read_tool_result" in c for c in shown[-5:])
+    assert "read_tool_result" in shown[0]
+    assert all("common.not_found" in c and "read_tool_result" not in c for c in shown[1:])
 
 
 async def test_a_turn_paused_while_a_card_waits_stays_paused(agent: Agent, model: FakeModel):
@@ -875,27 +884,6 @@ async def test_the_same_call_again_and_again_is_stopped(agent: Agent, model: Fak
     assert codes == [None, None, repeated, repeated, repeated]
     assert events_named(events, "paused")[0]["reason"] == "loop"
     assert "repeated the same tool call" in model.last_text()
-
-
-async def test_the_request_limit_pauses_too(
-    agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setattr(loop, "REQUEST_LIMIT", 3)
-    session = await agent.session()
-    model.then(_term_lists(1), _term_lists(1, start=1), _term_lists(1, start=2), say("Paused."))
-    events = await agent.send(session["id"], "terms")
-    assert len(model.requests) == 4
-    assert events_named(events, "paused")[0]["reason"] == "request_limit"
-    assert "limit of model requests" in model.last_text()
-    settings = model.requests[-1][1].model_settings or {}
-    assert settings.get("tool_choice") == "none"
-
-    # Continue starts the count afresh.
-    model.then(_term_lists(1, start=200), say("All done."))
-    events = await agent.resume(session["id"])
-    assert texts(events) == "All done."
-    out = await agent.stream(f"/agent/sessions/{session['id']}:continue", {}, status=409)
-    assert out[0][1]["error"]["code"] == "agent.not_paused"
 
 
 async def test_long_results_are_cut_and_can_be_read_on(

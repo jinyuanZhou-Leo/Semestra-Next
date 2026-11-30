@@ -16,17 +16,16 @@ from semestra.modules.agent.runtime import ChatLike
 
 PARALLEL_READS = 4
 
-PauseReason = Literal["request_limit", "loop"]
+PauseReason = Literal["loop"]
 
 
 @dataclass
 class Counters:
     """Per user message, kept in `session.state["turn"]` across approvals; Continue resets it."""
 
-    requests: int = 0
     last_call: str | None = None
     repeats: int = 0
-    # Set at the request limit or on a loop: a run resumed after approvals goes straight to the
+    # Set on a loop: a run resumed after approvals goes straight to the
     # answer.
     pause: PauseReason | None = None
 

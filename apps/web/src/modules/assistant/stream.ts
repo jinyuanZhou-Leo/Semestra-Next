@@ -45,8 +45,8 @@ export type Citation = {
   [key: string]: unknown
 }
 
-/** Why a turn paused: the model-request limit of one message, or the same call over and over. */
-export type PauseReason = 'request_limit' | 'loop'
+/** Why a turn paused: the same call over and over. */
+export type PauseReason = 'loop'
 
 /** The server-sent events of a turn (M12 §4). */
 export type RememberedMemory = {
