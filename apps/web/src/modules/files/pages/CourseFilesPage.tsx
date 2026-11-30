@@ -298,30 +298,54 @@ export function CourseFiles({
                 </>
               }
             >
-              <InputGroup className="w-64">
-                <InputGroupInput
-                  type="search"
-                  aria-label={m.files_search()}
-                  placeholder={m.files_search()}
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  onKeyDown={clearOnEscape(search, () => setSearch(''))}
-                />
-                <InputGroupAddon>
-                  <Search aria-hidden />
-                </InputGroupAddon>
-                <InputGroupAddon align="inline-end">
-                  {search ? (
-                    <InputGroupButton
-                      size="icon-xs"
-                      aria-label={m.common_search_clear()}
-                      onClick={(event) => clearSearch(event, () => setSearch(''))}
-                    >
-                      <X aria-hidden />
-                    </InputGroupButton>
-                  ) : null}
-                </InputGroupAddon>
-              </InputGroup>
+              <div className="flex min-w-0 items-center gap-2">
+                <InputGroup className="w-64">
+                  <InputGroupInput
+                    type="search"
+                    aria-label={m.files_search()}
+                    placeholder={m.files_search()}
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    onKeyDown={clearOnEscape(search, () => setSearch(''))}
+                  />
+                  <InputGroupAddon>
+                    <Search aria-hidden />
+                  </InputGroupAddon>
+                  <InputGroupAddon align="inline-end">
+                    {search ? (
+                      <InputGroupButton
+                        size="icon-xs"
+                        aria-label={m.common_search_clear()}
+                        onClick={(event) => clearSearch(event, () => setSearch(''))}
+                      >
+                        <X aria-hidden />
+                      </InputGroupButton>
+                    ) : null}
+                  </InputGroupAddon>
+                </InputGroup>
+                {searching && scopes.length > 1 ? (
+                  <ToggleGroup
+                    size="sm"
+                    className={cn(SEGMENTED, 'min-w-0')}
+                    aria-label={m.files_search_scope()}
+                    value={[searchScope]}
+                    onValueChange={(value) => {
+                      const next = scopes.find((s) => s === value[0])
+                      if (next) setPicked(next)
+                    }}
+                  >
+                    {scopes.map((s) => (
+                      <ToggleGroupItem
+                        key={s}
+                        value={s}
+                        className={cn(SEGMENT, 'min-w-0 max-w-48')}
+                      >
+                        <span className="truncate">{scopeLabels[s]}</span>
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                ) : null}
+              </div>
             </SelectionToolbar>
             <div className="ml-auto flex items-center gap-2">
               {view === 'grid' ? <SortMenu /> : null}
@@ -390,29 +414,7 @@ export function CourseFiles({
               up={folder ? () => setFolderId(folder.parent_id) : (up?.onClick ?? null)}
               onNavigate={() => setSearch('')}
             />
-            {searching && scopes.length > 1 ? (
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="shrink-0 text-sm text-muted-foreground">
-                  {m.files_search_scope()}
-                </span>
-                <ToggleGroup
-                  size="sm"
-                  className={cn(SEGMENTED, 'min-w-0')}
-                  aria-label={m.files_search_scope()}
-                  value={[searchScope]}
-                  onValueChange={(value) => {
-                    const next = scopes.find((s) => s === value[0])
-                    if (next) setPicked(next)
-                  }}
-                >
-                  {scopes.map((s) => (
-                    <ToggleGroupItem key={s} value={s} className={cn(SEGMENT, 'min-w-0 max-w-48')}>
-                      <span className="truncate">{scopeLabels[s]}</span>
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-              </div>
-            ) : searching ? (
+            {searching ? (
               <p className="truncate text-sm text-muted-foreground">
                 {m.files_search_results_for({ query: search.trim() })}
               </p>
