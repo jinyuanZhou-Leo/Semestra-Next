@@ -87,7 +87,7 @@ async def _memory(ctx: Ctx, row: dict[str, Any], opts: ImportOptions) -> dict[st
 
 async def _routine(ctx: Ctx, row: dict[str, Any], opts: ImportOptions) -> dict[str, Any] | None:
     del ctx, opts
-    return {**row, "enabled": False, "next_run_at": None}
+    return {**row, "enabled": False, "next_run_at": None, "armed_at": None, "checked_until": None}
 
 
 ADAPTER = table_adapter(

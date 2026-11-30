@@ -1,0 +1,118 @@
+import type { EventTrigger, Schedule, TriggerItem } from '@semestra/api-client'
+import { m } from '@/paraglide/messages'
+import { scheduleText } from './schedule'
+
+export type EventKind = EventTrigger['kind']
+export type Lead = NonNullable<EventTrigger['lead']>
+
+/** The events a routine can run on (M12 自动任务), in the order the dialog lists them. */
+export const EVENT_KINDS: readonly EventKind[] = [
+  'announcement',
+  'assignment',
+  'grade',
+  'due_changed',
+  'file',
+  'due_soon',
+]
+
+export const LEADS: readonly Lead[] = ['1h', '3h', '1d', '2d', '7d']
+
+/** "New announcement": the event's name. */
+export function eventLabel(kind: EventKind): string {
+  switch (kind) {
+    case 'announcement':
+      return m.routines_event_announcement()
+    case 'assignment':
+      return m.routines_event_assignment()
+    case 'grade':
+      return m.routines_event_grade()
+    case 'due_changed':
+      return m.routines_event_due_changed()
+    case 'file':
+      return m.routines_event_file()
+    case 'due_soon':
+      return m.routines_event_due_soon()
+  }
+}
+
+/** One line on what counts as the event, under its name in the dialog's list. */
+export function eventHint(kind: EventKind): string {
+  switch (kind) {
+    case 'announcement':
+      return m.routines_event_announcement_hint()
+    case 'assignment':
+      return m.routines_event_assignment_hint()
+    case 'grade':
+      return m.routines_event_grade_hint()
+    case 'due_changed':
+      return m.routines_event_due_changed_hint()
+    case 'file':
+      return m.routines_event_file_hint()
+    case 'due_soon':
+      return m.routines_event_due_soon_hint()
+  }
+}
+
+export function leadLabel(lead: Lead): string {
+  switch (lead) {
+    case '1h':
+      return m.routines_lead_1h()
+    case '3h':
+      return m.routines_lead_3h()
+    case '1d':
+      return m.routines_lead_1d()
+    case '2d':
+      return m.routines_lead_2d()
+    case '7d':
+      return m.routines_lead_7d()
+  }
+}
+
+/** "CSC343, MAT137" or "All courses", with the to-dos of no course when they count. */
+export function coursesText(
+  event: Pick<EventTrigger, 'course_ids' | 'inbox'>,
+  names: ReadonlyMap<string, string>,
+): string {
+  if (!event.course_ids) return m.routines_courses_all()
+  const listed = event.course_ids.map((id) => names.get(id)).filter((n) => n !== undefined)
+  if (event.inbox) listed.push(m.tasks_view_inbox())
+  return listed.join(m.routines_list_separator())
+}
+
+/** When an event routine runs: "When CSC343 has a new announcement", "1 day before due". */
+export function eventText(event: EventTrigger, names: ReadonlyMap<string, string>): string {
+  const courses = coursesText(event, names)
+  if (event.kind === 'due_soon') {
+    return m.routines_when_due_soon({ courses, lead: leadLabel(event.lead ?? '1d') })
+  }
+  return m.routines_when_event({ courses, event: eventLabel(event.kind) })
+}
+
+/** What a routine runs on, scheduled or on an event. */
+export function triggerText(
+  routine: { schedule?: Schedule | null; event?: EventTrigger | null },
+  names: ReadonlyMap<string, string>,
+): string {
+  if (routine.event) return eventText(routine.event, names)
+  return routine.schedule ? scheduleText(routine.schedule) : ''
+}
+
+/** What a preset runs on, before it is the user's own: "On new announcement", "Every weekday at 08:00". */
+export function presetTriggerText(preset: {
+  schedule?: Schedule | null
+  event?: EventTrigger | null
+}): string {
+  const event = preset.event
+  if (!event) return preset.schedule ? scheduleText(preset.schedule) : ''
+  if (event.kind === 'due_soon') {
+    return m.routines_preset_when_due_soon({ lead: leadLabel(event.lead ?? '1d') })
+  }
+  return m.routines_preset_when_event({ event: eventLabel(event.kind) })
+}
+
+/** "New announcement · 2": what a run ran on, in its history and over its conversation. */
+export function triggerCount(items: readonly TriggerItem[]): string {
+  const kind = EVENT_KINDS.find((k) => k === items[0]?.event)
+  if (!kind) return ''
+  return m.routines_trigger_count({ event: eventLabel(kind), count: items.length })
+}

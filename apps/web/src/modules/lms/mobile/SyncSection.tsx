@@ -16,11 +16,10 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/ui/drawer'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { Spinner } from '@/ui/spinner'
 import { useAssignmentDetails } from '../assignment/target'
 import { type SyncAnswers, useSyncAnswers } from '../sync/answers'
 import { CalendarLines } from '../sync/CalendarNote'
-import { unreadReason, waitingCount } from '../sync/labels'
+import { waitingCount } from '../sync/labels'
 import { ignoredRows, pendingRows, type SyncRow } from '../sync/pending-rows'
 import { ProblemList } from '../sync/ProblemList'
 import type { CourseOf } from '../sync/rows'
@@ -154,7 +153,6 @@ function Sheet({
   const nothing =
     pending.length === 0 &&
     status.announcements.length === 0 &&
-    status.announcements_unread.length === 0 &&
     ignored.length === 0 &&
     status.problems.length === 0 &&
     status.unreadable.length === 0
@@ -321,8 +319,7 @@ function Rows({
 
 /**
  * Announcements in the sheet (M09 §4.7): one whose changes wait for review says how many (the
- * review is on a computer); one whose changes could not be read says why, to read again or ignore;
- * an ignored one can still be read again; one being read again says so.
+ * review is on a computer).
  */
 function Announcements({
   status,
@@ -333,88 +330,36 @@ function Announcements({
   answers: SyncAnswers
   colors: Map<string, string>
 }) {
-  if (status.announcements.length === 0 && status.announcements_unread.length === 0) return null
-  const rows = [
-    ...status.announcements.map((a) => ({
-      key: a.session_id,
-      title: a.title,
-      courseId: a.course_id,
-      course: a.course,
-      detail: m.lms_sync_announcement_changes({ count: a.changes }),
-      unread: null,
-    })),
-    ...status.announcements_unread.map((a) => ({
-      key: a.announcement_id,
-      title: a.title,
-      courseId: a.course_id,
-      course: a.course,
-      detail:
-        a.state === 'reading'
-          ? m.lms_sync_announcement_reading()
-          : a.state === 'ignored'
-            ? `${m.lms_sync_panel_ignored()} · ${unreadReason(a.error_code)}`
-            : unreadReason(a.error_code),
-      unread: a.state,
-    })),
-  ]
+  if (status.announcements.length === 0) return null
   return (
     <section>
       <h3 className="px-1 pb-1.5 text-xs font-medium text-muted-foreground">
         {m.lms_area_announcements()}
       </h3>
       <MobileList label={m.lms_area_announcements()}>
-        {rows.map((row) => (
+        {status.announcements.map((a) => (
           <li
-            key={row.key}
+            key={a.session_id}
             className={cn(
               'flex items-center gap-2 pr-3 transition-opacity',
-              answers.leaving(row.key) && 'opacity-0',
+              answers.leaving(a.session_id) && 'opacity-0',
             )}
           >
             <div className="min-w-0 flex-1 py-3 pl-4">
-              <span className="line-clamp-2 font-medium">{row.title}</span>
+              <span className="line-clamp-2 font-medium">{a.title}</span>
               <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span
                   aria-hidden
                   className="size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: colors.get(row.courseId) }}
+                  style={{ backgroundColor: colors.get(a.course_id) }}
                 />
-                <span>{row.course}</span>
-                {row.unread ? null : (
-                  <>
-                    <span aria-hidden>·</span>
-                    <span className="truncate">{row.detail}</span>
-                  </>
-                )}
+                <span>{a.course}</span>
+                <span aria-hidden>·</span>
+                <span className="truncate">
+                  {m.lms_sync_announcement_changes({ count: a.changes })}
+                </span>
               </span>
-              {row.unread ? (
-                <span className="mt-0.5 block text-xs text-muted-foreground">{row.detail}</span>
-              ) : null}
             </div>
-            {row.unread === 'reading' ? (
-              <Spinner className="size-4 shrink-0 text-muted-foreground" />
-            ) : row.unread ? (
-              <div className="flex shrink-0 gap-1.5">
-                {row.unread === 'failed' ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={answers.busy}
-                    onClick={() => answers.ignoreUnread([row.key])}
-                  >
-                    {m.lms_sync_ignore()}
-                  </Button>
-                ) : null}
-                <Button
-                  size="sm"
-                  variant={row.unread === 'failed' ? 'default' : 'outline'}
-                  disabled={answers.busy}
-                  onClick={() => answers.readAgain([row.key])}
-                >
-                  {m.lms_sync_read_again()}
-                </Button>
-              </div>
-            ) : null}
           </li>
         ))}
       </MobileList>

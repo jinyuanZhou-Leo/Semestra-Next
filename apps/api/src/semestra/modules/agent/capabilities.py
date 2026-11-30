@@ -183,7 +183,7 @@ async def tools_catalog(ctx: Ctx, inp: NoInput) -> AgentToolCatalog:
                 plugin_id=c.plugin_id,
                 core=c.agent_core,
                 mcp="mcp" in c.expose,
-                confirm=c.effect != "read" and c.name not in memory.WRITES,
+                confirm=c.effect != "read" and c.name not in memory.WRITES and not c.never_ask,
                 always_ask=c.always_ask,
             )
             for c in available

@@ -68,7 +68,7 @@ async def upload(
                     ctx, filename=file.filename, stream=_read(file), reserved=reserved
                 )
             )
-        rows = await items.add_staged_files(ctx, course_id, folder, staged)
+        rows = await items.add_staged_files(ctx, course_id, folder, staged, uploaded=True)
         result = UploadResult(items=await service.item_outs(ctx, rows))
         await ctx.db.commit()
     except BaseException:

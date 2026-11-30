@@ -27,6 +27,7 @@ import {
   Pencil,
   Play,
   RotateCcw,
+  Zap,
 } from 'lucide-react'
 import { Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
@@ -80,6 +81,8 @@ import { conversationDrafts, newConversationKey } from '../drafts'
 import { type MessageReference, type PromptValue, promptDoc, readPrompt, segments } from '../prompt'
 import { useProgramEntities } from '../scope'
 import { wallDay, wallTime } from '../routines/schedule'
+import { triggerCount } from '../routines/trigger'
+import { TriggerChips } from '../routines/TriggerChips'
 import {
   buildItems,
   citationsOf,
@@ -191,13 +194,23 @@ function UserMessage({
             params={{ programId, routineId: item.routine.id }}
             className="flex items-center justify-end gap-1 self-end rounded-md text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30"
           >
-            <CalendarClock aria-hidden className="size-3.5" />
-            {m.routines_run_header({
-              title: item.routine.title,
-              when: wallTime(item.routine.scheduledFor, timezone),
-            })}
+            {item.trigger ? (
+              <Zap aria-hidden className="size-3.5" />
+            ) : (
+              <CalendarClock aria-hidden className="size-3.5" />
+            )}
+            {item.trigger
+              ? m.routines_run_header_event({
+                  title: item.routine.title,
+                  trigger: triggerCount(item.trigger),
+                })
+              : m.routines_run_header({
+                  title: item.routine.title,
+                  when: wallTime(item.routine.scheduledFor, timezone),
+                })}
           </Link>
         ) : null}
+        {item.trigger?.length ? <TriggerChips items={item.trigger} /> : null}
         {item.attachments.length > 0 ? (
           <AttachmentGroup className="justify-end">
             {item.attachments.map((att) => (

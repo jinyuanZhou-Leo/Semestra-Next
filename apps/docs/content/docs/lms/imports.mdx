@@ -55,12 +55,11 @@ import (by you, or by a sync from Canvas), that change is left as it is. When an
 only names a weekday ("now due Monday") without making clear whether the date moves later or
 earlier, that change is left unticked and marked for you to check.
 
-This needs a [provider](/docs/ai). Each new announcement is read by AI, and counts toward your
-monthly AI usage. An announcement that couldn't be read (for example, when AI has reached its
-monthly limit) is listed in the sync status too, with the reason. **Read again** reads it right
-away, even at the limit; **Ignore** moves it to **Ignored**, where you can still read it again.
-Events on the Canvas calendar follow Canvas and aren't changed here. Turn off **Spot date changes
-in announcements** in global settings → **LMS → General** if you don't want it.
+This is done by the **Date changes in announcements** [routine](/docs/sem#routines), which runs
+when your courses have new announcements. It needs a [provider](/docs/ai), and each announcement
+read counts toward your monthly AI usage. You can see its runs, turn it off, or change which
+courses it reads on the **Routines** page. If you didn't turn this off before, it was added for
+you when you updated. Events on the Canvas calendar follow Canvas and aren't changed here.
 
 ## Syllabus
 

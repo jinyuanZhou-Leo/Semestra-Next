@@ -1,4 +1,4 @@
-"""Routines (M12 定时任务): a prompt Sem runs on its own at set times."""
+"""Routines (M12 自动任务): a prompt Sem runs on its own at set times."""
 
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -200,9 +200,7 @@ async def test_while_the_user_is_chatting_a_run_waits_without_opening_a_conversa
     assert run["status"] == "done"
 
 
-async def test_a_run_without_a_model_is_recorded_as_failed(
-    agent: Agent, clock: Clock, run_jobs: RunJobs
-):
+async def test_a_run_without_a_model_is_skipped(agent: Agent, clock: Clock, run_jobs: RunJobs):
     routine = await _routine(agent)
 
     async def unavailable(ctx: Ctx) -> bool:
@@ -212,7 +210,8 @@ async def test_a_run_without_a_model_is_recorded_as_failed(
     clock.advance(hours=1)
     await _tick(agent, run_jobs)
     [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
-    assert (run["status"], run["reason"]) == ("failed", "ai.not_configured")
+    # Nothing to fix in the routine: skipped, not failed, so no failure is pushed for it.
+    assert (run["status"], run["reason"]) == ("skipped", "ai.not_configured")
 
 
 async def test_a_once_routine_turns_off_after_it_ran_and_cannot_be_set_in_the_past(

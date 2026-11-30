@@ -86,7 +86,6 @@ from semestra.modules.lms.schemas.io import (
 )
 from semestra.modules.lms.schemas.sync import (
     MaterialRef,
-    SyncAnnouncementsInput,
     SyncChangeRef,
     SyncDismissInput,
     SyncFieldResolveInput,
@@ -420,6 +419,25 @@ async def course_refresh(ctx: Ctx, inp: CourseRef) -> CourseLinkState:
 )
 async def announcements_list(ctx: Ctx, inp: AnnouncementsInput) -> AnnouncementList:
     return await announcements.course_list(ctx, inp.course_id, inp.since)
+
+
+@capability(
+    name="lms.announcement.find_changes",
+    untrusted=True,
+    summary="Find the deadlines, classes and events a teacher's post moves, cancels or adds.",
+    description="""Reads each post (by `ref`, as `announcement:<id>`) for deadlines, classes
+and calendar events it moves, cancels or adds, and puts what it finds in an import the user
+reviews (`review_url`); nothing changes before that. One read before is not read again: its import
+is given. Give the user each `review_url`; when every one is `nothing`, nothing changed.""",
+    effect="write",
+    never_ask=True,
+    http=Http("POST", "/courses/{course_id}/lms/announcements:find-changes"),
+    tags=TAGS,
+)
+async def announcement_find_changes(
+    ctx: Ctx, inp: announcement_changes.FindChangesInput
+) -> announcement_changes.FindChangesResult:
+    return await announcement_changes.find_changes(ctx, inp.course_id, inp.refs)
 
 
 @capability(
@@ -838,37 +856,6 @@ async def sync_resolve(ctx: Ctx, inp: SyncResolveInput) -> SyncStatus:
 )
 async def sync_dismiss(ctx: Ctx, inp: SyncDismissInput) -> SyncStatus:
     await sync_assignments.dismiss(ctx, inp.program_id, inp.assignment_ids, inp.dismissed)
-    return await sync_status.status(ctx, inp.program_id)
-
-
-@capability(
-    name="lms.sync.announcement.read_again",
-    summary="Read again the date changes of announcements that could not be read.",
-    description="""For announcements listed in `announcements_unread`: each is read again in the
-background (an AI call the user started, so the monthly limit does not stop it; its cost counts);
-each is `reading` until then, and what it changes waits for review.""",
-    effect="write",
-    http=Http("POST", "/programs/{program_id}/lms/sync/announcements:read-again"),
-    expose=HTTP_ONLY,
-    tags=TAGS,
-)
-async def sync_announcement_read_again(ctx: Ctx, inp: SyncAnnouncementsInput) -> SyncStatus:
-    await announcement_changes.read_again(ctx, inp.program_id, inp.announcement_ids)
-    return await sync_status.status(ctx, inp.program_id)
-
-
-@capability(
-    name="lms.sync.announcement.ignore",
-    summary="Ignore announcements whose date changes could not be read.",
-    description="""They move to the ignored items (`state` `ignored`), like ignored new
-assignments: not asked about again, and they can still be read again.""",
-    effect="write",
-    http=Http("POST", "/programs/{program_id}/lms/sync/announcements:ignore"),
-    expose=HTTP_ONLY,
-    tags=TAGS,
-)
-async def sync_announcement_ignore(ctx: Ctx, inp: SyncAnnouncementsInput) -> SyncStatus:
-    await announcement_changes.ignore(ctx, inp.program_id, inp.announcement_ids)
     return await sync_status.status(ctx, inp.program_id)
 
 

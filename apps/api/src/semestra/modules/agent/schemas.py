@@ -13,7 +13,7 @@ class AgentScope(BaseModel):
 
 
 class SessionRoutine(BaseModel):
-    """The routine run a conversation is (M12 定时任务)."""
+    """The routine run a conversation is (M12 自动任务)."""
 
     routine_id: str
     scheduled_for: datetime
@@ -43,7 +43,7 @@ class AgentMessageOut(BaseModel):
     role: Literal["user", "assistant", "tool"]
     content: list[dict[str, Any]] = Field(
         description="Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, "
-        "proposal_ref, citation, note, routine, previous_run."
+        "proposal_ref, citation, note, routine, previous_run, trigger."
     )
     model: str | None
     input_tokens: int | None

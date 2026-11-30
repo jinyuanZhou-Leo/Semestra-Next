@@ -5,7 +5,7 @@ import { RoutinesPage } from '@/modules/assistant/routines/RoutinesPage'
 import { useRoutinesNavigate } from '@/modules/assistant/routines/navigate'
 
 /**
- * The routines of a Program (M12 定时任务) on the assistant page. `?new` opens the dialog for a
+ * The routines of a Program (M12 自动任务) on the assistant page. `?new` opens the dialog for a
  * new one (the command palette's "New routine").
  */
 export const Route = createFileRoute('/_authed/p/$programId/assistant/routines/')({

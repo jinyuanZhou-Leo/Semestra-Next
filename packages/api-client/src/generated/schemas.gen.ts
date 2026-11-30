@@ -104,7 +104,7 @@ export const AgentMessageOutSchema = {
             },
             type: 'array',
             title: 'Content',
-            description: 'Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, proposal_ref, citation, note, routine, previous_run.'
+            description: 'Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, proposal_ref, citation, note, routine, previous_run, trigger.'
         },
         model: {
             anyOf: [
@@ -8368,6 +8368,71 @@ export const EventFieldsSchema = {
     title: 'EventFields'
 } as const;
 
+export const EventTriggerSchema = {
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'announcement',
+                'assignment',
+                'grade',
+                'due_changed',
+                'file',
+                'due_soon'
+            ],
+            title: 'Kind',
+            description: 'announcement: new announcements; assignment: new assignments on the learning platform; grade: new grades or teacher feedback there; due_changed: an assignment\'s due date changed there; file: course files the user uploads or the platform adds; due_soon: open to-dos (assessments\' too) coming due within `lead`'
+        },
+        course_ids: {
+            anyOf: [
+                {
+                    items: {
+                        type: 'string'
+                    },
+                    type: 'array',
+                    maxItems: 50
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Course Ids',
+            description: 'Only these courses; null for every course of the Program'
+        },
+        inbox: {
+            type: 'boolean',
+            title: 'Inbox',
+            description: 'due_soon with course_ids: also the to-dos that belong to no course',
+            default: false
+        },
+        lead: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        '1h',
+                        '3h',
+                        '1d',
+                        '2d',
+                        '7d'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Lead',
+            description: 'due_soon only: how long before'
+        }
+    },
+    type: 'object',
+    required: [
+        'kind'
+    ],
+    title: 'EventTrigger',
+    description: 'What a routine runs on instead of a schedule (M12 自动任务 · 事件触发).'
+} as const;
+
 export const EventTypeSchema = {
     properties: {
         id: {
@@ -9613,6 +9678,45 @@ export const FilesUsageGetSchema = {
     title: 'FilesUsageGet'
 } as const;
 
+export const FindChangesInputBodySchema = {
+    properties: {
+        refs: {
+            items: {
+                type: 'string',
+                maxLength: 220,
+                minLength: 1
+            },
+            type: 'array',
+            maxItems: 20,
+            minItems: 1,
+            title: 'Refs',
+            description: 'The announcements, as `announcement:<id>` (a routine\'s trigger `ref`, or lms.content.read\'s)'
+        }
+    },
+    type: 'object',
+    required: [
+        'refs'
+    ],
+    title: 'FindChangesInputBody'
+} as const;
+
+export const FindChangesResultSchema = {
+    properties: {
+        announcements: {
+            items: {
+                $ref: '#/components/schemas/FoundChanges'
+            },
+            type: 'array',
+            title: 'Announcements'
+        }
+    },
+    type: 'object',
+    required: [
+        'announcements'
+    ],
+    title: 'FindChangesResult'
+} as const;
+
 export const FolderSchema = {
     properties: {
         external_id: {
@@ -9861,6 +9965,85 @@ export const FolderUpdateInputBodySchema = {
     },
     type: 'object',
     title: 'FolderUpdateInputBody'
+} as const;
+
+export const FoundChangesSchema = {
+    properties: {
+        ref: {
+            type: 'string',
+            title: 'Ref',
+            description: 'As asked: `announcement:<id>`'
+        },
+        title: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Title'
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'changes',
+                'nothing',
+                'read_before',
+                'not_found',
+                'failed'
+            ],
+            title: 'Status',
+            description: 'changes: what it changes waits for review at `review_url`; nothing: it changes no deadline, class or event; read_before: read before, its import (if any) is `import_id`; not_found: no such announcement of the course; failed: see `error_code`'
+        },
+        changes: {
+            type: 'integer',
+            title: 'Changes',
+            description: 'How many changes wait for review',
+            default: 0
+        },
+        import_id: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Import Id'
+        },
+        review_url: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Review Url',
+            description: 'Where the user reviews them (an app link), while they wait'
+        },
+        error_code: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Error Code'
+        }
+    },
+    type: 'object',
+    required: [
+        'ref',
+        'status'
+    ],
+    title: 'FoundChanges'
 } as const;
 
 export const GoogleLinkInputBodySchema = {
@@ -16529,6 +16712,79 @@ export const PreferencesUpdateInputBodySchema = {
     title: 'PreferencesUpdateInputBody'
 } as const;
 
+export const PresetListSchema = {
+    properties: {
+        items: {
+            items: {
+                $ref: '#/components/schemas/PresetOut'
+            },
+            type: 'array',
+            title: 'Items'
+        }
+    },
+    type: 'object',
+    required: [
+        'items'
+    ],
+    title: 'PresetList'
+} as const;
+
+export const PresetOutSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            enum: [
+                'announcement_changes',
+                'daily_plan',
+                'weekly_review',
+                'grade_insight',
+                'assignment_brief',
+                'due_check'
+            ],
+            title: 'Id'
+        },
+        title: {
+            type: 'string',
+            title: 'Title',
+            description: 'The name a routine added from it gets'
+        },
+        prompt: {
+            type: 'string',
+            title: 'Prompt',
+            description: 'The prompt a routine added from it gets'
+        },
+        schedule: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Schedule'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        event: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/EventTrigger'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'title',
+        'prompt',
+        'schedule',
+        'event'
+    ],
+    title: 'PresetOut'
+} as const;
+
 export const ProcessingFileSchema = {
     properties: {
         job: {
@@ -18325,8 +18581,46 @@ export const RoutineCreateInputBodySchema = {
             description: 'Skills, courses, terms and files picked in the input box (UI only)'
         },
         schedule: {
-            $ref: '#/components/schemas/Schedule',
-            description: 'When it runs, in the Program\'s time zone'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Schedule'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'When it runs, in the Program\'s time zone (or `event`)'
+        },
+        event: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/EventTrigger'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Or what it runs on: something that happens'
+        },
+        preset: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'announcement_changes',
+                        'daily_plan',
+                        'weekly_review',
+                        'grade_insight',
+                        'assignment_brief',
+                        'due_check'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Preset',
+            description: 'The preset it is added from (agent.preset.list)'
         },
         enabled: {
             type: 'boolean',
@@ -18339,8 +18633,7 @@ export const RoutineCreateInputBodySchema = {
     required: [
         'program_id',
         'title',
-        'prompt',
-        'schedule'
+        'prompt'
     ],
     title: 'RoutineCreateInputBody'
 } as const;
@@ -18388,7 +18681,46 @@ export const RoutineOutSchema = {
             title: 'References'
         },
         schedule: {
-            $ref: '#/components/schemas/Schedule'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Schedule'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'When it runs; null for an event\'s routine'
+        },
+        event: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/EventTrigger'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'What it runs on; null for a scheduled one'
+        },
+        preset: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'announcement_changes',
+                        'daily_plan',
+                        'weekly_review',
+                        'grade_insight',
+                        'assignment_brief',
+                        'due_check'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Preset',
+            description: 'The preset it was added from'
         },
         enabled: {
             type: 'boolean',
@@ -18440,6 +18772,8 @@ export const RoutineOutSchema = {
         'prompt',
         'references',
         'schedule',
+        'event',
+        'preset',
         'enabled',
         'next_run_at',
         'last_run',
@@ -18489,15 +18823,32 @@ export const RoutineRunOutSchema = {
         status: {
             type: 'string',
             enum: [
+                'queued',
                 'running',
                 'done',
                 'waiting',
+                'quiet',
                 'failed',
                 'skipped',
                 'missed'
             ],
             title: 'Status',
-            description: '`waiting`: it ran and Sem waits for the user to confirm a change'
+            description: '`waiting`: it ran and Sem waits for the user to confirm a change; `queued`: an event\'s run gathering what else happens before it starts; `quiet`: Sem found nothing to tell'
+        },
+        trigger: {
+            anyOf: [
+                {
+                    items: {
+                        $ref: '#/components/schemas/TriggerItem'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Trigger',
+            description: 'What an event\'s run is about'
         },
         reason: {
             anyOf: [
@@ -18539,6 +18890,7 @@ export const RoutineRunOutSchema = {
         'scheduled_for',
         'manual',
         'status',
+        'trigger',
         'reason',
         'session_id',
         'unread',
@@ -18602,7 +18954,18 @@ export const RoutineUpdateInputBodySchema = {
                     type: 'null'
                 }
             ],
-            description: 'New schedule'
+            description: 'New schedule (an event\'s routine becomes a scheduled one)'
+        },
+        event: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/EventTrigger'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'New event (a scheduled routine becomes an event\'s one)'
         },
         enabled: {
             anyOf: [
@@ -20171,7 +20534,7 @@ export const SessionRoutineSchema = {
         'unread'
     ],
     title: 'SessionRoutine',
-    description: 'The routine run a conversation is (M12 定时任务).'
+    description: 'The routine run a conversation is (M12 自动任务).'
 } as const;
 
 export const SessionSummarySchema = {
@@ -21564,88 +21927,6 @@ export const SyncAnnouncementSchema = {
     description: 'A new announcement that changes dates of the course\'s deadlines, classes or events: its\nimport waits for review (M09 §4.3).'
 } as const;
 
-export const SyncAnnouncementUnreadSchema = {
-    properties: {
-        announcement_id: {
-            type: 'string',
-            title: 'Announcement Id'
-        },
-        course_id: {
-            type: 'string',
-            title: 'Course Id'
-        },
-        course: {
-            type: 'string',
-            title: 'Course'
-        },
-        title: {
-            type: 'string',
-            title: 'Title',
-            description: 'The announcement\'s title'
-        },
-        posted_at: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'date-time'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Posted At'
-        },
-        state: {
-            type: 'string',
-            enum: [
-                'failed',
-                'ignored',
-                'reading'
-            ],
-            title: 'State'
-        },
-        error_code: {
-            type: 'string',
-            title: 'Error Code',
-            description: 'Why it could not be read, the last time'
-        }
-    },
-    type: 'object',
-    required: [
-        'announcement_id',
-        'course_id',
-        'course',
-        'title',
-        'posted_at',
-        'state',
-        'error_code'
-    ],
-    title: 'SyncAnnouncementUnread',
-    description: 'A new announcement whose changes could not be read (M09 §4.7): the model\'s error, the\nmonthly AI limit. `failed` until the user reads it again or ignores it; `reading` while the\nreading the user asked for runs; `ignored` among the ignored items, where it can still be read\nagain.'
-} as const;
-
-export const SyncAnnouncementsInputBodySchema = {
-    properties: {
-        announcement_ids: {
-            items: {
-                type: 'string',
-                maxLength: 64,
-                minLength: 1
-            },
-            type: 'array',
-            maxItems: 200,
-            minItems: 1,
-            title: 'Announcement Ids',
-            description: 'Announcements listed in `announcements_unread`'
-        }
-    },
-    type: 'object',
-    required: [
-        'announcement_ids'
-    ],
-    title: 'SyncAnnouncementsInputBody'
-} as const;
-
 export const SyncChangeSchema = {
     properties: {
         id: {
@@ -22394,14 +22675,6 @@ export const SyncStatusSchema = {
             title: 'Announcements',
             description: 'Announcements whose changes wait for review, newest first'
         },
-        announcements_unread: {
-            items: {
-                $ref: '#/components/schemas/SyncAnnouncementUnread'
-            },
-            type: 'array',
-            title: 'Announcements Unread',
-            description: 'New announcements whose changes could not be read, newest first'
-        },
         ignored: {
             items: {
                 $ref: '#/components/schemas/SyncItem'
@@ -22485,7 +22758,6 @@ export const SyncStatusSchema = {
         'syncing',
         'pending',
         'announcements',
-        'announcements_unread',
         'ignored',
         'recent',
         'different',
@@ -25148,6 +25420,70 @@ export const TokenPairSchema = {
         'expires_in'
     ],
     title: 'TokenPair'
+} as const;
+
+export const TriggerItemSchema = {
+    properties: {
+        event: {
+            type: 'string',
+            title: 'Event',
+            description: 'The routine\'s event kind (`EventTrigger.kind`)'
+        },
+        course_id: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Course Id'
+        },
+        course: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Course',
+            description: 'The course\'s short name when it happened'
+        },
+        ref: {
+            type: 'string',
+            title: 'Ref',
+            description: 'What it is: an LMS ref (`announcement:…`, `assignment:…`), a course file\'s item id, or a to-do\'s id'
+        },
+        title: {
+            type: 'string',
+            title: 'Title'
+        },
+        url: {
+            type: 'string',
+            title: 'Url',
+            description: 'Where it opens in the app'
+        },
+        at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'At'
+        }
+    },
+    type: 'object',
+    required: [
+        'event',
+        'course_id',
+        'course',
+        'ref',
+        'title',
+        'url',
+        'at'
+    ],
+    title: 'TriggerItem',
+    description: 'Something that happened, for an event\'s run.'
 } as const;
 
 export const TypeUsageSchema = {

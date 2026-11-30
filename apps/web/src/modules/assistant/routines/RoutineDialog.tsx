@@ -1,4 +1,4 @@
-import type { RoutineOut, Schedule } from '@semestra/api-client'
+import type { EventTrigger, PresetOut, RoutineOut, Schedule } from '@semestra/api-client'
 import {
   agentRoutineCreateMutation,
   agentRoutineUpdateMutation,
@@ -35,7 +35,17 @@ import { Label } from '@/ui/label'
 import { PromptEditor, type PromptEditorHandle } from '../components/PromptEditor'
 import { EMPTY_PROMPT, type PromptValue, promptDoc } from '../prompt'
 import { routineSaved } from './queries'
+import { CoursePicker } from './CoursePicker'
 import { codeOf, isoOf } from './schedule'
+import {
+  EVENT_KINDS,
+  type EventKind,
+  type Lead,
+  LEADS,
+  eventHint,
+  eventLabel,
+  leadLabel,
+} from './trigger'
 
 const TITLE_MAX = RoutineCreateInputBodySchema.properties.title.maxLength
 
@@ -46,22 +56,46 @@ const DAYS = Array.from({ length: 31 }, (_, i) => String(i + 1))
 /** What the form holds: every kind's fields, so switching back and forth keeps them. */
 type Draft = {
   title: string
+  trigger: 'time' | 'event'
   kind: Kind
   time: string
   date: string
   weekdays: number[]
   day: string
+  event: EventKind
+  courseIds: string[] | null
+  inbox: boolean
+  lead: Lead
 }
 
-function draftOf(routine: RoutineOut | null, today: string): Draft {
-  const s = routine?.schedule
+/** What a new or saved routine starts the form with: its own, or a preset's. */
+type Source = Pick<RoutineOut, 'title' | 'schedule' | 'event'>
+
+function draftOf(source: Source | null, today: string): Draft {
+  const s = source?.schedule
+  const e = source?.event
   return {
-    title: routine?.title ?? '',
+    title: source?.title ?? '',
+    trigger: e ? 'event' : 'time',
     kind: s?.kind ?? 'daily',
     time: s?.time ?? '08:00',
     date: s?.date ?? today,
     weekdays: s?.weekdays?.length ? s.weekdays.map(isoOf) : [1, 2, 3, 4, 5],
     day: String(s?.day ?? 1),
+    event: e?.kind ?? 'announcement',
+    courseIds: e?.course_ids ?? null,
+    inbox: e?.inbox ?? false,
+    lead: e?.lead ?? '1d',
+  }
+}
+
+function eventOf(draft: Draft): EventTrigger {
+  const due = draft.event === 'due_soon'
+  return {
+    kind: draft.event,
+    course_ids: draft.courseIds,
+    inbox: due && draft.courseIds !== null && draft.inbox,
+    lead: due ? draft.lead : null,
   }
 }
 
@@ -76,13 +110,15 @@ function scheduleOf(draft: Draft): Schedule {
 }
 
 /**
- * Creates or edits a routine (M12 定时任务): its name, the prompt (with `/` skills and `@`
- * references, as in the chat), how often and at what time. Spread `useDialogTarget().props`;
- * `routine` is null for a new one.
+ * Creates or edits a routine (M12 自动任务): its name, the prompt (with `/` skills and `@`
+ * references, as in the chat), and when it runs: at set times, or when something happens in its
+ * courses. Spread `useDialogTarget().props`; `routine` is null for a new one, which `preset`
+ * fills in (the form is still the user's to change before it is created).
  */
 export function RoutineDialog({
   programId,
   routine,
+  preset = null,
   onSaved,
   open,
   onOpenChange,
@@ -90,6 +126,7 @@ export function RoutineDialog({
 }: {
   programId: string
   routine: RoutineOut | null
+  preset?: PresetOut | null
   onSaved?: (routine: RoutineOut) => void
 } & DialogTargetProps) {
   return (
@@ -101,9 +138,10 @@ export function RoutineDialog({
         {/* A new form each time it opens, so it starts from what is saved. */}
         {open ? (
           <RoutineForm
-            key={routine?.id ?? 'new'}
+            key={routine?.id ?? preset?.id ?? 'new'}
             programId={programId}
             routine={routine}
+            preset={routine ? null : preset}
             onDone={(saved) => {
               onOpenChange(false)
               onSaved?.(saved)
@@ -118,22 +156,26 @@ export function RoutineDialog({
 function RoutineForm({
   programId,
   routine,
+  preset,
   onDone,
 }: {
   programId: string
   routine: RoutineOut | null
+  preset: PresetOut | null
   onDone: (routine: RoutineOut) => void
 }) {
   const fid = useId()
   const queryClient = useQueryClient()
   const timezone = useProgram(programId).data?.timezone
   const [draft, setDraft] = useState(() =>
-    draftOf(routine, timezone ? todayIn(timezone) : new Date().toISOString().slice(0, 10)),
+    draftOf(
+      routine ?? preset,
+      timezone ? todayIn(timezone) : new Date().toISOString().slice(0, 10),
+    ),
   )
+  const start = routine ?? (preset ? { ...preset, references: [] } : null)
   const [prompt, setPrompt] = useState<PromptValue>(
-    routine
-      ? { text: routine.prompt, compact: false, references: routine.references }
-      : EMPTY_PROMPT,
+    start ? { text: start.prompt, compact: false, references: start.references } : EMPTY_PROMPT,
   )
   const [touched, setTouched] = useState(false)
   const [timePassed, setTimePassed] = useState(false)
@@ -166,14 +208,18 @@ function RoutineForm({
     // Read from the editor: Enter right after a keystroke can come before `prompt` re-renders.
     const value = editor.current?.read() ?? prompt
     if (titleMissing || !value.text.trim() || pending) return
+    const trigger =
+      draft.trigger === 'event'
+        ? { schedule: null, event: eventOf(draft) }
+        : { schedule: scheduleOf(draft), event: null }
     const body = {
       title: draft.title.trim(),
       prompt: value.text.trim(),
       references: value.references,
-      schedule: scheduleOf(draft),
+      ...trigger,
     }
     if (routine) update.mutate({ path: { id: routine.id }, body })
-    else create.mutate({ body: { program_id: programId, ...body } })
+    else create.mutate({ body: { program_id: programId, preset: preset?.id ?? null, ...body } })
   }
 
   const kinds = [
@@ -214,7 +260,7 @@ function RoutineForm({
             programId={programId}
             slash
             menuSide="bottom"
-            initialContent={routine ? promptDoc(routine.prompt, routine.references) : null}
+            initialContent={start ? promptDoc(start.prompt, start.references) : null}
             className="w-full rounded-xl border transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
             onChange={(value) => setPrompt(value)}
           />
@@ -222,71 +268,135 @@ function RoutineForm({
         </Item>
       </SettingsGroup>
       <SettingsGroup>
-        <SettingRow label={m.routines_repeat()}>
+        <SettingRow label={m.routines_trigger()}>
           {(labelId) => (
             <ChoiceControl
               labelId={labelId}
-              value={draft.kind}
-              onChange={(kind) => set('kind', kind)}
-              options={kinds}
+              value={draft.trigger}
+              onChange={(trigger) => set('trigger', trigger)}
+              options={[
+                { value: 'time', label: m.routines_trigger_time() },
+                { value: 'event', label: m.routines_trigger_event() },
+              ]}
             />
           )}
         </SettingRow>
-        {draft.kind === 'once' ? (
-          <SettingRow
-            key="date"
-            label={m.routines_date()}
-            htmlFor={`${fid}-date`}
-            note={timePassed ? <FieldError>{m.routines_time_passed()}</FieldError> : null}
-          >
-            <DateField
-              id={`${fid}-date`}
-              className="w-44"
-              value={draft.date}
-              placeholder={m.routines_date()}
-              invalid={timePassed}
-              onChange={(day) => set('date', day)}
-            />
-          </SettingRow>
-        ) : draft.kind === 'weekly' ? (
-          <SettingRow key="weekdays" label={m.routines_weekdays()}>
-            {(labelId) => (
-              <WeekdayPicker
-                multiple
-                aria-labelledby={labelId}
-                value={draft.weekdays}
-                onValueChange={(days) => set('weekdays', days)}
-              />
-            )}
-          </SettingRow>
-        ) : draft.kind === 'monthly' ? (
-          <SettingRow key="day" label={m.routines_day()}>
-            {(labelId) => (
-              <ChoiceControl
-                select
-                labelId={labelId}
-                selectClassName="w-32"
-                value={draft.day}
-                onChange={(day) => set('day', day)}
-                options={DAYS.map((day) => ({ value: day, label: m.routines_day_option({ day }) }))}
-              />
-            )}
-          </SettingRow>
-        ) : null}
-        <SettingRow label={m.routines_time()} htmlFor={`${fid}-time`}>
-          <InputGroup className="w-32">
-            <InputGroupInput
-              id={`${fid}-time`}
-              type="time"
-              className={TIME_INPUT}
-              value={draft.time}
-              onChange={(e) => e.target.value && set('time', e.target.value)}
-            />
-            <InputGroupAddon>
-              <Clock2 aria-hidden />
-            </InputGroupAddon>
-          </InputGroup>
-        </SettingRow>
+        {draft.trigger === 'event' ? (
+          <>
+            <SettingRow key="event" label={m.routines_event()}>
+              {(labelId) => (
+                <ChoiceControl
+                  select
+                  labelId={labelId}
+                  selectClassName="w-44"
+                  value={draft.event}
+                  onChange={(event) => set('event', event)}
+                  options={EVENT_KINDS.map((kind) => ({
+                    value: kind,
+                    label: eventLabel(kind),
+                    hint: eventHint(kind),
+                  }))}
+                />
+              )}
+            </SettingRow>
+            {draft.event === 'due_soon' ? (
+              <SettingRow key="lead" label={m.routines_lead()}>
+                {(labelId) => (
+                  <ChoiceControl
+                    select
+                    labelId={labelId}
+                    selectClassName="w-44"
+                    value={draft.lead}
+                    onChange={(lead) => set('lead', lead)}
+                    options={LEADS.map((lead) => ({ value: lead, label: leadLabel(lead) }))}
+                  />
+                )}
+              </SettingRow>
+            ) : null}
+            <SettingRow key="courses" label={m.routines_courses()}>
+              {(labelId) => (
+                <CoursePicker
+                  programId={programId}
+                  labelId={labelId}
+                  withInbox={draft.event === 'due_soon'}
+                  value={{ courseIds: draft.courseIds, inbox: draft.inbox }}
+                  onChange={({ courseIds, inbox }) => setDraft((d) => ({ ...d, courseIds, inbox }))}
+                />
+              )}
+            </SettingRow>
+          </>
+        ) : (
+          <>
+            <SettingRow label={m.routines_repeat()}>
+              {(labelId) => (
+                <ChoiceControl
+                  labelId={labelId}
+                  value={draft.kind}
+                  onChange={(kind) => set('kind', kind)}
+                  options={kinds}
+                />
+              )}
+            </SettingRow>
+            {draft.kind === 'once' ? (
+              <SettingRow
+                key="date"
+                label={m.routines_date()}
+                htmlFor={`${fid}-date`}
+                note={timePassed ? <FieldError>{m.routines_time_passed()}</FieldError> : null}
+              >
+                <DateField
+                  id={`${fid}-date`}
+                  className="w-44"
+                  value={draft.date}
+                  placeholder={m.routines_date()}
+                  invalid={timePassed}
+                  onChange={(day) => set('date', day)}
+                />
+              </SettingRow>
+            ) : draft.kind === 'weekly' ? (
+              <SettingRow key="weekdays" label={m.routines_weekdays()}>
+                {(labelId) => (
+                  <WeekdayPicker
+                    multiple
+                    aria-labelledby={labelId}
+                    value={draft.weekdays}
+                    onValueChange={(days) => set('weekdays', days)}
+                  />
+                )}
+              </SettingRow>
+            ) : draft.kind === 'monthly' ? (
+              <SettingRow key="day" label={m.routines_day()}>
+                {(labelId) => (
+                  <ChoiceControl
+                    select
+                    labelId={labelId}
+                    selectClassName="w-32"
+                    value={draft.day}
+                    onChange={(day) => set('day', day)}
+                    options={DAYS.map((day) => ({
+                      value: day,
+                      label: m.routines_day_option({ day }),
+                    }))}
+                  />
+                )}
+              </SettingRow>
+            ) : null}
+            <SettingRow label={m.routines_time()} htmlFor={`${fid}-time`}>
+              <InputGroup className="w-32">
+                <InputGroupInput
+                  id={`${fid}-time`}
+                  type="time"
+                  className={TIME_INPUT}
+                  value={draft.time}
+                  onChange={(e) => e.target.value && set('time', e.target.value)}
+                />
+                <InputGroupAddon>
+                  <Clock2 aria-hidden />
+                </InputGroupAddon>
+              </InputGroup>
+            </SettingRow>
+          </>
+        )}
       </SettingsGroup>
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>

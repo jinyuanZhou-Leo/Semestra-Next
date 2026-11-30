@@ -46,7 +46,7 @@ export function SessionColumn({
 }: {
   activeId: string | null
   programId: string
-  /** The routines page is open (M12 定时任务). */
+  /** The routines page is open (M12 自动任务). */
   routinesActive?: boolean
   onSelect: (id: string) => void
   onNew: () => void

@@ -1,4 +1,4 @@
-import type { AgentProposalOut } from '@semestra/api-client'
+import type { AgentProposalOut, EventTrigger, Schedule } from '@semestra/api-client'
 import { ArrowRight } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useAllModules } from '@/app/registry'
@@ -11,6 +11,8 @@ import { Switch } from '@/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { fieldLabel, formatValue } from '../labels'
+import { scheduleText } from '../routines/schedule'
+import { eventText } from '../routines/trigger'
 import type { Change } from '../stream'
 
 type Schema = {
@@ -170,6 +172,15 @@ function changeText(
   const value = change[side]
   if (value === null || value === undefined) return emptyText(change.field, side === 'after')
   if (change.field === 'card' && typeof value === 'string') return cardTitles.get(value) ?? value
+  if (change.field === 'schedule' && typeof value === 'object') {
+    return scheduleText(value as unknown as Schedule)
+  }
+  if (change.field === 'event' && typeof value === 'object') {
+    // The card has the courses' names next to their ids.
+    const event = value as unknown as EventTrigger & { courses?: string[] }
+    const names = new Map((event.course_ids ?? []).map((id, i) => [id, event.courses?.[i] ?? id]))
+    return eventText(event, names)
+  }
   const text = formatValue(value, change.field)
   const count = change.count
   if (Array.isArray(value) && count !== undefined && count > value.length) {

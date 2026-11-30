@@ -46,7 +46,7 @@ export function AssistantPage({
   programId: string
   sessionId: string | null
   onNavigate: (sessionId: string | null, options?: { replace?: boolean }) => void
-  /** Opens the routines (M12 定时任务). */
+  /** Opens the routines (M12 自动任务). */
   onRoutines: () => void
 }) {
   const conversation = usePageConversation(sessionId)

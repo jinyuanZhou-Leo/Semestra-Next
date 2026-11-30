@@ -1,4 +1,4 @@
-"""When a routine runs (M12 定时任务): its schedule in wall-clock time of the Program's time zone,
+"""When a routine runs (M12 自动任务): its schedule in wall-clock time of the Program's time zone,
 expanded with `dateutil.rrule` (as repeating to-dos are), turned into UTC.
 
 A time the clocks skip (spring forward) moves later by the length of the gap (02:30 on the
@@ -100,3 +100,72 @@ def next_run(schedule: Schedule, zone: ZoneInfo, after: datetime) -> datetime | 
         if when > after:
             return when
     return None  # pragma: no cover  (a repeating rule never ends)
+
+
+# --- when something happens -----------------------------------------------------------------
+
+EventKind = Literal["announcement", "assignment", "grade", "due_changed", "file", "due_soon"]
+EVENT_KINDS: tuple[EventKind, ...] = (
+    "announcement",
+    "assignment",
+    "grade",
+    "due_changed",
+    "file",
+    "due_soon",
+)
+Lead = Literal["1h", "3h", "1d", "2d", "7d"]
+LEADS: dict[str, timedelta] = {
+    "1h": timedelta(hours=1),
+    "3h": timedelta(hours=3),
+    "1d": timedelta(days=1),
+    "2d": timedelta(days=2),
+    "7d": timedelta(days=7),
+}
+# What happens within this of the first event joins its run; a run then starts.
+GATHER = timedelta(minutes=5)
+# An event's routine runs at most this many times a day (the Program's day).
+DAILY_RUNS = 10
+# What one run lists of what happened; the rest is counted.
+MAX_ITEMS = 20
+
+
+class EventTrigger(BaseModel):
+    """What a routine runs on instead of a schedule (M12 自动任务 · 事件触发)."""
+
+    kind: EventKind = Field(
+        description="announcement: new announcements; assignment: new assignments on the "
+        "learning platform; grade: new grades or teacher feedback there; due_changed: an "
+        "assignment's due date changed there; file: course files the user uploads or the "
+        "platform adds; due_soon: open to-dos (assessments' too) coming due within `lead`"
+    )
+    course_ids: list[str] | None = Field(
+        default=None,
+        max_length=50,
+        description="Only these courses; null for every course of the Program",
+    )
+    inbox: bool = Field(
+        default=False,
+        description="due_soon with course_ids: also the to-dos that belong to no course",
+    )
+    lead: Lead | None = Field(default=None, description="due_soon only: how long before")
+
+    @model_validator(mode="after")
+    def _fits(self) -> EventTrigger:
+        if self.kind == "due_soon" and self.lead is None:
+            raise ValueError("`due_soon` needs `lead`")
+        if self.kind != "due_soon":
+            self.lead = None
+            self.inbox = False
+        if self.course_ids is not None:
+            if not self.course_ids:
+                raise ValueError("`course_ids` lists at least one course, or is null")
+            self.course_ids = list(dict.fromkeys(self.course_ids))
+        else:
+            self.inbox = False
+        return self
+
+    def wants(self, course_id: str | None) -> bool:
+        """Whether something of this course (None: of no course) is for the routine."""
+        if self.course_ids is None:
+            return True
+        return course_id in self.course_ids if course_id is not None else self.inbox

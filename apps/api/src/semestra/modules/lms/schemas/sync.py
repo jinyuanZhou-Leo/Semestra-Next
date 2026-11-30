@@ -234,28 +234,6 @@ class SyncAnnouncement(BaseModel):
     changes: int = Field(description="How many changes it makes")
 
 
-class SyncAnnouncementUnread(BaseModel):
-    """A new announcement whose changes could not be read (M09 §4.7): the model's error, the
-    monthly AI limit. `failed` until the user reads it again or ignores it; `reading` while the
-    reading the user asked for runs; `ignored` among the ignored items, where it can still be read
-    again."""
-
-    announcement_id: str
-    course_id: str
-    course: str
-    title: str = Field(description="The announcement's title")
-    posted_at: datetime | None
-    state: Literal["failed", "ignored", "reading"]
-    error_code: str = Field(description="Why it could not be read, the last time")
-
-
-class SyncAnnouncementsInput(BaseModel):
-    program_id: Id = Field(description="Program id")
-    announcement_ids: list[Id] = Field(
-        min_length=1, max_length=200, description="Announcements listed in `announcements_unread`"
-    )
-
-
 class SyncStatus(BaseModel):
     program_id: str
     provider: str | None = Field(description="The bound connection's provider, if any")
@@ -271,9 +249,6 @@ class SyncStatus(BaseModel):
     pending: list[SyncItem] = Field(description="What waits for the user, newest first")
     announcements: list[SyncAnnouncement] = Field(
         description="Announcements whose changes wait for review, newest first",
-    )
-    announcements_unread: list[SyncAnnouncementUnread] = Field(
-        description="New announcements whose changes could not be read, newest first",
     )
     ignored: list[SyncItem]
     recent: list[SyncChange] = Field(description="What the sync changed lately, newest first")

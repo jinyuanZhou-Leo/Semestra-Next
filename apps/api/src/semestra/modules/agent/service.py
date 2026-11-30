@@ -86,7 +86,7 @@ async def routine_runs(ctx: Ctx, session_ids: Sequence[str]) -> dict[str, Sessio
             routine_id=run.routine_id,
             scheduled_for=run.scheduled_for,
             day=run.scheduled_for.astimezone(zones[program_id]).date(),
-            unread=run.seen_at is None and run.status != "running",
+            unread=run.seen_at is None and run.status not in ("running", "quiet"),
         )
     return out
 
@@ -747,7 +747,11 @@ async def check_token_call(ctx: Ctx, cap: Capability) -> None:
 def _auto_approvable(name: str) -> bool:
     cap = capability(name)
     return (
-        cap is not None and "agent" in cap.expose and cap.effect == "write" and not cap.always_ask
+        cap is not None
+        and "agent" in cap.expose
+        and cap.effect == "write"
+        and not cap.always_ask
+        and not cap.never_ask
     )
 
 

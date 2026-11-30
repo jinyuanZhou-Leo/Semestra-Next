@@ -113,6 +113,9 @@ class Capability:
     # Sem always asks before this write, even when the user lets it make such changes without
     # asking (a routine: what runs later on its own is never set up unseen).
     always_ask: bool = False
+    # Sem never asks before this write: it only prepares something the user still reviews before
+    # anything takes effect (an import to review), or only marks the conversation it runs in.
+    never_ask: bool = False
     # Where what the call would write disagrees with what the user has (an import's field that
     # differs from the course, an assessment that is already there). An MCP client that can show
     # forms lets the user choose for each one before it runs; `resolve_conflicts` records the
@@ -354,6 +357,7 @@ def capability(
     record: tuple[str, Loader] | None = None,
     confirm: bool | tuple[str, ...] = False,
     always_ask: bool = False,
+    never_ask: bool = False,
     conflicts: Callable[[Ctx, Any], Awaitable[list[Conflict]]] | None = None,
     resolve_conflicts: Callable[[Ctx, Any, dict[str, bool]], Awaitable[None]] | None = None,
     target: Registry | None = None,
@@ -401,6 +405,7 @@ def capability(
                 record=record,
                 confirm=confirm,
                 always_ask=always_ask,
+                never_ask=never_ask,
                 conflicts=conflicts,
                 resolve_conflicts=resolve_conflicts,
             )

@@ -55,6 +55,7 @@ from pydantic_ai.tools import (
     ToolDenied,
 )
 from pydantic_ai.usage import UsageLimits
+from sqlalchemy import select
 from starlette.datastructures import State
 
 from semestra.core.capability import Capability, registry
@@ -77,7 +78,12 @@ from semestra.modules.agent.compaction import compact, compact_in_turn, compact_
 from semestra.modules.agent.context import STATIC_PROMPT, sent_note, work_context
 from semestra.modules.agent.decisions import close_calls, edited
 from semestra.modules.agent.display import make_preview
-from semestra.modules.agent.models import AgentMessage, AgentProposal, AgentSession
+from semestra.modules.agent.models import (
+    AgentMessage,
+    AgentProposal,
+    AgentRoutineRun,
+    AgentSession,
+)
 from semestra.modules.agent.outcome import Outcome
 from semestra.modules.agent.runtime import ChatLike, agent_ctx
 from semestra.modules.agent.store import (
@@ -327,7 +333,7 @@ class _Hooks(AbstractCapability[Turn]):
         auto = (
             cap.effect == "write"
             and not cap.always_ask
-            and (cap.name in turn.auto_approve or cap.name in memory.WRITES)
+            and (cap.never_ask or cap.name in turn.auto_approve or cap.name in memory.WRITES)
         )
         if auto and cap.conflicts is None:
             return args
@@ -500,6 +506,22 @@ async def _messages(
     return out
 
 
+# A routine's run marks itself as having nothing to tell (`routines.routine_quiet`): shown right
+# away in a run, never elsewhere.
+QUIET_TOOL = "agent.routine.quiet"
+
+
+async def _routine_run(ctx: Ctx, session_id: str) -> bool:
+    return (
+        await ctx.db.scalar(
+            select(AgentRoutineRun.id).where(
+                AgentRoutineRun.session_id == session_id, AgentRoutineRun.status == "running"
+            )
+        )
+        is not None
+    )
+
+
 async def _prepare(
     ctx: Ctx, session: AgentSession, model: ChatLike, cancel: asyncio.Event
 ) -> Prepared:
@@ -538,6 +560,8 @@ async def _prepare(
         available = [c for c in available if c.name not in memory.TOOLS]
     if not await chats.offered(ctx, session):
         available = [c for c in available if c.name not in chats.TOOLS]
+    if not await _routine_run(ctx, session.id):
+        available = [c for c in available if c.name != QUIET_TOOL]
     prefs = await service.get_preferences(ctx)
     visible = skills.visible_skills(available)
     st = dict(session.state or {})

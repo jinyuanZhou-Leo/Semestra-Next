@@ -83,7 +83,7 @@ export default defineModule({
     {
       id: 'assistant.routines',
       title: m.routines_command_open,
-      keywords: ['routines', 'schedule', 'sem', '定时任务', '定时'],
+      keywords: ['routines', 'schedule', 'sem', '自动任务', '定时'],
       icon: CalendarClock,
       isAvailable: ({ programId }) => Boolean(programId),
       run: ({ programId, navigate }) => navigate(`/p/${programId}/assistant/routines`),
@@ -91,7 +91,7 @@ export default defineModule({
     {
       id: 'assistant.routines.new',
       title: m.routines_command_new,
-      keywords: ['routine', 'schedule', 'sem', '定时任务', '定时'],
+      keywords: ['routine', 'schedule', 'sem', '自动任务', '定时'],
       icon: CalendarPlus,
       isAvailable: ({ programId }) => Boolean(programId),
       run: ({ programId, navigate }) => navigate(`/p/${programId}/assistant/routines?new=true`),
@@ -204,7 +204,7 @@ export default defineModule({
           ? ['agentSessionList']
           : ['agentSessionList', { _id: 'agentSessionGet', path: { id: data.session_id } }],
     ],
-    // A routine changed, ran or its run was opened (M12 定时任务); a run opens a conversation.
+    // A routine changed, ran or its run was opened (M12 自动任务); a run opens a conversation.
     'agent.routine.updated': [
       (data) =>
         data.deleted

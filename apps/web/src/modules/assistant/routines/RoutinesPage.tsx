@@ -1,25 +1,37 @@
-import type { RoutineOut, RoutineRunOut } from '@semestra/api-client'
+import type { PresetOut, RoutineOut, RoutineRunOut } from '@semestra/api-client'
 import {
+  agentPresetListOptions,
   agentRoutineDeleteMutation,
   agentRoutineGetOptions,
   agentRoutineListOptions,
+  agentRoutineRunAgainMutation,
   agentRoutineRunListOptions,
   agentRoutineRunNowMutation,
   agentRoutineUpdateMutation,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AlarmClock,
+  Award,
   CalendarClock,
+  CalendarRange,
   Check,
   ChevronRight,
   CircleAlert,
   CircleSlash,
   Clock,
+  type LucideIcon,
+  Megaphone,
+  NotebookPen,
   Pencil,
   Play,
   Plus,
+  RotateCcw,
+  Sparkles,
+  Sun,
   Timer,
   Trash2,
+  Zap,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useEffectEvent, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
@@ -29,7 +41,8 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { errorText, toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
-import { useProgram } from '@/modules/academics/queries'
+import { courseLabel } from '@/modules/academics/color'
+import { useCourses, useProgram } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
@@ -61,7 +74,9 @@ import { useSessionEditing } from '../components/SessionList'
 import { segments } from '../prompt'
 import { routineSaved } from './queries'
 import { RoutineDialog } from './RoutineDialog'
-import { scheduleText, wallTime } from './schedule'
+import { wallTime } from './schedule'
+import { triggerItemText } from './TriggerChips'
+import { presetTriggerText, triggerCount, triggerText } from './trigger'
 
 type Navigate = {
   /** A conversation, or null for a new one. */
@@ -71,8 +86,8 @@ type Navigate = {
 }
 
 /**
- * The routines of a Program (M12 定时任务) on the assistant page: the list, or one routine with
- * its prompt and runs. The conversations stay in the column on the left, as on the chat page.
+ * The routines of a Program (M12 自动任务) on the assistant page: the list with the presets to add
+ * from, or one routine with its prompt and runs. The conversations stay in the column on the left, as on the chat page.
  */
 export function RoutinesPage({
   programId,
@@ -146,7 +161,7 @@ function useRoutineActions(
 ) {
   const queryClient = useQueryClient()
   const [started, setStarted] = useState<{ routineId: string; runId: string } | null>(null)
-  const edit = useDialogTarget<RoutineOut | null>()
+  const edit = useDialogTarget<{ routine: RoutineOut | null; preset: PresetOut | null }>()
   const deleting = useDialogTarget<RoutineOut>()
   const update = useMutation({
     ...agentRoutineUpdateMutation(),
@@ -157,6 +172,13 @@ function useRoutineActions(
     ...agentRoutineRunNowMutation(),
     onSuccess: (result, { path }) => {
       setStarted({ routineId: path.id, runId: result.run_id })
+      void invalidateOperations(queryClient, ['agentRoutineRunList', 'agentRoutineGet'])
+    },
+    onError: toastError,
+  })
+  const runAgain = useMutation({
+    ...agentRoutineRunAgainMutation(),
+    onSuccess: () => {
       void invalidateOperations(queryClient, ['agentRoutineRunList', 'agentRoutineGet'])
     },
     onError: toastError,
@@ -175,8 +197,9 @@ function useRoutineActions(
       {started ? <OpenWhenStarted {...started} onOpen={on.started} /> : null}
       <RoutineDialog
         programId={programId}
-        routine={edit.target}
-        onSaved={(saved) => edit.target === null && on.created?.(saved)}
+        routine={edit.target?.routine ?? null}
+        preset={edit.target?.preset ?? null}
+        onSaved={(saved) => !edit.target?.routine && on.created?.(saved)}
         {...edit.props}
       />
       <ConfirmDialog
@@ -191,13 +214,18 @@ function useRoutineActions(
   )
   return {
     dialogs,
-    create: () => edit.show(null),
-    edit: (routine: RoutineOut) => edit.show(routine),
+    create: (preset: PresetOut | null = null) => edit.show({ routine: null, preset }),
+    edit: (routine: RoutineOut) => edit.show({ routine, preset: null }),
     remove: (routine: RoutineOut) => deleting.show(routine),
     toggle: (routine: RoutineOut, enabled: boolean) =>
       update.mutate({ path: { id: routine.id }, body: { enabled } }),
     runNow: (routine: RoutineOut) => runNow.mutate({ path: { id: routine.id } }),
-    running: runNow.isPending,
+    runAgain: (run: RoutineRunOut) =>
+      runAgain.mutate(
+        { path: { id: run.id } },
+        { onSuccess: (result) => setStarted({ routineId: run.routine_id, runId: result.run_id }) },
+      ),
+    running: runNow.isPending || runAgain.isPending,
   }
 }
 
@@ -233,10 +261,12 @@ function MenuItems({ routine, actions }: { routine: RoutineOut; actions: Actions
         <Pencil aria-hidden />
         {m.routines_edit()}
       </DropdownMenuItem>
-      <DropdownMenuItem disabled={actions.running} onClick={() => actions.runNow(routine)}>
-        <Play aria-hidden />
-        {m.routines_run_now()}
-      </DropdownMenuItem>
+      {routine.event ? null : (
+        <DropdownMenuItem disabled={actions.running} onClick={() => actions.runNow(routine)}>
+          <Play aria-hidden />
+          {m.routines_run_now()}
+        </DropdownMenuItem>
+      )}
       <DropdownMenuSeparator />
       <DropdownMenuItem variant="destructive" onClick={() => actions.remove(routine)}>
         <Trash2 aria-hidden />
@@ -246,14 +276,29 @@ function MenuItems({ routine, actions }: { routine: RoutineOut; actions: Actions
   )
 }
 
-/** "Every weekday at 08:00 · Next Dec 1 08:00", or "· Off". */
-function whenText(routine: RoutineOut, timezone: string | undefined): string {
+/** "Every weekday at 08:00 · Next Dec 1 08:00", "New announcement in all courses", or "· Off". */
+function whenText(
+  routine: RoutineOut,
+  timezone: string | undefined,
+  names: ReadonlyMap<string, string>,
+): string {
+  const trigger = triggerText(routine, names)
   const next = routine.enabled
     ? routine.next_run_at
       ? m.routines_next({ when: wallTime(routine.next_run_at, timezone) })
       : null
     : m.routines_off()
-  return next ? `${scheduleText(routine.schedule)} · ${next}` : scheduleText(routine.schedule)
+  return next ? `${trigger} · ${next}` : trigger
+}
+
+/** The Program's course names, for what an event routine looks at. */
+function useCourseNames(programId: string): ReadonlyMap<string, string> {
+  const courses = useCourses(programId).data?.items ?? []
+  return new Map(courses.map((course) => [course.id, courseLabel(course)]))
+}
+
+function RoutineIcon({ routine }: { routine: Pick<RoutineOut, 'event'> }) {
+  return routine.event ? <Zap aria-hidden /> : <CalendarClock aria-hidden />
 }
 
 function UnreadDot({ label }: { label: string }) {
@@ -271,6 +316,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
     created: (r) => navigate.routine(r.id),
     started: navigate.session,
   })
+  const names = useCourseNames(programId)
   const items = list.data?.items ?? []
 
   if (list.isPending) {
@@ -293,7 +339,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
             <EmptyDescription>{m.routines_description()}</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button onClick={actions.create}>
+            <Button onClick={() => actions.create()}>
               <Plus aria-hidden />
               {m.routines_new_title()}
             </Button>
@@ -303,7 +349,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
         <>
           <div className="flex items-end justify-between gap-4">
             <p className="text-sm text-muted-foreground">{m.routines_description()}</p>
-            <Button size="sm" className="shrink-0" onClick={actions.create}>
+            <Button size="sm" className="shrink-0" onClick={() => actions.create()}>
               <Plus aria-hidden />
               {m.routines_new()}
             </Button>
@@ -314,7 +360,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
                 {i > 0 ? <ItemSeparator className="my-0" /> : null}
                 <Item className="relative hover:bg-muted/50">
                   <ItemMedia variant="icon">
-                    <CalendarClock aria-hidden />
+                    <RoutineIcon routine={routine} />
                   </ItemMedia>
                   <ItemContent className="min-w-0">
                     <ItemTitle className="w-full">
@@ -328,7 +374,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
                       {routine.unread > 0 ? <UnreadDot label={m.routines_unread()} /> : null}
                     </ItemTitle>
                     <ItemDescription className="truncate">
-                      {whenText(routine, timezone)}
+                      {whenText(routine, timezone, names)}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions className="relative z-10">
@@ -347,8 +393,91 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
           </ItemGroup>
         </>
       )}
+      <Presets added={new Set(items.map((r) => r.preset))} onAdd={actions.create} />
       {actions.dialogs}
     </div>
+  )
+}
+
+const PRESET_ICONS: Record<PresetOut['id'], LucideIcon> = {
+  announcement_changes: Megaphone,
+  daily_plan: Sun,
+  weekly_review: CalendarRange,
+  grade_insight: Award,
+  assignment_brief: NotebookPen,
+  due_check: AlarmClock,
+}
+
+function presetText(id: PresetOut['id']): string {
+  switch (id) {
+    case 'announcement_changes':
+      return m.routines_preset_announcement_changes()
+    case 'daily_plan':
+      return m.routines_preset_daily_plan()
+    case 'weekly_review':
+      return m.routines_preset_weekly_review()
+    case 'grade_insight':
+      return m.routines_preset_grade_insight()
+    case 'assignment_brief':
+      return m.routines_preset_assignment_brief()
+    case 'due_check':
+      return m.routines_preset_due_check()
+  }
+}
+
+/**
+ * Ready-made routines, as in Claude Desktop: one opens the new routine dialog filled in, for the
+ * user to change before it is created. One already added from (in this Program) says so.
+ */
+function Presets({
+  added,
+  onAdd,
+}: {
+  added: ReadonlySet<string | null | undefined>
+  onAdd: (preset: PresetOut) => void
+}) {
+  const presets = useQuery(agentPresetListOptions()).data?.items ?? []
+  if (presets.length === 0) return null
+  return (
+    <section className="mt-4 space-y-3">
+      <h3 className="font-heading text-sm font-medium">{m.routines_presets()}</h3>
+      <div className="grid gap-3 @page-lg/main:grid-cols-2">
+        {presets.map((preset) => {
+          const Icon = PRESET_ICONS[preset.id]
+          const done = added.has(preset.id)
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              disabled={done}
+              className={cn(
+                'flex flex-col gap-2 rounded-2xl border p-4 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/30',
+                done ? 'cursor-default' : 'hover:bg-muted/50',
+              )}
+              onClick={() => onAdd(preset)}
+            >
+              <span className="flex items-center gap-2.5">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+                  <Icon aria-hidden className="size-4" />
+                </span>
+                <span className="min-w-0 truncate text-sm font-medium">{preset.title}</span>
+                {done ? (
+                  <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                    <Check aria-hidden className="size-3.5" />
+                    {m.routines_preset_added()}
+                  </span>
+                ) : null}
+              </span>
+              <span className="text-sm text-muted-foreground">{presetText(preset.id)}</span>
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-3.5">
+                <RoutineIcon routine={preset} />
+                {presetTriggerText(preset)}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    </section>
   )
 }
 
@@ -368,6 +497,7 @@ function RoutineDetail({
     deleted: () => navigate.routine(null),
     started: navigate.session,
   })
+  const names = useCourseNames(programId)
   const routine = query.data
 
   if (query.isError) {
@@ -400,7 +530,7 @@ function RoutineDetail({
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <h2 className="truncate font-heading text-lg font-semibold">{routine.title}</h2>
-          <p className="text-sm text-muted-foreground">{whenText(routine, timezone)}</p>
+          <p className="text-sm text-muted-foreground">{whenText(routine, timezone, names)}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Switch
@@ -408,15 +538,17 @@ function RoutineDetail({
             aria-label={m.routines_enabled({ title: routine.title })}
             onCheckedChange={(on) => actions.toggle(routine, on)}
           />
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={actions.running}
-            onClick={() => actions.runNow(routine)}
-          >
-            <Play aria-hidden />
-            {m.routines_run_now()}
-          </Button>
+          {routine.event ? null : (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={actions.running}
+              onClick={() => actions.runNow(routine)}
+            >
+              <Play aria-hidden />
+              {m.routines_run_now()}
+            </Button>
+          )}
           <RowMenu label={m.routines_actions({ title: routine.title })}>
             <DropdownMenuItem onClick={() => actions.edit(routine)}>
               <Pencil aria-hidden />
@@ -462,7 +594,12 @@ function RoutineDetail({
             {(runs.data?.items ?? []).map((run, i) => (
               <div key={run.id}>
                 {i > 0 ? <ItemSeparator className="my-0" /> : null}
-                <RunRow run={run} timezone={timezone} onOpen={navigate.session} />
+                <RunRow
+                  run={run}
+                  timezone={timezone}
+                  onOpen={navigate.session}
+                  onAgain={actions.running ? null : actions.runAgain}
+                />
               </div>
             ))}
           </ItemGroup>
@@ -477,7 +614,9 @@ const STATUS: Record<
   RoutineRunOut['status'],
   { icon: typeof Check | null; label: () => string; className: string }
 > = {
+  queued: { icon: Clock, label: m.routines_status_queued, className: 'text-muted-foreground' },
   running: { icon: null, label: m.routines_status_running, className: '' },
+  quiet: { icon: Sparkles, label: m.routines_status_quiet, className: 'text-muted-foreground/60' },
   done: { icon: Check, label: m.routines_status_done, className: 'text-muted-foreground' },
   waiting: { icon: Timer, label: m.routines_status_waiting, className: 'text-primary' },
   failed: { icon: CircleAlert, label: m.routines_status_failed, className: 'text-destructive' },
@@ -498,6 +637,8 @@ function reasonText(code: string | null): string {
   switch (code) {
     case 'agent.routine_off':
       return m.routines_reason_off()
+    case 'agent.routine_daily_limit':
+      return m.routines_reason_daily_limit()
     case 'agent.routine_running':
       return m.routines_reason_running()
     case 'ai.usage_limit_reached':
@@ -523,19 +664,29 @@ function IconTip({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
+/** Runs on events that did not get to tell anything can be run again on the same events. */
+const AGAIN: ReadonlySet<RoutineRunOut['status']> = new Set(['failed', 'skipped', 'quiet'])
+
 function RunRow({
   run,
   timezone,
   onOpen,
+  onAgain,
 }: {
   run: RoutineRunOut
   timezone: string | undefined
   onOpen: (sessionId: string) => void
+  /** null while a run is starting. */
+  onAgain: ((run: RoutineRunOut) => void) | null
 }) {
   const status = STATUS[run.status]
   const Icon = status.icon
   const when = wallTime(run.scheduled_for, timezone)
-  const title = run.manual ? `${when} · ${m.routines_run_manual()}` : when
+  const what = run.trigger?.length ? triggerCount(run.trigger) : null
+  const title = [when, what, run.manual ? m.routines_run_manual() : null]
+    .filter(Boolean)
+    .join(' · ')
+  const again = run.trigger?.length && AGAIN.has(run.status)
   // Why it did not run or finish; what Sem answered otherwise.
   const detail =
     run.status === 'skipped'
@@ -544,7 +695,11 @@ function RunRow({
         ? m.routines_not_finished({ reason: reasonText(run.reason) })
         : run.status === 'missed'
           ? status.label()
-          : run.summary
+          : run.status === 'quiet'
+            ? [status.label(), ...(run.trigger ?? []).map(triggerItemText)].join(' · ')
+            : run.status === 'queued'
+              ? (run.trigger ?? []).map(triggerItemText).join(m.routines_list_separator())
+              : run.summary
   return (
     <Item className={cn('relative', run.session_id && 'hover:bg-muted/50')}>
       <ItemMedia>
@@ -557,7 +712,7 @@ function RunRow({
         )}
       </ItemMedia>
       <ItemContent className="min-w-0">
-        <ItemTitle className="w-full">
+        <ItemTitle className={cn('w-full', run.status === 'quiet' && 'text-muted-foreground')}>
           {run.session_id ? (
             <button
               type="button"
@@ -573,6 +728,26 @@ function RunRow({
         </ItemTitle>
         {detail ? <ItemDescription className="line-clamp-1">{detail}</ItemDescription> : null}
       </ItemContent>
+      {again ? (
+        <ItemActions className="relative z-10">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={m.routines_run_again()}
+                  disabled={!onAgain}
+                  onClick={() => onAgain?.(run)}
+                />
+              }
+            >
+              <RotateCcw aria-hidden />
+            </TooltipTrigger>
+            <TooltipContent>{m.routines_run_again()}</TooltipContent>
+          </Tooltip>
+        </ItemActions>
+      ) : null}
     </Item>
   )
 }
