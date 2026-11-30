@@ -1,6 +1,6 @@
-import { useMutation, useQueries } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
-import type { Course, FilesItemList, ItemOut } from '@semestra/api-client'
+import type { FilesItemList, ItemOut } from '@semestra/api-client'
 import {
   Download,
   FolderInput,
@@ -21,7 +21,6 @@ import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
-import { courseLabel } from '@/modules/academics/color'
 import { m } from '@/paraglide/messages'
 import {
   Breadcrumb,
@@ -74,7 +73,8 @@ import { matchNames } from '../search-names'
 import { useDebounced } from '@/hooks/use-debounced'
 import { useFileDrop } from '@/lib/file-drop'
 import { useFilesLocation, usePreviewLocation } from '../location'
-import { courseFilesOptions, downloadTarget, useCourseFiles } from '../queries'
+import { downloadTarget, useCourseFiles } from '../queries'
+import type { TermFiles } from '../term-files'
 import { downloadArchive } from '../download'
 
 /** The `files` page of a course (M07 §6.1). */
@@ -94,7 +94,7 @@ export default function CourseFilesPage({ scope }: PageProps) {
 /** The term a course is opened from on the term's files page, which a search can widen to. */
 export type TermScope = {
   id: string
-  courses: readonly Course[]
+  files: TermFiles
   /** Opens a folder of another course of the term. */
   openFolder: (courseId: string, folderId: string) => void
 }
@@ -171,17 +171,10 @@ export function CourseFiles({
   const wide: SearchScope = term ? 'term' : 'course'
   const scopes = narrow === wide ? [wide] : [narrow, wide]
   const searchScope = picked !== null && scopes.includes(picked) ? picked : narrow
-  // The term's other courses, only while the search covers the term.
-  const termLists = useQueries({
-    queries: (searchScope === 'term' && term ? term.courses : []).map((c) =>
-      courseFilesOptions(c.id),
-    ),
-  })
-  const termFiles = termLists.flatMap((q) => (q.data ? [q.data] : []))
-  // A file found elsewhere in the term is previewed here too.
-  const fileGone =
-    location.file !== null &&
-    ![list, ...termFiles].some((l) => l.items.some((i) => i.id === location.file))
+  // On a term page a file found anywhere in the term is previewed here too.
+  const fileGone = term
+    ? term.files.gone(location.file)
+    : location.file !== null && !list.items.some((i) => i.id === location.file)
   const folderGone = location.folder !== currentId
   useEffect(() => {
     if (folderGone || fileGone)
@@ -230,10 +223,9 @@ export function CourseFiles({
 
   const needle = search.trim()
   const names =
-    searchScope === 'term'
-      ? matchNames(needle, termFiles)
+    searchScope === 'term' && term
+      ? matchNames(needle, term.files.loaded)
       : matchNames(needle, [list], searchScope === 'folder' ? currentId : null)
-  const termCourses = new Map(term?.courses.map((c) => [c.id, c]))
 
   const open = (item: ItemOut) => {
     if (item.kind === 'link' && item.url) link.open(item.url)
@@ -471,14 +463,7 @@ export function CourseFiles({
               hits={contentSearch.data?.results ?? []}
               loading={query.trim().length >= 2 && (contentSearch.isFetching || search !== query)}
               pendingNames={(contentSearch.data?.pending_items ?? []).map((p) => p.display_name)}
-              courseName={
-                searchScope === 'term'
-                  ? (id) => {
-                      const c = termCourses.get(id)
-                      return c ? courseLabel(c) : ''
-                    }
-                  : undefined
-              }
+              courseName={searchScope === 'term' ? term?.files.courseName : undefined}
               onOpenFolder={(f) => {
                 if (f.course_id !== courseId) {
                   term?.openFolder(f.course_id, f.id)

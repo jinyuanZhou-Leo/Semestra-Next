@@ -2,7 +2,7 @@ import type { DuplicateCheckInputBody, FolderOut, ItemOut } from '@semestra/api-
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { type ReactNode, useEffect, useState } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Scope } from '@/app/extensions'
@@ -1302,6 +1302,36 @@ test('on a term page the course opened is in the address too, and back to all co
   await user.click(screen.getByRole('button', { name: 'All courses' }))
   expect(await screen.findByRole('button', { name: /APS105H1/ })).toBeInTheDocument()
   expect(router.state.location.search).toEqual({})
+})
+
+test('a course opened on a term page keeps the preview of a file of another course', async () => {
+  items = [item({ course_id: 'c2' })]
+  server.use(
+    http.get(`${API}/programs/p1/courses`, () =>
+      HttpResponse.json({
+        items: [
+          course({ id: 'c1', code: 'APS105H1', term_ids: ['t1'] }),
+          course({ id: 'c2', code: 'APS112H1', term_ids: ['t1'] }),
+        ],
+        next_cursor: null,
+      }),
+    ),
+    http.get(`${API}/courses/c1/files`, () =>
+      HttpResponse.json({ folders: [makeFolder('f1', 'Week 1')], items: [], next_cursor: null }),
+    ),
+    // The other course's files come later: until then the file is not known to be gone.
+    http.get(`${API}/courses/c2/files`, async () => {
+      await delay(200)
+      return HttpResponse.json({ folders: [], items, next_cursor: null })
+    }),
+  )
+  const { router } = renderWithRouter(
+    <TermFilesPage scope={{ kind: 'term', programId: 'p1', termId: 't1' }} />,
+    undefined,
+    { path: '/', at: '/?course=c1&file=i1' },
+  )
+  expect(await screen.findByText('PDF page 1')).toBeInTheDocument()
+  await waitFor(() => expect(router.state.location.search).toEqual({ course: 'c1', file: 'i1' }))
 })
 
 test('closing a preview leaves no step behind: back goes where the page was before it', async () => {
