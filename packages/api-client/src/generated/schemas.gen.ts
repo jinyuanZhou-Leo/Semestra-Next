@@ -18793,6 +18793,20 @@ export const SearchInputBodySchema = {
             title: 'Course Ids',
             description: 'Only these courses'
         },
+        folder_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Folder Id',
+            description: 'Only the files in this folder and its subfolders'
+        },
         item_ids: {
             anyOf: [
                 {

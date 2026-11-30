@@ -359,6 +359,9 @@ class SearchInput(BaseModel):
     )
     term_id: Id | None = Field(default=None, description="Only the courses of this term")
     course_ids: list[Id] | None = Field(default=None, description="Only these courses")
+    folder_id: Id | None = Field(
+        default=None, description="Only the files in this folder and its subfolders"
+    )
     item_ids: list[Id] | None = Field(
         default=None, description="Only these files (from files.item.list)"
     )

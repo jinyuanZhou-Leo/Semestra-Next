@@ -626,6 +626,36 @@ async def test_search_reports_wrong_courses_and_unreadable_files(fx: Fx):
     ]
 
 
+async def test_search_within_a_folder_covers_its_subfolders(fx: Fx):
+    folder = f"/courses/{fx.course_id}/folders"
+    week = await fx.call("POST", folder, json={"name": "Week 1", "parent_id": None})
+    inner = await fx.call("POST", folder, json={"name": "Slides", "parent_id": week["id"]})
+    other = await fx.call("POST", folder, json={"name": "Week 2", "parent_id": None})
+    await fx.upload_ready("top.docx", make_docx([("Normal", "shared keyword top")]))
+    await fx.upload_ready(
+        "in.docx", make_docx([("Normal", "shared keyword in")]), folder_id=week["id"]
+    )
+    await fx.upload_ready(
+        "deep.docx", make_docx([("Normal", "shared keyword deep")]), folder_id=inner["id"]
+    )
+
+    found = await fx.search("shared keyword", folder_id=week["id"])
+    assert {h["display_name"] for h in found["results"]} == {"in.docx", "deep.docx"}
+    assert (await fx.search("shared keyword", folder_id=other["id"]))["results"] == []
+
+    # Like a course, a folder outside the searched courses is an error.
+    course = await fx.new_course("Calculus", code="MAT186")
+    error = await fx.call(
+        "POST",
+        f"/programs/{fx.program_id}/files:search",
+        json={"query": "shared", "course_ids": [course], "folder_id": week["id"]},
+        status=422,
+    )
+    assert error["error"]["params"]["errors"] == [
+        {"loc": ["folder_id"], "code": "not_in_scope", "ids": [week["id"]]}
+    ]
+
+
 async def test_agent_reads_stop_at_a_page_boundary_and_carry_citations(
     fx: Fx, monkeypatch: pytest.MonkeyPatch
 ):

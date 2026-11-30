@@ -19,6 +19,8 @@ import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
+import { SEGMENT, SEGMENTED } from '@/lib/segmented'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import {
   Breadcrumb,
@@ -47,6 +49,7 @@ import {
 import { RowSelectionContext, useRowSelection } from '@/components/row-selection'
 import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
+import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useExternalLink } from '@/components/ExternalLink'
 import { FilesNavBar, FilesNavProvider } from '../components/FilesNav'
@@ -71,6 +74,7 @@ import { useDebounced } from '@/hooks/use-debounced'
 import { useFileDrop } from '@/lib/file-drop'
 import { useFilesLocation, usePreviewLocation } from '../location'
 import { downloadTarget, useCourseFiles } from '../queries'
+import type { TermFiles } from '../term-files'
 import { downloadArchive } from '../download'
 
 /** The `files` page of a course (M07 §6.1). */
@@ -87,9 +91,30 @@ export default function CourseFilesPage({ scope }: PageProps) {
   )
 }
 
+/** The term a course is opened from on the term's files page, which a search can widen to. */
+export type TermScope = {
+  id: string
+  files: TermFiles
+  /** Opens a folder of another course of the term. */
+  openFolder: (courseId: string, folderId: string) => void
+}
+
+/**
+ * Where a search looks (M07 §6.1): the folder shown (at a course's top level on a term page, the
+ * course) or everything the page holds: the course, or on a term page the term.
+ */
+type SearchScope = 'folder' | 'course' | 'term'
+
+const SCOPE_LABELS: Record<SearchScope, () => string> = {
+  folder: () => m.files_search_scope_folder(),
+  course: () => m.files_search_scope_course(),
+  term: () => m.files_search_scope_term(),
+}
+
 /**
  * A course's files with its folders, searching and uploads. On the term page it is one course
- * folder: `name` is the course's crumb and `up` the crumb before it, back to the courses.
+ * folder: `name` is the course's crumb, `up` the crumb before it, back to the courses, and `term`
+ * the term a search can widen to.
  */
 export function CourseFiles({
   list,
@@ -97,6 +122,7 @@ export function CourseFiles({
   programId,
   name,
   up,
+  term,
   uploads: shared,
 }: {
   list: FilesItemList
@@ -104,6 +130,7 @@ export function CourseFiles({
   programId: string
   name?: string
   up?: { label: string; onClick: () => void }
+  term?: TermScope
   /** Uploads owned by the term page, so they outlive leaving this course. */
   uploads?: Uploads
 }) {
@@ -111,6 +138,8 @@ export function CourseFiles({
   const [view] = useUiPref<'list' | 'grid'>('files.view', 'list')
   const location = useFilesLocation()
   const [search, setSearch] = useState('')
+  // The scope picked for this search; a new search starts where the student is.
+  const [picked, setPicked] = useState<SearchScope | null>(null)
   const action = useDialogTarget<ItemAction>()
   const preview = usePreviewLocation(location)
   const link = useExternalLink()
@@ -135,7 +164,17 @@ export function CourseFiles({
   }
   const trailIds = trail.map((crumb) => crumb.id)
   if (trailIds.join('/') !== path.join('/')) setPath(trailIds)
-  const fileGone = location.file !== null && !list.items.some((i) => i.id === location.file)
+  const searching = search.trim().length > 0
+  if (!searching && picked !== null) setPicked(null)
+  // This folder (or on a term page this course) and everything the page holds.
+  const narrow: SearchScope = folder ? 'folder' : 'course'
+  const wide: SearchScope = term ? 'term' : 'course'
+  const scopes = narrow === wide ? [wide] : [narrow, wide]
+  const searchScope = picked !== null && scopes.includes(picked) ? picked : narrow
+  // On a term page a file found anywhere in the term is previewed here too.
+  const fileGone = term
+    ? term.files.gone(location.file)
+    : location.file !== null && !list.items.some((i) => i.id === location.file)
   const folderGone = location.folder !== currentId
   useEffect(() => {
     if (folderGone || fileGone)
@@ -151,8 +190,15 @@ export function CourseFiles({
   const [dropFolderId, setDropFolderId] = useState<string | null>(null)
 
   const query = useDebounced(search, 300)
-  const searching = search.trim().length > 0
-  const contentSearch = useContentSearch(programId, query, { courseIds: [courseId] })
+  const contentSearch = useContentSearch(
+    programId,
+    query,
+    searchScope === 'term' && term
+      ? { termId: term.id }
+      : searchScope === 'folder' && currentId
+        ? { courseIds: [courseId], folderId: currentId }
+        : { courseIds: [courseId] },
+  )
 
   const childFolders = list.folders.filter((f) => f.parent_id === currentId)
   const childItems = list.items.filter((i) => i.folder_id === currentId)
@@ -176,7 +222,10 @@ export function CourseFiles({
   const archive = useMutation({ mutationFn: downloadArchive, onError: toastError })
 
   const needle = search.trim()
-  const names = matchNames(needle, [list])
+  const names =
+    searchScope === 'term' && term
+      ? matchNames(needle, term.files.loaded)
+      : matchNames(needle, [list], searchScope === 'folder' ? currentId : null)
 
   const open = (item: ItemOut) => {
     if (item.kind === 'link' && item.url) link.open(item.url)
@@ -241,30 +290,50 @@ export function CourseFiles({
                 </>
               }
             >
-              <InputGroup className="w-64">
-                <InputGroupInput
-                  type="search"
-                  aria-label={m.files_search()}
-                  placeholder={m.files_search()}
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  onKeyDown={clearOnEscape(search, () => setSearch(''))}
-                />
-                <InputGroupAddon>
-                  <Search aria-hidden />
-                </InputGroupAddon>
-                <InputGroupAddon align="inline-end">
-                  {search ? (
-                    <InputGroupButton
-                      size="icon-xs"
-                      aria-label={m.common_search_clear()}
-                      onClick={(event) => clearSearch(event, () => setSearch(''))}
-                    >
-                      <X aria-hidden />
-                    </InputGroupButton>
-                  ) : null}
-                </InputGroupAddon>
-              </InputGroup>
+              <div className="flex min-w-0 items-center gap-2">
+                <InputGroup className="w-64">
+                  <InputGroupInput
+                    type="search"
+                    aria-label={m.files_search()}
+                    placeholder={m.files_search()}
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    onKeyDown={clearOnEscape(search, () => setSearch(''))}
+                  />
+                  <InputGroupAddon>
+                    <Search aria-hidden />
+                  </InputGroupAddon>
+                  <InputGroupAddon align="inline-end">
+                    {search ? (
+                      <InputGroupButton
+                        size="icon-xs"
+                        aria-label={m.common_search_clear()}
+                        onClick={(event) => clearSearch(event, () => setSearch(''))}
+                      >
+                        <X aria-hidden />
+                      </InputGroupButton>
+                    ) : null}
+                  </InputGroupAddon>
+                </InputGroup>
+                {searching && scopes.length > 1 ? (
+                  <ToggleGroup
+                    size="sm"
+                    className={cn(SEGMENTED, 'min-w-0')}
+                    aria-label={m.files_search_scope()}
+                    value={[searchScope]}
+                    onValueChange={(value) => {
+                      const next = scopes.find((s) => s === value[0])
+                      if (next) setPicked(next)
+                    }}
+                  >
+                    {scopes.map((s) => (
+                      <ToggleGroupItem key={s} value={s} className={SEGMENT}>
+                        {SCOPE_LABELS[s]()}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                ) : null}
+              </div>
             </SelectionToolbar>
             <div className="ml-auto flex items-center gap-2">
               {view === 'grid' ? <SortMenu /> : null}
@@ -394,7 +463,12 @@ export function CourseFiles({
               hits={contentSearch.data?.results ?? []}
               loading={query.trim().length >= 2 && (contentSearch.isFetching || search !== query)}
               pendingNames={(contentSearch.data?.pending_items ?? []).map((p) => p.display_name)}
+              courseName={searchScope === 'term' ? term?.files.courseName : undefined}
               onOpenFolder={(f) => {
+                if (f.course_id !== courseId) {
+                  term?.openFolder(f.course_id, f.id)
+                  return
+                }
                 setSearch('')
                 setFolderId(f.id)
               }}

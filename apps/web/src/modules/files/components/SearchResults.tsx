@@ -25,7 +25,7 @@ import { FileIcon } from './FileIcon'
 export function useContentSearch(
   programId: string,
   query: string,
-  scope: { courseIds?: string[]; termId?: string; itemIds?: string[] },
+  scope: { courseIds?: string[]; termId?: string; folderId?: string; itemIds?: string[] },
 ) {
   const q = query.trim()
   return useQuery({
@@ -37,6 +37,7 @@ export function useContentSearch(
         q,
         courseIds: scope.courseIds,
         termId: scope.termId,
+        folderId: scope.folderId,
         itemIds: scope.itemIds,
       },
     ],
@@ -47,6 +48,7 @@ export function useContentSearch(
           query: q,
           course_ids: scope.courseIds ?? null,
           term_id: scope.termId ?? null,
+          folder_id: scope.folderId ?? null,
           item_ids: scope.itemIds ?? null,
           top_k: 12,
           mode: 'hybrid',

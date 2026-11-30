@@ -1,6 +1,6 @@
 import type { Course, FilesItemList, ItemOut } from '@semestra/api-client'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
-import { type UseQueryResult, useQueries } from '@tanstack/react-query'
+import type { UseQueryResult } from '@tanstack/react-query'
 import {
   type CellContext,
   FlexRender,
@@ -40,8 +40,9 @@ import { useFileDrop } from '@/lib/file-drop'
 import { DROP_TARGET, type DropTargets, dropTargetProps } from '../hooks'
 import { FilesNavBar, FilesNavProvider } from '../components/FilesNav'
 import { type FilesLocation, useFilesLocation, usePreviewLocation } from '../location'
-import { courseFilesOptions, useCourseFiles } from '../queries'
-import { CourseFiles } from './CourseFilesPage'
+import { useCourseFiles } from '../queries'
+import { useTermFiles } from '../term-files'
+import { CourseFiles, type TermScope } from './CourseFilesPage'
 
 const NOOP = () => {}
 
@@ -79,6 +80,13 @@ function TermFiles({
   // One upload queue for the whole page: its panel and duplicate question stay up when the
   // student opens a course or goes back to the courses mid-upload.
   const uploads = useUploads()
+  // One place for the term's files, so its top level and an open course search and preview alike.
+  const term: TermScope = {
+    id: termId,
+    files: useTermFiles(courses),
+    openFolder: (courseId, folderId) =>
+      location.go({ course: courseId, folder: folderId, file: null }),
+  }
   // The course may have left the term (here or in another tab): back to the courses.
   const course = courses.find((c) => c.id === location.course)
   const courseGone = location.course !== null && !course
@@ -106,17 +114,12 @@ function TermFiles({
           key={course.id}
           course={course}
           programId={programId}
+          term={term}
           uploads={uploads}
           back={() => location.go({ course: null, folder: null, file: null })}
         />
       ) : (
-        <CourseFolders
-          courses={courses}
-          programId={programId}
-          termId={termId}
-          uploads={uploads}
-          location={location}
-        />
+        <CourseFolders term={term} programId={programId} uploads={uploads} location={location} />
       )}
       {uploads.panel}
       {uploads.dialog}
@@ -127,11 +130,13 @@ function TermFiles({
 function OpenCourse({
   course,
   programId,
+  term,
   uploads,
   back,
 }: {
   course: Course
   programId: string
+  term: TermScope
   uploads: Uploads
   back: () => void
 }) {
@@ -144,6 +149,7 @@ function OpenCourse({
           programId={programId}
           name={courseLabel(course)}
           up={{ label: m.files_all_courses(), onClick: back }}
+          term={term}
           uploads={uploads}
         />
       )}
@@ -300,15 +306,13 @@ function FolderTile({ folder }: { folder: Folder }) {
 
 /** The term's top level: one folder per course. */
 function CourseFolders({
-  courses,
+  term,
   programId,
-  termId,
   uploads,
   location,
 }: {
-  courses: Course[]
+  term: TermScope
   programId: string
-  termId: string
   uploads: Uploads
   location: FilesLocation
 }) {
@@ -320,27 +324,19 @@ function CourseFolders({
   // Files dropped beside the folders have no course to go to.
   const dragging = useFileDrop(NOOP)
   const query = useDebounced(search, 300)
-  const contentSearch = useContentSearch(programId, query, { termId })
-  const lists = useQueries({ queries: courses.map((course) => courseFilesOptions(course.id)) })
+  const contentSearch = useContentSearch(programId, query, { termId: term.id })
+  const { courses, lists } = term.files
 
   const folders: Folder[] = courses.map((course, index) => ({ course, list: lists[index] }))
   const byCourse = new Map(courses.map((c) => [c.id, c]))
-  const allItems = lists.flatMap((q) => q.data?.items ?? [])
-  // A search hit anywhere in the term opens here; once every course is loaded, a file that is
-  // gone closes.
-  const fileGone =
-    location.file !== null &&
-    lists.every((q) => q.data) &&
-    !allItems.some((i) => i.id === location.file)
+  // A search hit anywhere in the term opens here.
+  const fileGone = term.files.gone(location.file)
   useEffect(() => {
     if (fileGone) location.go({ file: null }, { replace: true })
   }, [fileGone, location])
   const needle = search.trim()
   const searching = needle.length > 0
-  const names = matchNames(
-    needle,
-    lists.flatMap((q) => (q.data ? [q.data] : [])),
-  )
+  const names = matchNames(needle, term.files.loaded)
   const open = (item: ItemOut) => {
     if (item.kind === 'link' && item.url) link.open(item.url)
     else preview.show({ itemId: item.id })
@@ -427,11 +423,8 @@ function CourseFolders({
             hits={contentSearch.data?.results ?? []}
             loading={query.trim().length >= 2 && (contentSearch.isFetching || search !== query)}
             pendingNames={(contentSearch.data?.pending_items ?? []).map((p) => p.display_name)}
-            courseName={(id) => {
-              const course = byCourse.get(id)
-              return course ? courseLabel(course) : ''
-            }}
-            onOpenFolder={(f) => location.go({ course: f.course_id, folder: f.id, file: null })}
+            courseName={term.files.courseName}
+            onOpenFolder={(f) => term.openFolder(f.course_id, f.id)}
             onOpenItem={open}
             onOpenHit={(hit) =>
               preview.show({ itemId: hit.item_id, page: hit.page_from, terms: searchTerms(query) })

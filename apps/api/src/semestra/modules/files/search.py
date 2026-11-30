@@ -18,9 +18,11 @@ from semestra.modules.academics import service as academics
 from semestra.modules.files import service
 from semestra.modules.files.chunking import plain_text
 from semestra.modules.files.embeddings import embed_query
+from semestra.modules.files.folders import descendants
 from semestra.modules.files.models import (
     FilesChunk,
     FilesDocumentPage,
+    FilesFolder,
     FilesIndexState,
     FilesItem,
 )
@@ -393,11 +395,47 @@ async def _scope(ctx: Ctx, inp: SearchInput) -> list[str]:
     return [c for c in course_ids if c in set(inp.course_ids)]
 
 
+async def _in_folder(
+    ctx: Ctx, folder_id: str, course_ids: list[str], item_ids: list[str] | None
+) -> tuple[list[str], list[str]]:
+    """The folder's course and the files in it or its subfolders (of `item_ids` when given); a
+    folder outside the searched courses is an error, like a course outside them."""
+    folder = await service.get_folder(ctx, folder_id)
+    if folder.course_id not in course_ids:
+        raise AppError(
+            "common.validation",
+            422,
+            errors=[{"loc": ["folder_id"], "code": "not_in_scope", "ids": [folder_id]}],
+        )
+    course_folders = (
+        await ctx.db.scalars(
+            select(FilesFolder).where(
+                FilesFolder.user_id == ctx.user_id, FilesFolder.course_id == folder.course_id
+            )
+        )
+    ).all()
+    inside = {folder_id} | descendants(folder_id, course_folders)
+    found = (
+        await ctx.db.scalars(
+            select(FilesItem.id).where(
+                FilesItem.user_id == ctx.user_id,
+                FilesItem.course_id == folder.course_id,
+                FilesItem.folder_id.in_(inside),
+            )
+        )
+    ).all()
+    wanted = None if item_ids is None else set(item_ids)
+    return [folder.course_id], [i for i in found if wanted is None or i in wanted]
+
+
 async def search(ctx: Ctx, inp: SearchInput) -> SearchResult:
     await academics.get_program_row(ctx, inp.program_id)
     course_ids = await _scope(ctx, inp)
+    item_ids = inp.item_ids
+    if inp.folder_id is not None:
+        course_ids, item_ids = await _in_folder(ctx, inp.folder_id, course_ids, item_ids)
     mode: SearchMode = inp.mode
-    if not course_ids:
+    if not course_ids or item_ids == []:
         return SearchResult(
             results=[],
             pending_items=[],
@@ -407,19 +445,19 @@ async def search(ctx: Ctx, inp: SearchInput) -> SearchResult:
             citations=[],
         )
     terms = query_terms(inp.query)
-    pending = await _pending(ctx, course_ids, inp.item_ids)
-    unindexed = await _pending(ctx, course_ids, inp.item_ids, ("none",))
-    unreadable = await _unreadable(ctx, course_ids, inp.item_ids)
+    pending = await _pending(ctx, course_ids, item_ids)
+    unindexed = await _pending(ctx, course_ids, item_ids, ("none",))
+    unreadable = await _unreadable(ctx, course_ids, item_ids)
 
     rankings: list[list[str]] = []
     mode_used: SearchMode = "keyword"
     if mode in ("hybrid", "semantic"):
-        semantic = await _semantic(ctx, inp.query, course_ids, inp.item_ids, inp.top_k)
+        semantic = await _semantic(ctx, inp.query, course_ids, item_ids, inp.top_k)
         if semantic is not None:
             rankings.append(semantic)
             mode_used = mode
     if mode_used != "semantic":
-        rankings.append(await _keyword(ctx, terms, course_ids, inp.item_ids))
+        rankings.append(await _keyword(ctx, terms, course_ids, item_ids))
     scores = reciprocal_rank_fusion(rankings)
     top = sorted(scores, key=lambda c: -scores[c])[: inp.top_k * CANDIDATE_FACTOR]
     if not top:
