@@ -1,0 +1,102 @@
+"""When a routine runs (M12 定时任务): its schedule in wall-clock time of the Program's time zone,
+expanded with `dateutil.rrule` (as repeating to-dos are), turned into UTC.
+
+A time the clocks skip (spring forward) moves later by the length of the gap (02:30 on the
+night clocks go from 02:00 to 03:00 runs at 03:30), as a clock read with the old offset would;
+a time that happens twice (fall back) is the first of the two. A monthly day past the month's
+end (31 in April) is that month's last day, as for repeating to-dos.
+"""
+
+from datetime import UTC, datetime, time, timedelta
+from datetime import date as Date
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from dateutil.rrule import DAILY, FR, MO, MONTHLY, SA, SU, TH, TU, WE, WEEKLY, rrule, weekday
+from pydantic import BaseModel, Field, model_validator
+
+Kind = Literal["once", "daily", "weekly", "monthly"]
+Weekday = Literal["mo", "tu", "we", "th", "fr", "sa", "su"]
+WEEKDAYS: tuple[Weekday, ...] = ("mo", "tu", "we", "th", "fr", "sa", "su")
+_WEEKDAY: dict[str, weekday] = dict(zip(WEEKDAYS, (MO, TU, WE, TH, FR, SA, SU), strict=True))
+_FREQ: dict[str, Literal[1, 2, 3]] = {"monthly": MONTHLY, "weekly": WEEKLY, "daily": DAILY}
+
+# A run missed while the server was down is made up once if it is no older than this.
+CATCH_UP = timedelta(hours=24)
+
+
+class Schedule(BaseModel):
+    """When a routine runs, in the Program's time zone."""
+
+    kind: Kind = Field(description="once, daily, weekly (on `weekdays`) or monthly (on `day`)")
+    time: str = Field(
+        pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="Wall-clock time, HH:MM (24-hour)"
+    )
+    date: Date | None = Field(default=None, description="`once` only: the day it runs")
+    weekdays: list[Weekday] = Field(
+        default_factory=list, max_length=7, description="`weekly` only: the days of the week"
+    )
+    day: int | None = Field(
+        default=None,
+        ge=1,
+        le=31,
+        description="`monthly` only: the day of the month (29 to 31: last day of shorter months)",
+    )
+
+    @model_validator(mode="after")
+    def _fits(self) -> Schedule:
+        if self.kind == "once" and self.date is None:
+            raise ValueError("`once` needs `date`")
+        if self.kind == "weekly" and not self.weekdays:
+            raise ValueError("`weekly` needs at least one of `weekdays`")
+        if self.kind == "monthly" and self.day is None:
+            raise ValueError("`monthly` needs `day`")
+        # Fields of other kinds are dropped, so a stored schedule says only what it means.
+        if self.kind != "once":
+            self.date = None
+        if self.kind != "weekly":
+            self.weekdays = []
+        else:
+            self.weekdays = [d for d in WEEKDAYS if d in self.weekdays]
+        if self.kind != "monthly":
+            self.day = None
+        return self
+
+
+def _wall_time(value: str) -> time:
+    hours, minutes = value.split(":")
+    return time(int(hours), int(minutes))
+
+
+def to_utc(local: datetime, zone: ZoneInfo) -> datetime:
+    """A naive wall-clock time in `zone` as UTC. `fold=0` reads a skipped time with the offset
+    before the gap (so it lands as much after it as the gap is long) and a repeated one as the
+    first of the two."""
+    return local.replace(tzinfo=zone, fold=0).astimezone(UTC)
+
+
+def next_run(schedule: Schedule, zone: ZoneInfo, after: datetime) -> datetime | None:
+    """The first time (UTC) the schedule runs strictly after `after` (UTC), or None when a `once`
+    schedule's time has passed."""
+    at = _wall_time(schedule.time)
+    local_after = after.astimezone(zone).replace(tzinfo=None)
+    if schedule.kind == "once":
+        assert schedule.date is not None
+        when = to_utc(datetime.combine(schedule.date, at), zone)
+        return when if when > after else None
+    day = schedule.day or 1
+    rule = rrule(
+        _FREQ[schedule.kind],
+        # A day back, so a time today that the zone's shift makes later than `after` is found.
+        dtstart=datetime.combine(local_after.date() - timedelta(days=1), at),
+        byweekday=[_WEEKDAY[d] for d in schedule.weekdays] or None,
+        bymonthday=(list(range(28, day + 1)) if day > 28 else [day])
+        if schedule.kind == "monthly"
+        else None,
+        bysetpos=-1 if schedule.kind == "monthly" and day > 28 else None,
+    )
+    for local in rule:
+        when = to_utc(local, zone)
+        if when > after:
+            return when
+    return None  # pragma: no cover  (a repeating rule never ends)

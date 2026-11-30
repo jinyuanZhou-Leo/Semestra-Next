@@ -37,6 +37,7 @@ from pydantic_ai.toolsets._tool_search import (  # pyright: ignore[reportPrivate
 )
 
 from semestra.core.context import Ctx
+from semestra.modules import ai
 from semestra.modules.agent import tools
 from semestra.modules.agent.models import AgentAttachment, AgentMessage, AgentProposal
 
@@ -149,6 +150,19 @@ async def user_request(
             )
         elif kind == "note":
             content.append(f"[Note] {block.get('text', '')}")
+        elif kind == "routine":
+            how = "The user ran it now" if block.get("manual") else "It runs on its own"
+            content.append(
+                f"[This message is the user's routine {json.dumps(block.get('title', ''))} "
+                f"(id {block.get('routine_id')}), due {block.get('scheduled_for')}. {how}; "
+                "the user reads the answer later, so answer without asking questions back]"
+            )
+        elif kind == "previous_run":
+            content.append(
+                f"[The routine's previous run ({block.get('scheduled_for')}, conversation "
+                f"{block.get('session_id')}) answered as below]\n\n"
+                + ai.wrap_untrusted(block.get("text", ""), "previous answer")
+            )
         elif kind in ("image_ref", "file_ref"):
             att = attachments.get(block.get("attachment_id", ""))
             if att is None:

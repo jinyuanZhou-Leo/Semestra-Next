@@ -20,6 +20,8 @@ from semestra.modules.agent.models import (
     AgentMessage,
     AgentPreferences,
     AgentProposal,
+    AgentRoutine,
+    AgentRoutineRun,
     AgentSession,
     AgentSuggestions,
 )
@@ -88,6 +90,7 @@ async def populate(
     one of (preferences, tab bars, ...), to add a second Program to the same user."""
     u = {"user_id": user_id}
     task_id = new_id()
+    routine_id = new_id()
     repeat_series = new_id()
     program = AcademicsProgram(**u, name=name, timezone="America/Toronto", subject_colors={})
     db.add(program)
@@ -388,6 +391,33 @@ async def populate(
                 source_session_id=chat.id,
                 created_at=NOW,
                 updated_at=NOW,
+            ),
+            AgentRoutine(
+                **u,
+                id=routine_id,
+                program_id=program.id,
+                title="Morning plan",
+                prompt="Plan my day around @APS100",
+                references=[{"kind": "course", "id": course.id, "label": "APS100"}],
+                schedule={
+                    "kind": "daily",
+                    "time": "08:00",
+                    "date": None,
+                    "weekdays": [],
+                    "day": None,
+                },
+                enabled=True,
+                next_run_at=NOW,
+                created_at=NOW,
+                updated_at=NOW,
+            ),
+            AgentRoutineRun(
+                **u,
+                routine_id=routine_id,
+                scheduled_for=NOW,
+                status="done",
+                session_id=chat.id,
+                created_at=NOW,
             ),
             AgentAttachment(
                 **u,

@@ -24,7 +24,7 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, system_ctx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.http import safe_client
@@ -35,6 +35,7 @@ from semestra.modules.ai.adapters.base import (
     STREAM_IDLE_TIMEOUT_SECONDS,
     answer_timeout,
 )
+from semestra.modules.ai.adapters.limits import Gate
 from semestra.modules.ai.adapters.sdk import ANTHROPIC_KINDS, REASONING_KINDS
 from semestra.modules.ai.llm import (
     Completion,
@@ -640,11 +641,28 @@ class AgentModel:
         return catalog.context_window(self.resolved.model, ep.kind, ep.base_url)
 
 
+def _limited(ctx: Ctx, resolved: Resolved, gate: Gate) -> Gate:
+    """`gate` after the monthly limit check, read in a session of its own: the turn's session is
+    kept without an open transaction while the model is called."""
+
+    @asynccontextmanager
+    async def checked() -> AsyncIterator[None]:
+        async with system_ctx(ctx.state, ctx.user_id) as check:
+            await usage_limit.check_background(check, resolved)
+        async with gate():
+            yield
+
+    return checked
+
+
 @asynccontextmanager
 async def agent_model(
-    ctx: Ctx, purpose: Purpose = "chat", *, source_module: str = "agent"
+    ctx: Ctx, purpose: Purpose = "chat", *, source_module: str = "agent", background: bool = False
 ) -> AsyncIterator[AgentModel]:
-    """The model for one assistant turn; the HTTP client it sends through lives for the block."""
+    """The model for one assistant turn; the HTTP client it sends through lives for the block.
+    `background` (a routine that runs on schedule): each request first checks the monthly limit,
+    as the other background calls do, and the turn ends with `ai.usage_limit_reached` once it is
+    reached."""
     resolved = await resolve_provider(ctx, purpose)
     ep = resolved.endpoint
 
@@ -662,6 +680,8 @@ async def agent_model(
 
     async with _client(ctx, stream=True) as client:
         gate = runtime(ctx.state).gate(ep)
+        if background:
+            gate = _limited(ctx, resolved, gate)
         yield AgentModel(
             semestra_model(client, ep, resolved.model, resolved.params, record, gate), resolved
         )

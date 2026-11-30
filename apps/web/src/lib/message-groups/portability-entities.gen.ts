@@ -8,6 +8,7 @@ export const portabilityEntityMessages = {
   portability_entity_academics_courses: m.portability_entity_academics_courses,
   portability_entity_academics_programs: m.portability_entity_academics_programs,
   portability_entity_academics_terms: m.portability_entity_academics_terms,
+  portability_entity_agent_routines: m.portability_entity_agent_routines,
   portability_entity_agent_sessions: m.portability_entity_agent_sessions,
   portability_entity_ai_providers: m.portability_entity_ai_providers,
   portability_entity_files: m.portability_entity_files,

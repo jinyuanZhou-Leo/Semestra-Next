@@ -11,8 +11,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { JSONContent } from '@tiptap/core'
 import { useDropzone } from 'react-dropzone'
 import { toast } from 'sonner'
+import { Link } from '@tanstack/react-router'
 import {
   Brain,
+  CalendarClock,
   Check,
   ChevronDown,
   Copy,
@@ -34,6 +36,7 @@ import { useAiStatus } from '@/hooks/use-ai-status'
 import { useCopy } from '@/hooks/use-copy'
 import { errorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
+import { useProgram } from '@/modules/academics/queries'
 import { whenSettled } from '@/lib/when-settled'
 import { m } from '@/paraglide/messages'
 import { Alert, AlertAction, AlertDescription } from '@/ui/alert'
@@ -76,6 +79,7 @@ import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/ui/trace'
 import { conversationDrafts, newConversationKey } from '../drafts'
 import { type MessageReference, type PromptValue, promptDoc, readPrompt, segments } from '../prompt'
 import { useProgramEntities } from '../scope'
+import { wallDay, wallTime } from '../routines/schedule'
 import {
   buildItems,
   citationsOf,
@@ -151,6 +155,8 @@ function UserMessage({
   const [draft, setDraft] = useState<PromptValue | null>(null)
   const editing = opened !== null
   const editor = useRef<PromptEditorHandle>(null)
+  // A routine's run is told in the Program's time, as on the routines page.
+  const timezone = useProgram(item.routine || item.previous ? programId : undefined).data?.timezone
   const savable = (value: PromptValue | null): value is PromptValue =>
     value !== null &&
     (value.text.trim() !== item.text.trim() ||
@@ -179,6 +185,19 @@ function UserMessage({
   return (
     <Message align="end">
       <MessageContent>
+        {item.routine && programId ? (
+          <Link
+            to="/p/$programId/assistant/routines/$routineId"
+            params={{ programId, routineId: item.routine.id }}
+            className="flex items-center justify-end gap-1 self-end rounded-md text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30"
+          >
+            <CalendarClock aria-hidden className="size-3.5" />
+            {m.routines_run_header({
+              title: item.routine.title,
+              when: wallTime(item.routine.scheduledFor, timezone),
+            })}
+          </Link>
+        ) : null}
         {item.attachments.length > 0 ? (
           <AttachmentGroup className="justify-end">
             {item.attachments.map((att) => (
@@ -245,6 +264,15 @@ function UserMessage({
               )}
             </BubbleContent>
           </Bubble>
+        ) : null}
+        {item.previous && programId && !editing ? (
+          <Link
+            to="/p/$programId/assistant/{-$sessionId}"
+            params={{ programId, sessionId: item.previous.sessionId }}
+            className="self-end rounded-md bg-foreground/7 px-1.5 py-0.5 text-[0.8125rem] font-medium outline-none hover:bg-foreground/12 focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {m.routines_previous({ when: wallDay(item.previous.scheduledFor, timezone) })}
+          </Link>
         ) : null}
         {editing ? null : (
           <div className={cn('flex justify-end gap-0.5', hoverActions)}>

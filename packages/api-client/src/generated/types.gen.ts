@@ -75,7 +75,7 @@ export type AgentMessageOut = {
     /**
      * Content
      *
-     * Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, proposal_ref, citation, note.
+     * Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, proposal_ref, citation, note, routine, previous_run.
      */
     content: Array<{
         [key: string]: unknown;
@@ -348,6 +348,7 @@ export type AgentSessionOut = {
      * Archived At
      */
     archived_at: string | null;
+    routine?: SessionRoutine | null;
 };
 
 /**
@@ -478,6 +479,12 @@ export type AgentToolInfo = {
      * Changes data behind a confirmation card (memory tools never ask).
      */
     confirm: boolean;
+    /**
+     * Always Ask
+     *
+     * The card is never skipped (it cannot be auto-approved).
+     */
+    always_ask?: boolean;
 };
 
 /**
@@ -7916,6 +7923,33 @@ export type MemoryUpdateInputBody = {
 };
 
 /**
+ * MessageReference
+ *
+ * A skill picked with `/` (the text holds it as `/<label>`; `id` is its name), or a course,
+ * term or file picked with `@` (the text holds it as `@<label>`).
+ */
+export type MessageReference = {
+    /**
+     * Kind
+     *
+     * What was picked
+     */
+    kind: 'skill' | 'course' | 'term' | 'file';
+    /**
+     * Id
+     *
+     * The skill's name or the id
+     */
+    id: string;
+    /**
+     * Label
+     *
+     * As written in the text
+     */
+    label: string;
+};
+
+/**
  * ModelList
  */
 export type ModelList = {
@@ -10321,6 +10355,198 @@ export type RichText = {
 };
 
 /**
+ * RoutineCreateInputBody
+ */
+export type RoutineCreateInputBody = {
+    /**
+     * Program Id
+     *
+     * Program it runs in
+     */
+    program_id: string;
+    /**
+     * Title
+     *
+     * A short name, e.g. 'Weekday morning plan'
+     */
+    title: string;
+    /**
+     * Prompt
+     *
+     * What Sem should do each time, written so it stands on its own: it runs later in a new conversation without this one, so name courses and things instead of saying 'that course'.
+     */
+    prompt: string;
+    /**
+     * References
+     *
+     * Skills, courses, terms and files picked in the input box (UI only)
+     */
+    references?: Array<MessageReference>;
+    /**
+     * When it runs, in the Program's time zone
+     */
+    schedule: Schedule;
+    /**
+     * Enabled
+     *
+     * Whether it runs
+     */
+    enabled?: boolean;
+};
+
+/**
+ * RoutineList
+ */
+export type RoutineList = {
+    /**
+     * Items
+     */
+    items: Array<RoutineOut>;
+};
+
+/**
+ * RoutineOut
+ */
+export type RoutineOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Program Id
+     */
+    program_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Prompt
+     */
+    prompt: string;
+    /**
+     * References
+     */
+    references: Array<MessageReference>;
+    schedule: Schedule;
+    /**
+     * Enabled
+     */
+    enabled: boolean;
+    /**
+     * Next Run At
+     */
+    next_run_at: string | null;
+    last_run: RoutineRunOut | null;
+    /**
+     * Unread
+     *
+     * Runs whose conversation the user has not opened
+     */
+    unread: number;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * RoutineRunList
+ */
+export type RoutineRunList = {
+    /**
+     * Items
+     */
+    items: Array<RoutineRunOut>;
+};
+
+/**
+ * RoutineRunOut
+ */
+export type RoutineRunOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Routine Id
+     */
+    routine_id: string;
+    /**
+     * Scheduled For
+     */
+    scheduled_for: string;
+    /**
+     * Manual
+     */
+    manual: boolean;
+    /**
+     * Status
+     *
+     * `waiting`: it ran and Sem waits for the user to confirm a change
+     */
+    status: 'running' | 'done' | 'waiting' | 'failed' | 'skipped' | 'missed';
+    /**
+     * Reason
+     *
+     * Error code of a failed or skipped run
+     */
+    reason: string | null;
+    /**
+     * Session Id
+     */
+    session_id: string | null;
+    /**
+     * Unread
+     */
+    unread: boolean;
+    /**
+     * Summary
+     *
+     * The start of Sem's answer
+     */
+    summary: string;
+};
+
+/**
+ * RoutineUpdateInputBody
+ */
+export type RoutineUpdateInputBody = {
+    /**
+     * Title
+     *
+     * New name
+     */
+    title?: string | null;
+    /**
+     * Prompt
+     *
+     * What Sem should do each time, written so it stands on its own: it runs later in a new conversation without this one, so name courses and things instead of saying 'that course'.
+     */
+    prompt?: string | null;
+    /**
+     * References
+     *
+     * Replaces the references (UI only)
+     */
+    references?: Array<MessageReference> | null;
+    /**
+     * New schedule
+     */
+    schedule?: Schedule | null;
+    /**
+     * Enabled
+     *
+     * Turn it on or off
+     */
+    enabled?: boolean | null;
+};
+
+/**
  * RubricCriterion
  */
 export type RubricCriterion = {
@@ -10384,6 +10610,16 @@ export type RubricScore = {
      * Comments
      */
     comments?: string | null;
+};
+
+/**
+ * RunStarted
+ */
+export type RunStarted = {
+    /**
+     * Run Id
+     */
+    run_id: string;
 };
 
 /**
@@ -10522,6 +10758,44 @@ export type ScaleUpdateInputBody = {
      * Round percentages to whole numbers before reading the scale (84.6 → 85)
      */
     round_before_lookup?: boolean | null;
+};
+
+/**
+ * Schedule
+ *
+ * When a routine runs, in the Program's time zone.
+ */
+export type Schedule = {
+    /**
+     * Kind
+     *
+     * once, daily, weekly (on `weekdays`) or monthly (on `day`)
+     */
+    kind: 'once' | 'daily' | 'weekly' | 'monthly';
+    /**
+     * Time
+     *
+     * Wall-clock time, HH:MM (24-hour)
+     */
+    time: string;
+    /**
+     * Date
+     *
+     * `once` only: the day it runs
+     */
+    date?: string | null;
+    /**
+     * Weekdays
+     *
+     * `weekly` only: the days of the week
+     */
+    weekdays?: Array<'mo' | 'tu' | 'we' | 'th' | 'fr' | 'sa' | 'su'>;
+    /**
+     * Day
+     *
+     * `monthly` only: the day of the month (29 to 31: last day of shorter months)
+     */
+    day?: number | null;
 };
 
 /**
@@ -11156,6 +11430,34 @@ export type SessionRecorded = {
      * True when this session had been recorded before
      */
     duplicate: boolean;
+};
+
+/**
+ * SessionRoutine
+ *
+ * The routine run a conversation is (M12 定时任务).
+ */
+export type SessionRoutine = {
+    /**
+     * Routine Id
+     */
+    routine_id: string;
+    /**
+     * Scheduled For
+     */
+    scheduled_for: string;
+    /**
+     * Day
+     *
+     * The day it ran, in the Program's time zone
+     */
+    day: string;
+    /**
+     * Unread
+     *
+     * The user has not opened it since it ran
+     */
+    unread: boolean;
 };
 
 /**
@@ -14603,6 +14905,16 @@ export type SemestraModulesAcademicsSchemasDeleted = {
  * Deleted
  */
 export type SemestraModulesAgentCapabilitiesDeleted = {
+    /**
+     * Deleted
+     */
+    deleted: boolean;
+};
+
+/**
+ * Deleted
+ */
+export type SemestraModulesAgentRoutinesDeleted = {
     /**
      * Deleted
      */
@@ -18094,6 +18406,230 @@ export type AgentPreferenceUpdateResponses = {
 };
 
 export type AgentPreferenceUpdateResponse = AgentPreferenceUpdateResponses[keyof AgentPreferenceUpdateResponses];
+
+export type AgentRoutineListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Program Id
+         *
+         * Only this Program's routines
+         */
+        program_id?: string | null;
+    };
+    url: '/agent/routines';
+};
+
+export type AgentRoutineListErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type AgentRoutineListError = AgentRoutineListErrors[keyof AgentRoutineListErrors];
+
+export type AgentRoutineListResponses = {
+    /**
+     * Successful Response
+     */
+    200: RoutineList;
+};
+
+export type AgentRoutineListResponse = AgentRoutineListResponses[keyof AgentRoutineListResponses];
+
+export type AgentRoutineCreateData = {
+    body: RoutineCreateInputBody;
+    path?: never;
+    query?: never;
+    url: '/agent/routines';
+};
+
+export type AgentRoutineCreateErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type AgentRoutineCreateError = AgentRoutineCreateErrors[keyof AgentRoutineCreateErrors];
+
+export type AgentRoutineCreateResponses = {
+    /**
+     * Successful Response
+     */
+    200: RoutineOut;
+};
+
+export type AgentRoutineCreateResponse = AgentRoutineCreateResponses[keyof AgentRoutineCreateResponses];
+
+export type AgentRoutineDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         *
+         * Routine id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/agent/routines/{id}';
+};
+
+export type AgentRoutineDeleteErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type AgentRoutineDeleteError = AgentRoutineDeleteErrors[keyof AgentRoutineDeleteErrors];
+
+export type AgentRoutineDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    200: SemestraModulesAgentRoutinesDeleted;
+};
+
+export type AgentRoutineDeleteResponse = AgentRoutineDeleteResponses[keyof AgentRoutineDeleteResponses];
+
+export type AgentRoutineGetData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         *
+         * Routine id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/agent/routines/{id}';
+};
+
+export type AgentRoutineGetErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type AgentRoutineGetError = AgentRoutineGetErrors[keyof AgentRoutineGetErrors];
+
+export type AgentRoutineGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: RoutineOut;
+};
+
+export type AgentRoutineGetResponse = AgentRoutineGetResponses[keyof AgentRoutineGetResponses];
+
+export type AgentRoutineUpdateData = {
+    body: RoutineUpdateInputBody;
+    path: {
+        /**
+         * Id
+         *
+         * Routine id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/agent/routines/{id}';
+};
+
+export type AgentRoutineUpdateErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type AgentRoutineUpdateError = AgentRoutineUpdateErrors[keyof AgentRoutineUpdateErrors];
+
+export type AgentRoutineUpdateResponses = {
+    /**
+     * Successful Response
+     */
+    200: RoutineOut;
+};
+
+export type AgentRoutineUpdateResponse = AgentRoutineUpdateResponses[keyof AgentRoutineUpdateResponses];
+
+export type AgentRoutineRunListData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         *
+         * Routine id
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Limit
+         *
+         * How many, newest first
+         */
+        limit?: number;
+    };
+    url: '/agent/routines/{id}/runs';
+};
+
+export type AgentRoutineRunListErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type AgentRoutineRunListError = AgentRoutineRunListErrors[keyof AgentRoutineRunListErrors];
+
+export type AgentRoutineRunListResponses = {
+    /**
+     * Successful Response
+     */
+    200: RoutineRunList;
+};
+
+export type AgentRoutineRunListResponse = AgentRoutineRunListResponses[keyof AgentRoutineRunListResponses];
+
+export type AgentRoutineRunNowData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         *
+         * Routine id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/agent/routines/{id}:run';
+};
+
+export type AgentRoutineRunNowErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type AgentRoutineRunNowError = AgentRoutineRunNowErrors[keyof AgentRoutineRunNowErrors];
+
+export type AgentRoutineRunNowResponses = {
+    /**
+     * Successful Response
+     */
+    200: RunStarted;
+};
+
+export type AgentRoutineRunNowResponse = AgentRoutineRunNowResponses[keyof AgentRoutineRunNowResponses];
 
 export type AgentSessionListData = {
     body?: never;

@@ -72,6 +72,15 @@ export function AssistantPanel() {
                 panel.show(id)
                 setHistoryOpen(false)
               }}
+              onRoutines={
+                ctx.programId
+                  ? () => {
+                      setHistoryOpen(false)
+                      panel.close()
+                      router.history.push(`/p/${ctx.programId}/assistant/routines`)
+                    }
+                  : undefined
+              }
             />
           </PopoverContent>
         </Popover>

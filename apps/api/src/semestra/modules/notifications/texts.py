@@ -106,3 +106,12 @@ def listing(locale: str, names: list[str], limit: int = 3) -> str:
     shown = word(locale, "list").join(names[:limit])
     rest = len(names) - limit
     return word(locale, "more", items=shown, n=rest) if rest > 0 else shown
+
+
+_MARKDOWN = re.compile(r"\[\[cite:[^\]]*\]\]|[*_`>#~|]+|\[([^\]]*)\]\([^)]*\)")
+
+
+def plain(markdown: str, limit: int) -> str:
+    """The start of a Markdown answer as one line of plain text, at most `limit` characters."""
+    text = " ".join(_MARKDOWN.sub(lambda m: m.group(1) or "", markdown).split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"

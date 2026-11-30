@@ -194,6 +194,7 @@ beforeEach(() => {
     http.get(`${API}/agent/sessions`, () => HttpResponse.json({ items: [srv.detail.session] })),
     http.get(`${API}/agent/sessions/:id`, () => HttpResponse.json(srv.detail)),
     http.get(`${API}/agent/sessions/:id/events`, () => new HttpResponse(null, { status: 204 })),
+    http.get(`${API}/agent/routines`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/me/settings/assistant`, () =>
       HttpResponse.json({ namespace: 'assistant', values: assistantSettings, inherited: {} }),
     ),
@@ -1593,6 +1594,7 @@ test('on the page, attaching a file to a new conversation keeps the text being t
             replace: options?.replace,
           })
         }
+        onRoutines={() => {}}
       />
     )
   }
@@ -1886,7 +1888,9 @@ test('a draft and its temporary choice survive a remount, and the panel takes th
   const page = createRoute({
     getParentRoute: () => root,
     path: '/p/$programId/assistant/{-$sessionId}',
-    component: () => <AssistantPage programId="p1" sessionId={null} onNavigate={() => {}} />,
+    component: () => (
+      <AssistantPage programId="p1" sessionId={null} onNavigate={() => {}} onRoutines={() => {}} />
+    ),
   })
   const elsewhere = createRoute({ getParentRoute: () => root, path: '/p/$programId/today' })
   const router = createRouter({

@@ -4747,6 +4747,397 @@
         ]
       }
     },
+    "/agent/routines": {
+      "post": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Create a routine: a prompt Sem runs on its own at set times, in a new conversation, notifying the user of the result.",
+        "description": "Use when the user wants Sem to do something later or regularly that needs\nreading their data and thinking (a morning plan, a weekly review of grades and feedback, a check\nbefore an exam). Not for a plain reminder: create a to-do with a due time instead. The prompt runs\nwithout this conversation, so write it to stand on its own. Times are wall-clock in the\nProgram's time zone; once, daily, weekly on chosen days, or monthly on a day. At most\n10 routines can be on across all Programs.",
+        "operationId": "agentRoutineCreate",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutineCreateInputBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "List the user's routines: prompts Sem runs on its own at set times.",
+        "description": "Each with its schedule (in the Program's time zone), whether it is on, when it\nruns next and how its last run went.",
+        "operationId": "agentRoutineList",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "program_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this Program's routines",
+              "title": "Program Id"
+            },
+            "description": "Only this Program's routines"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineList"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/agent/routines/{id}": {
+      "delete": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Delete a routine.",
+        "description": "The conversations of its past runs are kept.",
+        "operationId": "agentRoutineDelete",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Routine id",
+              "title": "Id"
+            },
+            "description": "Routine id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/semestra__modules__agent__routines__Deleted"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Get one routine.",
+        "description": "Its prompt, schedule, next run and last run.",
+        "operationId": "agentRoutineGet",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Routine id",
+              "title": "Id"
+            },
+            "description": "Routine id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Change a routine's name, prompt or schedule, or turn it on or off.",
+        "description": "Only the fields sent are changed. Changes apply from its next run.",
+        "operationId": "agentRoutineUpdate",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Routine id",
+              "title": "Id"
+            },
+            "description": "Routine id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutineUpdateInputBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/agent/routines/{id}/runs": {
+      "get": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "List a routine's runs.",
+        "description": "Newest first, with skipped and missed runs.",
+        "operationId": "agentRoutineRunList",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Routine id",
+              "title": "Id"
+            },
+            "description": "Routine id"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "How many, newest first",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "How many, newest first"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineRunList"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/agent/routines/{id}:run": {
+      "post": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Run a routine now.",
+        "description": "The user's own request: it runs even when the monthly AI limit has paused\nbackground work. Its next scheduled run stays as it was.",
+        "operationId": "agentRoutineRunNow",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Routine id",
+              "title": "Id"
+            },
+            "description": "Routine id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStarted"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/agent/sessions": {
       "post": {
         "tags": [
@@ -20716,7 +21107,7 @@
             },
             "type": "array",
             "title": "Content",
-            "description": "Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, proposal_ref, citation, note."
+            "description": "Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, proposal_ref, citation, note, routine, previous_run."
           },
           "model": {
             "anyOf": [
@@ -21203,6 +21594,16 @@
               }
             ],
             "title": "Archived At"
+          },
+          "routine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionRoutine"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -21409,6 +21810,12 @@
             "type": "boolean",
             "title": "Confirm",
             "description": "Changes data behind a confirmation card (memory tools never ask)."
+          },
+          "always_ask": {
+            "type": "boolean",
+            "title": "Always Ask",
+            "description": "The card is never skipped (it cannot be auto-approved).",
+            "default": false
           }
         },
         "type": "object",
@@ -34303,6 +34710,43 @@
         "type": "object",
         "title": "MemoryUpdateInputBody"
       },
+      "MessageReference": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "skill",
+              "course",
+              "term",
+              "file"
+            ],
+            "title": "Kind",
+            "description": "What was picked"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "description": "The skill's name or the id"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Label",
+            "description": "As written in the text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "label"
+        ],
+        "title": "MessageReference",
+        "description": "A skill picked with `/` (the text holds it as `/<label>`; `id` is its name), or a course,\nterm or file picked with `@` (the text holds it as `@<label>`)."
+      },
       "ModelList": {
         "properties": {
           "items": {
@@ -38546,6 +38990,329 @@
         "type": "object",
         "title": "RichText"
       },
+      "RoutineCreateInputBody": {
+        "properties": {
+          "program_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Program Id",
+            "description": "Program it runs in"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Title",
+            "description": "A short name, e.g. 'Weekday morning plan'"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Prompt",
+            "description": "What Sem should do each time, written so it stands on its own: it runs later in a new conversation without this one, so name courses and things instead of saying 'that course'."
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/MessageReference"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "References",
+            "description": "Skills, courses, terms and files picked in the input box (UI only)"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/Schedule",
+            "description": "When it runs, in the Program's time zone"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Whether it runs",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "program_id",
+          "title",
+          "prompt",
+          "schedule"
+        ],
+        "title": "RoutineCreateInputBody"
+      },
+      "RoutineList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RoutineOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "RoutineList"
+      },
+      "RoutineOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "program_id": {
+            "type": "string",
+            "title": "Program Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/MessageReference"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/Schedule"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoutineRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unread": {
+            "type": "integer",
+            "title": "Unread",
+            "description": "Runs whose conversation the user has not opened"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "program_id",
+          "title",
+          "prompt",
+          "references",
+          "schedule",
+          "enabled",
+          "next_run_at",
+          "last_run",
+          "unread",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "RoutineOut"
+      },
+      "RoutineRunList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RoutineRunOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "RoutineRunList"
+      },
+      "RoutineRunOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "routine_id": {
+            "type": "string",
+            "title": "Routine Id"
+          },
+          "scheduled_for": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Scheduled For"
+          },
+          "manual": {
+            "type": "boolean",
+            "title": "Manual"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "done",
+              "waiting",
+              "failed",
+              "skipped",
+              "missed"
+            ],
+            "title": "Status",
+            "description": "`waiting`: it ran and Sem waits for the user to confirm a change"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Error code of a failed or skipped run"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "unread": {
+            "type": "boolean",
+            "title": "Unread"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "description": "The start of Sem's answer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "routine_id",
+          "scheduled_for",
+          "manual",
+          "status",
+          "reason",
+          "session_id",
+          "unread",
+          "summary"
+        ],
+        "title": "RoutineRunOut"
+      },
+      "RoutineUpdateInputBody": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "New name"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt",
+            "description": "What Sem should do each time, written so it stands on its own: it runs later in a new conversation without this one, so name courses and things instead of saying 'that course'."
+          },
+          "references": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MessageReference"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "References",
+            "description": "Replaces the references (UI only)"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New schedule"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled",
+            "description": "Turn it on or off"
+          }
+        },
+        "type": "object",
+        "title": "RoutineUpdateInputBody"
+      },
       "RubricCriterion": {
         "properties": {
           "id": {
@@ -38671,6 +39438,19 @@
           "criterion_id"
         ],
         "title": "RubricScore"
+      },
+      "RunStarted": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id"
+        ],
+        "title": "RunStarted"
       },
       "SaveToCourseInputBody": {
         "properties": {
@@ -38904,6 +39684,79 @@
         },
         "type": "object",
         "title": "ScaleUpdateInputBody"
+      },
+      "Schedule": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "once",
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "title": "Kind",
+            "description": "once, daily, weekly (on `weekdays`) or monthly (on `day`)"
+          },
+          "time": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Time",
+            "description": "Wall-clock time, HH:MM (24-hour)"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date",
+            "description": "`once` only: the day it runs"
+          },
+          "weekdays": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "mo",
+                "tu",
+                "we",
+                "th",
+                "fr",
+                "sa",
+                "su"
+              ]
+            },
+            "type": "array",
+            "maxItems": 7,
+            "title": "Weekdays",
+            "description": "`weekly` only: the days of the week"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day",
+            "description": "`monthly` only: the day of the month (29 to 31: last day of shorter months)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "time"
+        ],
+        "title": "Schedule",
+        "description": "When a routine runs, in the Program's time zone."
       },
       "ScoreStatistics": {
         "properties": {
@@ -39949,6 +40802,39 @@
           "duplicate"
         ],
         "title": "SessionRecorded"
+      },
+      "SessionRoutine": {
+        "properties": {
+          "routine_id": {
+            "type": "string",
+            "title": "Routine Id"
+          },
+          "scheduled_for": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Scheduled For"
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day",
+            "description": "The day it ran, in the Program's time zone"
+          },
+          "unread": {
+            "type": "boolean",
+            "title": "Unread",
+            "description": "The user has not opened it since it ran"
+          }
+        },
+        "type": "object",
+        "required": [
+          "routine_id",
+          "scheduled_for",
+          "day",
+          "unread"
+        ],
+        "title": "SessionRoutine",
+        "description": "The routine run a conversation is (M12 定时任务)."
       },
       "SessionSummary": {
         "properties": {
@@ -45650,6 +46536,19 @@
         "title": "Deleted"
       },
       "semestra__modules__agent__capabilities__Deleted": {
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "title": "Deleted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deleted"
+        ],
+        "title": "Deleted"
+      },
+      "semestra__modules__agent__routines__Deleted": {
         "properties": {
           "deleted": {
             "type": "boolean",

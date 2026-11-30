@@ -104,7 +104,7 @@ export const AgentMessageOutSchema = {
             },
             type: 'array',
             title: 'Content',
-            description: 'Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, proposal_ref, citation, note.'
+            description: 'Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, proposal_ref, citation, note, routine, previous_run.'
         },
         model: {
             anyOf: [
@@ -599,6 +599,16 @@ export const AgentSessionOutSchema = {
                 }
             ],
             title: 'Archived At'
+        },
+        routine: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SessionRoutine'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         }
     },
     type: 'object',
@@ -811,6 +821,12 @@ export const AgentToolInfoSchema = {
             type: 'boolean',
             title: 'Confirm',
             description: 'Changes data behind a confirmation card (memory tools never ask).'
+        },
+        always_ask: {
+            type: 'boolean',
+            title: 'Always Ask',
+            description: 'The card is never skipped (it cannot be auto-approved).',
+            default: false
         }
     },
     type: 'object',
@@ -13917,6 +13933,44 @@ export const MemoryUpdateInputBodySchema = {
     title: 'MemoryUpdateInputBody'
 } as const;
 
+export const MessageReferenceSchema = {
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'skill',
+                'course',
+                'term',
+                'file'
+            ],
+            title: 'Kind',
+            description: 'What was picked'
+        },
+        id: {
+            type: 'string',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Id',
+            description: 'The skill\'s name or the id'
+        },
+        label: {
+            type: 'string',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Label',
+            description: 'As written in the text'
+        }
+    },
+    type: 'object',
+    required: [
+        'kind',
+        'id',
+        'label'
+    ],
+    title: 'MessageReference',
+    description: 'A skill picked with `/` (the text holds it as `/<label>`; `id` is its name), or a course,\nterm or file picked with `@` (the text holds it as `@<label>`).'
+} as const;
+
 export const ModelListSchema = {
     properties: {
         items: {
@@ -18238,6 +18292,335 @@ export const RichTextSchema = {
     title: 'RichText'
 } as const;
 
+export const RoutineCreateInputBodySchema = {
+    properties: {
+        program_id: {
+            type: 'string',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Program Id',
+            description: 'Program it runs in'
+        },
+        title: {
+            type: 'string',
+            maxLength: 80,
+            minLength: 1,
+            title: 'Title',
+            description: 'A short name, e.g. \'Weekday morning plan\''
+        },
+        prompt: {
+            type: 'string',
+            maxLength: 4000,
+            minLength: 1,
+            title: 'Prompt',
+            description: 'What Sem should do each time, written so it stands on its own: it runs later in a new conversation without this one, so name courses and things instead of saying \'that course\'.'
+        },
+        references: {
+            items: {
+                $ref: '#/components/schemas/MessageReference'
+            },
+            type: 'array',
+            maxItems: 20,
+            title: 'References',
+            description: 'Skills, courses, terms and files picked in the input box (UI only)'
+        },
+        schedule: {
+            $ref: '#/components/schemas/Schedule',
+            description: 'When it runs, in the Program\'s time zone'
+        },
+        enabled: {
+            type: 'boolean',
+            title: 'Enabled',
+            description: 'Whether it runs',
+            default: true
+        }
+    },
+    type: 'object',
+    required: [
+        'program_id',
+        'title',
+        'prompt',
+        'schedule'
+    ],
+    title: 'RoutineCreateInputBody'
+} as const;
+
+export const RoutineListSchema = {
+    properties: {
+        items: {
+            items: {
+                $ref: '#/components/schemas/RoutineOut'
+            },
+            type: 'array',
+            title: 'Items'
+        }
+    },
+    type: 'object',
+    required: [
+        'items'
+    ],
+    title: 'RoutineList'
+} as const;
+
+export const RoutineOutSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        program_id: {
+            type: 'string',
+            title: 'Program Id'
+        },
+        title: {
+            type: 'string',
+            title: 'Title'
+        },
+        prompt: {
+            type: 'string',
+            title: 'Prompt'
+        },
+        references: {
+            items: {
+                $ref: '#/components/schemas/MessageReference'
+            },
+            type: 'array',
+            title: 'References'
+        },
+        schedule: {
+            $ref: '#/components/schemas/Schedule'
+        },
+        enabled: {
+            type: 'boolean',
+            title: 'Enabled'
+        },
+        next_run_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Next Run At'
+        },
+        last_run: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/RoutineRunOut'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        unread: {
+            type: 'integer',
+            title: 'Unread',
+            description: 'Runs whose conversation the user has not opened'
+        },
+        created_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Created At'
+        },
+        updated_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Updated At'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'program_id',
+        'title',
+        'prompt',
+        'references',
+        'schedule',
+        'enabled',
+        'next_run_at',
+        'last_run',
+        'unread',
+        'created_at',
+        'updated_at'
+    ],
+    title: 'RoutineOut'
+} as const;
+
+export const RoutineRunListSchema = {
+    properties: {
+        items: {
+            items: {
+                $ref: '#/components/schemas/RoutineRunOut'
+            },
+            type: 'array',
+            title: 'Items'
+        }
+    },
+    type: 'object',
+    required: [
+        'items'
+    ],
+    title: 'RoutineRunList'
+} as const;
+
+export const RoutineRunOutSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        routine_id: {
+            type: 'string',
+            title: 'Routine Id'
+        },
+        scheduled_for: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Scheduled For'
+        },
+        manual: {
+            type: 'boolean',
+            title: 'Manual'
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'running',
+                'done',
+                'waiting',
+                'failed',
+                'skipped',
+                'missed'
+            ],
+            title: 'Status',
+            description: '`waiting`: it ran and Sem waits for the user to confirm a change'
+        },
+        reason: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Reason',
+            description: 'Error code of a failed or skipped run'
+        },
+        session_id: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Session Id'
+        },
+        unread: {
+            type: 'boolean',
+            title: 'Unread'
+        },
+        summary: {
+            type: 'string',
+            title: 'Summary',
+            description: 'The start of Sem\'s answer'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'routine_id',
+        'scheduled_for',
+        'manual',
+        'status',
+        'reason',
+        'session_id',
+        'unread',
+        'summary'
+    ],
+    title: 'RoutineRunOut'
+} as const;
+
+export const RoutineUpdateInputBodySchema = {
+    properties: {
+        title: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 80,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Title',
+            description: 'New name'
+        },
+        prompt: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 4000,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Prompt',
+            description: 'What Sem should do each time, written so it stands on its own: it runs later in a new conversation without this one, so name courses and things instead of saying \'that course\'.'
+        },
+        references: {
+            anyOf: [
+                {
+                    items: {
+                        $ref: '#/components/schemas/MessageReference'
+                    },
+                    type: 'array',
+                    maxItems: 20
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'References',
+            description: 'Replaces the references (UI only)'
+        },
+        schedule: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Schedule'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'New schedule'
+        },
+        enabled: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Enabled',
+            description: 'Turn it on or off'
+        }
+    },
+    type: 'object',
+    title: 'RoutineUpdateInputBody'
+} as const;
+
 export const RubricCriterionSchema = {
     properties: {
         id: {
@@ -18365,6 +18748,20 @@ export const RubricScoreSchema = {
         'criterion_id'
     ],
     title: 'RubricScore'
+} as const;
+
+export const RunStartedSchema = {
+    properties: {
+        run_id: {
+            type: 'string',
+            title: 'Run Id'
+        }
+    },
+    type: 'object',
+    required: [
+        'run_id'
+    ],
+    title: 'RunStarted'
 } as const;
 
 export const SaveToCourseInputBodySchema = {
@@ -18604,6 +19001,80 @@ export const ScaleUpdateInputBodySchema = {
     },
     type: 'object',
     title: 'ScaleUpdateInputBody'
+} as const;
+
+export const ScheduleSchema = {
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'once',
+                'daily',
+                'weekly',
+                'monthly'
+            ],
+            title: 'Kind',
+            description: 'once, daily, weekly (on `weekdays`) or monthly (on `day`)'
+        },
+        time: {
+            type: 'string',
+            pattern: '^([01]\\d|2[0-3]):[0-5]\\d$',
+            title: 'Time',
+            description: 'Wall-clock time, HH:MM (24-hour)'
+        },
+        date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Date',
+            description: '`once` only: the day it runs'
+        },
+        weekdays: {
+            items: {
+                type: 'string',
+                enum: [
+                    'mo',
+                    'tu',
+                    'we',
+                    'th',
+                    'fr',
+                    'sa',
+                    'su'
+                ]
+            },
+            type: 'array',
+            maxItems: 7,
+            title: 'Weekdays',
+            description: '`weekly` only: the days of the week'
+        },
+        day: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 31,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Day',
+            description: '`monthly` only: the day of the month (29 to 31: last day of shorter months)'
+        }
+    },
+    type: 'object',
+    required: [
+        'kind',
+        'time'
+    ],
+    title: 'Schedule',
+    description: 'When a routine runs, in the Program\'s time zone.'
 } as const;
 
 export const ScoreStatisticsSchema = {
@@ -19667,6 +20138,40 @@ export const SessionRecordedSchema = {
         'duplicate'
     ],
     title: 'SessionRecorded'
+} as const;
+
+export const SessionRoutineSchema = {
+    properties: {
+        routine_id: {
+            type: 'string',
+            title: 'Routine Id'
+        },
+        scheduled_for: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Scheduled For'
+        },
+        day: {
+            type: 'string',
+            format: 'date',
+            title: 'Day',
+            description: 'The day it ran, in the Program\'s time zone'
+        },
+        unread: {
+            type: 'boolean',
+            title: 'Unread',
+            description: 'The user has not opened it since it ran'
+        }
+    },
+    type: 'object',
+    required: [
+        'routine_id',
+        'scheduled_for',
+        'day',
+        'unread'
+    ],
+    title: 'SessionRoutine',
+    description: 'The routine run a conversation is (M12 定时任务).'
 } as const;
 
 export const SessionSummarySchema = {
@@ -25479,6 +25984,20 @@ export const semestra__modules__academics__schemas__DeletedSchema = {
 } as const;
 
 export const semestra__modules__agent__capabilities__DeletedSchema = {
+    properties: {
+        deleted: {
+            type: 'boolean',
+            title: 'Deleted'
+        }
+    },
+    type: 'object',
+    required: [
+        'deleted'
+    ],
+    title: 'Deleted'
+} as const;
+
+export const semestra__modules__agent__routines__DeletedSchema = {
     properties: {
         deleted: {
             type: 'boolean',

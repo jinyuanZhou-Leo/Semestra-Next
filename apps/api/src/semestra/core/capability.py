@@ -110,6 +110,9 @@ class Capability:
     # are): True, every time (applying a reviewed plan, like an import's commit); argument names,
     # when those arguments together list more than one record (a batch).
     confirm: bool | tuple[str, ...] = False
+    # Sem always asks before this write, even when the user lets it make such changes without
+    # asking (a routine: what runs later on its own is never set up unseen).
+    always_ask: bool = False
     # Where what the call would write disagrees with what the user has (an import's field that
     # differs from the course, an assessment that is already there). An MCP client that can show
     # forms lets the user choose for each one before it runs; `resolve_conflicts` records the
@@ -350,6 +353,7 @@ def capability(
     untrusted: bool = False,
     record: tuple[str, Loader] | None = None,
     confirm: bool | tuple[str, ...] = False,
+    always_ask: bool = False,
     conflicts: Callable[[Ctx, Any], Awaitable[list[Conflict]]] | None = None,
     resolve_conflicts: Callable[[Ctx, Any, dict[str, bool]], Awaitable[None]] | None = None,
     target: Registry | None = None,
@@ -396,6 +400,7 @@ def capability(
                 untrusted=untrusted,
                 record=record,
                 confirm=confirm,
+                always_ask=always_ask,
                 conflicts=conflicts,
                 resolve_conflicts=resolve_conflicts,
             )

@@ -10,6 +10,7 @@ import {
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { differenceInCalendarDays } from 'date-fns'
 import {
+  CalendarClock,
   MessageCircleDashed,
   MessagesSquare,
   MoreHorizontal,
@@ -25,6 +26,7 @@ import { invalidateOperations } from '@/app/api'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { type DialogTargetProps, useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
+import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -82,8 +84,23 @@ export function TemporaryMark() {
   )
 }
 
-export function sessionTitle(session: Pick<AgentSessionOut, 'title'>): string {
-  return session.title || m.assistant_untitled()
+/** Before the title of a routine's run (M12 定时任务). */
+export function RoutineMark() {
+  return (
+    <>
+      <CalendarClock
+        aria-hidden
+        className="mr-1 inline size-3.5 align-[-2px] text-muted-foreground"
+      />
+      <span className="sr-only">{m.routines_title()}: </span>
+    </>
+  )
+}
+
+/** A routine's run is named by its routine and the day it ran in the Program: "Morning plan · Dec 1". */
+export function sessionTitle(session: Pick<AgentSessionOut, 'title' | 'routine'>): string {
+  const title = session.title || m.assistant_untitled()
+  return session.routine ? `${title} · ${formatDate(session.routine.day, { short: true })}` : title
 }
 
 function RenameDialog({
@@ -245,11 +262,14 @@ export function SessionList({
   activeId,
   onSelect,
   onDeleted,
+  onRoutines,
   className,
 }: {
   activeId: string | null
   onSelect: (id: string) => void
   onDeleted?: (id: string) => void
+  /** Opens the routines page (M12 定时任务), listed above the search. */
+  onRoutines?: () => void
   className?: string
 }) {
   const id = useId()
@@ -263,6 +283,12 @@ export function SessionList({
 
   return (
     <div className={cn('flex min-h-0 flex-col gap-2', className)}>
+      {onRoutines ? (
+        <Button variant="ghost" size="sm" className="justify-start" onClick={onRoutines}>
+          <CalendarClock aria-hidden className="text-muted-foreground" />
+          {m.routines_title()}
+        </Button>
+      ) : null}
       <Label htmlFor={`${id}-search`} className="sr-only">
         {m.assistant_history_search()}
       </Label>
@@ -338,9 +364,15 @@ export function SessionList({
                         onClick={() => onSelect(session.id)}
                       >
                         {session.temporary ? <TemporaryMark /> : null}
+                        {session.routine ? <RoutineMark /> : null}
                         {sessionTitle(session)}
                       </button>
                     </ItemContent>
+                    {session.routine?.unread ? (
+                      <span className="size-1.5 shrink-0 rounded-full bg-primary">
+                        <span className="sr-only">{m.routines_unread()}</span>
+                      </span>
+                    ) : null}
                     <ItemActions>
                       <DropdownMenu>
                         <DropdownMenuTrigger

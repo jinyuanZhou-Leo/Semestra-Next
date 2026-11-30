@@ -1,0 +1,42 @@
+import { agentRoutineListOptions, agentSessionListOptions } from '@semestra/api-client/react-query'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { RoutineDialog } from '@/modules/assistant/routines/RoutineDialog'
+import { RoutinesPage } from '@/modules/assistant/routines/RoutinesPage'
+import { useRoutinesNavigate } from '@/modules/assistant/routines/navigate'
+
+/**
+ * The routines of a Program (M12 定时任务) on the assistant page. `?new` opens the dialog for a
+ * new one (the command palette's "New routine").
+ */
+export const Route = createFileRoute('/_authed/p/$programId/assistant/routines/')({
+  validateSearch: (search: Record<string, unknown>): { new?: true } =>
+    search.new === true || search.new === 'true' || search.new === 1 ? { new: true } : {},
+  loader: ({ context, params }) => {
+    // The conversations column starts with the page, as on the chat page.
+    void context.queryClient.prefetchQuery(agentSessionListOptions({ query: { limit: 100 } }))
+    return context.queryClient.ensureQueryData(
+      agentRoutineListOptions({ query: { program_id: params.programId } }),
+    )
+  },
+  component: Routines,
+})
+
+function Routines() {
+  const { programId } = Route.useParams()
+  const creating = Route.useSearch().new === true
+  const navigate = useRoutinesNavigate(programId)
+  const navigateHere = useNavigate({ from: Route.fullPath })
+  return (
+    <>
+      <RoutinesPage programId={programId} routineId={null} navigate={navigate} />
+      <RoutineDialog
+        programId={programId}
+        routine={null}
+        open={creating}
+        onOpenChange={(open) => !open && void navigateHere({ search: {}, replace: true })}
+        onOpenChangeComplete={() => {}}
+        onSaved={(saved) => navigate.routine(saved.id)}
+      />
+    </>
+  )
+}

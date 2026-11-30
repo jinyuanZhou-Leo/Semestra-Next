@@ -482,7 +482,10 @@ const OVERVIEW: OverviewRow[] = [
     id: 'sem',
     icon: Bot,
     title: m.portability_storage_row_sem,
-    tables: [['agent_sessions', m.portability_entity_agent_sessions]],
+    tables: [
+      ['agent_sessions', m.portability_entity_agent_sessions],
+      ['agent_routines', m.portability_entity_agent_routines],
+    ],
   },
 ]
 

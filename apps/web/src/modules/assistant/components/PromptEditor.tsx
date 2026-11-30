@@ -227,7 +227,7 @@ const CompactHint = Extension.create({
  * The text input of the assistant (M12 §6.1), written with chips: `/` picks skills (any number,
  * anywhere) or `/compact` (first in the input, alone), `@` a course, term or course file (its term
  * becomes where the assistant works). Chips go as a whole with Backspace and copy as `/name` or
- * `@name`. Enter sends and
+ * `@name`. Enter sends (with `onEnter`; without it, as in a form, Enter breaks the line) and
  * Shift+Enter breaks the line; input methods keep their own Enter. Files pasted go to `onFiles`.
  */
 export function PromptEditor({
@@ -264,7 +264,8 @@ export function PromptEditor({
   menuSide?: 'top' | 'bottom'
   className?: string
   onChange: (value: PromptValue, doc: JSONContent) => void
-  onEnter: () => void
+  /** Enter without Shift; leave it out for an input where Enter starts a new line. */
+  onEnter?: () => void
   onEscape?: () => void
   onFiles?: (files: File[]) => void
   onScope?: (scope: AgentScope) => void
@@ -506,7 +507,7 @@ export function PromptEditor({
     if (event.key === 'Escape' && onEscape) {
       handled()
       onEscape()
-    } else if (event.key === 'Enter' && !event.shiftKey) {
+    } else if (event.key === 'Enter' && !event.shiftKey && onEnter) {
       handled()
       onEnter()
     }

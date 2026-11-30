@@ -26,6 +26,9 @@ function Assistant() {
           replace: options?.replace,
         })
       }
+      onRoutines={() =>
+        void navigate({ to: '/p/$programId/assistant/routines', params: { programId } })
+      }
     />
   )
 }

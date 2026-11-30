@@ -50,6 +50,8 @@ CATEGORY: dict[str, str] = {
     "lms_materials_one": "lms",
     "lms_materials_other": "lms",
     "approval": "assistant",
+    "routine_done": "routines",
+    "routine_failed": "routines",
     "sign_in": "sign_in",
 }
 

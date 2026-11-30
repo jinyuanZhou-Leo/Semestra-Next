@@ -181,7 +181,7 @@ export function ApprovalsSection() {
   const [choosing, setChoosing] = useState(false)
   // Memory tools never ask, so there is nothing to approve for them.
   const writes = (catalog.data?.items ?? []).filter(
-    (tool) => tool.effect === 'write' && tool.confirm,
+    (tool) => tool.effect === 'write' && tool.confirm && !tool.always_ask,
   )
   const groups = useToolGroups(writes)
   const chosen = new Set(preferences.data?.auto_approve ?? [])
