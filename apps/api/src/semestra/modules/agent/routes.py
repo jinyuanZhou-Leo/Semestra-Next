@@ -88,7 +88,10 @@ async def _events(
                 resume = await state.agent.chat_available(check)
         if not resume:
             return
-    async for item in loop.generate(state, claim.user_id, claim.session_id, claim.cancel):
+    turn = loop.generate(
+        state, claim.user_id, claim.session_id, claim.cancel, resumed=decided is not None
+    )
+    async for item in turn:
         yield store.sse(item)
 
 

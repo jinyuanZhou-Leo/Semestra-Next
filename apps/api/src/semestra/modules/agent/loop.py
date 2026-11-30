@@ -18,6 +18,7 @@ tools (what is done, what is left) and the turn pauses: the user can press Conti
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -62,6 +63,7 @@ from semestra.core.context import Ctx, run_after_commit
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, validation_error
 from semestra.core.events import events
+from semestra.modules import ai
 from semestra.modules.agent import (
     chats,
     current,
@@ -631,27 +633,35 @@ def _delta(item: Any, answer: Answer) -> Event | None:
 
 
 async def generate(
-    state: State, user_id: str, session_id: str, cancel: asyncio.Event
+    state: State, user_id: str, session_id: str, cancel: asyncio.Event, *, resumed: bool = False
 ) -> AsyncIterator[Event]:
     """Runs the model until it answers, pauses on proposals or at the limit, or is stopped. A
-    history ending in decided proposals is resumed first."""
+    history ending in decided proposals is resumed first. `resumed`: the turn goes on after the
+    user decided its cards, the same work they started, so the monthly AI limit checked at its
+    start does not stop it now (M06 §7.1)."""
     try:
-        async with agent_ctx(state, user_id, scope=None) as ctx:
-            session = await service.get_session_row(ctx, session_id)
-            if not session.title:
-                # Alongside the first answer, not after it: the chat is free as soon as the
-                # answer is; the title reaches the list as an event whenever it is ready.
-                state.agent.background(
-                    _title(state, user_id, session_id), key=f"title:{session_id}"
-                )
-            ctx.scope = service.scope_ref(session)
-            async with state.agent.chat_model(ctx) as model:
-                prepared = await _prepare(ctx, session, model, cancel)
-                await ctx.db.commit()
-                async for item in _run(prepared):
-                    yield item
+        with ai.usage_limit.admitted() if resumed else nullcontext():
+            async for item in _generate(state, user_id, session_id, cancel):
+                yield item
     except AppError as exc:
         yield event("error", code=exc.code, params=exc.params)
+
+
+async def _generate(
+    state: State, user_id: str, session_id: str, cancel: asyncio.Event
+) -> AsyncIterator[Event]:
+    async with agent_ctx(state, user_id, scope=None) as ctx:
+        session = await service.get_session_row(ctx, session_id)
+        if not session.title:
+            # Alongside the first answer, not after it: the chat is free as soon as the
+            # answer is; the title reaches the list as an event whenever it is ready.
+            state.agent.background(_title(state, user_id, session_id), key=f"title:{session_id}")
+        ctx.scope = service.scope_ref(session)
+        async with state.agent.chat_model(ctx) as model:
+            prepared = await _prepare(ctx, session, model, cancel)
+            await ctx.db.commit()
+            async for item in _run(prepared):
+                yield item
 
 
 async def compact_session(
