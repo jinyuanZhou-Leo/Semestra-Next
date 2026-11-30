@@ -1785,7 +1785,6 @@
   "assistant_files_menu": "Files",
   "assistant_mentions_menu": "References",
   "assistant_continue": "Continue",
-  "assistant_paused_tool_limit": "Sem paused after many steps.",
   "assistant_paused_loop": "Sem paused: it kept repeating the same step.",
   "assistant_regenerate": "Regenerate",
   "assistant_rename": "Rename",

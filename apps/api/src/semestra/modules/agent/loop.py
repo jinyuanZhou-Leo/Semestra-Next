@@ -10,10 +10,10 @@ message is stored as soon as it is complete (`store.Store`), so a stopped or fai
 what was said. Each step opens its own short database session; the model streams outside any
 transaction.
 
-Per user message the model gets `TOOL_CALL_LIMIT` tool calls and `REQUEST_LIMIT` requests,
-counted across approvals. At the limit, or when it repeats one call `REPEAT_PAUSE` times, the
-extra calls are not run, the model answers once more without tools (what is done, what is left)
-and the turn pauses: the user can press Continue (`decisions.continue_turn`).
+Neither tool calls nor model requests are capped: a turn runs until the model answers, the user
+presses Stop, or the model repeats one call `REPEAT_PAUSE` times. Then it answers once more without
+tools (what is done, what is left) and the turn pauses: the user can press Continue
+(`decisions.continue_turn`).
 """
 
 import asyncio
@@ -95,22 +95,12 @@ from semestra.modules.ai import Message, wrap_untrusted
 
 log = structlog.get_logger()
 
-TOOL_CALL_LIMIT = 30
-REQUEST_LIMIT = 50
 REPEAT_BLOCK = 3  # the same call with the same arguments this many times in a row: not run
-REPEAT_PAUSE = 5  # ... this many times: the turn pauses as at the limit
+REPEAT_PAUSE = 5  # ... this many times: the turn pauses
 TOOL_RETRIES = 5  # unknown tools and bad search arguments, per tool and run
 TITLE_MAX_CHARS = 20
 
 PAUSE_NOTES: dict[str, str] = {
-    "tool_limit": (
-        "You reached the limit of tool calls or model requests for this message, so the turn "
-        "was paused. Calls whose result is agent.tool_limit_reached were not run; every other "
-        "result above is what really happened. Do not call tools now. Going only by those "
-        "results, tell the user in a few sentences what is saved (changes that succeeded), what "
-        "is still a draft or not done, and what you are unsure of. They can press Continue to "
-        "let you go on."
-    ),
     "loop": (
         "You repeated the same tool call several times without progress, so the turn was paused. "
         "Calls whose result is agent.repeated_call were not run; every other result above is "
@@ -129,7 +119,14 @@ def _tool_return(cap: Capability | None, call_id: str, result: Outcome, turn: Tu
     people's text); the UI's fields ride along in the metadata, which the model never sees."""
     name = cap.name if cap is not None else ""
     text = result.content
-    shown = tools.page(text, call_id)
+    # One response may hold any number of calls; together their results stay within
+    # `BATCH_RESULT_LIMIT`, because compaction never clears the last step's results. What does not
+    # fit is read on with `read_tool_result`, as with a long single result. Every result shows at
+    # least `MIN_RESULT_SHOWN` characters, so whether a call worked (a write's result, an error) is
+    # never hidden.
+    room = max(tools.MIN_RESULT_SHOWN, tools.BATCH_RESULT_LIMIT - turn.batch_chars)
+    shown = tools.page(text, call_id, limit=room)
+    turn.batch_chars += len(shown)
     meta = outcome.result_meta(cap, result)
     if shown != text:
         meta["full"] = text
@@ -303,14 +300,10 @@ class _Hooks(AbstractCapability[Turn]):
     ) -> dict[str, Any]:
         turn = ctx.deps
         if ctx.tool_call_approved:
-            return args  # counted when it was proposed
+            return args  # checked when it was proposed
         counters = turn.counters
         if counters.pause == "loop":  # the rest of the batch that repeated itself
             raise _skipped(turn, call, "agent.repeated_call", paused=True)
-        if counters.pause is not None:
-            left = max(0, TOOL_CALL_LIMIT - counters.tool_calls)
-            raise _skipped(turn, call, "agent.tool_limit_reached", limit=TOOL_CALL_LIMIT, left=left)
-        counters.tool_calls += 1
         key = f"{call.tool_name} {history.args_json(args)}"
         counters.repeats = counters.repeats + 1 if key == counters.last_call else 1
         counters.last_call = key
@@ -368,25 +361,11 @@ class _Hooks(AbstractCapability[Turn]):
                 result.tools = list(dict.fromkeys(names))
         return result
 
-    async def after_model_request(
-        self,
-        ctx: RunContext[Turn],
-        *,
-        request_context: ModelRequestContext,
-        response: ModelResponse,
-    ) -> ModelResponse:
-        # A batch that does not fit in what is left of the limit runs not at all rather than in
-        # part: half a batch done is hard for the model (and the user) to tell apart.
-        counters = ctx.deps.counters
-        batch = sum(isinstance(p, ToolCallPart) for p in response.parts)
-        if counters.pause is None and counters.tool_calls + batch > TOOL_CALL_LIMIT:
-            counters.pause = "tool_limit"
-        return response
-
     async def before_model_request(
         self, ctx: RunContext[Turn], request_context: ModelRequestContext
     ) -> ModelRequestContext:
         turn = ctx.deps
+        turn.batch_chars = 0
         messages = [m for m in (_replayable(m, turn) for m in request_context.messages) if m]
         params = request_context.model_request_parameters
         instructions = (
@@ -726,11 +705,8 @@ async def _run(prepared: Prepared) -> AsyncIterator[Event]:
                     await store.sync([*run.all_messages(), node.request])
                     if cancel.is_set():
                         return
-                    if turn.counters.requests >= REQUEST_LIMIT:
-                        turn.counters.pause = "tool_limit"
                     if turn.counters.pause is not None:
                         break
-                    turn.counters.requests += 1
                     answer = Answer(new_id())
                     yield event("message_start", message_id=answer.message_id)
                     async with node.stream(run.ctx) as stream:
@@ -834,7 +810,7 @@ async def _save_memo(turn: Turn) -> None:
 async def _close(prepared: Prepared, messages: list[ModelMessage]) -> AsyncIterator[Event]:
     turn = prepared.turn
     cancel = turn.cancel
-    reason = turn.counters.pause or "tool_limit"
+    reason = turn.counters.pause or "loop"
     async with agent_ctx(turn.state, turn.user_id, scope=None) as ctx:
         session = await service.get_session_row(ctx, turn.session_id)
         row = service.add_message(
