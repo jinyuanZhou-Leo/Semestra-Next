@@ -1075,12 +1075,12 @@ test('a sent message shows its skills and references as chips, and editing keeps
   )
 })
 
-test('an answer that paused at the step limit can be continued', async () => {
+test('an answer that paused after a loop can be continued', async () => {
   srv.detail.messages = [
     msg('u1', 'user', [{ type: 'text', text: 'Import every course' }]),
     msg('a1', 'assistant', [
       { type: 'text', text: 'Imported 12 of 20.' },
-      { type: 'paused', reason: 'tool_limit' },
+      { type: 'paused', reason: 'loop' },
     ]),
   ]
   let continued = false
@@ -1100,7 +1100,9 @@ test('an answer that paused at the step limit can be continued', async () => {
     }),
   )
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
-  expect(await screen.findByText('Sem paused after many steps.')).toBeInTheDocument()
+  expect(
+    await screen.findByText('Sem paused: it kept repeating the same step.'),
+  ).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
   expect(await screen.findByText('All 20 imported.')).toBeInTheDocument()
   expect(continued).toBe(true)

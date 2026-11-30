@@ -18,7 +18,6 @@ from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
 REFUSED = ("not available yet", "Unknown tool")
-LIMIT = "agent.tool_limit_reached"
 
 
 @dataclass
@@ -78,7 +77,6 @@ def _check_session(con: sqlite3.Connection, sid: str, report: Report) -> None:
             (sid,),
         )
     }
-    batches: list[list[str]] = []  # the call ids of each model response
     results: dict[str, dict[str, Any]] = {}
     turn: Turn | None = None
     for row in rows:
@@ -90,10 +88,8 @@ def _check_session(con: sqlite3.Connection, sid: str, report: Report) -> None:
             turn.input_tokens += row["input_tokens"] or 0
             turn.output_tokens += row["output_tokens"] or 0
         calls = [b["id"] for b in blocks if b.get("type") == "tool_call"]
-        if calls:
-            batches.append(calls)
-            if turn is not None:
-                turn.calls += len(calls)
+        if calls and turn is not None:
+            turn.calls += len(calls)
         for b in blocks:
             if b.get("type") == "tool_result":
                 results[b["call_id"]] = b
@@ -117,12 +113,6 @@ def _check_session(con: sqlite3.Connection, sid: str, report: Report) -> None:
                     sid,
                     f"{executed[call_id]} ran, the model was told: {content[:120]}",
                 )
-            )
-    for calls in batches:
-        codes = [results[c].get("error_code") for c in calls if c in results]
-        if LIMIT in codes and any(code != LIMIT for code in codes):
-            report.findings.append(
-                Finding("partial_batch", sid, f"{codes.count(LIMIT)} of {len(calls)} calls skipped")
             )
 
 

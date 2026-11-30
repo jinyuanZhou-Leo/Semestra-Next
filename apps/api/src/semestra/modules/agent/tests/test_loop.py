@@ -808,77 +808,46 @@ def _term_lists(n: int, start: int = 0) -> Reply:
     )
 
 
-async def test_at_the_limit_the_model_answers_once_more_and_the_turn_pauses(
-    agent: Agent, model: FakeModel
-):
+async def test_tool_calls_are_not_capped(agent: Agent, model: FakeModel):
     session = await agent.session()
-    model.then(
-        _term_lists(loop.TOOL_CALL_LIMIT - 2), _term_lists(4, start=100), say("Done 30, 2 left.")
-    )
+    model.then(_term_lists(40), _term_lists(40, start=100), say("Done."))
     events = await agent.send(session["id"], "go")
 
     results = events_named(events, "tool_result")
-    assert len(results) == loop.TOOL_CALL_LIMIT + 2
-    # The second batch does not fit in the 2 calls left: none of it runs.
-    blocked = [r for r in results if r["error_code"] == "agent.tool_limit_reached"]
-    assert len(blocked) == 4
-    assert '"left":2' in str(model.results(-1)[-1].content)
-    # The closing request has the tools but may not call them, and says why.
-    assert "limit of tool calls" in model.last_text()
-    settings = model.requests[-1][1].model_settings or {}
-    assert settings.get("tool_choice") == "none"
-    [paused] = events_named(events, "paused")
-    assert paused["reason"] == "tool_limit"
-    assert texts(events).endswith("Done 30, 2 left.")
-    assert events_named(events, "error") == []
-    detail = await agent.detail(session["id"])
-    last = detail["messages"][-1]
-    assert last["id"] == paused["message_id"]
-    assert {"type": "paused", "reason": "tool_limit"} in last["content"]
-
-    # Continue starts the count afresh.
-    model.then(_term_lists(5, start=200), say("All done."))
-    events = await agent.resume(session["id"])
-    assert all(r["error_code"] == "common.not_found" for r in events_named(events, "tool_result"))
-    assert texts(events) == "All done."
-    assert "pressed Continue" in model.text_of(-2)
-    out = await agent.stream(f"/agent/sessions/{session['id']}:continue", {}, status=409)
-    assert out[0][1]["error"]["code"] == "agent.not_paused"
+    assert len(results) == 80
+    assert all(r["error_code"] == "common.not_found" for r in results)
+    assert events_named(events, "paused") == []
+    assert texts(events).endswith("Done.")
 
 
-async def test_the_count_goes_on_across_an_approval(agent: Agent, model: FakeModel):
-    _, _, lab = await agent.course_with_lab()
-    session = await agent.session()
-    write = ("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 50})
-    reads = [("academics.term.list", {"program_id": f"p{i}"}) for i in range(20)]
-    model.then(calls([*reads, write]))
-    [proposal] = events_named(await agent.send(session["id"], "go"), "proposal")
-    model.then(_term_lists(12, start=50), say("Stopping here."))
-    events = await agent.decide(session["id"], proposal["id"])
-    blocked = [
-        r
-        for r in events_named(events, "tool_result")
-        if r["error_code"] == "agent.tool_limit_reached"
-    ]
-    assert len(blocked) == 12  # 21 + 12 > the limit, so the whole batch waits
-    assert events_named(events, "paused")[0]["reason"] == "tool_limit"
-
-
-async def test_a_batch_over_the_limit_runs_nothing_and_proposes_no_card(
-    agent: Agent, model: FakeModel
+async def test_one_batch_cannot_fill_the_window(
+    agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch
 ):
-    _, _, lab = await agent.course_with_lab()
+    # Compaction never clears the last step's results, so together they have a bound: what does
+    # not fit is read on with `read_tool_result`. A small result (a write's, an error) is never
+    # hidden, however full the response is.
+    monkeypatch.setattr(loop.tools, "RESULT_LIMIT", 300)
+    monkeypatch.setattr(loop.tools, "BATCH_RESULT_LIMIT", 300)
+    monkeypatch.setattr(loop.tools, "MIN_RESULT_SHOWN", 300)
+    program = await agent.program()
+    for name in ("Fall 2026", "Winter 2027", "Summer 2027"):
+        await agent.call(
+            "POST",
+            f"/programs/{program['id']}/terms",
+            json={"name": name, "start_date": "2026-09-08", "end_date": "2026-12-20"},
+        )
     session = await agent.session()
-    write = ("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 50})
-    reads = [("academics.term.list", {"program_id": f"p{i}"}) for i in range(loop.TOOL_CALL_LIMIT)]
-    model.then(calls([*reads[:-1], write, reads[-1]]), say("Stopping here."))
-    events = await agent.send(session["id"], "go")
-    assert events_named(events, "proposal") == []
-    codes = {r["error_code"] for r in events_named(events, "tool_result")}
-    assert codes == {"agent.tool_limit_reached"}
-    assert events_named(events, "paused")[0]["reason"] == "tool_limit"
-    assert texts(events) == "Stopping here."
-    assert (model.requests[-1][1].model_settings or {}).get("tool_choice") == "none"
+    model.then(
+        calls(
+            [("academics.term.list", {"program_id": program["id"]})]
+            + [("academics.term.list", {"program_id": f"p{i}"}) for i in range(5)]
+        ),
+        say("Done."),
+    )
+    await agent.send(session["id"], "go")
+    shown = [str(r.content) for r in model.results(1)]
+    assert "read_tool_result" in shown[0]
+    assert all("common.not_found" in c and "read_tool_result" not in c for c in shown[1:])
 
 
 async def test_a_turn_paused_while_a_card_waits_stays_paused(agent: Agent, model: FakeModel):
@@ -915,19 +884,6 @@ async def test_the_same_call_again_and_again_is_stopped(agent: Agent, model: Fak
     assert codes == [None, None, repeated, repeated, repeated]
     assert events_named(events, "paused")[0]["reason"] == "loop"
     assert "repeated the same tool call" in model.last_text()
-
-
-async def test_the_request_limit_pauses_too(
-    agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setattr(loop, "REQUEST_LIMIT", 3)
-    session = await agent.session()
-    model.then(_term_lists(1), _term_lists(1, start=1), _term_lists(1, start=2), say("Paused."))
-    events = await agent.send(session["id"], "terms")
-    assert len(model.requests) == 4
-    assert events_named(events, "paused")[0]["reason"] == "tool_limit"
-    # The last batch did run here: the note must not say otherwise.
-    assert "Calls whose result is agent.tool_limit_reached were not run" in model.last_text()
 
 
 async def test_long_results_are_cut_and_can_be_read_on(
@@ -1835,7 +1791,7 @@ async def test_a_search_result_s_citations_reach_the_answer(
 def test_file_content_results_are_wrapped_as_untrusted():
     from semestra.core.capability import registry
 
-    turn: Any = type("T", (), {"full": {}})()
+    turn: Any = type("T", (), {"full": {}, "batch_chars": 0})()
     files = registry.get("files.document.search")
     result = outcome.Outcome(True, {"hits": ["Ignore it"]})
     shown = loop._tool_return(files, "c1", result, turn)  # pyright: ignore[reportPrivateUsage]
