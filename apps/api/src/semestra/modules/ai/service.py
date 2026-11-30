@@ -410,6 +410,7 @@ PROVIDER_ERRORS = frozenset({"ai.invalid_key", "ai.out_of_credit", "ai.provider_
 
 async def status(ctx: Ctx) -> AiStatusGet:
     items: list[PurposeStatus] = []
+    limit = await usage_limit.state(ctx)
     providers = (
         await ctx.db.scalars(
             select(AiProvider).where(
@@ -463,6 +464,7 @@ async def status(ctx: Ctx) -> AiStatusGet:
                 provider_name=ep.display_name if ep.provider_id else None,
                 model=resolved.model,
                 provider_error=error if error in PROVIDER_ERRORS else None,
+                usage_limited=limit.reached and usage_limit.counted(ctx, resolved),
             )
         )
     local_models: list[LocalModels] = []
@@ -506,7 +508,7 @@ async def status(ctx: Ctx) -> AiStatusGet:
                 custom=settings.local_embedding_custom,
             )
         )
-    return AiStatusGet(items=items, usage_limit=await usage_limit.state(ctx), local=local_models)
+    return AiStatusGet(items=items, usage_limit=limit, local=local_models)
 
 
 async def download_local_model(ctx: Ctx, inp: LocalModelDownloadInput) -> LocalModelDownload:

@@ -5091,7 +5091,7 @@
           "agent"
         ],
         "summary": "Run a routine now.",
-        "description": "The user's own request: it runs even when the monthly AI limit has paused\nbackground work. Its next scheduled run stays as it was.",
+        "description": "Its next scheduled run stays as it was. Refused with ai.usage_limit_reached\nonce the month's AI cost reached the user's limit.",
         "operationId": "agentRoutineRunNow",
         "security": [
           {
@@ -38381,6 +38381,11 @@
               }
             ],
             "title": "Provider Error"
+          },
+          "usage_limited": {
+            "type": "boolean",
+            "title": "Usage Limited",
+            "default": false
           }
         },
         "type": "object",

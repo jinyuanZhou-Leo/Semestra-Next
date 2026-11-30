@@ -15,9 +15,10 @@ export const AI_PURPOSES: readonly AiPurpose[] = [
 
 /**
  * Why a purpose can't be used now: nothing connected, nothing connected can do it (e.g. read
- * images), or the provider serving it reported a problem only the user can fix there.
+ * images), this month's usage reached the user's limit (M06 §7.1), or the provider serving it
+ * reported a problem only the user can fix there.
  */
-export type AiBlock = 'no_provider' | 'unsupported' | 'provider_error'
+export type AiBlock = 'no_provider' | 'unsupported' | 'usage_limit' | 'provider_error'
 
 export type AiStatusGetResult = {
   /** True once the server says a model serves this purpose. */
@@ -32,6 +33,7 @@ export type AiStatusGetResult = {
 export function aiBlock(status: PurposeStatus | undefined): AiBlock | null {
   if (!status) return null
   if (!status.available) return status.reason === 'unsupported' ? 'unsupported' : 'no_provider'
+  if (status.usage_limited) return 'usage_limit'
   return status.provider_error ? 'provider_error' : null
 }
 

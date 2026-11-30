@@ -7,7 +7,7 @@ import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
 /**
- * Shown while this month's AI usage is at the user's limit (M06 §7.1): background AI is paused
+ * Shown while this month's AI usage is at the user's limit (M06 §7.1): paid AI calls stop
  * until the next month; clicking the line opens the budget settings, where the limit is set.
  */
 export function useUsageLimitLine(): StatusItem | null {
@@ -17,8 +17,8 @@ export function useUsageLimitLine(): StatusItem | null {
   if (!limit?.reached) return null
   return {
     icon: CirclePause,
-    label: m.ai_usage_line_paused(),
-    hint: m.ai_usage_line_paused_hint({ date: formatDate(limit.resets_on) }),
+    label: m.ai_usage_line_reached(),
+    hint: m.ai_usage_line_reached_hint({ date: formatDate(limit.resets_on) }),
     rank: 'attention',
     onSelect: () => settings.open({ level: 'account', group: 'ai-budget' }),
   }

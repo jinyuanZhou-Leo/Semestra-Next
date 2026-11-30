@@ -464,13 +464,12 @@ async def extract[T: BaseModel](
     label: str = "document",
     parts: Sequence[Sequence[str]] | None = None,
     on_segment: OnSegment | None = None,
-    background: bool = False,
 ) -> Extraction[T]:
     """Extracts `schema` from page texts and/or images. `parts` groups the top-level fields that
     are asked for together (one request per group and document segment, the groups side by side;
     fields in no group stay empty); without it the whole schema is one request. `on_segment(done,
     total)` is called after each request, so a job can report `ctx.stage(..., current=done,
-    total=total)`. `background` as in `complete`: no one asked for this reading just now."""
+    total=total)`."""
     texts = [p for p in texts or [] if p.text.strip()]
     images = list(images or [])
     if not texts and not images:
@@ -513,7 +512,6 @@ async def extract[T: BaseModel](
                     wire,
                     source_module=source_module,
                     source_ref=source_ref,
-                    background=background,
                 )
             except AppError as exc:
                 halves = _halve(segment) if exc.code in _TOO_BIG else None

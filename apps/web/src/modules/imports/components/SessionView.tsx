@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { invalidateOperations } from '@/app/api'
 import { AiAction } from '@/components/AiAction'
-import { useProviderProblem } from '@/components/AiRequired'
+import { USAGE_LIMIT_CODE, UsageLimitNotice, useProviderProblem } from '@/components/AiRequired'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useJob } from '@/hooks/use-job'
 import { errorMessage, toastError } from '@/lib/errors'
@@ -150,6 +150,11 @@ export function SessionView({
         {session.status === 'discarded' ? m.imports_discarded() : m.imports_up_to_date()}
       </p>
     )
+  }
+
+  if (failedCode === USAGE_LIMIT_CODE) {
+    // Closing it is having seen it, as below.
+    return <UsageLimitNotice className={className} onFix={() => onDone(null)} />
   }
 
   if (failedCode) {

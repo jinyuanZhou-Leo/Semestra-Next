@@ -7,9 +7,8 @@
   `UPDATE … RETURNING` (several processes never run one twice: the run's unique key is the
   routine and the time it was due), records a `running` run and queues `agent.routine.run`.
 * A run is an ordinary turn in a new conversation: the same loop, tools, cards and auto-approve
-  list as a conversation the user starts. Only the model call differs: on schedule it counts as
-  background work (`current.background`), so it stops at the user's monthly AI limit; "Run now"
-  is the user's own and runs regardless.
+  list as a conversation the user starts. At the user's monthly AI limit (M06 §7.1) a run on
+  schedule is skipped and "Run now" is refused, like every other paid AI call.
 * Each run's message carries the routine (who sent it, when) and the previous run's answer, so a
   prompt like "what is new since last time" works.
 * Runs that fail are not retried (writes may already have been made); the next scheduled time
@@ -33,7 +32,7 @@ from semestra.core.context import Ctx, run_after_commit, run_as_system
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import Event, events
 from semestra.core.jobs import JobCtx, enqueue, job_handler, periodic
-from semestra.modules.agent import current, service
+from semestra.modules.agent import service
 from semestra.modules.agent.models import (
     AgentMessage,
     AgentProposal,
@@ -610,8 +609,8 @@ async def run_list(ctx: Ctx, inp: RoutineRunListInput) -> RoutineRunList:
 @capability(
     name="agent.routine.run_now",
     summary="Run a routine now.",
-    description="""The user's own request: it runs even when the monthly AI limit has paused
-background work. Its next scheduled run stays as it was.""",
+    description="""Its next scheduled run stays as it was. Refused with ai.usage_limit_reached
+once the month's AI cost reached the user's limit.""",
     effect="write",
     http=Http("POST", "/agent/routines/{id}:run"),
     expose=HTTP_ONLY,
@@ -619,6 +618,7 @@ background work. Its next scheduled run stays as it was.""",
 )
 async def run_now(ctx: Ctx, inp: RoutineRef) -> RunStarted:
     row = await _row(ctx, inp.id)
+    await _check_usage(ctx)
     run = AgentRoutineRun(
         user_id=ctx.user_id,
         routine_id=row.id,
@@ -629,7 +629,7 @@ async def run_now(ctx: Ctx, inp: RoutineRef) -> RunStarted:
     )
     ctx.db.add(run)
     await ctx.db.flush()
-    await enqueue(ctx, RUN_JOB, RunPayload(run_id=run.id, background=False))
+    await enqueue(ctx, RUN_JOB, RunPayload(run_id=run.id))
     await events.publish(ctx, UPDATED, {"routine_id": row.id})
     return RunStarted(run_id=run.id)
 
@@ -647,7 +647,6 @@ SKIP_CODES = frozenset(
 
 class RunPayload(BaseModel):
     run_id: str
-    background: bool = True
     # How many times it found the user's generation slots taken (they were chatting).
     waited: int = 0
 
@@ -836,6 +835,16 @@ async def _previous(ctx: Ctx, routine_id: str, run_id: str) -> dict[str, Any] | 
     }
 
 
+async def _check_usage(ctx: Ctx) -> None:
+    """Raises `ai.usage_limit_reached` while the month's AI cost is at the user's limit (M06
+    §7.1)."""
+    from semestra.modules.ai import usage_limit
+    from semestra.modules.ai.resolve import try_resolve
+
+    if (resolved := await try_resolve(ctx, "chat")) is not None:
+        await usage_limit.check(ctx, resolved)
+
+
 async def _open(ctx: Ctx, payload: RunPayload) -> str:
     """Opens the run's conversation with the routine's message; raises why it does not run."""
     run = await ctx.db.get(AgentRoutineRun, payload.run_id)
@@ -846,13 +855,8 @@ async def _open(ctx: Ctx, payload: RunPayload) -> str:
         raise AppError("agent.routine_off", 409)
     if not await ctx.state.agent.chat_available(ctx):
         raise AppError("ai.not_configured", 409, purpose="chat")
-    if payload.background:
-        from semestra.modules.ai import usage_limit
-        from semestra.modules.ai.resolve import try_resolve
-
-        # Before a conversation is opened for nothing; each model call checks again.
-        if (resolved := await try_resolve(ctx, "chat")) is not None:
-            await usage_limit.check_background(ctx, resolved)
+    # Before a conversation is opened for nothing; each model call checks again.
+    await _check_usage(ctx)
     session = await service.create_session(ctx, AgentScope(program_id=routine.program_id))
     session.title = routine.title
     refs = [MessageReference.model_validate(r) for r in routine.references]
@@ -949,10 +953,6 @@ async def run_routine(ctx: JobCtx, payload: RunPayload) -> RunResult:
         status = "skipped" if exc.code in SKIP_CODES else "failed"
         await _record(state, user_id, payload.run_id, status, exc.code)
         return RunResult(status=status)
-    token = current.background.set(payload.background)
-    try:
-        gen = rt.start(claim, _turn(state, claim))
-    finally:
-        current.background.reset(token)
+    gen = rt.start(claim, _turn(state, claim))
     rt.background(_follow(state, user_id, payload.run_id, gen))
     return RunResult(status="running")

@@ -1,5 +1,6 @@
 import type { SyncAnnouncement, SyncAnnouncementUnread, SyncItem } from '@semestra/api-client'
 import { Megaphone } from 'lucide-react'
+import { UsageLimitNotice, useAiGate } from '@/components/AiRequired'
 import { PanelFold, PanelHeading, PanelRow } from '@/components/StatusPanel'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -66,6 +67,8 @@ export function PendingSection({
   onClose: () => void
 }) {
   const details = useAssignmentDetails()
+  // At the monthly AI limit, reading again would stop the same way: said once above them.
+  const limited = useAiGate('extraction')?.block === 'usage_limit'
   const listed = unread.filter((a) => a.state !== 'ignored')
   if (pending.length === 0 && announcements.length === 0 && listed.length === 0) return null
   const rows = pendingRows(pending, { provider, answers, broken, onImport, onDelete })
@@ -101,6 +104,7 @@ export function PendingSection({
             </PanelRow>
           </PanelFold>
         ))}
+        {limited && listed.length > 0 ? <UsageLimitNotice className="my-1" /> : null}
         {listed.map((announcement) => (
           <PanelFold
             key={announcement.announcement_id}
@@ -132,7 +136,7 @@ export function PendingSection({
                       id: 'read-again',
                       label: m.lms_sync_read_again(),
                       tone: 'main',
-                      disabled: answers.busy,
+                      disabled: answers.busy || limited,
                       run: () => answers.readAgain([announcement.announcement_id]),
                     },
                   ]}

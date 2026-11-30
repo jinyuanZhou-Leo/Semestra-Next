@@ -608,6 +608,36 @@ test('the temporary chat switch turns the empty state into its explanation', asy
   expect(screen.queryByText('New conversation')).not.toBeInTheDocument()
 })
 
+test('at the monthly AI limit the input waits and the notice leads to the limit', async () => {
+  server.use(
+    http.get(`${API}/ai/status`, () =>
+      HttpResponse.json({
+        items: [
+          {
+            purpose: 'chat',
+            available: true,
+            source: 'default',
+            provider_id: 'pv1',
+            provider_kind: 'anthropic',
+            provider_name: 'Anthropic',
+            model: 'm',
+            usage_limited: true,
+          },
+        ],
+        usage_limit: { monthly_limit_usd: 5, spent_usd: 5, reached: true, resets_on: '2026-02-01' },
+      }),
+    ),
+  )
+  const { router } = renderConversation()
+  expect(await screen.findByText("This month's AI usage limit is reached")).toBeInTheDocument()
+  expect(screen.getByText(/resumes on Feb 1, 2026/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Adjust limit' }))
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ settings: 'account/ai-budget' }),
+  )
+})
+
 test('a write waits on a card: approving sends the decision and shows the result', async () => {
   srv.reply = (path) => {
     if (path.endsWith('/messages')) {
