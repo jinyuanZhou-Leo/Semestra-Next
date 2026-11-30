@@ -35,6 +35,8 @@ type Props = {
   toolbarStart: boolean
   /** The size a running resize would snap to. */
   resizingTo?: CardSize
+  /** Drawn by "Add card" before the card exists (`CardProps.preview`). */
+  preview?: true
   onSelect: (selected: boolean) => void
   /** Moves the card by whole cells (keyboard). */
   onMove: (dx: number, dy: number) => void
@@ -72,6 +74,7 @@ export function CardFrame({
   toolbarBelow,
   toolbarStart,
   resizingTo,
+  preview,
   onSelect,
   onMove,
   onResize,
@@ -82,7 +85,14 @@ export function CardFrame({
   const frame = useRef<HTMLElement>(null)
   const Body = contribution.component
   const Actions = contribution.headerActions
-  const props = { contribution, stored: card.settings, scope, instanceId: card.id, size: card.size }
+  const props = {
+    contribution,
+    stored: card.settings,
+    scope,
+    instanceId: card.id,
+    size: card.size,
+    preview,
+  }
   // A small (1×1) card names itself in its content, so its title row would only take space;
   // cards whose content cannot say what they are keep it (`keepTitleWhenSmall`).
   const titled =

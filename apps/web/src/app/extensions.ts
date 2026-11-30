@@ -140,6 +140,11 @@ export type CardProps<Settings = unknown> = {
   instanceId: string
   size: CardSize
   settings: Settings
+  /**
+   * Set when "Add card" draws the card before it exists: show it as a newly added one, without
+   * reading or saving data of its own (its instance has none yet).
+   */
+  preview?: true
 }
 
 export type CardContribution = {
@@ -159,11 +164,6 @@ export type CardContribution = {
    */
   settings?: () => Promise<{ default: CardSettings }>
   multiple: boolean
-  /**
-   * `false` for a card whose content needs its own saved data (keyed by its instance) and so can't
-   * show itself before it is added: "Add card" previews it as an empty card with its icon.
-   */
-  preview?: false
   /**
    * Starts the card's main data along with its code when a page shows the board it is on, so it
    * does not wait for the card to mount (like `PageContribution.prefetch`, but not for a hovered

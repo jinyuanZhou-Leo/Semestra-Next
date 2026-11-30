@@ -41,23 +41,20 @@ const noop = () => {}
 type Box = { width: number; height: number }
 
 /**
- * The card at `size` as it would sit on the board: drawn at board size and scaled down only to
- * fit `fit`, so the sizes keep their proportions. It can't be used. `live` draws the card itself
- * with this page's data; otherwise (any size but the one shown, or a card that can't show itself
- * before it is added) it is an empty card with its icon, so only one copy of a card is mounted.
+ * The card at `size` as it would sit on the board, with this page's data: drawn at board size and
+ * scaled down only to fit `fit`, so the sizes keep their proportions. It can't be used, and a card
+ * with data of its own shows itself as newly added (`CardProps.preview`).
  */
 function Preview({
   scope,
   card,
   size,
   fit,
-  live,
 }: {
   scope: Scope
   card: CardContribution
   size: CardSize
   fit: Box
-  live: boolean
 }) {
   const [w, h] = SPANS[size]
   const width = w * COLUMN + (w - 1) * GAP
@@ -75,8 +72,8 @@ function Preview({
         className="absolute top-0 left-0 origin-top-left rounded-2xl shadow-lg shadow-foreground/10"
         style={{ width, height, transform: `scale(${scale})` }}
       >
-        {/* The empty card stays underneath, so the live card fades in over it (never over a
-            hole) and a size scrolled away falls back to it without a gap. */}
+        {/* The empty card stays underneath while the card's code loads, so the card fades in over
+            it rather than over a hole. */}
         <section className="flex h-full flex-col rounded-2xl bg-card text-sm text-card-foreground ring-1 ring-foreground/10">
           <header className="flex h-9 shrink-0 items-center gap-1.5 px-4 pt-3 pb-1">
             <card.icon className="size-4 shrink-0 text-muted-foreground" />
@@ -86,33 +83,33 @@ function Preview({
             <card.icon className="size-12" strokeWidth={1.5} />
           </div>
         </section>
-        {live && card.preview !== false ? (
-          <div className="absolute inset-0 duration-300 animate-in fade-in motion-reduce:animate-none">
-            <CardFrame
-              scope={scope}
-              card={{
-                id: `preview:${card.id}`,
-                cardId: card.id,
-                size,
-                x: 0,
-                y: 0,
-                positions: [],
-                settings: {},
-              }}
-              contribution={card}
-              editing={false}
-              movable={false}
-              selected={false}
-              toolbarHidden
-              toolbarBelow={false}
-              toolbarStart={false}
-              onSelect={noop}
-              onMove={noop}
-              onResize={noop}
-              onOpenDialog={noop}
-            />
-          </div>
-        ) : null}
+        <div className="absolute inset-0 duration-300 animate-in fade-in motion-reduce:animate-none">
+          <CardFrame
+            scope={scope}
+            card={{
+              // One per size: cards keep per-instance state (a counter, a note being edited).
+              id: `preview:${size}:${card.id}`,
+              cardId: card.id,
+              size,
+              x: 0,
+              y: 0,
+              positions: [],
+              settings: {},
+            }}
+            contribution={card}
+            editing={false}
+            movable={false}
+            selected={false}
+            toolbarHidden
+            toolbarBelow={false}
+            toolbarStart={false}
+            onSelect={noop}
+            onMove={noop}
+            onResize={noop}
+            onOpenDialog={noop}
+            preview
+          />
+        </div>
       </div>
     </div>
   )
@@ -158,45 +155,29 @@ function SizeCarousel({
     observer.observe(element)
     return () => observer.disconnect()
   }
-  // At most one size is drawn live. It stays live while it slides away, and the size the
-  // carousel comes to rest on takes over (fading in over its empty card), so mounting a card never
-  // lands in the middle of a slide. A slide ends with `settle`, or with `reInit`, which jumps.
-  const [shown, setShown] = useState(size)
   const reduced = useReducedMotion()
   useEffect(() => {
     if (!api) return
-    const rest = () => {
-      const current = card.sizes[api.selectedScrollSnap()]
-      if (current) setShown(current)
-    }
     const select = () => {
       const next = card.sizes[api.selectedScrollSnap()]
       if (next) onSize(next)
       // Embla has no reduced-motion option: go straight to the slide instead of sliding.
       if (reduced && !api.internalEngine().dragHandler.pointerDown()) {
         api.scrollTo(api.selectedScrollSnap(), true)
-        rest()
       }
     }
     // A drag released in reduced motion lands on its slide at once too.
     const release = () => {
-      if (!reduced) return
-      api.scrollTo(api.selectedScrollSnap(), true)
-      rest()
+      if (reduced) api.scrollTo(api.selectedScrollSnap(), true)
     }
     api.on('select', select)
     api.on('pointerUp', release)
-    api.on('settle', rest)
-    api.on('reInit', rest)
     return () => {
       api.off('select', select)
       api.off('pointerUp', release)
-      api.off('settle', rest)
-      api.off('reInit', rest)
     }
   }, [api, card, onSize, reduced])
-  // The card's code and main data start loading as soon as it is picked, so it is ready (or
-  // nearly) when the first slide comes to rest.
+  // The card's code and main data start loading as soon as it is picked.
   const queryClient = useQueryClient()
   const modules = useModules()
   useEffect(() => {
@@ -221,9 +202,7 @@ function SizeCarousel({
               aria-label={s.toUpperCase()}
               className={cn('flex items-center justify-center p-6', paged && 'px-16 pb-16')}
             >
-              {fit ? (
-                <Preview scope={scope} card={card} size={s} fit={fit} live={s === shown} />
-              ) : null}
+              {fit ? <Preview scope={scope} card={card} size={s} fit={fit} /> : null}
             </CarouselItem>
           ))}
         </CarouselContent>
