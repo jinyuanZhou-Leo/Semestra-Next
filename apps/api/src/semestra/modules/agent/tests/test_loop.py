@@ -298,17 +298,16 @@ async def test_rejection_reason_goes_back_to_the_model(agent: Agent, model: Fake
     ] is None
 
 
-async def test_at_the_monthly_ai_limit_a_turn_goes_on_after_its_cards(
-    agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch
-):
-    """Owner 2026-11-30 ("跑完再停"): approving a card continues the turn the user started, so
-    it answers even though the limit was reached meanwhile; a new message is refused."""
+@pytest.fixture
+def limit(agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Each turn checks the monthly AI limit when it starts, as M06's `agent_model` does; append
+    to the list to reach it."""
     from semestra.modules.ai import usage_limit
 
-    reached = False
+    reached: list[bool] = []
 
     async def paused(ctx: Ctx) -> bool:
-        return reached
+        return bool(reached)
 
     monkeypatch.setattr(usage_limit, "counted", lambda ctx, r: True)
     monkeypatch.setattr(usage_limit, "paused", paused)
@@ -319,13 +318,21 @@ async def test_at_the_monthly_ai_limit_a_turn_goes_on_after_its_cards(
         yield model
 
     agent.app.state.agent.chat_model = checked
+    return reached
+
+
+async def test_at_the_monthly_ai_limit_a_turn_goes_on_after_its_cards(
+    agent: Agent, model: FakeModel, limit: list[bool]
+):
+    """Owner 2026-11-30 ("跑完再停"): approving a card continues the turn the user started, so
+    it answers even though the limit was reached meanwhile; a new message is refused."""
     program, course, lab = await agent.course_with_lab()
     session = await agent.session({"program_id": program["id"], "course_id": course["id"]})
     args = {"assessment_id": lab["id"], "points_earned": 18, "points_possible": 20}
     model.then(call("grading.assessment.update", args, text="Recording it."))
     [proposal] = events_named(await agent.send(session["id"], "I got 18/20"), "proposal")
 
-    reached = True
+    limit.append(True)
     model.then(say("Saved: 18/20 on Lab 3."))
     events = await agent.decide(session["id"], proposal["id"])
     assert "Saved" in texts(events)
@@ -333,6 +340,24 @@ async def test_at_the_monthly_ai_limit_a_turn_goes_on_after_its_cards(
 
     refused = await agent.send(session["id"], "and Lab 4?")
     assert events_named(refused, "error")[0]["code"] == "ai.usage_limit_reached"
+
+
+async def test_at_the_monthly_ai_limit_a_paused_turn_goes_on(
+    agent: Agent, model: FakeModel, limit: list[bool]
+):
+    """ "Continue" after the pause on a repeated call goes on with the turn the user started."""
+    program = await agent.program()
+    session = await agent.session()
+    same = call("academics.term.list", {"program_id": program["id"]})
+    model.then(same, same, same, same, same, say("I was stuck."))
+    events = await agent.send(session["id"], "terms")
+    assert events_named(events, "paused")[0]["reason"] == "loop"
+
+    limit.append(True)
+    model.then(say("Here they are."))
+    events = await agent.resume(session["id"])
+    assert texts(events).endswith("Here they are.")
+    assert not events_named(events, "error")
 
 
 ASK = {

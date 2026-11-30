@@ -637,8 +637,8 @@ async def generate(
 ) -> AsyncIterator[Event]:
     """Runs the model until it answers, pauses on proposals or at the limit, or is stopped. A
     history ending in decided proposals is resumed first. `resumed`: the turn goes on after the
-    user decided its cards, the same work they started, so the monthly AI limit checked at its
-    start does not stop it now (M06 §7.1)."""
+    user decided its cards or after a pause, the same work they started, so the monthly AI
+    limit checked at its start does not stop it now (M06 §7.1)."""
     try:
         with ai.usage_limit.admitted() if resumed else nullcontext():
             async for item in _generate(state, user_id, session_id, cancel):
