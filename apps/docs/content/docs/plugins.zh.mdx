@@ -53,7 +53,6 @@ export default defineModule({
     headerActions: ...,        // 卡片头部操作（计数器的"重置"），由宿主在悬停时显示
     keepTitleWhenSmall: true,  // 可选：s 尺寸也保留标题行（默认隐藏）
     bleed: true,               // 可选：内容铺满卡片，任何尺寸都没有标题行
-    preview: false,            // 可选：内容依赖卡片自己存的数据、添加前无法显示时设置，“添加卡片”里预览为带图标的空卡片
   }],
   settingsSections: [{ id, level: 'account', pluginId, title, order, namespace: 'plugin.hello-note' }],
   statusItems: [{ id, order, load: () => import('./status').then((line) => line.useStatus) }],   // 侧边栏状态条（番茄钟用它显示进行中的计时）
@@ -69,7 +68,8 @@ export default defineModule({
 
 ### 3.2 卡片组件
 
-- Props：`{ scope, instanceId, size, settings }`。`settings` 是宿主用设置的 `schema` 解析后的结果，所以每个字段给默认值，旧卡片才不会因为新增字段而解析失败。
+- Props：`{ scope, instanceId, size, settings, preview }`。`settings` 是宿主用设置的 `schema` 解析后的结果，所以每个字段给默认值，旧卡片才不会因为新增字段而解析失败。
+- “添加卡片”会用本页数据画出卡片的每个尺寸，这时 `preview` 为 `true`、实例还不存在：依赖自己存的数据的卡片（如习惯打卡）要画成刚添加时的样子，不请求也不保存自己的数据。
 - **每个声明的尺寸都要有设计**。s 只放最少的信息和一个主操作；不要用缩放凑合。测试里遍历所有尺寸渲染。
 - s 尺寸下宿主会隐藏标题行，把整张卡片留给内容（编辑 Board 时标题会回来），所以内容的第一行要能说明这是什么：计数器的名称、时钟的城市、"专注"。只有内容做不到时才设 `keepTitleWhenSmall`。
 - 本身就是一块表面的卡片（便签）设 `bleed`：宿主去掉内边距和所有尺寸的标题行，背景由卡片自己画。

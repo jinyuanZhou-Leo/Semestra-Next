@@ -1,4 +1,5 @@
 import { Check } from 'lucide-react'
+import type { HabitStreakGet } from '@semestra/api-client'
 import { useState } from 'react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
 import type { CardProps } from '@/app/extensions'
@@ -11,21 +12,54 @@ import { Ring } from '@/components/Ring'
 import { HISTORY_WEEKS, columnsRange } from './grid'
 import { HabitHistory } from './HabitHistory'
 import { HabitIcon } from './icons'
-import { useHabitCheckins, useHabitStats } from './queries'
+import { useHabitCheckins, useHabitStats, useProgramHabitDay } from './queries'
 import type { HabitSettings } from './schema'
 import { useCheckinFlow } from './useCheckinFlow'
 
 const RING = { s: 'size-20', m: 'size-20', l: 'size-24' } as const
 
 /**
+ * A habit just added, nothing checked in yet: what "Add card" shows (`CardProps.preview`). The
+ * day and week start are the Program's, as the backend gives them.
+ */
+function newHabit(
+  settings: HabitSettings,
+  day: { today: string; week_start: 1 | 7 },
+): HabitStreakGet {
+  const weekly = settings.goal === 'weekly'
+  return {
+    goal: settings.goal,
+    weekly_target: settings.weekly_target,
+    current_streak: 0,
+    longest_streak: 0,
+    total: 0,
+    period_done: 0,
+    period_target: weekly ? settings.weekly_target : 1,
+    today: day.today,
+    week_start: day.week_start,
+    checked_today: false,
+  }
+}
+
+/**
  * Habit (M14 §2): the ring shows the current day's or week's progress and is the one place to
  * check in today; at m and l the card also shows the past weeks, read-only.
  */
-export default function HabitRingCard({ instanceId, size, settings }: CardProps<HabitSettings>) {
+export default function HabitRingCard({
+  scope,
+  instanceId,
+  size,
+  settings,
+  preview,
+}: CardProps<HabitSettings>) {
   const fit = size === 'l' || size === 'xl' ? 'l' : size
-  const stats = useHabitStats(instanceId, settings).data
+  const loaded = useHabitStats(instanceId, settings, !preview).data
+  const day = useProgramHabitDay(scope.programId, preview === true).data
+  const stats = preview ? (day ? newHabit(settings, day) : undefined) : loaded
   const range =
-    stats && fit !== 's' ? columnsRange(stats.today, stats.week_start, HISTORY_WEEKS) : null
+    stats && fit !== 's' && !preview
+      ? columnsRange(stats.today, stats.week_start, HISTORY_WEEKS)
+      : null
   const checked = new Set(useHabitCheckins(instanceId, range).data?.items ?? [])
   const [burst, setBurst] = useState(false)
   const { press, dialog, pending } = useCheckinFlow(instanceId, settings, {

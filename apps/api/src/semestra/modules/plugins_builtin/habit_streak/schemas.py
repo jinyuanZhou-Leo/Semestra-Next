@@ -87,3 +87,5 @@ class HabitSummary(BaseModel):
 
 class HabitList(BaseModel):
     items: list[HabitSummary]
+    today: dt.date = Field(description="Today in the Program's time zone")
+    week_start: Literal[1, 7] = Field(description="First day of the week: 1 Monday, 7 Sunday")

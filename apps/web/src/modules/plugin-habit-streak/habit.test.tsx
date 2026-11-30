@@ -185,3 +185,27 @@ test('on a phone Today checks a habit in with one tap and asks before taking it 
   await userEvent.click(within(confirm).getByRole('button', { name: 'Remove check-in' }))
   await waitFor(() => expect(toggles).toEqual(['2026-01-15', '2026-01-15']))
 })
+
+test('"Add card" draws a new habit on the Program\'s day without reading the instance', async () => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    DOMRect.fromRect({ width: 5 * 13 - 3, height: 100 }),
+  )
+  // Only the Program's habit list is answered: a read of the (not yet existing) instance fails.
+  server.use(
+    http.get(`${API}/programs/p1/habits`, () =>
+      HttpResponse.json({ items: [], today: '2026-01-15', week_start: 1 }),
+    ),
+  )
+  renderWithQuery(
+    <HabitRingCard
+      scope={scope}
+      instanceId="preview:m:habit.ring"
+      size="m"
+      settings={settings}
+      preview
+    />,
+  )
+  expect(await screen.findByText('Last 5 weeks: 0 check-ins')).toBeInTheDocument()
+  expect(screen.getByTitle('Jan 15, 2026: not done')).toBeInTheDocument()
+  vi.restoreAllMocks()
+})

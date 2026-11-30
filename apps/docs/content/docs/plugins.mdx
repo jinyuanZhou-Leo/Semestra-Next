@@ -63,7 +63,6 @@ export default defineModule({
     headerActions: ...,        // card header actions (the counter's "reset"); the host shows them on hover
     keepTitleWhenSmall: true,  // optional: keep the title row at size s (hidden by default)
     bleed: true,               // optional: content fills the card edge to edge, no title row at any size
-    preview: false,            // optional: the content needs the card's own saved data, so "Add card" previews it as an empty card with its icon
   }],
   settingsSections: [{ id, level: 'account', pluginId, title, order, namespace: 'plugin.hello-note' }],
   statusItems: [{ id, order, load: () => import('./status').then((line) => line.useStatus) }],   // sidebar status bar (Pomodoro shows the running timer here)
@@ -99,9 +98,12 @@ export default defineModule({
 
 ### 3.2 Card components
 
-- Props: `{ scope, instanceId, size, settings }`. `settings` is what the host parsed with
+- Props: `{ scope, instanceId, size, settings, preview }`. `settings` is what the host parsed with
   the settings `schema`, so give every field a default; otherwise old cards fail to parse when a
   field is added.
+- "Add card" draws every size of the card with the page's data. Then `preview` is `true` and the
+  instance doesn't exist yet: a card that depends on data of its own (like the habit tracker)
+  draws itself as newly added, without fetching or saving that data.
 - **Every declared size needs a design.** Size s holds the least information and one main
   action; do not just scale things down. Tests render every size.
 - At size s the host hides the title row to give the content the whole card (it comes back while

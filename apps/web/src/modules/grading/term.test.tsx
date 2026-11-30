@@ -261,7 +261,8 @@ test('the Upcoming card asks the server for the scope in one request', async () 
   expect(await screen.findByText('Due first')).toBeInTheDocument()
   expect(seen).toHaveLength(1)
   expect(seen[0]?.get('course_id')).toBe('c1')
-  expect(seen[0]?.get('limit')).toBe('4')
+  // The same request at every size (each shows as many as fit), so sizes share it.
+  expect(seen[0]?.get('limit')).toBe('8')
 })
 
 test('the planned figures stay on screen while the next simulation runs', async () => {

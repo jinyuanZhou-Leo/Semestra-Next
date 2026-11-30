@@ -44,8 +44,10 @@ export default function WeekCard({ scope, size }: CardProps) {
   const today = tz ? todayIn(tz) : ''
   // The grid places items by weekday, so no weekday may show twice: without weekends that is at
   // most five days, looking a few days further ahead to skip the weekend.
-  const count = Math.min(size === 'xl' ? DAYS.xl : DAYS.l, settings.show_weekends ? 7 : 5)
-  const span = settings.show_weekends ? count : count + 2
+  const most = settings.show_weekends ? 7 : 5
+  const count = Math.min(size === 'xl' ? DAYS.xl : DAYS.l, most)
+  // Read for the widest size, so every size of the card shares one request.
+  const span = Math.min(DAYS.xl, most) + (settings.show_weekends ? 0 : 2)
   const start = today ? plusDays(today, -1) : ''
   const occurrences = useOccurrences(
     scope.programId,

@@ -10354,11 +10354,28 @@ export const HabitListSchema = {
             },
             type: 'array',
             title: 'Items'
+        },
+        today: {
+            type: 'string',
+            format: 'date',
+            title: 'Today',
+            description: 'Today in the Program\'s time zone'
+        },
+        week_start: {
+            type: 'integer',
+            enum: [
+                1,
+                7
+            ],
+            title: 'Week Start',
+            description: 'First day of the week: 1 Monday, 7 Sunday'
         }
     },
     type: 'object',
     required: [
-        'items'
+        'items',
+        'today',
+        'week_start'
     ],
     title: 'HabitList'
 } as const;
