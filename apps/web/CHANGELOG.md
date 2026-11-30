@@ -1,5 +1,132 @@
 # @semestra/web
 
+## 2.9.0
+
+### Minor Changes
+
+- 6533749: <!-- area: overview -->
+  <!-- improved -->
+  <!-- en -->
+  Add card now shows a live preview of each card with this page's data. Swipe through its sizes and add it at the one you want.
+  <!-- zh -->
+  添加卡片时可以用本页数据实时预览，左右滑动切换尺寸，选好后直接添加。
+- 1bb63dc: <!-- area: ai -->
+  <!-- en -->
+  Set a monthly AI spending limit. Once it is reached, background AI work pauses until next month, while everything you start yourself keeps working.
+  <!-- zh -->
+  可设置每月 AI 费用上限。达到后，后台 AI 工作暂停至下月，你主动发起的操作不受影响。
+- d514a1c: <!-- area: canvas -->
+  <!-- en -->
+  When an announcement moves a deadline, a class or an exam, the change is listed in the sync status for you to review and import.
+  <!-- zh -->
+  公告中提到截止时间、上课或考试的变化时，会列在同步状态中，核对后即可导入。
+- df427db: <!-- area: calendar -->
+  <!-- en -->
+  Filter the calendar by class type, such as showing only lectures.
+  <!-- zh -->
+  日历可以按课程类型筛选，例如只显示讲座。
+- 2142a14: <!-- area: notifications -->
+  <!-- improved -->
+  <!-- en -->
+  The daily summary now names your first class, the tasks due today and upcoming exams, and reminders for LMS assignments note when you haven't submitted yet.
+  <!-- zh -->
+  每日摘要会列出第一节课、今天到期的待办和近期的考试；LMS 作业的截止提醒会注明尚未提交。
+- 06f733b: <!-- area: imports -->
+  <!-- en -->
+  Drag a syllabus onto a course's gradebook or overview, or a calendar file or timetable screenshot onto its schedule, to start importing it.
+  <!-- zh -->
+  把课程大纲拖到课程的成绩册或概览上，或把日历文件、课表截图拖到课表上，即可开始导入。
+- 2ddaf0e: <!-- area: imports -->
+  <!-- en -->
+  Importing a syllabus or text again shows changed tasks and events as updates, with each old and new value to accept or leave out.
+  <!-- zh -->
+  再次导入大纲或文字时，有变化的待办和事件显示为更新，逐项列出旧值和新值，可分别决定是否采用。
+- 5fdf01f: <!-- area: notifications -->
+  <!-- improved -->
+  <!-- en -->
+  Canvas calendar events, such as tutorials, office hours and exams, now get reminders like your own events.
+  <!-- zh -->
+  Canvas 日历上的辅导课、答疑时间和考试等事件，现在会和你自己的事件一样发出提醒。
+- 749dd03: <!-- area: calendar -->
+  <!-- en -->
+  Office hours are now a class type: weekly office hours from a syllabus are imported into the timetable alongside lectures and tutorials.
+  <!-- zh -->
+  新增“答疑时间”课程类型：课程大纲里每周的答疑时间会与讲座、辅导课一同导入课表。
+- db80378: <!-- area: general -->
+  <!-- en -->
+  Search tasks, assessments and files from the command palette (⌘K), grouped by kind.
+  <!-- zh -->
+  命令面板（⌘K）可以搜索待办、考核和文件，结果按类型分组。
+- e5265f3: <!-- area: tasks -->
+  <!-- en -->
+  Paste an announcement or email into a new task to import the deadlines and events in it, checked before they're added.
+  <!-- zh -->
+  把公告或邮件粘贴到新待办里，即可导入其中的截止日期和日程，核对后再添加。
+- 6c05c73: <!-- area: courses -->
+  <!-- en -->
+  On a phone, a new Courses tab shows your GPA and this term's courses; each course opens its overview, grades, files and announcements, and notifications open there.
+  <!-- zh -->
+  手机上新增“课程”标签，可以查看 GPA 和本学期的课程；点开课程即可查看概览、成绩、文件和公告，通知也会直接打开对应页面。
+- 5050b51: <!-- area: plugins -->
+  <!-- en -->
+  On a phone, Today lists your habits so you can check them in with a tap.
+  <!-- zh -->
+  手机上的“今天”会列出习惯，点一下即可打卡。
+- ca94a2f: <!-- area: canvas -->
+  <!-- en -->
+  On a phone, the Courses tab shows the LMS sync status, where you can sync now and handle pending changes.
+  <!-- zh -->
+  手机上的“课程”标签显示 LMS 同步状态，可以立即同步并处理待确认的变更。
+- a00fbe7: <!-- area: overview -->
+  <!-- en -->
+  On a phone, Today has a week strip on top: swipe through weeks and tap a day to see its classes, events and tasks.
+  <!-- zh -->
+  手机上的“今天”顶部新增周条，可以左右滑动翻看各周，点任意一天查看当天的课程、事件和待办。
+- 2227f1c: <!-- area: tasks -->
+  <!-- en -->
+  Tasks can repeat daily, weekly, monthly or on a custom schedule; completing one adds the next. Repeats also sync with Apple Reminders.
+  <!-- zh -->
+  待办可以按天、周、月或自定义规则重复，完成一条后自动出现下一条；重复也会与 Apple 提醒事项同步。
+- 57e93c1: <!-- area: sem -->
+  <!-- en -->
+  When Sem applies an import that differs from what you already have, you can choose item by item whether to keep it or take the import.
+  <!-- zh -->
+  Sem 应用导入时，与已有内容不同的部分可逐项选择保留或采用导入的内容。
+- 6f8d4d8: <!-- area: general -->
+  <!-- en -->
+  One color picker everywhere, with clearer colors that are easier to tell apart, a built-in custom color panel, and more colors for grade categories, habits and sticky notes.
+  <!-- zh -->
+  全应用统一的颜色选择：颜色更分明、易于区分，新增应用内自定义取色面板，成绩分类、习惯和便签也有了更多颜色。
+
+### Patch Changes
+
+- 6533749: <!-- area: general -->
+  <!-- en -->
+  Long dialogs now fit the window and scroll smoothly between their title and buttons.
+  <!-- zh -->
+  较长的对话框不再超出窗口，内容在标题与按钮之间平滑滚动。
+- 405eb0b: <!-- area: tasks -->
+  <!-- en -->
+  Long course and page menus scroll cleanly inside the menu, and the task row now has a single, larger more button with the flag action inside it.
+  <!-- zh -->
+  较长的课程与页面菜单滚动更自然；待办行右侧只保留一个更大的「更多」按钮，标记操作收入其中。
+- db80378: <!-- area: general -->
+  <!-- en -->
+  In the command palette, Enter opens the best match instead of asking Sem when results arrive after you type.
+  <!-- zh -->
+  命令面板里结果稍后出现时，回车会打开最匹配的一项，而不是去问 Sem。
+- e9d40eb: <!-- area: imports -->
+  <!-- en -->
+  On a phone, opening an import's notification now reminds you to review it on a computer.
+  <!-- zh -->
+  在手机上打开导入通知时，会提示到电脑上审核。
+- 4814b57: <!-- area: general -->
+  <!-- en -->
+  Picking days of the week now looks and works the same everywhere, in the order your week starts.
+  <!-- zh -->
+  各处选择星期的方式统一，顺序跟随一周起始日。
+- @semestra/api-client@2.9.0
+
 ## 2.8.0
 
 ### Minor Changes
