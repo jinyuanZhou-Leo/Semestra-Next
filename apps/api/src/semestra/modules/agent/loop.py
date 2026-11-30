@@ -10,10 +10,10 @@ message is stored as soon as it is complete (`store.Store`), so a stopped or fai
 what was said. Each step opens its own short database session; the model streams outside any
 transaction.
 
-Per user message the model gets `TOOL_CALL_LIMIT` tool calls and `REQUEST_LIMIT` requests,
-counted across approvals. At the limit, or when it repeats one call `REPEAT_PAUSE` times, the
-extra calls are not run, the model answers once more without tools (what is done, what is left)
-and the turn pauses: the user can press Continue (`decisions.continue_turn`).
+Tool calls are not capped: a response may hold any number of them. Per user message the model gets
+`REQUEST_LIMIT` requests, counted across approvals. At that limit, or when it repeats one call
+`REPEAT_PAUSE` times, the model answers once more without tools (what is done, what is left) and
+the turn pauses: the user can press Continue (`decisions.continue_turn`).
 """
 
 import asyncio
@@ -95,7 +95,6 @@ from semestra.modules.ai import Message, wrap_untrusted
 
 log = structlog.get_logger()
 
-TOOL_CALL_LIMIT = 30
 REQUEST_LIMIT = 50
 REPEAT_BLOCK = 3  # the same call with the same arguments this many times in a row: not run
 REPEAT_PAUSE = 5  # ... this many times: the turn pauses as at the limit
@@ -104,9 +103,8 @@ TITLE_MAX_CHARS = 20
 
 PAUSE_NOTES: dict[str, str] = {
     "tool_limit": (
-        "You reached the limit of tool calls or model requests for this message, so the turn "
-        "was paused. Calls whose result is agent.tool_limit_reached were not run; every other "
-        "result above is what really happened. Do not call tools now. Going only by those "
+        "You reached the limit of model requests for this message, so the turn was paused. "
+        "Every result above is what really happened. Do not call tools now. Going only by those "
         "results, tell the user in a few sentences what is saved (changes that succeeded), what "
         "is still a draft or not done, and what you are unsure of. They can press Continue to "
         "let you go on."
@@ -303,14 +301,10 @@ class _Hooks(AbstractCapability[Turn]):
     ) -> dict[str, Any]:
         turn = ctx.deps
         if ctx.tool_call_approved:
-            return args  # counted when it was proposed
+            return args  # checked when it was proposed
         counters = turn.counters
         if counters.pause == "loop":  # the rest of the batch that repeated itself
             raise _skipped(turn, call, "agent.repeated_call", paused=True)
-        if counters.pause is not None:
-            left = max(0, TOOL_CALL_LIMIT - counters.tool_calls)
-            raise _skipped(turn, call, "agent.tool_limit_reached", limit=TOOL_CALL_LIMIT, left=left)
-        counters.tool_calls += 1
         key = f"{call.tool_name} {history.args_json(args)}"
         counters.repeats = counters.repeats + 1 if key == counters.last_call else 1
         counters.last_call = key
@@ -367,21 +361,6 @@ class _Hooks(AbstractCapability[Turn]):
                 names = [*(result.tools or []), *(tools.tool_name(t) for t in skill.tools)]
                 result.tools = list(dict.fromkeys(names))
         return result
-
-    async def after_model_request(
-        self,
-        ctx: RunContext[Turn],
-        *,
-        request_context: ModelRequestContext,
-        response: ModelResponse,
-    ) -> ModelResponse:
-        # A batch that does not fit in what is left of the limit runs not at all rather than in
-        # part: half a batch done is hard for the model (and the user) to tell apart.
-        counters = ctx.deps.counters
-        batch = sum(isinstance(p, ToolCallPart) for p in response.parts)
-        if counters.pause is None and counters.tool_calls + batch > TOOL_CALL_LIMIT:
-            counters.pause = "tool_limit"
-        return response
 
     async def before_model_request(
         self, ctx: RunContext[Turn], request_context: ModelRequestContext

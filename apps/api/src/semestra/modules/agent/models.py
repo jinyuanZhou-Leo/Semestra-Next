@@ -28,7 +28,7 @@ class AgentSession(Base, OwnedMixin):
     # When Auto Dream last read the conversation for memories (`memory.dream`).
     memory_processed_at: Mapped[datetime | None] = mapped_column(default=None)
     # {summary: str | None, summarized_until: message id | None,
-    #  turn: {tool_calls, requests, last_call, repeats} (see `loop.Counters`),
+    #  turn: {requests, last_call, repeats} (see `loop.Counters`),
     #  memory: the memories as the conversation started (`memory.snapshot`)}
     state: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column()

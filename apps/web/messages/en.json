@@ -2012,7 +2012,6 @@
   "assistant_field_import_items": "Items",
   "assistant_field_items": "Items",
   "error_agent_busy": "Sem is still answering. Try again in a moment.",
-  "error_agent_tool_limit_reached": "Skipped: Sem reached the step limit for this message.",
   "error_agent_repeated_call": "Skipped: Sem repeated the same step several times.",
   "error_agent_stopped": "Stopped: this action didn't run, or was cancelled when you stopped Sem.",
   "error_agent_not_paused": "There is nothing to continue.",

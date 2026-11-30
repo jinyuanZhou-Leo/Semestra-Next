@@ -23,11 +23,11 @@ PauseReason = Literal["tool_limit", "loop"]
 class Counters:
     """Per user message, kept in `session.state["turn"]` across approvals; Continue resets it."""
 
-    tool_calls: int = 0
     requests: int = 0
     last_call: str | None = None
     repeats: int = 0
-    # Set at the limit or on a loop: a run resumed after approvals goes straight to the answer.
+    # Set at the request limit or on a loop: a run resumed after approvals goes straight to the
+    # answer.
     pause: PauseReason | None = None
 
     @classmethod
