@@ -140,6 +140,10 @@ beforeEach(() => {
   server.use(
     http.get(`${API}/ai/status`, () => HttpResponse.json({ items: [] })),
     http.post(`${API}/me/ui-state\\:get`, () => HttpResponse.json({ items: {} })),
+    http.get(`${API}/programs/p1/terms`, () => HttpResponse.json({ items: [] })),
+    http.get(`${API}/courses/c1`, () =>
+      HttpResponse.json(course({ id: 'c1', code: 'APS105H1', term_ids: ['t1'] })),
+    ),
     http.get(`${API}/courses/c1/files\\:organize`, () =>
       HttpResponse.json({ job: null, plan: null }),
     ),
@@ -1169,6 +1173,42 @@ test('the back button follows the browser history, so the two never disagree', a
   await user.click(screen.getByRole('button', { name: 'Back' }))
   await waitFor(() => expect(router.state.location.search).toEqual({}))
   expect(screen.getByRole('button', { name: 'Back' })).toHaveAttribute('aria-disabled', 'true')
+})
+
+test('a search in a folder covers its subfolders, and can widen to the course', async () => {
+  items = [
+    item({ id: 'i1', display_name: 'notes a.pdf', folder_id: 'f2' }),
+    item({ id: 'i2', display_name: 'notes b.pdf', folder_id: 'f3' }),
+  ]
+  server.use(
+    http.get(`${API}/courses/c1/files`, () =>
+      HttpResponse.json({
+        folders: [
+          makeFolder('f1', 'Week 1'),
+          makeFolder('f2', 'Slides', 'f1'),
+          makeFolder('f3', 'Week 2'),
+        ],
+        items,
+        next_cursor: null,
+      }),
+    ),
+  )
+  const user = userEvent.setup()
+  mount()
+  await user.click(await screen.findByRole('button', { name: 'Week 1' }))
+  await user.type(screen.getByRole('searchbox'), 'notes')
+  const scopes = screen.getByRole('group', { name: 'Search in' })
+  expect(within(scopes).getByRole('button', { name: 'Week 1' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  expect(await screen.findByText('Week 1 › Slides')).toBeInTheDocument()
+  expect(screen.queryByText('Week 2')).not.toBeInTheDocument()
+  await waitFor(() => expect(searches.at(-1)).toMatchObject({ folder_id: 'f1' }))
+
+  await user.click(within(scopes).getByRole('button', { name: 'APS105H1' }))
+  expect(await screen.findByText('Week 2')).toBeInTheDocument()
+  await waitFor(() => expect(searches.at(-1)).toMatchObject({ folder_id: null }))
 })
 
 test('going up clears a search so the folder it opens is what shows', async () => {
