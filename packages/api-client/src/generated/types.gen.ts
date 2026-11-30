@@ -10629,6 +10629,12 @@ export type SearchInputBody = {
      */
     course_ids?: Array<string> | null;
     /**
+     * Folder Id
+     *
+     * Only the files in this folder and its subfolders
+     */
+    folder_id?: string | null;
+    /**
      * Item Ids
      *
      * Only these files (from files.item.list)

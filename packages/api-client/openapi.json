@@ -6879,7 +6879,7 @@
           "files"
         ],
         "summary": "Search what the course files say.",
-        "description": "Use to answer questions about course content (syllabus rules, dates, lecture\nmaterial): finds the passages of the user's files that match, with page numbers. Narrow it with\ncourse_ids or term_id. Quote results with their citation_id. If pending_items is not empty, some\nfiles are still being processed; if unindexed_items is not empty, those files are not indexed yet\n(tell the user they can index them with \"Index\" in the file list); if unreadable_items is not\nempty, those files could not be read at all. In all these cases tell the user the answer may be\nincomplete. Pages in visual_pages have handwriting, a large figure or a scan, and their text may\nmiss some of it: if you can view pages (view_pages), look at the ones the answer depends on; if you\ncannot, tell the user once that those pages are handwritten or drawn and the answer may be\nincomplete. Do not use to find a file by its name; use files.item.list.",
+        "description": "Use to answer questions about course content (syllabus rules, dates, lecture\nmaterial): finds the passages of the user's files that match, with page numbers. Narrow it with\ncourse_ids, term_id or folder_id (a folder and its subfolders). Quote results with their\ncitation_id. If pending_items is not empty, some files are still being processed; if unindexed_items is not empty, those files are not indexed yet\n(tell the user they can index them with \"Index\" in the file list); if unreadable_items is not\nempty, those files could not be read at all. In all these cases tell the user the answer may be\nincomplete. Pages in visual_pages have handwriting, a large figure or a scan, and their text may\nmiss some of it: if you can view pages (view_pages), look at the ones the answer depends on; if you\ncannot, tell the user once that those pages are handwritten or drawn and the answer may be\nincomplete. Do not use to find a file by its name; use files.item.list.",
         "operationId": "filesDocumentSearch",
         "security": [
           {
@@ -39071,6 +39071,20 @@
             ],
             "title": "Course Ids",
             "description": "Only these courses"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id",
+            "description": "Only the files in this folder and its subfolders"
           },
           "item_ids": {
             "anyOf": [

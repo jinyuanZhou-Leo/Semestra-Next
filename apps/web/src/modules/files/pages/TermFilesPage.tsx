@@ -16,7 +16,7 @@ import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
 import { inkColor } from '@/lib/subject-color'
 import { courseColor, courseLabel } from '@/modules/academics/color'
-import { coursesOfTerm, useCourses } from '@/modules/academics/queries'
+import { coursesOfTerm, useCourses, useTerms } from '@/modules/academics/queries'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
@@ -41,7 +41,7 @@ import { DROP_TARGET, type DropTargets, dropTargetProps } from '../hooks'
 import { FilesNavBar, FilesNavProvider } from '../components/FilesNav'
 import { type FilesLocation, useFilesLocation, usePreviewLocation } from '../location'
 import { courseFilesOptions, useCourseFiles } from '../queries'
-import { CourseFiles } from './CourseFilesPage'
+import { CourseFiles, type TermScope } from './CourseFilesPage'
 
 const NOOP = () => {}
 
@@ -76,6 +76,7 @@ function TermFiles({
   courses: Course[]
 }) {
   const location = useFilesLocation()
+  const termName = useTerms(programId).data?.items.find((t) => t.id === termId)?.name ?? ''
   // One upload queue for the whole page: its panel and duplicate question stay up when the
   // student opens a course or goes back to the courses mid-upload.
   const uploads = useUploads()
@@ -106,6 +107,13 @@ function TermFiles({
           key={course.id}
           course={course}
           programId={programId}
+          term={{
+            id: termId,
+            name: termName,
+            courses,
+            openFolder: (courseId, folderId) =>
+              location.go({ course: courseId, folder: folderId, file: null }),
+          }}
           uploads={uploads}
           back={() => location.go({ course: null, folder: null, file: null })}
         />
@@ -127,11 +135,13 @@ function TermFiles({
 function OpenCourse({
   course,
   programId,
+  term,
   uploads,
   back,
 }: {
   course: Course
   programId: string
+  term: TermScope
   uploads: Uploads
   back: () => void
 }) {
@@ -144,6 +154,7 @@ function OpenCourse({
           programId={programId}
           name={courseLabel(course)}
           up={{ label: m.files_all_courses(), onClick: back }}
+          term={term}
           uploads={uploads}
         />
       )}

@@ -1,6 +1,6 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueries } from '@tanstack/react-query'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
-import type { FilesItemList, ItemOut } from '@semestra/api-client'
+import type { Course, FilesItemList, ItemOut } from '@semestra/api-client'
 import {
   Download,
   FolderInput,
@@ -19,6 +19,10 @@ import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
+import { SEGMENT, SEGMENTED } from '@/lib/segmented'
+import { cn } from '@/lib/utils'
+import { courseLabel } from '@/modules/academics/color'
+import { useCourse } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import {
   Breadcrumb,
@@ -47,6 +51,7 @@ import {
 import { RowSelectionContext, useRowSelection } from '@/components/row-selection'
 import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
+import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useExternalLink } from '@/components/ExternalLink'
 import { FilesNavBar, FilesNavProvider } from '../components/FilesNav'
@@ -70,7 +75,7 @@ import { matchNames } from '../search-names'
 import { useDebounced } from '@/hooks/use-debounced'
 import { useFileDrop } from '@/lib/file-drop'
 import { useFilesLocation, usePreviewLocation } from '../location'
-import { downloadTarget, useCourseFiles } from '../queries'
+import { courseFilesOptions, downloadTarget, useCourseFiles } from '../queries'
 import { downloadArchive } from '../download'
 
 /** The `files` page of a course (M07 §6.1). */
@@ -87,9 +92,22 @@ export default function CourseFilesPage({ scope }: PageProps) {
   )
 }
 
+/** The term a course is opened from on the term's files page, which a search can widen to. */
+export type TermScope = {
+  id: string
+  name: string
+  courses: readonly Course[]
+  /** Opens a folder of another course of the term. */
+  openFolder: (courseId: string, folderId: string) => void
+}
+
+/** Where a search looks (M07 §6.1): the folder shown, the course, or on a term page the term. */
+type SearchScope = 'folder' | 'course' | 'term'
+
 /**
  * A course's files with its folders, searching and uploads. On the term page it is one course
- * folder: `name` is the course's crumb and `up` the crumb before it, back to the courses.
+ * folder: `name` is the course's crumb, `up` the crumb before it, back to the courses, and `term`
+ * the term a search can widen to.
  */
 export function CourseFiles({
   list,
@@ -97,6 +115,7 @@ export function CourseFiles({
   programId,
   name,
   up,
+  term,
   uploads: shared,
 }: {
   list: FilesItemList
@@ -104,6 +123,7 @@ export function CourseFiles({
   programId: string
   name?: string
   up?: { label: string; onClick: () => void }
+  term?: TermScope
   /** Uploads owned by the term page, so they outlive leaving this course. */
   uploads?: Uploads
 }) {
@@ -111,6 +131,9 @@ export function CourseFiles({
   const [view] = useUiPref<'list' | 'grid'>('files.view', 'list')
   const location = useFilesLocation()
   const [search, setSearch] = useState('')
+  // The scope picked for this search; a new search starts where the student is.
+  const [picked, setPicked] = useState<SearchScope | null>(null)
+  const course = useCourse(courseId, { enabled: name === undefined }).data
   const action = useDialogTarget<ItemAction>()
   const preview = usePreviewLocation(location)
   const link = useExternalLink()
@@ -135,7 +158,30 @@ export function CourseFiles({
   }
   const trailIds = trail.map((crumb) => crumb.id)
   if (trailIds.join('/') !== path.join('/')) setPath(trailIds)
-  const fileGone = location.file !== null && !list.items.some((i) => i.id === location.file)
+  const searching = search.trim().length > 0
+  if (!searching && picked !== null) setPicked(null)
+  const scopes: SearchScope[] = [
+    ...(folder ? ['folder' as const] : []),
+    'course',
+    ...(term ? ['term' as const] : []),
+  ]
+  const searchScope = picked !== null && scopes.includes(picked) ? picked : (scopes[0] ?? 'course')
+  const scopeLabels: Record<SearchScope, string> = {
+    folder: folder?.name ?? '',
+    course: name ?? (course ? courseLabel(course) : m.files_all_files()),
+    term: term?.name ?? '',
+  }
+  // The term's other courses, only while the search covers the term.
+  const termLists = useQueries({
+    queries: (searchScope === 'term' && term ? term.courses : []).map((c) =>
+      courseFilesOptions(c.id),
+    ),
+  })
+  const termFiles = termLists.flatMap((q) => (q.data ? [q.data] : []))
+  // A file found elsewhere in the term is previewed here too.
+  const fileGone =
+    location.file !== null &&
+    ![list, ...termFiles].some((l) => l.items.some((i) => i.id === location.file))
   const folderGone = location.folder !== currentId
   useEffect(() => {
     if (folderGone || fileGone)
@@ -151,8 +197,15 @@ export function CourseFiles({
   const [dropFolderId, setDropFolderId] = useState<string | null>(null)
 
   const query = useDebounced(search, 300)
-  const searching = search.trim().length > 0
-  const contentSearch = useContentSearch(programId, query, { courseIds: [courseId] })
+  const contentSearch = useContentSearch(
+    programId,
+    query,
+    searchScope === 'term' && term
+      ? { termId: term.id }
+      : searchScope === 'folder' && currentId
+        ? { courseIds: [courseId], folderId: currentId }
+        : { courseIds: [courseId] },
+  )
 
   const childFolders = list.folders.filter((f) => f.parent_id === currentId)
   const childItems = list.items.filter((i) => i.folder_id === currentId)
@@ -176,7 +229,11 @@ export function CourseFiles({
   const archive = useMutation({ mutationFn: downloadArchive, onError: toastError })
 
   const needle = search.trim()
-  const names = matchNames(needle, [list])
+  const names =
+    searchScope === 'term'
+      ? matchNames(needle, termFiles)
+      : matchNames(needle, [list], searchScope === 'folder' ? currentId : null)
+  const termCourses = new Map(term?.courses.map((c) => [c.id, c]))
 
   const open = (item: ItemOut) => {
     if (item.kind === 'link' && item.url) link.open(item.url)
@@ -333,7 +390,29 @@ export function CourseFiles({
               up={folder ? () => setFolderId(folder.parent_id) : (up?.onClick ?? null)}
               onNavigate={() => setSearch('')}
             />
-            {searching ? (
+            {searching && scopes.length > 1 ? (
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="shrink-0 text-sm text-muted-foreground">
+                  {m.files_search_scope()}
+                </span>
+                <ToggleGroup
+                  size="sm"
+                  className={cn(SEGMENTED, 'min-w-0')}
+                  aria-label={m.files_search_scope()}
+                  value={[searchScope]}
+                  onValueChange={(value) => {
+                    const next = scopes.find((s) => s === value[0])
+                    if (next) setPicked(next)
+                  }}
+                >
+                  {scopes.map((s) => (
+                    <ToggleGroupItem key={s} value={s} className={cn(SEGMENT, 'min-w-0 max-w-48')}>
+                      <span className="truncate">{scopeLabels[s]}</span>
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              </div>
+            ) : searching ? (
               <p className="truncate text-sm text-muted-foreground">
                 {m.files_search_results_for({ query: search.trim() })}
               </p>
@@ -394,7 +473,19 @@ export function CourseFiles({
               hits={contentSearch.data?.results ?? []}
               loading={query.trim().length >= 2 && (contentSearch.isFetching || search !== query)}
               pendingNames={(contentSearch.data?.pending_items ?? []).map((p) => p.display_name)}
+              courseName={
+                searchScope === 'term'
+                  ? (id) => {
+                      const c = termCourses.get(id)
+                      return c ? courseLabel(c) : ''
+                    }
+                  : undefined
+              }
               onOpenFolder={(f) => {
+                if (f.course_id !== courseId) {
+                  term?.openFolder(f.course_id, f.id)
+                  return
+                }
                 setSearch('')
                 setFolderId(f.id)
               }}

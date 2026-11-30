@@ -2664,8 +2664,8 @@ export const filesDocumentRead = <ThrowOnError extends boolean = false>(options:
  *
  * Use to answer questions about course content (syllabus rules, dates, lecture
  * material): finds the passages of the user's files that match, with page numbers. Narrow it with
- * course_ids or term_id. Quote results with their citation_id. If pending_items is not empty, some
- * files are still being processed; if unindexed_items is not empty, those files are not indexed yet
+ * course_ids, term_id or folder_id (a folder and its subfolders). Quote results with their
+ * citation_id. If pending_items is not empty, some files are still being processed; if unindexed_items is not empty, those files are not indexed yet
  * (tell the user they can index them with "Index" in the file list); if unreadable_items is not
  * empty, those files could not be read at all. In all these cases tell the user the answer may be
  * incomplete. Pages in visual_pages have handwriting, a large figure or a scan, and their text may
