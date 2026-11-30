@@ -30,13 +30,13 @@ import {
 } from 'lucide-react'
 import { Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
-import { formatDateTime } from '@/lib/format'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
 import { useAiStatus } from '@/hooks/use-ai-status'
 import { useCopy } from '@/hooks/use-copy'
 import { errorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
+import { useProgram } from '@/modules/academics/queries'
 import { whenSettled } from '@/lib/when-settled'
 import { m } from '@/paraglide/messages'
 import { Alert, AlertAction, AlertDescription } from '@/ui/alert'
@@ -79,6 +79,7 @@ import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/ui/trace'
 import { conversationDrafts, newConversationKey } from '../drafts'
 import { type MessageReference, type PromptValue, promptDoc, readPrompt, segments } from '../prompt'
 import { useProgramEntities } from '../scope'
+import { wallDay, wallTime } from '../routines/schedule'
 import {
   buildItems,
   citationsOf,
@@ -155,6 +156,8 @@ function UserMessage({
   const [draft, setDraft] = useState<PromptValue | null>(null)
   const editing = opened !== null
   const editor = useRef<PromptEditorHandle>(null)
+  // A routine's run is told in the Program's time, as on the routines page.
+  const timezone = useProgram(item.routine || item.previous ? programId : undefined).data?.timezone
   const savable = (value: PromptValue | null): value is PromptValue =>
     value !== null &&
     (value.text.trim() !== item.text.trim() ||
@@ -192,7 +195,7 @@ function UserMessage({
             <CalendarClock aria-hidden className="size-3.5" />
             {m.routines_run_header({
               title: item.routine.title,
-              when: formatDateTime(item.routine.scheduledFor),
+              when: wallTime(item.routine.scheduledFor, timezone),
             })}
           </Link>
         ) : null}
@@ -269,7 +272,7 @@ function UserMessage({
             params={{ programId, sessionId: item.previous.sessionId }}
             className="self-end rounded-md bg-foreground/7 px-1.5 py-0.5 text-[0.8125rem] font-medium outline-none hover:bg-foreground/12 focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            {m.routines_previous({ when: formatDateTime(item.previous.scheduledFor) })}
+            {m.routines_previous({ when: wallDay(item.previous.scheduledFor, timezone) })}
           </Link>
         ) : null}
         {editing ? null : (

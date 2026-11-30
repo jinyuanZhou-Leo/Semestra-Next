@@ -3917,8 +3917,15 @@
   "routines_status_failed": "Did not finish",
   "routines_status_skipped": "Skipped",
   "routines_status_missed": "Missed",
+  "routines_not_run": "Did not run: {reason}",
+  "routines_not_finished": "Did not finish: {reason}",
+  "routines_reason_off": "the routine was turned off",
+  "routines_reason_running": "the previous run had not finished",
+  "routines_reason_limit": "this month's AI limit was reached",
+  "routines_reason_busy": "Sem was busy with your other conversations",
+  "routines_reason_no_model": "no model was available",
+  "routines_reason_interrupted": "it was interrupted",
   "routines_run_header": "Routine · {title} · {when}",
   "routines_previous": "Previous result · {when}",
-  "error_agent_routine_limit": "You can have at most {limit} routines on.",
-  "error_agent_routine_running": "The previous run had not finished yet."
+  "error_agent_routine_limit": "You can have at most {limit} routines on."
 }

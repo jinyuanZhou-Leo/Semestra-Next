@@ -91,7 +91,7 @@ async def session_create(ctx: Ctx, inp: AgentSessionCreateInput) -> AgentSession
     tags=TAGS,
 )
 async def session_update(ctx: Ctx, inp: AgentSessionUpdateInput) -> AgentSessionOut:
-    return service.session_out(await service.update_session(ctx, inp))
+    return await service.session_out_with_routine(ctx, await service.update_session(ctx, inp))
 
 
 @capability(

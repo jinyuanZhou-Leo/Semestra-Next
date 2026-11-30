@@ -11429,6 +11429,12 @@ export type SessionRoutine = {
      */
     scheduled_for: string;
     /**
+     * Day
+     *
+     * The day it ran, in the Program's time zone
+     */
+    day: string;
+    /**
      * Unread
      *
      * The user has not opened it since it ran

@@ -20,7 +20,8 @@ from semestra import __version__
 from semestra.core.context import Ctx, system_ctx
 from semestra.core.db import Base, new_id
 from semestra.core.jobs import JobRunner
-from semestra.modules.academics.models import AcademicsProgram, AcademicsTerm
+from semestra.modules.academics.models import AcademicsCourse, AcademicsProgram, AcademicsTerm
+from semestra.modules.agent.models import AgentRoutine
 from semestra.modules.ai.models import AiProvider
 from semestra.modules.auth.mailer import MemoryMailer
 from semestra.modules.auth.models import AuthUser
@@ -238,6 +239,15 @@ async def test_round_trip_into_another_account(
         )
         task_ref = await db.scalar(select(TasksItem.source_ref).where(TasksItem.user_id == bob.id))
         assert task_ref == assessment
+        # A routine's @course points at the imported course.
+        refs = await db.scalar(
+            select(AgentRoutine.references).where(AgentRoutine.user_id == bob.id)
+        )
+        course_id = await db.scalar(
+            select(AcademicsCourse.id).where(AcademicsCourse.user_id == bob.id)
+        )
+        assert refs is not None
+        assert [r["id"] for r in refs] == [course_id]
         # The tasks of a repeat still share one (new) series, so the done one cannot start it
         # over.
         series = await db.scalars(

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -17,6 +17,7 @@ class SessionRoutine(BaseModel):
 
     routine_id: str
     scheduled_for: datetime
+    day: date = Field(description="The day it ran, in the Program's time zone")
     unread: bool = Field(description="The user has not opened it since it ran")
 
 

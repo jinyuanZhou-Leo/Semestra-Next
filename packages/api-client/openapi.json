@@ -4753,7 +4753,7 @@
           "agent"
         ],
         "summary": "Create a routine: a prompt Sem runs on its own at set times, in a new conversation, notifying the user of the result.",
-        "description": "Use when the user wants Sem to do something later or regularly that needs\nreading their data and thinking (a morning plan, a weekly review of grades and feedback, a check\nbefore an exam). Not for a plain reminder: create a to-do with a due time instead. The prompt runs\nwithout this conversation, so write it to stand on its own. Times are wall-clock in the\nProgram's time zone; once, daily, weekly on chosen days, or monthly on a day. At most\n10 routines can be on.",
+        "description": "Use when the user wants Sem to do something later or regularly that needs\nreading their data and thinking (a morning plan, a weekly review of grades and feedback, a check\nbefore an exam). Not for a plain reminder: create a to-do with a due time instead. The prompt runs\nwithout this conversation, so write it to stand on its own. Times are wall-clock in the\nProgram's time zone; once, daily, weekly on chosen days, or monthly on a day. At most\n10 routines can be on in a Program.",
         "operationId": "agentRoutineCreate",
         "security": [
           {
@@ -40783,6 +40783,12 @@
             "format": "date-time",
             "title": "Scheduled For"
           },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day",
+            "description": "The day it ran, in the Program's time zone"
+          },
           "unread": {
             "type": "boolean",
             "title": "Unread",
@@ -40793,6 +40799,7 @@
         "required": [
           "routine_id",
           "scheduled_for",
+          "day",
           "unread"
         ],
         "title": "SessionRoutine",

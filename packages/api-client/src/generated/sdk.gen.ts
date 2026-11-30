@@ -1900,7 +1900,7 @@ export const agentRoutineList = <ThrowOnError extends boolean = false>(options?:
  * before an exam). Not for a plain reminder: create a to-do with a due time instead. The prompt runs
  * without this conversation, so write it to stand on its own. Times are wall-clock in the
  * Program's time zone; once, daily, weekly on chosen days, or monthly on a day. At most
- * 10 routines can be on.
+ * 10 routines can be on in a Program.
  */
 export const agentRoutineCreate = <ThrowOnError extends boolean = false>(options: Options<AgentRoutineCreateData, ThrowOnError>): RequestResult<AgentRoutineCreateResponses, AgentRoutineCreateErrors, ThrowOnError> => (options.client ?? client).post<AgentRoutineCreateResponses, AgentRoutineCreateErrors, ThrowOnError>({
     security: [{

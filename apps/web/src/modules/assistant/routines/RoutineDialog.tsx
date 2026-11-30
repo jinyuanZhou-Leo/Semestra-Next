@@ -217,7 +217,6 @@ function RoutineForm({
             initialContent={routine ? promptDoc(routine.prompt, routine.references) : null}
             className="w-full rounded-xl border transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
             onChange={(value) => setPrompt(value)}
-            onEnter={() => submit()}
           />
           {touched && promptMissing ? <FieldError>{m.common_required()}</FieldError> : null}
         </Item>

@@ -3917,8 +3917,15 @@
   "routines_status_failed": "未能完成",
   "routines_status_skipped": "已跳过",
   "routines_status_missed": "已错过",
+  "routines_not_run": "没有运行：{reason}",
+  "routines_not_finished": "没有完成：{reason}",
+  "routines_reason_off": "任务已停用",
+  "routines_reason_running": "上一次运行还没结束",
+  "routines_reason_limit": "本月 AI 用量已达上限",
+  "routines_reason_busy": "Sem 正忙于你的其他对话",
+  "routines_reason_no_model": "没有可用的模型",
+  "routines_reason_interrupted": "运行被中断",
   "routines_run_header": "定时任务 · {title} · {when}",
   "routines_previous": "上次结果 · {when}",
-  "error_agent_routine_limit": "最多可以启用 {limit} 个定时任务。",
-  "error_agent_routine_running": "上一次运行还没有结束。"
+  "error_agent_routine_limit": "最多可以启用 {limit} 个定时任务。"
 }

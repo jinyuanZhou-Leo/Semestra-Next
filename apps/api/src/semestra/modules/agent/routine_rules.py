@@ -1,9 +1,10 @@
 """When a routine runs (M12 定时任务): its schedule in wall-clock time of the Program's time zone,
 expanded with `dateutil.rrule` (as repeating to-dos are), turned into UTC.
 
-A time the clocks skip (spring forward) moves to the first minute after the gap; a time that
-happens twice (fall back) is the first of the two. A monthly day past the month's end (31 in
-April) is that month's last day, as for repeating to-dos.
+A time the clocks skip (spring forward) moves later by the length of the gap (02:30 on the
+night clocks go from 02:00 to 03:00 runs at 03:30), as a clock read with the old offset would;
+a time that happens twice (fall back) is the first of the two. A monthly day past the month's
+end (31 in April) is that month's last day, as for repeating to-dos.
 """
 
 from datetime import UTC, datetime, time, timedelta
@@ -69,7 +70,8 @@ def _wall_time(value: str) -> time:
 
 def to_utc(local: datetime, zone: ZoneInfo) -> datetime:
     """A naive wall-clock time in `zone` as UTC. `fold=0` reads a skipped time with the offset
-    before the gap (so it lands just after it) and a repeated one as the first of the two."""
+    before the gap (so it lands as much after it as the gap is long) and a repeated one as the
+    first of the two."""
     return local.replace(tzinfo=zone, fold=0).astimezone(UTC)
 
 

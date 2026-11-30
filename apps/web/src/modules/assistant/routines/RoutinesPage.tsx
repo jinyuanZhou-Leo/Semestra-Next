@@ -21,7 +21,7 @@ import {
   Timer,
   Trash2,
 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useEffectEvent, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
 import { ShellToolbar } from '@/app/host/ShellToolbar'
 import { RowMenu } from '@/app/settings/SettingsTable'
@@ -137,9 +137,15 @@ export function RoutinesPage({
 /** Turns it on or off, edits, runs now, deletes: shared by the list and the detail. */
 function useRoutineActions(
   programId: string,
-  on: { created?: (routine: RoutineOut) => void; deleted?: () => void } = {},
+  on: {
+    created?: (routine: RoutineOut) => void
+    deleted?: () => void
+    /** "Run now": the run's conversation, once it has one. */
+    started: (sessionId: string) => void
+  },
 ) {
   const queryClient = useQueryClient()
+  const [started, setStarted] = useState<{ routineId: string; runId: string } | null>(null)
   const edit = useDialogTarget<RoutineOut | null>()
   const deleting = useDialogTarget<RoutineOut>()
   const update = useMutation({
@@ -149,8 +155,10 @@ function useRoutineActions(
   })
   const runNow = useMutation({
     ...agentRoutineRunNowMutation(),
-    onSuccess: () =>
-      void invalidateOperations(queryClient, ['agentRoutineRunList', 'agentRoutineGet']),
+    onSuccess: (result, { path }) => {
+      setStarted({ routineId: path.id, runId: result.run_id })
+      void invalidateOperations(queryClient, ['agentRoutineRunList', 'agentRoutineGet'])
+    },
     onError: toastError,
   })
   const remove = useMutation({
@@ -164,6 +172,7 @@ function useRoutineActions(
   })
   const dialogs = (
     <>
+      {started ? <OpenWhenStarted {...started} onOpen={on.started} /> : null}
       <RoutineDialog
         programId={programId}
         routine={edit.target}
@@ -193,6 +202,29 @@ function useRoutineActions(
 }
 
 type Actions = ReturnType<typeof useRoutineActions>
+
+/**
+ * After "Run now" the user is on the page waiting for it: its conversation opens as soon as the
+ * run has one (the run list follows it through the routine's events). A run that does not
+ * start stays on the page with its reason.
+ */
+function OpenWhenStarted({
+  routineId,
+  runId,
+  onOpen,
+}: {
+  routineId: string
+  runId: string
+  onOpen: (sessionId: string) => void
+}) {
+  const runs = useQuery(agentRoutineRunListOptions({ path: { id: routineId } }))
+  const sessionId = runs.data?.items.find((run) => run.id === runId)?.session_id ?? null
+  const open = useEffectEvent(onOpen)
+  useEffect(() => {
+    if (sessionId) open(sessionId)
+  }, [sessionId])
+  return null
+}
 
 function MenuItems({ routine, actions }: { routine: RoutineOut; actions: Actions }) {
   return (
@@ -235,7 +267,10 @@ function UnreadDot({ label }: { label: string }) {
 function RoutineList({ programId, navigate }: { programId: string; navigate: Navigate }) {
   const list = useQuery(agentRoutineListOptions({ query: { program_id: programId } }))
   const timezone = useProgram(programId).data?.timezone
-  const actions = useRoutineActions(programId, { created: (r) => navigate.routine(r.id) })
+  const actions = useRoutineActions(programId, {
+    created: (r) => navigate.routine(r.id),
+    started: navigate.session,
+  })
   const items = list.data?.items ?? []
 
   if (list.isPending) {
@@ -329,7 +364,10 @@ function RoutineDetail({
   const query = useQuery(agentRoutineGetOptions({ path: { id: routineId } }))
   const runs = useQuery(agentRoutineRunListOptions({ path: { id: routineId } }))
   const timezone = useProgram(programId).data?.timezone
-  const actions = useRoutineActions(programId, { deleted: () => navigate.routine(null) })
+  const actions = useRoutineActions(programId, {
+    deleted: () => navigate.routine(null),
+    started: navigate.session,
+  })
   const routine = query.data
 
   if (query.isError) {
@@ -455,6 +493,27 @@ const STATUS: Record<
   },
 }
 
+/** Why a run did not run or finish, said of the past ("the previous run had not finished"). */
+function reasonText(code: string | null): string {
+  switch (code) {
+    case 'agent.routine_off':
+      return m.routines_reason_off()
+    case 'agent.routine_running':
+      return m.routines_reason_running()
+    case 'ai.usage_limit_reached':
+      return m.routines_reason_limit()
+    case 'agent.busy':
+      return m.routines_reason_busy()
+    case 'ai.not_configured':
+      return m.routines_reason_no_model()
+    case 'agent.interrupted':
+    case null:
+      return m.routines_reason_interrupted()
+    default:
+      return errorText(code)
+  }
+}
+
 function IconTip({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Tooltip>
@@ -479,13 +538,13 @@ function RunRow({
   const title = run.manual ? `${when} · ${m.routines_run_manual()}` : when
   // Why it did not run or finish; what Sem answered otherwise.
   const detail =
-    run.status === 'skipped' || (run.status === 'failed' && !run.summary)
-      ? run.reason
-        ? errorText(run.reason)
-        : ''
-      : run.status === 'missed'
-        ? status.label()
-        : run.summary
+    run.status === 'skipped'
+      ? m.routines_not_run({ reason: reasonText(run.reason) })
+      : run.status === 'failed' && !run.summary
+        ? m.routines_not_finished({ reason: reasonText(run.reason) })
+        : run.status === 'missed'
+          ? status.label()
+          : run.summary
   return (
     <Item className={cn('relative', run.session_id && 'hover:bg-muted/50')}>
       <ItemMedia>

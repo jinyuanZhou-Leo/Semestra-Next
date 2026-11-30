@@ -97,12 +97,10 @@ export function RoutineMark() {
   )
 }
 
-/** A routine's run is named by its routine and the day it ran: "Morning plan · Dec 1". */
+/** A routine's run is named by its routine and the day it ran in the Program: "Morning plan · Dec 1". */
 export function sessionTitle(session: Pick<AgentSessionOut, 'title' | 'routine'>): string {
   const title = session.title || m.assistant_untitled()
-  return session.routine
-    ? `${title} · ${formatDate(session.routine.scheduled_for, { short: true })}`
-    : title
+  return session.routine ? `${title} · ${formatDate(session.routine.day, { short: true })}` : title
 }
 
 function RenameDialog({

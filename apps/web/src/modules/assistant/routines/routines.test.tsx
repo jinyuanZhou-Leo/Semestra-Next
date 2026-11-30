@@ -86,7 +86,9 @@ function serve(items: RoutineOut[], runs: RoutineRunOut[] = []) {
     }),
     http.post(`${API}/agent/routines/:id\\:run`, async ({ request }) => {
       await record(request)
-      return HttpResponse.json({ run_id: 'u2' })
+      // The run has its conversation by the time the runs are read again.
+      runs.unshift(run({ id: 'u9', manual: true, status: 'running', session_id: 's9' }))
+      return HttpResponse.json({ run_id: 'u9' })
     }),
     ...academicsHandlers(defaultWorld()),
   )
@@ -159,7 +161,7 @@ test('a new weekly routine is created with the days and time chosen', async () =
   })
 })
 
-test('a routine shows its runs, and a skipped run says why', async () => {
+test('a routine shows its runs, a skipped run says why, and Run now opens the new run', async () => {
   const calls = serve(
     [routine()],
     [
@@ -177,13 +179,13 @@ test('a routine shows its runs, and a skipped run says why', async () => {
   expect(await screen.findByText('Plan my day')).toBeInTheDocument()
   expect(screen.getByText('Two classes and a quiz today.')).toBeInTheDocument()
   expect(screen.getByText('New result')).toBeInTheDocument()
-  expect(screen.getByText('The previous run had not finished yet.')).toBeInTheDocument()
+  expect(screen.getByText('Did not run: the previous run had not finished')).toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('button', { name: 'Nov 30 8:00 AM' }))
   expect(navigate.session).toHaveBeenCalledWith('s1')
 
+  // Run now opens the run's conversation once it has one.
   await userEvent.click(screen.getByRole('button', { name: 'Run now' }))
-  await waitFor(() =>
-    expect(calls).toContainEqual({ method: 'POST', path: '/agent/routines/r1:run', body: null }),
-  )
+  await waitFor(() => expect(navigate.session).toHaveBeenLastCalledWith('s9'))
+  expect(calls).toContainEqual({ method: 'POST', path: '/agent/routines/r1:run', body: null })
 })

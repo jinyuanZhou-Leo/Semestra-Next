@@ -20120,6 +20120,12 @@ export const SessionRoutineSchema = {
             format: 'date-time',
             title: 'Scheduled For'
         },
+        day: {
+            type: 'string',
+            format: 'date',
+            title: 'Day',
+            description: 'The day it ran, in the Program\'s time zone'
+        },
         unread: {
             type: 'boolean',
             title: 'Unread',
@@ -20130,6 +20136,7 @@ export const SessionRoutineSchema = {
     required: [
         'routine_id',
         'scheduled_for',
+        'day',
         'unread'
     ],
     title: 'SessionRoutine',

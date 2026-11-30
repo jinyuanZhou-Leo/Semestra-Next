@@ -54,6 +54,8 @@ PREVIOUS_ANSWER_CHARS = 4000
 RETENTION = timedelta(days=90)
 # A run waits for one of the user's generation slots this long before it is skipped.
 BUSY_RETRIES = 10
+MAX_CATCH_UP_STEPS = 5000
+STALE_RUN = timedelta(hours=2)
 BUSY_WAIT = timedelta(minutes=1)
 
 UPDATED = "agent.routine.updated"
@@ -322,9 +324,12 @@ async def mark_seen(ctx: Ctx, session_id: str) -> None:
 # --- writing --------------------------------------------------------------------------------
 
 
-async def _enabled_count(ctx: Ctx, *, besides: str | None = None) -> int:
+async def _enabled_count(ctx: Ctx, program_id: str, *, besides: str | None = None) -> int:
+    """Routines that are on in this Program: the limit is per Program, as the page lists them."""
     stmt = select(func.count()).where(
-        AgentRoutine.user_id == ctx.user_id, AgentRoutine.enabled.is_(True)
+        AgentRoutine.user_id == ctx.user_id,
+        AgentRoutine.program_id == program_id,
+        AgentRoutine.enabled.is_(True),
     )
     if besides is not None:
         stmt = stmt.where(AgentRoutine.id != besides)
@@ -354,7 +359,7 @@ async def check_create(ctx: Ctx, inp: RoutineCreateInput) -> None:
     from semestra.modules.academics import service as academics
 
     await academics.get_program_row(ctx, inp.program_id)
-    if inp.enabled and await _enabled_count(ctx) >= MAX_ENABLED:
+    if inp.enabled and await _enabled_count(ctx, inp.program_id) >= MAX_ENABLED:
         raise AppError("agent.routine_limit", 409, limit=MAX_ENABLED)
     if inp.enabled:
         _check_once(inp.schedule, next_run(inp.schedule, await _zone(ctx, inp.program_id), ctx.now))
@@ -363,7 +368,11 @@ async def check_create(ctx: Ctx, inp: RoutineCreateInput) -> None:
 async def check_update(ctx: Ctx, inp: RoutineUpdateInput) -> None:
     row = await _row(ctx, inp.id)
     enabled = row.enabled if inp.enabled is None else inp.enabled
-    if enabled and not row.enabled and await _enabled_count(ctx, besides=row.id) >= MAX_ENABLED:
+    if (
+        enabled
+        and not row.enabled
+        and await _enabled_count(ctx, row.program_id, besides=row.id) >= MAX_ENABLED
+    ):
         raise AppError("agent.routine_limit", 409, limit=MAX_ENABLED)
     if enabled and (inp.schedule is not None or inp.enabled):
         schedule = inp.schedule or schedule_of(row)
@@ -527,7 +536,7 @@ reading their data and thinking (a morning plan, a weekly review of grades and f
 before an exam). Not for a plain reminder: create a to-do with a due time instead. The prompt runs
 without this conversation, so write it to stand on its own. Times are wall-clock in the
 Program's time zone; once, daily, weekly on chosen days, or monthly on a day. At most
-{MAX_ENABLED} routines can be on.""",
+{MAX_ENABLED} routines can be on in a Program.""",
     effect="write",
     http=Http("POST", "/agent/routines"),
     expose=AGENT_AND_HTTP,
@@ -634,21 +643,37 @@ SKIP_CODES = frozenset(
 class RunPayload(BaseModel):
     run_id: str
     background: bool = True
+    # How many times it found the user's generation slots taken (they were chatting).
+    waited: int = 0
 
 
 class RunResult(BaseModel):
     status: str
 
 
+def _latest_due(schedule: Schedule, zone: ZoneInfo, due: datetime, now: datetime) -> datetime:
+    """The last time the schedule was due by `now`, from `due` on: after a while away, the run
+    to make up is the most recent one."""
+    latest = due
+    for _ in range(MAX_CATCH_UP_STEPS):
+        following = next_run(schedule, zone, latest)
+        if following is None or following > now:
+            break
+        latest = following
+    return latest
+
+
 async def _take(ctx: Ctx, routine_id: str) -> None:
     """Runs a due routine: moves it to its next time (only if no one else did, so two ticks never
-    take it twice) and records the run: queued, missed when it is too late to make up, or
-    skipped while its previous run still goes."""
+    take it twice) and records the run. After a while away only the most recent due time runs,
+    when it is no more than `CATCH_UP` late; the ones before it are recorded once as missed. A
+    run is skipped while the routine's previous one still goes."""
     row = await ctx.db.get(AgentRoutine, routine_id)
     if row is None or not row.enabled or row.next_run_at is None or row.next_run_at > ctx.now:
         return
     due = row.next_run_at
-    following = next_run(schedule_of(row), await _zone(ctx, row.program_id), ctx.now)
+    schedule, zone = schedule_of(row), await _zone(ctx, row.program_id)
+    following = next_run(schedule, zone, ctx.now)
     taken = await ctx.db.execute(
         update(AgentRoutine)
         .where(AgentRoutine.id == row.id, AgentRoutine.next_run_at == due)
@@ -658,26 +683,34 @@ async def _take(ctx: Ctx, routine_id: str) -> None:
     )
     if taken.first() is None:
         return
+    latest = _latest_due(schedule, zone, due, ctx.now)
     busy = await ctx.db.scalar(
         select(AgentRoutineRun.id).where(
             AgentRoutineRun.routine_id == row.id, AgentRoutineRun.status == "running"
         )
     )
     status, reason = "running", None
-    if ctx.now - due > CATCH_UP:
+    if ctx.now - latest > CATCH_UP:
         status = "missed"
     elif busy is not None:
         status, reason = "skipped", "agent.routine_running"
-    run = AgentRoutineRun(
-        user_id=row.user_id,
-        routine_id=row.id,
-        scheduled_for=due,
-        manual=False,
-        status=status,
-        reason=reason,
-        created_at=ctx.now,
-    )
-    ctx.db.add(run)
+
+    def record(when: datetime, status: str, reason: str | None) -> AgentRoutineRun:
+        run = AgentRoutineRun(
+            user_id=row.user_id,
+            routine_id=row.id,
+            scheduled_for=when,
+            manual=False,
+            status=status,
+            reason=reason,
+            created_at=ctx.now,
+        )
+        ctx.db.add(run)
+        return run
+
+    if latest != due and status != "missed":
+        record(due, "missed", None)
+    run = record(latest, status, reason)
     await ctx.db.flush()
     if status == "running":
         await enqueue(ctx, RUN_JOB, RunPayload(run_id=run.id))
@@ -686,6 +719,15 @@ async def _take(ctx: Ctx, routine_id: str) -> None:
 
 @periodic("agent.routines.tick", every=timedelta(minutes=1), first_after=timedelta(seconds=10))
 async def tick(ctx: Ctx) -> None:
+    # A turn ends well within this; a run still "running" after it was cut off by a restart.
+    stale = (
+        await ctx.db.execute(
+            select(AgentRoutineRun.id, AgentRoutineRun.user_id).where(
+                AgentRoutineRun.status == "running",
+                AgentRoutineRun.created_at < ctx.now - STALE_RUN,
+            )
+        )
+    ).all()
     due = (
         await ctx.db.execute(
             select(AgentRoutine.id, AgentRoutine.user_id).where(
@@ -694,6 +736,8 @@ async def tick(ctx: Ctx) -> None:
         )
     ).all()
     await ctx.db.rollback()  # no read transaction left open while each one is taken
+    for run_id, user_id in stale:
+        await _record(ctx.state, user_id, run_id, "failed", "agent.interrupted")
     for routine_id, user_id in due:
         try:
             await run_as_system(ctx.state, user_id, lambda c, r=routine_id: _take(c, r))
@@ -844,17 +888,6 @@ async def _turn(state: Any, claim: Claim) -> AsyncIterator[dict[str, str]]:
         yield store.sse(item)
 
 
-async def _claim(rt: AgentRuntime, user_id: str, session_id: str) -> Claim | None:
-    """One of the user's generation slots; waits while both are taken (the user is chatting)."""
-    for attempt in range(BUSY_RETRIES):
-        try:
-            return rt.claim(user_id, session_id)
-        except AppError:
-            if attempt < BUSY_RETRIES - 1:
-                await asyncio.sleep(BUSY_WAIT.total_seconds())
-    return None
-
-
 def _error_of(items: list[dict[str, str]]) -> str | None:
     for item in items:
         if item.get("event") == "error":
@@ -872,34 +905,49 @@ async def _on_failure(ctx: Ctx, payload: RunPayload, job: Any) -> None:
         await _finish(ctx, run, "failed", job.error_code or "common.internal")
 
 
+async def _follow(state: Any, user_id: str, run_id: str, gen: Any) -> None:
+    """Records how the run's turn ended, once it has."""
+    await asyncio.shield(gen.task)
+    error = _error_of(gen.items)
+    await _record(state, user_id, run_id, "failed" if error else "done", error)
+
+
 @job_handler(RUN_JOB, max_attempts=1, lane="background", listed=False, on_failure=_on_failure)
 async def run_routine(ctx: JobCtx, payload: RunPayload) -> RunResult:
-    """One run: a new conversation with the routine's message, then an ordinary turn. Each step
-    writes in a transaction of its own; the job's own one stays unused (the turn takes minutes
-    and SQLite has one writer)."""
+    """One run: a new conversation with the routine's message, then an ordinary turn. The job
+    only starts the turn, like a message sent in the chat: the turn runs in the agent runtime
+    and records the run when it ends, so a run never holds a background worker while the model
+    answers. While the user's generation slots are taken, it tries again a minute later, before
+    a conversation is opened. Each step writes in a transaction of its own (SQLite has one
+    writer)."""
     state, user_id = ctx.state, ctx.user_id
+    rt: AgentRuntime = state.agent
+    if not rt.has_room(user_id):
+        if payload.waited + 1 >= BUSY_RETRIES:
+            await _record(state, user_id, payload.run_id, "skipped", "agent.busy")
+            return RunResult(status="skipped")
+        again = payload.model_copy(update={"waited": payload.waited + 1})
+        await enqueue(ctx, RUN_JOB, again, run_after=ctx.now + BUSY_WAIT)
+        return RunResult(status="waiting")
     try:
         async with agent_ctx(state, user_id, scope=None) as c:
             session_id = await _open(c, payload)
-            await c.db.commit()
+            # Claimed before the conversation is saved: no other turn can take it meanwhile.
+            claim = rt.claim(user_id, session_id)
+            try:
+                await c.db.commit()
+            except BaseException:
+                claim.release()
+                raise
         await run_after_commit(c)
     except AppError as exc:
         status = "skipped" if exc.code in SKIP_CODES else "failed"
         await _record(state, user_id, payload.run_id, status, exc.code)
         return RunResult(status=status)
-    rt: AgentRuntime = state.agent
-    claim = await _claim(rt, user_id, session_id)
-    if claim is None:
-        await _record(state, user_id, payload.run_id, "skipped", "agent.busy")
-        return RunResult(status="skipped")
     token = current.background.set(payload.background)
     try:
         gen = rt.start(claim, _turn(state, claim))
     finally:
         current.background.reset(token)
-    assert gen.task is not None
-    await asyncio.shield(gen.task)
-    error = _error_of(gen.items)
-    status = "failed" if error else "done"
-    await _record(state, user_id, payload.run_id, status, error)
-    return RunResult(status=status)
+    rt.background(_follow(state, user_id, payload.run_id, gen))
+    return RunResult(status="running")

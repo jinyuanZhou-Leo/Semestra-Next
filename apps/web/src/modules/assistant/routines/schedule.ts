@@ -1,7 +1,7 @@
 import type { Schedule } from '@semestra/api-client'
 import { formatDate, formatTime, weekdayName } from '@/lib/format'
 import { m } from '@/paraglide/messages'
-import { toWall } from '@/modules/schedule/time'
+import { toWall, wallDate } from '@/modules/schedule/time'
 
 export type Weekday = NonNullable<Schedule['weekdays']>[number]
 
@@ -37,4 +37,9 @@ export function scheduleText(schedule: Schedule): string {
 export function wallTime(iso: string, timezone: string | undefined): string {
   const local = timezone ? toWall(iso, timezone) : iso
   return `${formatDate(local, { short: true })} ${formatTime(local)}`
+}
+
+/** An instant as the Program's day ("Dec 1"). */
+export function wallDay(iso: string, timezone: string | undefined): string {
+  return formatDate(timezone ? wallDate(iso, timezone) : iso, { short: true })
 }

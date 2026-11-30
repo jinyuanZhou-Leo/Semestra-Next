@@ -38,7 +38,7 @@ def test_a_monthly_day_past_the_months_end_is_its_last_day():
 
 
 def test_times_the_clocks_skip_or_repeat_run_once():
-    # 2027-03-14 02:30 does not exist in Toronto: it runs just after the gap, at 03:30.
+    # 2027-03-14 02:30 does not exist in Toronto: it runs an hour later, at 03:30.
     skipped = next_run(Schedule(kind="daily", time="02:30"), TORONTO, at("2027-03-14T05:00:00"))
     assert skipped == at("2027-03-14T07:30:00")
     # 2027-11-07 01:30 happens twice: the first one.
@@ -147,17 +147,57 @@ async def test_run_now_is_the_users_own_and_keeps_the_schedule(
     assert again["next_run_at"] == routine["next_run_at"]
 
 
-async def test_runs_missed_while_the_server_was_down_are_not_all_made_up(
+async def test_after_time_away_only_the_latest_run_is_made_up(
     agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
 ):
     routine = await _routine(agent)
+    model.then(say("Here is today's plan."))
+    # Down for three days, back at 07:00 on the 18th: yesterday's 08:00 is made up, the
+    # ones before it are recorded once as missed.
     clock.advance(days=3)
     await _tick(agent, run_jobs)
-    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
-    assert run["status"] == "missed"
-    assert run["session_id"] is None
+    runs = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    assert [(r["scheduled_for"], r["status"]) for r in runs] == [
+        ("2026-01-17T13:00:00Z", "done"),
+        ("2026-01-15T13:00:00Z", "missed"),
+    ]
     after = await agent.call("GET", f"/agent/routines/{routine['id']}")
     assert after["next_run_at"] == "2026-01-18T13:00:00Z"
+
+
+async def test_a_run_more_than_a_day_late_is_only_recorded_as_missed(
+    agent: Agent, clock: Clock, run_jobs: RunJobs
+):
+    routine = await _routine(
+        agent, schedule={"kind": "weekly", "time": "08:00", "weekdays": ["th"]}
+    )
+    clock.advance(days=3)  # Thursday's 08:00 was two days ago
+    await _tick(agent, run_jobs)
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    assert (run["status"], run["session_id"]) == ("missed", None)
+
+
+async def test_while_the_user_is_chatting_a_run_waits_without_opening_a_conversation(
+    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
+):
+    routine = await _routine(agent)
+    me = await agent.call("GET", "/account/me")
+    rt = agent.app.state.agent
+    chats = [rt.claim(me["id"], "chat-1"), rt.claim(me["id"], "chat-2")]  # both slots taken
+    clock.advance(hours=1)
+    await _tick(agent, run_jobs)
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    assert (run["status"], run["session_id"]) == ("running", None)
+    assert (await agent.call("GET", "/agent/sessions"))["items"] == []
+
+    for chat in chats:
+        chat.release()
+    model.then(say("Here is today's plan."))
+    clock.advance(minutes=1)
+    await run_jobs()
+    await rt.drain()
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    assert run["status"] == "done"
 
 
 async def test_a_run_without_a_model_is_recorded_as_failed(
@@ -205,7 +245,7 @@ async def test_a_new_program_time_zone_moves_the_next_run(agent: Agent):
     assert after["next_run_at"] == "2026-01-16T00:00:00Z"
 
 
-async def test_at_most_ten_routines_can_be_on(agent: Agent):
+async def test_at_most_ten_routines_can_be_on_in_a_program(agent: Agent):
     first = await _routine(agent)
     for i in range(9):
         await agent.call(
@@ -224,6 +264,13 @@ async def test_at_most_ten_routines_can_be_on(agent: Agent):
     await agent.call("PATCH", f"/agent/routines/{off['id']}", 409, json={"enabled": True})
     await agent.call("PATCH", f"/agent/routines/{first['id']}", json={"enabled": False})
     await agent.call("PATCH", f"/agent/routines/{off['id']}", json={"enabled": True})
+    # Another Program has its own ten.
+    other = await agent.call(
+        "POST", "/programs", json={"name": "Other", "timezone": "America/Toronto"}
+    )
+    await agent.call(
+        "POST", "/agent/routines", json={**body, "program_id": other["id"], "schedule": DAILY_8}
+    )
 
 
 # --- Sem ------------------------------------------------------------------------------------
