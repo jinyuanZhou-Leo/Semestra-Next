@@ -67,9 +67,8 @@ export function itemTitle(item: ImportItem): string {
       return (data as ClassChangeData).label
     case 'meeting': {
       const mt = data as MeetingData
-      return [mt.section_code || mt.type_code, mt.instructor, weekdayName(mt.weekday, 'short')]
-        .filter(Boolean)
-        .join(' · ')
+      // The day, time and teacher are its chips.
+      return mt.section_code || mt.type_code || ''
     }
     case 'category':
       return (data as CategoryData).name
@@ -78,42 +77,68 @@ export function itemTitle(item: ImportItem): string {
   }
 }
 
-function dateTime(date: string | undefined, time: string | undefined): string {
-  return date ? [formatDate(date), hm(time)].filter(Boolean).join(' ') : ''
+function hours(start: string | undefined, end: string | undefined): string {
+  return [hm(start), hm(end)].filter(Boolean).join('–')
 }
 
-/** The review's "when" cell: a due date, a meeting's hours, an event's day. */
-export function itemWhen(item: ImportItem): string {
+/** What a chip of a review row shows; `fields` are the values it is made of (to mark them). */
+export type ChipKind = 'date' | 'time' | 'place' | 'person' | 'weight' | 'credits' | 'note'
+export type ValueChip = { kind: ChipKind; text: string; fields: readonly string[] }
+
+/**
+ * The values of an item as chips under its title, like a task's (M08 §6.2): a date, a time, a
+ * place, a share of the grade. Changes (`*_patch`, a class change) show old → new instead.
+ */
+export function itemChips(item: ImportItem): ValueChip[] {
   const data = item.data as Record<string, unknown>
+  const chips: ValueChip[] = []
+  const add = (kind: ChipKind, text: string | false | null | undefined, fields: string[]) => {
+    if (text) chips.push({ kind, text, fields })
+  }
+  const percent = (value: number | undefined) => (value == null ? null : `${value}%`)
   switch (item.type) {
+    case 'course': {
+      const c = data as CourseData
+      if (c.credits != null)
+        add('credits', m.imports_chip_credits({ credits: c.credits }), ['credits'])
+      if ((c.planned_terms ?? 1) > 1) add('date', m.imports_year_long(), ['planned_terms'])
+      break
+    }
     case 'meeting': {
       const mt = data as MeetingData
-      const cancelled = mt.exceptions?.length
-        ? m.imports_meeting_cancelled({ count: mt.exceptions.length })
-        : null
-      return [`${hm(mt.start_time)}–${hm(mt.end_time)}`, cancelled].filter(Boolean).join(' · ')
+      add('date', weekdayName(mt.weekday), ['weekday', 'recurrence', 'first_date', 'last_date'])
+      add('time', hours(mt.start_time, mt.end_time), ['start_time', 'end_time'])
+      add('place', mt.location, ['location'])
+      add('person', mt.instructor, ['instructor'])
+      if (mt.exceptions?.length) {
+        add('note', m.imports_meeting_cancelled({ count: mt.exceptions.length }), [])
+      }
+      break
     }
+    case 'category':
+      add('weight', percent((data as CategoryData).weight_total), ['weight_total'])
+      break
     case 'assessment':
     case 'task': {
-      const a = data as AssessmentData | TaskData
-      return dateTime(a.due_date, a.due_time)
+      const a = data as AssessmentData
+      add('date', a.due_date ? formatDate(a.due_date, { short: true }) : null, ['due_date'])
+      add('time', hm(a.due_time), ['due_time'])
+      if (item.type === 'assessment') add('weight', percent(a.weight), ['weight'])
+      break
     }
     case 'event': {
       const e = data as EventData
-      return dateTime(e.date, e.all_day ? undefined : e.start_time)
+      add('date', e.date ? formatDate(e.date, { short: true }) : null, ['date', 'end_date'])
+      add('time', e.all_day ? null : hours(e.start_time, e.end_time), [
+        'start_time',
+        'end_time',
+        'all_day',
+      ])
+      add('place', e.location, ['location'])
+      break
     }
-    case 'course': {
-      const c = data as CourseData
-      return (c.planned_terms ?? 1) > 1 ? m.imports_year_long() : ''
-    }
-    case 'course_patch':
-    case 'task_patch':
-    case 'event_patch':
-    case 'assessment_patch':
-      return m.imports_patch_title({ count: Object.keys((data.changes as object) ?? {}).length })
-    default:
-      return ''
   }
+  return chips
 }
 
 /**
@@ -179,13 +204,6 @@ export function itemChanges(item: ImportItem): Change[] {
       from: changeValue(field, change.old),
       to: changeValue(field, change.new),
     }))
-}
-
-/** The review's weight cell: an assessment's share of the grade, a category's total. */
-export function itemWeight(item: ImportItem): number | null {
-  if (item.type === 'assessment') return (item.data as AssessmentData).weight ?? null
-  if (item.type === 'category') return (item.data as CategoryData).weight_total ?? null
-  return null
 }
 
 /**

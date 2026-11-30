@@ -2,16 +2,24 @@ import type { ImportItem, ImportSessionDetail, Issue } from '@semestra/api-clien
 import { importsItemDecideManyMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  type CellContext,
-  createColumnHelper,
-  tableFeatures,
-  useTable,
-} from '@tanstack/react-table'
-import { ChevronDown, ChevronRight, ChevronsUpDown, CircleAlert, CircleCheck } from 'lucide-react'
+  CalendarDays,
+  ChevronsUpDown,
+  CircleAlert,
+  CircleCheck,
+  Clock2,
+  type LucideIcon,
+  MapPin,
+  PieChart,
+  RefreshCw,
+  CalendarX2,
+  User,
+  GraduationCap,
+} from 'lucide-react'
 import { createContext, Fragment, type ReactNode, use } from 'react'
 import { toastError } from '@/lib/errors'
 import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
 import { cn } from '@/lib/utils'
+import { courseColor } from '@/modules/academics/color'
 import { useCourses } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -25,23 +33,52 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/ui/dropdown-menu'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useTargetCategories } from '../categories'
 import {
-  CHANGE_TYPES,
   type Change,
+  type ChipKind,
   issueText,
   itemChanges,
+  itemChips,
   itemTitle,
-  itemWeight,
-  itemWhen,
-  unsureFields,
+  type ValueChip,
 } from '../labels'
 import { storeSession, useItemUpdate } from '../queries'
-import { UnsureMark } from './Evidence'
+import { CHIP, UnsureMark } from './Evidence'
 import { ItemEditor } from './ItemEditor'
 
+/** Items of an open session can be edited; after a commit only the ones that failed. */
+export function isEditable(session: ImportSessionDetail, item: ImportItem): boolean {
+  if (session.status === 'ready') return true
+  return session.status === 'committed' && Boolean(item.result?.error_code)
+}
+
+/** Where a course's items are listed, in this order (M08 §6.2). */
+type Section = 'course' | 'grades' | 'meetings' | 'events' | 'tasks'
+const SECTION_OF: Record<string, Section> = {
+  course: 'course',
+  course_patch: 'course',
+  category: 'grades',
+  assessment: 'grades',
+  assessment_patch: 'grades',
+  meeting: 'meetings',
+  class_change: 'meetings',
+  event: 'events',
+  event_patch: 'events',
+  task: 'tasks',
+  task_patch: 'tasks',
+}
+const SECTIONS: readonly Section[] = ['course', 'grades', 'meetings', 'events', 'tasks']
+const SECTION_LABELS: Record<Section, () => string> = {
+  course: m.imports_type_course_patch,
+  grades: m.imports_section_grades,
+  meetings: m.imports_section_meetings,
+  events: m.imports_section_events,
+  tasks: m.imports_dest_tasks,
+}
+
+/** Within a section: categories before assessments, new things before changes. */
 const TYPE_ORDER = [
   'course',
   'course_patch',
@@ -56,89 +93,61 @@ const TYPE_ORDER = [
   'task_patch',
 ]
 
-/** Items of an open session can be edited; after a commit only the ones that failed. */
-export function isEditable(session: ImportSessionDetail, item: ImportItem): boolean {
-  if (session.status === 'ready') return true
-  return session.status === 'committed' && Boolean(item.result?.error_code)
-}
-
-type Column = 'name' | 'when' | 'weight' | 'result'
-
-/** The cell an issue is marked on; the rest go on the name. */
-const ISSUE_COLUMN: Record<string, Column> = {
-  'import.date_unresolved': 'when',
-  'import.date_outside_term': 'when',
-  'import.term_unresolved': 'when',
-  'import.outside_term': 'when',
-  'import.no_teaching_weeks': 'when',
+/** The issues that belong on a chip of this kind; the rest go on the title. */
+const ISSUE_CHIP: Record<string, ChipKind | 'result'> = {
+  'import.date_unresolved': 'date',
+  'import.date_outside_term': 'date',
+  'import.term_unresolved': 'date',
+  'import.outside_term': 'date',
+  'import.no_teaching_weeks': 'date',
   'import.weight_missing': 'weight',
   'import.duplicate_course': 'result',
   'import.duplicate_assessment': 'result',
   'import.binds_assessment': 'result',
 }
 
-/** The values each cell shows, to mark the ones read uncertainly. */
-const FIELDS: Record<'name' | 'when' | 'weight', readonly string[]> = {
-  name: ['title', 'code', 'name'],
-  when: [
-    'due_date',
-    'due_time',
-    'date',
-    'end_date',
-    'start_time',
-    'end_time',
-    'all_day',
-    'weekday',
-    'planned_terms',
-    'original_date',
-    'new_date',
-    'cancelled',
-    'location',
-  ],
-  weight: ['weight', 'weight_total'],
-}
-
-/** The open issues of an accepted item that belong in one cell. */
-function issuesIn(item: ImportItem, column: Column): Issue[] {
+/** The open issues of an accepted item on a chip of this kind (null: on the title). */
+function issuesOn(item: ImportItem, kind: ChipKind | 'result' | null): Issue[] {
   if (item.decision !== 'accept') return []
-  return item.issues.filter((issue) => (ISSUE_COLUMN[issue.code] ?? 'name') === column)
+  return item.issues.filter((issue) => (ISSUE_CHIP[issue.code] ?? null) === kind)
 }
 
 type Group = {
   key: string
   label: string
-  /** Each category followed by its assessments, then the rest; the to-dos last. */
+  color: string | null
   items: ImportItem[]
-  /** The group's to-dos, under a heading of their own when other items come first. */
-  tasks: ImportItem[]
+  sections: { section: Section; items: ImportItem[] }[]
+  /** Each category item with the assessments listed under it. */
+  families: [string, ImportItem[]][]
 }
 
 /**
- * A course's items as a hierarchy (owner's pick 2026-11-10): each category heads its
- * assessments, which are indented under it, and to-dos come last under their own heading.
+ * A course's items by section; in its grades, each category heads its assessments, which are
+ * indented under it (owner's pick 2026-11-10).
  */
-function nest(members: ImportItem[]): {
-  items: ImportItem[]
-  tasks: ImportItem[]
-  families: [string, ImportItem[]][]
-} {
+function sectionsOf(members: ImportItem[]): Pick<Group, 'sections' | 'families'> {
   const categories = members.filter((i) => i.type === 'category')
   const under = new Map(categories.map((c) => [`item:${c.id}`, [] as ImportItem[]]))
-  const rest: ImportItem[] = []
   for (const item of members) {
-    const children = item.type === 'assessment' ? under.get(String(item.data.category_ref)) : null
-    if (children) children.push(item)
-    else if (item.type !== 'category') rest.push(item)
+    if (item.type === 'assessment') under.get(String(item.data.category_ref))?.push(item)
   }
+  const placed = new Set([...under.values()].flat().map((i) => i.id))
   const families = categories.map((c): [string, ImportItem[]] => [
     c.id,
     [c, ...(under.get(`item:${c.id}`) ?? [])],
   ])
-  return {
-    items: [...families.flatMap(([, family]) => family), ...rest],
-    tasks: rest.filter((i) => i.type === 'task'),
-    families,
-  }
+  const sections = SECTIONS.map((section) => {
+    const own = members.filter((i) => SECTION_OF[i.type] === section && !placed.has(i.id))
+    const items =
+      section === 'grades'
+        ? own.flatMap((i) =>
+            i.type === 'category' ? (families.find(([id]) => id === i.id)?.[1] ?? [i]) : [i],
+          )
+        : own
+    return { section, items }
+  }).filter((s) => s.items.length > 0)
+  return { sections, families }
 }
 
 function groupKey(item: ImportItem, targetCourse: string | null | undefined): string {
@@ -151,12 +160,14 @@ function groupKey(item: ImportItem, targetCourse: string | null | undefined): st
   return change && targetCourse ? `course:${targetCourse}` : 'none'
 }
 
-/** Courses first, each with its categories, assessments, meetings and events (M08 §6.2). */
+type CourseInfo = { id: string; code?: string | null; title: string; resolved_color?: unknown }
+
+/** Courses first, each with its course info, grades, class times, events and to-dos. */
 function groupItems(
   items: readonly ImportItem[],
-  courseName: (id: string) => string,
+  courses: readonly CourseInfo[],
   targetCourse: string | null | undefined,
-): (Group & { families: [string, ImportItem[]][] })[] {
+): Group[] {
   const groups = new Map<string, ImportItem[]>()
   const sorted = items.toSorted(
     (a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type) || a.position - b.position,
@@ -169,35 +180,32 @@ function groupItems(
   return [...groups].map(([key, members]) => {
     const [kind, id = ''] = key.split(':')
     const own = kind === 'item' ? byId.get(id) : undefined
-    const label =
-      key === 'none'
-        ? m.imports_group_other()
-        : own
-          ? itemTitle(own)
-          : kind === 'course'
-            ? courseName(id)
-            : m.imports_group_other()
-    return { key, label, ...nest(members) }
+    const course = kind === 'course' ? courses.find((c) => c.id === id) : undefined
+    const label = own
+      ? itemTitle(own)
+      : course
+        ? course.code
+          ? `${course.code} · ${course.title}`
+          : course.title
+        : kind === 'course'
+          ? '…'
+          : m.imports_group_other()
+    const color = course ? courseColor(course as Parameters<typeof courseColor>[0]) : null
+    return { key, label, color, items: members, ...sectionsOf(members) }
   })
 }
 
-const features = tableFeatures({})
-const column = createColumnHelper<typeof features, ImportItem>()
-type CellProps = CellContext<typeof features, ImportItem>
-
-/** What the module-level cells read (the React Compiler keeps a cell whose row is unchanged). */
+/** What the module-level parts read (the React Compiler keeps a row whose item is unchanged). */
 type ReviewState = {
   session: ImportSessionDetail
   expanded: string | null
   busy: boolean
-  /** How many columns the table shows. */
-  span: number
   toggle: (item: ImportItem) => void
   open: (item: ImportItem) => void
   decide: (item: ImportItem, accept: boolean) => void
   /** Each category item with the assessments under it: its box decides them all. */
   families: Map<string, ImportItem[]>
-  /** Items shown indented under a category or the to-dos heading. */
+  /** Items shown indented under a category. */
   nested: Set<string>
   decideMany: (items: ImportItem[], accept: boolean) => void
   /** Binds an assessment item to the gradebook's one of the same title, or (null) creates it. */
@@ -208,49 +216,34 @@ type ReviewState = {
   setCategory: (item: ImportItem, key: string | null) => void
 }
 
-/** A cell's value: an issue marks it in red; else a value read uncertainly is underlined. */
-function CellValue({
-  item,
-  column: cell,
-  issues,
-  children,
-}: {
-  item: ImportItem
-  column: keyof typeof FIELDS
-  issues: Issue[]
-  children: ReactNode
-}) {
-  const { session, expanded, open } = useReview()
-  if (issues.length > 0) return <Marked issues={issues}>{children}</Marked>
-  return (
-    <UnsureMark
-      item={item}
-      fields={FIELDS[cell]}
-      editable={isEditable(session, item)}
-      onEdit={() => {
-        if (expanded !== item.id) open(item)
-      }}
-    >
-      {children}
-    </UnsureMark>
-  )
-}
 const ReviewContext = createContext<ReviewState | null>(null)
 
 function useReview() {
   const state = use(ReviewContext)
-  if (!state) throw new Error('review cells render inside ImportReview')
+  if (!state) throw new Error('review rows render inside ImportReview')
   return state
 }
 
-/** A cell's value, marked when an issue belongs to it: the issue on hover and for screen readers. */
-function Marked({ issues, children }: { issues: Issue[]; children: ReactNode }) {
+/** A value marked by an issue: the issue on hover and for screen readers. */
+function Marked({
+  issues,
+  className,
+  children,
+}: {
+  issues: Issue[]
+  className?: string
+  children: ReactNode
+}) {
   if (issues.length === 0) return children
   const text = issues.map(issueText).join('; ')
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<span className="inline-flex max-w-full items-center gap-1 text-destructive" />}
+        render={
+          <span
+            className={cn('inline-flex max-w-full items-center gap-1 text-destructive', className)}
+          />
+        }
       >
         <CircleAlert aria-hidden className="size-3.5 shrink-0" />
         <span className="truncate">{children}</span>
@@ -261,9 +254,119 @@ function Marked({ issues, children }: { issues: Issue[]; children: ReactNode }) 
   )
 }
 
-function AcceptCell({ row }: CellProps) {
+const CHIP_ICONS: Record<ChipKind, LucideIcon> = {
+  date: CalendarDays,
+  time: Clock2,
+  place: MapPin,
+  person: User,
+  weight: PieChart,
+  credits: GraduationCap,
+  note: CalendarX2,
+}
+
+/**
+ * One value under a row's title. An issue tints it red (why, on hover); a value read uncertainly
+ * is tinted yellow and opens the words it was read from, with "Looks right" and "Edit".
+ */
+function Chip({ item, chip }: { item: ImportItem; chip: ValueChip }) {
+  const { session, expanded, open } = useReview()
+  const Icon = CHIP_ICONS[chip.kind]
+  const body = (
+    <>
+      <Icon aria-hidden className="size-3.5 shrink-0 opacity-70" />
+      <span className="truncate">{chip.text}</span>
+    </>
+  )
+  const issues = issuesOn(item, chip.kind)
+  // A category whose assessments here add up to something else: often only part of it is
+  // imported (M08 §6.2), so this is said on hover, not an issue.
+  const short =
+    item.type === 'category' && chip.kind === 'weight'
+      ? session.summary.category_weights?.find((c) => c.item_id === item.id && !c.ok)
+      : undefined
+  if (short) {
+    const total = m.imports_category_total({ total: short.total })
+    return (
+      <Tooltip>
+        <TooltipTrigger render={<span className={cn(CHIP, 'text-warning')} />}>
+          {body}
+          <span className="sr-only">{total}</span>
+        </TooltipTrigger>
+        <TooltipContent>{total}</TooltipContent>
+      </Tooltip>
+    )
+  }
+  if (issues.length > 0) {
+    return (
+      <Marked issues={issues} className={cn(CHIP, 'bg-destructive/10')}>
+        {chip.text}
+      </Marked>
+    )
+  }
+  return (
+    <UnsureMark
+      item={item}
+      fields={chip.fields}
+      variant="chip"
+      editable={isEditable(session, item)}
+      onEdit={() => {
+        if (expanded !== item.id) open(item)
+      }}
+      fallback={<span className={CHIP}>{body}</span>}
+    >
+      {body}
+    </UnsureMark>
+  )
+}
+
+/** A date to pick: an item whose date could not be read has no date chip to mark. */
+function MissingDate({ item }: { item: ImportItem }) {
+  const issues = issuesOn(item, 'date')
+  return (
+    <Marked issues={issues} className={cn(CHIP, 'bg-destructive/10')}>
+      {m.imports_pick_date()}
+    </Marked>
+  )
+}
+
+/** "~~Jan 23~~ → Jan 19", each change after the other. */
+function ChangeText({ changes }: { changes: Change[] }) {
+  if (changes.length === 0) return null
+  return (
+    <p className="text-sm text-muted-foreground">
+      {changes.map((change, i) => (
+        <Fragment key={change.field ?? i}>
+          {i > 0 ? ' · ' : null}
+          {change.field ? `${change.field} ` : null}
+          {change.from ? (
+            <>
+              <s>{change.from}</s>
+              {' → '}
+            </>
+          ) : null}
+          <span className="text-foreground">{change.to || '—'}</span>
+        </Fragment>
+      ))}
+    </p>
+  )
+}
+
+/** Beside the title: a change to something the user has, or a class cancelled. */
+function KindMark({ item }: { item: ImportItem }) {
+  const cancelled = item.type === 'class_change' && Boolean(item.data.cancelled)
+  const change = item.type.endsWith('_patch') || item.type === 'class_change'
+  if (!change) return null
+  const Icon = cancelled ? CalendarX2 : RefreshCw
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+      <Icon aria-hidden className="size-3.5" />
+      {cancelled ? m.imports_change_cancelled() : m.imports_dest_update()}
+    </span>
+  )
+}
+
+function AcceptBox({ item }: { item: ImportItem }) {
   const { session, busy, decide, families, decideMany } = useReview()
-  const item = row.original
   const done = Boolean(item.result && !item.result.error_code)
   const family = families.get(item.id)
   if (family && family.length > 1) {
@@ -290,127 +393,95 @@ function AcceptCell({ row }: CellProps) {
   )
 }
 
-function NameCell({ row }: CellProps) {
-  const { expanded, nested } = useReview()
-  const item = row.original
-  const open = expanded === item.id
-  const indented = nested.has(item.id)
+/**
+ * One item, laid out like a task: its title, then its values as chips (or, for a change, old →
+ * new), and on the right where it goes when that is a choice. Clicking it opens it in place.
+ */
+function ItemRow({ item }: { item: ImportItem }) {
+  const { session, expanded, toggle, nested, families } = useReview()
+  const isOpen = expanded === item.id
+  const accepted = item.decision === 'accept'
+  const changes =
+    item.type.endsWith('_patch') || item.type === 'class_change' ? itemChanges(item) : null
+  const chips = changes ? [] : itemChips(item)
+  const dated = item.type === 'assessment' || item.type === 'task' || item.type === 'event'
+  const noDate = dated && !chips.some((c) => c.kind === 'date') && issuesOn(item, 'date').length > 0
+  const title = itemTitle(item) || '—'
   return (
-    <span className={cn('flex min-w-0 items-center gap-1.5', indented && 'pl-5')}>
-      {open ? (
-        <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-      ) : (
-        <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-      )}
-      <CellValue item={item} column="name" issues={issuesIn(item, 'name')}>
-        <span className={cn('truncate', !indented && 'font-medium')}>{itemTitle(item) || '—'}</span>
-      </CellValue>
-    </span>
-  )
-}
-
-function WhenCell({ row }: CellProps) {
-  const { session } = useReview()
-  const item = row.original
-  const issues = issuesIn(item, 'when')
-  // A review of changes shows each one (its "Change" column); others count a change's fields.
-  if (changesOnly(session) && CHANGE_TYPES.has(item.type) && issues.length === 0) {
-    return (
-      <CellValue item={item} column="when" issues={issues}>
-        <ChangeText changes={itemChanges(item)} />
-      </CellValue>
-    )
-  }
-  const when = itemWhen(item)
-  return (
-    <CellValue item={item} column="when" issues={issues}>
-      {when || (issues.length > 0 ? m.imports_pick_date() : '—')}
-    </CellValue>
-  )
-}
-
-/** "~~Jan 23 23:59~~ → Jan 19 23:59", each change after the other. */
-function ChangeText({ changes }: { changes: Change[] }) {
-  if (changes.length === 0) return '—'
-  return (
-    <span className="truncate">
-      {changes.map((change, i) => (
-        <Fragment key={change.field ?? i}>
-          {i > 0 ? ' · ' : null}
-          {change.field ? `${change.field} ` : null}
-          {change.from ? (
-            <>
-              <s className="text-muted-foreground">{change.from || '—'}</s>
-              {' → '}
-            </>
+    <div data-import-item={item.id} aria-expanded={isOpen}>
+      {/* Clicking anywhere on the row opens it; from the keyboard, its title is the button. */}
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+      <div
+        className={cn(
+          'flex cursor-pointer items-start gap-3 rounded-xl px-3 py-2 transition-colors hover:bg-muted/60',
+          isOpen && 'bg-muted/60',
+          nested.has(item.id) && 'pl-10',
+        )}
+        onClick={() => toggle(item)}
+      >
+        <span className="flex h-5 items-center">
+          <AcceptBox item={item} />
+        </span>
+        <div className={cn('min-w-0 flex-1 space-y-1', !accepted && 'opacity-55')}>
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              className={cn(
+                'min-w-0 truncate rounded-sm text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+                families.has(item.id) || item.type === 'course' ? 'font-semibold' : 'font-medium',
+              )}
+              onClick={(event) => {
+                event.stopPropagation()
+                toggle(item)
+              }}
+            >
+              <TitleText item={item}>{title}</TitleText>
+            </button>
+            <KindMark item={item} />
+          </div>
+          {changes ? <ChangeText changes={changes} /> : null}
+          {chips.length > 0 || noDate ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {noDate ? <MissingDate item={item} /> : null}
+              {chips.map((chip) => (
+                <Chip key={chip.kind} item={item} chip={chip} />
+              ))}
+            </div>
           ) : null}
-          {change.to || '—'}
-        </Fragment>
-      ))}
-    </span>
+        </div>
+        <div className="flex h-5 shrink-0 items-center text-sm">
+          <ResultSlot item={item} />
+        </div>
+      </div>
+      {isOpen ? (
+        <div className={cn('mt-1 mb-3 mr-3 ml-10', nested.has(item.id) && 'ml-17')}>
+          <ItemEditor key={item.id} item={item} editable={isEditable(session, item)} />
+        </div>
+      ) : null}
+    </div>
   )
 }
 
-function WeightCell({ row }: CellProps) {
-  const { session } = useReview()
-  const weight = itemWeight(row.original)
-  const text = <span className="tabular-nums">{weight == null ? '—' : `${weight}%`}</span>
-  const issues = issuesIn(row.original, 'weight')
-  if (issues.length > 0) return <Marked issues={issues}>{text}</Marked>
-  if (unsureFields(row.original, FIELDS.weight).length > 0) {
-    return (
-      <CellValue item={row.original} column="weight" issues={[]}>
-        {text}
-      </CellValue>
-    )
-  }
-  // A category whose assessments here add up to something else: often only part of it is
-  // imported (M08 §6.2), so this is shown, not an issue.
-  const short = session.summary.category_weights?.find(
-    (c) => c.item_id === row.original.id && !c.ok,
-  )
-  if (!short) return text
-  const total = m.imports_category_total({ total: short.total })
+/** The title, marked when it has an issue or was read uncertainly. */
+function TitleText({ item, children }: { item: ImportItem; children: ReactNode }) {
+  const { session, expanded, open } = useReview()
+  const issues = issuesOn(item, null)
+  if (issues.length > 0) return <Marked issues={issues}>{children}</Marked>
   return (
-    <Tooltip>
-      <TooltipTrigger render={<span className="text-warning" />}>
-        {text}
-        <span className="sr-only">{total}</span>
-      </TooltipTrigger>
-      <TooltipContent>{total}</TooltipContent>
-    </Tooltip>
+    <UnsureMark
+      item={item}
+      fields={['title', 'code', 'name']}
+      variant="text"
+      editable={isEditable(session, item)}
+      onEdit={() => {
+        if (expanded !== item.id) open(item)
+      }}
+      fallback={children}
+    >
+      {children}
+    </UnsureMark>
   )
-}
-
-/** Where an item goes once imported; a dated assessment brings its to-do along unsaid. */
-function destination(item: ImportItem): string {
-  switch (item.type) {
-    case 'course':
-      return m.imports_dest_course()
-    case 'assessment': {
-      if (!(item.data as { existing_assessment_id?: string | null }).existing_assessment_id) {
-        return m.imports_dest_gradebook()
-      }
-      const target = bindable(item)
-      return target ? m.imports_bind_to({ title: target.title }) : m.imports_dest_bind()
-    }
-    case 'meeting':
-      return m.imports_dest_timetable()
-    case 'event':
-      return m.imports_dest_calendar()
-    case 'task':
-      return m.imports_dest_tasks()
-    case 'task_patch':
-      return m.imports_dest_update_task()
-    case 'event_patch':
-      return m.imports_dest_update_event()
-    case 'assessment_patch':
-      return m.imports_dest_update_assessment()
-    case 'class_change':
-      return m.imports_dest_timetable()
-    default:
-      return m.imports_dest_update()
-  }
 }
 
 /** The gradebook's assessment of the same title an item from a source can be bound to (M09). */
@@ -453,7 +524,7 @@ function DestinationMenu({
             variant="ghost"
             size="sm"
             className={cn(
-              '-ml-2 h-7 max-w-full gap-1 px-2 font-normal text-muted-foreground',
+              '-mr-2 h-7 max-w-56 gap-1 px-2 font-normal text-muted-foreground',
               warn && 'text-destructive',
             )}
           />
@@ -463,7 +534,7 @@ function DestinationMenu({
         <span className="truncate">{label}</span>
         <ChevronsUpDown aria-hidden className="size-3.5 shrink-0" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-auto" onClick={(e) => e.stopPropagation()}>
+      <DropdownMenuContent align="end" className="w-auto" onClick={(e) => e.stopPropagation()}>
         <DropdownMenuRadioGroup
           value={value}
           onValueChange={(next) => {
@@ -527,48 +598,38 @@ function AssessmentDestination({
   )
 }
 
-function ResultCell({ row }: CellProps) {
+/** The right of a row: where it goes when that is a choice, a duplicate, or how it went. */
+function ResultSlot({ item }: { item: ImportItem }) {
   const { session } = useReview()
-  const item = row.original
   const failed = item.result?.error_code
   if (failed) {
-    const reason = issueText({ code: failed, params: item.result?.error_params ?? {} })
-    return (
-      <Marked issues={[{ code: failed, params: item.result?.error_params ?? {} }]}>{reason}</Marked>
-    )
+    const issue = { code: failed, params: item.result?.error_params ?? {} }
+    return <Marked issues={[issue]}>{issueText(issue)}</Marked>
   }
-  const duplicate = item.issues.filter((i) => ISSUE_COLUMN[i.code] === 'result')
+  const duplicate = item.issues.filter((i) => ISSUE_CHIP[i.code] === 'result')
   const exists = duplicate.some((i) => i.code === 'import.duplicate_course')
     ? m.imports_dest_exists_course()
     : m.imports_dest_exists_assessment()
   if (item.decision !== 'accept') {
-    // A duplicate starts unticked (M08 §5): why it is skipped, marked once it is ticked. Any
-    // other unticked row says nothing; its empty box does.
+    // A duplicate starts unticked (M08 §5): why it is skipped. Any other unticked row says
+    // nothing; its empty box does.
     return duplicate.length > 0 ? <span className="text-muted-foreground">{exists}</span> : null
   }
+  if (item.result) {
+    return <CircleCheck aria-label={m.imports_row_done()} className="size-4 text-success" />
+  }
+  // Binding to the gradebook's assessment of the same title is a choice worth showing on the row;
+  // moving between the gradebook and the to-dos alone is in the opened item.
   const movable = item.type === 'assessment' || item.type === 'task'
-  if (movable && !item.result && isEditable(session, item)) {
-    const target = bindable(item)
+  const target = movable ? bindable(item) : null
+  if (movable && isEditable(session, item) && (target || duplicate.length > 0)) {
     return (
       <AssessmentDestination item={item} target={target} exists={!target && duplicate.length > 0} />
     )
   }
   if (duplicate.length > 0) return <Marked issues={duplicate}>{exists}</Marked>
-  const done = Boolean(item.result)
-  return (
-    <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
-      {done ? (
-        <CircleCheck aria-label={m.imports_row_done()} className="size-4 shrink-0 text-success" />
-      ) : null}
-      {item.type === 'category' ? (
-        <CategoryDestination item={item} />
-      ) : changesOnly(session) && !CHANGE_TYPES.has(item.type) ? (
-        m.imports_dest_new({ destination: destination(item) })
-      ) : (
-        destination(item)
-      )}
-    </span>
-  )
+  if (item.type === 'category') return <CategoryDestination item={item} />
+  return null
 }
 
 /**
@@ -593,59 +654,6 @@ function CategoryDestination({ item }: { item: ImportItem }) {
       ]}
       onChange={(value) => setCategory(item, value || null)}
     />
-  )
-}
-
-const columns = column.columns([
-  column.display({ id: 'accept', header: () => null, cell: AcceptCell }),
-  column.display({ id: 'name', header: () => m.imports_column_name(), cell: NameCell }),
-  column.display({ id: 'when', header: () => m.imports_column_when(), cell: WhenCell }),
-  column.display({ id: 'weight', header: () => m.imports_column_weight(), cell: WeightCell }),
-  column.display({ id: 'result', header: () => m.imports_column_result(), cell: ResultCell }),
-])
-
-/** A review of changes (an announcement's, M09 §4.3): what changes instead of when and weight. */
-const changeColumns = column.columns([
-  column.display({ id: 'accept', header: () => null, cell: AcceptCell }),
-  column.display({ id: 'name', header: () => m.imports_column_name(), cell: NameCell }),
-  column.display({ id: 'when', header: () => m.imports_column_change(), cell: WhenCell }),
-  column.display({ id: 'result', header: () => m.imports_column_result(), cell: ResultCell }),
-])
-
-/** An import of changes to what the user has, with at most a few new events among them. */
-function changesOnly(session: ImportSessionDetail): boolean {
-  return session.source_kind === 'lms_announcement'
-}
-
-/** Fixed widths (with `table-fixed`): opening an item never moves the columns. */
-const WIDTHS: Record<string, string> = {
-  accept: 'w-10',
-  when: 'w-48',
-  weight: 'w-20',
-  result: 'w-52',
-}
-const CHANGE_WIDTHS: Record<string, string> = { ...WIDTHS, when: 'w-80', result: 'w-36' }
-
-/** "Weights total 100% (incl. 6 already in the gradebook)" on a course's heading. */
-/** The heading of a group's to-dos, whose box decides them all. */
-function SubHeading({ label, items }: { label: string; items: ImportItem[] }) {
-  const { session, busy, decideMany, span } = useReview()
-  const accepted = items.filter((i) => i.decision === 'accept').length
-  return (
-    <TableRow className="h-10 bg-muted/20 hover:bg-muted/20">
-      <TableCell className="py-1.5">
-        <Checkbox
-          aria-label={m.imports_group_accept({ group: label })}
-          checked={accepted === items.length}
-          indeterminate={accepted > 0 && accepted < items.length}
-          disabled={session.status !== 'ready' || busy}
-          onCheckedChange={(on) => decideMany(items, on)}
-        />
-      </TableCell>
-      <TableCell colSpan={span - 1} className="py-1.5 font-medium">
-        {label}
-      </TableCell>
-    </TableRow>
   )
 }
 
@@ -678,9 +686,10 @@ function WeightTotal({
 }
 
 /**
- * The review of an import session (M08 §6.2): one table, by course, showing for each item where
- * it goes; a problem is marked on the cell it concerns, and an item opens in place to be
- * changed. A course's heading has its weight total, the gradebook's assessments included.
+ * The review of an import session (M08 §6.2): by course, each course's items in sections (course
+ * info, grades, class times, events, to-dos), each item a row like a task with its values as
+ * chips. A problem is marked on the value it concerns, a value read uncertainly opens the words
+ * it was read from, and an item opens in place to be changed.
  */
 export function ImportReview({
   session,
@@ -696,33 +705,16 @@ export function ImportReview({
 }) {
   const queryClient = useQueryClient()
   const courses = useCourses(session.program_id).data?.items ?? []
-  const courseName = (id: string) => {
-    const course = courses.find((c) => c.id === id)
-    return course ? (course.code ? `${course.code} · ${course.title}` : course.title) : '…'
-  }
   const update = useItemUpdate({ onError: toastError })
   const bulk = useMutation({
     ...importsItemDecideManyMutation(),
     onError: toastError,
     onSuccess: (result) => storeSession(queryClient, result.session),
   })
-  const changes = changesOnly(session)
-  const shown = changes ? changeColumns : columns
-  const widths = changes ? CHANGE_WIDTHS : WIDTHS
-  const table = useTable({
-    features,
-    columns: shown,
-    data: session.items,
-    getRowId: (item) => item.id,
-  })
-  const rows = new Map(table.getRowModel().rows.map((row) => [row.id, row]))
-  const groups = groupItems(session.items, courseName, session.target.course_id)
+  const groups = groupItems(session.items, courses, session.target.course_id)
   const families = new Map(groups.flatMap((g) => g.families))
   const nested = new Set(
-    groups.flatMap((g) => [
-      ...g.families.flatMap(([, family]) => family.slice(1).map((i) => i.id)),
-      ...(g.tasks.length < g.items.length ? g.tasks.map((i) => i.id) : []),
-    ]),
+    groups.flatMap((g) => g.families.flatMap(([, family]) => family.slice(1).map((i) => i.id))),
   )
   const open = session.status === 'ready'
   const busy = update.isPending || bulk.isPending
@@ -731,7 +723,6 @@ export function ImportReview({
     session,
     expanded,
     busy,
-    span: shown.length,
     toggle: (item) => setExpanded(expanded === item.id ? null : item.id),
     open: (item) => setExpanded(item.id),
     decide: (item, accept) =>
@@ -763,101 +754,45 @@ export function ImportReview({
   return (
     <ReviewContext value={state}>
       <ScrollArea
-        className={cn(
-          'min-h-0 rounded-2xl border border-border **:data-[slot=table-container]:overflow-visible',
-          FRAMED_SCROLLBAR,
-          className,
-        )}
+        className={cn('min-h-0 rounded-2xl border border-border', FRAMED_SCROLLBAR, className)}
       >
-        <Table className="table-fixed">
-          <TableHeader className="sticky top-0 z-10 bg-muted">
-            {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id} className="hover:bg-transparent">
-                {headerGroup.headers.map((h) => (
-                  <TableHead
-                    key={h.id}
-                    scope="col"
-                    className={cn('h-auto py-2 text-muted-foreground', widths[h.column.id])}
-                  >
-                    <table.FlexRender header={h} />
-                  </TableHead>
-                ))}
-              </TableRow>
-            ))}
-          </TableHeader>
-          <TableBody>
-            {groups.map((group) => {
-              const accepted = group.items.filter((i) => i.decision === 'accept').length
-              return (
-                <Fragment key={group.key}>
-                  <TableRow className="h-10 bg-muted/40 hover:bg-muted/40">
-                    <TableCell className="py-1.5">
-                      <Checkbox
-                        aria-label={m.imports_group_accept({ group: group.label })}
-                        checked={accepted === group.items.length}
-                        indeterminate={accepted > 0 && accepted < group.items.length}
-                        disabled={!open || busy}
-                        onCheckedChange={(on) => state.decideMany(group.items, on)}
-                      />
-                    </TableCell>
-                    <TableCell colSpan={shown.length - 1} className="py-1.5">
-                      <span className="flex items-center gap-3">
-                        <span className="min-w-0 flex-1 truncate font-medium">{group.label}</span>
-                        <WeightTotal session={session} groupKey={group.key} />
-                      </span>
-                    </TableCell>
-                  </TableRow>
-                  {group.items.map((item) => {
-                    const row = rows.get(item.id)
-                    if (!row) return null
-                    const isOpen = expanded === item.id
-                    const tasksStart = nested.has(item.id) && item === group.tasks[0]
-                    return (
-                      <Fragment key={item.id}>
-                        {tasksStart ? (
-                          <SubHeading label={m.imports_dest_tasks()} items={group.tasks} />
-                        ) : null}
-                        <TableRow
-                          data-import-item={item.id}
-                          aria-expanded={isOpen}
-                          data-state={isOpen ? 'selected' : undefined}
-                          className={cn(
-                            'h-10 cursor-pointer',
-                            families.has(item.id) && 'bg-muted/20',
-                            item.decision !== 'accept' && 'text-muted-foreground',
-                          )}
-                          onClick={() => state.toggle(item)}
-                        >
-                          {row.getAllCells().map((cell) => (
-                            <TableCell key={cell.id} className="py-2">
-                              <table.FlexRender cell={cell} />
-                            </TableCell>
-                          ))}
-                        </TableRow>
-                        {isOpen ? (
-                          <TableRow className="hover:bg-transparent">
-                            <TableCell
-                              colSpan={shown.length}
-                              className="bg-muted/20 whitespace-normal"
-                            >
-                              <div className="py-2 pr-2 pl-10">
-                                <ItemEditor
-                                  key={item.id}
-                                  item={item}
-                                  editable={isEditable(session, item)}
-                                />
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ) : null}
-                      </Fragment>
-                    )
-                  })}
-                </Fragment>
-              )
-            })}
-          </TableBody>
-        </Table>
+        {groups.map((group) => {
+          const accepted = group.items.filter((i) => i.decision === 'accept').length
+          return (
+            <section key={group.key} aria-label={group.label} className="pb-2">
+              <div className="sticky top-0 z-10 flex h-11 items-center gap-3 border-b bg-background/95 px-3 backdrop-blur">
+                <Checkbox
+                  aria-label={m.imports_group_accept({ group: group.label })}
+                  checked={accepted === group.items.length}
+                  indeterminate={accepted > 0 && accepted < group.items.length}
+                  disabled={!open || busy}
+                  onCheckedChange={(on) => state.decideMany(group.items, on)}
+                />
+                {group.color ? (
+                  <span
+                    aria-hidden
+                    className="size-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: group.color }}
+                  />
+                ) : null}
+                <span className="min-w-0 flex-1 truncate font-semibold">{group.label}</span>
+              </div>
+              {group.sections.map(({ section, items }) => (
+                <div key={section} className="px-2 pt-2">
+                  <div className="flex h-7 items-center gap-3 px-3 text-xs font-medium text-muted-foreground">
+                    <span className="flex-1">{SECTION_LABELS[section]()}</span>
+                    {section === 'grades' ? (
+                      <WeightTotal session={session} groupKey={group.key} />
+                    ) : null}
+                  </div>
+                  {items.map((item) => (
+                    <ItemRow key={item.id} item={item} />
+                  ))}
+                </div>
+              ))}
+            </section>
+          )
+        })}
       </ScrollArea>
     </ReviewContext>
   )

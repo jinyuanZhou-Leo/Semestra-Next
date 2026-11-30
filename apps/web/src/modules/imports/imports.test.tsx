@@ -12,7 +12,7 @@ import ImportNotice from './mobile/ImportNotice'
 import { SessionView } from './components/SessionView'
 import { wizardSource } from './entries'
 import { errorMessage } from '@/lib/errors'
-import { itemWhen } from './labels'
+import { itemChips } from './labels'
 import { finishImport, openImport } from './launcher'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -121,7 +121,7 @@ function courses() {
   )
 }
 
-test('an assessment can be imported as a to-do from its destination', async () => {
+test('an opened assessment can be imported as a to-do instead', async () => {
   const patched = vi.fn<(body: unknown) => void>()
   server.use(
     courses(),
@@ -131,9 +131,9 @@ test('an assessment can be imported as a to-do from its destination', async () =
     }),
   )
   renderWithRouter(<SessionView session={session()} mode="direct" onDone={() => {}} />)
-  const row = (await screen.findByText('Final exam')).closest('tr')!
-  await userEvent.click(within(row).getByRole('button', { name: /Gradebook/ }))
-  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Tasks' }))
+  const row = (await screen.findByText('Final exam')).closest<HTMLElement>('[data-import-item]')!
+  await userEvent.click(within(row).getByRole('button', { name: 'Final exam' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Tasks', pressed: false }))
   await waitFor(() => expect(patched).toHaveBeenCalledWith({ type: 'task', only_touched: true }))
 })
 
@@ -164,7 +164,7 @@ test('the review groups items by course, marks problems and values to check on t
     'Includes 1 already in the gradebook',
   )
   // The undated midterm is marked on its date cell, its uncertain weight on the weight cell.
-  const midterm = screen.getByText('Midterm').closest('tr')!
+  const midterm = screen.getByText('Midterm').closest<HTMLElement>('[data-import-item]')!
   expect(within(midterm).getByText("Couldn't work out the date “Week 7”")).toBeInTheDocument()
   const weight = within(midterm).getByRole('button', { name: /30%.*Worth a check/ })
 
@@ -233,20 +233,19 @@ test("an announcement's changes show old and new values, the sentence that says 
   )
   expect(await screen.findByText('Review changes in the announcement')).toBeInTheDocument()
   expect(screen.getByText(/Lab 3 extension · /)).toBeInTheDocument()
-  expect(screen.getByRole('columnheader', { name: 'Change' })).toBeInTheDocument()
-  expect(screen.queryByRole('columnheader', { name: 'Weight' })).not.toBeInTheDocument()
 
-  const lab = screen.getByText('Lab 3').closest('tr')!
+  const lab = screen.getByText('Lab 3').closest<HTMLElement>('[data-import-item]')!
   expect(within(lab).getByText(/Jan 23/).tagName).toBe('S')
   expect(lab).toHaveTextContent(/Due date.*Jan 19/)
-  expect(lab).toHaveTextContent('Assessment update')
-  const lecture = screen.getByText('LEC0101 · Thu').closest('tr')!
+  expect(lab).toHaveTextContent('Update')
+  const lecture = screen.getByText('LEC0101 · Thu').closest<HTMLElement>('[data-import-item]')!
   expect(lecture).toHaveTextContent(/Jan 22.*Cancelled/)
-  expect(lecture).toHaveTextContent('Timetable')
-  expect(screen.getByText('Review session').closest('tr')).toHaveTextContent('New · Calendar')
+  // Each is listed under what it changes: the class times, the events.
+  expect(screen.getByText('Class times')).toBeInTheDocument()
+  expect(screen.getByText('Events')).toBeInTheDocument()
 
   // Opened, a change shows the announcement's words and each change, which can be left out.
-  await userEvent.click(lab)
+  await userEvent.click(within(lab).getByRole('button', { name: 'Lab 3' }))
   expect(screen.getByText('From the announcement')).toBeInTheDocument()
   expect(screen.getByText('Lab 3 is now due Monday at 11:59 pm.')).toBeInTheDocument()
   expect(screen.getByRole('checkbox', { name: /Due date/ })).toBeChecked()
@@ -415,11 +414,9 @@ test('a to-do imported before shows its changes, each of which can be left out',
   renderWithRouter(
     <SessionView session={session({ items: [lab] })} mode="direct" onDone={() => {}} />,
   )
-  const row = (await screen.findByText('Lab 2 report')).closest('tr')!
-  expect(within(row).getByText('Task update')).toBeInTheDocument()
+  const row = (await screen.findByText('Lab 2 report')).closest<HTMLElement>('[data-import-item]')!
+  expect(within(row).getByText('Update')).toBeInTheDocument()
   await userEvent.click(within(row).getByText('Lab 2 report'))
-  expect(await screen.findByText('Feb 6, 2026')).toBeInTheDocument()
-  expect(screen.getByText('Feb 13, 2026')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('checkbox', { name: /Due date/ }))
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith({
@@ -459,10 +456,12 @@ test("a category row says which of the course's categories it goes into, and can
     }),
   )
   renderWithRouter(<SessionView session={groups} mode="direct" onDone={() => {}} />)
-  const midterms = (await screen.findByText('Midterms')).closest('tr')!
+  const midterms = (await screen.findByText('Midterms')).closest<HTMLElement>('[data-import-item]')!
   expect(await within(midterms).findByText('Into Exam')).toBeInTheDocument()
   expect(
-    within(screen.getByText('Bonus').closest('tr')!).getByText('New category'),
+    within(screen.getByText('Bonus').closest<HTMLElement>('[data-import-item]')!).getByText(
+      'New category',
+    ),
   ).toBeInTheDocument()
 
   // The cell is a menu (it does not open the row); a new category asks for its name.
@@ -472,7 +471,7 @@ test("a category row says which of the course's categories it goes into, and can
   await waitFor(() => expect(patches).toEqual([{ data: { key: null }, only_touched: true }]))
 })
 
-test('a meeting shows how many of its dates are cancelled', () => {
+test('a meeting shows its day, time, place and how many of its dates are cancelled', () => {
   const meeting = item({
     id: 'm1',
     type: 'meeting',
@@ -485,7 +484,12 @@ test('a meeting shows how many of its dates are cancelled', () => {
       exceptions: ['2026-10-12', '2026-10-26'],
     },
   })
-  expect(itemWhen(meeting)).toBe('10:00–11:00 · 2 cancelled dates')
+  expect(itemChips(meeting).map((chip) => chip.text)).toEqual([
+    'Monday',
+    '10:00–11:00',
+    'BA 1180',
+    '2 cancelled dates',
+  ])
 })
 
 // The upload goes through XMLHttpRequest, which jsdom treats as cross-origin to the API.

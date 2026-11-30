@@ -9,6 +9,7 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
+import { cn } from '@/lib/utils'
 import { unsureFields } from '../labels'
 import { trackEdit, useItemUpdate } from '../queries'
 
@@ -40,40 +41,42 @@ function SourceQuote({ evidence }: { evidence: EvidenceData }) {
       <blockquote className="border-l-2 pl-3 whitespace-pre-wrap text-muted-foreground">
         {evidence.quote}
       </blockquote>
-      <div className="flex">
-        {fileItemId ? (
-          <Button
-            variant="link"
-            className="h-auto p-0 text-xs"
-            onClick={() =>
-              preview.show({
-                itemId: fileItemId,
-                page: evidence.page ?? undefined,
-                terms: quoteTerms(evidence.quote ?? ''),
-              })
-            }
-          >
-            {m.imports_evidence_open()}
-          </Button>
-        ) : url ? (
-          <Button
-            variant="link"
-            className="h-auto p-0 text-xs"
-            nativeButton={false}
-            render={
-              <a
-                href={url}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={m.imports_evidence_open()}
-              />
-            }
-          >
-            {m.imports_evidence_open()}
-            <ExternalLink aria-hidden />
-          </Button>
-        ) : null}
-      </div>
+      {fileItemId || url ? (
+        <div className="flex">
+          {fileItemId ? (
+            <Button
+              variant="link"
+              className="h-auto p-0 text-xs"
+              onClick={() =>
+                preview.show({
+                  itemId: fileItemId,
+                  page: evidence.page ?? undefined,
+                  terms: quoteTerms(evidence.quote ?? ''),
+                })
+              }
+            >
+              {m.imports_evidence_open()}
+            </Button>
+          ) : url ? (
+            <Button
+              variant="link"
+              className="h-auto p-0 text-xs"
+              nativeButton={false}
+              render={
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={m.imports_evidence_open()}
+                />
+              }
+            >
+              {m.imports_evidence_open()}
+              <ExternalLink aria-hidden />
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {fileItemId ? <PreviewDialog target={preview.target} {...preview.props} /> : null}
     </>
   )
@@ -145,47 +148,93 @@ export function UnsureIcon({ unsure }: { unsure: boolean }) {
   )
 }
 
+/** A value under a review row's title, as a task's chips. */
+export const CHIP =
+  'inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-muted px-2 text-xs text-foreground'
+
+/** Where a value is also said when it has no quote of its own (a date as written, its line). */
+const RELATED: Record<string, readonly string[]> = {
+  due_date: ['due_text'],
+  due_time: ['due_date', 'due_text'],
+  date: ['date_text'],
+  start_time: ['date', 'date_text'],
+  end_time: ['start_time', 'date', 'date_text'],
+  weekday: ['weeks_text'],
+  weight: ['weight_total'],
+}
+
 /**
- * A value of a collapsed row that was read uncertainly (M08 §6.2): underlined with a small mark,
- * so it is seen without opening the row. Hovering shows where it was read; "Looks right" keeps it
- * as it is (it is no longer marked), "Edit" opens the row. Nothing stops importing it unchecked.
+ * The words a value was read from: the field's own quote, else one that says it too (a date as
+ * the source wrote it), else the item's own line (its title's); null only when the source was
+ * not quoted at all.
+ */
+export function evidenceFor(item: ImportItem, fields: readonly string[]): EvidenceData | null {
+  const keys = [
+    ...fields,
+    ...fields.flatMap((f) => RELATED[f] ?? []),
+    'title',
+    'name',
+    'code',
+    ...Object.keys(item.evidence),
+  ]
+  for (const key of keys) {
+    const evidence = item.evidence[key]
+    if (evidence?.quote) return evidence
+  }
+  return null
+}
+
+/**
+ * A value of a row that was read uncertainly (M08 §6.2): tinted (a chip) or underlined (a
+ * title), so it is seen without opening the row. Hovering or clicking shows the words it was
+ * read from; "Looks right" keeps it as it is (it is no longer marked), "Edit" opens the row.
+ * Nothing stops importing it unchecked. A value read with certainty is `fallback`.
  */
 export function UnsureMark({
   item,
   fields,
+  variant,
   editable,
   onEdit,
+  fallback,
   children,
 }: {
   item: ImportItem
-  /** The fields this cell shows. */
+  /** The fields this value is made of. */
   fields: readonly string[]
+  variant: 'chip' | 'text'
   editable: boolean
   onEdit: () => void
+  fallback: ReactNode
   children: ReactNode
 }) {
   const confirm = useConfirmUnsure(item)
   const unsure = item.decision === 'accept' && !item.result ? unsureFields(item, fields) : []
-  if (unsure.length === 0) return children
-  const evidence = unsure.map((field) => item.evidence[field]).find((e) => e?.quote)
+  if (unsure.length === 0) return fallback
+  const evidence = evidenceFor(item, unsure)
   return (
     <Popover>
       <PopoverTrigger
         openOnHover
         delay={200}
         onClick={(event) => event.stopPropagation()}
+        nativeButton={variant === 'chip'}
         render={
-          // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by the value it wraps
-          <button
-            type="button"
-            className="inline-flex max-w-full items-center gap-1 rounded-sm text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          />
+          variant === 'chip' ? (
+            // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by the value it wraps
+            <button
+              type="button"
+              className={cn(
+                CHIP,
+                'bg-warning/20 outline-none hover:bg-warning/30 focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-warning/25 dark:hover:bg-warning/35',
+              )}
+            />
+          ) : (
+            <span className="truncate underline decoration-warning decoration-dotted decoration-2 underline-offset-4" />
+          )
         }
       >
-        <span className="truncate underline decoration-warning decoration-dotted decoration-2 underline-offset-4">
-          {children}
-        </span>
-        <ScanSearch aria-hidden className="size-3.5 shrink-0 text-warning" />
+        {children}
         <span className="sr-only">{m.imports_unsure()}</span>
       </PopoverTrigger>
       <PopoverContent
@@ -197,7 +246,11 @@ export function UnsureMark({
           <ScanSearch aria-hidden className="size-3.5" />
           {evidence?.page ? m.imports_unsure_page({ page: evidence.page }) : m.imports_unsure()}
         </p>
-        {evidence ? <SourceQuote evidence={evidence} /> : null}
+        {evidence ? (
+          <SourceQuote evidence={evidence} />
+        ) : (
+          <p className="text-muted-foreground">{m.imports_unsure_no_quote()}</p>
+        )}
         {editable ? (
           <div className="flex justify-end gap-2 pt-1">
             <Button variant="ghost" size="sm" onClick={onEdit}>

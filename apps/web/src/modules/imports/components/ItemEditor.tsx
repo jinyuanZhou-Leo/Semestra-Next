@@ -1,16 +1,19 @@
 import type { ImportItem } from '@semestra/api-client'
-import { CircleAlert, ScanSearch } from 'lucide-react'
+import { CircleAlert, Clock2, ScanSearch } from 'lucide-react'
 import { useId, useState } from 'react'
 import { toastError } from '@/lib/errors'
-import { cn } from '@/lib/utils'
 import { WeekdayPicker } from '@/components/WeekdayPicker'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
-import { Field, FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/ui/native-select'
 import { Switch } from '@/ui/switch'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
+import { TIME_INPUT } from '@/lib/time-input'
+import { SettingRow, SettingsGroup } from '@/app/settings/rows'
+import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
+import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { FIELDS, type FieldSpec, PATCH_LABELS } from '../fields'
 import { changeValue, issueText, SETTLED, unsureFields } from '../labels'
 import { trackEdit, useItemUpdate } from '../queries'
@@ -91,6 +94,38 @@ export function ItemEditor({ item, editable }: { item: ImportItem; editable: boo
   )
 }
 
+/** An assessment goes to the gradebook (with its to-do) or only to the to-dos (M08 §6.2). */
+function DestinationField({ item, editable }: { item: ImportItem; editable: boolean }) {
+  const save = useItemUpdate({ onError: toastError })
+  const retype = (type: 'assessment' | 'task') =>
+    trackEdit(
+      save
+        .mutateAsync({ path: { session_id: item.session_id, item_id: item.id }, body: { type } })
+        .catch(() => undefined), // reported by onError
+    )
+  return (
+    <SettingRow label={m.imports_field_destination()}>
+      <ToggleGroup
+        aria-label={m.imports_field_destination()}
+        value={[item.type]}
+        disabled={!editable || save.isPending}
+        className={SEGMENTED}
+        onValueChange={(value) => {
+          const next = value[0]
+          if ((next === 'assessment' || next === 'task') && next !== item.type) retype(next)
+        }}
+      >
+        <ToggleGroupItem value="assessment" className={SEGMENT}>
+          {m.imports_dest_gradebook()}
+        </ToggleGroupItem>
+        <ToggleGroupItem value="task" className={SEGMENT}>
+          {m.imports_dest_tasks()}
+        </ToggleGroupItem>
+      </ToggleGroup>
+    </SettingRow>
+  )
+}
+
 /**
  * The item's fields. A change is saved when the field loses focus (switches and menus at once),
  * so what the review shows is what the commit writes; the commit waits for saves in flight.
@@ -116,7 +151,10 @@ function FieldsEditor({ item, editable }: { item: ImportItem; editable: boolean 
   }
 
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <SettingsGroup>
+      {item.type === 'assessment' || item.type === 'task' ? (
+        <DestinationField item={item} editable={editable} />
+      ) : null}
       {/* A category going into an existing one keeps that one's name; a cancelled class only
           has its day. */}
       {specs
@@ -135,7 +173,7 @@ function FieldsEditor({ item, editable }: { item: ImportItem; editable: boolean 
             onCommit={(value) => commit(spec.key, value)}
           />
         ))}
-    </div>
+    </SettingsGroup>
   )
 }
 
@@ -166,13 +204,6 @@ function FieldInput({
   }
   const id = useId()
   const label = spec.label()
-  const head = (
-    <div className="flex items-center gap-1.5">
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <UnsureIcon unsure={isUnsure(item, spec.key)} />
-      <EvidenceButton evidence={item.evidence[spec.key]} field={label} />
-    </div>
-  )
   const text = value == null ? '' : String(value)
   let control
   switch (spec.kind) {
@@ -214,14 +245,33 @@ function FieldInput({
         </NativeSelect>
       )
       break
+    case 'time':
+      control = (
+        <InputGroup className="w-40">
+          <InputGroupInput
+            id={id}
+            type="time"
+            className={TIME_INPUT}
+            value={text.slice(0, 5)}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
+            onBlur={() => onCommit(value)}
+          />
+          <InputGroupAddon>
+            <Clock2 aria-hidden />
+          </InputGroupAddon>
+        </InputGroup>
+      )
+      break
     default:
       control = (
         <Input
           id={id}
           type={spec.kind}
           step={spec.kind === 'number' ? 'any' : undefined}
-          value={spec.kind === 'time' ? text.slice(0, 5) : text}
+          value={text}
           disabled={disabled}
+          className={spec.wide ? 'w-72' : spec.kind === 'number' ? 'w-28' : 'w-44'}
           aria-invalid={spec.key === 'title' && !text.trim() ? true : undefined}
           onChange={(e) => {
             const raw = e.target.value
@@ -232,11 +282,15 @@ function FieldInput({
         />
       )
   }
+  // The mark and the source sit before the control, the label stays plain like a setting's.
   return (
-    <Field className={cn(spec.wide && 'col-span-2')}>
-      {head}
-      {control}
-    </Field>
+    <SettingRow label={label} htmlFor={id}>
+      <div className="flex items-center gap-1.5">
+        <UnsureIcon unsure={isUnsure(item, spec.key)} />
+        <EvidenceButton evidence={item.evidence[spec.key]} field={label} />
+        {control}
+      </div>
+    </SettingRow>
   )
 }
 

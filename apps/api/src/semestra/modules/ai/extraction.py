@@ -15,6 +15,7 @@ import asyncio
 import functools
 import json
 import re
+from difflib import SequenceMatcher
 import unicodedata
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field
@@ -377,10 +378,55 @@ def verify_evidence(
             continue
         if image_pages and (ev.page is None or ev.page in image_pages or ev.page not in by_page):
             continue  # most likely quoted from an image: there is no text to check it against
-        leaf.evidence = None
+        # Not the document's words: the value is worth a check, and what it is checked against
+        # is the passage the model most likely meant, as the document has it, or nothing.
         leaf.confidence = min(leaf.confidence, LOW_CONFIDENCE)
         warnings.append(ExtractionWarning("evidence_not_found", path))
+        closest = _closest_passage(ev.quote, pages, ev.page)
+        if closest is None:
+            leaf.evidence = None
+        else:
+            ev.page, ev.quote = closest
     return warnings
+
+
+# How alike a passage of the page and a quote must be to stand in for it (difflib's ratio).
+PASSAGE_MATCH = 0.6
+# Shorter quotes are not looked for: a few characters are alike in too many places.
+PASSAGE_MIN = 8
+# A passage is up to this many lines (a quote can join a heading and its line).
+PASSAGE_LINES = 3
+
+
+def _closest_passage(
+    quote: str, pages: Sequence[PageText], prefer: int | None
+) -> tuple[int, str] | None:
+    """The lines of the document most like a quote that is not in it word for word (the model
+    paraphrased, joined two lines, or fixed a typo), as the document has them; None when nothing
+    is alike enough. On a tie the page the model named wins."""
+    target = _norm(quote)
+    if len(target) < PASSAGE_MIN:
+        return None  # "10%" is like too many lines to say which one
+    best: tuple[float, bool, int, str] | None = None
+    for p in pages:
+        lines = [line.strip() for line in p.text.splitlines() if line.strip()]
+        for start in range(len(lines)):
+            for size in range(1, PASSAGE_LINES + 1):
+                window = lines[start : start + size]
+                if len(window) < size:
+                    break
+                text = "\n".join(window)
+                matcher = SequenceMatcher(None, target, _norm(text), autojunk=False)
+                if (
+                    matcher.real_quick_ratio() < PASSAGE_MATCH
+                    or matcher.quick_ratio() < PASSAGE_MATCH
+                ):
+                    continue
+                score = matcher.ratio()
+                key = (score, p.page == prefer, p.page, text)
+                if score >= PASSAGE_MATCH and (best is None or key[:2] > best[:2]):
+                    best = key
+    return None if best is None else (best[2], best[3][:400])
 
 
 # --- merging parts --------------------------------------------------------------------------
