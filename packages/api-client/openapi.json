@@ -5066,7 +5066,7 @@
           "agent"
         ],
         "summary": "Run one of an event routine's runs again, with the same events.",
-        "description": "The user's own request: it runs even when the monthly AI limit or the daily\nnumber of runs stopped it.",
+        "description": "The user's own request: it runs past the routine's daily number of runs.\nRefused with ai.usage_limit_reached once the month's AI cost reached the user's limit.",
         "operationId": "agentRoutineRunAgain",
         "security": [
           {

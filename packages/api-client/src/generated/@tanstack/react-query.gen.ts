@@ -1982,8 +1982,8 @@ export const agentRoutineUpdateMutation = (options?: Partial<Options<AgentRoutin
 /**
  * Run one of an event routine's runs again, with the same events.
  *
- * The user's own request: it runs even when the monthly AI limit or the daily
- * number of runs stopped it.
+ * The user's own request: it runs past the routine's daily number of runs.
+ * Refused with ai.usage_limit_reached once the month's AI cost reached the user's limit.
  */
 export const agentRoutineRunAgainMutation = (options?: Partial<Options<AgentRoutineRunAgainData>>): UseMutationOptions<AgentRoutineRunAgainResponse, AgentRoutineRunAgainError, Options<AgentRoutineRunAgainData>> => {
     const mutationOptions: UseMutationOptions<AgentRoutineRunAgainResponse, AgentRoutineRunAgainError, Options<AgentRoutineRunAgainData>> = {

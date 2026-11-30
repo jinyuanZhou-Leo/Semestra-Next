@@ -2007,8 +2007,8 @@ export const agentRoutineUpdate = <ThrowOnError extends boolean = false>(options
 /**
  * Run one of an event routine's runs again, with the same events.
  *
- * The user's own request: it runs even when the monthly AI limit or the daily
- * number of runs stopped it.
+ * The user's own request: it runs past the routine's daily number of runs.
+ * Refused with ai.usage_limit_reached once the month's AI cost reached the user's limit.
  */
 export const agentRoutineRunAgain = <ThrowOnError extends boolean = false>(options: Options<AgentRoutineRunAgainData, ThrowOnError>): RequestResult<AgentRoutineRunAgainResponses, AgentRoutineRunAgainErrors, ThrowOnError> => (options.client ?? client).post<AgentRoutineRunAgainResponses, AgentRoutineRunAgainErrors, ThrowOnError>({
     security: [{
