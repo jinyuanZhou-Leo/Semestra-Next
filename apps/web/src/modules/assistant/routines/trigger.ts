@@ -68,12 +68,12 @@ export function leadLabel(lead: Lead): string {
   }
 }
 
-/** "CSC343, MAT137" or "any course", with the to-dos of no course when they count. */
+/** "CSC343, MAT137", with the to-dos of no course when they count; null for every course. */
 export function coursesText(
   event: Pick<EventTrigger, 'course_ids' | 'inbox'>,
   names: ReadonlyMap<string, string>,
-): string {
-  if (!event.course_ids) return m.routines_courses_any()
+): string | null {
+  if (!event.course_ids) return null
   const listed = event.course_ids.map((id) => names.get(id)).filter((n) => n !== undefined)
   if (event.inbox) listed.push(m.tasks_view_inbox())
   return listed.join(m.routines_list_separator())
@@ -82,19 +82,29 @@ export function coursesText(
 /** When an event routine runs: "New announcement in CSC343", "1 day before due in any course". */
 export function eventText(event: EventTrigger, names: ReadonlyMap<string, string>): string {
   const courses = coursesText(event, names)
+  const lead = leadLabel(event.lead ?? '1d')
+  // Every course has its own sentence: in Chinese it joins the words with no space.
   switch (event.kind) {
     case 'announcement':
-      return m.routines_when_announcement({ courses })
+      return courses === null
+        ? m.routines_when_announcement_any()
+        : m.routines_when_announcement({ courses })
     case 'assignment':
-      return m.routines_when_assignment({ courses })
+      return courses === null
+        ? m.routines_when_assignment_any()
+        : m.routines_when_assignment({ courses })
     case 'grade':
-      return m.routines_when_grade({ courses })
+      return courses === null ? m.routines_when_grade_any() : m.routines_when_grade({ courses })
     case 'due_changed':
-      return m.routines_when_due_changed({ courses })
+      return courses === null
+        ? m.routines_when_due_changed_any()
+        : m.routines_when_due_changed({ courses })
     case 'file':
-      return m.routines_when_file({ courses })
+      return courses === null ? m.routines_when_file_any() : m.routines_when_file({ courses })
     case 'due_soon':
-      return m.routines_when_due_soon({ courses, lead: leadLabel(event.lead ?? '1d') })
+      return courses === null
+        ? m.routines_when_due_soon_any({ lead })
+        : m.routines_when_due_soon({ courses, lead })
   }
 }
 

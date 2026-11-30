@@ -524,8 +524,11 @@ async def on_program_bound(ctx: Ctx, event: Event) -> None:
     announcements change (the preset `announcement_changes`), as reading them was on by default
     before it was a routine and as upgraded accounts got it (migration 0088): it is listed on the
     routines page, where it can be turned off or changed. Once per Program: one already added
-    (even if turned off since) is left alone. Past the account's limit of routines on, it is
-    added off."""
+    (even if turned off since) is left alone, and one the user deleted is not added again. It is
+    added off when no model can run it or the account's limit of routines on is reached."""
+    from semestra.modules import ai
+    from semestra.modules.settings import service as settings
+
     if not event.data.get("added") or ctx.user is None:
         return
     program_id = str(event.data["program_id"])
@@ -536,14 +539,17 @@ async def on_program_bound(ctx: Ctx, event: Event) -> None:
             AgentRoutine.preset == "announcement_changes",
         )
     )
-    if added is not None:
+    key = _declined_key(program_id)
+    if added is not None or (await settings.get_ui_state(ctx, [key], [])).items:
         return
     preset = preset_out(BY_ID["announcement_changes"], ctx.user.locale or ctx.locale)
-    try:
-        await _check_limit(ctx, program_id)
-        enabled = True
-    except AppError:
-        enabled = False
+    # On only when it can run: with a model to run it and a free place among the routines on.
+    enabled = await ai.available(ctx, "chat")
+    if enabled:
+        try:
+            await _check_limit(ctx, program_id)
+        except AppError:
+            enabled = False
     await create(
         ctx,
         RoutineCreateInput(
@@ -593,8 +599,18 @@ async def update_routine(ctx: Ctx, inp: RoutineUpdateInput) -> AgentRoutine:
     return row
 
 
+def _declined_key(program_id: str) -> str:
+    """Kept (with the account's interface state) once the user deleted a Program's announcement
+    routine: binding the Program to a platform again does not bring it back."""
+    return f"agent.announcement_routine_deleted.{program_id}"
+
+
 async def delete_routine(ctx: Ctx, routine_id: str) -> None:
+    from semestra.modules.settings import service as settings
+
     row = await _row(ctx, routine_id)
+    if row.preset == "announcement_changes":
+        await settings.set_ui_state(ctx, _declined_key(row.program_id), True)
     await ctx.db.delete(row)
     await ctx.db.flush()
     await events.publish(ctx, UPDATED, {"routine_id": routine_id, "deleted": True})

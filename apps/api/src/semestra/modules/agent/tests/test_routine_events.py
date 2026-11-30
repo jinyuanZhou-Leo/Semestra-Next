@@ -5,6 +5,8 @@ with nothing to tell stays quiet."""
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
+import pytest
+
 from semestra.core.context import Ctx, run_as_system
 from semestra.core.events import drain, events
 from semestra.core.jobs import run_periodic
@@ -276,7 +278,19 @@ async def _routines(agent: Agent, program_id: str) -> list[dict[str, Any]]:
     return (await agent.call("GET", f"/agent/routines?program_id={program_id}"))["items"]
 
 
-async def test_a_program_bound_to_a_platform_gets_the_announcement_routine_once(agent: Agent):
+async def _with_model(monkeypatch: pytest.MonkeyPatch, available: bool = True) -> None:
+    from semestra.modules import ai
+
+    async def answer(*_: object) -> bool:
+        return available
+
+    monkeypatch.setattr(ai, "available", answer)
+
+
+async def test_a_program_bound_to_a_platform_gets_the_announcement_routine_once(
+    agent: Agent, monkeypatch: pytest.MonkeyPatch
+):
+    await _with_model(monkeypatch)
     program = await agent.program()
     await _bound(agent, program["id"])
     [routine] = await _routines(agent, program["id"])
@@ -288,9 +302,24 @@ async def test_a_program_bound_to_a_platform_gets_the_announcement_routine_once(
     await _bound(agent, program["id"])
     [routine] = await _routines(agent, program["id"])
     assert routine["enabled"] is False
+    # Deleted: not added back when the Program is bound again.
+    await agent.call("DELETE", f"/agent/routines/{routine['id']}")
+    await _bound(agent, program["id"])
+    assert await _routines(agent, program["id"]) == []
 
 
-async def test_past_the_limit_of_routines_on_it_is_added_off(agent: Agent):
+async def test_without_a_model_it_is_added_off(agent: Agent, monkeypatch: pytest.MonkeyPatch):
+    await _with_model(monkeypatch, available=False)
+    program = await agent.program()
+    await _bound(agent, program["id"])
+    [routine] = await _routines(agent, program["id"])
+    assert (routine["preset"], routine["enabled"]) == ("announcement_changes", False)
+
+
+async def test_past_the_limit_of_routines_on_it_is_added_off(
+    agent: Agent, monkeypatch: pytest.MonkeyPatch
+):
+    await _with_model(monkeypatch)
     from semestra.modules.agent.routines import MAX_ENABLED
 
     program = await agent.program()
