@@ -245,7 +245,7 @@ async def test_a_new_program_time_zone_moves_the_next_run(agent: Agent):
     assert after["next_run_at"] == "2026-01-16T00:00:00Z"
 
 
-async def test_at_most_ten_routines_can_be_on_in_a_program(agent: Agent):
+async def test_at_most_ten_routines_can_be_on_across_the_account(agent: Agent):
     first = await _routine(agent)
     for i in range(9):
         await agent.call(
@@ -264,13 +264,17 @@ async def test_at_most_ten_routines_can_be_on_in_a_program(agent: Agent):
     await agent.call("PATCH", f"/agent/routines/{off['id']}", 409, json={"enabled": True})
     await agent.call("PATCH", f"/agent/routines/{first['id']}", json={"enabled": False})
     await agent.call("PATCH", f"/agent/routines/{off['id']}", json={"enabled": True})
-    # Another Program has its own ten.
+    # The ten are across the account; the error says how many are in other Programs.
     other = await agent.call(
         "POST", "/programs", json={"name": "Other", "timezone": "America/Toronto"}
     )
-    await agent.call(
-        "POST", "/agent/routines", json={**body, "program_id": other["id"], "schedule": DAILY_8}
+    error = await agent.call(
+        "POST",
+        "/agent/routines",
+        409,
+        json={**body, "program_id": other["id"], "schedule": DAILY_8},
     )
+    assert error["error"]["params"] == {"limit": 10, "elsewhere": 10}
 
 
 # --- Sem ------------------------------------------------------------------------------------

@@ -324,16 +324,25 @@ async def mark_seen(ctx: Ctx, session_id: str) -> None:
 # --- writing --------------------------------------------------------------------------------
 
 
-async def _enabled_count(ctx: Ctx, program_id: str, *, besides: str | None = None) -> int:
-    """Routines that are on in this Program: the limit is per Program, as the page lists them."""
-    stmt = select(func.count()).where(
-        AgentRoutine.user_id == ctx.user_id,
-        AgentRoutine.program_id == program_id,
-        AgentRoutine.enabled.is_(True),
+async def _check_limit(ctx: Ctx, program_id: str, *, besides: str | None = None) -> None:
+    """At most `MAX_ENABLED` routines are on across the account. The error says how many of them
+    are in other Programs, as the page lists one Program's."""
+    rows = (
+        (
+            await ctx.db.execute(
+                select(AgentRoutine.program_id).where(
+                    AgentRoutine.user_id == ctx.user_id,
+                    AgentRoutine.enabled.is_(True),
+                    *([AgentRoutine.id != besides] if besides is not None else []),
+                )
+            )
+        )
+        .scalars()
+        .all()
     )
-    if besides is not None:
-        stmt = stmt.where(AgentRoutine.id != besides)
-    return int(await ctx.db.scalar(stmt) or 0)
+    if len(rows) >= MAX_ENABLED:
+        elsewhere = sum(1 for p in rows if p != program_id)
+        raise AppError("agent.routine_limit", 409, limit=MAX_ENABLED, elsewhere=elsewhere)
 
 
 async def _plan(ctx: Ctx, row: AgentRoutine) -> None:
@@ -359,8 +368,8 @@ async def check_create(ctx: Ctx, inp: RoutineCreateInput) -> None:
     from semestra.modules.academics import service as academics
 
     await academics.get_program_row(ctx, inp.program_id)
-    if inp.enabled and await _enabled_count(ctx, inp.program_id) >= MAX_ENABLED:
-        raise AppError("agent.routine_limit", 409, limit=MAX_ENABLED)
+    if inp.enabled:
+        await _check_limit(ctx, inp.program_id)
     if inp.enabled:
         _check_once(inp.schedule, next_run(inp.schedule, await _zone(ctx, inp.program_id), ctx.now))
 
@@ -368,12 +377,8 @@ async def check_create(ctx: Ctx, inp: RoutineCreateInput) -> None:
 async def check_update(ctx: Ctx, inp: RoutineUpdateInput) -> None:
     row = await _row(ctx, inp.id)
     enabled = row.enabled if inp.enabled is None else inp.enabled
-    if (
-        enabled
-        and not row.enabled
-        and await _enabled_count(ctx, row.program_id, besides=row.id) >= MAX_ENABLED
-    ):
-        raise AppError("agent.routine_limit", 409, limit=MAX_ENABLED)
+    if enabled and not row.enabled:
+        await _check_limit(ctx, row.program_id, besides=row.id)
     if enabled and (inp.schedule is not None or inp.enabled):
         schedule = inp.schedule or schedule_of(row)
         _check_once(schedule, next_run(schedule, await _zone(ctx, row.program_id), ctx.now))
@@ -536,7 +541,7 @@ reading their data and thinking (a morning plan, a weekly review of grades and f
 before an exam). Not for a plain reminder: create a to-do with a due time instead. The prompt runs
 without this conversation, so write it to stand on its own. Times are wall-clock in the
 Program's time zone; once, daily, weekly on chosen days, or monthly on a day. At most
-{MAX_ENABLED} routines can be on in a Program.""",
+{MAX_ENABLED} routines can be on across all Programs.""",
     effect="write",
     http=Http("POST", "/agent/routines"),
     expose=AGENT_AND_HTTP,

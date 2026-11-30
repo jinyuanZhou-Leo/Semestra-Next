@@ -3927,5 +3927,5 @@
   "routines_reason_interrupted": "运行被中断",
   "routines_run_header": "定时任务 · {title} · {when}",
   "routines_previous": "上次结果 · {when}",
-  "error_agent_routine_limit": "最多可以启用 {limit} 个定时任务。"
+  "error_agent_routine_limit": "所有 Program 合计最多启用 {limit} 个定时任务（其他 Program 中有 {elsewhere} 个）。"
 }
