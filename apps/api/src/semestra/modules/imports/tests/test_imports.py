@@ -1467,6 +1467,23 @@ async def test_days_pasted_text_writes_relative_to_now_are_worked_out_here(
     assert task["data"]["due_date"] == "2026-01-16"
 
 
+async def test_pasted_text_is_listed_by_its_start_on_one_line(
+    api: Api, fake_ai: list[dict[str, Any]]
+):
+    """An unfinished import of pasted text says how the text starts, so its place in the to-do
+    list can show which text it is (the whole text stays on the server)."""
+    program_id = await api.program()
+    await api.term(program_id)
+    await api.create(
+        program_id, source_kind="text", target={"kind": "term"},
+        text="Lab 2\n  due Friday " + "x" * 300, source_meta={"only": "dates"},
+    )  # fmt: skip
+    (listed,) = (await api.call("GET", f"/programs/{program_id}/imports?unfinished=true"))["items"]
+    assert listed["excerpt"].startswith("Lab 2 due Friday x")
+    assert listed["excerpt"].endswith("…")
+    assert len(listed["excerpt"]) == 201
+
+
 async def test_pasted_text_dates_become_tasks_and_events(
     api: Api, fake_ai: list[dict[str, Any]], run_jobs
 ):

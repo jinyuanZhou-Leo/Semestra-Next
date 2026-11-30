@@ -110,6 +110,17 @@ async def module_sessions(
     ]  # fmt: skip
 
 
+EXCERPT_CHARS = 200
+
+
+def excerpt(text: str | None) -> str | None:
+    """The start of a pasted text on one line, to recognize it by (the whole text stays here)."""
+    if not text:
+        return None
+    line = " ".join(text.split())
+    return line if len(line) <= EXCERPT_CHARS else f"{line[:EXCERPT_CHARS].rstrip()}…"
+
+
 def session_out(row: ImportsSession) -> ImportSession:
     return ImportSession.model_validate(
         {
@@ -123,6 +134,7 @@ def session_out(row: ImportsSession) -> ImportSession:
             "source_meta": row.source_meta,
             "summary": row.summary,
             "error_code": row.error_code,
+            "excerpt": excerpt(row.text),
             "created_at": row.created_at,
             "updated_at": row.updated_at,
             "committed_at": row.committed_at,

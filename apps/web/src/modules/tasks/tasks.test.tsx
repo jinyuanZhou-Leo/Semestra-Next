@@ -77,6 +77,10 @@ beforeEach(() => {
       HttpResponse.json({ namespace: 'tasks', values: {}, inherited: {} }),
     ),
     http.get(`${API}/programs/p1/task-lists`, () => HttpResponse.json({ items: lists })),
+    // Text pasted into a new task and still being read or reviewed: none.
+    http.get(`${API}/programs/p1/imports`, () =>
+      HttpResponse.json({ items: [], next_cursor: null }),
+    ),
     http.get(`${API}/programs/p1/task-counts`, () =>
       HttpResponse.json({
         today: 0,
@@ -228,36 +232,96 @@ test('a checked-off task waits in place, can be unchecked, and is then completed
   await act(() => flushCompletions())
   expect(log.completes).toEqual([{ id: 't2', body: { completed: true } }])
 })
-test('text pasted into a new task can be read for its dates instead, in the import dialog', async () => {
+test('text pasted into a new task is read for its dates and reviewed in its place', async () => {
+  const pastedSession = {
+    id: 's1',
+    program_id: 'p1',
+    source_kind: 'text',
+    source_meta: { only: 'dates' },
+    target: { kind: 'term', term_id: 'term1' },
+    status: 'ready',
+    job_id: null,
+    source_refs: [],
+    summary: { counts: { task: 1, event: 1 }, accepted: {}, issues: {} },
+    error_code: null,
+    excerpt: 'Midterm: Oct 20 Lab 2 due Oct 24',
+    created_at: stamp,
+    updated_at: stamp,
+    committed_at: null,
+  }
+  const draft = {
+    session_id: 's1',
+    decision: 'accept',
+    issues: [],
+    depends_on: [],
+    result: null as { id: string } | null,
+    evidence: {},
+    confidence: {},
+  }
+  let detail = {
+    ...pastedSession,
+    items: [
+      {
+        ...draft,
+        id: 'i1',
+        type: 'task',
+        position: 0,
+        data: { title: 'Lab 2', due_date: '2026-10-24' },
+        evidence: { due_date: { quote: 'Lab 2 due Oct 24' } },
+        confidence: { due_date: 'medium' },
+      },
+      {
+        ...draft,
+        id: 'i2',
+        type: 'event',
+        position: 1,
+        data: { title: 'Midterm', date: '2026-10-20', all_day: true, kind: 'exam' },
+      },
+    ],
+  }
+  const created: Record<string, unknown>[] = []
+  const decided: unknown[] = []
+  let committed = false
   server.use(
-    // An earlier import of pasted text still waits for review: new text starts its own.
     http.get(`${API}/programs/:programId/imports`, () =>
-      HttpResponse.json({
-        items: [
-          {
-            id: 's1',
-            program_id: 'p1',
-            source_kind: 'text',
-            source_meta: { only: 'dates' },
-            target: { kind: 'term', term_id: null },
-            status: 'ready',
-          },
-        ],
-        next_cursor: null,
-      }),
+      HttpResponse.json({ items: created.length ? [pastedSession] : [], next_cursor: null }),
     ),
+    http.post(`${API}/programs/p1/imports`, async ({ request }) => {
+      created.push((await request.json()) as Record<string, unknown>)
+      return HttpResponse.json(detail, { status: 201 })
+    }),
+    http.get(`${API}/imports/s1`, () => HttpResponse.json(detail)),
+    http.patch(`${API}/imports/s1/items/:itemId`, async ({ params, request }) => {
+      const body = (await request.json()) as { decision?: string }
+      decided.push({ id: params.itemId, ...body })
+      detail = {
+        ...detail,
+        items: detail.items.map((i) =>
+          i.id === params.itemId ? { ...i, decision: body.decision ?? i.decision } : i,
+        ),
+      }
+      return HttpResponse.json(detail)
+    }),
+    http.post(`${API}/imports/s1:commit`, () => {
+      committed = true
+      detail = {
+        ...detail,
+        status: 'committed',
+        items: detail.items.map((i) =>
+          i.decision === 'accept' ? { ...i, result: { id: 'x' } } : i,
+        ),
+      }
+      return HttpResponse.json({ session: detail, created: 1, updated: 0, failed: 0 })
+    }),
     http.get(`${API}/ai/status`, () =>
       HttpResponse.json({
         items: [{ purpose: 'extraction', available: true, provider_id: 'pv1', reason: null }],
       }),
     ),
-    http.get(`${API}/files-usage`, () =>
-      HttpResponse.json({ used_bytes: 0, quota_bytes: 1_000_000, max_upload_bytes: 1_000_000 }),
-    ),
   )
   renderWithRouter(
     <SidebarProvider>
-      <TasksPage scope={{ kind: 'program', programId: 'p1' }} />
+      <TasksPage scope={{ kind: 'term', programId: 'p1', termId: 'term1' }} />
       <ImportHost />
     </SidebarProvider>,
   )
@@ -271,18 +335,34 @@ test('text pasted into a new task can be read for its dates instead, in the impo
   // Editing the title withdraws the offer: it was for what the paste put there.
   await userEvent.type(title, '!')
   expect(screen.queryByRole('button', { name: 'Import from this text' })).toBeNull()
-  await userEvent.clear(title)
-  await userEvent.type(title, 'Buy milk')
-  expect(screen.queryByRole('button', { name: 'Import from this text' })).toBeNull()
 
   await userEvent.clear(title)
   await userEvent.paste(pasted)
   await act(() => userEvent.click(screen.getByRole('button', { name: 'Import from this text' })))
 
-  const dialog = await screen.findByRole('dialog', { name: 'Import from text' }, { timeout: 4000 })
-  expect(await within(dialog).findByRole('textbox')).toHaveValue(pasted)
-  // Nothing was added as a task.
+  // Read right away, with nothing else to confirm, and reviewed in the list: no dialog.
+  expect(await screen.findByText('Found 2 items in the pasted text')).toBeTruthy()
+  expect(created).toEqual([
+    {
+      source_kind: 'text',
+      target: { kind: 'term', term_id: 'term1' },
+      text: pasted,
+      source_meta: { only: 'dates' },
+    },
+  ])
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(log.creates).toHaveLength(0)
+  // A value read uncertainly says where it was read; an event says what it is.
+  expect(screen.getByText('Read from “Lab 2 due Oct 24”')).toBeTruthy()
+  expect(screen.getByText('Exam')).toBeTruthy()
+
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Midterm' }))
+  await waitFor(() =>
+    expect(decided).toEqual([{ id: 'i2', decision: 'reject', only_touched: true }]),
+  )
+  await userEvent.click(await screen.findByRole('button', { name: 'Add 1 items' }))
+  expect(await screen.findByText('Added 1 to-dos')).toBeTruthy()
+  expect(committed).toBe(true)
 })
 
 test('an empty list says so, and the header button opens a new task in its place', async () => {

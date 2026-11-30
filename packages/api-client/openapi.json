@@ -32082,6 +32082,18 @@
             ],
             "title": "Error Code"
           },
+          "excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excerpt",
+            "description": "The start of a pasted text (text sources), on one line"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -32199,6 +32211,18 @@
               }
             ],
             "title": "Error Code"
+          },
+          "excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excerpt",
+            "description": "The start of a pasted text (text sources), on one line"
           },
           "created_at": {
             "type": "string",

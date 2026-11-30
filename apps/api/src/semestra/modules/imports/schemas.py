@@ -434,6 +434,9 @@ class ImportSession(BaseModel):
     source_meta: dict[str, Any]
     summary: SessionSummary
     error_code: str | None
+    excerpt: str | None = Field(
+        default=None, description="The start of a pasted text (text sources), on one line"
+    )
     created_at: datetime
     updated_at: datetime
     committed_at: datetime | None

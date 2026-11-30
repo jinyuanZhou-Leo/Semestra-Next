@@ -1,0 +1,132 @@
+import {
+  type ImportSession,
+  type ImportSessionDetail,
+  importsSessionCreate,
+} from '@semestra/api-client'
+import type { QueryClient } from '@tanstack/react-query'
+import { useSyncExternalStore } from 'react'
+import { invalidateOperations } from '@/app/api'
+import { storeSession } from './queries'
+
+/**
+ * Text pasted into a new to-do and read for its dates (M08 §4.4, M05 §5.1). It is read and
+ * reviewed where it was pasted, in the to-do list, not in the import dialog.
+ */
+export function isPastedText(session: Pick<ImportSession, 'source_kind' | 'source_meta'>) {
+  return session.source_kind === 'text' && session.source_meta.only === 'dates'
+}
+
+/** Where a new to-do was being added: its course, else the term (the current one when absent). */
+export type PastedTarget = { courseId: string | null; termId?: string }
+
+/**
+ * A text being sent, until its import exists: shown in its place right away, so the new to-do
+ * turns into the reading without a gap. `origin` is the board card it was pasted in.
+ */
+export type StartingPaste = { key: number; target: PastedTarget; text: string; origin?: string }
+
+let starting: readonly StartingPaste[] = []
+let nextKey = 1
+const listeners = new Set<() => void>()
+function emit() {
+  for (const listener of listeners) listener()
+}
+
+export function useStartingPastes(): readonly StartingPaste[] {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => starting,
+  )
+}
+
+/** The texts started in this tab, by import, so a reading that failed can be tried again. */
+const texts = new Map<string, string>()
+/** The board card each import of this tab was pasted in. */
+const origins = new Map<string, string>()
+
+export function pastedText(sessionId: string): string | undefined {
+  return texts.get(sessionId)
+}
+
+export function pastedOrigin(sessionId: string): string | undefined {
+  return origins.get(sessionId)
+}
+
+/**
+ * Starts reading pasted text for its dates (the click is the user's choice to read it): the import
+ * exists, and is in the list of unfinished ones, once this resolves.
+ */
+export async function startPastedImport(
+  queryClient: QueryClient,
+  programId: string,
+  target: PastedTarget,
+  text: string,
+  origin?: string,
+): Promise<ImportSessionDetail> {
+  const entry = { key: nextKey++, target, text, origin }
+  starting = [...starting, entry]
+  emit()
+  try {
+    const { data } = await importsSessionCreate({
+      path: { program_id: programId },
+      body: {
+        source_kind: 'text',
+        target: target.courseId
+          ? { kind: 'course', course_id: target.courseId }
+          : { kind: 'term', term_id: target.termId ?? null },
+        text,
+        source_meta: { only: 'dates' },
+      },
+      throwOnError: true,
+    })
+    texts.set(data.id, text)
+    if (origin) origins.set(data.id, origin)
+    storeSession(queryClient, data)
+    await invalidateOperations(queryClient, ['importsSessionList'])
+    return data
+  } finally {
+    starting = starting.filter((each) => each !== entry)
+    emit()
+  }
+}
+
+/** The to-do page a pasted text waits on: its course's, else its term's. */
+export function pastedPage(session: Pick<ImportSession, 'program_id' | 'target' | 'id'>) {
+  const { program_id: programId, target } = session
+  const hash = pastedAnchor(session.id)
+  if (target.course_id) {
+    return {
+      to: '/p/$programId/c/$courseId/$page' as const,
+      params: { programId, courseId: target.course_id, page: 'tasks' },
+      hash,
+    }
+  }
+  return {
+    to: '/p/$programId/t/$termId/$page' as const,
+    params: { programId, termId: target.term_id ?? '', page: 'tasks' },
+    hash,
+  }
+}
+
+/** The element id of a pasted text's block in the list, which its link scrolls to. */
+export function pastedAnchor(sessionId: string): string {
+  return `pasted-${sessionId}`
+}
+
+/** A to-do page's scope: a term's page shows its courses' pasted texts too. */
+export type PastedScope = { termId?: string; courseId?: string }
+
+export function pastedInScope(session: Pick<ImportSession, 'target'>, scope: PastedScope): boolean {
+  if (scope.courseId) return session.target.course_id === scope.courseId
+  if (scope.termId) return session.target.term_id === scope.termId
+  return true
+}
+
+export function startingInScope({ target }: StartingPaste, scope: PastedScope): boolean {
+  if (scope.courseId) return target.courseId === scope.courseId
+  if (scope.termId) return target.termId === scope.termId
+  return true
+}

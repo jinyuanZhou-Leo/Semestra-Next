@@ -11199,6 +11199,18 @@ export const ImportSessionSchema = {
             ],
             title: 'Error Code'
         },
+        excerpt: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Excerpt',
+            description: 'The start of a pasted text (text sources), on one line'
+        },
         created_at: {
             type: 'string',
             format: 'date-time',
@@ -11317,6 +11329,18 @@ export const ImportSessionDetailSchema = {
                 }
             ],
             title: 'Error Code'
+        },
+        excerpt: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Excerpt',
+            description: 'The start of a pasted text (text sources), on one line'
         },
         created_at: {
             type: 'string',

@@ -6414,6 +6414,12 @@ export type ImportSession = {
      */
     error_code: string | null;
     /**
+     * Excerpt
+     *
+     * The start of a pasted text (text sources), on one line
+     */
+    excerpt?: string | null;
+    /**
      * Created At
      */
     created_at: string;
@@ -6467,6 +6473,12 @@ export type ImportSessionDetail = {
      * Error Code
      */
     error_code: string | null;
+    /**
+     * Excerpt
+     *
+     * The start of a pasted text (text sources), on one line
+     */
+    excerpt?: string | null;
     /**
      * Created At
      */
