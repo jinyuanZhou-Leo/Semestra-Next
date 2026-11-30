@@ -5092,7 +5092,7 @@
           "agent"
         ],
         "summary": "Run a routine now.",
-        "description": "Its next scheduled run stays as it was. Refused with ai.usage_limit_reached\nonce the month's AI cost reached the user's limit.",
+        "description": "Its next scheduled run stays as it was. Refused with ai.usage_limit_reached\nonce the month's AI cost reached the user's limit; once started it runs to its end.",
         "operationId": "agentRoutineRunNow",
         "security": [
           {

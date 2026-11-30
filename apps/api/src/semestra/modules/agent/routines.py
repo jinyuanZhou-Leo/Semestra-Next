@@ -7,8 +7,9 @@
   `UPDATE … RETURNING` (several processes never run one twice: the run's unique key is the
   routine and the time it was due), records a `running` run and queues `agent.routine.run`.
 * A run is an ordinary turn in a new conversation: the same loop, tools, cards and auto-approve
-  list as a conversation the user starts. At the user's monthly AI limit (M06 §7.1) a run on
-  schedule is skipped and "Run now" is refused, like every other paid AI call.
+  list as a conversation the user starts. Only the monthly AI limit differs (M06 §7.1): on
+  schedule a run is background work (`current.background`), skipped at the limit and stopped by it
+  at any request; "Run now" is the user's own, refused at the limit and otherwise run to its end.
 * Each run's message carries the routine (who sent it, when) and the previous run's answer, so a
   prompt like "what is new since last time" works.
 * Runs that fail are not retried (writes may already have been made); the next scheduled time
@@ -32,7 +33,7 @@ from semestra.core.context import Ctx, run_after_commit, run_as_system
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import Event, events
 from semestra.core.jobs import JobCtx, enqueue, job_handler, periodic
-from semestra.modules.agent import service
+from semestra.modules.agent import current, service
 from semestra.modules.agent.models import (
     AgentMessage,
     AgentProposal,
@@ -610,7 +611,7 @@ async def run_list(ctx: Ctx, inp: RoutineRunListInput) -> RoutineRunList:
     name="agent.routine.run_now",
     summary="Run a routine now.",
     description="""Its next scheduled run stays as it was. Refused with ai.usage_limit_reached
-once the month's AI cost reached the user's limit.""",
+once the month's AI cost reached the user's limit; once started it runs to its end.""",
     effect="write",
     http=Http("POST", "/agent/routines/{id}:run"),
     expose=HTTP_ONLY,
@@ -618,7 +619,7 @@ once the month's AI cost reached the user's limit.""",
 )
 async def run_now(ctx: Ctx, inp: RoutineRef) -> RunStarted:
     row = await _row(ctx, inp.id)
-    await _check_usage(ctx)
+    await _check_usage(ctx, background=False)
     run = AgentRoutineRun(
         user_id=ctx.user_id,
         routine_id=row.id,
@@ -629,7 +630,7 @@ async def run_now(ctx: Ctx, inp: RoutineRef) -> RunStarted:
     )
     ctx.db.add(run)
     await ctx.db.flush()
-    await enqueue(ctx, RUN_JOB, RunPayload(run_id=run.id))
+    await enqueue(ctx, RUN_JOB, RunPayload(run_id=run.id, background=False))
     await events.publish(ctx, UPDATED, {"routine_id": row.id})
     return RunStarted(run_id=run.id)
 
@@ -647,6 +648,7 @@ SKIP_CODES = frozenset(
 
 class RunPayload(BaseModel):
     run_id: str
+    background: bool = True
     # How many times it found the user's generation slots taken (they were chatting).
     waited: int = 0
 
@@ -835,14 +837,14 @@ async def _previous(ctx: Ctx, routine_id: str, run_id: str) -> dict[str, Any] | 
     }
 
 
-async def _check_usage(ctx: Ctx) -> None:
+async def _check_usage(ctx: Ctx, *, background: bool) -> None:
     """Raises `ai.usage_limit_reached` while the month's AI cost is at the user's limit (M06
     §7.1)."""
     from semestra.modules.ai import usage_limit
     from semestra.modules.ai.resolve import try_resolve
 
     if (resolved := await try_resolve(ctx, "chat")) is not None:
-        await usage_limit.check(ctx, resolved)
+        await usage_limit.check(ctx, resolved, background=background)
 
 
 async def _open(ctx: Ctx, payload: RunPayload) -> str:
@@ -855,8 +857,8 @@ async def _open(ctx: Ctx, payload: RunPayload) -> str:
         raise AppError("agent.routine_off", 409)
     if not await ctx.state.agent.chat_available(ctx):
         raise AppError("ai.not_configured", 409, purpose="chat")
-    # Before a conversation is opened for nothing; each model call checks again.
-    await _check_usage(ctx)
+    # Before a conversation is opened for nothing (on schedule each request checks again).
+    await _check_usage(ctx, background=payload.background)
     session = await service.create_session(ctx, AgentScope(program_id=routine.program_id))
     session.title = routine.title
     refs = [MessageReference.model_validate(r) for r in routine.references]
@@ -953,6 +955,10 @@ async def run_routine(ctx: JobCtx, payload: RunPayload) -> RunResult:
         status = "skipped" if exc.code in SKIP_CODES else "failed"
         await _record(state, user_id, payload.run_id, status, exc.code)
         return RunResult(status=status)
-    gen = rt.start(claim, _turn(state, claim))
+    token = current.background.set(payload.background)
+    try:
+        gen = rt.start(claim, _turn(state, claim))
+    finally:
+        current.background.reset(token)
     rt.background(_follow(state, user_id, payload.run_id, gen))
     return RunResult(status="running")
