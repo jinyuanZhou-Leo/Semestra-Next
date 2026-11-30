@@ -429,7 +429,7 @@ function ItemRow({ item }: { item: ImportItem }) {
               aria-expanded={isOpen}
               className={cn(
                 'min-w-0 truncate rounded-sm text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
-                families.has(item.id) || item.type === 'course' ? 'font-semibold' : 'font-medium',
+                'font-medium',
               )}
               onClick={(event) => {
                 event.stopPropagation()
@@ -666,10 +666,7 @@ function WeightTotal({
 }) {
   const total = session.summary.weights?.find((w) => w.course_ref === key)
   if (!total) return null
-  const className = cn(
-    'shrink-0 text-xs font-normal tabular-nums',
-    total.ok ? 'text-muted-foreground' : 'text-warning',
-  )
+  const className = cn('shrink-0 tabular-nums', total.ok ? 'text-muted-foreground' : 'text-warning')
   const text = m.imports_weights_total({ total: total.total })
   if (total.existing === 0) return <span className={className}>{text}</span>
   // The gradebook's own assessments count too: said on hover.
@@ -775,11 +772,11 @@ export function ImportReview({
                     style={{ backgroundColor: group.color }}
                   />
                 ) : null}
-                <span className="min-w-0 flex-1 truncate font-semibold">{group.label}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">{group.label}</span>
               </div>
               {group.sections.map(({ section, items }) => (
                 <div key={section} className="px-2 pt-2">
-                  <div className="flex h-7 items-center gap-3 px-3 text-xs font-medium text-muted-foreground">
+                  <div className="flex h-7 items-center gap-3 px-3 text-xs text-muted-foreground">
                     <span className="flex-1">{SECTION_LABELS[section]()}</span>
                     {section === 'grades' ? (
                       <WeightTotal session={session} groupKey={group.key} />

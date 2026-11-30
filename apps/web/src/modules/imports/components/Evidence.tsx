@@ -46,7 +46,7 @@ function SourceQuote({ evidence }: { evidence: EvidenceData }) {
           {fileItemId ? (
             <Button
               variant="link"
-              className="h-auto p-0 text-xs"
+              className="h-auto p-0"
               onClick={() =>
                 preview.show({
                   itemId: fileItemId,
@@ -60,7 +60,7 @@ function SourceQuote({ evidence }: { evidence: EvidenceData }) {
           ) : url ? (
             <Button
               variant="link"
-              className="h-auto p-0 text-xs"
+              className="h-auto p-0"
               nativeButton={false}
               render={
                 <a
@@ -109,7 +109,7 @@ export function EvidenceButton({ evidence, field }: { evidence?: EvidenceData; f
       </Tooltip>
       <PopoverContent className="w-80 space-y-2 text-sm">
         {evidence.page ? (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-muted-foreground">
             {m.imports_evidence_page({ page: evidence.page })}
           </p>
         ) : null}
@@ -147,6 +147,10 @@ export function UnsureIcon({ unsure }: { unsure: boolean }) {
     </Tooltip>
   )
 }
+
+/** "Looks right": the yellow of the values it clears. */
+export const LOOKS_RIGHT =
+  'border-transparent bg-warning/20 text-foreground hover:bg-warning/30 dark:border-transparent dark:bg-warning/25 dark:hover:bg-warning/35'
 
 /** A value under a review row's title, as a task's chips. */
 export const CHIP =
@@ -242,7 +246,7 @@ export function UnsureMark({
         className="w-80 space-y-2 text-sm"
         onClick={(event) => event.stopPropagation()}
       >
-        <p className="flex items-center gap-1.5 text-xs font-medium text-warning">
+        <p className="flex items-center gap-1.5 font-medium text-warning">
           <ScanSearch aria-hidden className="size-3.5" />
           {evidence?.page ? m.imports_unsure_page({ page: evidence.page }) : m.imports_unsure()}
         </p>
@@ -259,6 +263,7 @@ export function UnsureMark({
             <Button
               variant="outline"
               size="sm"
+              className={LOOKS_RIGHT}
               disabled={confirm.pending}
               onClick={() => confirm.run(unsure)}
             >

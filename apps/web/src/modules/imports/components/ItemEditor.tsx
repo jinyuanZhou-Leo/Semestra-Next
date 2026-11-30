@@ -2,6 +2,7 @@ import type { ImportItem } from '@semestra/api-client'
 import { CircleAlert, Clock2, ScanSearch } from 'lucide-react'
 import { useId, useState } from 'react'
 import { toastError } from '@/lib/errors'
+import { cn } from '@/lib/utils'
 import { WeekdayPicker } from '@/components/WeekdayPicker'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -18,7 +19,7 @@ import { FIELDS, type FieldSpec, PATCH_LABELS } from '../fields'
 import { changeValue, issueText, SETTLED, unsureFields } from '../labels'
 import { trackEdit, useItemUpdate } from '../queries'
 import type { FieldChange, PatchData } from '../types'
-import { EvidenceButton, UnsureIcon, useConfirmUnsure } from './Evidence'
+import { EvidenceButton, LOOKS_RIGHT, UnsureIcon, useConfirmUnsure } from './Evidence'
 
 type Values = Record<string, unknown>
 
@@ -42,9 +43,9 @@ export function ItemEditor({ item, editable }: { item: ImportItem; editable: boo
           {m.imports_unsure_count({ count: unsure.length })}
           {editable ? (
             <Button
-              variant="link"
-              size="sm"
-              className="h-auto px-0"
+              variant="outline"
+              size="xs"
+              className={LOOKS_RIGHT}
               disabled={confirm.pending}
               onClick={() => confirm.run(unsure)}
             >
@@ -77,7 +78,7 @@ export function ItemEditor({ item, editable }: { item: ImportItem; editable: boo
       {item.evidence.change?.quote ? (
         // A change read from an announcement (M09 §4.3): the sentence that says it.
         <figure className="space-y-1 text-sm">
-          <figcaption className="text-xs text-muted-foreground">
+          <figcaption className="text-muted-foreground">
             {m.imports_announcement_quote()}
           </figcaption>
           <blockquote className="border-l-2 pl-3 break-words whitespace-pre-wrap">
@@ -335,9 +336,9 @@ export function PatchEditor({ item, editable }: { item: ImportItem; editable: bo
                 <EvidenceButton evidence={item.evidence[field]} field={label} />
                 {editable && isUnsure(item, field) ? (
                   <Button
-                    variant="link"
-                    size="sm"
-                    className="ml-auto h-auto px-0 font-normal"
+                    variant="outline"
+                    size="xs"
+                    className={cn('ml-auto font-normal', LOOKS_RIGHT)}
                     disabled={confirm.pending}
                     onClick={() => confirm.run([field])}
                   >

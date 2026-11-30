@@ -15,10 +15,10 @@ import asyncio
 import functools
 import json
 import re
-from difflib import SequenceMatcher
 import unicodedata
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from typing import Any, Literal, get_args, get_origin
 
 from pydantic import BaseModel, Field, create_model, field_validator
