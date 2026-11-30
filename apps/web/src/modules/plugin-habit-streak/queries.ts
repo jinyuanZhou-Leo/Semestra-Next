@@ -2,6 +2,7 @@ import type { HabitList, HabitStreakGet } from '@semestra/api-client'
 import {
   habitCheckinToggleMutation,
   habitCheckinListOptions,
+  habitHabitListOptions,
   habitStreakGetOptions,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -19,6 +20,15 @@ export function useHabitStats(instanceId: string, settings: HabitSettings, enabl
     // The backend says what "today" is in the Program's zone: ask again now and then, so a card
     // left open overnight does not check in yesterday.
     refetchInterval: 5 * 60_000,
+  })
+}
+
+/** The Program's day and week start (from its habit list), for a habit not added yet. */
+export function useProgramHabitDay(programId: string, enabled: boolean) {
+  return useQuery({
+    ...habitHabitListOptions({ path: { program_id: programId } }),
+    enabled,
+    select: (list) => ({ today: list.today, week_start: list.week_start }),
   })
 }
 

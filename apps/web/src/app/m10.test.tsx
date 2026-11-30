@@ -197,6 +197,50 @@ test('a card is added at the size chosen in "Add card"', async () => {
   await waitFor(() => expect(sizes).toEqual(['s']))
 })
 
+test('"Add card" draws the card live at every size, from one request', async () => {
+  wideScreen()
+  // jsdom lays nothing out: give what is measured a size, once per element.
+  const measured = new WeakSet<Element>()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (measured.has(target)) return
+        measured.add(target)
+        const entry = { target, contentRect: DOMRect.fromRect({ width: 800, height: 500 }) }
+        queueMicrotask(() =>
+          this.callback([entry as ResizeObserverEntry], this as unknown as ResizeObserver),
+        )
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  let reads = 0
+  server.use(
+    http.get(`${API}/storage/usage`, () => {
+      reads += 1
+      return HttpResponse.json({ used_bytes: 0, quota_bytes: 0, by_module: {} })
+    }),
+    http.get(`${API}/layouts/boards/term/t1`, () => HttpResponse.json(board([]))),
+  )
+  renderWithRouter(
+    <ModuleRegistry value={[template]}>
+      <CardGrid scope={scope} />
+    </ModuleRegistry>,
+  )
+  const user = userEvent.setup()
+  await user.click((await screen.findAllByRole('button', { name: 'Edit layout' }))[0]!)
+  await user.click(screen.getByRole('button', { name: 'Add card' }))
+  await user.click(await screen.findByRole('button', { name: 'Storage' }))
+  const dialog = screen.getByRole('dialog')
+  // Both sizes (S and M) show the card itself, not a placeholder.
+  await waitFor(() => expect(within(dialog).getAllByTestId('storage-usage')).toHaveLength(2))
+  expect(reads).toBe(1)
+  vi.unstubAllGlobals()
+})
+
 test('a selected card shows its toolbar; narrow boards cannot drag or resize by the corner', async () => {
   server.use(
     http.get(`${API}/storage/usage`, () =>

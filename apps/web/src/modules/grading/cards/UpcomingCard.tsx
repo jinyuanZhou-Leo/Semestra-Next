@@ -13,6 +13,7 @@ import { dueLabel } from '@/modules/tasks/due'
 import { useProgramToday } from '@/modules/tasks/queries'
 
 const LIMIT: Record<string, number> = { m: 4, l: 8 }
+const MOST = Math.max(...Object.values(LIMIT))
 
 /** Ungraded assessments still to come, soonest first (M03 §5.3). */
 export default function UpcomingCard({ scope, size }: CardProps) {
@@ -21,19 +22,22 @@ export default function UpcomingCard({ scope, size }: CardProps) {
   const termCourses = useCourses(scope.programId, termId).data?.items
   const thisCourse = useCourse(courseId ?? '').data
   const courses = courseId ? (thisCourse ? [thisCourse] : []) : (termCourses ?? [])
-  // One request for the whole scope; the server picks and orders them.
+  // One request for the whole scope, the same at every size (the server picks and orders them);
+  // each size shows as many as fit.
   const upcoming = useQuery(
     gradingAssessmentUpcomingOptions({
       path: { program_id: scope.programId },
-      query: { term_id: termId, course_id: courseId, limit: LIMIT[size] ?? 8 },
+      query: { term_id: termId, course_id: courseId, limit: MOST },
     }),
   )
   const today = useProgramToday(scope.programId)
   const byId = new Map(courses.map((course) => [course.id, course]))
-  const rows = (upcoming.data?.items ?? []).flatMap((assessment) => {
-    const course = byId.get(assessment.course_id)
-    return course ? [{ assessment, course }] : []
-  })
+  const rows = (upcoming.data?.items ?? [])
+    .flatMap((assessment) => {
+      const course = byId.get(assessment.course_id)
+      return course ? [{ assessment, course }] : []
+    })
+    .slice(0, LIMIT[size] ?? MOST)
   if (upcoming.isPending || (!courseId && !termCourses) || (courseId && !thisCourse)) {
     return <CardSkeleton />
   }

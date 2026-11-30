@@ -5903,6 +5903,18 @@ export type HabitList = {
      * Items
      */
     items: Array<HabitSummary>;
+    /**
+     * Today
+     *
+     * Today in the Program's time zone
+     */
+    today: string;
+    /**
+     * Week Start
+     *
+     * First day of the week: 1 Monday, 7 Sunday
+     */
+    week_start: 1 | 7;
 };
 
 /**

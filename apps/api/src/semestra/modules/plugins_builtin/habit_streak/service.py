@@ -114,7 +114,7 @@ async def list_for_program(ctx: Ctx, program_id: str) -> HabitList:
                 stats=await _stats(ctx, instance, today, await _days(ctx, instance.instance_id)),
             )
         )
-    return HabitList(items=items)
+    return HabitList(items=items, today=today, week_start=await academics.week_start(ctx))
 
 
 async def list_checkins(ctx: Ctx, instance_id: str, from_date: date, to_date: date) -> CheckinList:

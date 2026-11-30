@@ -226,3 +226,11 @@ async def test_a_program_lists_its_habits_with_today(
     assert (habit["color"], habit["show_toast"]) == ("primary", True)
     assert habit["stats"]["today"] == "2026-01-15"
     assert habit["stats"]["checked_today"] is True
+    # The list says the Program's day and week start even without habits: "Add card" draws a new
+    # habit with them.
+    assert (r.json()["today"], r.json()["week_start"]) == (
+        "2026-01-15",
+        habit["stats"]["week_start"],
+    )
+    empty = await client.get(f"/programs/{await program(client, 'Pacific/Auckland')}/habits")
+    assert (empty.json()["items"], empty.json()["today"]) == ([], "2026-01-16")
