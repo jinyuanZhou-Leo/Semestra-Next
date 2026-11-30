@@ -3878,7 +3878,7 @@
   "routines_name": "名称",
   "routines_name_placeholder": "工作日早间安排",
   "routines_prompt": "指令",
-  "routines_prompt_placeholder": "每次让 Sem 做什么？",
+  "routines_prompt_placeholder": "描述 Sem 每次运行时要完成的工作",
   "routines_repeat": "重复",
   "routines_repeat_once": "一次",
   "routines_repeat_daily": "每天",

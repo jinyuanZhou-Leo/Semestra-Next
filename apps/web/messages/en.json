@@ -3878,7 +3878,7 @@
   "routines_name": "Name",
   "routines_name_placeholder": "Weekday morning plan",
   "routines_prompt": "Prompt",
-  "routines_prompt_placeholder": "What should Sem do each time?",
+  "routines_prompt_placeholder": "Describe what Sem should do on each run",
   "routines_repeat": "Repeat",
   "routines_repeat_once": "Once",
   "routines_repeat_daily": "Daily",
