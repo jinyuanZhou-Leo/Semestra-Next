@@ -17,7 +17,8 @@
 * A routine on an event (`routine_rules.EventTrigger`) has no schedule: what happens is offered to
   it (`routine_events.offer`) and gathered in a `queued` run for `GATHER`; the tick then starts
   it like a scheduled one, at most `DAILY_RUNS` a day. Its message lists what happened instead
-  of the previous answer. "Run again" starts one of its runs again with the same events.
+  of the previous answer; one about files waits, at most `FILE_WAIT`, until they are read
+  (M07). "Run again" starts one of its runs again with the same events.
 * Sem marks a run with nothing to tell (`agent.routine.quiet`): it is not notified, and its
   conversation is archived (still opened from the routine's runs).
 """
@@ -46,11 +47,12 @@ from semestra.modules.agent.models import (
     AgentRoutineRun,
     AgentSession,
 )
+from semestra.modules.agent.presets import BY_ID, PresetId, PresetOut, preset_out
 from semestra.modules.agent.presets import PRESETS as ALL_PRESETS
-from semestra.modules.agent.presets import PresetId, PresetOut, preset_out
 from semestra.modules.agent.routine_rules import (
     CATCH_UP,
     DAILY_RUNS,
+    FILE_WAIT,
     EventTrigger,
     Schedule,
     next_run,
@@ -232,7 +234,9 @@ class PresetList(BaseModel):
 
 
 class PresetListInput(BaseModel):
-    pass
+    locale: Literal["en", "zh-CN"] | None = Field(
+        default=None, description="The language to write them in; the user's own by default"
+    )
 
 
 class Deleted(BaseModel):
@@ -439,7 +443,7 @@ async def _plan(ctx: Ctx, row: AgentRoutine, *, was_on: bool = False) -> None:
     """Sets when it runs next; a `once` routine whose time has passed turns off. One turned on
     (`was_on`: it was on before) starts looking at what happens from now."""
     if row.enabled and not was_on:
-        row.armed_at = row.checked_until = ctx.now
+        row.armed_at = ctx.now
     schedule = schedule_of(row)
     if not row.enabled or schedule is None:
         row.next_run_at = None
@@ -512,6 +516,46 @@ async def create(ctx: Ctx, inp: RoutineCreateInput) -> AgentRoutine:
     await ctx.db.flush()
     await events.publish(ctx, UPDATED, {"routine_id": row.id})
     return row
+
+
+@events.subscribe("lms.program.bound")
+async def on_program_bound(ctx: Ctx, event: Event) -> None:
+    """A Program newly bound to a learning platform gets the routine that finds what its
+    announcements change (the preset `announcement_changes`), as reading them was on by default
+    before it was a routine and as upgraded accounts got it (migration 0088): it is listed on the
+    routines page, where it can be turned off or changed. Once per Program: one already added
+    (even if turned off since) is left alone. Past the account's limit of routines on, it is
+    added off."""
+    if not event.data.get("added") or ctx.user is None:
+        return
+    program_id = str(event.data["program_id"])
+    added = await ctx.db.scalar(
+        select(AgentRoutine.id).where(
+            AgentRoutine.user_id == ctx.user_id,
+            AgentRoutine.program_id == program_id,
+            AgentRoutine.preset == "announcement_changes",
+        )
+    )
+    if added is not None:
+        return
+    preset = preset_out(BY_ID["announcement_changes"], ctx.user.locale or ctx.locale)
+    try:
+        await _check_limit(ctx, program_id)
+        enabled = True
+    except AppError:
+        enabled = False
+    await create(
+        ctx,
+        RoutineCreateInput(
+            program_id=program_id,
+            title=preset.title,
+            prompt=preset.prompt,
+            references=preset.references,
+            event=preset.event,
+            preset=preset.id,
+            enabled=enabled,
+        ),
+    )
 
 
 async def update_routine(ctx: Ctx, inp: RoutineUpdateInput) -> AgentRoutine:
@@ -859,8 +903,7 @@ Add one with agent.routine.create and its `preset`.""",
     tags=TAGS,
 )
 async def preset_list(ctx: Ctx, inp: PresetListInput) -> PresetList:
-    del inp
-    locale = (ctx.user.locale if ctx.user else None) or ctx.locale
+    locale = inp.locale or (ctx.user.locale if ctx.user else None) or ctx.locale
     return PresetList(items=[preset_out(p, locale) for p in ALL_PRESETS])
 
 
@@ -997,6 +1040,8 @@ async def _start(ctx: Ctx, run_id: str) -> None:
     )
     if row.enabled and busy is not None:
         return
+    if row.enabled and run.created_at > ctx.now - FILE_WAIT and await _reading(ctx, run.trigger):
+        return
     status, reason = "running", None
     if not row.enabled:
         status, reason = "skipped", "agent.routine_off"
@@ -1014,6 +1059,16 @@ async def _start(ctx: Ctx, run_id: str) -> None:
     if status == "running":
         await enqueue(ctx, RUN_JOB, RunPayload(run_id=run.id))
     await events.publish(ctx, UPDATED, {"routine_id": row.id})
+
+
+async def _reading(ctx: Ctx, trigger: list[dict[str, Any]] | None) -> bool:
+    """Whether a file the run is about is still being read (M07 `pending`/`processing`)."""
+    from semestra.modules.files import service as files
+
+    ids = [str(i["ref"]) for i in trigger or [] if i.get("event") == "file"]
+    if not ids:
+        return False
+    return any(r.doc_status in ("pending", "processing") for r in await files.find_items(ctx, ids))
 
 
 @periodic("agent.routines.tick", every=timedelta(minutes=1), first_after=timedelta(seconds=10))

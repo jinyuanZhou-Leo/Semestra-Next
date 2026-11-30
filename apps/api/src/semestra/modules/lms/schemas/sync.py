@@ -234,6 +234,19 @@ class SyncAnnouncement(BaseModel):
     changes: int = Field(description="How many changes it makes")
 
 
+class SyncAnnouncementUnread(BaseModel):
+    """Kept for app versions up to 2.9, which read this list: announcements are now read by a
+    routine (M12 自动任务), whose failed runs the user runs again, so it is always empty."""
+
+    announcement_id: str
+    course_id: str
+    course: str
+    title: str
+    posted_at: datetime | None
+    state: Literal["failed", "ignored", "reading"]
+    error_code: str
+
+
 class SyncStatus(BaseModel):
     program_id: str
     provider: str | None = Field(description="The bound connection's provider, if any")
@@ -249,6 +262,11 @@ class SyncStatus(BaseModel):
     pending: list[SyncItem] = Field(description="What waits for the user, newest first")
     announcements: list[SyncAnnouncement] = Field(
         description="Announcements whose changes wait for review, newest first",
+    )
+    announcements_unread: list[SyncAnnouncementUnread] = Field(
+        default_factory=lambda: [],
+        deprecated=True,
+        description="Always empty; kept for app versions up to 2.9",
     )
     ignored: list[SyncItem]
     recent: list[SyncChange] = Field(description="What the sync changed lately, newest first")

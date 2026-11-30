@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from semestra.core.context import Ctx, run_as_system
 from semestra.core.events import Event, events
@@ -68,6 +68,10 @@ async def offer(ctx: Ctx, program_id: str, kind: EventKind, items: list[dict[str
     adds what is about its courses to its gathering run, or starts one."""
     if not items:
         return
+    # The write lock first, so what the routines' waiting runs hold is read as it is: two
+    # syncs ending together would otherwise each start one (pysqlite opens the transaction
+    # only at the first write).
+    await _hold(ctx, program_id)
     rows = await ctx.db.scalars(
         select(AgentRoutine).where(
             AgentRoutine.user_id == ctx.user_id,
@@ -84,6 +88,14 @@ async def offer(ctx: Ctx, program_id: str, kind: EventKind, items: list[dict[str
         mine = [i for i in items if event.wants(i["course_id"])]
         if mine:
             await _gather(ctx, row, mine)
+
+
+async def _hold(ctx: Ctx, program_id: str) -> None:
+    await ctx.db.execute(
+        update(AgentRoutine)
+        .where(AgentRoutine.user_id == ctx.user_id, AgentRoutine.program_id == program_id)
+        .values(updated_at=AgentRoutine.updated_at)
+    )
 
 
 async def _gather(ctx: Ctx, row: AgentRoutine, items: list[dict[str, Any]]) -> None:
@@ -186,8 +198,11 @@ def _due_at(due_date: Any, due_time: time | None, zone: ZoneInfo) -> datetime:
 
 
 async def _due_soon(ctx: Ctx, routine_id: str) -> None:
-    """The open to-dos of the routine's courses whose `lead` before they are due began since it
-    last looked (never before it was turned on)."""
+    """The open to-dos of the routine's courses now within `lead` of being due, each once: one
+    that came within it while the routine was on (its `lead` began after it was turned on, or the
+    to-do was added or changed after that, such as one imported already due tomorrow). What was
+    already within it when the routine was turned on is not news. Once told, a to-do is told
+    again only if it moves and comes within `lead` again."""
     from semestra.modules.academics import service as academics
     from semestra.modules.tasks import service as tasks
 
@@ -198,24 +213,29 @@ async def _due_soon(ctx: Ctx, routine_id: str) -> None:
     if event.kind != "due_soon" or event.lead is None:
         return
     lead = LEADS[event.lead]
-    since = max(x for x in (row.checked_until, row.armed_at, row.created_at) if x is not None)
-    row.checked_until = ctx.now
+    armed = row.armed_at or row.created_at
     program = await academics.get_program_row(ctx, row.program_id)
     zone = ZoneInfo(program.timezone)
-    start, end = since + lead, ctx.now + lead
     tasks_rows = await tasks.program_rows(
         ctx,
         row.program_id,
         open_only=True,
-        due_from=start.astimezone(zone).date(),
-        due_to=end.astimezone(zone).date(),
+        due_from=ctx.now.astimezone(zone).date(),
+        due_to=(ctx.now + lead).astimezone(zone).date(),
     )
+    told = await _told(ctx, row.id, ctx.now - lead - GATHER)
     names: dict[str, str] = {}
     found: list[dict[str, Any]] = []
     for t in tasks_rows:
         if t.due_date is None or not event.wants(t.course_id):
             continue
-        if not start < _due_at(t.due_date, t.due_time, zone) <= end:
+        due = _due_at(t.due_date, t.due_time, zone)
+        began = due - lead
+        if not ctx.now < due <= ctx.now + lead:
+            continue
+        if max(began, t.updated_at or t.created_at) <= armed:
+            continue
+        if any(at >= began for at in told.get(t.id, ())):
             continue
         course = None
         if t.course_id is not None:
@@ -226,7 +246,22 @@ async def _due_soon(ctx: Ctx, routine_id: str) -> None:
         url = f"{page}/tasks?{urlencode({'task': t.id})}"
         found.append(item("due_soon", t.course_id, course, t.id, t.title, url, ctx.now))
     if found:
+        await _hold(ctx, row.program_id)
         await _gather(ctx, row, found)
+
+
+async def _told(ctx: Ctx, routine_id: str, since: datetime) -> dict[str, list[datetime]]:
+    """When each to-do was given to one of the routine's runs since then."""
+    runs = await ctx.db.scalars(
+        select(AgentRoutineRun).where(
+            AgentRoutineRun.routine_id == routine_id, AgentRoutineRun.created_at >= since
+        )
+    )
+    told: dict[str, list[datetime]] = {}
+    for run in runs:
+        for i in run.trigger or []:
+            told.setdefault(str(i["ref"]), []).append(datetime.fromisoformat(str(i["at"])))
+    return told
 
 
 @periodic("agent.routines.due_soon", every=DUE_SOON_EVERY, first_after=timedelta(seconds=30))

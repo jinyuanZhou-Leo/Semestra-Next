@@ -32,16 +32,19 @@ down_revision: str | Sequence[str] | None = "0087"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-# The preset's texts as of this migration (`agent/preset_texts`), in the user's language.
+# The preset's texts as of this migration (`agent/preset_texts`), in the user's language, with
+# the skill its prompt starts with (`use-lms`, titled as in its SKILL.md).
 TEXTS = {
     "en": (
         "Date changes in announcements",
+        "Use the LMS",
         "Read these new announcements and find what they change about deadlines, classes and "
         "exams. Prepare those changes for me to review and give me the link to review them. If "
         "nothing changes, there is nothing to tell me.",
     ),
     "zh-CN": (
         "公告中的日期变化",
+        "使用 LMS",
         "读这些新公告，找出其中改动的截止时间、上课和考试安排，整理好交给我核对，并给出核对的"  # noqa: RUF001
         "链接。没有变化就不用告诉我。",
     ),
@@ -64,7 +67,6 @@ routines = sa.table(
     sa.column("enabled", sa.Boolean),
     sa.column("next_run_at", DT),
     sa.column("armed_at", DT),
-    sa.column("checked_until", DT),
     sa.column("created_at", DT),
     sa.column("updated_at", DT),
 )
@@ -99,12 +101,18 @@ def upgrade() -> None:
         batch.add_column(sa.Column("event", sa.JSON(), nullable=True))
         batch.add_column(sa.Column("preset", sa.String(), nullable=True))
         batch.add_column(sa.Column("armed_at", DT, nullable=True))
-        batch.add_column(sa.Column("checked_until", DT, nullable=True))
         batch.create_check_constraint(
             "ck_agent_routines_one_trigger", "(schedule IS NULL) <> (event IS NULL)"
         )
     with op.batch_alter_table("agent_routine_runs") as batch:
         batch.add_column(sa.Column("trigger", sa.JSON(), nullable=True))
+    op.create_index(
+        "ux_agent_routine_runs_queued",
+        "agent_routine_runs",
+        ["routine_id"],
+        unique=True,
+        sqlite_where=sa.text("status = 'queued'"),
+    )
     _announcement_routines()
     with op.batch_alter_table("lms_announcements") as batch:
         batch.drop_column("changes_error")
@@ -138,7 +146,7 @@ def _announcement_routines() -> None:
         if user_id in off:
             continue
         locale = "zh-CN" if str(locales.get(user_id) or "").startswith("zh") else "en"
-        title, prompt = TEXTS[locale]
+        title, skill, prompt = TEXTS[locale]
         routine_id = _new_id()
         by_program[program_id] = routine_id
         conn.execute(
@@ -147,15 +155,14 @@ def _announcement_routines() -> None:
                 user_id=user_id,
                 program_id=program_id,
                 title=title,
-                prompt=prompt,
-                references=[],
+                prompt=f"/{skill} {prompt}",
+                references=[{"kind": "skill", "id": "use-lms", "label": skill}],
                 schedule=None,
                 event={"kind": "announcement", "course_ids": None, "inbox": False, "lead": None},
                 preset="announcement_changes",
                 enabled=True,
                 next_run_at=None,
                 armed_at=now,
-                checked_until=now,
                 created_at=now,
                 updated_at=now,
             )
@@ -214,11 +221,11 @@ def downgrade() -> None:
         batch.add_column(sa.Column("changes_error", sa.String(), nullable=True))
     conn = op.get_bind()
     conn.execute(sa.text("DELETE FROM agent_routines WHERE event IS NOT NULL"))
+    op.drop_index("ux_agent_routine_runs_queued", table_name="agent_routine_runs")
     with op.batch_alter_table("agent_routine_runs") as batch:
         batch.drop_column("trigger")
     with op.batch_alter_table("agent_routines") as batch:
         batch.drop_constraint("ck_agent_routines_one_trigger", type_="check")
-        batch.drop_column("checked_until")
         batch.drop_column("armed_at")
         batch.drop_column("preset")
         batch.drop_column("event")

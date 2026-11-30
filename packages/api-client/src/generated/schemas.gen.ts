@@ -16748,10 +16748,23 @@ export const PresetOutSchema = {
             title: 'Title',
             description: 'The name a routine added from it gets'
         },
+        description: {
+            type: 'string',
+            title: 'Description',
+            description: 'What it does, in a sentence (for the user)'
+        },
         prompt: {
             type: 'string',
             title: 'Prompt',
             description: 'The prompt a routine added from it gets'
+        },
+        references: {
+            items: {
+                $ref: '#/components/schemas/MessageReference'
+            },
+            type: 'array',
+            title: 'References',
+            description: 'The skill its prompt starts with (`/<label>`), as a routine\'s `references`'
         },
         schedule: {
             anyOf: [
@@ -16778,7 +16791,9 @@ export const PresetOutSchema = {
     required: [
         'id',
         'title',
+        'description',
         'prompt',
+        'references',
         'schedule',
         'event'
     ],
@@ -21932,6 +21947,64 @@ export const SyncAnnouncementSchema = {
     description: 'A new announcement that changes dates of the course\'s deadlines, classes or events: its\nimport waits for review (M09 §4.3).'
 } as const;
 
+export const SyncAnnouncementUnreadSchema = {
+    properties: {
+        announcement_id: {
+            type: 'string',
+            title: 'Announcement Id'
+        },
+        course_id: {
+            type: 'string',
+            title: 'Course Id'
+        },
+        course: {
+            type: 'string',
+            title: 'Course'
+        },
+        title: {
+            type: 'string',
+            title: 'Title'
+        },
+        posted_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Posted At'
+        },
+        state: {
+            type: 'string',
+            enum: [
+                'failed',
+                'ignored',
+                'reading'
+            ],
+            title: 'State'
+        },
+        error_code: {
+            type: 'string',
+            title: 'Error Code'
+        }
+    },
+    type: 'object',
+    required: [
+        'announcement_id',
+        'course_id',
+        'course',
+        'title',
+        'posted_at',
+        'state',
+        'error_code'
+    ],
+    title: 'SyncAnnouncementUnread',
+    description: 'Kept for app versions up to 2.9, which read this list: announcements are now read by a\nroutine (M12 自动任务), whose failed runs the user runs again, so it is always empty.'
+} as const;
+
 export const SyncChangeSchema = {
     properties: {
         id: {
@@ -22679,6 +22752,15 @@ export const SyncStatusSchema = {
             type: 'array',
             title: 'Announcements',
             description: 'Announcements whose changes wait for review, newest first'
+        },
+        announcements_unread: {
+            items: {
+                $ref: '#/components/schemas/SyncAnnouncementUnread'
+            },
+            type: 'array',
+            title: 'Announcements Unread',
+            description: 'Always empty; kept for app versions up to 2.9',
+            deprecated: true
         },
         ignored: {
             items: {

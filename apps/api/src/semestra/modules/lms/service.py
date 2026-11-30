@@ -730,6 +730,7 @@ async def set_binding(ctx: Ctx, inp: BindingSetInput) -> ProgramBinding:
     row = await binding_row(ctx, inp.program_id)
     if row is not None and row.connection_id == inp.connection_id:
         return await get_binding(ctx, inp.program_id)
+    added = row is None
     if row is not None:
         count = await _program_link_count(ctx, inp.program_id)
         if count:
@@ -747,7 +748,8 @@ async def set_binding(ctx: Ctx, inp: BindingSetInput) -> ProgramBinding:
             )
         )
     await ctx.db.flush()
-    await events.publish(ctx, "lms.program.bound", {"program_id": inp.program_id})
+    # `added`: the Program had no platform before (M12 adds its announcement routine).
+    await events.publish(ctx, "lms.program.bound", {"program_id": inp.program_id, "added": added})
     return await get_binding(ctx, inp.program_id)
 
 

@@ -174,12 +174,27 @@ async def test_to_dos_coming_due_start_it_once_from_when_it_was_turned_on(
     assert run["status"] == "done"
     assert [t["title"] for t in run["trigger"]] == ["Problem set"]
 
+    # One added now, already due within a day, comes due for it too.
+    quiz = {"title": "Quiz", "course_id": course, "due_date": "2026-01-16", "due_time": "12:00"}
+    await agent.call("POST", f"/programs/{program_id}/tasks", json=quiz)
+    await look()
+    queued = (await _runs(agent, routine))[0]
+    assert [t["title"] for t in queued["trigger"]] == ["Quiz"]
+
 
 async def test_presets_are_added_as_the_users_own_routines(agent: Agent):
     program = await agent.program()
     presets = (await agent.call("GET", "/agent/routine-presets"))["items"]
     by_id = {p["id"]: p for p in presets}
-    assert by_id["announcement_changes"]["event"]["kind"] == "announcement"
+    announcements = by_id["announcement_changes"]
+    assert announcements["event"]["kind"] == "announcement"
+    # It reads them with the LMS skill, named at the start of its prompt like a "/" pick.
+    [skill] = announcements["references"]
+    assert (skill["kind"], skill["id"]) == ("skill", "use-lms")
+    assert announcements["prompt"].startswith(f"/{skill['label']} ")
+    assert announcements["description"]
+    zh = (await agent.call("GET", "/agent/routine-presets?locale=zh-CN"))["items"]
+    assert next(p for p in zh if p["id"] == "announcement_changes")["title"] == "公告中的日期变化"
     weekly = by_id["weekly_review"]
     body = {k: weekly[k] for k in ("title", "prompt", "schedule")} | {
         "program_id": program["id"],
@@ -223,3 +238,64 @@ async def test_files_the_user_uploads_start_it_and_files_saved_for_them_do_not(
     [queued] = await _runs(agent, routine)
     assert [(t["event"], t["title"]) for t in queued["trigger"]] == [("file", "week1.pdf")]
     assert queued["trigger"][0]["url"].startswith(f"/p/{program_id}/c/{course}/files?file=")
+
+    # It starts once the file is read, so Sem reads its text.
+    clock.advance(minutes=6)
+    await run_periodic(agent.app.state, "agent.routines.tick")
+    assert (await _runs(agent, routine))[0]["status"] == "queued"
+    await run_jobs()  # reads the file
+    model.then(say("Week 1 covers limits."))
+    await _tick(agent, run_jobs)
+    assert (await _runs(agent, routine))[0]["status"] == "done"
+
+
+async def test_two_syncs_at_once_gather_into_one_run(agent: Agent):
+    import asyncio
+
+    program_id, course, other = await _setup(agent)
+    routine = await _on_event(agent, program_id, kind="announcement")
+    await asyncio.gather(
+        _synced(agent, program_id, course, "n1"), _synced(agent, program_id, other, "n2")
+    )
+    [queued] = await _runs(agent, routine)
+    assert {t["ref"] for t in queued["trigger"]} == {"announcement:n1", "announcement:n2"}
+
+
+async def _bound(agent: Agent, program_id: str, *, added: bool = True) -> None:
+    """The Program was bound to a learning platform (M09)."""
+    me = await agent.call("GET", "/account/me")
+
+    async def publish(ctx: Ctx) -> None:
+        await events.publish(ctx, "lms.program.bound", {"program_id": program_id, "added": added})
+
+    await run_as_system(agent.app.state, me["id"], publish)
+    await drain(agent.app.state)
+
+
+async def _routines(agent: Agent, program_id: str) -> list[dict[str, Any]]:
+    return (await agent.call("GET", f"/agent/routines?program_id={program_id}"))["items"]
+
+
+async def test_a_program_bound_to_a_platform_gets_the_announcement_routine_once(agent: Agent):
+    program = await agent.program()
+    await _bound(agent, program["id"])
+    [routine] = await _routines(agent, program["id"])
+    assert (routine["preset"], routine["enabled"]) == ("announcement_changes", True)
+    assert routine["references"][0]["id"] == "use-lms"
+    # Turned off, then bound to another platform or again: left as the user set it.
+    await agent.call("PATCH", f"/agent/routines/{routine['id']}", json={"enabled": False})
+    await _bound(agent, program["id"], added=False)
+    await _bound(agent, program["id"])
+    [routine] = await _routines(agent, program["id"])
+    assert routine["enabled"] is False
+
+
+async def test_past_the_limit_of_routines_on_it_is_added_off(agent: Agent):
+    from semestra.modules.agent.routines import MAX_ENABLED
+
+    program = await agent.program()
+    for _ in range(MAX_ENABLED):
+        await _on_event(agent, program["id"], kind="grade")
+    await _bound(agent, program["id"])
+    added = [r for r in await _routines(agent, program["id"]) if r["preset"]]
+    assert [(r["preset"], r["enabled"]) for r in added] == [("announcement_changes", False)]

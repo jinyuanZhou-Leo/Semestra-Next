@@ -8,6 +8,7 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 
+from semestra.modules.agent.presets import BY_ID, preset_out
 from semestra.testing import API_DIR
 
 
@@ -73,6 +74,15 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
         ("zh", "p-zh", "公告中的日期变化", "announcement_changes", 1),
     ]
     assert all(json.loads(r[4])["kind"] == "announcement" and r[5] is None for r in routines)
+    # As the preset adds it today: with the LMS skill.
+    for (prompt, references), locale in zip(
+        db.execute('SELECT prompt, "references" FROM agent_routines ORDER BY user_id'),
+        ("en", "zh-CN"),
+        strict=True,
+    ):
+        preset = preset_out(BY_ID["announcement_changes"], locale)
+        assert prompt == preset.prompt
+        assert json.loads(references) == [r.model_dump() for r in preset.references]
     # What had failed to be read (not what the user ignored) is a failed run to run again.
     [run] = db.execute('SELECT routine_id, status, reason, "trigger" FROM agent_routine_runs')
     assert run[:3] == (routines[1][0], "failed", "ai.provider_error")

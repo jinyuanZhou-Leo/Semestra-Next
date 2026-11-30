@@ -354,8 +354,14 @@ async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) ->
         lambda: facts.read_list(ctx, link, b, refresh=True),
         truncated=lambda r: r[1],
     )
-    # What the course has before its list is first read whole is not news.
-    first = (link.area_reads.get(AREA) or {}).get("read_at") is None
+    # What the course has before its list is first read whole is not news (a list cut short
+    # leaves some out), nor an assignment the last round could not write: it was there before.
+    first = (link.area_reads.get(AREA) or {}).get("whole_at") is None
+    failed = {
+        str(x.get("external_id"))
+        for x in (link.sync_problems.get("assignments") or {}).get("items") or []
+        if x.get("kind") == KIND
+    }
     listed = got[0] if got is not None else []
     by_id = {str(a["external_id"]): a for a in listed}
     side = Side()
@@ -420,7 +426,7 @@ async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) ->
         title = _title(by_id.get(ext), refs.get(ext), rows.get(ext))
         async with one_item(ctx, link, result, KIND, ext, title) as item:
             await _one(ctx, link, b, ext, by_id.get(ext), refs.get(ext), rows.get(ext), side,
-                       presences.get(ext, "unknown"), s, out, first)  # fmt: skip
+                       presences.get(ext, "unknown"), s, out, first or ext in failed)  # fmt: skip
         if item.ok:
             changed |= out.changed
             result.applied += out.applied

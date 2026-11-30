@@ -123,6 +123,9 @@ LEADS: dict[str, timedelta] = {
 }
 # What happens within this of the first event joins its run; a run then starts.
 GATHER = timedelta(minutes=5)
+# An event's run waits, at most this long after it was queued, for the files it is about to be
+# read (M07): Sem reads their text, not "still processing".
+FILE_WAIT = timedelta(hours=2)
 # An event's routine runs at most this many times a day (the Program's day).
 DAILY_RUNS = 10
 # What one run lists of what happened; the rest is counted.

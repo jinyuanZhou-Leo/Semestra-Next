@@ -1,26 +1,32 @@
 {
   "announcement_changes": {
     "title": "Date changes in announcements",
+    "description": "When a new announcement changes a deadline, class or exam, lines it up for you to review.",
     "prompt": "Read these new announcements and find what they change about deadlines, classes and exams. Prepare those changes for me to review and give me the link to review them. If nothing changes, there is nothing to tell me."
   },
   "daily_plan": {
     "title": "Daily plan",
+    "description": "Today's classes and upcoming deadlines, and what to do first.",
     "prompt": "Look at today's classes and the to-dos and assignments due in the next 48 hours, put them in order of urgency and tell me what to do first."
   },
   "weekly_review": {
     "title": "Weekly review",
+    "description": "This week's new grades and feedback, next week's deadlines and exams.",
     "prompt": "Review this week's new grades and teacher feedback, list next week's deadlines and exams, and point out the busiest days."
   },
   "grade_insight": {
     "title": "New grade insight",
+    "description": "How a new grade affects your course mark, the key feedback, and what you still need.",
     "prompt": "Explain these new grades and feedback: how they change my course grade, the main points of the feedback, and what I still need to reach my target."
   },
   "assignment_brief": {
     "title": "New assignment brief",
+    "description": "Requirements, due date and weight, and offers to add what you haven't noted.",
     "prompt": "Summarize what these new assignments ask for, when they are due and what they are worth. Offer to add any that are not in my gradebook or to-dos yet."
   },
   "due_check": {
     "title": "Pre-deadline check",
+    "description": "Checks what's submitted and what's left, and plans when to finish.",
     "prompt": "Check these items that are due soon: whether they are handed in on the learning platform, what is still missing, and when I can finish them given my next two days. If everything is handed in, there is nothing to tell me."
   }
 }

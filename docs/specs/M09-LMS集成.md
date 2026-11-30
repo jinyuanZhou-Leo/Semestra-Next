@@ -786,7 +786,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
   - **新事件**：`source_ref` 写成 `lms_announcement:<标题>:<日期>`，提交时由 `build.shared_source_ref` 补上课程（与大纲同一处规则 `COURSE_SCOPED`），两门课同名同日的新事件各建一个；课程已有同名同日的事件（含平台日历上的、没列给模型的）时不建。
   - **单独的星期几**：模型另给 `shift`（公告说明推迟或提前时才填）。推迟 → 原日期之后的第一个那一天，提前 → 原日期之前、不早于发布日的最后一个；没说方向且按发布日算出的日子早于原日期时，这一项默认不勾选、置信度 low（`dates.relative`、`weekday_alone`）。“本周五”“this Friday”不按方向换算，与单写的星期几一样取发布日起的下一个；原文同时写了日历日期或周次（“Fri 2/13”“week 7”）时不算相对日期，用模型读出的日期。
   - **不推送**：这类导入由同步建立，不发 M18 的“导入可以审核”（只有后台任务读出的导入才发，M18），回去的路只有同步状态行与面板。
-  - **读取失败**：一条读不成或存不进去不影响其它公告，工具对它返回 `failed` 与错误码；整次运行失败时用户在自动任务的运行记录里「重新运行」（同一批公告）。已经有 session 的公告返回 `read_before`，不重复读。原来的 `changes_state`/`changes_error`、`announcements_unread` 与「重新读取」「忽略」已删除（迁移 0088 把读取失败或进行中的公告转成每个任务一条失败的运行，可以重新运行）。
+  - **读取失败**：一条读不成或存不进去不影响其它公告，工具对它返回 `failed` 与错误码；整次运行失败时用户在自动任务的运行记录里「重新运行」（同一批公告）。已经有 session 的公告返回 `read_before`，不重复读。原来的 `changes_state`/`changes_error` 与「重新读取」「忽略」已删除；`SyncStatus.announcements_unread` 保留为永远为空的列表（deprecated），让 2.9 及之前的前端在后端先部署时照常工作（迁移 0088 把读取失败或进行中的公告转成每个任务一条失败的运行，可以重新运行）。
   - **手机**：手机同步抽屉列出等待核对的公告（“公告提到 N 处变化”）；核对只在电脑上做。
   - **边界**：LMS 只经 imports 的 service（`imports.module_sessions`、`term_dates_of`、`class_day` 等）读这些导入，不查 imports 的表；`imports.session.create` 不接受 `lms`、`lms_announcement`（只能由模块自己经 `create_session(module_meta=…)` 建）。等待审核的这类导入与其他导入一样保留 30 天（M08）。
 
@@ -873,7 +873,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 
 ## 6. 事件与扩展
 - 订阅：`academics.course.deleting`（删除关联与导入记录）、`academics.program.deleting`（删除绑定）、`grading.assessment.deleting` / `tasks.task.deleting`（删除对应的导入记录，之后可以再次导入）。
-- 发出：`lms.course.synced`、`lms.sync.updated`（§4.4）、`lms.assignments.updated {course_id, program_id}`（可合并；镜像行或留给对象的行有变化时，取代 `lms.kept.updated`，#427）、`lms.connection.status_changed`、`lms.course.linked`、`lms.course.unlinked`、`lms.course.imports_recorded`（`{course_id}`，M08 提交钩子记下导入的作业或更新的快照之后，前端据此刷新“平台上的新作业”和作业列表的“已导入为”）。
+- 发出：`lms.program.bound {program_id, added}`（`added`：Program 之前没有绑定平台；M12 据此加上公告预设任务）、`lms.course.synced`、`lms.sync.updated`（§4.4）、`lms.assignments.updated {course_id, program_id}`（可合并；镜像行或留给对象的行有变化时，取代 `lms.kept.updated`，#427）、`lms.connection.status_changed`、`lms.course.linked`、`lms.course.unlinked`、`lms.course.imports_recorded`（`{course_id}`，M08 提交钩子记下导入的作业或更新的快照之后，前端据此刷新“平台上的新作业”和作业列表的“已导入为”）。
 - 贡献：
   - 日历源 `lms.events`（M04 `calendarSources`）：在日历筛选面板中按连接显示；事件描述默认以纯文本显示，用户可以在源设置中开启"渲染 HTML 描述"（清洗后，开启前确认，与旧版一致）。
   - `academics.termWizardImportSources`：学期向导中的"从 LMS 导入课程"（要求 Program 已绑定连接，否则引导绑定）。

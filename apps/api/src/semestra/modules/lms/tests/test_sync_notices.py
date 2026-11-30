@@ -9,7 +9,7 @@ from fastapi import FastAPI
 
 from semestra.modules.lms import sync
 from semestra.modules.lms.schemas.dto import Assignment, SubmissionComment, SubmissionDetail
-from semestra.modules.lms.tests.conftest import Api, FakeProvider
+from semestra.modules.lms.tests.conftest import Api, FakeProvider, SyncFailures
 from semestra.modules.lms.tests.test_announcements import _course
 from semestra.testing import Clock, collect_events
 
@@ -57,4 +57,45 @@ async def test_new_assignments_grades_and_due_dates_are_told_after_the_first_rea
         ("grade", "a2"),  # new feedback, same score
     }
     # Told once: nothing changed since.
+    assert await _told(api, app, clock, program_id) == set()
+
+
+async def test_assignments_the_sync_missed_before_are_not_told_as_new(
+    api: Api,
+    app: FastAPI,
+    fake: FakeProvider,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    expect_sync_failures: SyncFailures,
+):
+    from semestra.modules.lms import sync_assignments
+
+    program_id, _, _ = await _course(api)
+    listed = fake.course_assignments["101"]
+    lab4, lab5 = (
+        Assignment(external_id=f"a{n}", name=f"Lab {n}", points=10, group_id="g1",
+                   group_name="Labs", group_weight=20)
+        for n in (4, 5)
+    )  # fmt: skip
+    # The first read is cut short: what it left out was there before, not news.
+    fake.truncated = True
+    assert await _told(api, app, clock, program_id) == set()
+    fake.truncated = False
+    listed.append(lab4)
+    assert await _told(api, app, clock, program_id) == set()
+
+    # One the sync could not write is not news once it is written.
+    one = sync_assignments._one  # pyright: ignore[reportPrivateUsage]
+    failing = True
+
+    async def flaky(*args: object, **kwargs: object) -> None:
+        if failing and args[3] == "a5":
+            raise RuntimeError("bug")
+        await one(*args, **kwargs)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(sync_assignments, "_one", flaky)
+    listed.append(lab5)
+    assert await _told(api, app, clock, program_id) == set()
+    assert [f["external_id"] for f in expect_sync_failures.seen] == ["a5"]
+    failing = False
     assert await _told(api, app, clock, program_id) == set()

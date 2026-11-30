@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, Integer, String
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from semestra.core.db import Base, OwnedMixin, new_id
@@ -251,8 +251,6 @@ class AgentRoutine(Base, OwnedMixin):
     next_run_at: Mapped[datetime | None] = mapped_column(default=None)
     # When it was last turned on: only what happens after it starts runs.
     armed_at: Mapped[datetime | None] = mapped_column(default=None)
-    # Up to when to-dos coming due were looked at (`due_soon`).
-    checked_until: Mapped[datetime | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column()
     updated_at: Mapped[datetime] = mapped_column()
 
@@ -266,6 +264,13 @@ class AgentRoutineRun(Base, OwnedMixin):
         # A scheduled time runs once, however many ticks see it.
         Index(
             "ux_agent_routine_runs_scheduled", "routine_id", "scheduled_for", "manual", unique=True
+        ),
+        # What happens gathers in one waiting run of a routine (`routine_events._gather`).
+        Index(
+            "ux_agent_routine_runs_queued",
+            "routine_id",
+            unique=True,
+            sqlite_where=text("status = 'queued'"),
         ),
     )
 

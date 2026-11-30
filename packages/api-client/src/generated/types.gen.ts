@@ -9511,11 +9511,23 @@ export type PresetOut = {
      */
     title: string;
     /**
+     * Description
+     *
+     * What it does, in a sentence (for the user)
+     */
+    description: string;
+    /**
      * Prompt
      *
      * The prompt a routine added from it gets
      */
     prompt: string;
+    /**
+     * References
+     *
+     * The skill its prompt starts with (`/<label>`), as a routine's `references`
+     */
+    references: Array<MessageReference>;
     schedule: Schedule | null;
     event: EventTrigger | null;
 };
@@ -12424,6 +12436,43 @@ export type SyncAnnouncement = {
 };
 
 /**
+ * SyncAnnouncementUnread
+ *
+ * Kept for app versions up to 2.9, which read this list: announcements are now read by a
+ * routine (M12 自动任务), whose failed runs the user runs again, so it is always empty.
+ */
+export type SyncAnnouncementUnread = {
+    /**
+     * Announcement Id
+     */
+    announcement_id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course
+     */
+    course: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Posted At
+     */
+    posted_at: string | null;
+    /**
+     * State
+     */
+    state: 'failed' | 'ignored' | 'reading';
+    /**
+     * Error Code
+     */
+    error_code: string;
+};
+
+/**
  * SyncChange
  *
  * A recent update of an imported item: a field the sync changed (`kind` field: `old` and
@@ -12943,6 +12992,14 @@ export type SyncStatus = {
      * Announcements whose changes wait for review, newest first
      */
     announcements: Array<SyncAnnouncement>;
+    /**
+     * Announcements Unread
+     *
+     * Always empty; kept for app versions up to 2.9
+     *
+     * @deprecated
+     */
+    announcements_unread?: Array<SyncAnnouncementUnread>;
     /**
      * Ignored
      */
@@ -18560,7 +18617,14 @@ export type AgentPreferenceUpdateResponse = AgentPreferenceUpdateResponses[keyof
 export type AgentPresetListData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Locale
+         *
+         * The language to write them in; the user's own by default
+         */
+        locale?: 'en' | 'zh-CN' | null;
+    };
     url: '/agent/routine-presets';
 };
 
