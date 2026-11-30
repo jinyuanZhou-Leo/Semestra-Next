@@ -61,7 +61,12 @@ PRESETS: tuple[Preset, ...] = (
     ),
     Preset("weekly_review", schedule=Schedule(kind="weekly", time="20:00", weekdays=["su"])),
     Preset("grade_insight", event=EventTrigger(kind="grade"), skill=LMS_SKILL),
-    Preset("assignment_brief", event=EventTrigger(kind="assignment"), skill=LMS_SKILL),
+    Preset(
+        "assignment_brief",
+        event=EventTrigger(kind="assignment"),
+        skill=LMS_SKILL,
+        permission="draft",  # it prepares the missing ones as an import to review
+    ),
     Preset("due_check", event=EventTrigger(kind="due_soon", lead="1d"), skill=LMS_SKILL),
 )
 BY_ID = {p.id: p for p in PRESETS}

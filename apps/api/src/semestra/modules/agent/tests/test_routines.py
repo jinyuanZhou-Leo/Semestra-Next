@@ -400,3 +400,20 @@ async def test_a_routine_keeps_its_permission_and_sem_shows_a_change(
     assert proposal["preview"]["changes"] == [
         {"field": "permission", "before": "read", "after": "all"}
     ]
+
+
+async def test_a_run_with_something_not_allowed_is_not_hidden_as_nothing_new(
+    agent: Agent, model: FakeModel, run_jobs: RunJobs
+):
+    routine = await _routine(agent, permission="read")
+    model.then(
+        call("tasks.item.create", {"title": "Lab report"}),
+        call("agent.routine.quiet"),
+        say("Nothing new."),
+    )
+    await agent.call("POST", f"/agent/routines/{routine['id']}:run")
+    await run_jobs()
+    await agent.app.state.agent.drain()
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    assert (run["status"], run["skipped"]) == ("done", ["tasks.item.create"])
+    assert run["unread"] is True

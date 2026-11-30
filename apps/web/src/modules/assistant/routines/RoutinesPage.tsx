@@ -26,6 +26,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  ShieldAlert,
   Sparkles,
   Sun,
   Trash2,
@@ -71,6 +72,7 @@ import { FileRefChip, RefChip } from '../components/RefChip'
 import { SessionColumn } from '../components/SessionColumn'
 import { useSessionEditing } from '../components/SessionList'
 import { capabilityTitle } from '../labels'
+import { permissionLabel } from './permission'
 import { segments } from '../prompt'
 import { presetsOptions, routineSaved } from './queries'
 import { RoutineDialog } from './RoutineDialog'
@@ -308,6 +310,18 @@ function RoutineIcon({ routine }: { routine: Pick<RoutineOut, 'event'> }) {
   return routine.event ? <Zap aria-hidden /> : <CalendarClock aria-hidden />
 }
 
+/** A routine that may delete is told apart in the list (the others say it on their page). */
+function FullAccessMark() {
+  return (
+    <IconTip label={m.routines_permission_all()}>
+      <ShieldAlert
+        aria-label={m.routines_permission_all()}
+        className="relative z-10 size-3.5 shrink-0 text-destructive"
+      />
+    </IconTip>
+  )
+}
+
 function UnreadDot({ label }: { label: string }) {
   return (
     <span className="inline-flex size-1.5 shrink-0 rounded-full bg-primary">
@@ -378,6 +392,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
                       >
                         {routine.title}
                       </button>
+                      {routine.permission === 'all' ? <FullAccessMark /> : null}
                       {routine.unread > 0 ? <UnreadDot label={m.routines_unread()} /> : null}
                     </ItemTitle>
                     <ItemDescription className="truncate">
@@ -516,7 +531,13 @@ function RoutineDetail({
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <h2 className="truncate font-heading text-lg font-semibold">{routine.title}</h2>
-          <p className="text-sm text-muted-foreground">{whenText(routine, timezone, names)}</p>
+          <p className="text-sm text-muted-foreground">
+            <span>{whenText(routine, timezone, names)}</span>
+            {' · '}
+            <span className={cn(routine.permission === 'all' && 'text-destructive')}>
+              {permissionLabel(routine.permission)}
+            </span>
+          </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Switch

@@ -10,6 +10,7 @@ import { NativeSelect, NativeSelectOption } from '@/ui/native-select'
 import { Switch } from '@/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
+import { cn } from '@/lib/utils'
 import { fieldLabel, formatValue } from '../labels'
 import { scheduleText } from '../routines/schedule'
 import { type Permission, permissionLabel } from '../routines/permission'
@@ -211,43 +212,57 @@ export function ChangeList({
   const cardTitles = new Map(
     modules.flatMap((module) => (module.cards ?? []).map((card) => [card.id, card.title()])),
   )
+  // A routine given full access may delete without asking: said as plainly as in its dialog.
+  const fullAccess = changes.some((c) => c.field === 'permission' && c.after === 'all')
   return (
-    <dl className="space-y-1 text-sm">
-      {changes.map((change) => {
-        const removed = destructive && change.after === null && 'before' in change
-        return (
-          <div
-            key={`${change.field}:${change.label ?? ''}`}
-            className="flex flex-wrap items-baseline gap-x-2"
-          >
-            <dt className="text-muted-foreground">
-              {change.label ??
-                fieldLabel(change.field, resolve(root.properties?.[change.field], root)?.title)}
-            </dt>
-            <dd className="flex min-w-0 items-baseline gap-1.5">
-              {'before' in change ? (
-                <>
-                  <span className="text-muted-foreground line-through wrap-anywhere">
-                    {changeText(change, 'before', cardTitles)}
+    <>
+      <dl className="space-y-1 text-sm">
+        {changes.map((change) => {
+          const removed = destructive && change.after === null && 'before' in change
+          return (
+            <div
+              key={`${change.field}:${change.label ?? ''}`}
+              className="flex flex-wrap items-baseline gap-x-2"
+            >
+              <dt className="text-muted-foreground">
+                {change.label ??
+                  fieldLabel(change.field, resolve(root.properties?.[change.field], root)?.title)}
+              </dt>
+              <dd className="flex min-w-0 items-baseline gap-1.5">
+                {'before' in change ? (
+                  <>
+                    <span className="text-muted-foreground line-through wrap-anywhere">
+                      {changeText(change, 'before', cardTitles)}
+                    </span>
+                    {removed ? null : (
+                      <ArrowRight
+                        aria-label={m.assistant_proposal_becomes()}
+                        className="size-3 self-center"
+                      />
+                    )}
+                  </>
+                ) : null}
+                {removed ? null : (
+                  <span
+                    className={cn(
+                      'font-medium wrap-anywhere',
+                      change.field === 'permission' && change.after === 'all' && 'text-destructive',
+                    )}
+                  >
+                    {changeText(change, 'after', cardTitles)}
                   </span>
-                  {removed ? null : (
-                    <ArrowRight
-                      aria-label={m.assistant_proposal_becomes()}
-                      className="size-3 self-center"
-                    />
-                  )}
-                </>
-              ) : null}
-              {removed ? null : (
-                <span className="font-medium wrap-anywhere">
-                  {changeText(change, 'after', cardTitles)}
-                </span>
-              )}
-            </dd>
-          </div>
-        )
-      })}
-    </dl>
+                )}
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
+      {fullAccess ? (
+        <p className="text-sm text-destructive">
+          {m.routines_permission_all_confirm_description()}
+        </p>
+      ) : null}
+    </>
   )
 }
 

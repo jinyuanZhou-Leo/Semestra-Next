@@ -159,9 +159,19 @@ test('with no routines the page offers to create one', async () => {
 })
 
 test('the list shows when each routine runs and turns one off', async () => {
-  const calls = serve([routine()])
+  const calls = serve([
+    routine(),
+    routine({
+      id: 'r3',
+      title: 'Clean up',
+      permission: 'all',
+      schedule: { kind: 'daily', time: '22:00', date: null, weekdays: [], day: null },
+    }),
+  ])
   show()
   expect(await screen.findByText('Morning plan')).toBeInTheDocument()
+  // Only a routine that may delete is marked in the list.
+  expect(screen.getAllByLabelText('Full access')).toHaveLength(1)
   expect(screen.getByText(/^Every weekday at 8:00 AM · Next Dec 1 8:00 AM$/)).toBeInTheDocument()
   await userEvent.click(screen.getByRole('switch', { name: 'Run Morning plan on schedule' }))
   await waitFor(() =>
@@ -247,6 +257,8 @@ test('a routine shows its runs, a skipped run says why, and Run now opens the ne
   )
   const navigate = show('r1')
   expect(await screen.findByText('Plan my day')).toBeInTheDocument()
+  // What it may do is on its page.
+  expect(screen.getByText('Create drafts')).toBeInTheDocument()
   expect(screen.getByText('Two classes and a quiz today.')).toBeInTheDocument()
   expect(screen.getByText('New result')).toBeInTheDocument()
   expect(screen.getByText('Did not run: the previous run had not finished')).toBeInTheDocument()

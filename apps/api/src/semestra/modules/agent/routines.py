@@ -1158,8 +1158,9 @@ async def on_program_updated(ctx: Ctx, event: Event) -> None:
 
 
 async def _finish(ctx: Ctx, run: AgentRoutineRun, status: str, reason: str | None) -> None:
-    if status == "done" and run.reason == QUIET:
+    if status == "done" and run.reason == QUIET and not run.skipped:
         # Nothing to tell: not notified, and kept out of the conversations (still in the runs).
+        # A run that wanted to do what it may not is told, whatever Sem made of it.
         status = "quiet"
         run.seen_at = ctx.now
         if run.session_id is not None:

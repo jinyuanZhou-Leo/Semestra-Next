@@ -21,8 +21,8 @@
   },
   "assignment_brief": {
     "title": "New assignment brief",
-    "description": "Requirements, due date and weight, and offers to add what you haven't noted.",
-    "prompt": "Summarize what these new assignments ask for, when they are due and what they are worth. Offer to add any that are not in my gradebook or to-dos yet."
+    "description": "Requirements, due date and weight; what you haven't noted is lined up for you to review.",
+    "prompt": "Summarize what these new assignments ask for, when they are due and what they are worth. Prepare any that are not in my gradebook or to-dos yet for me to review."
   },
   "due_check": {
     "title": "Pre-deadline check",
