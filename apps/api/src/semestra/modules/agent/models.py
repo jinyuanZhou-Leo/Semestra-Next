@@ -216,3 +216,58 @@ class AgentMcpChange(Base, OwnedMixin):
     # The names of what it changed, as the chat shows them (`display.labels`); may be empty.
     target: Mapped[list[str]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column()
+
+
+class AgentRoutine(Base, OwnedMixin):
+    """A prompt Sem runs on its own at set times (M12 定时任务): each run is a new conversation
+    in the Program, its result pushed to the user. `next_run_at` (UTC) is when the tick picks it
+    up next; empty while it is off or once a `once` routine has run."""
+
+    __tablename__ = "agent_routines"
+    __table_args__ = (Index("ix_agent_routines_due", "enabled", "next_run_at"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
+    program_id: Mapped[str] = mapped_column(
+        String, ForeignKey("academics_programs.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String)
+    # What is sent, as the input box sends it: the text (with `/skill` and `@name` in it) and
+    # what was picked with `/` and `@` (`MessageReference`s).
+    prompt: Mapped[str] = mapped_column(String)
+    references: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # `routine_rules.Schedule`: {kind, time, date?, weekdays?, day?} in the Program's time zone.
+    schedule: Mapped[dict[str, Any]] = mapped_column(JSON)
+    enabled: Mapped[bool] = mapped_column(default=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column()
+    updated_at: Mapped[datetime] = mapped_column()
+
+
+class AgentRoutineRun(Base, OwnedMixin):
+    """One time a routine ran, or should have: what the routine's history lists."""
+
+    __tablename__ = "agent_routine_runs"
+    __table_args__ = (
+        Index("ix_agent_routine_runs_routine_created", "routine_id", "created_at"),
+        # A scheduled time runs once, however many ticks see it.
+        Index(
+            "ux_agent_routine_runs_scheduled", "routine_id", "scheduled_for", "manual", unique=True
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
+    routine_id: Mapped[str] = mapped_column(
+        String, ForeignKey("agent_routines.id", ondelete="CASCADE")
+    )
+    # When it was due (or when "Run now" was pressed).
+    scheduled_for: Mapped[datetime] = mapped_column()
+    manual: Mapped[bool] = mapped_column(default=False)
+    status: Mapped[str] = mapped_column(String)  # running | done | failed | skipped | missed
+    reason: Mapped[str | None] = mapped_column(String, default=None)  # an error code
+    # The conversation it ran in; none when it was skipped or missed. Kept when deleted.
+    session_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("agent_sessions.id", ondelete="SET NULL"), default=None, index=True
+    )
+    # The first time the user opened that conversation (the unread dot until then).
+    seen_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column()

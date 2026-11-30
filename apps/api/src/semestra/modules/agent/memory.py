@@ -25,7 +25,7 @@ from typing import Any, Literal
 
 import structlog
 from pydantic import BaseModel, Field
-from sqlalchemy import Select, delete, func, or_, select
+from sqlalchemy import Exists, Select, delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from semestra.core.capability import Http, NoInput, capability
@@ -37,6 +37,7 @@ from semestra.modules.agent.models import (
     AgentMemory,
     AgentMessage,
     AgentPreferences,
+    AgentRoutineRun,
     AgentSession,
 )
 from semestra.modules.ai import Message
@@ -478,12 +479,18 @@ def _listing(rows: list[AgentMemory]) -> str:
     return "\n\n".join(blocks) or "(none)"
 
 
+def _routine_run() -> Exists:
+    """A routine's run: the same prompt every time, not something the user told Sem."""
+    return exists().where(AgentRoutineRun.session_id == AgentSession.id)
+
+
 def _pending(ctx: Ctx) -> Select[AgentSession]:
     """The user's conversations with something new since they were last read, idle for `IDLE`
     so a conversation still going on is read once it is over."""
     return select(AgentSession).where(
         AgentSession.user_id == ctx.user_id,
         AgentSession.temporary.is_(False),
+        ~_routine_run(),
         AgentSession.updated_at <= ctx.now - IDLE,
         AgentSession.updated_at >= ctx.now - LOOKBACK,
         or_(
@@ -646,6 +653,7 @@ async def dream_due(ctx: Ctx) -> None:
                     AgentPreferences.memory_dreamed_at <= ctx.now - DREAM_EVERY,
                 ),
                 AgentSession.temporary.is_(False),
+                ~_routine_run(),
                 AgentSession.updated_at <= ctx.now - IDLE,
                 AgentSession.updated_at >= ctx.now - LOOKBACK,
                 or_(

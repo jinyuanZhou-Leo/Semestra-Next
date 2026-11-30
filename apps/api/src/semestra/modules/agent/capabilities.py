@@ -57,6 +57,9 @@ async def session_list(ctx: Ctx, inp: AgentSessionListInput) -> AgentSessionList
     tags=TAGS,
 )
 async def session_get(ctx: Ctx, inp: SessionIdInput) -> AgentSessionDetail:
+    from semestra.modules.agent import routines
+
+    await routines.mark_seen(ctx, inp.id)
     out = await service.detail(ctx, inp.id)
     await ctx.db.flush()  # expired proposals
     return out
@@ -181,6 +184,7 @@ async def tools_catalog(ctx: Ctx, inp: NoInput) -> AgentToolCatalog:
                 core=c.agent_core,
                 mcp="mcp" in c.expose,
                 confirm=c.effect != "read" and c.name not in memory.WRITES,
+                always_ask=c.always_ask,
             )
             for c in available
         ]

@@ -12,6 +12,14 @@ class AgentScope(BaseModel):
     term_id: str | None = Field(default=None, description="Term it works in, if any.")
 
 
+class SessionRoutine(BaseModel):
+    """The routine run a conversation is (M12 定时任务)."""
+
+    routine_id: str
+    scheduled_for: datetime
+    unread: bool = Field(description="The user has not opened it since it ran")
+
+
 class AgentSessionOut(BaseModel):
     id: str
     title: str | None
@@ -22,6 +30,7 @@ class AgentSessionOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     archived_at: datetime | None
+    routine: SessionRoutine | None = None
 
 
 class AgentSessionList(BaseModel):
@@ -33,7 +42,7 @@ class AgentMessageOut(BaseModel):
     role: Literal["user", "assistant", "tool"]
     content: list[dict[str, Any]] = Field(
         description="Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, "
-        "proposal_ref, citation, note."
+        "proposal_ref, citation, note, routine, previous_run."
     )
     model: str | None
     input_tokens: int | None
@@ -183,6 +192,9 @@ class AgentToolInfo(BaseModel):
     confirm: bool = Field(
         description="Changes data behind a confirmation card (memory tools never ask)."
     )
+    always_ask: bool = Field(
+        default=False, description="The card is never skipped (it cannot be auto-approved)."
+    )
 
 
 class AgentToolCatalog(BaseModel):
@@ -212,9 +224,9 @@ class MessageReference(BaseModel):
     """A skill picked with `/` (the text holds it as `/<label>`; `id` is its name), or a course,
     term or file picked with `@` (the text holds it as `@<label>`)."""
 
-    kind: Literal["skill", "course", "term", "file"]
-    id: str = Field(min_length=1, max_length=64)
-    label: str = Field(min_length=1, max_length=200)
+    kind: Literal["skill", "course", "term", "file"] = Field(description="What was picked")
+    id: str = Field(min_length=1, max_length=64, description="The skill's name or the id")
+    label: str = Field(min_length=1, max_length=200, description="As written in the text")
 
 
 class SendMessageBody(BaseModel):

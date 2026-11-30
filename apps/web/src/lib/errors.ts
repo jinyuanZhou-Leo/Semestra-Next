@@ -27,3 +27,8 @@ export function errorCode(err: unknown): string {
 export function toastError(err: unknown) {
   toast.error(errorMessage(err))
 }
+
+/** The text of an error code stored with something that failed (a routine's run). */
+export function errorText(code: string): string {
+  return translateCode(code, {})
+}

@@ -11,8 +11,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { JSONContent } from '@tiptap/core'
 import { useDropzone } from 'react-dropzone'
 import { toast } from 'sonner'
+import { Link } from '@tanstack/react-router'
 import {
   Brain,
+  CalendarClock,
   Check,
   ChevronDown,
   Copy,
@@ -28,6 +30,7 @@ import {
 } from 'lucide-react'
 import { Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
+import { formatDateTime } from '@/lib/format'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
 import { useAiStatus } from '@/hooks/use-ai-status'
@@ -180,6 +183,19 @@ function UserMessage({
   return (
     <Message align="end">
       <MessageContent>
+        {item.routine && programId ? (
+          <Link
+            to="/p/$programId/assistant/routines/$routineId"
+            params={{ programId, routineId: item.routine.id }}
+            className="flex items-center justify-end gap-1 self-end rounded-md text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30"
+          >
+            <CalendarClock aria-hidden className="size-3.5" />
+            {m.routines_run_header({
+              title: item.routine.title,
+              when: formatDateTime(item.routine.scheduledFor),
+            })}
+          </Link>
+        ) : null}
         {item.attachments.length > 0 ? (
           <AttachmentGroup className="justify-end">
             {item.attachments.map((att) => (
@@ -246,6 +262,15 @@ function UserMessage({
               )}
             </BubbleContent>
           </Bubble>
+        ) : null}
+        {item.previous && programId && !editing ? (
+          <Link
+            to="/p/$programId/assistant/{-$sessionId}"
+            params={{ programId, sessionId: item.previous.sessionId }}
+            className="self-end rounded-md bg-foreground/7 px-1.5 py-0.5 text-[0.8125rem] font-medium outline-none hover:bg-foreground/12 focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {m.routines_previous({ when: formatDateTime(item.previous.scheduledFor) })}
+          </Link>
         ) : null}
         {editing ? null : (
           <div className={cn('flex justify-end gap-0.5', hoverActions)}>

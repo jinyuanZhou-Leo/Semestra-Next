@@ -1,0 +1,262 @@
+"""Routines (M12 定时任务): a prompt Sem runs on its own at set times."""
+
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from datetime import UTC, date, datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from semestra.core.context import Ctx
+from semestra.core.jobs import run_periodic
+from semestra.modules.agent import current
+from semestra.modules.agent.routine_rules import Schedule, next_run
+from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, say
+from semestra.testing import Clock
+
+RunJobs = Callable[[], Awaitable[None]]
+TORONTO = ZoneInfo("America/Toronto")
+DAILY_8 = {"kind": "daily", "time": "08:00"}
+
+
+def at(text: str) -> datetime:
+    return datetime.fromisoformat(text).replace(tzinfo=UTC)
+
+
+# --- when it runs ---------------------------------------------------------------------------
+
+
+def test_a_monthly_day_past_the_months_end_is_its_last_day():
+    schedule = Schedule(kind="monthly", time="09:00", day=31)
+    runs, after = [], at("2027-01-31T15:00:00")
+    for _ in range(3):
+        after = next_run(schedule, TORONTO, after)
+        assert after is not None
+        runs.append(after.astimezone(TORONTO).date())
+    assert runs == [date(2027, 2, 28), date(2027, 3, 31), date(2027, 4, 30)]
+
+
+def test_times_the_clocks_skip_or_repeat_run_once():
+    # 2027-03-14 02:30 does not exist in Toronto: it runs just after the gap, at 03:30.
+    skipped = next_run(Schedule(kind="daily", time="02:30"), TORONTO, at("2027-03-14T05:00:00"))
+    assert skipped == at("2027-03-14T07:30:00")
+    # 2027-11-07 01:30 happens twice: the first one.
+    repeated = next_run(Schedule(kind="daily", time="01:30"), TORONTO, at("2027-11-07T04:00:00"))
+    assert repeated == at("2027-11-07T05:30:00")
+
+
+def test_weekly_runs_on_the_chosen_days_and_once_only_before_its_time():
+    weekly = Schedule(kind="weekly", time="18:00", weekdays=["fr", "mo"])
+    assert weekly.weekdays == ["mo", "fr"]
+    # Thursday 2026-01-15 07:00 in Toronto: next is Friday.
+    assert next_run(weekly, TORONTO, at("2026-01-15T12:00:00")) == at("2026-01-16T23:00:00")
+    once = Schedule(kind="once", time="09:00", date=date(2026, 1, 15))
+    assert next_run(once, TORONTO, at("2026-01-15T12:00:00")) == at("2026-01-15T14:00:00")
+    assert next_run(once, TORONTO, at("2026-01-15T15:00:00")) is None
+
+
+# --- running --------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def backgrounds(agent: Agent, model: FakeModel) -> list[bool]:
+    """Whether each turn's model calls counted as background work."""
+    seen: list[bool] = []
+
+    @asynccontextmanager
+    async def chat_model(ctx: Ctx) -> AsyncIterator[FakeModel]:
+        seen.append(current.background.get())
+        yield model
+
+    agent.app.state.agent.chat_model = chat_model
+    return seen
+
+
+async def _routine(agent: Agent, **body: Any) -> dict[str, Any]:
+    program = await agent.program()
+    return await agent.call(
+        "POST",
+        "/agent/routines",
+        json={"program_id": program["id"], "title": "Morning plan", "prompt": "Plan my day",
+              "schedule": DAILY_8, **body},
+    )  # fmt: skip
+
+
+async def _tick(agent: Agent, run_jobs: RunJobs) -> None:
+    await run_periodic(agent.app.state, "agent.routines.tick")
+    await run_jobs()
+    await agent.app.state.agent.drain()
+
+
+async def test_a_routine_runs_at_its_time_in_a_new_conversation_and_remembers_the_last(
+    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs, backgrounds: list[bool]
+):
+    routine = await _routine(agent)
+    # 07:00 in Toronto now: today at 08:00.
+    assert routine["next_run_at"] == "2026-01-15T13:00:00Z"
+
+    await _tick(agent, run_jobs)  # not yet
+    assert (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"] == []
+
+    model.then(say("Three classes today; the lab report is due at 5."))
+    clock.advance(hours=1)
+    await _tick(agent, run_jobs)
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    assert run["status"] == "done", run["reason"]
+    assert run["unread"] is True
+    assert run["summary"] == "Three classes today; the lab report is due at 5."
+    assert backgrounds == [True]
+    prompt = " ".join(str(p) for p in model.prompts()[0])
+    assert "routine" in prompt
+    assert "Plan my day" in prompt
+    assert "previous run" not in prompt
+
+    listed = (await agent.call("GET", "/agent/sessions"))["items"]
+    [session] = [s for s in listed if s["id"] == run["session_id"]]
+    assert session["title"] == "Morning plan"
+    assert session["routine"]["unread"] is True
+    after = await agent.call("GET", f"/agent/routines/{routine['id']}")
+    assert after["next_run_at"] == "2026-01-16T13:00:00Z"
+    assert after["unread"] == 1
+
+    await agent.detail(run["session_id"])  # opened: read
+    assert (await agent.call("GET", f"/agent/routines/{routine['id']}"))["unread"] == 0
+
+    model.then(say("Nothing new since yesterday."))
+    clock.advance(days=1)
+    await _tick(agent, run_jobs)
+    prompt = " ".join(str(p) for p in model.prompts()[0])
+    assert "previous run" in prompt
+    assert "the lab report is due at 5" in prompt
+
+
+async def test_run_now_is_the_users_own_and_keeps_the_schedule(
+    agent: Agent, model: FakeModel, run_jobs: RunJobs, backgrounds: list[bool]
+):
+    routine = await _routine(agent)
+    model.then(say("Done."))
+    await agent.call("POST", f"/agent/routines/{routine['id']}:run")
+    await run_jobs()
+    await agent.app.state.agent.drain()
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    assert run["manual"] is True
+    assert run["status"] == "done"
+    assert backgrounds == [False]  # runs even when the month's limit pauses background work
+    again = await agent.call("GET", f"/agent/routines/{routine['id']}")
+    assert again["next_run_at"] == routine["next_run_at"]
+
+
+async def test_runs_missed_while_the_server_was_down_are_not_all_made_up(
+    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
+):
+    routine = await _routine(agent)
+    clock.advance(days=3)
+    await _tick(agent, run_jobs)
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    assert run["status"] == "missed"
+    assert run["session_id"] is None
+    after = await agent.call("GET", f"/agent/routines/{routine['id']}")
+    assert after["next_run_at"] == "2026-01-18T13:00:00Z"
+
+
+async def test_a_run_without_a_model_is_recorded_as_failed(
+    agent: Agent, clock: Clock, run_jobs: RunJobs
+):
+    routine = await _routine(agent)
+
+    async def unavailable(ctx: Ctx) -> bool:
+        return False
+
+    agent.app.state.agent.chat_available = unavailable
+    clock.advance(hours=1)
+    await _tick(agent, run_jobs)
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    assert (run["status"], run["reason"]) == ("failed", "ai.not_configured")
+
+
+async def test_a_once_routine_turns_off_after_it_ran_and_cannot_be_set_in_the_past(
+    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
+):
+    once = {"kind": "once", "time": "06:00", "date": "2026-01-15"}
+    program = await agent.program()
+    body = {"program_id": program["id"], "title": "Check", "prompt": "Check", "schedule": once}
+    error = await agent.call("POST", "/agent/routines", 422, json=body)
+    assert error["error"]["params"]["errors"][0]["code"] == "routine_time_passed"
+
+    body["schedule"] = {**once, "time": "09:00"}
+    routine = await agent.call("POST", "/agent/routines", json=body)
+    model.then(say("Checked."))
+    clock.advance(hours=3)
+    await _tick(agent, run_jobs)
+    after = await agent.call("GET", f"/agent/routines/{routine['id']}")
+    assert after["enabled"] is False
+    assert after["next_run_at"] is None
+    assert after["last_run"]["status"] == "done"
+
+
+async def test_a_new_program_time_zone_moves_the_next_run(agent: Agent):
+    routine = await _routine(agent)
+    await agent.call(
+        "PATCH", f"/programs/{routine['program_id']}", json={"timezone": "Asia/Shanghai"}
+    )
+    after = await agent.call("GET", f"/agent/routines/{routine['id']}")
+    # 20:00 in Shanghai now: tomorrow at 08:00 there.
+    assert after["next_run_at"] == "2026-01-16T00:00:00Z"
+
+
+async def test_at_most_ten_routines_can_be_on(agent: Agent):
+    first = await _routine(agent)
+    for i in range(9):
+        await agent.call(
+            "POST",
+            "/agent/routines",
+            json={"program_id": first["program_id"], "title": f"R{i}", "prompt": "x",
+                  "schedule": DAILY_8},
+        )  # fmt: skip
+    body = {"program_id": first["program_id"], "title": "One more", "prompt": "x"}
+    error = await agent.call("POST", "/agent/routines", 409, json={**body, "schedule": DAILY_8})
+    assert error["error"]["code"] == "agent.routine_limit"
+    # Off ones do not count.
+    off = await agent.call(
+        "POST", "/agent/routines", json={**body, "schedule": DAILY_8, "enabled": False}
+    )
+    await agent.call("PATCH", f"/agent/routines/{off['id']}", 409, json={"enabled": True})
+    await agent.call("PATCH", f"/agent/routines/{first['id']}", json={"enabled": False})
+    await agent.call("PATCH", f"/agent/routines/{off['id']}", json={"enabled": True})
+
+
+# --- Sem ------------------------------------------------------------------------------------
+
+
+async def test_sem_always_asks_before_setting_up_a_routine(agent: Agent, model: FakeModel):
+    program = await agent.program()
+    error = await agent.call(
+        "PATCH", "/agent/preferences", 422, json={"auto_approve": ["agent.routine.create"]}
+    )
+    assert error["error"]["params"]["errors"][0]["code"] == "not_auto_approvable"
+
+    session = await agent.session({"program_id": program["id"]})
+    model.then(
+        call("search_tools", {"queries": ["agent routine create"]}),
+        call(
+            "agent.routine.create",
+            {"title": "Weekly review", "prompt": "Review this week's grades and feedback",
+             "schedule": {"kind": "weekly", "time": "18:00", "weekdays": ["fr"]}},
+        ),
+        say("I'll set it up once you confirm."),
+    )  # fmt: skip
+    await agent.send(session["id"], "Every Friday evening review my week")
+    [proposal] = (await agent.detail(session["id"]))["proposals"]
+    assert proposal["status"] == "pending"
+    preview = proposal["preview"]
+    assert preview["target"] == "Weekly review"
+    assert preview["changes"] == [
+        {"field": "schedule",
+         "after": {"kind": "weekly", "time": "18:00", "date": None, "weekdays": ["fr"],
+                   "day": None}},
+        {"field": "next_run_at", "after": "2026-01-16T23:00:00+00:00"},
+        {"field": "prompt", "after": "Review this week's grades and feedback"},
+    ]  # fmt: skip
+    assert preview["link"]["to"].endswith("/assistant/routines")
+    assert (await agent.call("GET", "/agent/routines"))["items"] == []

@@ -9,6 +9,9 @@ Memories travel (they are the user's own words); the conversation they came from
 memory overwrites the one with the same name; the import keeps to the 60-memory limit and the
 rules a conversation keeps to. Archives from before memories had names (schema version 1:
 `category` and `content`) are converted by `_v1_to_v2`.
+Routines travel switched off (a restored backup never starts running prompts on its own) and
+with no next run; their runs, like the conversations they opened, stay. Older backups have no
+routines, which needs no new schema version.
 """
 
 from typing import Any
@@ -26,6 +29,8 @@ from semestra.modules.agent.models import (
     AgentMessage,
     AgentPreferences,
     AgentProposal,
+    AgentRoutine,
+    AgentRoutineRun,
     AgentSession,
     AgentSuggestions,
 )
@@ -80,6 +85,11 @@ async def _memory(ctx: Ctx, row: dict[str, Any], opts: ImportOptions) -> dict[st
     return row
 
 
+async def _routine(ctx: Ctx, row: dict[str, Any], opts: ImportOptions) -> dict[str, Any] | None:
+    del ctx, opts
+    return {**row, "enabled": False, "next_run_at": None}
+
+
 ADAPTER = table_adapter(
     module="agent",
     schema_version=2,
@@ -95,6 +105,8 @@ ADAPTER = table_adapter(
         Table(AgentSuggestions, "suggestions", exported=False),
         # What MCP clients changed with this account's API tokens, which do not travel either.
         Table(AgentMcpChange, "mcp_changes", exported=False),
+        Table(AgentRoutine, "routines", refs={"program_id": "required"}, transform=_routine),
+        Table(AgentRoutineRun, "routine_runs", exported=False),
         Table(
             AgentMemory,
             "memories",

@@ -1,4 +1,14 @@
-import { Bookmark, KeyRound, ListChecks, MessageCircle, Plug, PlugZap, Trash2 } from 'lucide-react'
+import {
+  Bookmark,
+  CalendarClock,
+  CalendarPlus,
+  KeyRound,
+  ListChecks,
+  MessageCircle,
+  Plug,
+  PlugZap,
+  Trash2,
+} from 'lucide-react'
 import {
   accountTokenListOptions,
   agentMcpChangeListOptions,
@@ -69,6 +79,24 @@ export default defineModule({
       } satisfies FilePreviewPanel,
     ],
   },
+  commands: [
+    {
+      id: 'assistant.routines',
+      title: m.routines_command_open,
+      keywords: ['routines', 'schedule', 'sem', '定时任务', '定时'],
+      icon: CalendarClock,
+      isAvailable: ({ programId }) => Boolean(programId),
+      run: ({ programId, navigate }) => navigate(`/p/${programId}/assistant/routines`),
+    },
+    {
+      id: 'assistant.routines.new',
+      title: m.routines_command_new,
+      keywords: ['routine', 'schedule', 'sem', '定时任务', '定时'],
+      icon: CalendarPlus,
+      isAvailable: ({ programId }) => Boolean(programId),
+      run: ({ programId, navigate }) => navigate(`/p/${programId}/assistant/routines?new=true`),
+    },
+  ],
   settingsSections: [
     {
       id: 'assistant-conversation',
@@ -175,6 +203,18 @@ export default defineModule({
         data.during_turn
           ? ['agentSessionList']
           : ['agentSessionList', { _id: 'agentSessionGet', path: { id: data.session_id } }],
+    ],
+    // A routine changed, ran or its run was opened (M12 定时任务); a run opens a conversation.
+    'agent.routine.updated': [
+      (data) =>
+        data.deleted
+          ? ['agentRoutineList', 'agentSessionList']
+          : [
+              'agentRoutineList',
+              'agentSessionList',
+              { _id: 'agentRoutineGet', path: { id: data.routine_id } },
+              { _id: 'agentRoutineRunList', path: { id: data.routine_id } },
+            ],
     ],
     // The light-task model's new wording; deadlines and classes move on the calendar.
     'agent.suggestions.updated': ['agentSuggestionList'],

@@ -1,9 +1,9 @@
 import type { AgentSessionOut } from '@semestra/api-client'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
-import { agentSessionListOptions } from '@semestra/api-client/react-query'
+import { agentRoutineListOptions, agentSessionListOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
-import { MoreHorizontal, SearchX, SquarePen, X } from 'lucide-react'
+import { CalendarClock, MoreHorizontal, SearchX, SquarePen, X } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
@@ -22,6 +22,7 @@ import {
 } from '@/ui/sidebar'
 import {
   type SessionEditing,
+  RoutineMark,
   SessionMenuItems,
   TemporaryMark,
   groupSessions,
@@ -35,14 +36,21 @@ import {
  */
 export function SessionColumn({
   activeId,
+  programId,
+  routinesActive = false,
   onSelect,
   onNew,
+  onRoutines,
   editing,
   className,
 }: {
   activeId: string | null
+  programId: string
+  /** The routines page is open (M12 定时任务). */
+  routinesActive?: boolean
   onSelect: (id: string) => void
   onNew: () => void
+  onRoutines: () => void
   editing: SessionEditing
   className?: string
 }) {
@@ -52,6 +60,8 @@ export function SessionColumn({
     placeholderData: (previous) => previous,
   })
   const groups = groupSessions(list.data?.items ?? [])
+  const routines = useQuery(agentRoutineListOptions({ query: { program_id: programId } }))
+  const unread = (routines.data?.items ?? []).some((r) => r.unread > 0)
 
   return (
     // The app shell's sidebar provider serves this one too (as in shadcn's sidebar-09).
@@ -63,9 +73,24 @@ export function SessionColumn({
       <SidebarHeader className="gap-2 px-0 pt-0">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton isActive={activeId === null} onClick={onNew}>
+            <SidebarMenuButton isActive={activeId === null && !routinesActive} onClick={onNew}>
               <SquarePen aria-hidden className="text-muted-foreground!" />
               <span className="truncate">{m.assistant_new()}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              isActive={routinesActive}
+              aria-current={routinesActive ? 'page' : undefined}
+              onClick={onRoutines}
+            >
+              <CalendarClock aria-hidden className="text-muted-foreground!" />
+              <span className="truncate">{m.routines_title()}</span>
+              {unread ? (
+                <span className="ml-auto size-1.5 shrink-0 rounded-full bg-primary">
+                  <span className="sr-only">{m.routines_unread()}</span>
+                </span>
+              ) : null}
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
@@ -142,8 +167,14 @@ function SessionEntry({
       >
         <span className="min-w-0 flex-1 truncate text-left">
           {session.temporary ? <TemporaryMark /> : null}
+          {session.routine ? <RoutineMark /> : null}
           {title}
         </span>
+        {session.routine?.unread ? (
+          <span className="size-1.5 shrink-0 rounded-full bg-primary">
+            <span className="sr-only">{m.routines_unread()}</span>
+          </span>
+        ) : null}
       </SidebarMenuButton>
       <DropdownMenu>
         <DropdownMenuTrigger

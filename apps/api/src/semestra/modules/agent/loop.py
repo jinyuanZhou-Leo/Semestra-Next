@@ -331,8 +331,10 @@ class _Hooks(AbstractCapability[Turn]):
         cap = turn.caps.get(tools.capability_name(call.tool_name))
         if cap is None or cap.effect == "read":
             return args
-        auto = cap.effect == "write" and (
-            cap.name in turn.auto_approve or cap.name in memory.WRITES
+        auto = (
+            cap.effect == "write"
+            and not cap.always_ask
+            and (cap.name in turn.auto_approve or cap.name in memory.WRITES)
         )
         if auto and cap.conflicts is None:
             return args

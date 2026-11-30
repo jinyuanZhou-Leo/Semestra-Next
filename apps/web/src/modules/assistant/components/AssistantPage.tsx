@@ -41,10 +41,13 @@ export function AssistantPage({
   programId,
   sessionId,
   onNavigate,
+  onRoutines,
 }: {
   programId: string
   sessionId: string | null
   onNavigate: (sessionId: string | null, options?: { replace?: boolean }) => void
+  /** Opens the routines (M12 定时任务). */
+  onRoutines: () => void
 }) {
   const conversation = usePageConversation(sessionId)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -103,6 +106,7 @@ export function AssistantPage({
                     onNavigate(id)
                   }}
                   onDeleted={(id) => id === sessionId && onNavigate(null)}
+                  onRoutines={onRoutines}
                 />
               </PopoverContent>
             </Popover>
@@ -141,8 +145,10 @@ export function AssistantPage({
         <SessionColumn
           className="hidden @page-lg/main:flex"
           activeId={conversation.currentId}
+          programId={programId}
           onSelect={(id) => onNavigate(id)}
           onNew={() => onNavigate(null)}
+          onRoutines={onRoutines}
           editing={editing}
         />
         <Conversation

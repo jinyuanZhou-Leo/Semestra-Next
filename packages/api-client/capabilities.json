@@ -1281,6 +1281,22 @@
       ]
     },
     {
+      "name": "schedule-routine",
+      "title": {
+        "en": "Schedule a routine",
+        "zh-CN": "设置定时任务"
+      },
+      "description": "Use when the user wants Sem to do something later or on a schedule that needs reading their data and thinking (a morning plan, a weekly review, a check before an exam), or to change, pause or delete such a routine. Not for a plain reminder.",
+      "tools": [
+        "agent__routine__list",
+        "agent__routine__get",
+        "agent__routine__create",
+        "agent__routine__update",
+        "agent__routine__delete",
+        "academics__course__find"
+      ]
+    },
+    {
       "name": "setup-gradebook",
       "title": {
         "en": "Set up a gradebook",

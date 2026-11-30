@@ -139,6 +139,7 @@ beforeEach(() => {
       }),
     ),
     http.get(`${API}/agent/sessions`, () => HttpResponse.json({ items: [] })),
+    http.get(`${API}/agent/routines`, () => HttpResponse.json({ items: [] })),
     ...academicsHandlers(world),
   )
 })

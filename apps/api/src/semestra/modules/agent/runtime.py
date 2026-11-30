@@ -64,7 +64,9 @@ class ChatLike(Protocol):
 
 
 def _chat_model(ctx: Ctx) -> AbstractAsyncContextManager[ChatLike]:
-    return ai.agent_model(ctx, "chat", source_module="agent")
+    from semestra.modules.agent import current
+
+    return ai.agent_model(ctx, "chat", source_module="agent", background=current.background.get())
 
 
 async def _chat_available(ctx: Ctx) -> bool:

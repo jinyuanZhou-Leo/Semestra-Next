@@ -212,6 +212,11 @@ async def test_round_trip_into_another_account(
     assert after[provider][0]["enabled"] is False
     assert after[provider][0]["had_key"] is False
     after[provider][0].update(enabled=True, had_key=True)
+    # A routine comes back switched off: a restored backup never starts running prompts.
+    routine = "data/agent.json:routines"
+    assert before[routine][0]["enabled"] is True
+    assert (after[routine][0]["enabled"], after[routine][0]["next_run_at"]) == (False, None)
+    after[routine][0].update(enabled=True, next_run_at=before[routine][0]["next_run_at"])
     assert after == before
 
     async with app.state.session_factory() as db:

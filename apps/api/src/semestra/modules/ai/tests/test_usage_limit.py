@@ -5,6 +5,8 @@ from datetime import UTC, datetime
 import pytest
 import respx
 from fastapi import FastAPI
+from pydantic_ai.direct import model_request
+from pydantic_ai.messages import ModelRequest
 
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
@@ -86,6 +88,27 @@ async def test_background_calls_pause_at_the_limit_but_the_users_own_still_run(
     async with ai.ctx() as ctx:
         await m06.complete(ctx, "chat", HI, source_module="t", background=True)
     assert route.call_count == 2
+
+
+async def test_a_turn_run_on_its_own_stops_at_the_limit(
+    ai: Ai, app: FastAPI, mock: respx.MockRouter
+):
+    """A routine on schedule (M12): each request of the turn is a background call."""
+    models_ok(mock)
+    await ai.provider("anthropic")
+    route = mock.post(f"{ANTHROPIC}/v1/messages").mock(return_value=anthropic_reply())
+    await add_event(app, ai.user.id, THIS_MONTH, cost_usd_estimate=1.0)
+    await set_limit(ai, 1.0)
+    prompt = [ModelRequest.user_text_prompt("x")]
+
+    async with ai.ctx() as ctx, m06.agent_model(ctx, background=True) as model:
+        with pytest.raises(AppError) as exc:
+            await model_request(model.model, prompt)
+        assert exc.value.code == "ai.usage_limit_reached"
+    assert route.call_count == 0
+    async with ai.ctx() as ctx, m06.agent_model(ctx) as model:
+        await model_request(model.model, prompt)
+    assert route.call_count == 1
 
 
 async def test_the_call_that_reaches_the_limit_tells_open_pages(

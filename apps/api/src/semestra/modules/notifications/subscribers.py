@@ -78,6 +78,27 @@ async def on_proposals(ctx: Ctx, event: Event) -> None:
     service.notify_after_commit(ctx, message, user_id=event.user_id)
 
 
+@events.subscribe("agent.routine.finished")
+async def on_routine_finished(ctx: Ctx, event: Event) -> None:
+    """A routine ran on schedule: its result, held through quiet hours like other news. One that
+    waits for a confirmation is told by `approval`; "Run now" is watched by the user."""
+    status = event.data.get("status")
+    if event.user_id is None or event.data.get("manual") or status not in ("done", "failed"):
+        return
+    session_id, program_id = event.data.get("session_id"), event.data.get("program_id")
+    message = Message(
+        kind="routine_done" if status == "done" else "routine_failed",
+        params={
+            "title": event.data.get("title", ""),
+            "summary": texts.plain(str(event.data.get("summary") or ""), 120),
+        },
+        url=f"/p/{program_id}/assistant/{session_id}",
+        tag=f"routine:{event.data.get('routine_id')}",
+        held=True,
+    )
+    service.notify_after_commit(ctx, message, user_id=event.user_id)
+
+
 @events.subscribe("auth.session.created")
 async def on_sign_in(ctx: Ctx, event: Event) -> None:
     """Told on the account's other devices; shown even when a Semestra tab is in front there."""

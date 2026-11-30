@@ -20,6 +20,7 @@ from semestra.modules.agent.models import (
     AgentMessage,
     AgentPreferences,
     AgentProposal,
+    AgentRoutineRun,
     AgentSession,
 )
 from semestra.modules.agent.schemas import (
@@ -36,6 +37,7 @@ from semestra.modules.agent.schemas import (
     CompactionOut,
     ContextUsage,
     MessageReference,
+    SessionRoutine,
 )
 
 PROPOSAL_TTL = timedelta(hours=24)
@@ -44,7 +46,7 @@ PROPOSAL_TTL = timedelta(hours=24)
 # --- sessions -------------------------------------------------------------------------------
 
 
-def session_out(row: AgentSession) -> AgentSessionOut:
+def session_out(row: AgentSession, run: AgentRoutineRun | None = None) -> AgentSessionOut:
     return AgentSessionOut(
         id=row.id,
         title=row.title,
@@ -55,7 +57,26 @@ def session_out(row: AgentSession) -> AgentSessionOut:
         created_at=row.created_at,
         updated_at=row.updated_at,
         archived_at=row.archived_at,
+        routine=SessionRoutine(
+            routine_id=run.routine_id,
+            scheduled_for=run.scheduled_for,
+            unread=run.seen_at is None and run.status != "running",
+        )
+        if run is not None
+        else None,
     )
+
+
+async def routine_runs(ctx: Ctx, session_ids: Sequence[str]) -> dict[str, AgentRoutineRun]:
+    """The routine run each of these conversations is, if any."""
+    if not session_ids:
+        return {}
+    rows = await ctx.db.scalars(
+        select(AgentRoutineRun).where(
+            AgentRoutineRun.user_id == ctx.user_id, AgentRoutineRun.session_id.in_(session_ids)
+        )
+    )
+    return {r.session_id: r for r in rows if r.session_id}
 
 
 def scope_ref(row: AgentSession) -> ScopeRef | None:
@@ -167,7 +188,9 @@ async def list_sessions(ctx: Ctx, inp: AgentSessionListInput) -> list[AgentSessi
     if inp.query:
         stmt = stmt.where(func.lower(AgentSession.title).contains(inp.query.lower()))
     stmt = stmt.order_by(AgentSession.updated_at.desc()).limit(inp.limit)
-    return [session_out(r) for r in (await ctx.db.scalars(stmt)).all()]
+    rows = (await ctx.db.scalars(stmt)).all()
+    runs = await routine_runs(ctx, [r.id for r in rows])
+    return [session_out(r, runs.get(r.id)) for r in rows]
 
 
 async def create_session(
@@ -646,7 +669,7 @@ async def detail(ctx: Ctx, session_id: str) -> AgentSessionDetail:
     row = await get_session_row(ctx, session_id)
     rows, props = await messages(ctx, row.id), await proposals(ctx, row.id)
     return AgentSessionDetail(
-        session=session_out(row),
+        session=session_out(row, (await routine_runs(ctx, [row.id])).get(row.id)),
         messages=[message_out(m) for m in rows],
         proposals=[proposal_out(p) for p in props],
         attachments=[attachment_out(a) for a in await attachments(ctx, row.id)],
@@ -707,7 +730,9 @@ async def check_token_call(ctx: Ctx, cap: Capability) -> None:
 
 def _auto_approvable(name: str) -> bool:
     cap = capability(name)
-    return cap is not None and "agent" in cap.expose and cap.effect == "write"
+    return (
+        cap is not None and "agent" in cap.expose and cap.effect == "write" and not cap.always_ask
+    )
 
 
 def _check_auto_approve(names: Sequence[str]) -> list[str]:

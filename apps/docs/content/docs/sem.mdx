@@ -87,6 +87,34 @@ Sem looks through your other conversations in the same program and links the one
 this off, go to global settings → **AI → Sem → Memory** and turn off **Reference other
 conversations**.
 
+## Routines
+
+A routine has Sem run a prompt you wrote at set times: list today's plan every weekday morning,
+say, or sum up the week every Sunday evening. Open **Routines** above the conversation list on the
+Sem page, select **New**, and give it a name, the prompt, how often it repeats (once, daily, weekly
+or monthly) and a time. In the prompt you can use `/` for skills and `@` for courses and files, as
+in a conversation. Times follow the Program's time zone.
+
+You can also ask Sem to set one up, such as "every Friday afternoon, remind me to check next
+week's deadlines". Sem shows the name, prompt and time first, and creates it only once you
+approve. Changing an existing routine works the same way.
+
+Each run starts a new conversation named after the routine and the date, marked as a routine in
+the conversation list. Sem doesn't ask you questions during a run; any change it wants to make
+waits for your approval. Sem sees the previous run's result, so you can ask it what changed since
+last time.
+
+When a run finishes and Semestra isn't open, you get a notification with a summary of the result
+(you can turn this off in [Notifications](/docs/notifications)). Each routine's page lists its runs,
+and **Run now** tries it right away.
+
+- Up to 10 routines can be on in a Program at once.
+- A run is skipped while the previous one is still going. Runs missed by more than a day, for
+  example while the server was down, aren't made up.
+- When the month's AI usage reaches your [monthly limit](/docs/ai#monthly-limit), routines stop
+  running on schedule until next month or until you raise the limit.
+- Routines restored from a backup start turned off; turn them on once you've checked them.
+
 ## Long conversations
 
 When a conversation gets long, Sem summarizes the earlier part and keeps the latest messages as

@@ -53,6 +53,9 @@ export type ViewItem =
       /** Skills, courses, terms and files picked with `/` and `@`, written in the text. */
       references: MessageReference[]
       attachments: AttachmentRef[]
+      /** The routine that sent it (M12 定时任务), and the previous run's answer it carried. */
+      routine: { id: string; title: string; scheduledFor: string } | null
+      previous: { sessionId: string; scheduledFor: string } | null
     }
   | {
       /** One answer: every assistant message between two user messages. */
@@ -269,6 +272,19 @@ function userItem(message: AgentMessageOut): ViewItem {
         name: str(b.name),
         kind: b.type === 'image_ref' ? 'image' : 'file',
       })),
+    routine:
+      content
+        .filter((b) => b.type === 'routine')
+        .map((b) => ({
+          id: str(b.routine_id),
+          title: str(b.title),
+          scheduledFor: str(b.scheduled_for),
+        }))[0] ?? null,
+    previous:
+      content
+        .filter((b) => b.type === 'previous_run')
+        .map((b) => ({ sessionId: str(b.session_id), scheduledFor: str(b.scheduled_for) }))[0] ??
+      null,
   }
 }
 
