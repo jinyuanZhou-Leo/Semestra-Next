@@ -910,6 +910,7 @@
                       "page_count",
                       "ocr_skipped_pages",
                       "ocr_paused",
+                      "vectors_paused",
                       "job_id",
                       "created_at",
                       "updated_at",
@@ -5091,7 +5092,7 @@
           "agent"
         ],
         "summary": "Run a routine now.",
-        "description": "Its next scheduled run stays as it was. Refused with ai.usage_limit_reached\nonce the month's AI cost reached the user's limit.",
+        "description": "Its next scheduled run stays as it was. Refused with ai.usage_limit_reached\nonce the month's AI cost reached the user's limit; once started it runs to its end.",
         "operationId": "agentRoutineRunNow",
         "security": [
           {
@@ -32491,6 +32492,12 @@
             "title": "Ocr Paused",
             "description": "The skipped pages wait for the monthly AI limit to lift, then are read"
           },
+          "vectors_paused": {
+            "type": "boolean",
+            "title": "Vectors Paused",
+            "description": "Searchable by keyword only until the monthly AI limit lifts: search by meaning is added then",
+            "default": false
+          },
           "job_id": {
             "anyOf": [
               {
@@ -40045,6 +40052,12 @@
               "semantic"
             ],
             "title": "Mode Used"
+          },
+          "usage_limited": {
+            "type": "boolean",
+            "title": "Usage Limited",
+            "description": "Search by meaning was skipped: this month's AI usage limit is reached, so the results matched by keyword only. Tell the user when it matters",
+            "default": false
           },
           "citations": {
             "items": {

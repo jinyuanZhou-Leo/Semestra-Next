@@ -9,8 +9,9 @@ as written; which object that is and what day "next Monday" means is worked out 
 finds becomes one import (M08, source `lms_announcement`) of changes to the user's own objects,
 each with the value it replaces and the sentence it was read from; the sync panel lists it and
 nothing is written before the user goes through its review. An event on the platform's calendar
-follows the platform and is never changed here. The reading stops at the user's monthly AI limit
-(M06 §7.1), and an announcement not read then is not read later unless the user reads it again.
+follows the platform and is never changed here. Read on sync, it is a background AI call: it
+stops at the user's monthly limit (M06 §7.1), and an announcement not read then waits for the user
+to read it again (from the sync panel), which is checked against the limit when it starts.
 """
 
 from collections.abc import Mapping, Sequence
@@ -571,7 +572,8 @@ def _only_class(c: Course, kind: str, change: ChangeX) -> Candidate | None:
 class ReadPayload(BaseModel):
     link_id: str
     announcement_ids: list[str]
-    # The user asked to read these again (from the sync panel).
+    # The user asked to read these again: work they started, checked against the monthly limit
+    # when it starts and then read to the end (M06 §7.1).
     asked: bool = False
 
 
@@ -600,7 +602,9 @@ def _text(row: LmsAnnouncement) -> str:
     return f"{row.title}\n\n{html.to_text(row.html) or ''}".strip()[:MAX_TEXT]
 
 
-async def _reading(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement) -> list[NewItem]:
+async def _reading(
+    ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement, *, background: bool = True
+) -> list[NewItem]:
     """What one announcement changes, as import items. Only reads the database."""
     c = await _course(ctx, link, row.posted_at)
     weekday = c.posted.strftime("%A")
@@ -614,6 +618,7 @@ async def _reading(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement) -> list[
         source_module="lms",
         source_ref=row.id,
         label="announcement",
+        background=background,
     )
     return build_items(c, extraction.value)
 
@@ -714,7 +719,7 @@ async def read(ctx: JobCtx, payload: ReadPayload) -> ReadResult:
         if row.id in read_before:
             continue  # read before
         try:
-            new = await _reading(ctx, link, row)
+            new = await _reading(ctx, link, row, background=not payload.asked)
         except AppError as exc:  # the model's error, the monthly limit (M06 §7.1)
             log.info("lms_announcement_not_read", code=exc.code, announcement_id=row.id)
             failed.append((row, exc.code))
@@ -797,7 +802,8 @@ async def failed(ctx: Ctx, program_id: str) -> list[tuple[LmsAnnouncement, LmsCo
 
 
 async def read_again(ctx: Ctx, program_id: str, announcement_ids: Sequence[str]) -> int:
-    """Reads these again, each course's in one job. Each shows as being read until its job is
+    """Reads these again, each course's in one job: the user asked, so the monthly limit is
+    checked when it starts, not at each announcement. Each shows as being read until its job is
     over."""
     by_link: dict[str, list[LmsAnnouncement]] = {}
     for row, link in await _failed_rows(ctx, program_id, announcement_ids):

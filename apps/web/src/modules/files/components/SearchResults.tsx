@@ -1,3 +1,4 @@
+import { UsageLimitNotice } from '@/components/AiRequired'
 import type { FolderOut, ItemOut, SearchHit } from '@semestra/api-client'
 import { filesDocumentSearch } from '@semestra/api-client'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
@@ -121,6 +122,7 @@ export function SearchResults({
   hits,
   loading,
   pendingNames,
+  limited = false,
   courseName,
   onOpenFolder,
   onOpenItem,
@@ -133,31 +135,38 @@ export function SearchResults({
   hits: readonly SearchHit[]
   loading: boolean
   pendingNames: readonly string[]
+  /** Search by meaning was skipped at the monthly AI limit: matched by keyword only. */
+  limited?: boolean
   courseName?: (courseId: string) => string
   onOpenFolder: (folder: FolderOut) => void
   onOpenItem: (item: ItemOut) => void
   onOpenHit: (hit: SearchHit) => void
   onClear: () => void
 }) {
+  const notice = limited ? <UsageLimitNotice /> : null
   if (!loading && folderMatches.length === 0 && nameMatches.length === 0 && hits.length === 0) {
     return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <SearchX aria-hidden />
-          </EmptyMedia>
-          <EmptyTitle>{m.files_search_no_match()}</EmptyTitle>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button variant="outline" onClick={onClear}>
-            {m.files_search_clear()}
-          </Button>
-        </EmptyContent>
-      </Empty>
+      <>
+        {notice}
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <SearchX aria-hidden />
+            </EmptyMedia>
+            <EmptyTitle>{m.files_search_no_match()}</EmptyTitle>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button variant="outline" onClick={onClear}>
+              {m.files_search_clear()}
+            </Button>
+          </EmptyContent>
+        </Empty>
+      </>
     )
   }
   return (
     <div className="space-y-5">
+      {notice}
       {folderMatches.length > 0 ? (
         <section className="space-y-2">
           <Heading count={folderMatches.length}>{m.files_search_folders()}</Heading>

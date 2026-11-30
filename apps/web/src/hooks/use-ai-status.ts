@@ -37,9 +37,23 @@ export function aiBlock(status: PurposeStatus | undefined): AiBlock | null {
   return status.provider_error ? 'provider_error' : null
 }
 
-/** The AI status query; the signed-in layout prefetches it so AI entry points rarely wait. */
+/** While the monthly AI limit holds, how often to ask whether a new month lifted it. */
+const LIMIT_RECHECK_MS = 15 * 60_000
+
+/**
+ * The AI status query; the signed-in layout prefetches it so AI entry points rarely wait. Events
+ * refresh it when the user changes something; a new month lifting the monthly limit has no
+ * event, so while the limit holds it is asked again now and then, and on coming back to the
+ * window.
+ */
 export function aiStatusOptions() {
-  return { ...aiStatusGetOptions(), staleTime: 60_000 }
+  return {
+    ...aiStatusGetOptions(),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: (query: { state: { data?: { usage_limit?: { reached: boolean } } } }) =>
+      query.state.data?.usage_limit?.reached ? LIMIT_RECHECK_MS : false,
+  }
 }
 
 /** Whether AI features that need `purpose` can run now (M06 §7). Updates live via SSE. */

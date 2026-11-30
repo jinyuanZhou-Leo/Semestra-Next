@@ -423,6 +423,7 @@ function CourseFolders({
             hits={contentSearch.data?.results ?? []}
             loading={query.trim().length >= 2 && (contentSearch.isFetching || search !== query)}
             pendingNames={(contentSearch.data?.pending_items ?? []).map((p) => p.display_name)}
+            limited={contentSearch.data?.usage_limited ?? false}
             courseName={term.files.courseName}
             onOpenFolder={(f) => term.openFolder(f.course_id, f.id)}
             onOpenItem={open}

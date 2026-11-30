@@ -6,13 +6,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
 import { SettingRow, SettingsGroup } from '@/app/settings'
 import { AiAction } from '@/components/AiAction'
-import {
-  AiRequired,
-  USAGE_LIMIT_CODE,
-  UsageLimitNotice,
-  useAiGate,
-  useProviderProblem,
-} from '@/components/AiRequired'
+import { AiRequired, useAiProblem } from '@/components/AiRequired'
 import { useJob } from '@/hooks/use-job'
 import { errorCode, errorMessage, toastError } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
@@ -144,10 +138,8 @@ export function CourseInfoFill({
   } else if (waiting?.status === 'ready') {
     note = m.imports_status_ready()
   }
-  const provider = useProviderProblem('extraction', failedCode)
-  // The monthly AI limit is said below the row, as everywhere else.
-  const gate = useAiGate('extraction')
-  const limited = failedCode === USAGE_LIMIT_CODE || gate?.block === 'usage_limit'
+  // The monthly AI limit or the provider: said as such (the pick button's line leads there).
+  const problem = useAiProblem('extraction', failedCode)
 
   const picker = (
     <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
@@ -205,12 +197,13 @@ export function CourseInfoFill({
         {m.imports_review_open()}
       </Button>
     )
-  } else if (provider) {
+  } else if (problem && !problem.limit) {
+    // (At the monthly limit the picker's own line leads to it while it holds.)
     control = (
       <span className="inline-flex items-center gap-2">
         {picker}
-        <Button size="sm" onClick={provider.fix}>
-          {provider.action}
+        <Button size="sm" onClick={problem.fix}>
+          {problem.action}
         </Button>
       </span>
     )
@@ -224,9 +217,11 @@ export function CourseInfoFill({
         <SettingRow
           label={m.imports_course_info_title()}
           description={
-            note && !limited ? (
+            // A reading stopped by the monthly limit is not a reason to keep: while the limit
+            // holds the pick button's notice says it, and once raised the user just reads again.
+            note && !problem?.limit ? (
               <span className={failedCode ? 'text-destructive' : undefined}>
-                {provider?.title ?? note}
+                {problem?.title ?? note}
               </span>
             ) : (
               m.imports_course_info_description()
@@ -236,7 +231,6 @@ export function CourseInfoFill({
           {() => control}
         </SettingRow>
       </SettingsGroup>
-      {limited ? <UsageLimitNotice /> : null}
       {/* Outside the group, which puts a separator before every child. */}
       <input
         ref={fileInput}

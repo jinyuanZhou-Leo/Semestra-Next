@@ -1,6 +1,7 @@
 """Routines (M12 定时任务): a prompt Sem runs on its own at set times."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -9,6 +10,7 @@ import pytest
 
 from semestra.core.context import Ctx
 from semestra.core.jobs import run_periodic
+from semestra.modules.agent import current
 from semestra.modules.agent.routine_rules import Schedule, next_run
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, say
 from semestra.testing import Clock
@@ -57,6 +59,20 @@ def test_weekly_runs_on_the_chosen_days_and_once_only_before_its_time():
 # --- running --------------------------------------------------------------------------------
 
 
+@pytest.fixture
+def backgrounds(agent: Agent, model: FakeModel) -> list[bool]:
+    """Whether each turn's model calls counted as background work."""
+    seen: list[bool] = []
+
+    @asynccontextmanager
+    async def chat_model(ctx: Ctx) -> AsyncIterator[FakeModel]:
+        seen.append(current.background.get())
+        yield model
+
+    agent.app.state.agent.chat_model = chat_model
+    return seen
+
+
 async def _routine(agent: Agent, **body: Any) -> dict[str, Any]:
     program = await agent.program()
     return await agent.call(
@@ -74,7 +90,7 @@ async def _tick(agent: Agent, run_jobs: RunJobs) -> None:
 
 
 async def test_a_routine_runs_at_its_time_in_a_new_conversation_and_remembers_the_last(
-    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
+    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs, backgrounds: list[bool]
 ):
     routine = await _routine(agent)
     # 07:00 in Toronto now: today at 08:00.
@@ -90,6 +106,7 @@ async def test_a_routine_runs_at_its_time_in_a_new_conversation_and_remembers_th
     assert run["status"] == "done", run["reason"]
     assert run["unread"] is True
     assert run["summary"] == "Three classes today; the lab report is due at 5."
+    assert backgrounds == [True]
     prompt = " ".join(str(p) for p in model.prompts()[0])
     assert "routine" in prompt
     assert "Plan my day" in prompt
@@ -114,7 +131,9 @@ async def test_a_routine_runs_at_its_time_in_a_new_conversation_and_remembers_th
     assert "the lab report is due at 5" in prompt
 
 
-async def test_run_now_keeps_the_schedule(agent: Agent, model: FakeModel, run_jobs: RunJobs):
+async def test_run_now_is_the_users_own_and_keeps_the_schedule(
+    agent: Agent, model: FakeModel, run_jobs: RunJobs, backgrounds: list[bool]
+):
     routine = await _routine(agent)
     model.then(say("Done."))
     await agent.call("POST", f"/agent/routines/{routine['id']}:run")
@@ -123,6 +142,7 @@ async def test_run_now_keeps_the_schedule(agent: Agent, model: FakeModel, run_jo
     [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
     assert run["manual"] is True
     assert run["status"] == "done"
+    assert backgrounds == [False]  # the user's own: once started it runs to its end
     again = await agent.call("GET", f"/agent/routines/{routine['id']}")
     assert again["next_run_at"] == routine["next_run_at"]
 

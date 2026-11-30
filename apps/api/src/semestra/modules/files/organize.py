@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy import delete, select
 
 from semestra.core.context import Ctx, run_as_system
+from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.core.jobs import TERMINAL, CoreJob, JobCtx, JobOut, enqueue, job_handler
 from semestra.modules.academics import service as academics
@@ -155,10 +156,16 @@ async def plan(ctx: JobCtx, payload: OrganizeInput) -> OrganizeDone:
         await ctx.stage("sorting", current=done, total=total)
 
     # The provider's errors fail the job: the user asked, so they are told (and can check the
-    # provider). Without a model set up, only the moves back are proposed.
-    places = await sorting.place_loose(
-        ctx, [SEPARATOR.join(paths[i]) for i in ids], clues, on_batch=batch
-    )
+    # provider). Without a model set up, or at the monthly AI limit, only the moves back are
+    # proposed: the review says why the rest are left.
+    try:
+        places = await sorting.place_loose(
+            ctx, [SEPARATOR.join(paths[i]) for i in ids], clues, on_batch=batch
+        )
+    except AppError as exc:
+        if exc.code != "ai.usage_limit_reached":
+            raise
+        places = None
     for row in loose:
         place = (places or {}).get(row.id)
         if place is None:

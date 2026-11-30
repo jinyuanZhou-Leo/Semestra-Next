@@ -91,20 +91,67 @@ async def test_calls_stop_at_the_limit_until_it_is_raised(
     assert route.call_count == 1
 
 
-async def test_an_assistant_turn_stops_at_the_limit(ai: Ai, app: FastAPI, mock: respx.MockRouter):
-    """Sem (M12): each request of the turn checks the limit."""
+async def test_an_assistant_turn_is_checked_when_it_starts(
+    ai: Ai, app: FastAPI, mock: respx.MockRouter
+):
+    """Sem (M12): a turn the user started is refused at the limit before any request."""
     models_ok(mock)
     await ai.provider("anthropic")
     route = mock.post(f"{ANTHROPIC}/v1/messages").mock(return_value=anthropic_reply())
     await add_event(app, ai.user.id, THIS_MONTH, cost_usd_estimate=1.0)
     await set_limit(ai, 1.0)
-    prompt = [ModelRequest.user_text_prompt("x")]
 
-    async with ai.ctx() as ctx, m06.agent_model(ctx) as model:
+    async with ai.ctx() as ctx:
         with pytest.raises(AppError) as exc:
-            await model_request(model.model, prompt)
+            async with m06.agent_model(ctx):
+                pass
         assert exc.value.code == "ai.usage_limit_reached"
     assert route.call_count == 0
+
+
+async def test_work_the_user_started_runs_to_its_end_and_background_work_stops(
+    ai: Ai, app: FastAPI, mock: respx.MockRouter
+):
+    """Owner 2026-11-30: the user's own work is checked when it starts, then finishes (its tools'
+    calls too); background work is checked at every call."""
+    models_ok(mock)
+    await ai.provider("anthropic")
+    # A thousand times the usual answer: the first call takes the month past the limit.
+    route = mock.post(f"{ANTHROPIC}/v1/messages").mock(
+        return_value=anthropic_reply(input_tokens=200_000, output_tokens=20_000)
+    )
+    await add_event(app, ai.user.id, THIS_MONTH, cost_usd_estimate=0.99)
+    await set_limit(ai, 1.0)
+    prompt = [ModelRequest.user_text_prompt("x")]
+
+    async with ai.ctx() as ctx:
+        await m06.complete(ctx, "chat", HI, source_module="t")  # crosses the limit
+        await app.state.ai.drain()
+        await m06.complete(ctx, "chat", HI, source_module="t")  # the same work: runs on
+        await app.state.ai.drain()
+        with pytest.raises(AppError) as exc:
+            await m06.complete(ctx, "chat", HI, source_module="t", background=True)
+        assert exc.value.code == "ai.usage_limit_reached"
+    assert route.call_count == 2
+
+    async with ai.ctx() as ctx:  # new work: refused
+        with pytest.raises(AppError):
+            await m06.complete(ctx, "chat", HI, source_module="t")
+    assert route.call_count == 2
+
+    await set_limit(ai, 100.0)
+    async with ai.ctx() as ctx, m06.agent_model(ctx) as model:
+        await model_request(model.model, prompt)
+        await set_limit(ai, 0.5)  # reached while the turn runs
+        await model_request(model.model, prompt)  # the turn goes on
+        async with ai.ctx() as tool:  # a tool of the turn, in a ctx of its own
+            await m06.complete(tool, "chat", HI, source_module="t")
+    assert route.call_count == 5
+
+    async with ai.ctx() as ctx, m06.agent_model(ctx, background=True) as model:
+        with pytest.raises(AppError):  # a routine on schedule stops at its next request
+            await model_request(model.model, prompt)
+    assert route.call_count == 5
 
 
 async def test_the_call_that_reaches_the_limit_tells_open_pages(

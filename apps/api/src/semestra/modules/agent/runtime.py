@@ -26,6 +26,7 @@ from starlette.datastructures import State
 from semestra.core.context import Ctx, ScopeRef, pick_locale
 from semestra.core.errors import AppError
 from semestra.modules import ai
+from semestra.modules.agent import current
 from semestra.modules.agent.memory import MemoryUpdates
 from semestra.modules.agent.schemas import SuggestionWording
 from semestra.modules.ai import Message
@@ -64,7 +65,7 @@ class ChatLike(Protocol):
 
 
 def _chat_model(ctx: Ctx) -> AbstractAsyncContextManager[ChatLike]:
-    return ai.agent_model(ctx, "chat", source_module="agent")
+    return ai.agent_model(ctx, "chat", source_module="agent", background=current.background.get())
 
 
 async def _chat_available(ctx: Ctx) -> bool:
@@ -72,7 +73,9 @@ async def _chat_available(ctx: Ctx) -> bool:
 
 
 async def _small_complete(ctx: Ctx, messages: list[Message]) -> str:
-    result = await ai.complete(ctx, "title", messages, source_module="agent")
+    result = await ai.complete(
+        ctx, "title", messages, source_module="agent", background=current.background.get()
+    )
     assert isinstance(result, ai.Completion)
     return result.text
 
@@ -80,17 +83,23 @@ async def _small_complete(ctx: Ctx, messages: list[Message]) -> str:
 async def _summarize(ctx: Ctx, messages: list[Message]) -> str:
     """Compaction's summary, by the chat model: it holds the whole conversation, which the small
     model may not."""
-    result = await ai.complete(ctx, "chat", messages, source_module="agent")
+    result = await ai.complete(
+        ctx, "chat", messages, source_module="agent", background=current.background.get()
+    )
     assert isinstance(result, ai.Completion)
     return result.text
 
 
 async def _memory_model(ctx: Ctx, messages: list[Message]) -> MemoryUpdates:
-    return await ai.structured(ctx, "title", messages, MemoryUpdates, source_module="agent")
+    return await ai.structured(
+        ctx, "title", messages, MemoryUpdates, source_module="agent", background=True
+    )
 
 
 async def _suggestion_model(ctx: Ctx, messages: list[Message]) -> SuggestionWording:
-    return await ai.structured(ctx, "title", messages, SuggestionWording, source_module="agent")
+    return await ai.structured(
+        ctx, "title", messages, SuggestionWording, source_module="agent", background=True
+    )
 
 
 class Claim:

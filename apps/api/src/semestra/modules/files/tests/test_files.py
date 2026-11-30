@@ -888,12 +888,19 @@ async def test_an_upload_at_the_monthly_ai_limit_gets_its_vectors_once_it_lifts(
     fake_ai.enabled.add("embedding")
     fake_ai.paused = True
     item = await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
-    assert item["doc_status"] == "ready"  # searchable by keyword meanwhile
+    # Searchable by keyword meanwhile, and both the file and the search say what waits.
+    assert item["doc_status"] == "ready"
+    assert item["vectors_paused"] is True
     assert fake_ai.embed_calls == []
+    found = await fx.search("grading midterm")
+    assert (found["mode_used"], found["usage_limited"]) == ("keyword", True)
+    assert found["results"]
     fake_ai.paused = False
     await run_periodic(fx.app.state, "files.retry_vectors")
     await fx.run_jobs()
-    assert (await fx.search("grading midterm", mode="semantic"))["mode_used"] == "semantic"
+    found = await fx.search("grading midterm", mode="semantic")
+    assert (found["mode_used"], found["usage_limited"]) == ("semantic", False)
+    assert (await fx.call("GET", f"/files/{item['id']}"))["vectors_paused"] is False
 
 
 async def test_a_document_that_keeps_failing_to_embed_stops_being_retried(fx: Fx, fake_ai: FakeAi):
@@ -1389,3 +1396,20 @@ async def test_own_files_read_by_an_older_reader_are_read_again(fx: Fx):
     assert (await fx.call("GET", f"/files/{page['id']}"))["doc_status"] == "ready"
     await run_periodic(fx.app.state, "files.reread_outdated")
     assert (await fx.call("GET", f"/files/{page['id']}"))["doc_status"] == "ready"  # up to date
+
+
+async def test_a_file_that_gave_up_on_vectors_is_not_said_to_wait_for_the_limit(
+    fx: Fx, fake_ai: FakeAi
+):
+    """Only files `files.retry_vectors` will retry once the limit lifts wait for it."""
+    from semestra.core.jobs import run_periodic
+    from semestra.modules.files import pipeline
+
+    fake_ai.enabled.add("embedding")
+    fake_ai.fail_embedding_on = "midterm"
+    item = await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
+    for _ in range(pipeline.VECTOR_RETRIES + 1):
+        await run_periodic(fx.app.state, "files.retry_vectors")
+        await fx.run_jobs()
+    fake_ai.paused = True
+    assert (await fx.call("GET", f"/files/{item['id']}"))["vectors_paused"] is False
