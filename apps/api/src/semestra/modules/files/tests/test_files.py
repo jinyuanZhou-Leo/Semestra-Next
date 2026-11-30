@@ -880,10 +880,19 @@ async def test_rebuilding_vectors_waits_out_the_monthly_ai_limit(fx: Fx, fake_ai
     assert (await fx.search("grading midterm", mode="semantic"))["mode_used"] == "semantic"
 
 
-async def test_the_users_own_upload_is_read_at_the_monthly_ai_limit(fx: Fx, fake_ai: FakeAi):
+async def test_an_upload_at_the_monthly_ai_limit_gets_its_vectors_once_it_lifts(
+    fx: Fx, fake_ai: FakeAi
+):
+    from semestra.core.jobs import run_periodic
+
     fake_ai.enabled.add("embedding")
     fake_ai.paused = True
-    await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
+    item = await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
+    assert item["doc_status"] == "ready"  # searchable by keyword meanwhile
+    assert fake_ai.embed_calls == []
+    fake_ai.paused = False
+    await run_periodic(fx.app.state, "files.retry_vectors")
+    await fx.run_jobs()
     assert (await fx.search("grading midterm", mode="semantic"))["mode_used"] == "semantic"
 
 

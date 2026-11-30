@@ -10123,6 +10123,10 @@ export type PurposeStatus = {
      * Provider Error
      */
     provider_error?: string | null;
+    /**
+     * Usage Limited
+     */
+    usage_limited?: boolean;
 };
 
 /**

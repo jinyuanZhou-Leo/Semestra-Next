@@ -1,4 +1,4 @@
-"""The monthly usage limit: background calls pause at it, the user's own calls do not (M06 §7.1)."""
+"""The monthly usage limit: every paid call stops at it, whoever started it (M06 §7.1)."""
 
 from datetime import UTC, datetime
 
@@ -66,7 +66,7 @@ async def test_the_limit_must_be_above_zero(ai: Ai):
     )
 
 
-async def test_background_calls_pause_at_the_limit_but_the_users_own_still_run(
+async def test_calls_stop_at_the_limit_until_it_is_raised(
     ai: Ai, app: FastAPI, mock: respx.MockRouter
 ):
     models_ok(mock)
@@ -74,26 +74,25 @@ async def test_background_calls_pause_at_the_limit_but_the_users_own_still_run(
     route = mock.post(f"{ANTHROPIC}/v1/messages").mock(return_value=anthropic_reply())
     await add_event(app, ai.user.id, THIS_MONTH, cost_usd_estimate=1.0)
     await set_limit(ai, 1.0)
+    status = await ai.call("GET", "/ai/status")
+    assert {i["purpose"]: i["usage_limited"] for i in status["items"]}["chat"] is True
 
     async with ai.ctx() as ctx:
         with pytest.raises(AppError) as exc:
-            await m06.complete(ctx, "chat", HI, source_module="t", background=True)
+            await m06.complete(ctx, "chat", HI, source_module="t")
         assert exc.value.code == "ai.usage_limit_reached"
-        assert route.call_count == 0
+    assert route.call_count == 0
 
-        await m06.complete(ctx, "chat", [Message.user("hi")], source_module="t")
+    await set_limit(ai, 5.0)  # raised: calls run again
+    status = await ai.call("GET", "/ai/status")
+    assert not any(i["usage_limited"] for i in status["items"])
+    async with ai.ctx() as ctx:
+        await m06.complete(ctx, "chat", HI, source_module="t")
     assert route.call_count == 1
 
-    await set_limit(ai, 5.0)  # raised: background calls run again
-    async with ai.ctx() as ctx:
-        await m06.complete(ctx, "chat", HI, source_module="t", background=True)
-    assert route.call_count == 2
 
-
-async def test_a_turn_run_on_its_own_stops_at_the_limit(
-    ai: Ai, app: FastAPI, mock: respx.MockRouter
-):
-    """A routine on schedule (M12): each request of the turn is a background call."""
+async def test_an_assistant_turn_stops_at_the_limit(ai: Ai, app: FastAPI, mock: respx.MockRouter):
+    """Sem (M12): each request of the turn checks the limit."""
     models_ok(mock)
     await ai.provider("anthropic")
     route = mock.post(f"{ANTHROPIC}/v1/messages").mock(return_value=anthropic_reply())
@@ -101,14 +100,11 @@ async def test_a_turn_run_on_its_own_stops_at_the_limit(
     await set_limit(ai, 1.0)
     prompt = [ModelRequest.user_text_prompt("x")]
 
-    async with ai.ctx() as ctx, m06.agent_model(ctx, background=True) as model:
+    async with ai.ctx() as ctx, m06.agent_model(ctx) as model:
         with pytest.raises(AppError) as exc:
             await model_request(model.model, prompt)
         assert exc.value.code == "ai.usage_limit_reached"
     assert route.call_count == 0
-    async with ai.ctx() as ctx, m06.agent_model(ctx) as model:
-        await model_request(model.model, prompt)
-    assert route.call_count == 1
 
 
 async def test_the_call_that_reaches_the_limit_tells_open_pages(
@@ -125,13 +121,14 @@ async def test_the_call_that_reaches_the_limit_tells_open_pages(
 
     with collect_events(app, ai.user.id) as pushed:
         async with ai.ctx() as ctx:
-            await m06.complete(ctx, "chat", [Message.user("hi")], source_module="t")
+            await m06.complete(ctx, "chat", HI, source_module="t")
     assert {"type": "ai.usage.limit_reached", "data": {}} in pushed
     assert (await limit_state(ai))["reached"] is True
 
-    with collect_events(app, ai.user.id) as pushed:  # already past it: said once
+    with collect_events(app, ai.user.id) as pushed:  # already past it: refused, said once
         async with ai.ctx() as ctx:
-            await m06.complete(ctx, "chat", [Message.user("hi")], source_module="t")
+            with pytest.raises(AppError):
+                await m06.complete(ctx, "chat", HI, source_module="t")
     assert {"type": "ai.usage.limit_reached", "data": {}} not in pushed
 
 
@@ -166,7 +163,7 @@ async def test_of_calls_saved_together_the_one_that_crosses_tells_open_pages(ai:
 async def test_the_servers_own_provider_is_outside_the_limit(
     ai: Ai, app: FastAPI, mock: respx.MockRouter
 ):
-    """The operator's key is not the user's money: its calls neither count nor pause."""
+    """The operator's key is not the user's money: its calls neither count nor stop."""
     settings = app.state.settings
     settings.instance_ai_kind = "anthropic"
     settings.instance_ai_base_url = ANTHROPIC
@@ -179,7 +176,7 @@ async def test_the_servers_own_provider_is_outside_the_limit(
     await set_limit(ai, 1.0)
 
     async with ai.ctx() as ctx:
-        await m06.complete(ctx, "chat", HI, source_module="t", background=True)
+        await m06.complete(ctx, "chat", HI, source_module="t")
     await app.state.ai.drain()
     assert route.call_count == 1
     assert (await limit_state(ai))["spent_usd"] == 1.0
@@ -189,7 +186,7 @@ async def test_only_models_known_to_be_free_run_past_the_limit(
     ai: Ai, app: FastAPI, mock: respx.MockRouter
 ):
     """A model without a known price is not free (a self-hosted endpoint may still bill): its
-    background calls pause like any other. A local model costs nothing, so it keeps running."""
+    calls stop like any other. A model known to be free keeps running."""
     models_ok(mock)
     endpoint = await ai.provider("openai_compatible", capabilities=["chat"])
     ollama = await ai.provider("ollama")
@@ -198,17 +195,17 @@ async def test_only_models_known_to_be_free_run_past_the_limit(
     await add_event(app, ai.user.id, THIS_MONTH, cost_usd_estimate=1.0)
     await set_limit(ai, 1.0)
 
-    async def background_title(provider: dict[str, object], model: str) -> None:
+    async def title(provider: dict[str, object], model: str) -> None:
         await ai.call(
             "PUT",
             "/ai/assignments",
             json={"purpose": "title", "provider_id": provider["id"], "model": model},
         )
         async with ai.ctx() as ctx:
-            await m06.complete(ctx, "title", HI, source_module="t", background=True)
+            await m06.complete(ctx, "title", HI, source_module="t")
 
     with pytest.raises(AppError) as exc:
-        await background_title(endpoint, "ds")
+        await title(endpoint, "ds")
     assert exc.value.code == "ai.usage_limit_reached"
-    await background_title(ollama, "qwen3:8b")
+    await title(ollama, "qwen3:8b")
     assert (unpriced.call_count, free.call_count) == (0, 1)

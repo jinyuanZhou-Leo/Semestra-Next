@@ -32,6 +32,7 @@ import {
 import { Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
+import { USAGE_LIMIT_CODE, UsageLimitNotice } from '@/components/AiRequired'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
 import { useAiStatus } from '@/hooks/use-ai-status'
 import { useCopy } from '@/hooks/use-copy'
@@ -553,6 +554,9 @@ export function Conversation({
     () => (sessionId ? void preloadMarkdown() : whenSettled(() => void preloadMarkdown())),
     [sessionId],
   )
+  // This month's AI usage is at the user's limit (M06 §7.1): said above the input, which waits.
+  const limited = ai.block === 'usage_limit' || chat.error?.code === USAGE_LIMIT_CODE
+  const canSend = ai.available && !limited
   const items = detail ? buildItems(detail, chat.generating) : []
   const citations = detail ? citationsOf(detail) : new Map()
   const savedFiles = new Map(
@@ -571,12 +575,12 @@ export function Conversation({
 
   const questionKey = question?.key
   useEffect(() => {
-    if (!question || !ai.available) return
+    if (!question || !canSend) return
     onQuestionTaken?.()
     void chat.send({ text: question.text, scope: sessionId ? null : newScope, temporary })
     // Only a new question is sent; the rest of the state is read as it is now.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [questionKey, ai.available])
+  }, [questionKey, canSend])
 
   async function changeScope(next: AgentScope) {
     if (!sessionId) {
@@ -848,7 +852,10 @@ export function Conversation({
         </MessageScroller>
       </MessageScrollerProvider>
       <div className={cn('w-full shrink-0 space-y-2 px-3 pb-3', contentClassName)}>
-        {chat.error ? (
+        {limited ? (
+          // Raised there, the next message goes through: the refusal is not kept.
+          <UsageLimitNotice onFix={chat.clearError} />
+        ) : chat.error ? (
           <Alert variant="destructive">
             <AlertDescription>{errorMessage({ error: chat.error })}</AlertDescription>
             <AlertAction>
@@ -858,10 +865,10 @@ export function Conversation({
             </AlertAction>
           </Alert>
         ) : null}
-        {!chat.loading && items.length === 0 && starters ? (
+        {limited ? null : !chat.loading && items.length === 0 && starters ? (
           <PromptStarters
             starters={starters}
-            disabled={chat.generating || !ai.available}
+            disabled={chat.generating || !canSend}
             onPick={(prompt) => {
               // The input still holds only what it started with (the file): the starting point
               // asks about it already, so the input empties rather than repeating it.
@@ -877,7 +884,7 @@ export function Conversation({
           <SuggestionChips
             scope={scope}
             courses={courses}
-            disabled={chat.generating || !ai.available}
+            disabled={chat.generating || !canSend}
             onPick={(prompt) => {
               setSent((n) => n + 1)
               void chat.send({ ...prompt, scope: sessionId ? null : newScope, temporary })
@@ -939,7 +946,7 @@ export function Conversation({
               ref={composer}
               programId={programId}
               generating={chat.generating}
-              disabled={!ai.available}
+              disabled={!canSend}
               attachments={attachments}
               onFiles={(files) => void addFiles(files)}
               onRemoveAttachment={removeAttachment}

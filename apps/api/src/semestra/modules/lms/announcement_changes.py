@@ -603,9 +603,7 @@ def _text(row: LmsAnnouncement) -> str:
     return f"{row.title}\n\n{html.to_text(row.html) or ''}".strip()[:MAX_TEXT]
 
 
-async def _reading(
-    ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement, *, background: bool
-) -> list[NewItem]:
+async def _reading(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement) -> list[NewItem]:
     """What one announcement changes, as import items. Only reads the database."""
     c = await _course(ctx, link, row.posted_at)
     weekday = c.posted.strftime("%A")
@@ -619,7 +617,6 @@ async def _reading(
         source_module="lms",
         source_ref=row.id,
         label="announcement",
-        background=background,
     )
     return build_items(c, extraction.value)
 
@@ -664,13 +661,6 @@ def _review_url(link: LmsCourseLink, session_id: str) -> str:
     return f"/p/{link.program_id}/c/{link.course_id}?{urlencode({'import': session_id})}"
 
 
-def _background() -> bool:
-    """A routine running on its own (M12): its model calls stop at the monthly limit."""
-    from semestra.modules.agent import current
-
-    return current.background.get()
-
-
 async def find_changes(ctx: Ctx, course_id: str, refs: Sequence[str]) -> FindChangesResult:
     """Reads each announcement on its own and saves each one's changes as its own import, so one
     that fails (the model's error, the monthly limit, a change that cannot be saved) leaves the
@@ -690,7 +680,6 @@ async def find_changes(ctx: Ctx, course_id: str, refs: Sequence[str]) -> FindCha
     }
     out: list[FoundChanges] = []
     found: list[tuple[FoundChanges, LmsAnnouncement, list[NewItem]]] = []
-    background = _background()
     for ref in dict.fromkeys(refs):
         ext = ref.removeprefix("announcement:")
         row = await ctx.db.scalar(
@@ -709,7 +698,7 @@ async def find_changes(ctx: Ctx, course_id: str, refs: Sequence[str]) -> FindCha
                 one.changes, one.review_url = session.items, _review_url(link, session.id)
             continue
         try:
-            new = await _reading(ctx, link, row, background=background)
+            new = await _reading(ctx, link, row)
         except AppError as exc:  # the model's error, the monthly limit (M06 §7.1)
             log.info("lms_announcement_not_read", code=exc.code, announcement_id=row.id)
             one.status, one.error_code = "failed", exc.code

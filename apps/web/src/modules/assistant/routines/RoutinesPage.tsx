@@ -37,6 +37,7 @@ import { type ReactNode, useEffect, useEffectEvent, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
 import { ShellToolbar } from '@/app/host/ShellToolbar'
 import { RowMenu } from '@/app/settings/SettingsTable'
+import { AiRequired, UsageLimitNotice, useAiGate } from '@/components/AiRequired'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { errorText, toastError } from '@/lib/errors'
@@ -160,6 +161,7 @@ function useRoutineActions(
   },
 ) {
   const queryClient = useQueryClient()
+  const gate = useAiGate('chat')
   const [started, setStarted] = useState<{ routineId: string; runId: string } | null>(null)
   const edit = useDialogTarget<{ routine: RoutineOut | null; preset: PresetOut | null }>()
   const deleting = useDialogTarget<RoutineOut>()
@@ -226,6 +228,9 @@ function useRoutineActions(
         { onSuccess: (result) => setStarted({ routineId: run.routine_id, runId: result.run_id }) },
       ),
     running: runNow.isPending || runAgain.isPending,
+    // Nothing would answer now (no model, the monthly AI limit): said beside the button.
+    blocked: gate?.blocking ?? false,
+    limited: gate?.block === 'usage_limit',
   }
 }
 
@@ -262,7 +267,10 @@ function MenuItems({ routine, actions }: { routine: RoutineOut; actions: Actions
         {m.routines_edit()}
       </DropdownMenuItem>
       {routine.event ? null : (
-        <DropdownMenuItem disabled={actions.running} onClick={() => actions.runNow(routine)}>
+        <DropdownMenuItem
+          disabled={actions.running || actions.blocked}
+          onClick={() => actions.runNow(routine)}
+        >
           <Play aria-hidden />
           {m.routines_run_now()}
         </DropdownMenuItem>
@@ -539,6 +547,7 @@ function RoutineDetail({
             onCheckedChange={(on) => actions.toggle(routine, on)}
           />
           {routine.event ? null : (
+            <AiRequired purpose="chat">
             <Button
               variant="outline"
               size="sm"
@@ -548,6 +557,7 @@ function RoutineDetail({
               <Play aria-hidden />
               {m.routines_run_now()}
             </Button>
+            </AiRequired>
           )}
           <RowMenu label={m.routines_actions({ title: routine.title })}>
             <DropdownMenuItem onClick={() => actions.edit(routine)}>
@@ -562,6 +572,7 @@ function RoutineDetail({
           </RowMenu>
         </div>
       </div>
+      {actions.limited ? <UsageLimitNotice /> : null}
       <section className="space-y-3">
         <h3 className="font-heading text-sm font-medium">{m.routines_prompt()}</h3>
         <p className="rounded-2xl border px-4 py-3 text-sm leading-6 whitespace-pre-wrap">
@@ -598,7 +609,7 @@ function RoutineDetail({
                   run={run}
                   timezone={timezone}
                   onOpen={navigate.session}
-                  onAgain={actions.running ? null : actions.runAgain}
+                  onAgain={actions.running || actions.blocked ? null : actions.runAgain}
                 />
               </div>
             ))}

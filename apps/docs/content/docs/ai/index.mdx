@@ -68,20 +68,20 @@ nothing.
 ### Monthly limit
 
 In global settings → **AI → Budget** you can set a monthly limit in US dollars; leave it empty for
-no limit. The same page shows how much this month has used. Once this month's estimated cost reaches it, Semestra pauses the AI work it does on its own
-in the background, and the sidebar shows "Background AI paused":
+no limit. The same page shows how much this month has used.
 
-- Files synced from your LMS are no longer OCR'd or indexed for search by meaning; they can still
-  be searched by their text.
-- Routines (on a schedule or on events, including reading announcements for date changes), rebuilding the search index, Auto Dream tidying Sem's memory and
-  rewording Sem's suggested questions pause (a routine's **Run now** and **Run again** still work).
+Once this month's estimated cost reaches the limit, AI features pause until the 1st of next month
+(in your Program's time zone), and the sidebar shows "AI usage limit reached". Wherever you start
+an AI feature, such as chatting with Sem, importing a syllabus or running a routine, Semestra says
+the limit is reached and offers **Adjust limit**, which opens the budget page. Raise or clear the
+limit there to keep going right away.
 
-What you start yourself keeps working: chatting with Sem, importing, uploading files and reading a
-file again. Background AI resumes on the 1st of next month (in your Program's time zone) and
-catches up on file reading and the search index: scanned pages of synced files are read at the next sync. You can
-also raise or clear the limit at any time.
+While AI is paused, your files still open and can be searched by their text. Scanned pages,
+search by meaning, and date changes in new LMS announcements are caught up once AI is available
+again; announcements that weren't read are listed in the sync status. Routines don't run on
+schedule until then.
 
 The limit counts estimated costs: models running on your own server and models your server
-provides for everyone don't count and are never paused, and Ollama and models listed as free are
-never paused either. A model without a public price isn't treated as free: its cost can't be
+provides for everyone don't count and never pause, and Ollama and models listed as free never
+pause either. A model without a public price isn't treated as free: its cost can't be
 estimated, so it doesn't count toward the limit, but it pauses like any other once the limit is reached. Your provider's bill is authoritative.

@@ -2022,8 +2022,8 @@ export const agentRoutineRunListOptions = (options: Options<AgentRoutineRunListD
 /**
  * Run a routine now.
  *
- * The user's own request: it runs even when the monthly AI limit has paused
- * background work. Its next scheduled run stays as it was.
+ * Its next scheduled run stays as it was. Refused with ai.usage_limit_reached
+ * once the month's AI cost reached the user's limit.
  */
 export const agentRoutineRunNowMutation = (options?: Partial<Options<AgentRoutineRunNowData>>): UseMutationOptions<AgentRoutineRunNowResponse, AgentRoutineRunNowError, Options<AgentRoutineRunNowData>> => {
     const mutationOptions: UseMutationOptions<AgentRoutineRunNowResponse, AgentRoutineRunNowError, Options<AgentRoutineRunNowData>> = {

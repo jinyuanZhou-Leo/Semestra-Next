@@ -1,15 +1,16 @@
-"""The monthly usage limit (M06 §7.1): an estimated cost after which background calls pause.
+"""The monthly usage limit (M06 §7.1): an estimated cost after which paid AI calls stop.
 
 The user sets an amount in US dollars, or none (no limit, the default). What counts is the
 estimated cost of this calendar month's calls in the user's own time zone
 (`academics.zone.home_zone`). The models this server runs itself and the server's own provider (the
 operator's key, not the user's money) neither count nor stop, and nor do models known to be free.
 A model without a known price is not free: its calls add nothing to the sum (there is no estimate)
-but still stop. Once the month's cost reaches the limit, calls made with `background=True` (work
-no one asked for just now: files a sync brings, rebuilding the search index, reading announcements,
-Auto Dream, rewording Sem's suggested questions) raise `ai.usage_limit_reached`; what the user
-starts themselves still runs. The next
-month they run again by themselves: each of them is retried on its own schedule.
+but still stop. Once the month's cost reaches the limit, every call of this module that would
+go to such a model raises `ai.usage_limit_reached` before sending anything, whether the user started
+it or not: the user is told where they started it, with the way to the limit. Work no one asked for
+just now (files a sync brings, rebuilding the search index, reading announcements, Auto Dream,
+routines on schedule) runs again by itself the next month or after the limit is raised: each of
+them is retried on its own schedule.
 """
 
 from dataclasses import dataclass
@@ -84,8 +85,8 @@ async def _spent(db: AsyncSession, user_id: str, month: _Month) -> float:
 
 
 async def state(ctx: Ctx) -> UsageLimit:
-    """This month's limit, estimated cost so far, whether background calls are paused, and the
-    day they run again."""
+    """This month's limit, estimated cost so far, whether paid calls are stopped, and the day
+    they run again."""
     assert ctx.user_id is not None
     month = _month(ctx.now, await _zone(ctx))
     limit = await _limit(ctx)
@@ -99,21 +100,25 @@ async def state(ctx: Ctx) -> UsageLimit:
 
 
 async def paused(ctx: Ctx) -> bool:
-    """Whether this month's cost has reached the user's limit, so background calls pause."""
+    """Whether this month's cost has reached the user's limit, so paid calls stop."""
     if ctx.user_id is None or (limit := await _limit(ctx)) is None:
         return False
     return await _spent(ctx.db, ctx.user_id, _month(ctx.now, await _zone(ctx))) >= limit
 
 
-async def check_background(ctx: Ctx, resolved: Resolved) -> None:
-    """Raises `ai.usage_limit_reached` when this month's cost has reached the user's limit and the
-    call would go to one of the user's own providers with a model not known to be free."""
+def counted(ctx: Ctx, resolved: Resolved) -> bool:
+    """Whether calls to `resolved` stop at the limit: one of the user's own providers with a model
+    not known to be free."""
     endpoint = resolved.endpoint
-    if endpoint.provider_id is None or catalog.is_free(
+    return endpoint.provider_id is not None and not catalog.is_free(
         endpoint.kind, endpoint.base_url, resolved.model, ctx.now
-    ):
-        return
-    if await paused(ctx):
+    )
+
+
+async def check(ctx: Ctx, resolved: Resolved) -> None:
+    """Raises `ai.usage_limit_reached` when this month's cost has reached the user's limit and the
+    call would go to a model that stops at it (`counted`)."""
+    if counted(ctx, resolved) and await paused(ctx):
         raise AppError("ai.usage_limit_reached", 429)
 
 

@@ -133,8 +133,8 @@ didn't finish or had nothing new can be run again on the same events.
 - A routine on an event runs at most 10 times a day; further events that day are skipped.
 - A run is skipped while the previous one is still going. After the server was down, only the
   most recent missed run is made up, and only if it was due within the last day.
-- When the month's AI usage reaches your [monthly limit](/docs/ai#monthly-limit), routines stop
-  running on schedule until next month or until you raise the limit.
+- When the month's AI usage reaches your [monthly limit](/docs/ai#monthly-limit), routines don't run,
+  on their own or with **Run now** or **Run again**, until next month or until you raise the limit.
 - Routines restored from a backup start turned off; turn them on once you've checked them.
 
 ## Long conversations

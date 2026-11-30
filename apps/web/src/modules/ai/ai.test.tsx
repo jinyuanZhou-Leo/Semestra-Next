@@ -817,7 +817,7 @@ test('usage shows totals, a chart per day and a table that can be grouped and so
   await waitFor(() => expect(queries.at(-1)?.get('days')).toBe('7'))
 })
 
-test('the budget limit is an amount or none, and says when background AI is paused', async () => {
+test('the budget limit is an amount or none, and says when AI is paused', async () => {
   const user = userEvent.setup()
   renderWithQuery(<BudgetSection />)
   const input = await screen.findByRole('textbox', { name: 'Monthly limit' })
@@ -842,7 +842,7 @@ test('the budget limit is an amount or none, and says when background AI is paus
     ]),
   )
   expect(
-    await screen.findByText('Limit reached. Background AI is paused until Feb 1, 2026.'),
+    await screen.findByText('Limit reached. AI features are paused until Feb 1, 2026.'),
   ).toBeInTheDocument()
   expect(screen.getByText('$3.42 used')).toBeInTheDocument()
   expect(screen.getByText('Limit reached')).toBeInTheDocument()

@@ -17919,6 +17919,11 @@ export const PurposeStatusSchema = {
                 }
             ],
             title: 'Provider Error'
+        },
+        usage_limited: {
+            type: 'boolean',
+            title: 'Usage Limited',
+            default: false
         }
     },
     type: 'object',
