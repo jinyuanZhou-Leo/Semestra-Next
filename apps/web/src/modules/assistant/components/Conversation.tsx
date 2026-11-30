@@ -275,9 +275,7 @@ function UserMessage({
                   <RefChip key={i} chip={part} />
                 ),
               )}
-              {item.trigger?.length ? (
-                <TriggerChips items={item.trigger} className="mt-2" />
-              ) : null}
+              {item.trigger?.length ? <TriggerChips items={item.trigger} className="mt-2" /> : null}
             </BubbleContent>
           </Bubble>
         ) : null}
