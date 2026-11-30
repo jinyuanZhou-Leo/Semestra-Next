@@ -158,7 +158,6 @@ function Panel({
             {...shared}
             pending={status.pending}
             announcements={status.announcements}
-            unread={status.announcements_unread}
             onReview={(announcement) => {
               onClose()
               void openImport({

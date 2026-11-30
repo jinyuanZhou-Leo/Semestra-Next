@@ -7,7 +7,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { RoutinesPage } from '@/modules/assistant/routines/RoutinesPage'
 import { useRoutinesNavigate } from '@/modules/assistant/routines/navigate'
 
-/** One routine (M12 定时任务): its prompt and runs. */
+/** One routine (M12 自动任务): its prompt and runs. */
 export const Route = createFileRoute('/_authed/p/$programId/assistant/routines/$routineId')({
   loader: ({ context, params }) => {
     const { queryClient } = context

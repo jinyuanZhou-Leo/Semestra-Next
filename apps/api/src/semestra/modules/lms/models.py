@@ -330,11 +330,6 @@ class LmsAnnouncement(Base, OwnedMixin):
     # When the user opened it here, or the platform said it was read (writes allowed). Null:
     # unread.
     read_at: Mapped[datetime | None] = mapped_column(default=None)
-    # Reading the date changes it makes failed (M09 §4.7): `failed` (listed with the reason
-    # until the user reads it again or ignores it), `ignored`, or `reading` (read again, its job
-    # not over). Null: read, or never tried. `changes_error`: the last failure's error code.
-    changes_state: Mapped[str | None] = mapped_column(String, default=None)
-    changes_error: Mapped[str | None] = mapped_column(String, default=None)
 
 
 class LmsCalendarEvent(Base, OwnedMixin):

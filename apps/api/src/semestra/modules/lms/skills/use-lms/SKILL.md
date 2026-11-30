@@ -21,6 +21,7 @@ metadata:
     lms.course.import
     lms.assignment.import
     lms.syllabus.import
+    lms.announcement.find_changes
     imports.session.get
     imports.item.update
     imports.item.decide_many
@@ -48,6 +49,11 @@ about the course's structure or a search keeps missing.
 **What is new or due.** `lms.activity.list` (one course or a whole term) for announcements,
 grades, new assignments and course materials (new, updated or removed files and pages; read one
 with its `item_id`); `lms.assignment.list` with `state` (and `due_after`/`due_before`) for what is still to hand in, missing or graded.
+
+**Dates an announcement changes.** When announcements move, cancel or add deadlines, classes
+or exams, `lms.announcement.find_changes` (the course and up to 20 announcement refs) reads them
+and puts what changed into an import for the user to review: give them its `review_url`. An
+announcement already read before is `read_before`; one that changes nothing is `nothing`.
 
 **Refs.** Every item comes with a `ref` (`page:…`, `assignment:…`, `file:…`). Pass it on as it
 is, never build one. A link written `lms:<ref>` inside a text is a ref too; a link the user

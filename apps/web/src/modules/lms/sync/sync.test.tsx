@@ -64,7 +64,6 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
     syncing: false,
     pending: [],
     announcements: [],
-    announcements_unread: [],
     ignored: [],
     recent: [],
     different: [],
@@ -79,32 +78,9 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
   }
 }
 
-function handlers(current: SyncStatus, { limitReached = false } = {}) {
+function handlers(current: SyncStatus) {
   return [
     http.get(`${API}/programs/p1/lms/sync`, () => HttpResponse.json(current)),
-    // A model reads announcements; `limitReached`: this month's AI usage is at the limit.
-    http.get(`${API}/ai/status`, () =>
-      HttpResponse.json({
-        items: [
-          {
-            purpose: 'extraction',
-            available: true,
-            source: 'user',
-            provider_id: 'pr1',
-            provider_kind: 'anthropic',
-            provider_name: 'Anthropic',
-            model: 'claude-haiku-5-5',
-            usage_limited: limitReached,
-          },
-        ],
-        usage_limit: {
-          monthly_limit_usd: limitReached ? 5 : null,
-          spent_usd: limitReached ? 5 : 0,
-          reached: limitReached,
-          resets_on: '2026-02-01',
-        },
-      }),
-    ),
     http.get(`${API}/lms/providers`, () =>
       HttpResponse.json({
         items: [
@@ -196,71 +172,6 @@ test("an announcement's changes wait in the panel until reviewed", async () => {
   // Left as it is only in the review, after asking (M09 §4.3).
   expect(within(row as HTMLElement).queryByRole('button', { name: 'Ignore' })).toBeNull()
   spy.mockRestore()
-})
-
-const NOT_READ = {
-  announcement_id: 'a7',
-  course_id: 'c1',
-  course: 'CSC148',
-  title: 'Quiz 2 moved',
-  posted_at: '2026-01-15T15:00:00Z',
-  state: 'failed' as const,
-  error_code: 'ai.usage_limit_reached',
-}
-
-test('an announcement whose changes could not be read says why and is read again or ignored', async () => {
-  const sent = vi.fn<(what: string, body: unknown) => void>()
-  server.use(
-    ...handlers(status({ announcements_unread: [NOT_READ] })),
-    http.post(`${API}/programs/p1/lms/sync/announcements\\:read-again`, async ({ request }) => {
-      sent('read-again', await request.json())
-      return HttpResponse.json(
-        status({ announcements_unread: [{ ...NOT_READ, state: 'reading' }] }),
-      )
-    }),
-    http.post(`${API}/programs/p1/lms/sync/announcements\\:ignore`, async ({ request }) => {
-      sent('ignore', await request.json())
-      return HttpResponse.json(
-        status({ announcements_unread: [{ ...NOT_READ, state: 'ignored' }] }),
-      )
-    }),
-  )
-  renderWithRouter(<InPopover />, undefined, IN_PROGRAM)
-  const row = (await screen.findByText('Quiz 2 moved')).closest('[data-slot=item]')!
-  expect(row).toHaveTextContent('AI limit reached; dates not checked')
-  await userEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Read again' }))
-  await waitFor(() => expect(sent).toHaveBeenCalledWith('read-again', { announcement_ids: ['a7'] }))
-  // It stays, saying it is being read, until its reading is over.
-  expect(await screen.findByText('Reading again…')).toBeInTheDocument()
-})
-
-test('while the monthly AI limit holds, announcements not read wait and lead to the limit', async () => {
-  server.use(...handlers(status({ announcements_unread: [NOT_READ] }), { limitReached: true }))
-  renderWithRouter(<InPopover />, undefined, IN_PROGRAM)
-  expect(await screen.findByText("This month's AI usage limit is reached")).toBeInTheDocument()
-  const row = screen.getByText('Quiz 2 moved').closest('[data-slot=item]')!
-  expect(within(row as HTMLElement).getByRole('button', { name: 'Read again' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Adjust limit' })).toBeEnabled()
-})
-
-test('an announcement not read that is ignored goes to the ignored items, to read again later', async () => {
-  const sent = vi.fn<(body: unknown) => void>()
-  server.use(
-    ...handlers(status({ announcements_unread: [NOT_READ] })),
-    http.post(`${API}/programs/p1/lms/sync/announcements\\:ignore`, async ({ request }) => {
-      sent(await request.json())
-      return HttpResponse.json(
-        status({ announcements_unread: [{ ...NOT_READ, state: 'ignored' }] }),
-      )
-    }),
-  )
-  renderWithRouter(<InPopover />, undefined, IN_PROGRAM)
-  const row = (await screen.findByText('Quiz 2 moved')).closest('[data-slot=item]')!
-  await userEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Ignore' }))
-  await waitFor(() => expect(sent).toHaveBeenCalledWith({ announcement_ids: ['a7'] }))
-  await userEvent.click(await screen.findByRole('button', { name: /Ignored/ }))
-  const ignored = (await screen.findByText('Quiz 2 moved')).closest('[data-slot=item]')!
-  expect(within(ignored as HTMLElement).getByRole('button', { name: 'Read again' })).toBeEnabled()
 })
 
 test('a value changed on both sides is settled from the panel', async () => {
@@ -878,23 +789,14 @@ test('on a phone announcements that wait are counted and listed', async () => {
     session_id: 's9', course_id: 'c1', course: 'CSC148', title: 'Lab 3 extension',
     posted_at: '2026-01-15T15:00:00Z', changes: 2,
   } // prettier-ignore
-  const dismissed = vi.fn<(body: unknown) => void>()
-  server.use(
-    ...handlers(status({ announcements: [waiting], announcements_unread: [NOT_READ] })),
-    http.post(`${API}/programs/p1/lms/sync/announcements\\:ignore`, async ({ request }) => {
-      dismissed(await request.json())
-      return HttpResponse.json(status({ announcements: [waiting] }))
-    }),
-  )
+  server.use(...handlers(status({ announcements: [waiting] })))
   renderWithRouter(<SyncSection programId="p1" termId="t1" />, undefined, IN_PROGRAM)
-  await userEvent.click(await screen.findByRole('button', { name: /Canvas.*2 to review/ }))
+  await userEvent.click(await screen.findByRole('button', { name: /Canvas.*1 to review/ }))
   const sheet = within(await screen.findByRole('dialog'))
   const list = within(sheet.getByRole('list', { name: 'Announcements' }))
   expect(list.getByText('Lab 3 extension')).toBeInTheDocument()
   expect(list.getByText('Changes mentioned · 2')).toBeInTheDocument()
   expect(sheet.getByText(/reviewed on a computer/)).toBeInTheDocument()
-  await userEvent.click(list.getByRole('button', { name: 'Ignore' }))
-  await waitFor(() => expect(dismissed).toHaveBeenCalledWith({ announcement_ids: ['a7'] }))
 })
 
 test('on a phone a partial sync says so, and a broken connection can be reconnected', async () => {

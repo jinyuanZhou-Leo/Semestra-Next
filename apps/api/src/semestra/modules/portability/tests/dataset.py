@@ -19,6 +19,7 @@ from semestra.modules.agent.models import (
     AgentMemory,
     AgentMessage,
     AgentPreferences,
+    AgentPresetOffer,
     AgentProposal,
     AgentRoutine,
     AgentRoutineRun,
@@ -418,6 +419,9 @@ async def populate(
                 status="done",
                 session_id=chat.id,
                 created_at=NOW,
+            ),
+            AgentPresetOffer(
+                **u, program_id=program.id, preset="announcement_changes", created_at=NOW
             ),
             AgentAttachment(
                 **u,

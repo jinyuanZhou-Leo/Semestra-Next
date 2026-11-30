@@ -1,23 +1,21 @@
 """What a new announcement changes (M09 §4.3): a deadline, a class, a calendar event.
 
 Teachers often move a date only in an announcement ("Lab 3 is now due Monday", "no lecture this
-Thursday", "the midterm is in EX100"), not in the fields the sync reads. When the sync keeps new
-announcements of a course (`announcements.stage`), the user lets Semestra read announcements
-(`lms.read_announcements`) and has a model for reading documents, a background job reads each
-one: the model only says which of the course's deadlines, classes and events it changes and how,
-as written; which object that is and what day "next Monday" means is worked out here. What it
-finds becomes one import (M08, source `lms_announcement`) of changes to the user's own objects,
-each with the value it replaces and the sentence it was read from; the sync panel lists it and
-nothing is written before the user goes through its review. An event on the platform's calendar
-follows the platform and is never changed here. Read on sync, it is a background AI call: it
-stops at the user's monthly limit (M06 §7.1), and an announcement not read then waits for the user
-to read it again (from the sync panel), which is checked against the limit when it starts.
+Thursday", "the midterm is in EX100"), not in the fields the sync reads. The tool
+`lms.announcement.find_changes` reads announcements the user or a routine (M12 自动任务, the
+preset on new announcements) asks for: the model only says which of the course's deadlines,
+classes and events it changes and how, as written; which object that is and what day "next
+Monday" means is worked out here. What it finds becomes one import (M08, source
+`lms_announcement`) of changes to the user's own objects, each with the value it replaces and the
+sentence it was read from; nothing is written before the user goes through its review. An event
+on the platform's calendar follows the platform and is never changed here.
 """
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import structlog
@@ -27,9 +25,10 @@ from sqlalchemy import select
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
 from semestra.core.events import events
-from semestra.core.jobs import CoreJob, JobCtx, enqueue, job_handler
 from semestra.modules import ai
 from semestra.modules.academics import service as academics
+from semestra.modules.academics.schemas import Id
+from semestra.modules.agent import current as agent_current
 from semestra.modules.grading import service as grading
 from semestra.modules.grading.schemas import AssessmentListInput
 from semestra.modules.imports import dates
@@ -41,9 +40,9 @@ from semestra.modules.imports.schemas import (
     SessionCreateInput,
     SessionTarget,
 )
-from semestra.modules.lms import html, sync
+from semestra.modules.lms import html
+from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import LmsAnnouncement, LmsCalendarEvent, LmsCourseLink
-from semestra.modules.lms.settings import reads_announcements
 from semestra.modules.lms.sync import hold
 from semestra.modules.schedule.one_off import list_events
 from semestra.modules.schedule.schemas import EventListInput
@@ -566,36 +565,39 @@ def _only_class(c: Course, kind: str, change: ChangeX) -> Candidate | None:
     return on_day[0] if len(on_day) == 1 else None
 
 
-# --- the job --------------------------------------------------------------------------------
+# --- the tool ---------------------------------------------------------------------------------
+
+Status = Literal["changes", "nothing", "read_before", "not_found", "failed"]
 
 
-class ReadPayload(BaseModel):
-    link_id: str
-    announcement_ids: list[str]
-    # The user asked to read these again: work they started, checked against the monthly limit
-    # when it starts and then read to the end (M06 §7.1).
-    asked: bool = False
-
-
-# Where reading an announcement that failed stands (`LmsAnnouncement.changes_state`).
-FAILED, IGNORED, READING = "failed", "ignored", "reading"
-
-
-class ReadResult(BaseModel):
-    sessions: int
-    skipped: int
-
-
-async def queue(ctx: Ctx, link: LmsCourseLink, rows: Sequence[LmsAnnouncement]) -> None:
-    """After the sync kept new announcements of a course: reads them, when the user lets it and
-    has a model for it."""
-    if not rows or not await reads_announcements(ctx) or not await ai.available(ctx, PURPOSE):
-        return
-    await enqueue(
-        ctx,
-        "lms.announcement.read",
-        ReadPayload(link_id=link.id, announcement_ids=[r.id for r in rows]),
+class FoundChanges(BaseModel):
+    ref: str = Field(description="As asked: `announcement:<id>`")
+    title: str | None = None
+    status: Status = Field(
+        description="changes: what it changes waits for review at `review_url`; nothing: it "
+        "changes no deadline, class or event; read_before: read before, its import (if any) is "
+        "`import_id`; not_found: no such announcement of the course; failed: see `error_code`"
     )
+    changes: int = Field(default=0, description="How many changes wait for review")
+    import_id: str | None = None
+    review_url: str | None = Field(
+        default=None, description="Where the user reviews them (an app link), while they wait"
+    )
+    error_code: str | None = None
+
+
+class FindChangesInput(BaseModel):
+    course_id: Id = Field(description="Course id (must be linked)")
+    refs: list[Annotated[str, Field(min_length=1, max_length=220)]] = Field(
+        min_length=1,
+        max_length=20,
+        description="The announcements, as `announcement:<id>` (a routine's trigger `ref`, or "
+        "lms.content.read's)",
+    )
+
+
+class FindChangesResult(BaseModel):
+    announcements: list[FoundChanges]
 
 
 def _text(row: LmsAnnouncement) -> str:
@@ -603,9 +605,11 @@ def _text(row: LmsAnnouncement) -> str:
 
 
 async def _reading(
-    ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement, *, background: bool = True
+    ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement, *, background: bool
 ) -> list[NewItem]:
-    """What one announcement changes, as import items. Only reads the database."""
+    """What one announcement changes, as import items. Only reads the database. `background`:
+    a routine's run on its own (not the user's chat), which stops at the monthly AI limit at each
+    announcement (M06 §7.1)."""
     c = await _course(ctx, link, row.posted_at)
     weekday = c.posted.strftime("%A")
     extraction = await ai.extract(
@@ -623,9 +627,7 @@ async def _reading(
     return build_items(c, extraction.value)
 
 
-async def _save(
-    ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement, new: Sequence[NewItem]
-) -> None:
+async def _save(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement, new: Sequence[NewItem]) -> str:
     """The import of one announcement's changes, ready for review."""
     detail = await imports.create_session(
         ctx,
@@ -644,6 +646,7 @@ async def _save(
         },
     )
     await imports.add_items(ctx, await imports.get_session_row(ctx, detail.id), new)
+    return detail.id
 
 
 async def waiting(ctx: Ctx, program_id: str) -> list[imports.ModuleSession]:
@@ -660,178 +663,64 @@ async def discard_waiting(ctx: Ctx, program_id: str) -> None:
         await imports.discard(ctx, session.id)
 
 
-async def _read_before(ctx: Ctx) -> set[str]:
-    """The announcements whose changes were read before (an import of any state)."""
-    return {
-        str(s.meta.get("announcement", {}).get("id"))
+def _review_url(link: LmsCourseLink, session_id: str) -> str:
+    return f"/p/{link.program_id}/c/{link.course_id}?{urlencode({'import': session_id})}"
+
+
+async def find_changes(ctx: Ctx, course_id: str, refs: Sequence[str]) -> FindChangesResult:
+    """Reads each announcement on its own and saves each one's changes as its own import, so one
+    that fails (the model's error, the monthly limit, a change that cannot be saved) leaves the
+    others. One read before is not read again: its import is given. Nothing is written until all
+    are read, so the database is not held while the model answers."""
+    await academics.get_course_row(ctx, course_id)
+    link = await ctx.db.scalar(
+        select(LmsCourseLink).where(
+            LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.course_id == course_id
+        )
+    )
+    if link is None:
+        raise lms_error("lms.course_not_linked")
+    before = {
+        str(s.meta.get("announcement", {}).get("id")): s
         for s in await imports.module_sessions(ctx, SOURCE_KIND)
     }
-
-
-async def _read_failed(ctx: Ctx, payload: ReadPayload, job: CoreJob) -> None:
-    """The job ended failed or cancelled, whatever ended it (its handler, a cancel, a worker that
-    died): the ones the user asked to read again are failed again, not left being read."""
-    link = await ctx.db.get(LmsCourseLink, payload.link_id)
-    if link is None or link.user_id != job.user_id:
-        return
-    reading = [
-        row
-        for announcement_id in payload.announcement_ids
-        if (row := await ctx.db.get(LmsAnnouncement, announcement_id)) is not None
-        and row.link_id == link.id
-        and row.changes_state == READING
-    ]
-    for row in reading:
-        row.changes_state = FAILED
-        row.changes_error = row.changes_error or job.error_code or "common.internal"
-    if reading:
-        await events.publish(ctx, sync.UPDATED, {"program_id": link.program_id})
-
-
-# Not tried again: a reading that failed was paid for (M06 §7.1), and one that is cut off is
-# not read later (an announcement is read once, when the sync first keeps it, or when the user
-# asks to read it again).
-@job_handler("lms.announcement.read", max_attempts=1, listed=False, on_failure=_read_failed)
-async def read(ctx: JobCtx, payload: ReadPayload) -> ReadResult:
-    """Reads each announcement on its own and saves each one's import on its own, so one that
-    fails (the model's error, the monthly limit, a change that cannot be saved) leaves the
-    others; one that fails is kept as failed with its error code, which the sync status lists
-    for the user to read it again or ignore. Nothing is written until all are read, so the
-    database is not held while the model answers."""
-    link = await ctx.db.get(LmsCourseLink, payload.link_id)
-    total = len(payload.announcement_ids)
-    if link is None or link.user_id != ctx.user_id:
-        return ReadResult(sessions=0, skipped=total)
-    rows = [
-        row
-        for announcement_id in payload.announcement_ids
-        if (row := await ctx.db.get(LmsAnnouncement, announcement_id)) is not None
-        and row.link_id == link.id
-    ]
-    if not link.sync_enabled or not await reads_announcements(ctx):
-        await _not_read(ctx, link, rows)
-        return ReadResult(sessions=0, skipped=total)
-    found: list[tuple[LmsAnnouncement, list[NewItem]]] = []
-    failed: list[tuple[LmsAnnouncement, str]] = []
-    done: list[LmsAnnouncement] = []
-    read_before = await _read_before(ctx)
-    for row in rows:
-        if row.id in read_before:
-            continue  # read before
+    out: list[FoundChanges] = []
+    found: list[tuple[FoundChanges, LmsAnnouncement, list[NewItem]]] = []
+    for ref in dict.fromkeys(refs):
+        ext = ref.removeprefix("announcement:")
+        row = await ctx.db.scalar(
+            select(LmsAnnouncement).where(
+                LmsAnnouncement.link_id == link.id, LmsAnnouncement.external_id == ext
+            )
+        )
+        if row is None:
+            out.append(FoundChanges(ref=ref, status="not_found"))
+            continue
+        one = FoundChanges(ref=ref, title=row.title, status="nothing")
+        out.append(one)
+        if (session := before.get(row.id)) is not None:
+            one.status, one.import_id = "read_before", session.id
+            if session.status == "ready":
+                one.changes, one.review_url = session.items, _review_url(link, session.id)
+            continue
         try:
-            new = await _reading(ctx, link, row, background=not payload.asked)
+            new = await _reading(ctx, link, row, background=agent_current.background.get())
         except AppError as exc:  # the model's error, the monthly limit (M06 §7.1)
             log.info("lms_announcement_not_read", code=exc.code, announcement_id=row.id)
-            failed.append((row, exc.code))
-            continue
-        except Exception:
-            log.exception("lms_announcement_not_read", announcement_id=row.id)
-            failed.append((row, "common.internal"))
+            one.status, one.error_code = "failed", exc.code
             continue
         if new:
-            found.append((row, new))
-        else:
-            done.append(row)
-    asked = [row for row in rows if row.changes_state is not None]
-    if not found and not failed and not asked:
-        return ReadResult(sessions=0, skipped=total)
-    await hold(ctx, link)  # the first write, before the savepoints (`events.savepoint`)
-    saved = 0
-    for row, new in found:
+            found.append((one, row, new))
+    if found:
+        await hold(ctx, link)  # the first write, before the savepoints (`events.savepoint`)
+    for one, row, new in found:
         try:
             async with events.savepoint(ctx):
-                await _save(ctx, link, row, new)
+                session_id = await _save(ctx, link, row, new)
         except Exception:
             log.exception("lms_announcement_not_saved", announcement_id=row.id)
-            failed.append((row, "common.internal"))
+            one.status, one.error_code = "failed", "common.internal"
             continue
-        done.append(row)
-        saved += 1
-    for row in done:
-        row.changes_state = row.changes_error = None
-    for row, code in failed:
-        row.changes_state, row.changes_error = FAILED, code
-    for row in asked:
-        if row.changes_state == READING:  # read before by another reading: nothing to show
-            row.changes_state = row.changes_error = None
-    # The sync status changes: a failure to list, or a reading the user asked for is over.
-    await events.publish(ctx, sync.UPDATED, {"program_id": link.program_id})
-    return ReadResult(sessions=saved, skipped=total - saved)
-
-
-async def _not_read(ctx: Ctx, link: LmsCourseLink, rows: Sequence[LmsAnnouncement]) -> None:
-    """A reading that could not start (the course stopped syncing, reading was turned off):
-    the ones the user asked to read again are back as they were, failed."""
-    reading = [row for row in rows if row.changes_state == READING]
-    for row in reading:
-        row.changes_state = FAILED
-    if reading:
-        await events.publish(ctx, sync.UPDATED, {"program_id": link.program_id})
-
-
-# --- what the user does with one that could not be read ---------------------------------------
-
-
-async def _failed_rows(
-    ctx: Ctx, program_id: str, announcement_ids: Sequence[str] | None = None
-) -> list[tuple[LmsAnnouncement, LmsCourseLink]]:
-    """The Program's announcements not read, of courses that sync, while reading is on: one
-    that cannot be read now is not offered (a paused course's come back when it syncs again)."""
-    if not await reads_announcements(ctx):
-        return []
-    query = (
-        select(LmsAnnouncement, LmsCourseLink)
-        .join(LmsCourseLink, LmsCourseLink.id == LmsAnnouncement.link_id)
-        .where(
-            LmsAnnouncement.user_id == ctx.user_id,
-            LmsCourseLink.program_id == program_id,
-            LmsCourseLink.sync_enabled.is_(True),
-            LmsAnnouncement.changes_state.is_not(None),
-        )
-        .order_by(LmsAnnouncement.posted_at.desc())
-    )
-    if announcement_ids is not None:
-        query = query.where(LmsAnnouncement.id.in_(list(announcement_ids)))
-    return [(a, li) for a, li in (await ctx.db.execute(query)).all()]
-
-
-async def failed(ctx: Ctx, program_id: str) -> list[tuple[LmsAnnouncement, LmsCourseLink]]:
-    """The Program's announcements whose changes could not be read (failed, ignored, or being
-    read again), newest first."""
-    return await _failed_rows(ctx, program_id)
-
-
-async def read_again(ctx: Ctx, program_id: str, announcement_ids: Sequence[str]) -> int:
-    """Reads these again, each course's in one job: the user asked, so the monthly limit is
-    checked when it starts, not at each announcement. Each shows as being read until its job is
-    over."""
-    by_link: dict[str, list[LmsAnnouncement]] = {}
-    for row, link in await _failed_rows(ctx, program_id, announcement_ids):
-        if row.changes_state == READING:
-            continue
-        row.changes_state = READING
-        by_link.setdefault(link.id, []).append(row)
-    for link_id, rows in by_link.items():
-        await enqueue(
-            ctx,
-            "lms.announcement.read",
-            ReadPayload(link_id=link_id, announcement_ids=[r.id for r in rows], asked=True),
-        )
-    if by_link:
-        await events.publish(ctx, sync.UPDATED, {"program_id": program_id})
-    return sum(len(rows) for rows in by_link.values())
-
-
-async def ignore(ctx: Ctx, program_id: str, announcement_ids: Sequence[str]) -> int:
-    """Moves these to the ignored ones, like new assignments the user ignores: not asked about
-    again, and they can still be read again from there."""
-    rows = [
-        row
-        for row, _ in await _failed_rows(ctx, program_id, announcement_ids)
-        if row.changes_state == FAILED
-    ]
-    for row in rows:
-        row.changes_state = IGNORED
-    if rows:
-        await events.publish(ctx, sync.UPDATED, {"program_id": program_id})
-    return len(rows)
+        one.status, one.changes = "changes", len(new)
+        one.import_id, one.review_url = session_id, _review_url(link, session_id)
+    return FindChangesResult(announcements=out)

@@ -235,25 +235,16 @@ class SyncAnnouncement(BaseModel):
 
 
 class SyncAnnouncementUnread(BaseModel):
-    """A new announcement whose changes could not be read (M09 §4.7): the model's error, the
-    monthly AI limit. `failed` until the user reads it again or ignores it; `reading` while the
-    reading the user asked for runs; `ignored` among the ignored items, where it can still be read
-    again."""
+    """Kept for app versions up to 2.9, which read this list: announcements are now read by a
+    routine (M12 自动任务), whose failed runs the user runs again, so it is always empty."""
 
     announcement_id: str
     course_id: str
     course: str
-    title: str = Field(description="The announcement's title")
+    title: str
     posted_at: datetime | None
     state: Literal["failed", "ignored", "reading"]
-    error_code: str = Field(description="Why it could not be read, the last time")
-
-
-class SyncAnnouncementsInput(BaseModel):
-    program_id: Id = Field(description="Program id")
-    announcement_ids: list[Id] = Field(
-        min_length=1, max_length=200, description="Announcements listed in `announcements_unread`"
-    )
+    error_code: str
 
 
 class SyncStatus(BaseModel):
@@ -273,7 +264,9 @@ class SyncStatus(BaseModel):
         description="Announcements whose changes wait for review, newest first",
     )
     announcements_unread: list[SyncAnnouncementUnread] = Field(
-        description="New announcements whose changes could not be read, newest first",
+        default_factory=lambda: [],
+        deprecated=True,
+        description="Always empty; kept for app versions up to 2.9",
     )
     ignored: list[SyncItem]
     recent: list[SyncChange] = Field(description="What the sync changed lately, newest first")

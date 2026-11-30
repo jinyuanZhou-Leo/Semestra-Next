@@ -33,11 +33,6 @@ class LmsSettings(BaseModel):
         default=True,
         description="Finish an imported assignment's to-do when the platform shows it handed in",
     )
-    read_announcements: bool = Field(
-        default=True,
-        description="Read new announcements for changed deadlines, classes and events, and list "
-        "what they change for review (M09 §4.3); needs a model for reading documents",
-    )
     allow_writes: bool = Field(
         default=False,
         description="Let Semestra change things on the platform (marking announcements read)",
@@ -83,10 +78,6 @@ def interval(ctx: Ctx, cfg: LmsSettings) -> timedelta:
 
 async def writes_allowed(ctx: Ctx) -> bool:
     return (await account(ctx)).allow_writes
-
-
-async def reads_announcements(ctx: Ctx) -> bool:
-    return (await account(ctx)).read_announcements
 
 
 async def completes_submitted(ctx: Ctx) -> bool:

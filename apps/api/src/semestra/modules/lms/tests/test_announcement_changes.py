@@ -1,5 +1,6 @@
-"""Changed dates in new announcements (M09 §4.3): read in the background, offered for review as
-changes to the user's deadlines, classes and events, written only on commit."""
+"""Changed dates in announcements (M09 §4.3): read when asked (`lms.announcement.find_changes`,
+the tool of the preset routine on new announcements), offered for review as changes to the user's
+deadlines, classes and events, written only on commit."""
 
 import re
 from datetime import date
@@ -39,16 +40,12 @@ class Model:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.answers: dict[str, list[dict[str, Any]] | AppError] = {}
         self.shown: list[tuple[str, str]] = []  # (instructions, text)
-        # The month's cost reached the limit: every reading stops (M06 §7.1).
-        self.limit_reached = False
 
         async def available(ctx: Any, purpose: str) -> bool:
             return True
 
         async def extract(ctx: Any, purpose: str, schema: Any, **kw: Any) -> Any:
             assert purpose == "extraction"
-            if self.limit_reached:
-                raise AppError("ai.usage_limit_reached", 429)
             self.shown.append((kw["instructions"], kw["texts"][0].text))
             text: str = kw["texts"][0].text
             answer = next((a for t, a in self.answers.items() if text.startswith(t)), [])
@@ -95,13 +92,24 @@ async def _things(api: Api, program_id: str, term_id: str, course: str) -> dict[
 SAID = "Lab 3 is now due Monday at 11:59 pm. No lecture next Thursday. The midterm is in EX100."
 
 
+async def _find(api: Api, course: str, *posts: str, status: int = 200) -> dict[str, Any]:
+    """`lms.announcement.find_changes` on these announcements, by result."""
+    body = {"refs": [f"announcement:{p}" for p in posts]}
+    found = await api.call(
+        "POST", f"/courses/{course}/lms/announcements:find-changes", json=body, status=status
+    )
+    if status != 200:
+        return found
+    return {a["ref"].removeprefix("announcement:"): a for a in found["announcements"]}
+
+
 async def test_changes_are_offered_for_review_and_written_on_commit(
     api: Api, fake: FakeProvider, clock: Clock, model: Model
 ):
     board = Board(fake)
     program_id, term_id, course = await _course(api)
     ids = await _things(api, program_id, term_id, course)
-    await api.sync(program_id)  # the first read is quiet
+    await api.sync(program_id)
 
     clock.advance(hours=1)  # Thursday Jan 15, Toronto
     board.post("n1", "Lab 3 extension", clock.now, html=f"<p>{SAID}</p>")
@@ -120,9 +128,12 @@ async def test_changes_are_offered_for_review_and_written_on_commit(
         ]
     }  # fmt: skip
     status = await api.sync(program_id)
+    # The sync itself reads nothing: a routine on new announcements asks (M12 自动任务).
+    assert model.shown == []
+    assert status["announcements"] == []
 
-    # Each new announcement was read, with the course's items listed; one changing nothing
-    # makes no import.
+    found = await _find(api, course, "n1", "n2", "n9")
+    # Each was read, with the course's items listed; one changing nothing makes no import.
     assert len(model.shown) == 2
     [instructions] = [i for i, text in model.shown if text.startswith("Lab 3 extension")]
     for line in (
@@ -132,12 +143,19 @@ async def test_changes_are_offered_for_review_and_written_on_commit(
         "Thursday, 2026-01-15",
     ):
         assert line in instructions
-    [waiting] = status["announcements"]
-    assert (waiting["course_id"], waiting["title"], waiting["changes"]) == (
-        course, "Lab 3 extension", 3,
+    assert (found["n2"]["status"], found["n9"]["status"]) == ("nothing", "not_found")
+    changed = found["n1"]
+    assert (changed["status"], changed["changes"], changed["title"]) == (
+        "changes", 3, "Lab 3 extension",
+    )  # fmt: skip
+    session_id = changed["import_id"]
+    assert changed["review_url"] == f"/p/{program_id}/c/{course}?import={session_id}"
+    [waiting] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]
+    assert (waiting["session_id"], waiting["course_id"], waiting["changes"]) == (
+        session_id, course, 3,
     )  # fmt: skip
 
-    session = await api.call("GET", f"/imports/{waiting['session_id']}")
+    session = await api.call("GET", f"/imports/{session_id}")
     assert session["status"] == "ready"
     assert session["source_kind"] == "lms_announcement"
     items = {i["type"]: i for i in session["items"]}
@@ -155,10 +173,15 @@ async def test_changes_are_offered_for_review_and_written_on_commit(
     assert midterm["changes"] == {"location": {"old": "EX200", "new": "EX100", "apply": True}}
     assert all(i["issues"] == [] for i in session["items"])
 
+    # Asked again: not read again, the same import is given.
+    again = await _find(api, course, "n1")
+    assert (again["n1"]["status"], again["n1"]["import_id"]) == ("read_before", session_id)
+    assert len(model.shown) == 2
+
     # Nothing changed before the review is committed.
     book = await api.call("GET", f"/courses/{course}/assessments")
     assert book["items"][0]["due_date"] == "2026-01-23"
-    await api.commit(waiting["session_id"])
+    await api.commit(session_id)
     book = await api.call("GET", f"/courses/{course}/assessments")
     assert (book["items"][0]["due_date"], book["items"][0]["due_time"]) == (
         "2026-01-26",
@@ -172,160 +195,11 @@ async def test_changes_are_offered_for_review_and_written_on_commit(
     event = await api.call("GET", f"/events/{ids['midterm']}")
     assert (event["location"], event["start_at"]) == ("EX100", "2026-02-12T23:00:00Z")
     assert (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"] == []
+    after = await _find(api, course, "n1")
+    assert (after["n1"]["status"], after["n1"]["review_url"]) == ("read_before", None)
 
 
-async def test_one_announcement_not_read_leaves_the_others(
-    api: Api, fake: FakeProvider, clock: Clock, model: Model
-):
-    board = Board(fake)
-    program_id, term_id, course = await _course(api)
-    await _things(api, program_id, term_id, course)
-    await api.sync(program_id)
-
-    clock.advance(hours=1)
-    # Read newest first.
-    board.post("n1", "Lab 3 again", clock.now, html="<p>Lab 3 is now due Tuesday.</p>")
-    board.post("n2", "Lab 3 due Monday", clock.now, html="<p>Lab 3 is due Monday.</p>")
-    model.answers = {
-        "Lab 3 due Monday": AppError("ai.provider_error", 502),
-        "Lab 3 again": [
-            {"kind": _leaf("deadline"), "item": _leaf("A1"), "day_text": _leaf("Tuesday")}
-        ],
-    }
-    status = await api.sync(program_id)
-    [waiting] = status["announcements"]
-    assert waiting["title"] == "Lab 3 again"
-    assert len(model.shown) == 2
-    # The one not read is listed with why, not lost.
-    [unread] = status["announcements_unread"]
-    assert (unread["title"], unread["course_id"], unread["state"], unread["error_code"]) == (
-        "Lab 3 due Monday", course, "failed", "ai.provider_error",
-    )  # fmt: skip
-
-    # Discarded in the review: gone from the panel, and nothing changed.
-    await api.call("POST", f"/imports/{waiting['session_id']}:discard", json={})
-    assert (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"] == []
-
-    # Read again when the user asks: shown as being read until done, then what it changes
-    # waits for review.
-    model.answers["Lab 3 due Monday"] = [
-        {"kind": _leaf("deadline"), "item": _leaf("A1"), "day_text": _leaf("Monday"),
-         "shift": _leaf("later")}
-    ]  # fmt: skip
-    status = await _read_again(api, program_id, unread)
-    assert [u["state"] for u in status["announcements_unread"]] == ["reading"]
-    await api.run_jobs()
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
-    assert status["announcements_unread"] == []
-    assert [w["title"] for w in status["announcements"]] == ["Lab 3 due Monday"]
-
-
-async def _read_again(api: Api, program_id: str, unread: dict[str, Any]) -> dict[str, Any]:
-    body = {"announcement_ids": [unread["announcement_id"]]}
-    return await api.call(
-        "POST", f"/programs/{program_id}/lms/sync/announcements:read-again", json=body
-    )
-
-
-async def _not_read(api: Api, fake: FakeProvider, clock: Clock, model: Model) -> tuple[str, str]:
-    """A course whose announcement "Quiz moved" was not read: the monthly limit."""
-    board = Board(fake)
-    program_id, _, course = await _course(api)
-    await api.sync(program_id)
-    clock.advance(hours=1)
-    board.post("n1", "Quiz moved", clock.now, html="<p>The quiz moved to Friday.</p>")
-    model.limit_reached = True
-    await api.sync(program_id)
-    return program_id, course
-
-
-async def test_one_not_read_for_the_limit_is_read_when_the_user_asks_after_it(
-    api: Api, fake: FakeProvider, clock: Clock, model: Model
-):
-    program_id, _ = await _not_read(api, fake, clock, model)
-    [unread] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
-    assert (unread["state"], unread["error_code"]) == ("failed", "ai.usage_limit_reached")
-    assert model.shown == []
-    model.limit_reached = False  # raised, or a new month
-    await _read_again(api, program_id, unread)
-    await api.run_jobs()
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
-    assert status["announcements_unread"] == []  # read: it changes nothing
-    assert len(model.shown) == 1
-
-
-async def test_one_not_read_can_be_ignored_and_read_again_later(
-    api: Api, fake: FakeProvider, clock: Clock, model: Model
-):
-    program_id, _ = await _not_read(api, fake, clock, model)
-    [unread] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
-    body = {"announcement_ids": [unread["announcement_id"]]}
-    status = await api.call(
-        "POST", f"/programs/{program_id}/lms/sync/announcements:ignore", json=body
-    )
-    # Among the ignored, like an ignored new assignment, and never read on its own.
-    assert [u["state"] for u in status["announcements_unread"]] == ["ignored"]
-    clock.advance(hours=1)
-    model.limit_reached = False
-    await api.sync(program_id)
-    assert model.shown == []
-    await _read_again(api, program_id, unread)
-    await api.run_jobs()
-    assert (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"] == []
-    assert len(model.shown) == 1
-
-
-async def test_a_reading_again_that_ends_failed_is_not_left_being_read(
-    api: Api, fake: FakeProvider, clock: Clock, model: Model, monkeypatch: pytest.MonkeyPatch
-):
-    program_id, _ = await _not_read(api, fake, clock, model)
-    [unread] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
-    model.limit_reached = False
-    model.answers["Quiz moved"] = [
-        {"kind": _leaf("new_event"), "title": _leaf("Quiz"), "day_text": _leaf("next Friday")}
-    ]
-
-    async def broken(*_: Any) -> None:
-        raise RuntimeError("the job ends outside one announcement's reading")
-
-    monkeypatch.setattr(announcement_changes, "hold", broken)
-    await _read_again(api, program_id, unread)
-    await api.run_jobs()
-    [after] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
-    # Failed again, with its reason, to read again or ignore.
-    assert (after["state"], after["error_code"]) == ("failed", "ai.usage_limit_reached")
-
-
-async def test_ones_not_read_are_offered_only_while_they_can_be_read(
-    api: Api, fake: FakeProvider, clock: Clock, model: Model
-):
-    program_id, course = await _not_read(api, fake, clock, model)
-
-    async def unread() -> list[dict[str, Any]]:
-        return (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
-
-    [listed] = await unread()
-    # A paused course's are not offered, and come back as they were when it syncs again.
-    await api.call("PATCH", f"/courses/{course}/lms-link", json={"sync_enabled": False})
-    assert await unread() == []
-    await api.call("PATCH", f"/courses/{course}/lms-link", json={"sync_enabled": True})
-    assert [u["state"] for u in await unread()] == ["failed"]
-    # Nor while reading announcements is turned off.
-    await api.call("PATCH", "/me/settings/lms", json={"values": {"read_announcements": False}})
-    assert await unread() == []
-    await api.call("PATCH", "/me/settings/lms", json={"values": {"read_announcements": True}})
-    # Reading turned off before the job ran: it is back as it was, not gone.
-    await _read_again(api, program_id, listed)
-    await api.call("PATCH", "/me/settings/lms", json={"values": {"read_announcements": False}})
-    await api.run_jobs()
-    await api.call("PATCH", "/me/settings/lms", json={"values": {"read_announcements": True}})
-    assert [(u["state"], u["error_code"]) for u in await unread()] == [
-        ("failed", "ai.usage_limit_reached")
-    ]
-    assert model.shown == []
-
-
-async def test_one_announcement_not_saved_leaves_the_others(
+async def test_one_announcement_not_read_or_not_saved_leaves_the_others(
     api: Api, fake: FakeProvider, clock: Clock, model: Model, monkeypatch: pytest.MonkeyPatch
 ):
     board = Board(fake)
@@ -336,21 +210,35 @@ async def test_one_announcement_not_saved_leaves_the_others(
     clock.advance(hours=1)
     board.post("n1", "Lab 3 again", clock.now, html="<p>Lab 3 is now due Tuesday.</p>")
     board.post("n2", "Lab 3 due Monday", clock.now, html="<p>Lab 3 is due Monday.</p>")
+    board.post("n3", "Quiz moved", clock.now, html="<p>The quiz is due Monday.</p>")
     deadline = {"kind": _leaf("deadline"), "item": _leaf("A1")}
     model.answers = {
         "Lab 3 again": [deadline | {"day_text": _leaf("Tuesday")}],
-        "Lab 3 due Monday": [deadline | {"day_text": _leaf("Monday")}],
+        "Lab 3 due Monday": AppError("ai.provider_error", 502),
+        "Quiz moved": [deadline | {"day_text": _leaf("Monday")}],
     }
     save = announcement_changes._save
 
-    async def failing(ctx: Any, link: Any, row: Any, new: Any) -> None:
-        await save(ctx, link, row, new)
-        if row.title == "Lab 3 due Monday":
+    async def failing(ctx: Any, link: Any, row: Any, new: Any) -> str:
+        session_id = await save(ctx, link, row, new)
+        if row.title == "Quiz moved":
             raise RuntimeError("cannot save")
+        return session_id
 
     monkeypatch.setattr(announcement_changes, "_save", failing)
-    [waiting] = (await api.sync(program_id))["announcements"]
+    await api.sync(program_id)
+    found = await _find(api, course, "n1", "n2", "n3")
+    assert {k: (v["status"], v["error_code"]) for k, v in found.items()} == {
+        "n1": ("changes", None),
+        "n2": ("failed", "ai.provider_error"),
+        "n3": ("failed", "common.internal"),
+    }
+    [waiting] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]
     assert waiting["title"] == "Lab 3 again"
+    # One that failed is read when asked again.
+    model.answers["Lab 3 due Monday"] = []
+    again = await _find(api, course, "n2")
+    assert again["n2"]["status"] == "nothing"
 
 
 async def test_a_change_is_not_written_over_a_newer_value(
@@ -372,7 +260,8 @@ async def test_a_change_is_not_written_over_a_newer_value(
              "class_day_text": _leaf("next Thursday")},
         ]
     }  # fmt: skip
-    [waiting] = (await api.sync(program_id))["announcements"]
+    await api.sync(program_id)
+    session_id = (await _find(api, course, "n1"))["n1"]["import_id"]
     # While the review waits, the user moves Lab 3 and that lecture themselves.
     await api.call("PATCH", f"/assessments/{ids['lab']}", json={"due_date": "2026-01-30"})
     await api.call(
@@ -381,8 +270,8 @@ async def test_a_change_is_not_written_over_a_newer_value(
         json={"kind": "moved", "new_date": "2026-01-23"},
     )
 
-    await api.commit(waiting["session_id"])
-    session = await api.call("GET", f"/imports/{waiting['session_id']}")
+    await api.commit(session_id)
+    session = await api.call("GET", f"/imports/{session_id}")
     items = {i["type"]: i for i in session["items"]}
     assert items["assessment_patch"]["result"]["error_code"] == "import.changed_since_read"
     assert items["class_change"]["result"]["error_code"] == "import.changed_since_read"
@@ -400,10 +289,10 @@ async def test_a_change_is_not_written_over_a_newer_value(
     change = {"old": "2026-01-30", "new": "2026-01-26", "apply": True}
     await api.call(
         "PATCH",
-        f"/imports/{waiting['session_id']}/items/{item['id']}",
+        f"/imports/{session_id}/items/{item['id']}",
         json={"data": {"changes": {"due_date": change}}},
     )
-    session = await api.call("GET", f"/imports/{waiting['session_id']}")
+    session = await api.call("GET", f"/imports/{session_id}")
     [kept] = [i for i in session["items"] if i["id"] == item["id"]]
     assert kept["data"]["changes"]["due_date"]["old"] == "2026-01-23"
 
@@ -421,7 +310,9 @@ async def test_waiting_until_reviewed_or_the_program_is_unbound(
     model.answers = {
         "Lab 3": [{"kind": _leaf("deadline"), "item": _leaf("A1"), "day_text": _leaf("Monday")}]
     }
-    [waiting] = (await api.sync(program_id))["announcements"]
+    await api.sync(program_id)
+    await _find(api, course, "n1")
+    [waiting] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]
     # Still waiting when the course stops syncing, or is unlinked.
     await api.call("PATCH", f"/courses/{course}/lms-link", json={"sync_enabled": False})
     assert len((await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]) == 1
@@ -430,34 +321,13 @@ async def test_waiting_until_reviewed_or_the_program_is_unbound(
     assert listed["course"] == waiting["course"] != ""
     session = await api.call("GET", f"/imports/{waiting['session_id']}")
     assert session["status"] == "ready"
+    # An unlinked course's announcements are not read.
+    error = await _find(api, course, "n1", status=409)
+    assert error["error"]["code"] == "lms.course_not_linked"
 
     await api.call("DELETE", f"/programs/{program_id}/lms-binding")
     session = await api.call("GET", f"/imports/{waiting['session_id']}")
     assert session["status"] == "discarded"
-
-
-async def test_not_read_when_turned_off_or_without_a_model(
-    api: Api, fake: FakeProvider, clock: Clock, model: Model, monkeypatch: pytest.MonkeyPatch
-):
-    board = Board(fake)
-    program_id, _, _ = await _course(api)
-    await api.sync(program_id)
-
-    await api.call("PATCH", "/me/settings/lms", json={"values": {"read_announcements": False}})
-    clock.advance(hours=1)
-    board.post("n1", "Quiz moved", clock.now, html="<p>The quiz moved to Friday.</p>")
-    assert (await api.sync(program_id))["announcements"] == []
-
-    await api.call("PATCH", "/me/settings/lms", json={"values": {"read_announcements": True}})
-
-    async def unavailable(ctx: Any, purpose: str) -> bool:
-        return False
-
-    monkeypatch.setattr(ai, "available", unavailable)
-    clock.advance(hours=1)
-    board.post("n2", "Lab moved", clock.now, html="<p>The lab moved to Friday.</p>")
-    assert (await api.sync(program_id))["announcements"] == []
-    assert model.shown == []
 
 
 def _read(*changes: dict[str, Any]) -> AnnouncementChanges:
@@ -554,7 +424,10 @@ async def test_the_same_new_event_in_two_courses_makes_one_in_each(
              "start_time": _leaf("18:00")}
         ]
     }  # fmt: skip
-    waiting = (await api.sync(program_id))["announcements"]
+    await api.sync(program_id)
+    await _find(api, first, "n1")
+    await _find(api, second, "n2")
+    waiting = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]
     assert {w["course_id"] for w in waiting} == {first, second}
     for w in waiting:
         await api.commit(w["session_id"])
@@ -586,6 +459,7 @@ async def test_a_course_with_many_assignments_still_lists_its_classes_and_events
     clock.advance(hours=1)
     board.post("n1", "No lecture", clock.now, html="<p>No lecture next Thursday.</p>")
     await api.sync(program_id)
+    await _find(api, course, "n1")
     [(instructions, _)] = model.shown
     listed = [line for line in instructions.splitlines() if re.match(r"- [ATCEL]\d+: ", line)]
     assert len(listed) == announcement_changes.MAX_CANDIDATES

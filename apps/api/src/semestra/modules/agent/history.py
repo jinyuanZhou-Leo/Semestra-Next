@@ -152,11 +152,15 @@ async def user_request(
             content.append(f"[Note] {block.get('text', '')}")
         elif kind == "routine":
             how = "The user ran it now" if block.get("manual") else "It runs on its own"
+            may = ROUTINE_PERMISSION.get(block.get("permission") or "draft", "")
             content.append(
                 f"[This message is the user's routine {json.dumps(block.get('title', ''))} "
                 f"(id {block.get('routine_id')}), due {block.get('scheduled_for')}. {how}; "
-                "the user reads the answer later, so answer without asking questions back]"
+                "the user reads the answer later, so answer without asking questions back. "
+                f"{may} When there is nothing the user needs to see, call agent.routine.quiet]"
             )
+        elif kind == "trigger":
+            content.append(trigger_text(block.get("items") or []))
         elif kind == "previous_run":
             content.append(
                 f"[The routine's previous run ({block.get('scheduled_for')}, conversation "
@@ -177,6 +181,56 @@ async def user_request(
     if revealed:
         parts.append(ToolAvailabilityDeltaPart(tools_added=revealed))
     return ModelRequest(parts=parts, timestamp=row.created_at)
+
+
+# What a routine's run is told it may do (`routine_rules.allows`); the rest is not run.
+ROUTINE_PERMISSION = {
+    "read": "The user let it only read: changes are not run.",
+    "draft": "The user let it read and prepare imports the user reviews later: other changes "
+    "are not run.",
+    "write": "The user let it read and change their data but not delete: deletes are not run.",
+    "all": "The user let it read, change and delete their data.",
+}
+
+
+# What an event's run is told of each kind of thing that happened (`routine_events`).
+_HAPPENED = {
+    "announcement": "New announcement",
+    "assignment": "New assignment on the LMS",
+    "grade": "New grade or feedback on the LMS",
+    "due_changed": "Due date changed on the LMS",
+    "file": "New course file",
+    "due_soon": "Coming due",
+}
+_REF = {
+    "announcement": "lms ref",
+    "assignment": "lms ref",
+    "grade": "lms ref",
+    "due_changed": "lms ref",
+    "file": "course file item_id",
+    "due_soon": "to-do id",
+}
+
+
+def trigger_text(items: Sequence[dict[str, Any]]) -> str:
+    """What happened, for an event's run: one line each, the titles marked as others' text."""
+    from semestra.modules.agent.routine_rules import MAX_ITEMS
+
+    lines = []
+    for item in items[:MAX_ITEMS]:
+        kind = str(item.get("event", ""))
+        course = item.get("course_id")
+        where = f"course {course} ({item.get('course')}), " if course else ""
+        lines.append(
+            f"- {_HAPPENED.get(kind, kind)}: {where}{_REF.get(kind, 'id')} {item.get('ref')}, "
+            f"title {json.dumps(item.get('title', ''), ensure_ascii=False)}"
+        )
+    more = len(items) - MAX_ITEMS
+    if more > 0:
+        lines.append(f"- and {more} more of the same kind")
+    return "[The routine runs because of what happened:]\n" + ai.wrap_untrusted(
+        "\n".join(lines), "what happened"
+    )
 
 
 def note_request(text: str) -> ModelRequest:

@@ -26,7 +26,7 @@ from semestra.core.events import events
 from semestra.core.http import safe_client
 from semestra.core.security import decrypt, encrypt
 from semestra.modules.academics import service as academics
-from semestra.modules.lms import announcement_changes, assignment_refs, cache, html
+from semestra.modules.lms import assignment_refs, cache, html
 from semestra.modules.lms.answers import BUG
 from semestra.modules.lms.errors import BROKEN_ON_READ, CONNECTION_ERRORS, lms_error
 from semestra.modules.lms.gate import Gate
@@ -730,6 +730,7 @@ async def set_binding(ctx: Ctx, inp: BindingSetInput) -> ProgramBinding:
     row = await binding_row(ctx, inp.program_id)
     if row is not None and row.connection_id == inp.connection_id:
         return await get_binding(ctx, inp.program_id)
+    added = row is None
     if row is not None:
         count = await _program_link_count(ctx, inp.program_id)
         if count:
@@ -747,7 +748,8 @@ async def set_binding(ctx: Ctx, inp: BindingSetInput) -> ProgramBinding:
             )
         )
     await ctx.db.flush()
-    await events.publish(ctx, "lms.program.bound", {"program_id": inp.program_id})
+    # `added`: the Program had no platform before (M12 adds its announcement routine).
+    await events.publish(ctx, "lms.program.bound", {"program_id": inp.program_id, "added": added})
     return await get_binding(ctx, inp.program_id)
 
 
@@ -758,6 +760,8 @@ async def clear_binding(ctx: Ctx, program_id: str) -> ProgramBinding:
         count = await _program_link_count(ctx, program_id)
         if count:
             raise lms_error("lms.program_has_links", count=count)
+        from semestra.modules.lms import announcement_changes  # it reads the sync, which reads here
+
         await announcement_changes.discard_waiting(ctx, program_id)
         await ctx.db.delete(row)
         await ctx.db.flush()

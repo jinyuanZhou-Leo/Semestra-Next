@@ -42,26 +42,13 @@ export function formatValue(field: string, value: unknown): string {
 
 /**
  * What waits for the user in the sync (M09 §4.1): the questions about assignments, and the
- * announcements whose changes wait for review or could not be read (§4.7; not the ignored ones
- * or the ones being read again).
+ * announcements whose changes wait for review (§4.3).
  */
 export function waitingCount(status: {
   pending: readonly SyncItem[]
   announcements: readonly unknown[]
-  announcements_unread: readonly { state: string }[]
 }): number {
-  return (
-    pendingCount(status.pending) +
-    status.announcements.length +
-    status.announcements_unread.filter((a) => a.state === 'failed').length
-  )
-}
-
-/** Why an announcement's changes were not read: the monthly AI limit, or any other error. */
-export function unreadReason(errorCode: string): string {
-  return errorCode === 'ai.usage_limit_reached'
-    ? m.lms_sync_announcement_unread_limit()
-    : m.lms_sync_announcement_unread_failed()
+  return pendingCount(status.pending) + status.announcements.length
 }
 
 export function pendingCount(items: readonly SyncItem[]): number {

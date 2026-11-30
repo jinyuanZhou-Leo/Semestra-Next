@@ -75,7 +75,7 @@ export type AgentMessageOut = {
     /**
      * Content
      *
-     * Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, proposal_ref, citation, note, routine, previous_run.
+     * Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, proposal_ref, citation, note, routine, previous_run, trigger.
      */
     content: Array<{
         [key: string]: unknown;
@@ -4769,6 +4769,38 @@ export type EventFields = {
 };
 
 /**
+ * EventTrigger
+ *
+ * What a routine runs on instead of a schedule (M12 自动任务 · 事件触发).
+ */
+export type EventTrigger = {
+    /**
+     * Kind
+     *
+     * announcement: new announcements; assignment: new assignments on the learning platform; grade: new grades or teacher feedback there; due_changed: an assignment's due date changed there; file: course files the user uploads or the platform adds; due_soon: open to-dos (assessments' too) coming due within `lead`
+     */
+    kind: 'announcement' | 'assignment' | 'grade' | 'due_changed' | 'file' | 'due_soon';
+    /**
+     * Course Ids
+     *
+     * Only these courses; null for every course of the Program
+     */
+    course_ids?: Array<string> | null;
+    /**
+     * Inbox
+     *
+     * due_soon with course_ids: also the to-dos that belong to no course
+     */
+    inbox?: boolean;
+    /**
+     * Lead
+     *
+     * due_soon only: how long before
+     */
+    lead?: '1h' | '3h' | '1d' | '2d' | '7d' | null;
+};
+
+/**
  * EventType
  */
 export type EventType = {
@@ -5465,6 +5497,28 @@ export type FilesUsageGet = {
 };
 
 /**
+ * FindChangesInputBody
+ */
+export type FindChangesInputBody = {
+    /**
+     * Refs
+     *
+     * The announcements, as `announcement:<id>` (a routine's trigger `ref`, or lms.content.read's)
+     */
+    refs: Array<string>;
+};
+
+/**
+ * FindChangesResult
+ */
+export type FindChangesResult = {
+    /**
+     * Announcements
+     */
+    announcements: Array<FoundChanges>;
+};
+
+/**
  * Folder
  */
 export type Folder = {
@@ -5613,6 +5667,48 @@ export type FolderUpdateInputBody = {
      * Move under this folder; null moves it to the course root
      */
     parent_id?: string | null;
+};
+
+/**
+ * FoundChanges
+ */
+export type FoundChanges = {
+    /**
+     * Ref
+     *
+     * As asked: `announcement:<id>`
+     */
+    ref: string;
+    /**
+     * Title
+     */
+    title?: string | null;
+    /**
+     * Status
+     *
+     * changes: what it changes waits for review at `review_url`; nothing: it changes no deadline, class or event; read_before: read before, its import (if any) is `import_id`; not_found: no such announcement of the course; failed: see `error_code`
+     */
+    status: 'changes' | 'nothing' | 'read_before' | 'not_found' | 'failed';
+    /**
+     * Changes
+     *
+     * How many changes wait for review
+     */
+    changes?: number;
+    /**
+     * Import Id
+     */
+    import_id?: string | null;
+    /**
+     * Review Url
+     *
+     * Where the user reviews them (an app link), while they wait
+     */
+    review_url?: string | null;
+    /**
+     * Error Code
+     */
+    error_code?: string | null;
 };
 
 /**
@@ -9397,6 +9493,58 @@ export type PreferencesUpdateInputBody = {
 };
 
 /**
+ * PresetList
+ */
+export type PresetList = {
+    /**
+     * Items
+     */
+    items: Array<PresetOut>;
+};
+
+/**
+ * PresetOut
+ */
+export type PresetOut = {
+    /**
+     * Id
+     */
+    id: 'announcement_changes' | 'daily_plan' | 'weekly_review' | 'grade_insight' | 'assignment_brief' | 'due_check';
+    /**
+     * Title
+     *
+     * The name a routine added from it gets
+     */
+    title: string;
+    /**
+     * Description
+     *
+     * What it does, in a sentence (for the user)
+     */
+    description: string;
+    /**
+     * Prompt
+     *
+     * The prompt a routine added from it gets
+     */
+    prompt: string;
+    /**
+     * References
+     *
+     * The skill its prompt starts with (`/<label>`), as a routine's `references`
+     */
+    references: Array<MessageReference>;
+    schedule: Schedule | null;
+    event: EventTrigger | null;
+    /**
+     * Permission
+     *
+     * What a routine added from it may do
+     */
+    permission: 'read' | 'draft' | 'write' | 'all';
+};
+
+/**
  * ProcessingFile
  */
 export type ProcessingFile = {
@@ -10393,9 +10541,25 @@ export type RoutineCreateInputBody = {
      */
     references?: Array<MessageReference>;
     /**
-     * When it runs, in the Program's time zone
+     * When it runs, in the Program's time zone (or `event`)
      */
-    schedule: Schedule;
+    schedule?: Schedule | null;
+    /**
+     * Or what it runs on: something that happens
+     */
+    event?: EventTrigger | null;
+    /**
+     * Preset
+     *
+     * The preset it is added from (agent.preset.list)
+     */
+    preset?: 'announcement_changes' | 'daily_plan' | 'weekly_review' | 'grade_insight' | 'assignment_brief' | 'due_check' | null;
+    /**
+     * Permission
+     *
+     * What its runs may do on their own: `read` only reads; `draft` also prepares imports the user reviews; `write` also changes data, never deletes; `all` may also delete. A run never asks: what this does not allow is not run, and the run lists it.
+     */
+    permission?: 'read' | 'draft' | 'write' | 'all';
     /**
      * Enabled
      *
@@ -10438,7 +10602,26 @@ export type RoutineOut = {
      * References
      */
     references: Array<MessageReference>;
-    schedule: Schedule;
+    /**
+     * When it runs; null for an event's routine
+     */
+    schedule: Schedule | null;
+    /**
+     * What it runs on; null for a scheduled one
+     */
+    event: EventTrigger | null;
+    /**
+     * Preset
+     *
+     * The preset it was added from
+     */
+    preset: 'announcement_changes' | 'daily_plan' | 'weekly_review' | 'grade_insight' | 'assignment_brief' | 'due_check' | null;
+    /**
+     * Permission
+     *
+     * What its runs may do on their own: `read` only reads; `draft` also prepares imports the user reviews; `write` also changes data, never deletes; `all` may also delete. A run never asks: what this does not allow is not run, and the run lists it.
+     */
+    permission: 'read' | 'draft' | 'write' | 'all';
     /**
      * Enabled
      */
@@ -10497,15 +10680,27 @@ export type RoutineRunOut = {
     /**
      * Status
      *
-     * `waiting`: it ran and Sem waits for the user to confirm a change
+     * `queued`: an event's run gathering what else happens before it starts; `quiet`: Sem found nothing to tell
      */
-    status: 'running' | 'done' | 'waiting' | 'failed' | 'skipped' | 'missed';
+    status: 'queued' | 'running' | 'done' | 'quiet' | 'failed' | 'skipped' | 'missed';
+    /**
+     * Trigger
+     *
+     * What an event's run is about
+     */
+    trigger: Array<TriggerItem> | null;
     /**
      * Reason
      *
      * Error code of a failed or skipped run
      */
     reason: string | null;
+    /**
+     * Skipped
+     *
+     * Capabilities the run wanted but the routine's permission does not allow
+     */
+    skipped: Array<string>;
     /**
      * Session Id
      */
@@ -10545,9 +10740,19 @@ export type RoutineUpdateInputBody = {
      */
     references?: Array<MessageReference> | null;
     /**
-     * New schedule
+     * New schedule (an event's routine becomes a scheduled one)
      */
     schedule?: Schedule | null;
+    /**
+     * New event (a scheduled routine becomes an event's one)
+     */
+    event?: EventTrigger | null;
+    /**
+     * Permission
+     *
+     * What its runs may do on their own: `read` only reads; `draft` also prepares imports the user reviews; `write` also changes data, never deletes; `all` may also delete. A run never asks: what this does not allow is not run, and the run lists it.
+     */
+    permission?: 'read' | 'draft' | 'write' | 'all' | null;
     /**
      * Enabled
      *
@@ -11451,7 +11656,7 @@ export type SessionRecorded = {
 /**
  * SessionRoutine
  *
- * The routine run a conversation is (M12 定时任务).
+ * The routine run a conversation is (M12 自动任务).
  */
 export type SessionRoutine = {
     /**
@@ -12275,10 +12480,8 @@ export type SyncAnnouncement = {
 /**
  * SyncAnnouncementUnread
  *
- * A new announcement whose changes could not be read (M09 §4.7): the model's error, the
- * monthly AI limit. `failed` until the user reads it again or ignores it; `reading` while the
- * reading the user asked for runs; `ignored` among the ignored items, where it can still be read
- * again.
+ * Kept for app versions up to 2.9, which read this list: announcements are now read by a
+ * routine (M12 自动任务), whose failed runs the user runs again, so it is always empty.
  */
 export type SyncAnnouncementUnread = {
     /**
@@ -12295,8 +12498,6 @@ export type SyncAnnouncementUnread = {
     course: string;
     /**
      * Title
-     *
-     * The announcement's title
      */
     title: string;
     /**
@@ -12309,22 +12510,8 @@ export type SyncAnnouncementUnread = {
     state: 'failed' | 'ignored' | 'reading';
     /**
      * Error Code
-     *
-     * Why it could not be read, the last time
      */
     error_code: string;
-};
-
-/**
- * SyncAnnouncementsInputBody
- */
-export type SyncAnnouncementsInputBody = {
-    /**
-     * Announcement Ids
-     *
-     * Announcements listed in `announcements_unread`
-     */
-    announcement_ids: Array<string>;
 };
 
 /**
@@ -12850,9 +13037,11 @@ export type SyncStatus = {
     /**
      * Announcements Unread
      *
-     * New announcements whose changes could not be read, newest first
+     * Always empty; kept for app versions up to 2.9
+     *
+     * @deprecated
      */
-    announcements_unread: Array<SyncAnnouncementUnread>;
+    announcements_unread?: Array<SyncAnnouncementUnread>;
     /**
      * Ignored
      */
@@ -14398,6 +14587,50 @@ export type TokenPair = {
      * Access token lifetime in seconds
      */
     expires_in: number;
+};
+
+/**
+ * TriggerItem
+ *
+ * Something that happened, for an event's run.
+ */
+export type TriggerItem = {
+    /**
+     * Event
+     *
+     * The routine's event kind (`EventTrigger.kind`)
+     */
+    event: string;
+    /**
+     * Course Id
+     */
+    course_id: string | null;
+    /**
+     * Course
+     *
+     * The course's short name when it happened
+     */
+    course: string | null;
+    /**
+     * Ref
+     *
+     * What it is: an LMS ref (`announcement:…`, `assignment:…`), a course file's item id, or a to-do's id
+     */
+    ref: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Url
+     *
+     * Where it opens in the app
+     */
+    url: string;
+    /**
+     * At
+     */
+    at: string;
 };
 
 /**
@@ -18423,6 +18656,38 @@ export type AgentPreferenceUpdateResponses = {
 
 export type AgentPreferenceUpdateResponse = AgentPreferenceUpdateResponses[keyof AgentPreferenceUpdateResponses];
 
+export type AgentPresetListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Locale
+         *
+         * The language to write them in; the user's own by default
+         */
+        locale?: 'en' | 'zh-CN' | null;
+    };
+    url: '/agent/routine-presets';
+};
+
+export type AgentPresetListErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type AgentPresetListError = AgentPresetListErrors[keyof AgentPresetListErrors];
+
+export type AgentPresetListResponses = {
+    /**
+     * Successful Response
+     */
+    200: PresetList;
+};
+
+export type AgentPresetListResponse = AgentPresetListResponses[keyof AgentPresetListResponses];
+
 export type AgentRoutineListData = {
     body?: never;
     path?: never;
@@ -18575,6 +18840,38 @@ export type AgentRoutineUpdateResponses = {
 };
 
 export type AgentRoutineUpdateResponse = AgentRoutineUpdateResponses[keyof AgentRoutineUpdateResponses];
+
+export type AgentRoutineRunAgainData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         *
+         * Run id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/agent/routine-runs/{id}:again';
+};
+
+export type AgentRoutineRunAgainErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type AgentRoutineRunAgainError = AgentRoutineRunAgainErrors[keyof AgentRoutineRunAgainErrors];
+
+export type AgentRoutineRunAgainResponses = {
+    /**
+     * Successful Response
+     */
+    200: RunStarted;
+};
+
+export type AgentRoutineRunAgainResponse = AgentRoutineRunAgainResponses[keyof AgentRoutineRunAgainResponses];
 
 export type AgentRoutineRunListData = {
     body?: never;
@@ -22391,6 +22688,38 @@ export type LmsActivityListResponses = {
 
 export type LmsActivityListResponse = LmsActivityListResponses[keyof LmsActivityListResponses];
 
+export type LmsAnnouncementFindChangesData = {
+    body: FindChangesInputBody;
+    path: {
+        /**
+         * Course Id
+         *
+         * Course id (must be linked)
+         */
+        course_id: string;
+    };
+    query?: never;
+    url: '/courses/{course_id}/lms/announcements:find-changes';
+};
+
+export type LmsAnnouncementFindChangesErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type LmsAnnouncementFindChangesError = LmsAnnouncementFindChangesErrors[keyof LmsAnnouncementFindChangesErrors];
+
+export type LmsAnnouncementFindChangesResponses = {
+    /**
+     * Successful Response
+     */
+    200: FindChangesResult;
+};
+
+export type LmsAnnouncementFindChangesResponse = LmsAnnouncementFindChangesResponses[keyof LmsAnnouncementFindChangesResponses];
+
 export type LmsAnnouncementListData = {
     body?: never;
     path: {
@@ -24117,70 +24446,6 @@ export type LmsSyllabusImportResponses = {
 };
 
 export type LmsSyllabusImportResponse = LmsSyllabusImportResponses[keyof LmsSyllabusImportResponses];
-
-export type LmsSyncAnnouncementIgnoreData = {
-    body: SyncAnnouncementsInputBody;
-    path: {
-        /**
-         * Program Id
-         *
-         * Program id
-         */
-        program_id: string;
-    };
-    query?: never;
-    url: '/programs/{program_id}/lms/sync/announcements:ignore';
-};
-
-export type LmsSyncAnnouncementIgnoreErrors = {
-    /**
-     * Default Response
-     */
-    default: ErrorResponse;
-};
-
-export type LmsSyncAnnouncementIgnoreError = LmsSyncAnnouncementIgnoreErrors[keyof LmsSyncAnnouncementIgnoreErrors];
-
-export type LmsSyncAnnouncementIgnoreResponses = {
-    /**
-     * Successful Response
-     */
-    200: SyncStatus;
-};
-
-export type LmsSyncAnnouncementIgnoreResponse = LmsSyncAnnouncementIgnoreResponses[keyof LmsSyncAnnouncementIgnoreResponses];
-
-export type LmsSyncAnnouncementReadAgainData = {
-    body: SyncAnnouncementsInputBody;
-    path: {
-        /**
-         * Program Id
-         *
-         * Program id
-         */
-        program_id: string;
-    };
-    query?: never;
-    url: '/programs/{program_id}/lms/sync/announcements:read-again';
-};
-
-export type LmsSyncAnnouncementReadAgainErrors = {
-    /**
-     * Default Response
-     */
-    default: ErrorResponse;
-};
-
-export type LmsSyncAnnouncementReadAgainError = LmsSyncAnnouncementReadAgainErrors[keyof LmsSyncAnnouncementReadAgainErrors];
-
-export type LmsSyncAnnouncementReadAgainResponses = {
-    /**
-     * Successful Response
-     */
-    200: SyncStatus;
-};
-
-export type LmsSyncAnnouncementReadAgainResponse = LmsSyncAnnouncementReadAgainResponses[keyof LmsSyncAnnouncementReadAgainResponses];
 
 export type LmsSyncChangeReapplyData = {
     body?: never;

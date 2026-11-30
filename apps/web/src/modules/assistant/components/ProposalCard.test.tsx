@@ -103,3 +103,14 @@ test('rows named by their data (a folder) show that name, one row each', () => {
   expect(terms).toEqual(['Lectures', 'Past exams'])
   expect(rows()).toEqual(['Lecture 3.pdf, Lecture 4.pdf', 'Midterm 2023.pdf'])
 })
+
+test('a routine given full access says so in red, with what it means', () => {
+  render(
+    <ProposalChanges
+      proposal={proposal({ changes: [{ field: 'permission', before: 'read', after: 'all' }] })}
+    />,
+  )
+  expect(rows()).toEqual(['Read onlyFull access'])
+  expect(screen.getByText('Full access')).toHaveClass('text-destructive')
+  expect(screen.getByText(/can change and delete your data without asking/)).toBeInTheDocument()
+})

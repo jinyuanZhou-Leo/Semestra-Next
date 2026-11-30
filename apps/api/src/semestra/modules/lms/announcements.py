@@ -31,7 +31,7 @@ from semestra.core.context import Ctx, run_as_system
 from semestra.core.errors import AppError
 from semestra.core.events import events, spawn
 from semestra.modules.files import sources as files
-from semestra.modules.lms import announcement_changes, html, service
+from semestra.modules.lms import html, service
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import (
     LmsAnnouncement,
@@ -154,8 +154,6 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) 
     # The first read also changes what the lists say (no longer "not read yet").
     if changed or first:
         await _updated(ctx, link)
-    if posted:
-        await announcement_changes.queue(ctx, link, posted)
     return result
 
 

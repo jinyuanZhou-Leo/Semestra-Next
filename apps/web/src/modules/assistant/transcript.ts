@@ -1,4 +1,9 @@
-import type { AgentMessageOut, AgentProposalOut, AgentSessionDetail } from '@semestra/api-client'
+import type {
+  AgentMessageOut,
+  AgentProposalOut,
+  AgentSessionDetail,
+  TriggerItem,
+} from '@semestra/api-client'
 import type { MessageReference } from './prompt'
 import type { AgentEvent, Citation, PauseReason, RememberedMemory, StepDisplay } from './stream'
 
@@ -53,8 +58,10 @@ export type ViewItem =
       /** Skills, courses, terms and files picked with `/` and `@`, written in the text. */
       references: MessageReference[]
       attachments: AttachmentRef[]
-      /** The routine that sent it (M12 定时任务), and the previous run's answer it carried. */
+      /** The routine that sent it (M12 自动任务), and the previous run's answer it carried. */
       routine: { id: string; title: string; scheduledFor: string } | null
+      /** What a run on events ran on: the announcements, assignments, files or to-dos. */
+      trigger: TriggerItem[] | null
       previous: { sessionId: string; scheduledFor: string } | null
     }
   | {
@@ -280,6 +287,10 @@ function userItem(message: AgentMessageOut): ViewItem {
           title: str(b.title),
           scheduledFor: str(b.scheduled_for),
         }))[0] ?? null,
+    trigger:
+      content
+        .filter((b) => b.type === 'trigger')
+        .map((b) => (Array.isArray(b.items) ? (b.items as TriggerItem[]) : []))[0] ?? null,
     previous:
       content
         .filter((b) => b.type === 'previous_run')

@@ -4,7 +4,6 @@ reminders. Read from the database only, so it answers at once while courses sync
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select, update
@@ -33,7 +32,6 @@ from semestra.modules.lms.models import (
 from semestra.modules.lms.providers.base import get_provider
 from semestra.modules.lms.schemas.sync import (
     SyncAnnouncement,
-    SyncAnnouncementUnread,
     SyncChange,
     SyncConflict,
     SyncDifference,
@@ -80,7 +78,6 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
         syncing=False,
         pending=[],
         announcements=[],
-        announcements_unread=[],
         ignored=[],
         recent=[],
         different=[],
@@ -269,7 +266,6 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
             "round": SyncRound(done=round_[0], total=round_[1]) if round_ else None,
             "pending": pending,
             "announcements": await _announcements(ctx, program_id),
-            "announcements_unread": await _announcements_unread(ctx, program_id),
             "ignored": ignored,
             "recent": recent,
             "different": different,
@@ -310,25 +306,6 @@ async def _announcements(ctx: Ctx, program_id: str) -> list[SyncAnnouncement]:
             )
         )
     return out
-
-
-async def _announcements_unread(ctx: Ctx, program_id: str) -> list[SyncAnnouncementUnread]:
-    rows = await announcement_changes.failed(ctx, program_id)
-    courses = {
-        c.id: c for c in await academics.courses_by_id(ctx, [li.course_id for _, li in rows])
-    }
-    return [
-        SyncAnnouncementUnread(
-            announcement_id=a.id,
-            course_id=li.course_id,
-            course=_course_label(courses.get(li.course_id)),
-            title=a.title,
-            posted_at=a.posted_at,
-            state=cast(Any, a.changes_state),
-            error_code=a.changes_error or "common.internal",
-        )
-        for a, li in rows
-    ]
 
 
 def _calendars(links: list[LmsCourseLink], provider: str, error: str | None) -> dict[str, int]:

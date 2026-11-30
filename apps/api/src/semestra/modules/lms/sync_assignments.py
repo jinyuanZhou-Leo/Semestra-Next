@@ -66,6 +66,7 @@ from semestra.modules.lms.sync import (
     ASSIGNMENTS_UPDATED,
     UPDATED,
     Applied,
+    Notice,
     Shared,
     StageResult,
     hold,
@@ -312,6 +313,28 @@ def news(before: dict[str, Any] | None, after: dict[str, Any] | None) -> dict[st
     return {"comments": comments, "rubric": rubric} if comments or rubric else None
 
 
+def _notices(
+    ext: str, a: dict[str, Any], f: Facts, row: LmsAssignment | None, first: bool
+) -> list[Notice]:
+    """What is new about an assignment for the user's routines (M12 自动任务): it is new on the
+    platform, it got a grade or feedback, its due date moved. Nothing on the course's first
+    read, nor for a submission read for the first time."""
+    name = str(a.get("name") or "")
+    if row is None:
+        return [] if first else [Notice("assignment", ext, name)]
+    found: list[Notice] = []
+    before, after = row.submission, f.submission
+    if before is not None and after is not None:
+        graded = after.get("score") is not None or after.get("grade") is not None
+        moved = any(before.get(k) != after.get(k) for k in ("score", "grade"))
+        if (graded and moved) or news(before, after) is not None:
+            found.append(Notice("grade", ext, name))
+    due = f.assignment.get("due_at")
+    if due is not None and row.assignment.get("due_at") != due:
+        found.append(Notice("due_changed", ext, name))
+    return found
+
+
 def has_feedback(submission: dict[str, Any] | None) -> bool:
     """Whether the teacher left feedback: someone else's comments, or rubric scores."""
     s = submission or {}
@@ -331,6 +354,14 @@ async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) ->
         lambda: facts.read_list(ctx, link, b, refresh=True),
         truncated=lambda r: r[1],
     )
+    # What the course has before its list is first read whole is not news (a list cut short
+    # leaves some out), nor an assignment the last round could not write: it was there before.
+    first = (link.area_reads.get(AREA) or {}).get("whole_at") is None
+    failed = {
+        str(x.get("external_id"))
+        for x in (link.sync_problems.get("assignments") or {}).get("items") or []
+        if x.get("kind") == KIND
+    }
     listed = got[0] if got is not None else []
     by_id = {str(a["external_id"]): a for a in listed}
     side = Side()
@@ -395,11 +426,12 @@ async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) ->
         title = _title(by_id.get(ext), refs.get(ext), rows.get(ext))
         async with one_item(ctx, link, result, KIND, ext, title) as item:
             await _one(ctx, link, b, ext, by_id.get(ext), refs.get(ext), rows.get(ext), side,
-                       presences.get(ext, "unknown"), s, out)  # fmt: skip
+                       presences.get(ext, "unknown"), s, out, first or ext in failed)  # fmt: skip
         if item.ok:
             changed |= out.changed
             result.applied += out.applied
             result.pending += out.pending
+            result.notices += out.notices
     if changed:
         await events.publish(
             ctx, ASSIGNMENTS_UPDATED, {"course_id": link.course_id, "program_id": link.program_id}
@@ -435,6 +467,7 @@ class _Done:
     changed: bool = False
     applied: list[Applied] = field(default_factory=lambda: [])
     pending: int = 0
+    notices: list[Notice] = field(default_factory=lambda: [])
 
 
 async def _one(
@@ -449,12 +482,14 @@ async def _one(
     verdict: Presence,
     s: _Shared,
     out: _Done,
+    first: bool = False,
 ) -> None:
     """One assignment of the round, all its writes (M09 table 5b, row 7): its mirror row, new
     feedback, where it stands (table 4b), the fields its object follows, its to-do finished."""
     source = Source("mirror", ctx.now)
     f = facts_of(a, side, row, b.row.provider, source) if a is not None else None
     if a is not None and f is not None:
+        out.notices += _notices(ext, a, f, row, first)
         if row is None:
             ctx.db.add(
                 LmsAssignment(

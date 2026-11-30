@@ -84,7 +84,7 @@ export function TemporaryMark() {
   )
 }
 
-/** Before the title of a routine's run (M12 定时任务). */
+/** Before the title of a routine's run (M12 自动任务). */
 export function RoutineMark() {
   return (
     <>
@@ -268,7 +268,7 @@ export function SessionList({
   activeId: string | null
   onSelect: (id: string) => void
   onDeleted?: (id: string) => void
-  /** Opens the routines page (M12 定时任务), listed above the search. */
+  /** Opens the routines page (M12 自动任务), listed above the search. */
   onRoutines?: () => void
   className?: string
 }) {

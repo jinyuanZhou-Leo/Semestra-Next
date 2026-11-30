@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from semestra.core.capability import Http, NoInput, capability, registry
 from semestra.core.context import Ctx
 from semestra.modules.agent import memory, service, skills, suggestions
+from semestra.modules.agent.routine_rules import QUIET_TOOL
 from semestra.modules.agent.schemas import (
     AgentPreferencesOut,
     AgentPreferenceUpdateInput,
@@ -183,7 +184,7 @@ async def tools_catalog(ctx: Ctx, inp: NoInput) -> AgentToolCatalog:
                 plugin_id=c.plugin_id,
                 core=c.agent_core,
                 mcp="mcp" in c.expose,
-                confirm=c.effect != "read" and c.name not in memory.WRITES,
+                confirm=c.effect != "read" and c.name not in (*memory.WRITES, QUIET_TOOL),
                 always_ask=c.always_ask,
             )
             for c in available

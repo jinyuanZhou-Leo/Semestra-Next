@@ -1,4 +1,4 @@
-import type { RoutineOut, RoutineRunOut } from '@semestra/api-client'
+import type { PresetOut, RoutineOut, RoutineRunOut } from '@semestra/api-client'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -28,6 +28,9 @@ function routine(overrides: Partial<RoutineOut> = {}): RoutineOut {
       weekdays: ['mo', 'tu', 'we', 'th', 'fr'],
       day: null,
     },
+    event: null,
+    preset: null,
+    permission: 'draft',
     enabled: true,
     next_run_at: '2026-12-01T13:00:00Z',
     last_run: null,
@@ -46,12 +49,43 @@ function run(overrides: Partial<RoutineRunOut> = {}): RoutineRunOut {
     manual: false,
     status: 'done',
     reason: null,
+    skipped: [],
     session_id: 's1',
     unread: false,
     summary: 'Two classes and a quiz today.',
+    trigger: null,
     ...overrides,
   }
 }
+
+const PRESETS: PresetOut[] = [
+  {
+    id: 'announcement_changes',
+    title: 'Date changes in announcements',
+    description: 'Lines up changed dates for you to review.',
+    prompt: '/Use the LMS Read these new announcements for changed dates.',
+    references: [{ kind: 'skill', id: 'use-lms', label: 'Use the LMS' }],
+    schedule: null,
+    event: { kind: 'announcement', course_ids: null, inbox: false, lead: null },
+    permission: 'draft',
+  },
+  {
+    id: 'daily_plan',
+    title: 'Daily plan',
+    description: "Today's classes and what to do first.",
+    prompt: 'Plan my day.',
+    references: [],
+    permission: 'read',
+    schedule: {
+      kind: 'weekly',
+      time: '08:00',
+      date: null,
+      weekdays: ['mo', 'tu', 'we', 'th', 'fr'],
+      day: null,
+    },
+    event: null,
+  },
+]
 
 function serve(items: RoutineOut[], runs: RoutineRunOut[] = []) {
   const calls: { method: string; path: string; body: unknown }[] = []
@@ -65,6 +99,7 @@ function serve(items: RoutineOut[], runs: RoutineRunOut[] = []) {
     http.get(`${API}/agent/sessions`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/agent/skills`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/agent/routines`, () => HttpResponse.json({ items })),
+    http.get(`${API}/agent/routine-presets`, () => HttpResponse.json({ items: PRESETS })),
     http.get(`${API}/agent/routines/:id`, ({ params }) => {
       const found = items.find((r) => r.id === params.id)
       return found
@@ -89,6 +124,11 @@ function serve(items: RoutineOut[], runs: RoutineRunOut[] = []) {
       // The run has its conversation by the time the runs are read again.
       runs.unshift(run({ id: 'u9', manual: true, status: 'running', session_id: 's9' }))
       return HttpResponse.json({ run_id: 'u9' })
+    }),
+    http.post(`${API}/agent/routine-runs/:id\\:again`, async ({ request }) => {
+      await record(request)
+      runs.unshift(run({ id: 'u8', manual: true, status: 'running', session_id: 's8' }))
+      return HttpResponse.json({ run_id: 'u8' })
     }),
     ...academicsHandlers(defaultWorld()),
   )
@@ -119,9 +159,19 @@ test('with no routines the page offers to create one', async () => {
 })
 
 test('the list shows when each routine runs and turns one off', async () => {
-  const calls = serve([routine()])
+  const calls = serve([
+    routine(),
+    routine({
+      id: 'r3',
+      title: 'Clean up',
+      permission: 'all',
+      schedule: { kind: 'daily', time: '22:00', date: null, weekdays: [], day: null },
+    }),
+  ])
   show()
   expect(await screen.findByText('Morning plan')).toBeInTheDocument()
+  // Only a routine that may delete is marked in the list.
+  expect(screen.getAllByLabelText('Full access')).toHaveLength(1)
   expect(screen.getByText(/^Every weekday at 8:00 AM · Next Dec 1 8:00 AM$/)).toBeInTheDocument()
   await userEvent.click(screen.getByRole('switch', { name: 'Run Morning plan on schedule' }))
   await waitFor(() =>
@@ -161,6 +211,36 @@ test('a new weekly routine is created with the days and time chosen', async () =
   })
 })
 
+test('full access is taken only once confirmed, and a new routine is created with it', async () => {
+  const calls = serve([routine()])
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New routine' })
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Clean up')
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Prompt' }), 'Tidy my to-dos')
+  const permission = within(dialog).getByRole('combobox', { name: 'Permissions' })
+  expect(permission).toHaveTextContent('Create drafts')
+
+  await userEvent.click(permission)
+  await userEvent.click(await screen.findByRole('option', { name: /Full access/ }))
+  const confirm = await screen.findByRole('alertdialog', { name: 'Give this routine full access?' })
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(permission).toHaveTextContent('Create drafts'))
+
+  await userEvent.click(permission)
+  await userEvent.click(await screen.findByRole('option', { name: /Full access/ }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Allow full access' }))
+  await waitFor(() => expect(permission).toHaveTextContent('Full access'))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      method: 'POST',
+      path: '/agent/routines',
+      body: expect.objectContaining({ title: 'Clean up', permission: 'all' }),
+    }),
+  )
+})
+
 test('a routine shows its runs, a skipped run says why, and Run now opens the new run', async () => {
   const calls = serve(
     [routine()],
@@ -172,14 +252,18 @@ test('a routine shows its runs, a skipped run says why, and Run now opens the ne
         session_id: null,
         summary: '',
       }),
-      run({ unread: true }),
+      run({ unread: true, skipped: ['tasks.item.delete'] }),
     ],
   )
   const navigate = show('r1')
   expect(await screen.findByText('Plan my day')).toBeInTheDocument()
+  // What it may do is on its page.
+  expect(screen.getByText('Create drafts')).toBeInTheDocument()
   expect(screen.getByText('Two classes and a quiz today.')).toBeInTheDocument()
   expect(screen.getByText('New result')).toBeInTheDocument()
   expect(screen.getByText('Did not run: the previous run had not finished')).toBeInTheDocument()
+  // What the routine's permission did not allow is listed with the run.
+  expect(screen.getByText('Not allowed: Delete a task')).toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('button', { name: 'Nov 30 8:00 AM' }))
   expect(navigate.session).toHaveBeenCalledWith('s1')
@@ -188,4 +272,91 @@ test('a routine shows its runs, a skipped run says why, and Run now opens the ne
   await userEvent.click(screen.getByRole('button', { name: 'Run now' }))
   await waitFor(() => expect(navigate.session).toHaveBeenLastCalledWith('s9'))
   expect(calls).toContainEqual({ method: 'POST', path: '/agent/routines/r1:run', body: null })
+})
+
+test('a routine on an event is created for the courses chosen', async () => {
+  const calls = serve([routine()])
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New routine' })
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Grades')
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Prompt' }), 'Explain it')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'On an event' }))
+  await userEvent.click(within(dialog).getByRole('combobox', { name: 'Event' }))
+  await userEvent.click(await screen.findByRole('option', { name: /New grade or feedback/ }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Courses' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'MAT188H1' }))
+  expect(within(dialog).getByRole('button', { name: 'Courses' })).toHaveTextContent('MAT188H1')
+  await userEvent.keyboard('{Escape}')
+  // Switching to times and back keeps what was chosen.
+  await userEvent.click(within(dialog).getByRole('button', { name: 'On a schedule' }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'On an event' }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      method: 'POST',
+      path: '/agent/routines',
+      body: expect.objectContaining({
+        title: 'Grades',
+        schedule: null,
+        event: { kind: 'grade', course_ids: ['c2'], inbox: false, lead: null },
+      }),
+    }),
+  )
+})
+
+test('a preset opens the new routine filled in, and one already added says so', async () => {
+  const calls = serve([routine({ preset: 'daily_plan' })])
+  show()
+  const added = await screen.findByRole('button', { name: /Daily plan/ })
+  expect(added).toBeDisabled()
+  expect(added).toHaveTextContent('Added')
+  const card = screen.getByRole('button', { name: /Date changes in announcements/ })
+  expect(card).toHaveTextContent('Lines up changed dates for you to review.')
+  expect(card).toHaveTextContent('New announcement')
+  await userEvent.click(card)
+  const dialog = await screen.findByRole('dialog', { name: 'New routine' })
+  expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveValue(
+    'Date changes in announcements',
+  )
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      method: 'POST',
+      path: '/agent/routines',
+      body: expect.objectContaining({
+        preset: 'announcement_changes',
+        prompt: '/Use the LMS Read these new announcements for changed dates.',
+        references: [{ kind: 'skill', id: 'use-lms', label: 'Use the LMS' }],
+        event: { kind: 'announcement', course_ids: null, inbox: false, lead: null },
+      }),
+    }),
+  )
+})
+
+test('a run on events says what it ran on, and one with nothing new can run again', async () => {
+  const item = (title: string) => ({
+    event: 'announcement',
+    course_id: 'c1',
+    course: 'APS105H1',
+    ref: `announcement:${title}`,
+    title,
+    url: '/p/p1/c/c1',
+    at: NOW,
+  })
+  const event = { kind: 'announcement' as const, course_ids: null, inbox: false, lead: null }
+  const calls = serve(
+    [routine({ schedule: null, event, next_run_at: null })],
+    [run({ id: 'u3', status: 'quiet', summary: '', trigger: [item('Lab moved'), item('Quiz')] })],
+  )
+  const navigate = show('r1')
+  expect(await screen.findByText('New announcement in any course')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Run now' })).not.toBeInTheDocument()
+  expect(
+    screen.getByRole('button', { name: 'Nov 30 8:00 AM · New announcement · 2' }),
+  ).toBeInTheDocument()
+  expect(screen.getByText('Nothing new · APS105H1: Lab moved · APS105H1: Quiz')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Run again' }))
+  await waitFor(() => expect(navigate.session).toHaveBeenLastCalledWith('s8'))
+  expect(calls).toContainEqual({ method: 'POST', path: '/agent/routine-runs/u3:again', body: null })
 })

@@ -86,7 +86,7 @@ async def routine_runs(ctx: Ctx, session_ids: Sequence[str]) -> dict[str, Sessio
             routine_id=run.routine_id,
             scheduled_for=run.scheduled_for,
             day=run.scheduled_for.astimezone(zones[program_id]).date(),
-            unread=run.seen_at is None and run.status != "running",
+            unread=run.seen_at is None and run.status not in ("running", "quiet"),
         )
     return out
 

@@ -75,9 +75,11 @@ async def add_staged_files(
     folder_id: str | None,
     staged: Sequence[StagedFile],
     source_kind: SourceKind | None = None,
+    uploaded: bool = False,
 ) -> list[FilesItem]:
     """Creates the rows for staged files and checks the quota again with them counted
-    (`charge`). Nothing is committed here; on error the staged bytes are deleted."""
+    (`charge`). Nothing is committed here; on error the staged bytes are deleted. `uploaded`:
+    the user put them here themselves (what a routine on new course files runs on, M12)."""
     async with discard_on_error(ctx, [file.stored.key for file in staged]):
         rows = [
             FilesItem(
@@ -105,7 +107,12 @@ async def add_staged_files(
     for row in rows:
         if row.doc_status != "unsupported":
             await service.request_read(ctx, row, "upload")
-        await events.publish(ctx, "files.item.created", {"item_id": row.id, "course_id": course_id})
+        await events.publish(
+            ctx,
+            "files.item.created",
+            {"item_id": row.id, "course_id": course_id}
+            | ({"uploaded": True, "name": row.display_name} if uploaded else {}),
+        )
     return rows
 
 

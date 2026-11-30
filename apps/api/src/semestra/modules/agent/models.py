@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, Index, Integer, String
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from semestra.core.db import Base, OwnedMixin, new_id
@@ -219,12 +219,17 @@ class AgentMcpChange(Base, OwnedMixin):
 
 
 class AgentRoutine(Base, OwnedMixin):
-    """A prompt Sem runs on its own at set times (M12 定时任务): each run is a new conversation
+    """A prompt Sem runs on its own at set times (M12 自动任务): each run is a new conversation
     in the Program, its result pushed to the user. `next_run_at` (UTC) is when the tick picks it
     up next; empty while it is off or once a `once` routine has run."""
 
     __tablename__ = "agent_routines"
-    __table_args__ = (Index("ix_agent_routines_due", "enabled", "next_run_at"),)
+    __table_args__ = (
+        Index("ix_agent_routines_due", "enabled", "next_run_at"),
+        CheckConstraint(
+            "(schedule IS NULL) <> (event IS NULL)", name="ck_agent_routines_one_trigger"
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
     program_id: Mapped[str] = mapped_column(
@@ -235,10 +240,20 @@ class AgentRoutine(Base, OwnedMixin):
     # what was picked with `/` and `@` (`MessageReference`s).
     prompt: Mapped[str] = mapped_column(String)
     references: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
-    # `routine_rules.Schedule`: {kind, time, date?, weekdays?, day?} in the Program's time zone.
-    schedule: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # When it runs: at set times (`routine_rules.Schedule`: {kind, time, date?, weekdays?, day?}
+    # in the Program's time zone) or when something happens (`routine_rules.EventTrigger`:
+    # {kind, course_ids, inbox, lead}); exactly one of the two.
+    schedule: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), default=None)
+    event: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), default=None)
+    # The preset it was added from (`presets.PRESETS`); it never changes the routine afterwards.
+    preset: Mapped[str | None] = mapped_column(String, default=None)
+    # What its runs may do without anyone there (`routine_rules.Permission`): read | draft |
+    # write | all. A run never shows a card; what this does not allow is not run.
+    permission: Mapped[str] = mapped_column(String, default="draft", server_default="draft")
     enabled: Mapped[bool] = mapped_column(default=True)
     next_run_at: Mapped[datetime | None] = mapped_column(default=None)
+    # When it was last turned on: only what happens after it starts runs.
+    armed_at: Mapped[datetime | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column()
     updated_at: Mapped[datetime] = mapped_column()
 
@@ -253,6 +268,13 @@ class AgentRoutineRun(Base, OwnedMixin):
         Index(
             "ux_agent_routine_runs_scheduled", "routine_id", "scheduled_for", "manual", unique=True
         ),
+        # What happens gathers in one waiting run of a routine (`routine_events._gather`).
+        Index(
+            "ux_agent_routine_runs_queued",
+            "routine_id",
+            unique=True,
+            sqlite_where=text("status = 'queued'"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
@@ -262,12 +284,36 @@ class AgentRoutineRun(Base, OwnedMixin):
     # When it was due (or when "Run now" was pressed).
     scheduled_for: Mapped[datetime] = mapped_column()
     manual: Mapped[bool] = mapped_column(default=False)
-    status: Mapped[str] = mapped_column(String)  # running | done | failed | skipped | missed
+    # queued (an event's run, gathering what else happens before it starts) | running | done |
+    # quiet (nothing new to tell) | failed | skipped | missed
+    status: Mapped[str] = mapped_column(String)
     reason: Mapped[str | None] = mapped_column(String, default=None)  # an error code
     # The conversation it ran in; none when it was skipped or missed. Kept when deleted.
     session_id: Mapped[str | None] = mapped_column(
         String, ForeignKey("agent_sessions.id", ondelete="SET NULL"), default=None, index=True
     )
+    # What happened, for an event's run: [{event, course_id, id, title, url, at}].
+    trigger: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSON(none_as_null=True), default=None
+    )
+    # Capabilities the run wanted but the routine may not use (its permission): not run.
+    skipped: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), default=None)
     # The first time the user opened that conversation (the unread dot until then).
     seen_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column()
+
+
+class AgentPresetOffer(Base, OwnedMixin):
+    """A preset routine Semestra added to a Program on its own (the announcement routine when
+    the Program is bound to a learning platform, M12 自动任务): added once, so one the user
+    deleted is not added again."""
+
+    __tablename__ = "agent_preset_offers"
+    __table_args__ = (Index("ux_agent_preset_offers", "program_id", "preset", unique=True),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
+    program_id: Mapped[str] = mapped_column(
+        String, ForeignKey("academics_programs.id", ondelete="CASCADE")
+    )
+    preset: Mapped[str] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column()
