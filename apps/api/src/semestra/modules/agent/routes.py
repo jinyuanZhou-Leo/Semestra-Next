@@ -300,7 +300,7 @@ async def continue_turn(
     request: Request,
     ctx: Annotated[Ctx, Depends(get_ctx)],
 ) -> Response:
-    """Goes on after the turn paused at the tool-call limit (the answer ends with a `paused`
+    """Goes on after the turn paused at the model-request limit (the answer ends with a `paused`
     block): the counts start afresh."""
     rt = _runtime(request)
     session = await service.get_session_row(ctx, session_id)

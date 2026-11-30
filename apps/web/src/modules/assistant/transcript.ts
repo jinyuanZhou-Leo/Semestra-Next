@@ -526,7 +526,7 @@ export function applyEvent(detail: AgentSessionDetail, event: AgentEvent): Agent
 /** Why the conversation's last answer paused, when the turn can be continued. */
 export function pausedReason(detail: AgentSessionDetail): PauseReason | null {
   const block = detail.messages.at(-1)?.content.find((b) => b.type === 'paused')
-  return block?.reason === 'loop' || block?.reason === 'tool_limit' ? block.reason : null
+  return block?.reason === 'loop' || block?.reason === 'request_limit' ? block.reason : null
 }
 
 /** The index of the user's last own message (notes Semestra added are not theirs). */

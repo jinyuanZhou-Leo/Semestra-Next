@@ -16,7 +16,7 @@ from semestra.modules.agent.runtime import ChatLike
 
 PARALLEL_READS = 4
 
-PauseReason = Literal["tool_limit", "loop"]
+PauseReason = Literal["request_limit", "loop"]
 
 
 @dataclass
@@ -102,5 +102,8 @@ class Turn:
     full: dict[str, tuple[str, str]] = field(default_factory=lambda: {})  # uncut results
     sem: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(PARALLEL_READS))
     rows: Rows = field(default_factory=Rows)
+    # Characters of tool results shown to the model since its last request
+    # (`tools.BATCH_RESULT_LIMIT`).
+    batch_chars: int = 0
     # Set by Stop: reads still running give up, calls not started yet are skipped.
     cancel: asyncio.Event = field(default_factory=asyncio.Event)

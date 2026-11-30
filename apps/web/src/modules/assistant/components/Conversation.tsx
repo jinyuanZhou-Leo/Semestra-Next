@@ -307,7 +307,7 @@ function PausedNotice({ reason, onContinue }: { reason: PauseReason; onContinue:
   return (
     <div className="ml-1 flex items-center gap-2">
       <span className="text-xs text-muted-foreground">
-        {reason === 'loop' ? m.assistant_paused_loop() : m.assistant_paused_tool_limit()}
+        {reason === 'loop' ? m.assistant_paused_loop() : m.assistant_paused_request_limit()}
       </span>
       <Button variant="outline" size="xs" onClick={onContinue}>
         <Play data-icon="inline-start" />

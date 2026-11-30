@@ -31,6 +31,7 @@ from semestra.modules.ai.calls import inline_refs
 CORE_LIMIT = 20
 # Longer results are cut for the model, which can read on with `read_tool_result`.
 RESULT_LIMIT = 12_000
+BATCH_RESULT_LIMIT = 48_000  # all results of one model response together
 READ_RESULT = "read_tool_result"
 SEARCH_TOOLS = "search_tools"
 LOAD_CAPABILITY = "load_capability"
@@ -385,14 +386,16 @@ def serialize(result: Any) -> str:
     return json.dumps(result, ensure_ascii=False, default=str, separators=(",", ":"))
 
 
-def page(text: str, call_id: str, offset: int = 0) -> str:
-    """`RESULT_LIMIT` characters of a result from `offset` on, with a note on how to read on. A
-    cut inside a list falls between two of its objects when one ends in the second half of the
-    page, so the model does not have to piece an object together from two pages."""
-    chunk = text[offset : offset + RESULT_LIMIT]
+def page(text: str, call_id: str, offset: int = 0, limit: int | None = None) -> str:
+    """`RESULT_LIMIT` characters (or `limit`, when less) of a result from `offset` on, with a note
+    on how to read on. A cut inside a list falls between two of its objects when one ends in the
+    second half of the page, so the model does not have to piece an object together from two
+    pages."""
+    limit = RESULT_LIMIT if limit is None else min(limit, RESULT_LIMIT)
+    chunk = text[offset : offset + limit]
     if offset + len(chunk) < len(text):
         boundary = chunk.rfind("},{")
-        if boundary >= RESULT_LIMIT // 2:
+        if boundary >= limit // 2:
             chunk = chunk[: boundary + 1]
     end = offset + len(chunk)
     if offset == 0 and end >= len(text):

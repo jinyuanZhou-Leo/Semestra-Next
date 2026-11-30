@@ -5,6 +5,6 @@
 
 <!-- area: sem -->
 <!-- en -->
-Sem no longer stops after a fixed number of steps in one reply, so long tasks such as importing a whole term can finish in one go.
+Sem can now make any number of tool calls in one reply, so tasks that touch many items, such as a whole term, no longer stop partway.
 <!-- zh -->
-Sem 在一条回复里不再限制操作步数，导入整个学期这类较长的任务可以一次完成。
+Sem 在一条回复里可以进行任意多次工具调用，涉及大量内容的任务（如整个学期）不再中途停下。

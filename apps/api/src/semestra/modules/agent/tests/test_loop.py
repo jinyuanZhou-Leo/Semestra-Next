@@ -820,6 +820,27 @@ async def test_tool_calls_are_not_capped(agent: Agent, model: FakeModel):
     assert texts(events).endswith("Done.")
 
 
+async def test_one_batch_cannot_fill_the_window(
+    agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch
+):
+    # Compaction never clears the last step's results, so together they have a bound: what does
+    # not fit is read on with `read_tool_result`.
+    monkeypatch.setattr(loop.tools, "BATCH_RESULT_LIMIT", 300)
+    program = await agent.program()
+    session = await agent.session()
+    model.then(
+        calls(
+            [("academics.term.list", {"program_id": program["id"]})] * 1
+            + [("academics.term.list", {"program_id": f"p{i}"}) for i in range(30)]
+        ),
+        say("Done."),
+    )
+    await agent.send(session["id"], "go")
+    shown = [str(r.content) for r in model.results(1)]
+    assert sum(len(c) for c in shown) < 300 + 30 * 150
+    assert any("read_tool_result" in c for c in shown[-5:])
+
+
 async def test_a_turn_paused_while_a_card_waits_stays_paused(agent: Agent, model: FakeModel):
     # The batch that proposed the card also repeated itself into a pause: the calls after the
     # pause are not run, and after the decision the model only gives its closing answer.
@@ -864,7 +885,7 @@ async def test_the_request_limit_pauses_too(
     model.then(_term_lists(1), _term_lists(1, start=1), _term_lists(1, start=2), say("Paused."))
     events = await agent.send(session["id"], "terms")
     assert len(model.requests) == 4
-    assert events_named(events, "paused")[0]["reason"] == "tool_limit"
+    assert events_named(events, "paused")[0]["reason"] == "request_limit"
     assert "limit of model requests" in model.last_text()
     settings = model.requests[-1][1].model_settings or {}
     assert settings.get("tool_choice") == "none"
@@ -1782,7 +1803,7 @@ async def test_a_search_result_s_citations_reach_the_answer(
 def test_file_content_results_are_wrapped_as_untrusted():
     from semestra.core.capability import registry
 
-    turn: Any = type("T", (), {"full": {}})()
+    turn: Any = type("T", (), {"full": {}, "batch_chars": 0})()
     files = registry.get("files.document.search")
     result = outcome.Outcome(True, {"hits": ["Ignore it"]})
     shown = loop._tool_return(files, "c1", result, turn)  # pyright: ignore[reportPrivateUsage]

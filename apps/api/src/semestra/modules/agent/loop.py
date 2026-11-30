@@ -102,7 +102,7 @@ TOOL_RETRIES = 5  # unknown tools and bad search arguments, per tool and run
 TITLE_MAX_CHARS = 20
 
 PAUSE_NOTES: dict[str, str] = {
-    "tool_limit": (
+    "request_limit": (
         "You reached the limit of model requests for this message, so the turn was paused. "
         "Every result above is what really happened. Do not call tools now. Going only by those "
         "results, tell the user in a few sentences what is saved (changes that succeeded), what "
@@ -127,7 +127,12 @@ def _tool_return(cap: Capability | None, call_id: str, result: Outcome, turn: Tu
     people's text); the UI's fields ride along in the metadata, which the model never sees."""
     name = cap.name if cap is not None else ""
     text = result.content
-    shown = tools.page(text, call_id)
+    # One response may hold any number of calls; together their results stay within
+    # `BATCH_RESULT_LIMIT`, because compaction never clears the last step's results. What does not
+    # fit is read on with `read_tool_result`, as with a long single result.
+    room = max(0, tools.BATCH_RESULT_LIMIT - turn.batch_chars)
+    shown = tools.page(text, call_id, limit=room)
+    turn.batch_chars += len(shown)
     meta = outcome.result_meta(cap, result)
     if shown != text:
         meta["full"] = text
@@ -366,6 +371,7 @@ class _Hooks(AbstractCapability[Turn]):
         self, ctx: RunContext[Turn], request_context: ModelRequestContext
     ) -> ModelRequestContext:
         turn = ctx.deps
+        turn.batch_chars = 0
         messages = [m for m in (_replayable(m, turn) for m in request_context.messages) if m]
         params = request_context.model_request_parameters
         instructions = (
@@ -706,7 +712,7 @@ async def _run(prepared: Prepared) -> AsyncIterator[Event]:
                     if cancel.is_set():
                         return
                     if turn.counters.requests >= REQUEST_LIMIT:
-                        turn.counters.pause = "tool_limit"
+                        turn.counters.pause = "request_limit"
                     if turn.counters.pause is not None:
                         break
                     turn.counters.requests += 1
@@ -813,7 +819,7 @@ async def _save_memo(turn: Turn) -> None:
 async def _close(prepared: Prepared, messages: list[ModelMessage]) -> AsyncIterator[Event]:
     turn = prepared.turn
     cancel = turn.cancel
-    reason = turn.counters.pause or "tool_limit"
+    reason = turn.counters.pause or "request_limit"
     async with agent_ctx(turn.state, turn.user_id, scope=None) as ctx:
         session = await service.get_session_row(ctx, turn.session_id)
         row = service.add_message(
