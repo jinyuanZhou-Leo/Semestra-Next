@@ -398,7 +398,7 @@ function AcceptBox({ item }: { item: ImportItem }) {
  * new), and on the right where it goes when that is a choice. Clicking it opens it in place.
  */
 function ItemRow({ item }: { item: ImportItem }) {
-  const { session, expanded, toggle, nested, families } = useReview()
+  const { session, expanded, toggle, nested } = useReview()
   const isOpen = expanded === item.id
   const accepted = item.decision === 'accept'
   const changes =
