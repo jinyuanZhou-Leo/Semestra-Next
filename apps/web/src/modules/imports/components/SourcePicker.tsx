@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, RotateCcw } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { AiAction, type AiActionState } from '@/components/AiAction'
-import { useProviderProblem } from '@/components/AiRequired'
+import { USAGE_LIMIT_CODE, UsageLimitNotice, useProviderProblem } from '@/components/AiRequired'
 import { FileDropzone } from '@/components/FileDropzone'
 import { useJob } from '@/hooks/use-job'
 import { invalidateOperations, postWithProgress } from '@/app/api'
@@ -394,9 +394,10 @@ export function SourcePicker({
           </Field>
         ) : null}
       </div>
+      {error?.code === USAGE_LIMIT_CODE ? <UsageLimitNotice /> : null}
       <DialogFooter className="items-center">
         <div className="mr-auto flex min-w-0 items-center">
-          {error ? (
+          {error?.code === USAGE_LIMIT_CODE ? null : error ? (
             <FooterError text={provider?.title ?? error.text} />
           ) : extracting && onBackground ? (
             <Button variant="ghost" onClick={onBackground}>

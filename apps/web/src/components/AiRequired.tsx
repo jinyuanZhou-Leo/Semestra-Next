@@ -1,7 +1,10 @@
-import { CircleAlert, KeyRound, ScanSearch } from 'lucide-react'
+import { CircleAlert, CirclePause, KeyRound, ScanSearch } from 'lucide-react'
 import { cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
-import { type AiBlock, type AiPurpose, useAiStatus } from '@/hooks/use-ai-status'
+import { type AiBlock, type AiPurpose, aiStatusOptions, useAiStatus } from '@/hooks/use-ai-status'
+import { formatDate } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { PROVIDER_ERROR_LABEL } from '@/modules/ai/labels'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -12,7 +15,12 @@ const UNSUPPORTED: Partial<Record<AiPurpose, () => string>> = {
   vision: m.ai_gate_unsupported_vision,
 }
 
-const ICONS = { no_provider: KeyRound, unsupported: ScanSearch, provider_error: CircleAlert }
+const ICONS = {
+  no_provider: KeyRound,
+  unsupported: ScanSearch,
+  usage_limit: CirclePause,
+  provider_error: CircleAlert,
+}
 
 export type AiGateState = {
   block: AiBlock
@@ -39,6 +47,19 @@ export function useAiGate(purpose: AiPurpose): AiGateState | null {
   const { block, status } = useAiStatus(purpose)
   const settings = useSettingsDialog()
   if (!block) return null
+  if (block === 'usage_limit') {
+    // Said by `UsageLimitNotice`, which `GateRow` shows in its place.
+    const title = m.ai_gate_usage_limit_title()
+    return {
+      block,
+      blocking: true,
+      title,
+      line: title,
+      description: '',
+      action: m.ai_gate_adjust_limit(),
+      fix: () => settings.open({ level: 'account', group: 'ai-budget' }),
+    }
+  }
   const providers = (item?: string) =>
     settings.open({ level: 'account', group: 'ai-providers', section: 'ai-providers', item })
   if (block === 'no_provider') {
@@ -84,9 +105,30 @@ function providerProblem(provider: string, code: string) {
   }
 }
 
+/** The error a call refused at the monthly AI limit ends with (M06 §7.1). */
+export const USAGE_LIMIT_CODE = 'ai.usage_limit_reached'
+
+/**
+ * This month's AI usage reached the user's limit (M06 §7.1): what to say and the way to the
+ * limit, for `UsageLimitNotice`.
+ */
+function useUsageLimit() {
+  const settings = useSettingsDialog()
+  const resets = useQuery(aiStatusOptions()).data?.usage_limit.resets_on
+  return {
+    title: m.ai_gate_usage_limit_title(),
+    description: resets
+      ? m.ai_gate_usage_limit_description({ date: formatDate(resets) })
+      : m.ai_gate_usage_limit_raise(),
+    action: m.ai_gate_adjust_limit(),
+    fix: () => settings.open({ level: 'account', group: 'ai-budget' }),
+  }
+}
+
 /**
  * A task for `purpose` that ended with `code`: when only the provider's settings can fix it (a
- * rejected key, no credit, unreachable), what to say and the way there; null for anything else.
+ * rejected key, no credit, unreachable), what to say and the way there; null for anything else
+ * (the monthly limit is `UsageLimitNotice`).
  */
 export function useProviderProblem(
   purpose: AiPurpose,
@@ -130,7 +172,8 @@ export function AiRequired({
       : isValidElement(children) && !available
         ? cloneElement(children, { disabled: true })
         : children
-  if (!gate) return content
+  // The monthly limit is said once by the page, in a `UsageLimitNotice`: the entry only waits.
+  if (!gate || gate.block === 'usage_limit') return content
   return (
     <span className="inline-flex items-center gap-3">
       <span className="text-xs text-muted-foreground">
@@ -164,7 +207,38 @@ export function AiGate({ purpose, children }: { purpose?: AiPurpose; children: R
   )
 }
 
+/**
+ * This month's AI usage reached the user's limit (M06 §7.1): the one way it is said, wherever an
+ * AI feature was started or stopped by it (Sem, an import, a routine, a sync's announcements),
+ * with the way to the limit. `onFix` runs first (a dialog closing before the settings open).
+ */
+export function UsageLimitNotice({ onFix, className }: { onFix?: () => void; className?: string }) {
+  const limit = useUsageLimit()
+  return (
+    <Item variant="muted" className={cn('rounded-2xl', className)}>
+      <ItemMedia variant="icon">
+        <CirclePause aria-hidden />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{limit.title}</ItemTitle>
+        <ItemDescription>{limit.description}</ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <Button
+          onClick={() => {
+            onFix?.()
+            limit.fix()
+          }}
+        >
+          {limit.action}
+        </Button>
+      </ItemActions>
+    </Item>
+  )
+}
+
 function GateRow({ gate }: { gate: AiGateState }) {
+  if (gate.block === 'usage_limit') return <UsageLimitNotice />
   const Icon = ICONS[gate.block]
   return (
     <Item variant="muted" className="rounded-2xl">

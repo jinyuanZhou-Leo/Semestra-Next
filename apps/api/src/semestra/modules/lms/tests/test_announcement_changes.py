@@ -39,8 +39,7 @@ class Model:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.answers: dict[str, list[dict[str, Any]] | AppError] = {}
         self.shown: list[tuple[str, str]] = []  # (instructions, text)
-        # The month's cost reached the limit: background calls stop, ones the user asked for
-        # run (M06 §7.1).
+        # The month's cost reached the limit: every reading stops (M06 §7.1).
         self.limit_reached = False
 
         async def available(ctx: Any, purpose: str) -> bool:
@@ -48,7 +47,7 @@ class Model:
 
         async def extract(ctx: Any, purpose: str, schema: Any, **kw: Any) -> Any:
             assert purpose == "extraction"
-            if kw["background"] and self.limit_reached:
+            if self.limit_reached:
                 raise AppError("ai.usage_limit_reached", 429)
             self.shown.append((kw["instructions"], kw["texts"][0].text))
             text: str = kw["texts"][0].text
@@ -240,14 +239,14 @@ async def _not_read(api: Api, fake: FakeProvider, clock: Clock, model: Model) ->
     return program_id, course
 
 
-async def test_one_not_read_for_the_limit_is_read_when_the_user_asks(
+async def test_one_not_read_for_the_limit_is_read_when_the_user_asks_after_it(
     api: Api, fake: FakeProvider, clock: Clock, model: Model
 ):
     program_id, _ = await _not_read(api, fake, clock, model)
     [unread] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
     assert (unread["state"], unread["error_code"]) == ("failed", "ai.usage_limit_reached")
     assert model.shown == []
-    # The limit stops only background calls: the user asked for this one.
+    model.limit_reached = False  # raised, or a new month
     await _read_again(api, program_id, unread)
     await api.run_jobs()
     status = await api.call("GET", f"/programs/{program_id}/lms/sync")
@@ -281,6 +280,7 @@ async def test_a_reading_again_that_ends_failed_is_not_left_being_read(
 ):
     program_id, _ = await _not_read(api, fake, clock, model)
     [unread] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements_unread"]
+    model.limit_reached = False
     model.answers["Quiz moved"] = [
         {"kind": _leaf("new_event"), "title": _leaf("Quiz"), "day_text": _leaf("next Friday")}
     ]

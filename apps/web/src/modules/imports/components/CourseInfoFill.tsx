@@ -6,7 +6,13 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
 import { SettingRow, SettingsGroup } from '@/app/settings'
 import { AiAction } from '@/components/AiAction'
-import { AiRequired, useProviderProblem } from '@/components/AiRequired'
+import {
+  AiRequired,
+  USAGE_LIMIT_CODE,
+  UsageLimitNotice,
+  useAiGate,
+  useProviderProblem,
+} from '@/components/AiRequired'
 import { useJob } from '@/hooks/use-job'
 import { errorCode, errorMessage, toastError } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
@@ -139,6 +145,9 @@ export function CourseInfoFill({
     note = m.imports_status_ready()
   }
   const provider = useProviderProblem('extraction', failedCode)
+  // The monthly AI limit is said below the row, as everywhere else.
+  const gate = useAiGate('extraction')
+  const limited = failedCode === USAGE_LIMIT_CODE || gate?.block === 'usage_limit'
 
   const picker = (
     <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
@@ -215,7 +224,7 @@ export function CourseInfoFill({
         <SettingRow
           label={m.imports_course_info_title()}
           description={
-            note ? (
+            note && !limited ? (
               <span className={failedCode ? 'text-destructive' : undefined}>
                 {provider?.title ?? note}
               </span>
@@ -227,6 +236,7 @@ export function CourseInfoFill({
           {() => control}
         </SettingRow>
       </SettingsGroup>
+      {limited ? <UsageLimitNotice /> : null}
       {/* Outside the group, which puts a separator before every child. */}
       <input
         ref={fileInput}

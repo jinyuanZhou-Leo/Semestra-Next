@@ -90,7 +90,7 @@ class AiRuntime:
 
     def record_usage(self, state: State, event: AiUsageEvent) -> None:
         """Saves a call's usage. The call that takes the month's cost to the user's limit sends
-        `ai.usage.limit_reached`, so the paused background work shows (`ai.status.get`)."""
+        `ai.usage.limit_reached`, so every AI entry point shows the limit (`ai.status.get`)."""
         cost, user_id = event.cost_usd_estimate, event.user_id
 
         async def write(db: Any) -> bool:

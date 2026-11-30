@@ -79,9 +79,32 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
   }
 }
 
-function handlers(current: SyncStatus) {
+function handlers(current: SyncStatus, { limitReached = false } = {}) {
   return [
     http.get(`${API}/programs/p1/lms/sync`, () => HttpResponse.json(current)),
+    // A model reads announcements; `limitReached`: this month's AI usage is at the limit.
+    http.get(`${API}/ai/status`, () =>
+      HttpResponse.json({
+        items: [
+          {
+            purpose: 'extraction',
+            available: true,
+            source: 'user',
+            provider_id: 'pr1',
+            provider_kind: 'anthropic',
+            provider_name: 'Anthropic',
+            model: 'claude-haiku-5-5',
+            usage_limited: limitReached,
+          },
+        ],
+        usage_limit: {
+          monthly_limit_usd: limitReached ? 5 : null,
+          spent_usd: limitReached ? 5 : 0,
+          reached: limitReached,
+          resets_on: '2026-02-01',
+        },
+      }),
+    ),
     http.get(`${API}/lms/providers`, () =>
       HttpResponse.json({
         items: [
@@ -209,6 +232,15 @@ test('an announcement whose changes could not be read says why and is read again
   await waitFor(() => expect(sent).toHaveBeenCalledWith('read-again', { announcement_ids: ['a7'] }))
   // It stays, saying it is being read, until its reading is over.
   expect(await screen.findByText('Reading again…')).toBeInTheDocument()
+})
+
+test('while the monthly AI limit holds, announcements not read wait and lead to the limit', async () => {
+  server.use(...handlers(status({ announcements_unread: [NOT_READ] }), { limitReached: true }))
+  renderWithRouter(<InPopover />, undefined, IN_PROGRAM)
+  expect(await screen.findByText("This month's AI usage limit is reached")).toBeInTheDocument()
+  const row = screen.getByText('Quiz 2 moved').closest('[data-slot=item]')!
+  expect(within(row as HTMLElement).getByRole('button', { name: 'Read again' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Adjust limit' })).toBeEnabled()
 })
 
 test('an announcement not read that is ignored goes to the ignored items, to read again later', async () => {

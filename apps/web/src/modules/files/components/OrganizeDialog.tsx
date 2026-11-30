@@ -9,7 +9,12 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Folder, FolderInput, FolderSync } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { useAiGate, useProviderProblem } from '@/components/AiRequired'
+import {
+  USAGE_LIMIT_CODE,
+  UsageLimitNotice,
+  useAiGate,
+  useProviderProblem,
+} from '@/components/AiRequired'
 import { JobProgress } from '@/components/JobProgress'
 import { useElementHeight } from '@/hooks/use-element-size'
 import { useJob } from '@/hooks/use-job'
@@ -144,7 +149,11 @@ export function OrganizeDialog({
     // Kept at 100% once read, until the plan arrives: one change of height, not two.
     body = (
       <>
-        <JobProgress jobId={job.id} job={job} />
+        {job.error_code === USAGE_LIMIT_CODE ? (
+          <UsageLimitNotice onFix={close} />
+        ) : (
+          <JobProgress jobId={job.id} job={job} />
+        )}
         {failed ? null : (
           <p className="text-sm text-muted-foreground">{m.files_organize_background_hint()}</p>
         )}
@@ -218,7 +227,7 @@ function Failed({
   return (
     <>
       <DialogClose render={<Button variant="outline" />}>{m.common_close()}</DialogClose>
-      {provider ? (
+      {code === USAGE_LIMIT_CODE ? null : provider ? (
         <Button
           onClick={() => {
             onClose()

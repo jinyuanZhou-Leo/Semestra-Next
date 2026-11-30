@@ -2003,8 +2003,8 @@ export const agentRoutineRunList = <ThrowOnError extends boolean = false>(option
 /**
  * Run a routine now.
  *
- * The user's own request: it runs even when the monthly AI limit has paused
- * background work. Its next scheduled run stays as it was.
+ * Its next scheduled run stays as it was. Refused with ai.usage_limit_reached
+ * once the month's AI cost reached the user's limit.
  */
 export const agentRoutineRunNow = <ThrowOnError extends boolean = false>(options: Options<AgentRoutineRunNowData, ThrowOnError>): RequestResult<AgentRoutineRunNowResponses, AgentRoutineRunNowErrors, ThrowOnError> => (options.client ?? client).post<AgentRoutineRunNowResponses, AgentRoutineRunNowErrors, ThrowOnError>({
     security: [{

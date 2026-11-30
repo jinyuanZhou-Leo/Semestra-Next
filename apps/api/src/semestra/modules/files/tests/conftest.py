@@ -346,7 +346,7 @@ class FakeAi:
         self.fail_embedding_on: str | None = None
         # Called after each embedding request, e.g. to change the model halfway through a job.
         self.after_embed: Callable[[FakeAi], None] | None = None
-        # The month's AI usage is at the user's limit: background calls are refused.
+        # The month's AI usage is at the user's limit: paid calls are refused.
         self.paused = False
 
 
@@ -368,14 +368,14 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
             raise AppError(fake.ocr_fail_code, 502)
         return ai.Completion(text=fake.ocr_text)
 
-    def check_paused(background: bool) -> None:
-        if background and fake.paused:
+    def check_paused() -> None:
+        if fake.paused:
             from semestra.core.errors import AppError
 
             raise AppError("ai.usage_limit_reached", 429)
 
     async def complete_with(ctx: Any, resolved: Any, messages: Any, **kwargs: Any) -> Any:
-        check_paused(kwargs.get("background", False))
+        check_paused()
         fake.ocr_requests.append((messages, kwargs))
         return await complete(ctx, "ocr", messages, **kwargs)
 
@@ -389,9 +389,8 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
         source_module: str,
         query: bool = False,
         retry: bool = True,
-        background: bool = False,
     ) -> ai.EmbeddingResult:
-        check_paused(background)
+        check_paused()
         if fake.fail_embedding or (
             fake.fail_embedding_on is not None and any(fake.fail_embedding_on in t for t in texts)
         ):

@@ -170,6 +170,9 @@ class PurposeStatus(BaseModel):
     # The last call to the serving provider failed for a reason only the user can fix there
     # (`PROVIDER_ERRORS`): the purpose is configured, but will fail until they do.
     provider_error: str | None = None
+    # This month's cost reached the user's limit and the serving model is not free: calls for
+    # this purpose stop with `ai.usage_limit_reached` until the limit is raised or the month ends.
+    usage_limited: bool = False
 
 
 class LocalModels(BaseModel):
@@ -198,9 +201,9 @@ class UsageLimit(BaseModel):
     monthly_limit_usd: float | None
     # This month's estimated cost (models without a known price count as nothing).
     spent_usd: float
-    # Background calls are paused until `resets_at`.
+    # Paid calls are stopped until `resets_on` (or until the limit is raised).
     reached: bool
-    # The next month's first day in the user's time zone, when background calls run again.
+    # The next month's first day in the user's time zone, when paid calls run again.
     resets_on: date
 
 
