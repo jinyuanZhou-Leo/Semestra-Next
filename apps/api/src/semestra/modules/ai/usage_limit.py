@@ -24,8 +24,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
 from semestra.modules.ai import catalog
+from semestra.modules.ai.llm import Purpose
 from semestra.modules.ai.models import AiUsageEvent
-from semestra.modules.ai.resolve import Resolved
+from semestra.modules.ai.resolve import Resolved, try_resolve
 from semestra.modules.ai.schemas import UsageLimit
 from semestra.modules.settings import register_settings
 from semestra.modules.settings import service as settings_service
@@ -120,6 +121,12 @@ async def check(ctx: Ctx, resolved: Resolved) -> None:
     call would go to a model that stops at it (`counted`)."""
     if counted(ctx, resolved) and await paused(ctx):
         raise AppError("ai.usage_limit_reached", 429)
+
+
+async def stops(ctx: Ctx, purpose: Purpose) -> bool:
+    """Whether calls for `purpose` stop now at the limit (`check` would raise for them)."""
+    resolved = await try_resolve(ctx, purpose, with_key=False)
+    return resolved is not None and counted(ctx, resolved) and await paused(ctx)
 
 
 async def crossed(ctx: Ctx, db: AsyncSession, cost: float, at: datetime) -> bool:

@@ -159,3 +159,21 @@ async def test_without_a_model_loose_files_stay(fx: Fx):
     await fx.upload_ready("Lecture 3.txt", b"Pointers and arrays.")
     plan = (await _organize(fx))["plan"]
     assert plan == {"moves": [], "left": 1}
+
+
+async def test_at_the_monthly_ai_limit_loose_files_stay(fx: Fx, monkeypatch: pytest.MonkeyPatch):
+    """As without a model: the moves back are still proposed, and the review says why the user's
+    own files stay."""
+    from semestra.modules.ai import usage_limit
+
+    await fx.upload_ready("Lecture 3.txt", b"Pointers and arrays.")
+    with respx.mock(assert_all_called=False) as mock:
+        route = await sorting_model(fx.client, mock, monkeypatch)
+
+        async def paused(ctx: Any) -> bool:
+            return True
+
+        monkeypatch.setattr(usage_limit, "paused", paused)
+        state = await _organize(fx)
+    assert state["plan"] == {"moves": [], "left": 1}
+    assert not route.called

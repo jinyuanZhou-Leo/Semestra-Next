@@ -85,6 +85,11 @@ class ItemOut(BaseModel):
     ocr_paused: bool = Field(
         description="The skipped pages wait for the monthly AI limit to lift, then are read"
     )
+    vectors_paused: bool = Field(
+        default=False,
+        description="Searchable by keyword only until the monthly AI limit lifts: search by "
+        "meaning is added then",
+    )
     # The unfinished processing job, so the UI can show its progress.
     job_id: str | None
     created_at: datetime
@@ -119,6 +124,7 @@ ItemField = Literal[
     "page_count",
     "ocr_skipped_pages",
     "ocr_paused",
+    "vectors_paused",
     "job_id",
     "created_at",
     "updated_at",
@@ -418,6 +424,11 @@ class SearchResult(BaseModel):
         description="Files in scope whose text could not be read; search never covers them"
     )
     mode_used: SearchMode
+    usage_limited: bool = Field(
+        default=False,
+        description="Search by meaning was skipped: this month's AI usage limit is reached, so "
+        "the results matched by keyword only. Tell the user when it matters",
+    )
     citations: list[Citation] = Field(description="One per result, by its citation_id")
 
 

@@ -463,6 +463,7 @@ export function CourseFiles({
               hits={contentSearch.data?.results ?? []}
               loading={query.trim().length >= 2 && (contentSearch.isFetching || search !== query)}
               pendingNames={(contentSearch.data?.pending_items ?? []).map((p) => p.display_name)}
+              limited={contentSearch.data?.usage_limited ?? false}
               courseName={searchScope === 'term' ? term?.files.courseName : undefined}
               onOpenFolder={(f) => {
                 if (f.course_id !== courseId) {

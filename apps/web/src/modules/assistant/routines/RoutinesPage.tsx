@@ -25,7 +25,7 @@ import { type ReactNode, useEffect, useEffectEvent, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
 import { ShellToolbar } from '@/app/host/ShellToolbar'
 import { RowMenu } from '@/app/settings/SettingsTable'
-import { AiRequired, UsageLimitNotice, useAiGate } from '@/components/AiRequired'
+import { AiRequired, useAiGate } from '@/components/AiRequired'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { errorText, toastError } from '@/lib/errors'
@@ -200,9 +200,8 @@ function useRoutineActions(
       update.mutate({ path: { id: routine.id }, body: { enabled } }),
     runNow: (routine: RoutineOut) => runNow.mutate({ path: { id: routine.id } }),
     running: runNow.isPending,
-    // Nothing would answer now (no model, the monthly AI limit): said beside the button.
+    // Nothing would answer now (no model, the monthly AI limit): said beside the detail's button.
     blocked: gate?.blocking ?? false,
-    limited: gate?.block === 'usage_limit',
   }
 }
 
@@ -440,7 +439,6 @@ function RoutineDetail({
           </RowMenu>
         </div>
       </div>
-      {actions.limited ? <UsageLimitNotice /> : null}
       <section className="space-y-3">
         <h3 className="font-heading text-sm font-medium">{m.routines_prompt()}</h3>
         <p className="rounded-2xl border px-4 py-3 text-sm leading-6 whitespace-pre-wrap">

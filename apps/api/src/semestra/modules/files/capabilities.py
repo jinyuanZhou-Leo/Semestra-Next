@@ -65,6 +65,7 @@ TAGS = ("files",)
 _FILE_FIELDS = (
     "id", "course_id", "folder_id", "kind", "display_name", "mime_type", "size_bytes", "url",
     "pinned", "doc_status", "doc_error_code", "page_count", "ocr_skipped_pages", "ocr_paused",
+    "vectors_paused",
     "source_name",
     "follows_source", "stored", "unseen",
 )  # fmt: skip

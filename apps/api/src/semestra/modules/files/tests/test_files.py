@@ -888,12 +888,19 @@ async def test_an_upload_at_the_monthly_ai_limit_gets_its_vectors_once_it_lifts(
     fake_ai.enabled.add("embedding")
     fake_ai.paused = True
     item = await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
-    assert item["doc_status"] == "ready"  # searchable by keyword meanwhile
+    # Searchable by keyword meanwhile, and both the file and the search say what waits.
+    assert item["doc_status"] == "ready"
+    assert item["vectors_paused"] is True
     assert fake_ai.embed_calls == []
+    found = await fx.search("grading midterm")
+    assert (found["mode_used"], found["usage_limited"]) == ("keyword", True)
+    assert found["results"]
     fake_ai.paused = False
     await run_periodic(fx.app.state, "files.retry_vectors")
     await fx.run_jobs()
-    assert (await fx.search("grading midterm", mode="semantic"))["mode_used"] == "semantic"
+    found = await fx.search("grading midterm", mode="semantic")
+    assert (found["mode_used"], found["usage_limited"]) == ("semantic", False)
+    assert (await fx.call("GET", f"/files/{item['id']}"))["vectors_paused"] is False
 
 
 async def test_a_document_that_keeps_failing_to_embed_stops_being_retried(fx: Fx, fake_ai: FakeAi):

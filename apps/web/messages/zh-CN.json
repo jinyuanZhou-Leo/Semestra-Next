@@ -2139,6 +2139,7 @@
   "files_ocr_skipped_local": "有 {count} 页扫描页未能识别，通常是因为本服务器没能下载 OCR 模型。请重新处理该文件。",
   "files_ocr_skipped_process": "有 {count} 页扫描页没有读取。重新处理该文件即可读取。",
   "files_ocr_paused": "有 {count} 页扫描页尚未读取。已达每月 AI 上限，额度恢复后会自动读取。",
+  "files_search_paused": "本月 AI 用量已达上限，按含义搜索会在恢复后自动补上，目前可按关键词搜索。",
   "files_open_in": "打开方式",
   "files_open_new_tab": "在新标签页打开",
   "files_page_single": "第 {page} 页",

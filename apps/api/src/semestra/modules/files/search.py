@@ -225,6 +225,8 @@ async def _semantic(
             return None
         space, vector = await embed_query(ctx, query)
     except AppError as exc:
+        if exc.code == "ai.usage_limit_reached":
+            raise  # said in the result (`usage_limited`)
         log.info("files_semantic_unavailable", code=exc.code)
         return None
     if space not in await store.spaces(ctx.db):
@@ -451,8 +453,14 @@ async def search(ctx: Ctx, inp: SearchInput) -> SearchResult:
 
     rankings: list[list[str]] = []
     mode_used: SearchMode = "keyword"
+    limited = False
     if mode in ("hybrid", "semantic"):
-        semantic = await _semantic(ctx, inp.query, course_ids, item_ids, inp.top_k)
+        try:
+            semantic = await _semantic(ctx, inp.query, course_ids, item_ids, inp.top_k)
+        except AppError as exc:
+            if exc.code != "ai.usage_limit_reached":
+                raise
+            semantic, limited = None, True
         if semantic is not None:
             rankings.append(semantic)
             mode_used = mode
@@ -467,6 +475,7 @@ async def search(ctx: Ctx, inp: SearchInput) -> SearchResult:
             unindexed_items=unindexed,
             unreadable_items=unreadable,
             mode_used=mode_used,
+            usage_limited=limited,
             citations=[],
         )
 
@@ -487,6 +496,7 @@ async def search(ctx: Ctx, inp: SearchInput) -> SearchResult:
         unindexed_items=unindexed,
         unreadable_items=unreadable,
         mode_used=mode_used,
+        usage_limited=limited,
         citations=[citation(h) for h in hits],
     )
 
