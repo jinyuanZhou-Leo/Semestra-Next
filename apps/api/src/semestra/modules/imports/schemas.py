@@ -479,6 +479,11 @@ class SourceOptions(BaseModel):
         default=True,
         description="false does not save an uploaded syllabus to the course files",
     )
+    card_id: Id | None = Field(
+        default=None,
+        description="The board card text pasted into a new to-do was imported from: the app "
+        "reviews it there as well as on its to-do page",
+    )
 
 
 class SessionCreateInput(BaseModel):

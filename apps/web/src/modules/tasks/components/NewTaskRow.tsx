@@ -199,13 +199,12 @@ function NewTaskEditor({
             offered ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
           )}
         >
-          <div className="min-h-0 overflow-hidden">
+          {/* Collapsed, nothing in it can be reached (the AI notice in its place included). */}
+          <div className="min-h-0 overflow-hidden" inert={!offered} aria-hidden={!offered}>
             <AiRequired purpose="extraction">
               <Button
                 variant="link"
                 size="xs"
-                tabIndex={offered ? 0 : -1}
-                aria-hidden={!offered}
                 className={cn('h-auto px-0 py-0.5', !compact && 'text-sm')}
                 onClick={() => offered && importPasted(offered)}
               >

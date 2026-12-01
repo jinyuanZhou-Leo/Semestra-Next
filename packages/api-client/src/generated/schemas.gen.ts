@@ -21291,6 +21291,20 @@ export const SourceOptionsSchema = {
             title: 'Keep Files',
             description: 'false does not save an uploaded syllabus to the course files',
             default: true
+        },
+        card_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Card Id',
+            description: 'The board card text pasted into a new to-do was imported from: the app reviews it there as well as on its to-do page'
         }
     },
     additionalProperties: false,

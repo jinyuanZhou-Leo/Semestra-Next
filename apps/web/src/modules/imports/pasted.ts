@@ -42,22 +42,16 @@ export function useStartingPastes(): readonly StartingPaste[] {
   )
 }
 
-/** The texts started in this tab, by import, so a reading that failed can be tried again. */
-const texts = new Map<string, string>()
-/** The board card each import of this tab was pasted in. */
-const origins = new Map<string, string>()
-
-export function pastedText(sessionId: string): string | undefined {
-  return texts.get(sessionId)
-}
-
-export function pastedOrigin(sessionId: string): string | undefined {
-  return origins.get(sessionId)
+/** The board card an import of pasted text was started in (kept with the import). */
+export function pastedCard(session: Pick<ImportSession, 'source_meta'>): string | undefined {
+  const card = session.source_meta.card_id
+  return typeof card === 'string' ? card : undefined
 }
 
 /**
  * Starts reading pasted text for its dates (the click is the user's choice to read it): the import
- * exists, and is in the list of unfinished ones, once this resolves.
+ * exists, and is in the list of unfinished ones, once this resolves. A board card it was pasted
+ * in (`origin`) is kept with the import, so it is reviewed in that card wherever it is opened.
  */
 export async function startPastedImport(
   queryClient: QueryClient,
@@ -78,12 +72,10 @@ export async function startPastedImport(
           ? { kind: 'course', course_id: target.courseId }
           : { kind: 'term', term_id: target.termId ?? null },
         text,
-        source_meta: { only: 'dates' },
+        source_meta: origin ? { only: 'dates', card_id: origin } : { only: 'dates' },
       },
       throwOnError: true,
     })
-    texts.set(data.id, text)
-    if (origin) origins.set(data.id, origin)
     storeSession(queryClient, data)
     await invalidateOperations(queryClient, ['importsSessionList'])
     return data
@@ -116,7 +108,7 @@ export function pastedAnchor(sessionId: string): string {
   return `pasted-${sessionId}`
 }
 
-/** A to-do page's scope: a term's page shows its courses' pasted texts too. */
+/** A to-do page's scope: a term's page shows its courses' pasted texts too, in every list. */
 export type PastedScope = { termId?: string; courseId?: string }
 
 export function pastedInScope(session: Pick<ImportSession, 'target'>, scope: PastedScope): boolean {

@@ -352,16 +352,19 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
   ])
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(log.creates).toHaveLength(0)
-  // A value read uncertainly says where it was read; an event says what it is.
-  expect(screen.getByText('Read from “Lab 2 due Oct 24”')).toBeTruthy()
-  expect(screen.getByText('Exam')).toBeTruthy()
+  // Listed as the import dialog lists them: to-dos and events, each value a chip.
+  expect(screen.getByText('Events')).toBeTruthy()
+  // A value read uncertainly opens the words it was read from, and can be kept as read.
+  await userEvent.click(screen.getByRole('button', { name: /Oct 24/ }))
+  expect(await screen.findByText('Lab 2 due Oct 24')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Looks right' })).toBeTruthy()
 
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Midterm' }))
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Import Midterm' }))
   await waitFor(() =>
     expect(decided).toEqual([{ id: 'i2', decision: 'reject', only_touched: true }]),
   )
-  await userEvent.click(await screen.findByRole('button', { name: 'Add 1 items' }))
-  expect(await screen.findByText('Added 1 to-dos')).toBeTruthy()
+  await userEvent.click(await screen.findByRole('button', { name: 'Add 1 item' }))
+  expect(await screen.findByText('Added 1 to your tasks')).toBeTruthy()
   expect(committed).toBe(true)
 })
 

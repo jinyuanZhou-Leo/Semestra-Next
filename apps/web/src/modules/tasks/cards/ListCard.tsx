@@ -42,10 +42,8 @@ export default function ListCard({ scope, instanceId, settings }: CardProps<List
               {pasted.any ? (
                 <PastedImports
                   state={pasted}
-                  origin={instanceId}
                   programId={scope.programId}
                   courses={courses ?? []}
-                  today={today}
                   compact
                   hideCourse={Boolean(courseId)}
                 />

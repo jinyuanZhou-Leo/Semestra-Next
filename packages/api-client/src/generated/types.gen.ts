@@ -12078,6 +12078,12 @@ export type SourceOptions = {
      * false does not save an uploaded syllabus to the course files
      */
     keep_files?: boolean;
+    /**
+     * Card Id
+     *
+     * The board card text pasted into a new to-do was imported from: the app reviews it there as well as on its to-do page
+     */
+    card_id?: string | null;
 };
 
 /**
@@ -22279,6 +22285,38 @@ export type ImportsSessionGetResponses = {
 };
 
 export type ImportsSessionGetResponse = ImportsSessionGetResponses[keyof ImportsSessionGetResponses];
+
+export type ImportsSessionRetryData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         *
+         * Import id, from imports.session.create or imports.session.list
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/imports/{session_id}:retry';
+};
+
+export type ImportsSessionRetryErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type ImportsSessionRetryError = ImportsSessionRetryErrors[keyof ImportsSessionRetryErrors];
+
+export type ImportsSessionRetryResponses = {
+    /**
+     * Successful Response
+     */
+    200: ImportSessionDetail;
+};
+
+export type ImportsSessionRetryResponse = ImportsSessionRetryResponses[keyof ImportsSessionRetryResponses];
 
 export type LayoutsBoardGetData = {
     body?: never;

@@ -21,7 +21,8 @@ _NEXT: dict[str, frozenset[SessionStatus]] = {
     "committed": frozenset({"committing"}),
     # Read fine, but nothing to change (the course is already up to date).
     "up_to_date": frozenset({"discarded"}),
-    "failed": frozenset({"discarded"}),
+    # Read again (`imports.session.retry`): its sources are kept until it is discarded.
+    "failed": frozenset({"extracting", "discarded"}),
     "discarded": frozenset(),
 }
 

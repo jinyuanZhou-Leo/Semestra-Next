@@ -37,15 +37,6 @@ function chipClass(set: boolean) {
 export const TITLE_TINT =
   'bg-primary/12 text-primary hover:bg-primary/18 dark:bg-primary/35 dark:text-foreground dark:hover:bg-primary/45'
 
-/** A value read from pasted text with less than high confidence: worth a look (M08 §6.2). */
-export const UNSURE_TINT =
-  'bg-warning/15 hover:bg-warning/25 dark:bg-warning/25 dark:hover:bg-warning/35'
-
-/** The chips a view shows. */
-export type ChipPart = 'date' | 'time' | 'repeat' | 'priority' | 'course' | 'flag'
-
-const ALL_PARTS: readonly ChipPart[] = ['date', 'time', 'repeat', 'priority', 'course', 'flag']
-
 /** What the chips show and change: a saved task, or a new one being typed. */
 export type ChipValues = Pick<
   Task,
@@ -65,8 +56,6 @@ export function TaskChips({
   managed = false,
   done = false,
   fromTitle,
-  parts = ALL_PARTS,
-  unsure,
   onChange,
 }: {
   task: ChipValues
@@ -88,10 +77,6 @@ export function TaskChips({
     priority?: boolean
     course?: boolean
   }
-  /** The chips shown: a draft read from pasted text has no repeat or flag yet. */
-  parts?: readonly ChipPart[]
-  /** Chips whose value was read uncertainly from pasted text. */
-  unsure?: ReadonlySet<ChipPart>
   onChange: (body: TaskUpdateInputBody) => void
 }) {
   const [dateOpen, setDateOpen] = useState(false)
@@ -99,71 +84,62 @@ export function TaskChips({
   const course = courses.find((c) => c.id === task.course_id)
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {parts.includes('date') ? (
-        <Popover open={dateOpen} onOpenChange={setDateOpen}>
-          <PopoverTrigger
-            disabled={managed}
-            render={
+      <Popover open={dateOpen} onOpenChange={setDateOpen}>
+        <PopoverTrigger
+          disabled={managed}
+          render={
+            <Button
+              type="button"
+              variant={task.due_date ? 'secondary' : 'outline'}
+              size="xs"
+              className={cn(
+                chipClass(task.due_date !== null),
+                overdue && 'text-destructive',
+                fromTitle?.date && TITLE_TINT,
+              )}
+            />
+          }
+        >
+          <CalendarDays aria-hidden />
+          {task.due_date
+            ? dueLabel({ due_date: task.due_date, due_time: null }, today)
+            : m.tasks_chip_date()}
+        </PopoverTrigger>
+        <PopoverContent className="w-auto p-0" align="start">
+          <Calendar
+            {...calendarLocale()}
+            mode="single"
+            selected={task.due_date ? dayDate(task.due_date) : undefined}
+            defaultMonth={task.due_date ? dayDate(task.due_date) : undefined}
+            // Not past the repeat's end: a repeat never ends before its task is due (M05 §3.4).
+            disabled={task.repeat?.until ? { after: dayDate(task.repeat.until) } : undefined}
+            onSelect={(date) => {
+              if (date) onChange({ due_date: isoDay(date) })
+              setDateOpen(false)
+            }}
+          />
+          {task.due_date ? (
+            <div className="flex justify-end border-t p-2">
               <Button
                 type="button"
-                variant={task.due_date ? 'secondary' : 'outline'}
-                size="xs"
-                className={cn(
-                  chipClass(task.due_date !== null),
-                  overdue && 'text-destructive',
-                  fromTitle?.date && TITLE_TINT,
-                  unsure?.has('date') && UNSURE_TINT,
-                )}
-              />
-            }
-          >
-            <CalendarDays aria-hidden />
-            {task.due_date
-              ? dueLabel({ due_date: task.due_date, due_time: null }, today)
-              : m.tasks_chip_date()}
-          </PopoverTrigger>
-          <PopoverContent className="w-auto p-0" align="start">
-            <Calendar
-              {...calendarLocale()}
-              mode="single"
-              selected={task.due_date ? dayDate(task.due_date) : undefined}
-              defaultMonth={task.due_date ? dayDate(task.due_date) : undefined}
-              // Not past the repeat's end: a repeat never ends before its task is due (M05 §3.4).
-              disabled={task.repeat?.until ? { after: dayDate(task.repeat.until) } : undefined}
-              onSelect={(date) => {
-                if (date) onChange({ due_date: isoDay(date) })
-                setDateOpen(false)
-              }}
-            />
-            {task.due_date ? (
-              <div className="flex justify-end border-t p-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    onChange({ due_date: null, due_time: null, repeat: null })
-                    setDateOpen(false)
-                  }}
-                >
-                  {m.tasks_due_clear()}
-                </Button>
-              </div>
-            ) : null}
-          </PopoverContent>
-        </Popover>
-      ) : null}
-      {task.due_date && parts.includes('time') ? (
-        <TimeChip
-          task={task}
-          disabled={managed}
-          tinted={fromTitle?.time}
-          unsure={unsure?.has('time')}
-          onChange={onChange}
-        />
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  onChange({ due_date: null, due_time: null, repeat: null })
+                  setDateOpen(false)
+                }}
+              >
+                {m.tasks_due_clear()}
+              </Button>
+            </div>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+      {task.due_date ? (
+        <TimeChip task={task} disabled={managed} tinted={fromTitle?.time} onChange={onChange} />
       ) : null}
       {/* An assessment's task is due once: it has no repeat to pick. */}
-      {task.due_date && !managed && !done && parts.includes('repeat') ? (
+      {task.due_date && !managed && !done ? (
         <RepeatMenu
           repeat={task.repeat}
           dueDate={task.due_date}
@@ -182,41 +158,39 @@ export function TaskChips({
           {task.repeat ? repeatLabel(fullRepeat(task.repeat)) : m.tasks_repeat_field()}
         </RepeatMenu>
       ) : null}
-      {parts.includes('priority') ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant={shown === 'none' ? 'outline' : 'secondary'}
-                size="xs"
-                className={cn(chipClass(shown !== 'none'), fromTitle?.priority && TITLE_TINT)}
-              />
-            }
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant={shown === 'none' ? 'outline' : 'secondary'}
+              size="xs"
+              className={cn(chipClass(shown !== 'none'), fromTitle?.priority && TITLE_TINT)}
+            />
+          }
+        >
+          <PriorityMarks level={shown} placeholder />
+          {shown === 'none' ? m.tasks_priority_field() : PRIORITY_NAMES[shown]()}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-40">
+          <DropdownMenuRadioGroup
+            value={shown}
+            onValueChange={(value) => {
+              const next = value as ShownPriority
+              // Picking the level already shown keeps an `urgent` task as it is.
+              if (next !== shown) onChange({ priority: next })
+            }}
           >
-            <PriorityMarks level={shown} placeholder />
-            {shown === 'none' ? m.tasks_priority_field() : PRIORITY_NAMES[shown]()}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-40">
-            <DropdownMenuRadioGroup
-              value={shown}
-              onValueChange={(value) => {
-                const next = value as ShownPriority
-                // Picking the level already shown keeps an `urgent` task as it is.
-                if (next !== shown) onChange({ priority: next })
-              }}
-            >
-              {PRIORITIES.map((p) => (
-                <DropdownMenuRadioItem key={p} value={p}>
-                  <PriorityMarks level={p} />
-                  {PRIORITY_NAMES[p]()}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
-      {hideCourse || !parts.includes('course') ? null : (
+            {PRIORITIES.map((p) => (
+              <DropdownMenuRadioItem key={p} value={p}>
+                <PriorityMarks level={p} />
+                {PRIORITY_NAMES[p]()}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {hideCourse ? null : (
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={managed}
@@ -229,7 +203,6 @@ export function TaskChips({
                   chipClass(course !== undefined),
                   'max-w-48',
                   fromTitle?.course && TITLE_TINT,
-                  unsure?.has('course') && UNSURE_TINT,
                 )}
               />
             }
@@ -258,19 +231,17 @@ export function TaskChips({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      {parts.includes('flag') ? (
-        <Button
-          type="button"
-          variant={task.flagged ? 'secondary' : 'outline'}
-          size="xs"
-          aria-pressed={task.flagged}
-          className={chipClass(task.flagged)}
-          onClick={() => onChange({ flagged: !task.flagged })}
-        >
-          <Flag aria-hidden className={cn(task.flagged && 'fill-current text-primary')} />
-          {task.flagged ? m.tasks_flagged() : m.tasks_flag()}
-        </Button>
-      ) : null}
+      <Button
+        type="button"
+        variant={task.flagged ? 'secondary' : 'outline'}
+        size="xs"
+        aria-pressed={task.flagged}
+        className={chipClass(task.flagged)}
+        onClick={() => onChange({ flagged: !task.flagged })}
+      >
+        <Flag aria-hidden className={cn(task.flagged && 'fill-current text-primary')} />
+        {task.flagged ? m.tasks_flagged() : m.tasks_flag()}
+      </Button>
     </div>
   )
 }
@@ -311,13 +282,11 @@ function TimeChip({
   task,
   disabled,
   tinted = false,
-  unsure = false,
   onChange,
 }: {
   task: ChipValues
   disabled: boolean
   tinted?: boolean
-  unsure?: boolean
   onChange: (body: TaskUpdateInputBody) => void
 }) {
   const current = task.due_time?.slice(0, 5) ?? ''
@@ -362,7 +331,7 @@ function TimeChip({
       type="button"
       variant={current ? 'secondary' : 'outline'}
       size="xs"
-      className={cn(chipClass(current !== ''), tinted && TITLE_TINT, unsure && UNSURE_TINT)}
+      className={cn(chipClass(current !== ''), tinted && TITLE_TINT)}
       disabled={disabled}
       onClick={() => setDraft(current)}
     >

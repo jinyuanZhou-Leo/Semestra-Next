@@ -37,10 +37,8 @@ export default function TodayCard({ scope, instanceId }: CardProps) {
               {pasted.any ? (
                 <PastedImports
                   state={pasted}
-                  origin={instanceId}
                   programId={scope.programId}
                   courses={courses ?? []}
-                  today={today}
                   compact
                 />
               ) : null}

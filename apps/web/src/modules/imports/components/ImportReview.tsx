@@ -41,6 +41,7 @@ import {
 import { storeSession, useItemUpdate } from '../queries'
 import { UnsureMark } from './Evidence'
 import { ItemEditor } from './ItemEditor'
+import { isEditable } from './ReviewRow'
 
 const TYPE_ORDER = [
   'course',
@@ -57,10 +58,6 @@ const TYPE_ORDER = [
 ]
 
 /** Items of an open session can be edited; after a commit only the ones that failed. */
-export function isEditable(session: ImportSessionDetail, item: ImportItem): boolean {
-  if (session.status === 'ready') return true
-  return session.status === 'committed' && Boolean(item.result?.error_code)
-}
 
 type Column = 'name' | 'when' | 'weight' | 'result'
 
@@ -226,10 +223,12 @@ function CellValue({
     <UnsureMark
       item={item}
       fields={FIELDS[cell]}
+      variant="text"
       editable={isEditable(session, item)}
       onEdit={() => {
         if (expanded !== item.id) open(item)
       }}
+      fallback={children}
     >
       {children}
     </UnsureMark>

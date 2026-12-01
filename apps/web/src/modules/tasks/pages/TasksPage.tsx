@@ -285,7 +285,7 @@ export default function TasksPage({ scope }: PageProps) {
   })
   // Pasted text read for its dates waits at the end of the list, where it was pasted.
   const pasted = usePastedImports({ programId, scope: { termId, courseId } })
-  const showPasted = !completedView && pasted.any
+  const showPasted = pasted.any
   const newRow = completedView ? null : (
     <NewTaskRow
       programId={programId}
@@ -482,7 +482,6 @@ export default function TasksPage({ scope }: PageProps) {
                           state={pasted}
                           programId={programId}
                           courses={courses}
-                          today={today}
                           hideCourse={hideCourse}
                         />
                       ) : null}
