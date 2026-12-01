@@ -488,7 +488,7 @@ export default function TasksPage({ scope }: PageProps) {
                       {newRow}
                     </ul>
                   ) : null}
-                  {tasks.data?.next_cursor ? (
+                  {!completedView && tasks.data?.next_cursor ? (
                     <ShowMore onClick={() => setOpenLimit(openLimit + PAGE)} />
                   ) : null}
                 </div>
