@@ -74,4 +74,5 @@ export const PATCH_LABELS: Record<string, () => string> = {
   start_time: m.imports_field_start_time,
   end_time: m.imports_field_end_time,
   location: m.imports_field_location,
+  notes: m.imports_field_notes,
 }

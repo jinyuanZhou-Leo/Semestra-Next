@@ -517,7 +517,8 @@ async def _write_class_change(c: _Commit, item: ImportsItem) -> dict[str, Any]:
 
 async def _write_task_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Gives a to-do an earlier import made the changes the user kept; the user's own fields
-    (priority, notes, done) stay."""
+    (priority, done) stay, and notes change only to name a new place (`patches._notes_with_place`,
+    shown old → new in the review)."""
     task_id = item.data["task_id"]
     changes = _applied(item.data)
     if not changes:

@@ -1685,6 +1685,44 @@ async def test_text_whose_dates_are_all_in_already_is_up_to_date(
     assert statuses == ["ready", "up_to_date"]
 
 
+async def test_a_new_room_pasted_for_an_exam_to_do_updates_its_notes(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """An exam pasted as a to-do keeps its room in the notes; a later text that moves it to
+    another room is an update of those notes (shown old → new), not "nothing new". Notes the
+    user wrote more in keep their text, with the new room as the last line."""
+    program_id = await api.program()
+    course = await api.course(program_id, await api.term(program_id))
+
+    async def paste(room: str) -> dict[str, Any]:
+        fake_ai.append({"important_dates": [
+            {"title": ev("Midterm"), "kind": ev("exam"), "date": ev("2026-03-03"),
+             "location": ev(room)},
+        ]})  # fmt: skip
+        session = await api.create(
+            program_id, source_kind="text", target={"kind": "course", "course_id": course["id"]},
+            text=f"Midterm March 3 in {room}", source_meta={"only": "dates"},
+        )  # fmt: skip
+        await run_jobs()
+        return await api.call("GET", f"/imports/{session['id']}")
+
+    first = await paste("EX100")
+    await api.commit(first["id"])
+    (task,) = (await api.call("GET", f"/programs/{program_id}/tasks"))["items"]
+    assert task["notes"] == "EX100"
+
+    moved = await paste("EX200")
+    (patch,) = by_type(moved, "task_patch")
+    assert patch["data"]["changes"] == {"notes": {"old": "EX100", "new": "EX200", "apply": True}}
+    await api.commit(moved["id"])
+    assert (await api.call("GET", f"/tasks/{task['id']}"))["notes"] == "EX200"
+
+    await api.call("PATCH", f"/tasks/{task['id']}", json={"notes": "EX200\nBring a calculator"})
+    (patch,) = by_type(await paste("EX300"), "task_patch")
+    assert patch["data"]["changes"]["notes"]["new"] == "EX200\nBring a calculator\nEX300"
+    assert (await paste("EX200"))["status"] == "up_to_date"  # the notes name it already
+
+
 async def test_a_date_pasted_after_the_syllabus_updates_the_event_read_from_it(
     api: Api, fake_ai: list[dict[str, Any]], run_jobs
 ):

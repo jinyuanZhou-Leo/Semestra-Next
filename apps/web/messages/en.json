@@ -2320,6 +2320,7 @@
   "imports_field_first_date": "First date",
   "imports_field_last_date": "Last date",
   "imports_field_location": "Location",
+  "imports_field_notes": "Notes",
   "imports_field_date": "Date",
   "imports_field_all_day": "All day",
   "imports_field_weight_total": "Weight total (%)",

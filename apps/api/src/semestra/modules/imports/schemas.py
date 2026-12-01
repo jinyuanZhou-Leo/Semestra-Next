@@ -114,7 +114,7 @@ class CoursePatchData(BaseModel):
     changes: dict[PatchField, FieldChange] = Field(description="Changed fields by name")
 
 
-TaskPatchField = Literal["title", "due_date", "due_time"]
+TaskPatchField = Literal["title", "due_date", "due_time", "notes"]
 AssessmentPatchField = Literal["due_date", "due_time"]
 EventPatchField = Literal["title", "date", "start_time", "end_time", "location"]
 

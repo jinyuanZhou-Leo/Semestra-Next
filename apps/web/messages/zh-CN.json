@@ -2320,6 +2320,7 @@
   "imports_field_first_date": "首次日期",
   "imports_field_last_date": "末次日期",
   "imports_field_location": "地点",
+  "imports_field_notes": "备注",
   "imports_field_date": "日期",
   "imports_field_all_day": "全天",
   "imports_field_weight_total": "权重合计（%）",
