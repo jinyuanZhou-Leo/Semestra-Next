@@ -105,6 +105,46 @@ def test_quotes_are_checked_ignoring_whitespace_and_pages_are_fixed():
     ]
 
 
+def test_a_paraphrased_quote_is_replaced_by_the_documents_own_words():
+    value = Syllabus.model_validate(
+        {
+            "course_code": ev("APS105H1", 1, "APS105H1"),
+            "instructor": ev("Jane Doe", 1, "Instructor: Professor Jane Doe"),
+            "assessments": [
+                {"name": ev("Final", 1, "The final exam is 50%"), "weight": ev(50, 2, "5O%")}
+            ],
+        }
+    )
+    warnings = verify_evidence(value, PAGES)
+    # Checked against the line it came from (page fixed); a short quote is not guessed at.
+    assert value.instructor.evidence == Evidence(page=1, quote="Instructor:   Prof. Jane   Doe")
+    assert value.instructor.confidence == extraction.LOW_CONFIDENCE
+    assert value.assessments[0].name.evidence == Evidence(page=2, quote="Final exam 50%")
+    assert value.assessments[0].weight.evidence is None
+    assert len(warnings) == 3
+
+
+def test_a_quote_is_not_matched_to_a_row_that_only_reads_alike():
+    # Rows of an assessment table differ in their numbers; a quote whose own row is not there
+    # (or is unclear between two) gets no words rather than a neighbour's.
+    pages = [PageText(1, "Quiz 2 5% Oct 5\nQuiz 3 5% Oct 12\nLab 3 due Friday Week 5")]
+    value = Syllabus.model_validate(
+        {
+            "course_code": ev("", None, ""),
+            "instructor": ev("", None, ""),
+            "assessments": [
+                {"name": ev("Quiz 3", 1, "Quiz 3 - 5%, Oct 12"), "weight": ev(5, 1, "5%")},
+                {"name": ev("Quiz 4", 1, "Quiz 4 5% Oct 19"), "weight": ev(5, 1, "5%")},
+                {"name": ev("Lab 4", 1, "Lab 4 due Friday Week 6"), "weight": ev(5, 1, "5%")},
+            ],
+        }
+    )
+    verify_evidence(value, pages)
+    assert value.assessments[0].name.evidence == Evidence(page=1, quote="Quiz 3 5% Oct 12")
+    assert value.assessments[1].name.evidence is None
+    assert value.assessments[2].name.evidence is None
+
+
 def test_a_quote_from_a_scanned_page_with_a_line_of_text_is_kept():
     # Page 2 is a scan whose title line also has a text layer; the quote is from the image.
     pages = [PAGES[0], PageText(2, "Assessment")]

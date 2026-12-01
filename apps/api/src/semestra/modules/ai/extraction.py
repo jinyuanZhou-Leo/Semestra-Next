@@ -18,6 +18,7 @@ import re
 import unicodedata
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from typing import Any, Literal, get_args, get_origin
 
 from pydantic import BaseModel, Field, create_model, field_validator
@@ -377,10 +378,87 @@ def verify_evidence(
             continue
         if image_pages and (ev.page is None or ev.page in image_pages or ev.page not in by_page):
             continue  # most likely quoted from an image: there is no text to check it against
-        leaf.evidence = None
+        # Not the document's words: the value is worth a check, and what it is checked against
+        # is the passage the model most likely meant, as the document has it, or nothing.
         leaf.confidence = min(leaf.confidence, LOW_CONFIDENCE)
         warnings.append(ExtractionWarning("evidence_not_found", path))
+        closest = _closest_passage(ev.quote, pages, ev.page)
+        if closest is None:
+            leaf.evidence = None
+        else:
+            ev.page, ev.quote = closest
     return warnings
+
+
+# How alike a passage of the page and a quote must be to stand in for it (difflib's ratio).
+PASSAGE_MATCH = 0.6
+# Another passage this close to the best one makes it a guess between them (a syllabus's rows
+# read alike: "Quiz 2 5% Oct 5", "Quiz 3 5% Oct 12"), so neither is shown.
+PASSAGE_MARGIN = 0.1
+# Shorter quotes are not looked for: a few characters are alike in too many places.
+PASSAGE_MIN = 8
+# A passage is up to this many lines (a quote can join a heading and its line).
+PASSAGE_LINES = 3
+
+_NUMBER = re.compile(r"\d+")
+
+
+def _has_numbers(text: str, numbers: list[str]) -> bool:
+    """Whether every number of a quote is in a passage, as often as in the quote: rows that
+    read alike differ in their numbers, and a passage missing one is about something else."""
+    have = _NUMBER.findall(text)
+    for n in numbers:
+        if n not in have:
+            return False
+        have.remove(n)
+    return True
+
+
+def _closest_passage(
+    quote: str, pages: Sequence[PageText], prefer: int | None
+) -> tuple[int, str] | None:
+    """The lines of the document that a quote not in it word for word (the model paraphrased,
+    joined two lines, or fixed a typo) was taken from, as the document has them. None when no
+    passage is alike enough, or when another one is nearly as alike: then which one the value
+    came from is a guess, and a sentence about something else must not pass for its source.
+    On a tie within a passage's own lines, the page the model named wins."""
+    target = _norm(quote)
+    if len(target) < PASSAGE_MIN:
+        return None  # "10%" is like too many lines to say which one
+    numbers = _NUMBER.findall(quote)  # before whitespace goes: "3 5%" is two numbers
+    found: list[tuple[float, bool, int, int, int, str]] = []
+    for p in pages:
+        lines = [line.strip() for line in p.text.splitlines() if line.strip()]
+        for start in range(len(lines)):
+            for size in range(1, PASSAGE_LINES + 1):
+                window = lines[start : start + size]
+                if len(window) < size:
+                    break
+                text = "\n".join(window)
+                norm = _norm(text)
+                if not _has_numbers(text, numbers):
+                    continue
+                matcher = SequenceMatcher(None, target, norm, autojunk=False)
+                if (
+                    matcher.real_quick_ratio() < PASSAGE_MATCH
+                    or matcher.quick_ratio() < PASSAGE_MATCH
+                ):
+                    continue
+                score = matcher.ratio()
+                if score >= PASSAGE_MATCH:
+                    found.append((score, p.page == prefer, p.page, start, size, text))
+    if not found:
+        return None
+    best = max(found, key=lambda f: f[:2])
+    _, _, page, start, size, text = best
+
+    def apart(f: tuple[float, bool, int, int, int, str]) -> bool:
+        """Not the same lines as the best (a window around them scores close by itself)."""
+        return f[2] != page or f[3] >= start + size or f[3] + f[4] <= start
+
+    if any(apart(f) and f[0] > best[0] - PASSAGE_MARGIN for f in found):
+        return None
+    return page, text[:400]
 
 
 # --- merging parts --------------------------------------------------------------------------
@@ -538,9 +616,13 @@ async def extract[T: BaseModel](
             for name, f in schema.model_fields.items():
                 data.setdefault(name, _empty(f.annotation))
             value = schema.model_validate(data)
+            # Off the event loop: aligning quotes compares every few lines of the part.
             warnings.extend(
-                verify_evidence(
-                    value, segment.pages, image_pages={page for page, _ in segment.images}
+                await asyncio.to_thread(
+                    verify_evidence,
+                    value,
+                    segment.pages,
+                    image_pages={page for page, _ in segment.images},
                 )
             )
             results.append(value)
