@@ -44,6 +44,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { useTaskActions } from '../actions'
 import { isCompleting } from '../completion'
 import { NewTaskRow } from '../components/NewTaskRow'
+import { PastedImports, usePastedImports } from '../components/PastedImports'
 import { TaskDetail } from '../components/TaskDetail'
 import { useTaskLinkQueries } from '../links'
 import { type EditFocus, SortableTaskRow, TaskRow } from '../components/TaskRow'
@@ -282,6 +283,9 @@ export default function TasksPage({ scope }: PageProps) {
     today,
     priority: settings.default_priority,
   })
+  // Pasted text read for its dates waits at the end of the list, where it was pasted.
+  const pasted = usePastedImports({ programId, scope: { termId, courseId } })
+  const showPasted = pasted.any
   const newRow = completedView ? null : (
     <NewTaskRow
       programId={programId}
@@ -420,7 +424,11 @@ export default function TasksPage({ scope }: PageProps) {
         <AsyncBoundary query={tasks}>
           {() => (
             <>
-              {!completedView && open.length === 0 && doneTotal === 0 && newKey === null ? (
+              {!completedView &&
+              open.length === 0 &&
+              doneTotal === 0 &&
+              newKey === null &&
+              !showPasted ? (
                 <Empty>
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
@@ -433,7 +441,7 @@ export default function TasksPage({ scope }: PageProps) {
               ) : null}
               {/* One block, so the section's spacing does not open a gap above the new row. An
                   empty list shows the new row only while it is open. */}
-              {open.length > 0 || (newRow && newKey !== null) ? (
+              {open.length > 0 || (newRow && newKey !== null) || showPasted ? (
                 <div>
                   {open.length === 0 ? null : sortableRows ? (
                     <DndContext
@@ -467,8 +475,20 @@ export default function TasksPage({ scope }: PageProps) {
                       )}
                     />
                   )}
-                  {newRow ? <ul>{newRow}</ul> : null}
-                  {tasks.data?.next_cursor ? (
+                  {newRow || showPasted ? (
+                    <ul>
+                      {showPasted ? (
+                        <PastedImports
+                          state={pasted}
+                          programId={programId}
+                          courses={courses}
+                          hideCourse={hideCourse}
+                        />
+                      ) : null}
+                      {newRow}
+                    </ul>
+                  ) : null}
+                  {!completedView && tasks.data?.next_cursor ? (
                     <ShowMore onClick={() => setOpenLimit(openLimit + PAGE)} />
                   ) : null}
                 </div>

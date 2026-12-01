@@ -246,6 +246,21 @@ async def session_commit(ctx: Ctx, inp: CommitInput) -> CommitResult:
 
 
 @capability(
+    name="imports.session.retry",
+    summary="Read a failed import's sources again.",
+    description="""Use when an import failed (status failed) and the user wants it read again,
+e.g. after fixing their AI provider. The same sources are read in the background (status
+extracting → ready); call imports.session.get with wait_seconds to wait for it.""",
+    effect="write",
+    http=Http("POST", "/imports/{session_id}:retry"),
+    tags=TAGS,
+    agent_output_fields=AGENT_SESSION,
+)
+async def session_retry(ctx: Ctx, inp: SessionRef) -> ImportSessionDetail:
+    return await service.retry(ctx, inp.session_id)
+
+
+@capability(
     name="imports.session.discard",
     summary="Drop an import that has not been committed, with its uploaded files.",
     description="Use when the user does not want the import. Its uploaded files are deleted too.",
