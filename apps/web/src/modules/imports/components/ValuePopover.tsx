@@ -1,6 +1,7 @@
 import type { ImportItem, Issue } from '@semestra/api-client'
-import { CircleAlert, ScanSearch } from 'lucide-react'
-import type { ReactElement, ReactNode } from 'react'
+import { CircleAlert, CircleCheck, ScanSearch } from 'lucide-react'
+import { type ReactElement, type ReactNode, useState } from 'react'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
@@ -47,24 +48,42 @@ export function ValuePopover({
 }) {
   const confirm = useConfirmUnsure(item)
   const vouched = [...fields, ...also]
-  const unsure = item.decision === 'accept' && !item.result ? unsureFields(item, vouched) : []
+  const current = item.decision === 'accept' && !item.result ? unsureFields(item, vouched) : []
+  // While open it keeps what it opened with, so checking or fixing a value does not change its
+  // height: "Looks right" stays (and closes it), a fixed issue is ticked rather than removed.
+  const [open, setOpen] = useState(defaultOpen)
+  const [held, setHeld] = useState(() => ({ unsure: current, issues }))
+  const unsure = open ? held.unsure : current
+  const shownIssues = open ? held.issues : issues
   const evidence = evidenceFor(item, unsure.length > 0 ? unsure : vouched)
   const page = evidence?.page
+  const change = (next: boolean) => {
+    if (next) setHeld({ unsure: current, issues })
+    setOpen(next)
+    onOpenChange?.(next)
+  }
   return (
-    <Popover defaultOpen={defaultOpen} onOpenChange={onOpenChange}>
+    <Popover open={open} onOpenChange={change}>
       <PopoverTrigger onClick={(event) => event.stopPropagation()} render={trigger}>
         {label}
         {unsure.length > 0 ? <span className="sr-only">{m.imports_unsure()}</span> : null}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[26rem] gap-3 text-sm">
-        {issues.length > 0 ? (
-          <ul className="space-y-1 text-destructive">
-            {issues.map((issue) => (
-              <li key={issue.code} className="flex gap-2">
-                <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                {issueText(issue)}
-              </li>
-            ))}
+        {shownIssues.length > 0 ? (
+          <ul className="space-y-1">
+            {shownIssues.map((issue) => {
+              const fixed = !issues.some((i) => i.code === issue.code)
+              const Icon = fixed ? CircleCheck : CircleAlert
+              return (
+                <li
+                  key={issue.code}
+                  className={cn('flex gap-2', fixed ? 'text-muted-foreground' : 'text-destructive')}
+                >
+                  <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
+                  {issueText(issue)}
+                </li>
+              )
+            })}
           </ul>
         ) : null}
         {unsure.length > 0 || evidence ? (
@@ -97,7 +116,10 @@ export function ValuePopover({
               size="sm"
               className={LOOKS_RIGHT}
               disabled={confirm.pending}
-              onClick={() => confirm.run(unsure)}
+              onClick={() => {
+                confirm.run(unsure)
+                change(false)
+              }}
             >
               {m.imports_unsure_ok()}
             </Button>

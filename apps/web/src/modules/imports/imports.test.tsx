@@ -200,6 +200,10 @@ test('the review groups items by course, marks problems and values to check on t
   await waitFor(() =>
     expect(patched).toHaveBeenCalledWith({ confirmed: ['weight'], only_touched: true }),
   )
+  // It closes rather than shrinking in place.
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Looks right' })).not.toBeInTheDocument(),
+  )
 })
 
 test("an announcement's changes show old and new values, the sentence that says them and where each goes", async () => {
