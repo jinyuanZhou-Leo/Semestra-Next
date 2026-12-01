@@ -385,7 +385,6 @@ function LocationChip({
             <MapPin aria-hidden />
           </InputGroupAddon>
           <InputGroupInput
-            autoFocus
             aria-label={m.tasks_location_label()}
             placeholder={m.tasks_location_label()}
             maxLength={LOCATION_MAX}
