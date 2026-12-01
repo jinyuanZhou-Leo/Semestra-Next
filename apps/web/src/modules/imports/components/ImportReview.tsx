@@ -42,11 +42,15 @@ import {
   itemChanges,
   itemChips,
   itemTitle,
+  chipPlaceholder,
+  titleFields,
+  unsureFields,
   type ValueChip,
 } from '../labels'
 import { storeSession, useItemUpdate } from '../queries'
-import { CHIP, UnsureMark } from './Evidence'
-import { ItemEditor } from './ItemEditor'
+import { CHIP, UNSURE_CHIP } from './Evidence'
+import { PatchEditor } from './ItemEditor'
+import { ValuePopover } from './ValuePopover'
 
 /** Items of an open session can be edited; after a commit only the ones that failed. */
 export function isEditable(session: ImportSessionDetail, item: ImportItem): boolean {
@@ -200,8 +204,8 @@ type ReviewState = {
   session: ImportSessionDetail
   expanded: string | null
   busy: boolean
-  toggle: (item: ImportItem) => void
-  open: (item: ImportItem) => void
+  /** Opens a row's first value to check ("N to check"), or none. */
+  open: (item: ImportItem | null) => void
   decide: (item: ImportItem, accept: boolean) => void
   /** Each category item with the assessments under it: its box decides them all. */
   families: Map<string, ImportItem[]>
@@ -264,68 +268,92 @@ const CHIP_ICONS: Record<ChipKind, LucideIcon> = {
   note: CalendarX2,
 }
 
+/** Bound to the gradebook's assessment (M09): nothing of the item is written, so nothing to edit. */
+function isBound(item: ImportItem): boolean {
+  return Boolean((item.data as { existing_assessment_id?: string }).existing_assessment_id)
+}
+
 /**
- * One value under a row's title. An issue tints it red (why, on hover); a value read uncertainly
- * is tinted yellow and opens the words it was read from, with "Looks right" and "Edit".
+ * The value the footer's "N to check" opens on a row: its first one with an issue or read
+ * uncertainly (a chip's kind, or null for the title).
  */
-function Chip({ item, chip }: { item: ImportItem; chip: ValueChip }) {
-  const { session, expanded, open } = useReview()
+function firstFlagged(item: ImportItem): ChipKind | null | undefined {
+  const flagged = (kind: ChipKind | null, fields: readonly string[]) =>
+    issuesOn(item, kind).length > 0 || unsureFields(item, fields).length > 0
+  if (flagged(null, titleFields(item))) return null
+  return itemChips(item).find((chip) => flagged(chip.kind, chip.fields))?.kind
+}
+
+/**
+ * One value under a row's title; clicking it opens its words and fields (the one way to check
+ * and change it). An issue tints it red, a value read uncertainly yellow, an empty one is dashed.
+ */
+function Chip({ item, chip, opened }: { item: ImportItem; chip: ValueChip; opened: boolean }) {
+  const { session, open } = useReview()
   const Icon = CHIP_ICONS[chip.kind]
-  const body = (
-    <>
-      <Icon aria-hidden className="size-3.5 shrink-0 opacity-70" />
-      <span className="truncate">{chip.text}</span>
-    </>
-  )
   const issues = issuesOn(item, chip.kind)
+  const unsure = item.decision === 'accept' && !item.result ? unsureFields(item, chip.fields) : []
   // A category whose assessments here add up to something else: often only part of it is
   // imported (M08 §6.2), so this is said on hover, not an issue.
   const short =
     item.type === 'category' && chip.kind === 'weight'
       ? session.summary.category_weights?.find((c) => c.item_id === item.id && !c.ok)
       : undefined
-  if (short) {
-    const total = m.imports_category_total({ total: short.total })
-    return (
-      <Tooltip>
-        <TooltipTrigger render={<span className={cn(CHIP, 'text-warning')} />}>
-          {body}
-          <span className="sr-only">{total}</span>
-        </TooltipTrigger>
-        <TooltipContent>{total}</TooltipContent>
-      </Tooltip>
-    )
+  const label = (
+    <>
+      {issues.length > 0 ? (
+        <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+      ) : (
+        <Icon aria-hidden className="size-3.5 shrink-0 opacity-70" />
+      )}
+      <span className="truncate">{chip.text ?? chipPlaceholder(chip.kind)}</span>
+    </>
+  )
+  const className = cn(
+    CHIP,
+    chip.text === null && 'border border-dashed border-border bg-transparent text-muted-foreground',
+    short && 'text-warning',
+    unsure.length > 0 && UNSURE_CHIP,
+    issues.length > 0 && 'border-transparent bg-destructive/10 text-destructive',
+  )
+  const editable = isEditable(session, item) && !isBound(item)
+  if (chip.fields.length === 0 || !editable) {
+    return <span className={className}>{label}</span>
   }
-  if (issues.length > 0) {
-    return (
-      <Marked issues={issues} className={cn(CHIP, 'bg-destructive/10')}>
-        {chip.text}
-      </Marked>
-    )
-  }
-  return (
-    <UnsureMark
+  const popover = (
+    <ValuePopover
+      key={String(opened)}
       item={item}
       fields={chip.fields}
-      variant="chip"
-      editable={isEditable(session, item)}
-      onEdit={() => {
-        if (expanded !== item.id) open(item)
+      editable={editable}
+      issues={issues}
+      defaultOpen={opened}
+      onOpenChange={(next) => {
+        if (!next && opened) open(null)
       }}
-      fallback={<span className={CHIP}>{body}</span>}
-    >
-      {body}
-    </UnsureMark>
+      label={label}
+      trigger={
+        // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- PopoverTrigger renders the label inside it
+        <button
+          type="button"
+          className={cn(
+            className,
+            'outline-none hover:brightness-95 focus-visible:ring-3 focus-visible:ring-ring/50 dark:hover:brightness-110',
+          )}
+        />
+      }
+    />
   )
-}
-
-/** A date to pick: an item whose date could not be read has no date chip to mark. */
-function MissingDate({ item }: { item: ImportItem }) {
-  const issues = issuesOn(item, 'date')
+  if (!short) return popover
+  const total = m.imports_category_total({ total: short.total })
   return (
-    <Marked issues={issues} className={cn(CHIP, 'bg-destructive/10')}>
-      {m.imports_pick_date()}
-    </Marked>
+    <Tooltip>
+      <TooltipTrigger render={<span className="inline-flex" />}>
+        {popover}
+        <span className="sr-only">{total}</span>
+      </TooltipTrigger>
+      <TooltipContent>{total}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -395,92 +423,98 @@ function AcceptBox({ item }: { item: ImportItem }) {
 
 /**
  * One item, laid out like a task: its title, then its values as chips (or, for a change, old →
- * new), and on the right where it goes when that is a choice. Clicking it opens it in place.
+ * new), and on the right where it goes when that is a choice. Each value opens where it is
+ * checked and changed; the title opens the rest.
  */
 function ItemRow({ item }: { item: ImportItem }) {
-  const { session, expanded, toggle, nested } = useReview()
-  const isOpen = expanded === item.id
+  const { expanded, nested } = useReview()
   const accepted = item.decision === 'accept'
-  const changes =
-    item.type.endsWith('_patch') || item.type === 'class_change' ? itemChanges(item) : null
-  const chips = changes ? [] : itemChips(item)
-  const dated = item.type === 'assessment' || item.type === 'task' || item.type === 'event'
-  const noDate = dated && !chips.some((c) => c.kind === 'date') && issuesOn(item, 'date').length > 0
-  const title = itemTitle(item) || '—'
+  const change = item.type.endsWith('_patch') || item.type === 'class_change'
+  const chips = change ? [] : itemChips(item)
+  const flagged = expanded === item.id ? firstFlagged(item) : undefined
   return (
-    <div data-import-item={item.id} aria-expanded={isOpen}>
-      {/* Clicking anywhere on the row opens it; from the keyboard, its title is the button. */}
-      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-      <div
-        className={cn(
-          'flex cursor-pointer items-start gap-3 rounded-xl px-3 py-2 transition-colors hover:bg-muted/60',
-          isOpen && 'bg-muted/60',
-          nested.has(item.id) && 'pl-10',
-        )}
-        onClick={() => toggle(item)}
-      >
-        <span className="flex h-5 items-center">
-          <AcceptBox item={item} />
-        </span>
-        <div className={cn('min-w-0 flex-1 space-y-1', !accepted && 'opacity-55')}>
-          <div className="flex min-w-0 items-center gap-2">
-            <button
-              type="button"
-              aria-expanded={isOpen}
-              className={cn(
-                'min-w-0 truncate rounded-sm text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
-                'font-medium',
-              )}
-              onClick={(event) => {
-                event.stopPropagation()
-                toggle(item)
-              }}
-            >
-              <TitleText item={item}>{title}</TitleText>
-            </button>
-            <KindMark item={item} />
+    <div
+      data-import-item={item.id}
+      className={cn(
+        'flex items-start gap-3 rounded-xl px-3 py-2 transition-colors hover:bg-muted/50',
+        nested.has(item.id) && 'pl-10',
+      )}
+    >
+      <span className="flex h-5 items-center">
+        <AcceptBox item={item} />
+      </span>
+      <div className={cn('min-w-0 flex-1 space-y-1', !accepted && 'opacity-55')}>
+        <div className="flex min-w-0 items-center gap-2">
+          <Title item={item} opened={flagged === null} />
+          <KindMark item={item} />
+        </div>
+        {change ? <ChangeText changes={itemChanges(item)} /> : null}
+        {chips.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {chips.map((chip) => (
+              <Chip key={chip.kind} item={item} chip={chip} opened={flagged === chip.kind} />
+            ))}
           </div>
-          {changes ? <ChangeText changes={changes} /> : null}
-          {chips.length > 0 || noDate ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {noDate ? <MissingDate item={item} /> : null}
-              {chips.map((chip) => (
-                <Chip key={chip.kind} item={item} chip={chip} />
-              ))}
-            </div>
-          ) : null}
-        </div>
-        <div className="flex h-5 shrink-0 items-center text-sm">
-          <ResultSlot item={item} />
-        </div>
+        ) : null}
       </div>
-      {isOpen ? (
-        <div className={cn('mt-1 mb-3 mr-3 ml-10', nested.has(item.id) && 'ml-17')}>
-          <ItemEditor key={item.id} item={item} editable={isEditable(session, item)} />
-        </div>
-      ) : null}
+      <div className="flex h-5 shrink-0 items-center text-sm">
+        <ResultSlot item={item} />
+      </div>
     </div>
   )
 }
 
-/** The title, marked when it has an issue or was read uncertainly. */
-function TitleText({ item, children }: { item: ImportItem; children: ReactNode }) {
-  const { session, expanded, open } = useReview()
+/**
+ * The title, which opens what no chip shows: the name and the item's other fields (an
+ * assessment's "Import to", a change's fields to keep), with its issues. Marked like a chip.
+ */
+function Title({ item, opened }: { item: ImportItem; opened: boolean }) {
+  const { session, open } = useReview()
+  const title = itemTitle(item) || '—'
   const issues = issuesOn(item, null)
-  if (issues.length > 0) return <Marked issues={issues}>{children}</Marked>
+  const failed = item.result?.error_code
+  const editable = isEditable(session, item)
+  const patch = item.type.endsWith('_patch')
+  const fields = patch || isBound(item) ? [] : titleFields(item)
+  const unsure = item.decision === 'accept' && !item.result ? unsureFields(item, fields) : []
   return (
-    <UnsureMark
+    <ValuePopover
+      key={String(opened)}
       item={item}
-      fields={['title', 'code', 'name']}
-      variant="text"
-      editable={isEditable(session, item)}
-      onEdit={() => {
-        if (expanded !== item.id) open(item)
+      fields={fields}
+      editable={editable}
+      destination={!isBound(item)}
+      issues={[
+        ...issues,
+        ...(failed ? [{ code: failed, params: item.result?.error_params ?? {} }] : []),
+      ]}
+      defaultOpen={opened}
+      onOpenChange={(next) => {
+        if (!next && opened) open(null)
       }}
-      fallback={children}
+      label={
+        <span
+          className={cn(
+            'truncate',
+            issues.length > 0 && 'text-destructive',
+            unsure.length > 0 &&
+              'underline decoration-warning decoration-dotted decoration-2 underline-offset-4',
+          )}
+        >
+          {title}
+        </span>
+      }
+      trigger={
+        // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- PopoverTrigger renders the label inside it
+        <button
+          type="button"
+          className="inline-flex min-w-0 items-center gap-1 rounded-sm text-left text-sm font-medium outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+        />
+      }
     >
-      {children}
-    </UnsureMark>
+      {/* A change's words (an announcement's sentence) show above, as any value's. */}
+      {patch ? <PatchEditor item={item} editable={editable} /> : null}
+    </ValuePopover>
   )
 }
 
@@ -720,8 +754,7 @@ export function ImportReview({
     session,
     expanded,
     busy,
-    toggle: (item) => setExpanded(expanded === item.id ? null : item.id),
-    open: (item) => setExpanded(item.id),
+    open: (item) => setExpanded(item?.id ?? null),
     decide: (item, accept) =>
       update.mutate({
         path: { session_id: session.id, item_id: item.id },

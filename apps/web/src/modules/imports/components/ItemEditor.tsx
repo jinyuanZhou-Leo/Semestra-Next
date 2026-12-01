@@ -1,5 +1,5 @@
 import type { ImportItem } from '@semestra/api-client'
-import { CircleAlert, Clock2, ScanSearch } from 'lucide-react'
+import { Clock2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
@@ -16,84 +16,12 @@ import { SettingRow, SettingsGroup } from '@/app/settings/rows'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { FIELDS, type FieldSpec, PATCH_LABELS } from '../fields'
-import { changeValue, issueText, SETTLED, unsureFields } from '../labels'
+import { changeValue, unsureFields } from '../labels'
 import { trackEdit, useItemUpdate } from '../queries'
 import type { FieldChange, PatchData } from '../types'
 import { EvidenceButton, LOOKS_RIGHT, UnsureIcon, useConfirmUnsure } from './Evidence'
 
 type Values = Record<string, unknown>
-
-/**
- * An item opened in the review table (M08 §6.2), whose row names it and where it goes: its issues
- * and its fields.
- */
-export function ItemEditor({ item, editable }: { item: ImportItem; editable: boolean }) {
-  const problems = item.issues.filter((issue) => !SETTLED.has(issue.code))
-  // Bound to an assessment of the gradebook: nothing of the item is written (M09).
-  const bound = Boolean((item.data as { existing_assessment_id?: string }).existing_assessment_id)
-  const unsure = item.decision === 'accept' && !item.result ? unsureFields(item) : []
-  const confirm = useConfirmUnsure(item)
-  return (
-    <div className="space-y-4">
-      {unsure.length > 0 && !bound && !item.type.endsWith('_patch') ? (
-        // The marked fields below, and one way to keep them all as read (a change's rows each
-        // have their own).
-        <p className="flex items-center gap-2 text-sm text-warning">
-          <ScanSearch aria-hidden className="size-4 shrink-0" />
-          {m.imports_unsure_count({ count: unsure.length })}
-          {editable ? (
-            <Button
-              variant="outline"
-              size="xs"
-              className={LOOKS_RIGHT}
-              disabled={confirm.pending}
-              onClick={() => confirm.run(unsure)}
-            >
-              {m.imports_unsure_all_ok()}
-            </Button>
-          ) : null}
-        </p>
-      ) : null}
-      {item.result?.error_code ? (
-        <p className="flex gap-2 text-sm text-destructive">
-          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-          {m.imports_item_failed({
-            reason: issueText({
-              code: item.result.error_code,
-              params: item.result.error_params ?? {},
-            }),
-          })}
-        </p>
-      ) : null}
-      {problems.length > 0 ? (
-        <ul className="space-y-1 text-sm text-destructive">
-          {problems.map((issue) => (
-            <li key={issue.code} className="flex gap-2">
-              <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-              {issueText(issue)}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {item.evidence.change?.quote ? (
-        // A change read from an announcement (M09 §4.3): the sentence that says it.
-        <figure className="space-y-1 text-sm">
-          <figcaption className="text-muted-foreground">
-            {m.imports_announcement_quote()}
-          </figcaption>
-          <blockquote className="border-l-2 pl-3 break-words whitespace-pre-wrap">
-            {item.evidence.change.quote}
-          </blockquote>
-        </figure>
-      ) : null}
-      {item.type.endsWith('_patch') ? (
-        <PatchEditor item={item} editable={editable} />
-      ) : bound ? null : (
-        <FieldsEditor key={`${item.id}:${item.type}`} item={item} editable={editable} />
-      )}
-    </div>
-  )
-}
 
 /** An assessment goes to the gradebook (with its to-do) or only to the to-dos (M08 §6.2). */
 function DestinationField({ item, editable }: { item: ImportItem; editable: boolean }) {
@@ -128,12 +56,26 @@ function DestinationField({ item, editable }: { item: ImportItem; editable: bool
 }
 
 /**
- * The item's fields. A change is saved when the field loses focus (switches and menus at once),
- * so what the review shows is what the commit writes; the commit waits for saves in flight.
+ * Some of an item's fields (`keys`, in the editor's order), as settings-style rows. A change is
+ * saved when the field loses focus (switches and menus at once), so what the review shows is
+ * what the commit writes; the commit waits for saves in flight. `destination` adds where an
+ * assessment or to-do goes.
  */
-function FieldsEditor({ item, editable }: { item: ImportItem; editable: boolean }) {
+export function FieldsForm({
+  item,
+  keys,
+  editable,
+  destination = false,
+}: {
+  item: ImportItem
+  keys: readonly string[]
+  editable: boolean
+  destination?: boolean
+}) {
   const save = useItemUpdate()
-  const specs = FIELDS[item.type as keyof typeof FIELDS]
+  const specs = (FIELDS[item.type as keyof typeof FIELDS] ?? []).filter((spec) =>
+    keys.includes(spec.key),
+  )
   const [values, setValues] = useState<Values>(() => pick(item.data, specs))
 
   const commit = (key: string, value: unknown) => {
@@ -153,7 +95,7 @@ function FieldsEditor({ item, editable }: { item: ImportItem; editable: boolean 
 
   return (
     <SettingsGroup>
-      {item.type === 'assessment' || item.type === 'task' ? (
+      {destination && (item.type === 'assessment' || item.type === 'task') ? (
         <DestinationField item={item} editable={editable} />
       ) : null}
       {/* A category going into an existing one keeps that one's name; a cancelled class only
@@ -167,7 +109,6 @@ function FieldsEditor({ item, editable }: { item: ImportItem; editable: boolean 
           <FieldInput
             key={spec.key}
             spec={spec}
-            item={item}
             value={values[spec.key]}
             disabled={!editable}
             onChange={(value) => setValues((current) => ({ ...current, [spec.key]: value }))}
@@ -184,14 +125,12 @@ function movedOnly(key: string): boolean {
 
 function FieldInput({
   spec,
-  item,
   value,
   disabled,
   onChange,
   onCommit,
 }: {
   spec: FieldSpec
-  item: ImportItem
   value: unknown
   disabled: boolean
   /** Typing: only the field changes. */
@@ -272,7 +211,7 @@ function FieldInput({
           step={spec.kind === 'number' ? 'any' : undefined}
           value={text}
           disabled={disabled}
-          className={spec.wide ? 'w-72' : spec.kind === 'number' ? 'w-28' : 'w-44'}
+          className={spec.kind === 'number' ? 'w-28' : 'w-40'}
           aria-invalid={spec.key === 'title' && !text.trim() ? true : undefined}
           onChange={(e) => {
             const raw = e.target.value
@@ -283,14 +222,9 @@ function FieldInput({
         />
       )
   }
-  // The mark and the source sit before the control, the label stays plain like a setting's.
   return (
     <SettingRow label={label} htmlFor={id}>
-      <div className="flex items-center gap-1.5">
-        <UnsureIcon unsure={isUnsure(item, spec.key)} />
-        <EvidenceButton evidence={item.evidence[spec.key]} field={label} />
-        {control}
-      </div>
+      {control}
     </SettingRow>
   )
 }

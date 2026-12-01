@@ -163,17 +163,16 @@ test('the review groups items by course, marks problems and values to check on t
   expect(screen.getByText(/Weights total 105%/)).toHaveTextContent(
     'Includes 1 already in the gradebook',
   )
-  // The undated midterm is marked on its date cell, its uncertain weight on the weight cell.
+  // The undated midterm's date and its uncertain weight are marked where they show.
   const midterm = screen.getByText('Midterm').closest<HTMLElement>('[data-import-item]')!
-  expect(within(midterm).getByText("Couldn't work out the date “Week 7”")).toBeInTheDocument()
+  expect(within(midterm).getByRole('button', { name: 'Date' })).toBeInTheDocument()
   const weight = within(midterm).getByRole('button', { name: /30%.*Worth a check/ })
 
-  // The footer points at it (nothing blocks importing), and opens it in place.
+  // The footer points at it (nothing blocks importing), and opens the value that needs it.
   await userEvent.click(screen.getByRole('button', { name: '1 to check' }))
-  expect(midterm).toHaveAttribute('aria-expanded', 'true')
-  expect(screen.getAllByText("Couldn't work out the date “Week 7”")).toHaveLength(2)
-  expect(screen.getByRole('button', { name: 'Where Title came from' })).toBeInTheDocument()
+  expect(await screen.findByText("Couldn't work out the date “Week 7”")).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Import 2 items' })).toBeEnabled()
+  await userEvent.keyboard('{Escape}')
 
   // "Looks right" keeps the value as read, which clears its mark.
   await userEvent.click(weight)
@@ -246,8 +245,7 @@ test("an announcement's changes show old and new values, the sentence that says 
 
   // Opened, a change shows the announcement's words and each change, which can be left out.
   await userEvent.click(within(lab).getByRole('button', { name: 'Lab 3' }))
-  expect(screen.getByText('From the announcement')).toBeInTheDocument()
-  expect(screen.getByText('Lab 3 is now due Monday at 11:59 pm.')).toBeInTheDocument()
+  expect(await screen.findByText('Lab 3 is now due Monday at 11:59 pm.')).toBeInTheDocument()
   expect(screen.getByRole('checkbox', { name: /Due date/ })).toBeChecked()
 })
 
@@ -383,7 +381,8 @@ test('an edit is saved on blur and the commit waits for it', async () => {
     }),
   )
   renderWithRouter(<SessionView session={session()} mode="direct" onDone={() => {}} />)
-  await userEvent.click(await screen.findByText('Midterm'))
+  const midterm = (await screen.findByText('Midterm')).closest<HTMLElement>('[data-import-item]')!
+  await userEvent.click(within(midterm).getByRole('button', { name: /30%/ }))
   const weight = await screen.findByLabelText('Weight (%)')
   await userEvent.clear(weight)
   await userEvent.type(weight, '35')
@@ -464,9 +463,8 @@ test("a category row says which of the course's categories it goes into, and can
     ),
   ).toBeInTheDocument()
 
-  // The cell is a menu (it does not open the row); a new category asks for its name.
+  // Where it goes is a menu; a new category takes its own name.
   await userEvent.click(within(midterms).getByRole('button', { name: 'Into Exam' }))
-  expect(midterms).toHaveAttribute('aria-expanded', 'false')
   await userEvent.click(await screen.findByRole('menuitemradio', { name: 'New category' }))
   await waitFor(() => expect(patches).toEqual([{ data: { key: null }, only_touched: true }]))
 })
@@ -845,7 +843,8 @@ test('edits are saved one after another and merged into the session', async () =
     }),
   )
   renderWithRouter(<SessionView session={session()} mode="direct" onDone={() => {}} />)
-  await userEvent.click(await screen.findByText('Midterm'))
+  const midterm = (await screen.findByText('Midterm')).closest<HTMLElement>('[data-import-item]')!
+  await userEvent.click(within(midterm).getByRole('button', { name: /30%/ }))
   const weight = await screen.findByLabelText('Weight (%)')
   await userEvent.clear(weight)
   await userEvent.type(weight, '35')

@@ -1,0 +1,105 @@
+import type { ImportItem, Issue } from '@semestra/api-client'
+import { CircleAlert, ScanSearch } from 'lucide-react'
+import type { ReactElement, ReactNode } from 'react'
+import { m } from '@/paraglide/messages'
+import { Button } from '@/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
+import { issueText, unsureFields } from '../labels'
+import { evidenceFor, LOOKS_RIGHT, SourceQuote, useConfirmUnsure } from './Evidence'
+import { FieldsForm } from './ItemEditor'
+
+/**
+ * What clicking a value of a review row opens (M08 §6.2), the one way to check and change it:
+ * the words it was read from, its fields to edit, and, when it was read uncertainly, "Looks
+ * right" (changing it counts as checking it too). An issue on it is said first.
+ */
+export function ValuePopover({
+  item,
+  fields,
+  editable,
+  issues = [],
+  destination = false,
+  defaultOpen = false,
+  onOpenChange,
+  trigger,
+  label,
+  children,
+}: {
+  item: ImportItem
+  /** The fields it edits, and whose words it shows. */
+  fields: readonly string[]
+  editable: boolean
+  issues?: Issue[]
+  /** An assessment's or to-do's "Import to" (on its title). */
+  destination?: boolean
+  /** Opened by "N to check". */
+  defaultOpen?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** The element it opens from (a chip, the title). */
+  trigger: ReactElement
+  /** The trigger's content. */
+  label: ReactNode
+  /** More, before the fields (an announcement's words, a change's old → new). */
+  children?: ReactNode
+}) {
+  const confirm = useConfirmUnsure(item)
+  const unsure = item.decision === 'accept' && !item.result ? unsureFields(item, fields) : []
+  const evidence = evidenceFor(item, unsure.length > 0 ? unsure : fields)
+  const page = evidence?.page
+  return (
+    <Popover defaultOpen={defaultOpen} onOpenChange={onOpenChange}>
+      <PopoverTrigger onClick={(event) => event.stopPropagation()} render={trigger}>
+        {label}
+        {unsure.length > 0 ? <span className="sr-only">{m.imports_unsure()}</span> : null}
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[26rem] gap-3 text-sm">
+        {issues.length > 0 ? (
+          <ul className="space-y-1 text-destructive">
+            {issues.map((issue) => (
+              <li key={issue.code} className="flex gap-2">
+                <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+                {issueText(issue)}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {unsure.length > 0 || evidence ? (
+          <div className="space-y-2">
+            {unsure.length > 0 ? (
+              <p className="flex items-center gap-1.5 font-medium text-warning">
+                <ScanSearch aria-hidden className="size-4" />
+                {page ? m.imports_unsure_page({ page }) : m.imports_unsure()}
+              </p>
+            ) : (
+              <p className="text-muted-foreground">
+                {page ? m.imports_quote_page({ page }) : m.imports_quote()}
+              </p>
+            )}
+            {evidence ? (
+              <SourceQuote evidence={evidence} />
+            ) : (
+              <p className="text-muted-foreground">{m.imports_unsure_no_quote()}</p>
+            )}
+          </div>
+        ) : null}
+        {children}
+        {fields.length > 0 || destination ? (
+          <FieldsForm item={item} keys={fields} editable={editable} destination={destination} />
+        ) : null}
+        {unsure.length > 0 && editable ? (
+          <div className="flex justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              className={LOOKS_RIGHT}
+              disabled={confirm.pending}
+              onClick={() => confirm.run(unsure)}
+            >
+              {m.imports_unsure_ok()}
+            </Button>
+          </div>
+        ) : null}
+      </PopoverContent>
+    </Popover>
+  )
+}
