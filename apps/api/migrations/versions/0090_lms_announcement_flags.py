@@ -4,8 +4,8 @@ An announcement the user flagged keeps when (`lms_announcements.flagged_at`); th
 changes it. A to-do made from an announcement (`source_kind` `lms_announcement`) is one per
 announcement, as an LMS import's is one per assignment: the unique index covers both.
 
-Revision ID: 0089
-Revises: 0088
+Revision ID: 0090
+Revises: 0089
 Create Date: 2026-12-01 21:00:00.000000
 
 """
@@ -18,8 +18,8 @@ from alembic import op
 import semestra.core.db
 
 # revision identifiers, used by Alembic.
-revision: str = "0089"
-down_revision: str | Sequence[str] | None = "0088"
+revision: str = "0090"
+down_revision: str | Sequence[str] | None = "0089"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
