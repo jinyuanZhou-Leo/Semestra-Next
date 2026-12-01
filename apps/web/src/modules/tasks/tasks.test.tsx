@@ -523,7 +523,7 @@ test("a task's place is set from its chip", async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Lab report' }))
   const row = screen.getByRole('textbox', { name: 'Title' }).closest('li')!
   await userEvent.click(within(row).getByRole('button', { name: 'Location' }))
-  await userEvent.type(within(row).getByRole('textbox', { name: 'Location' }), ' EX 200 {Enter}')
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Location' }), ' EX 200 {Enter}')
   await waitFor(() => expect(log.updates).toEqual([{ id: 't2', body: { location: 'EX 200' } }]))
 })
 

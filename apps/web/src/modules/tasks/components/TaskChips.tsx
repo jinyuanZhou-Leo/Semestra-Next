@@ -343,7 +343,10 @@ function TimeChip({
   )
 }
 
-/** The place chip; a click turns it into a text field, saved on Enter or leaving it. */
+/**
+ * The place chip; a click opens a text field under it (the chip keeps its size, so the row does
+ * not reflow), saved on Enter or closing it, Esc throws the change away.
+ */
 function LocationChip({
   task,
   onChange,
@@ -353,53 +356,55 @@ function LocationChip({
 }) {
   const current = task.location ?? ''
   const [draft, setDraft] = useState<string | null>(null)
-  if (draft !== null) {
-    const finish = (save: boolean) => {
-      setDraft(null)
-      const next = draft.trim()
-      if (save && next !== current) onChange({ location: next || null })
-    }
-    return (
-      <InputGroup className="h-6 w-36">
-        <InputGroupAddon className="py-0 pl-2">
-          <MapPin className="size-3" aria-hidden />
-        </InputGroupAddon>
-        <InputGroupInput
-          ref={(el) => {
-            if (el && document.activeElement !== el) el.focus()
-          }}
-          aria-label={m.tasks_location_label()}
-          placeholder={m.tasks_location_label()}
-          maxLength={LOCATION_MAX}
-          className="px-1 text-xs md:text-xs"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={() => finish(true)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              finish(true)
-            }
-            if (event.key === 'Escape') {
-              event.preventDefault()
-              event.stopPropagation()
-              finish(false)
-            }
-          }}
-        />
-      </InputGroup>
-    )
+  const finish = (save: boolean) => {
+    const next = (draft ?? current).trim()
+    setDraft(null)
+    if (save && next !== current) onChange({ location: next || null })
   }
   return (
-    <Button
-      type="button"
-      variant={current ? 'secondary' : 'outline'}
-      size="xs"
-      className={cn(chipClass(current !== ''), 'max-w-48')}
-      onClick={() => setDraft(current)}
+    <Popover
+      open={draft !== null}
+      onOpenChange={(open) => (open ? setDraft(current) : finish(true))}
     >
-      <MapPin aria-hidden />
-      <span className="truncate">{current || m.tasks_location_label()}</span>
-    </Button>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant={current ? 'secondary' : 'outline'}
+            size="xs"
+            className={cn(chipClass(current !== ''), 'max-w-48')}
+          />
+        }
+      >
+        <MapPin aria-hidden />
+        <span className="truncate">{current || m.tasks_location_label()}</span>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 p-2" align="start">
+        <InputGroup>
+          <InputGroupAddon>
+            <MapPin aria-hidden />
+          </InputGroupAddon>
+          <InputGroupInput
+            autoFocus
+            aria-label={m.tasks_location_label()}
+            placeholder={m.tasks_location_label()}
+            maxLength={LOCATION_MAX}
+            value={draft ?? ''}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                finish(true)
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                finish(false)
+              }
+            }}
+          />
+        </InputGroup>
+      </PopoverContent>
+    </Popover>
   )
 }
