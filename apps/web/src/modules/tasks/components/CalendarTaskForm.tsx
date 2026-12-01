@@ -33,6 +33,7 @@ export default function CalendarTaskForm({
       repeat: null,
       priority: settings.default_priority,
       course_id: null,
+      location: null,
       flagged: false,
     },
     termId,

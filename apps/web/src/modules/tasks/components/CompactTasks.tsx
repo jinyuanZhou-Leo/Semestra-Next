@@ -12,6 +12,7 @@ import { useProgramToday } from '../queries'
 import { MotionLi, TaskListPresence, useRowPresence } from './presence'
 import { TaskPriority } from './priority'
 import { RepeatMark } from './RepeatMark'
+import { useJustAdded } from '../just-added'
 
 /** The tasks of a board card: check them off; `newRow` (the card's new task) goes at the end. */
 export function CompactTasks({
@@ -41,7 +42,8 @@ export function CompactTasks({
     )
   }
   return (
-    <ul>
+    // On a card: rows just added keep their gap in the card's colour.
+    <ul className="[--just-added-gap:var(--card)]">
       <TaskListPresence>
         {tasks.map((task) => (
           <CompactTask key={task.id} task={task} today={today} actions={actions} />
@@ -63,12 +65,14 @@ function CompactTask({
 }) {
   // Just checked off: shown done, still in its place until it is saved (`completion.ts`).
   const completing = useCompleting(task.id)
+  const justAdded = useJustAdded(task.id)
   const done = task.completed_at !== null || completing !== null
   const presence = useRowPresence(task.id, { padY: 6 })
   return (
     <MotionLi
       {...presence}
       data-completing={completing ?? undefined}
+      data-just-added={justAdded || undefined}
       className="flex items-center gap-2 rounded-lg px-2 py-1.5"
     >
       <Checkbox

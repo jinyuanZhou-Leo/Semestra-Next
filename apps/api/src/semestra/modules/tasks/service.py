@@ -126,6 +126,7 @@ def task_out(row: TasksItem, now_local: datetime) -> Task:
         list_id=row.list_id,
         title=row.title,
         notes=row.notes,
+        location=row.location,
         due_date=row.due_date,
         due_time=row.due_time,
         priority=row.priority,  # pyright: ignore[reportArgumentType]
@@ -459,6 +460,7 @@ async def create_task_row(
         list_id=fields.list_id,
         title=fields.title,
         notes=fields.notes,
+        location=fields.location or None,
         due_date=fields.due_date,
         due_time=_clean_time(fields.due_time),
         priority=fields.priority or default_priority,
@@ -573,7 +575,7 @@ async def create_tasks(
 
 
 _REQUIRED = {"title", "notes", "priority", "flagged"}
-_EDITABLE = {"title", "notes", "due_date", "due_time", "priority", "flagged"}
+_EDITABLE = {"title", "notes", "location", "due_date", "due_time", "priority", "flagged"}
 
 
 async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
@@ -613,6 +615,8 @@ async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
     changed: list[str] = []
     for name in sorted(sent & _EDITABLE - {"due_date", "due_time"}):
         value = getattr(inp, name)
+        if name == "location":
+            value = value or None
         if getattr(row, name) != value:
             setattr(row, name, value)
             changed.append(name)
@@ -778,6 +782,7 @@ async def _next_occurrence(ctx: Ctx, row: TasksItem, text: str) -> TasksItem | N
         list_id=row.list_id,
         title=row.title,
         notes=row.notes,
+        location=row.location,
         due_date=due,
         due_time=row.due_time,
         priority=row.priority,

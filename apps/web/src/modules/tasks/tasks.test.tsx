@@ -242,7 +242,7 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
     status: 'ready',
     job_id: null,
     source_refs: [],
-    summary: { counts: { task: 1, event: 1 }, accepted: {}, issues: {} },
+    summary: { counts: { task: 2, event_patch: 1 }, accepted: {}, issues: {} },
     error_code: null,
     excerpt: 'Midterm: Oct 20 Lab 2 due Oct 24',
     created_at: stamp,
@@ -254,7 +254,7 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
     decision: 'accept',
     issues: [],
     depends_on: [],
-    result: null as { id: string } | null,
+    result: null as { created_id: string } | null,
     evidence: {},
     confidence: {},
   }
@@ -273,9 +273,20 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
       {
         ...draft,
         id: 'i2',
-        type: 'event',
+        type: 'task',
         position: 1,
-        data: { title: 'Midterm', date: '2026-10-20', all_day: true, kind: 'exam' },
+        data: { title: 'Midterm', due_date: '2026-10-20' },
+      },
+      {
+        ...draft,
+        id: 'i3',
+        type: 'event_patch',
+        position: 2,
+        data: {
+          event_id: 'e1',
+          label: 'Final exam',
+          changes: { date: { old: '2026-12-10', new: '2026-12-12', apply: true } },
+        },
       },
     ],
   }
@@ -304,11 +315,12 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
     }),
     http.post(`${API}/imports/s1:commit`, () => {
       committed = true
+      items = [...items, task({ id: 'n1', title: 'Lab 2' })]
       detail = {
         ...detail,
         status: 'committed',
         items: detail.items.map((i) =>
-          i.decision === 'accept' ? { ...i, result: { id: 'x' } } : i,
+          i.decision === 'accept' ? { ...i, result: { created_id: 'n1' } } : i,
         ),
       }
       return HttpResponse.json({ session: detail, created: 1, updated: 0, failed: 0 })
@@ -341,10 +353,15 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
   await act(() => userEvent.click(screen.getByRole('button', { name: 'Import from this text' })))
 
   // Read right away, with nothing else to confirm, and reviewed in the list: no dialog.
-  expect(await screen.findByText('Found 2 items in the pasted text')).toBeTruthy()
+  expect(await screen.findByText('Found 3 items in the pasted text')).toBeTruthy()
   // Everything here goes to the to-do list: no "Import to" choice that would take a row away.
   const lab = screen.getByDisplayValue('Lab 2').closest<HTMLElement>('[data-import-item]')!
-  expect(within(lab).queryByRole('button', { name: 'More' })).toBeNull()
+  // (Its "More" holds only the place it has none of.)
+  await userEvent.click(within(lab).getByRole('button', { name: 'More' }))
+  expect(await screen.findByLabelText('Location')).toBeTruthy()
+  expect(screen.queryByText('Import to')).toBeNull()
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(created).toEqual([
     {
       source_kind: 'text',
@@ -355,8 +372,6 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
   ])
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(log.creates).toHaveLength(0)
-  // Listed as the import dialog lists them: to-dos and events, each value a chip.
-  expect(screen.getByText('Events')).toBeTruthy()
   // A value read uncertainly opens the words it was read from, and can be kept as read.
   await userEvent.click(screen.getByRole('button', { name: /Oct 24/ }))
   expect(await screen.findByText('Lab 2 due Oct 24')).toBeTruthy()
@@ -366,8 +381,12 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
   await waitFor(() =>
     expect(decided).toEqual([{ id: 'i2', decision: 'reject', only_touched: true }]),
   )
-  await userEvent.click(await screen.findByRole('button', { name: 'Add 1 item' }))
-  expect(await screen.findByText('Added 1 to your tasks')).toBeTruthy()
+  await userEvent.click(await screen.findByRole('button', { name: 'Add 2 items' }))
+  // Added: the to-do is in the list, marked for a moment, and the block is gone with nothing
+  // left in its place.
+  const added = await screen.findByRole('button', { name: 'Edit title: Lab 2' })
+  expect(added.closest('li')).toHaveAttribute('data-just-added')
+  await waitFor(() => expect(screen.queryByText('Found 3 items in the pasted text')).toBeNull())
   expect(committed).toBe(true)
 })
 
@@ -505,6 +524,15 @@ test('Esc throws away the edit, and a chip saves right away', async () => {
   await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), '{Escape}')
   expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull()
   expect(log.updates).toHaveLength(1)
+})
+
+test("a task's place is set from its chip", async () => {
+  renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Lab report' }))
+  const row = screen.getByRole('textbox', { name: 'Title' }).closest('li')!
+  await userEvent.click(within(row).getByRole('button', { name: 'Location' }))
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Location' }), ' EX 200 {Enter}')
+  await waitFor(() => expect(log.updates).toEqual([{ id: 't2', body: { location: 'EX 200' } }]))
 })
 
 test('clicking outside saves; a title left empty deletes the task without asking', async () => {

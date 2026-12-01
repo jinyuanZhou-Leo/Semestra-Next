@@ -1,5 +1,5 @@
 import type { Course, Task, TaskUpdateInputBody } from '@semestra/api-client'
-import { CalendarDays, Check, Clock2, Flag, GraduationCap, Repeat2 } from 'lucide-react'
+import { CalendarDays, Check, Clock2, Flag, GraduationCap, MapPin, Repeat2 } from 'lucide-react'
 import { useState } from 'react'
 import { formatTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -24,6 +24,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { dayDate, isoDay } from '@/lib/day'
 import { dueLabel } from '../due'
 import { fullRepeat, repeatLabel, repeatText } from '../repeat'
+import { LOCATION_MAX } from '../limits'
 import { RepeatMenu } from './RepeatMenu'
 import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
 import { PRIORITY_NAMES, PriorityMarks } from './priority'
@@ -40,12 +41,12 @@ export const TITLE_TINT =
 /** What the chips show and change: a saved task, or a new one being typed. */
 export type ChipValues = Pick<
   Task,
-  'due_date' | 'due_time' | 'repeat' | 'priority' | 'course_id' | 'flagged'
+  'due_date' | 'due_time' | 'repeat' | 'priority' | 'course_id' | 'location' | 'flagged'
 >
 
 /**
  * The property chips under a task being edited in place or added (M05 §5.1), like Reminders: due
- * date, time, priority, course and flag. Each change is reported right away.
+ * date, time, priority, course, place and flag. Each change is reported right away.
  */
 export function TaskChips({
   task,
@@ -231,6 +232,7 @@ export function TaskChips({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+      <LocationChip task={task} onChange={onChange} />
       <Button
         type="button"
         variant={task.flagged ? 'secondary' : 'outline'}
@@ -338,5 +340,70 @@ function TimeChip({
       <Clock2 aria-hidden />
       {current ? formatTime(`${task.due_date}T${current}`) : m.tasks_due_time_label()}
     </Button>
+  )
+}
+
+/**
+ * The place chip; a click opens a text field under it (the chip keeps its size, so the row does
+ * not reflow), saved on Enter or closing it, Esc throws the change away.
+ */
+function LocationChip({
+  task,
+  onChange,
+}: {
+  task: ChipValues
+  onChange: (body: TaskUpdateInputBody) => void
+}) {
+  const current = task.location ?? ''
+  const [draft, setDraft] = useState<string | null>(null)
+  const finish = (save: boolean) => {
+    const next = (draft ?? current).trim()
+    setDraft(null)
+    if (save && next !== current) onChange({ location: next || null })
+  }
+  return (
+    <Popover
+      open={draft !== null}
+      onOpenChange={(open) => (open ? setDraft(current) : finish(true))}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant={current ? 'secondary' : 'outline'}
+            size="xs"
+            className={cn(chipClass(current !== ''), 'max-w-48')}
+          />
+        }
+      >
+        <MapPin aria-hidden />
+        <span className="truncate">{current || m.tasks_location_label()}</span>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 p-2" align="start">
+        <InputGroup>
+          <InputGroupAddon>
+            <MapPin aria-hidden />
+          </InputGroupAddon>
+          <InputGroupInput
+            aria-label={m.tasks_location_label()}
+            placeholder={m.tasks_location_label()}
+            maxLength={LOCATION_MAX}
+            value={draft ?? ''}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                finish(true)
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                finish(false)
+              }
+            }}
+          />
+        </InputGroup>
+      </PopoverContent>
+    </Popover>
   )
 }

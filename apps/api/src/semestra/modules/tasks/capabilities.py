@@ -39,8 +39,8 @@ TAGS = ("tasks",)
 
 # What agents get back (M00 §3.6): no positions, import refs or timestamps.
 _TASK_FIELDS = (
-    "id", "term_id", "course_id", "list_id", "title", "notes", "due_date", "due_time",
-    "priority", "flagged", "completed_at", "overdue", "repeat", "source_kind",
+    "id", "term_id", "course_id", "list_id", "title", "notes", "location", "due_date",
+    "due_time", "priority", "flagged", "completed_at", "overdue", "repeat", "source_kind",
 )  # fmt: skip
 
 # --- lists ----------------------------------------------------------------------------------

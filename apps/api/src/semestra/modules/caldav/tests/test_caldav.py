@@ -233,6 +233,7 @@ async def test_tasks_reach_the_device(
             "due_time": "17:00",
             "list_id": s["errands"],
             "notes": "Section 2",
+            "location": "BA1160",
         },
     )
     old = await call(client, "POST", f"/programs/{pid}/tasks", json={"title": "Old"})
@@ -249,7 +250,7 @@ async def test_tasks_reach_the_device(
 
     report = (await device.todos(lists["Errands"]["href"]))["Lab report"][1]
     assert report.decoded("DUE").isoformat() == "2026-01-20T17:00:00-05:00"
-    assert str(report["DESCRIPTION"]) == "Section 2"
+    assert (str(report["DESCRIPTION"]), str(report["LOCATION"])) == ("Section 2", "BA1160")
     [alarm] = report.walk("VALARM")
     assert alarm.decoded("TRIGGER") == report.decoded("DUE")
     # An absolute trigger has to say so (the default type is a duration, RFC 5545 §3.8.6.3).
@@ -278,6 +279,7 @@ async def test_edits_from_the_device(
         "APS105 problem set",
         "DUE;TZID=America/Toronto:20260122T090000",
         "PRIORITY:5",
+        "LOCATION:EX 100",
         # "The first Monday of every month": a repeat Semestra cannot keep.
         "RRULE:FREQ=MONTHLY;BYDAY=1MO",
         "X-APPLE-SORT-ORDER:12",
@@ -296,6 +298,7 @@ async def test_edits_from_the_device(
         s["course"],
         None,
     )
+    assert created["location"] == "EX 100"
 
     # What Semestra cannot store comes back unchanged, except a repeat it cannot keep (the device
     # then shows that the task does not repeat); Semestra's own fields follow the task.

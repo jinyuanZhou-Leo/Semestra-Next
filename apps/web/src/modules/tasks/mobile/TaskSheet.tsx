@@ -20,7 +20,7 @@ import type { TaskActions } from '../actions'
 import { PRIORITY_NAMES } from '../components/priority'
 import { TaskLinks } from '../components/TaskLinks'
 import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
-import { NOTES_MAX, TITLE_MAX } from '../limits'
+import { LOCATION_MAX, NOTES_MAX, TITLE_MAX } from '../limits'
 import { RepeatSelect } from './RepeatSelect'
 
 const NONE = ''
@@ -48,6 +48,7 @@ export function TaskSheet({
   const [draft, setDraft] = useState(task)
   const [title, setTitle] = useState(task.title)
   const [notes, setNotes] = useState(task.notes)
+  const [location, setLocation] = useState(task.location ?? '')
   const [deleting, setDeleting] = useState(false)
   // An assessment's task follows it: title, date and course change in the gradebook.
   const managed = task.assessment_id !== null
@@ -65,6 +66,7 @@ export function TaskSheet({
       }))
       if ('title' in body) setTitle(before.title)
       if ('notes' in body) setNotes(before.notes)
+      if ('location' in body) setLocation(before.location ?? '')
     })
   }
   const saveTitle = () => {
@@ -199,6 +201,19 @@ export function TaskSheet({
                   id="task-sheet-flag"
                   checked={draft.flagged}
                   onCheckedChange={(flagged) => save({ flagged })}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="task-sheet-location">{m.tasks_location_label()}</FieldLabel>
+                <Input
+                  id="task-sheet-location"
+                  value={location}
+                  maxLength={LOCATION_MAX}
+                  onChange={(event) => setLocation(event.target.value)}
+                  onBlur={() => {
+                    const next = location.trim()
+                    if (next !== (draft.location ?? '')) save({ location: next || null })
+                  }}
                 />
               </Field>
               <Field>

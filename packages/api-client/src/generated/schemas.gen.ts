@@ -21284,7 +21284,7 @@ export const SourceOptionsSchema = {
                 }
             ],
             title: 'Only',
-            description: 'course_info keeps just the field changes of the target course; dates (text and syllabus) reads just the deadlines and dated events, as to-dos and events'
+            description: 'course_info keeps just the field changes of the target course; dates (text and syllabus) reads just the deadlines and dated events, as to-dos'
         },
         keep_files: {
             type: 'boolean',
@@ -21305,6 +21305,20 @@ export const SourceOptionsSchema = {
             ],
             title: 'Card Id',
             description: 'The board card text pasted into a new to-do was imported from: the app reviews it there as well as on its to-do page'
+        },
+        list_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'List Id',
+            description: 'The to-do list text pasted into a new to-do was imported from: its to-dos are added to that list'
         }
     },
     additionalProperties: false,
@@ -23165,6 +23179,18 @@ export const TaskSchema = {
             type: 'string',
             title: 'Notes'
         },
+        location: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'Where it happens, such as an exam\'s room'
+        },
         due_date: {
             anyOf: [
                 {
@@ -23297,6 +23323,7 @@ export const TaskSchema = {
         'list_id',
         'title',
         'notes',
+        'location',
         'due_date',
         'due_time',
         'priority',
@@ -23571,6 +23598,19 @@ export const TaskCreateInputBodySchema = {
             description: 'Notes',
             default: ''
         },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'Where it happens (a room)'
+        },
         due_date: {
             anyOf: [
                 {
@@ -23780,6 +23820,19 @@ export const TaskFieldsSchema = {
             title: 'Notes',
             description: 'Notes',
             default: ''
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'Where it happens (a room)'
         },
         due_date: {
             anyOf: [
@@ -24275,6 +24328,19 @@ export const TaskUpdateInputBodySchema = {
             ],
             title: 'Notes',
             description: 'Notes'
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'Where it happens; null clears it'
         },
         due_date: {
             anyOf: [
