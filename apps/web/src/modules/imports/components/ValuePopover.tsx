@@ -16,6 +16,7 @@ import { FieldsForm } from './ItemEditor'
 export function ValuePopover({
   item,
   fields,
+  also = [],
   editable,
   issues = [],
   destination = false,
@@ -28,6 +29,8 @@ export function ValuePopover({
   item: ImportItem
   /** The fields it edits, and whose words it shows. */
   fields: readonly string[]
+  /** Fields it vouches for whose inputs are elsewhere (a name edited in place). */
+  also?: readonly string[]
   editable: boolean
   issues?: Issue[]
   /** An assessment's or to-do's "Import to" (on its title). */
@@ -43,8 +46,9 @@ export function ValuePopover({
   children?: ReactNode
 }) {
   const confirm = useConfirmUnsure(item)
-  const unsure = item.decision === 'accept' && !item.result ? unsureFields(item, fields) : []
-  const evidence = evidenceFor(item, unsure.length > 0 ? unsure : fields)
+  const vouched = [...fields, ...also]
+  const unsure = item.decision === 'accept' && !item.result ? unsureFields(item, vouched) : []
+  const evidence = evidenceFor(item, unsure.length > 0 ? unsure : vouched)
   const page = evidence?.page
   return (
     <Popover defaultOpen={defaultOpen} onOpenChange={onOpenChange}>

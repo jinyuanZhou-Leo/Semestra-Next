@@ -3424,6 +3424,7 @@
   "imports_review_open": "审核",
   "imports_state_reading": "读取中 · {percent}%",
   "imports_state_ready": "待审核 · {count} 项",
+  "imports_more": "更多",
   "imports_unsure": "建议核对",
   "imports_unsure_page": "建议核对 · 原文第 {page} 页",
   "imports_chip_credits": "{credits} 学分",

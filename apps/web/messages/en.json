@@ -3424,6 +3424,7 @@
   "imports_review_open": "Review",
   "imports_state_reading": "Reading · {percent}%",
   "imports_state_ready": "To review · {count}",
+  "imports_more": "More",
   "imports_unsure": "Worth a check",
   "imports_unsure_page": "Worth a check · page {page} of the source",
   "imports_chip_credits": "{credits} credits",

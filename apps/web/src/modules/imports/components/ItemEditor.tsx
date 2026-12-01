@@ -61,6 +61,28 @@ function DestinationField({ item, editable }: { item: ImportItem; editable: bool
  * what the commit writes; the commit waits for saves in flight. `destination` adds where an
  * assessment or to-do goes.
  */
+/**
+ * Saves one field of an item's draft (when it changed); the commit waits for saves in flight.
+ * `undo` puts the shown value back when the save fails.
+ */
+export function useFieldSave(item: ImportItem) {
+  const save = useItemUpdate()
+  return (key: string, value: unknown, undo: () => void) => {
+    if (same(value, item.data[key])) return
+    trackEdit(
+      save
+        .mutateAsync({
+          path: { session_id: item.session_id, item_id: item.id },
+          body: { data: { [key]: value ?? null } },
+        })
+        .catch((error: unknown) => {
+          toastError(error)
+          undo()
+        }),
+    )
+  }
+}
+
 export function FieldsForm({
   item,
   keys,
@@ -72,26 +94,13 @@ export function FieldsForm({
   editable: boolean
   destination?: boolean
 }) {
-  const save = useItemUpdate()
   const specs = (FIELDS[item.type as keyof typeof FIELDS] ?? []).filter((spec) =>
     keys.includes(spec.key),
   )
   const [values, setValues] = useState<Values>(() => pick(item.data, specs))
-
-  const commit = (key: string, value: unknown) => {
-    if (same(value, item.data[key])) return
-    trackEdit(
-      save
-        .mutateAsync({
-          path: { session_id: item.session_id, item_id: item.id },
-          body: { data: { [key]: value ?? null } },
-        })
-        .catch((error: unknown) => {
-          toastError(error)
-          setValues((current) => ({ ...current, [key]: item.data[key] ?? null }))
-        }),
-    )
-  }
+  const save = useFieldSave(item)
+  const commit = (key: string, value: unknown) =>
+    save(key, value, () => setValues((current) => ({ ...current, [key]: item.data[key] ?? null })))
 
   return (
     <SettingsGroup>
