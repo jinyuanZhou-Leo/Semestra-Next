@@ -209,6 +209,7 @@ async def extract(ctx: JobCtx, payload: ExtractPayload) -> ExtractResult:
         return ExtractResult(session_id=row.id, items=0, failed_sources=failed)  # discarded
     row.source_refs = refs
     course_info = row.source_meta.get("only") == "course_info"
+    read = False
     if course_info:
         # "Update course info from syllabus": only the field changes of the target course.
         builder.items = [i for i in builder.items if i.type == "course_patch"]
@@ -218,14 +219,16 @@ async def extract(ctx: JobCtx, payload: ExtractPayload) -> ExtractResult:
             if item.type == "course_patch":
                 item.decision = "reject"
         # Read again: what an earlier import made is shown as an update of it.
+        read = bool(builder.items)
         builder.items = await service.patch_imported(ctx, row, builder.items)
     row.job_id = None
     row.updated_at = ctx.now
     if builder.items:
         await service.add_items(ctx, row, builder.items)
         await move(ctx, row, "ready")
-    elif course_info and failed == 0:
-        await move(ctx, row, "up_to_date")  # read fine; the course is up to date
+    elif failed == 0 and (course_info or read):
+        # Read fine: the course is up to date, or all it found was imported before unchanged.
+        await move(ctx, row, "up_to_date")
     else:
         codes = {r.get("error_code") for r in refs}
         row.error_code = (codes.pop() if len(codes) == 1 else None) or "import.no_content"

@@ -154,6 +154,7 @@ export function itemChips(item: ImportItem): ValueChip[] {
       )
       add('time', time, ['due_time'])
       if (item.type === 'assessment') add('weight', percent(a.weight), ['weight'], true)
+      else add('place', (data as TaskData).location, ['location'])
       break
     }
     case 'event': {

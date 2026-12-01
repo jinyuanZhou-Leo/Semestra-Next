@@ -2,7 +2,7 @@ import type { ReactNode, RefObject } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import type { Course, Task, TaskUpdateInputBody } from '@semestra/api-client'
-import { Flag, GripVertical, MoreHorizontal, PanelRight, Trash2 } from 'lucide-react'
+import { Flag, GripVertical, MapPin, MoreHorizontal, PanelRight, Trash2 } from 'lucide-react'
 import { memo, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { cn } from '@/lib/utils'
@@ -37,6 +37,7 @@ import { PRIORITY_NAMES, PriorityMarks, TaskPriority } from './priority'
 import { CourseMenuItems, TaskChips } from './TaskChips'
 import type { VirtualRow } from './VirtualTaskList'
 import { NOTES_MAX, TITLE_MAX } from '../limits'
+import { useJustAdded } from '../just-added'
 
 /** Where the cursor goes when a row opens for editing: the field, and the caret in it. */
 export type EditFocus = { field: 'title' | 'notes'; caret?: number }
@@ -287,6 +288,7 @@ export const TaskRow = memo(function TaskRow({
   const refocusTitle = useRef(false)
   // Just checked off: shown done, still in its place until it is saved (`completion.ts`).
   const completing = useCompleting(task.id)
+  const justAdded = useJustAdded(task.id)
   const done = task.completed_at !== null || completing !== null
   const note = task.notes.split('\n')[0]?.trim()
   const start = (field: EditFocus['field']) => (event: React.MouseEvent) => {
@@ -317,6 +319,7 @@ export const TaskRow = memo(function TaskRow({
       data-task-id={task.id}
       {...editorRowProps}
       data-completing={completing ?? undefined}
+      data-just-added={justAdded || undefined}
       onClick={() => onSelect(task.id)}
       className={cn(
         'group/row flex items-start gap-3 rounded-2xl px-3 py-2.5 hover:bg-muted/40 data-selected:bg-muted/70 data-editing:bg-muted/70',
@@ -400,6 +403,12 @@ export const TaskRow = memo(function TaskRow({
                 >
                   {dueLabel(task, today)}
                   {task.repeat ? <RepeatMark repeat={task.repeat} /> : null}
+                </span>
+              ) : null}
+              {task.location ? (
+                <span className="inline-flex min-w-0 items-center gap-1">
+                  <MapPin aria-hidden className="size-3.5 shrink-0" />
+                  <span className="truncate">{task.location}</span>
                 </span>
               ) : null}
               {hideCourse ? null : <CourseTag task={task} courses={courses} actions={actions} />}

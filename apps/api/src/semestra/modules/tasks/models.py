@@ -90,6 +90,8 @@ class TasksItem(Base, OwnedMixin, TimestampMixin):
     )
     title: Mapped[str] = mapped_column(String)
     notes: Mapped[str] = mapped_column(String, default="")
+    # Where it happens (an exam's room): a place, not free text, so an import can change it.
+    location: Mapped[str | None] = mapped_column(String, default=None)
     due_date: Mapped[date | None] = mapped_column(Date, default=None)
     # Wall-clock time in the Program's time zone; only set together with `due_date`.
     due_time: Mapped[time | None] = mapped_column(Time, default=None)

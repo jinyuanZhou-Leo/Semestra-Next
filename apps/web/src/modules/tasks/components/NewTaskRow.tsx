@@ -140,7 +140,7 @@ function NewTaskEditor({
     startPastedImport(
       queryClient,
       programId,
-      { courseId: draft.values.course_id, termId: place.termId },
+      { courseId: draft.values.course_id, termId: place.termId, listId: place.listId },
       text.trim(),
       origin,
     ).catch(toastError)

@@ -114,7 +114,7 @@ class CoursePatchData(BaseModel):
     changes: dict[PatchField, FieldChange] = Field(description="Changed fields by name")
 
 
-TaskPatchField = Literal["title", "due_date", "due_time"]
+TaskPatchField = Literal["title", "due_date", "due_time", "location"]
 AssessmentPatchField = Literal["due_date", "due_time"]
 EventPatchField = Literal["title", "date", "start_time", "end_time", "location"]
 
@@ -289,6 +289,11 @@ class TaskData(BaseModel):
         default="none", description="Priority"
     )
     notes: Annotated[str, Field(max_length=2000)] | None = Field(default=None, description="Notes")
+    location: Text200 | None = Field(
+        default=None,
+        description="Where it happens (an exam's room): the to-do's place, and the place of the "
+        "event it moves when it is one",
+    )
     source_ref: Annotated[str, Field(max_length=500)] | None = Field(
         default=None, description=SOURCE_REF
     )
@@ -473,7 +478,7 @@ class SourceOptions(BaseModel):
     only: Literal["course_info", "dates"] | None = Field(
         default=None,
         description="course_info keeps just the field changes of the target course; dates "
-        "(text and syllabus) reads just the deadlines and dated events, as to-dos and events",
+        "(text and syllabus) reads just the deadlines and dated events, as to-dos",
     )
     keep_files: bool = Field(
         default=True,
@@ -483,6 +488,11 @@ class SourceOptions(BaseModel):
         default=None,
         description="The board card text pasted into a new to-do was imported from: the app "
         "reviews it there as well as on its to-do page",
+    )
+    list_id: Id | None = Field(
+        default=None,
+        description="The to-do list text pasted into a new to-do was imported from: its to-dos "
+        "are added to that list",
     )
 
 

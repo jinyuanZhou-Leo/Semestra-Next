@@ -86,6 +86,7 @@ export type TaskData = {
   due_text?: string
   priority?: 'none' | 'low' | 'medium' | 'high'
   notes?: string
+  location?: string
 }
 
 export type ItemType = ImportItem['type']

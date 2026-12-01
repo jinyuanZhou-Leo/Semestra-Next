@@ -114,6 +114,7 @@ def _assessment_tasks(
                 "list_id": None,
                 "title": rules.auto_title(code, a.get("title") or ""),
                 "notes": "",
+                "location": None,
                 "due_date": local.date().isoformat(),
                 "due_time": local.time().replace(tzinfo=None).isoformat()
                 if a.get("due_has_time")

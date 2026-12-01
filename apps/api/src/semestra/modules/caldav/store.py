@@ -154,6 +154,7 @@ class Store:
         state = vtodo.TaskState(
             title=task.title,
             notes=task.notes,
+            location=task.location,
             due_date=task.due_date,
             due_time=task.due_time,
             priority=task.priority,
@@ -244,6 +245,7 @@ class Store:
             TaskFields(
                 title=fields.title,
                 notes=fields.notes,
+                location=fields.location,
                 due_date=fields.due_date,
                 due_time=fields.due_time,
                 priority=fields.priority,  # pyright: ignore[reportArgumentType]
@@ -264,6 +266,8 @@ class Store:
         changes: dict[str, object] = {}
         if fields.notes != task.notes:
             changes["notes"] = fields.notes
+        if fields.location != task.location:
+            changes["location"] = fields.location
         priority = vtodo.priority_in(fields.priority, task.priority)
         if priority != task.priority:
             changes["priority"] = priority

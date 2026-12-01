@@ -41,6 +41,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/ui/dro
 import { Progress } from '@/ui/progress'
 import { Spinner } from '@/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
+import { invalidateTasks } from '../queries'
+import { markJustAdded } from '../just-added'
+import { MotionLi, TaskListPresence, useRowPresence } from './presence'
 import { CourseMenuItems } from './TaskChips'
 
 type Shared = {
@@ -54,10 +57,11 @@ type Shared = {
 /**
  * Text pasted into a new to-do, read for its dates and reviewed where it was pasted (M05 §5.1,
  * M08 §4.4): at the end of the list, each import a block that goes from reading to its drafts and
- * then to one line saying what was added. The unfinished imports on the server are the source:
+ * then to the to-dos it added, in the list itself. The unfinished imports on the server are the source:
  * a page shows those of its scope (a term's, its courses' too) in every list, a board card those
  * pasted in it (kept with the import).
- * Blocks that ended here (added, nothing new) stay as a line until closed or the page is left.
+ * A block whose to-dos were added closes up; one that found nothing new stays as a line until
+ * closed or the page is left.
  */
 export function usePastedImports({
   programId,
@@ -82,7 +86,7 @@ export function usePastedImports({
     .map((session) => session.id)
     .reverse() // oldest first, the newest last where it was pasted
   // Every import shown here stays until it is closed: one added or found to have nothing new
-  // leaves the server's list, and still says so in its place.
+  // leaves the server's list, and stays in its place until it closes.
   const [shown, setShown] = useState<readonly string[]>([])
   const added = found.filter((id) => !shown.includes(id))
   if (added.length > 0) setShown([...shown, ...added])
@@ -102,9 +106,12 @@ export type PastedImportsState = ReturnType<typeof usePastedImports>
 export function PastedImports({ state, ...shared }: Shared & { state: PastedImportsState }) {
   return (
     <>
-      {state.ids.map((id) => (
-        <PastedImport key={id} sessionId={id} onClose={() => state.close(id)} {...shared} />
-      ))}
+      {/* A block closes up as it goes, so the rows below slide instead of jumping. */}
+      <TaskListPresence>
+        {state.ids.map((id) => (
+          <PastedImport key={id} sessionId={id} onClose={() => state.close(id)} {...shared} />
+        ))}
+      </TaskListPresence>
       {state.starting.map((entry) => (
         <StartingBlock key={entry.key} entry={entry} compact={shared.compact} />
       ))}
@@ -121,8 +128,10 @@ function Block({
   compact?: boolean
   children: React.ReactNode
 }) {
+  const presence = useRowPresence(null, { enter: false, padY: compact ? 6 : 10 })
   return (
-    <li
+    <MotionLi
+      {...presence}
       id={id}
       className={cn(
         'mt-1 scroll-mt-4 bg-muted/70',
@@ -130,7 +139,7 @@ function Block({
       )}
     >
       {children}
-    </li>
+    </MotionLi>
   )
 }
 
@@ -213,7 +222,10 @@ function PastedImport({
   sessionId,
   onClose,
   ...shared
-}: Shared & { sessionId: string; onClose: () => void }) {
+}: Shared & {
+  sessionId: string
+  onClose: () => void
+}) {
   const session = useImportSession(sessionId).data
   const { hash } = useLocation()
   const anchor = pastedAnchor(sessionId)
@@ -231,10 +243,10 @@ function PastedImport({
   if (session.status === 'up_to_date') {
     return <Ended {...props} text={m.tasks_pasted_up_to_date()} />
   }
+  // Added: its to-dos are in the list now and the block closed, with nothing left in its place
+  // (another place showing the same import shows nothing either).
   const failed = session.items.filter((item) => item.result?.error_code)
-  if (session.status === 'committed' && failed.length === 0) {
-    return <Ended {...props} text={addedText(session)} />
-  }
+  if (session.status === 'committed' && failed.length === 0) return null
   return <Review {...props} />
 }
 
@@ -356,20 +368,12 @@ function Failed({ session, anchor, compact }: BlockProps) {
   )
 }
 
-/** What was added, by kind: to-dos (new or updated) and calendar events. */
-function addedText(session: ImportSessionDetail): string {
-  const written = session.items.filter((item) => item.result && !item.result.error_code)
-  const tasks = written.filter((item) => item.type === 'task' || item.type === 'task_patch').length
-  const events = written.length - tasks
-  if (tasks > 0 && events > 0) return m.tasks_pasted_added_both({ tasks, events })
-  if (events > 0) return m.tasks_pasted_added_events({ count: events })
-  return m.tasks_pasted_added_tasks({ count: tasks })
-}
-
-/** An import that ended here: one line in the list until it is closed. */
+/** An import that found nothing new, or added what is not in sight: one line until closed. */
 function Ended({ anchor, compact, onClose, text }: BlockProps & { text: string }) {
+  const presence = useRowPresence(null, { enter: false, padY: 8 })
   return (
-    <li
+    <MotionLi
+      {...presence}
       id={anchor}
       className={cn(
         'mt-1 flex items-center text-muted-foreground',
@@ -384,11 +388,11 @@ function Ended({ anchor, compact, onClose, text }: BlockProps & { text: string }
       <Button variant="ghost" size="icon-xs" aria-label={m.common_close()} onClick={onClose}>
         <X aria-hidden />
       </Button>
-    </li>
+    </MotionLi>
   )
 }
 
-function Review({ session, anchor, compact, ...shared }: BlockProps) {
+function Review({ session, anchor, compact, onClose, ...shared }: BlockProps) {
   const queryClient = useQueryClient()
   const [submitting, setSubmitting] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -409,6 +413,13 @@ function Review({ session, anchor, compact, ...shared }: BlockProps) {
       .mutateAsync({ path: { session_id: session.id }, body: itemIds ? { item_ids: itemIds } : {} })
       .catch(() => null) // toastError showed it
     if (result) {
+      const written = result.session.items.filter((i) => i.result && !i.result.error_code)
+      if (written.length === result.session.items.filter((i) => i.result).length) {
+        // All in: the to-dos come into the list before the block closes up in their favour.
+        await invalidateTasks(queryClient)
+        markJustAdded(written.map(taskOf).filter((id) => id !== null))
+        onClose()
+      }
       storeSession(queryClient, result.session)
       void invalidateOperations(queryClient, ['importsSessionList'])
     }
@@ -465,7 +476,7 @@ function Review({ session, anchor, compact, ...shared }: BlockProps) {
       </div>
       <div className={cn('flex flex-wrap items-center gap-2 pt-2', compact ? 'pl-6.5' : 'pl-8')}>
         {committed ? (
-          <Button variant="ghost" size="sm" className="mr-auto" onClick={shared.onClose}>
+          <Button variant="ghost" size="sm" className="mr-auto" onClick={onClose}>
             {m.common_close()}
           </Button>
         ) : (
@@ -589,4 +600,11 @@ function CoursePick({
       </DropdownMenuContent>
     </DropdownMenu>
   )
+}
+
+/** The to-do an item wrote: one it added, or one it moved. */
+function taskOf(item: ImportItem): string | null {
+  if (item.type === 'task') return item.result?.created_id ?? null
+  if (item.type === 'task_patch') return item.result?.updated_id ?? null
+  return null
 }
