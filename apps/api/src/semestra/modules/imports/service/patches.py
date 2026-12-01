@@ -1,7 +1,7 @@
 """Read again (M08 §3.4): a to-do or event an earlier import made becomes an update of it."""
 
 from collections.abc import Iterable
-from datetime import datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -87,6 +87,25 @@ def event_fields(event: dict[str, Any], tz: ZoneInfo) -> dict[str, Any]:
     }
 
 
+TASK_AS_EVENT = {"due_date": "date", "due_time": "start_time"}
+
+
+def _task_as_event(task: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
+    """A to-do read from pasted text, as a change of the event it is: its day, and when it has
+    a time and the event has times, the event's start with its length kept."""
+    data = DATA_MODELS["task"].model_validate(task).model_dump(mode="json")
+    new: dict[str, Any] = {"title": data["title"], "date": data.get("due_date")}
+    at, start, end = data.get("due_time"), now.get("start_time"), now.get("end_time")
+    if data.get("due_date") and at and start and end:
+        length = datetime.combine(date.min, time.fromisoformat(end)) - datetime.combine(
+            date.min, time.fromisoformat(start)
+        )
+        moved = datetime.combine(date.min, time.fromisoformat(at))
+        if moved + length < datetime.combine(date.min + timedelta(days=1), time()):
+            new |= {"start_time": at, "end_time": (moved + length).time().isoformat()}
+    return new
+
+
 async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) -> list[NewItem]:
     """Each to-do and event item whose source an earlier import already wrote (as the commit
     writes it) becomes a `task_patch`/`event_patch` of that one, listing only what would change;
@@ -130,6 +149,12 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
                 if changes
                 else None
             )
+    # Text pasted into the to-do list reads everything as to-dos (M05 §5.1); one that an earlier
+    # import wrote as an event (the syllabus's midterm) is still that event, moved.
+    if row.source_meta.get("only") == "dates":
+        for ref, index in wanted["task"].items():
+            if index not in found:
+                wanted["event"].setdefault(ref, index)
     if wanted["event"] and deps.has_capability("schedule.event.list"):
         listed = await deps.call(
             ctx,
@@ -146,14 +171,27 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
             index = wanted["event"].get(event["source_ref"])
             if index is None:
                 continue
-            data = DATA_MODELS["event"].model_validate(items[index].data).model_dump(mode="json")
-            new = {k: data.get(k) for k in ("title", "date", "location")}
-            if data.get("date") and not data.get("all_day"):
-                new |= {"start_time": data.get("start_time"), "end_time": data.get("end_time")}
-            changes = _changes(event_fields(event, tz), new)
+            now = event_fields(event, tz)
+            item = items[index]
+            if item.type == "task":
+                new = _task_as_event(item.data, now)
+                # Where each value was read, under the event's names.
+                item = item.model_copy(
+                    update={
+                        part: {TASK_AS_EVENT.get(k, k): v for k, v in getattr(item, part).items()}
+                        for part in ("evidence", "confidence")
+                    }
+                )
+            else:
+                data = DATA_MODELS["event"].model_validate(items[index].data)
+                data = data.model_dump(mode="json")
+                new = {k: data.get(k) for k in ("title", "date", "location")}
+                if data.get("date") and not data.get("all_day"):
+                    new |= {"start_time": data.get("start_time"), "end_time": data.get("end_time")}
+            changes = _changes(now, new)
             found[index] = (
                 _patch(
-                    items[index],
+                    item,
                     "event_patch",
                     {"event_id": event["id"], "label": event["title"], "changes": changes},
                 )

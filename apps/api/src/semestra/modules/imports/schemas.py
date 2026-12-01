@@ -473,7 +473,7 @@ class SourceOptions(BaseModel):
     only: Literal["course_info", "dates"] | None = Field(
         default=None,
         description="course_info keeps just the field changes of the target course; dates "
-        "(text and syllabus) reads just the deadlines and dated events, as to-dos and events",
+        "(text and syllabus) reads just the deadlines and dated events, as to-dos",
     )
     keep_files: bool = Field(
         default=True,
@@ -483,6 +483,11 @@ class SourceOptions(BaseModel):
         default=None,
         description="The board card text pasted into a new to-do was imported from: the app "
         "reviews it there as well as on its to-do page",
+    )
+    list_id: Id | None = Field(
+        default=None,
+        description="The to-do list text pasted into a new to-do was imported from: its to-dos "
+        "are added to that list",
     )
 
 

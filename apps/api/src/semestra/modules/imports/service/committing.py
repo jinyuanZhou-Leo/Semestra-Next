@@ -438,6 +438,7 @@ async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
         "due_time": data.get("due_time") if data.get("due_date") else None,
         "priority": data.get("priority") if data.get("priority") != "none" else None,
         "course_id": course_id,
+        "list_id": c.row.source_meta.get("list_id"),
         "source_kind": written_source_kind("task", c.row.source_kind),
         "source_ref": shared_source_ref("task", item.data, item.id, course_id),
     }

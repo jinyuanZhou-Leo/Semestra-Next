@@ -16,8 +16,11 @@ export function isPastedText(session: Pick<ImportSession, 'source_kind' | 'sourc
   return session.source_kind === 'text' && session.source_meta.only === 'dates'
 }
 
-/** Where a new to-do was being added: its course, else the term (the current one when absent). */
-export type PastedTarget = { courseId: string | null; termId?: string }
+/**
+ * Where a new to-do was being added: its course, else the term (the current one when absent),
+ * and the list it was in, which the to-dos read from the text are added to.
+ */
+export type PastedTarget = { courseId: string | null; termId?: string; listId?: string }
 
 /**
  * A text being sent, until its import exists: shown in its place right away, so the new to-do
@@ -72,7 +75,11 @@ export async function startPastedImport(
           ? { kind: 'course', course_id: target.courseId }
           : { kind: 'term', term_id: target.termId ?? null },
         text,
-        source_meta: origin ? { only: 'dates', card_id: origin } : { only: 'dates' },
+        source_meta: {
+          only: 'dates',
+          ...(origin ? { card_id: origin } : {}),
+          ...(target.listId ? { list_id: target.listId } : {}),
+        },
       },
       throwOnError: true,
     })

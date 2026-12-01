@@ -455,10 +455,14 @@ def _dated_items(
     source: dict[str, str | None],
     course_of: Callable[[ImportantDateX], str | None],
     titles: set[str],
+    *,
+    all_tasks: bool = False,
 ) -> None:
     """Dated items, of a syllabus or of a text (`only: dates`), by one set of rules: deadlines
     become tasks, "no class" days cancel the meetings of the same import, the rest are events.
-    One that is an assessment of this import (`titles`) is skipped; a deadline that is an
+    Text pasted into the to-do list (`all_tasks`) is read as to-dos only: everything dated is a
+    task, due when it happens, and a "no class" day is left out.
+    One that is an assessment of this import (`titles`) is skipped; a task that is an
     assessment of its course already comes unchecked: that assessment has its own task."""
     refs: Counter[str] = Counter()
     for d in found:
@@ -483,7 +487,9 @@ def _dated_items(
         said = d.date_text if resolved else d.date  # where the date comes from
         start, end = d.start_time.value, d.end_time.value
         kind = d.kind.value or "other"
-        if kind == "deadline":
+        if all_tasks and kind == "no_class":
+            continue
+        if kind == "deadline" or all_tasks:
             if day is not None:
                 fields.put("due_date", said, day)
                 if start is not None:
@@ -551,9 +557,17 @@ def from_dates(
     ext: SyllabusExtraction, ctx: BuildContext, builder: Builder, source: dict[str, str | None]
 ) -> int:
     """The dated items of a text or document read for its dates only (M08 §4.4, `only: dates`),
-    by the syllabus's rules, each of the course it names."""
+    each of the course it names: to-dos, since that is where such text is pasted (M05 §5.1)."""
     before = len(builder.items)
-    _dated_items(ext.important_dates, ctx, builder, source, lambda d: _dated_course(d, ctx), set())
+    _dated_items(
+        ext.important_dates,
+        ctx,
+        builder,
+        source,
+        lambda d: _dated_course(d, ctx),
+        set(),
+        all_tasks=True,
+    )
     return len(builder.items) - before
 
 

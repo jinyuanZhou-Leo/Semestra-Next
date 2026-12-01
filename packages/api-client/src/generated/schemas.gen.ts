@@ -21284,7 +21284,7 @@ export const SourceOptionsSchema = {
                 }
             ],
             title: 'Only',
-            description: 'course_info keeps just the field changes of the target course; dates (text and syllabus) reads just the deadlines and dated events, as to-dos and events'
+            description: 'course_info keeps just the field changes of the target course; dates (text and syllabus) reads just the deadlines and dated events, as to-dos'
         },
         keep_files: {
             type: 'boolean',
@@ -21305,6 +21305,20 @@ export const SourceOptionsSchema = {
             ],
             title: 'Card Id',
             description: 'The board card text pasted into a new to-do was imported from: the app reviews it there as well as on its to-do page'
+        },
+        list_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'List Id',
+            description: 'The to-do list text pasted into a new to-do was imported from: its to-dos are added to that list'
         }
     },
     additionalProperties: false,

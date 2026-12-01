@@ -380,6 +380,16 @@
   opacity: 0 !important;
   transition: opacity 0.25s ease-in;
 }
+/* A task just added from pasted text (M05 §5.1): tinted for a moment where it appears. */
+[data-just-added] {
+  animation: task-just-added 1.6s ease-out;
+}
+@keyframes task-just-added {
+  0%,
+  40% {
+    background-color: color-mix(in oklab, var(--primary) 12%, transparent);
+  }
+}
 @keyframes task-check-pop {
   0% {
     scale: 1;
