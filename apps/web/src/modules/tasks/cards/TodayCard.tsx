@@ -7,12 +7,7 @@ import { CompactTasks } from '../components/CompactTasks'
 import { NewTaskRow } from '../components/NewTaskRow'
 import { PastedImports, usePastedImports } from '../components/PastedImports'
 import { closeNewTask, newTaskPlace, useNewTaskOpen } from '../new-task'
-import {
-  useProgramTimezone,
-  useProgramToday,
-  useTaskSettings,
-  useTodayTasks,
-} from '../queries'
+import { useProgramTimezone, useProgramToday, useTaskSettings, useTodayTasks } from '../queries'
 
 /** Tasks due today and overdue ones; the header's add button adds one due today (M05 §5.3). */
 export default function TodayCard({ scope, instanceId }: CardProps) {

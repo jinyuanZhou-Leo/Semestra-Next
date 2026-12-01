@@ -109,12 +109,7 @@ export function PastedImports({ state, ...shared }: Shared & { state: PastedImpo
       {/* A block closes up as it goes, so the rows below slide instead of jumping. */}
       <TaskListPresence>
         {state.ids.map((id) => (
-          <PastedImport
-            key={id}
-            sessionId={id}
-            onClose={() => state.close(id)}
-            {...shared}
-          />
+          <PastedImport key={id} sessionId={id} onClose={() => state.close(id)} {...shared} />
         ))}
       </TaskListPresence>
       {state.starting.map((entry) => (
