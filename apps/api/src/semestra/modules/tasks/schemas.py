@@ -9,7 +9,7 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 # Empty means none.
 Location = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
 Priority = Literal["none", "low", "medium", "high", "urgent"]
-SourceKind = Literal["lms", "syllabus", "agent", "manual"]
+SourceKind = Literal["lms", "lms_announcement", "syllabus", "agent", "manual"]
 Frequency = Literal["daily", "weekly", "monthly", "yearly"]
 Weekday = Literal["mo", "tu", "we", "th", "fr", "sa", "su"]
 View = Literal["today", "scheduled", "all", "completed", "inbox", "flagged"]
@@ -175,7 +175,7 @@ class TaskFields(BaseModel):
     source_kind: SourceKind = Field(
         default="manual",
         description="Where the task came from. The assistant may only use agent (its default), "
-        "syllabus or manual; lms tasks are made by the app itself",
+        "syllabus or manual; lms and lms_announcement tasks are made by the app itself",
     )
     source_ref: Annotated[str, Field(max_length=200)] | None = Field(
         default=None, description="Id of the source item; makes batch imports idempotent"

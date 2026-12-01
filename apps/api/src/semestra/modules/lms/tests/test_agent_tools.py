@@ -34,6 +34,7 @@ AGENT_TOOLS = {
     "lms.assignment.list", "lms.course.list", "lms.course.link.set", "lms.file.save_to_course",
     "lms.course.import", "lms.assignment.import", "lms.syllabus.import",
     "lms.assignment.bind", "lms.assignment.unbind", "lms.announcement.find_changes",
+    "lms.flag.set", "lms.flag.list",
 }  # fmt: skip
 
 

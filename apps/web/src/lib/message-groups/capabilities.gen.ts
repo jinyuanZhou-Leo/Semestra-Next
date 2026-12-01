@@ -134,6 +134,8 @@ export const capabilityMessages = {
   capability_lms_file_preview_title: m.capability_lms_file_preview_title,
   capability_lms_file_save_to_course_title: m.capability_lms_file_save_to_course_title,
   capability_lms_file_search_title: m.capability_lms_file_search_title,
+  capability_lms_flag_list_title: m.capability_lms_flag_list_title,
+  capability_lms_flag_set_title: m.capability_lms_flag_set_title,
   capability_lms_folder_get_title: m.capability_lms_folder_get_title,
   capability_lms_grade_list_title: m.capability_lms_grade_list_title,
   capability_lms_module_item_list_title: m.capability_lms_module_item_list_title,

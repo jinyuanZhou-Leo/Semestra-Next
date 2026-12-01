@@ -37,6 +37,7 @@ async def test_search_ranks_tools_by_what_the_words_mean(agent: Agent):
         "lms__activity__list",
         "lms__announcement__find_changes",
     }
+    assert set(_search("flagged announcements")[:2]) == {"lms__flag__set", "lms__flag__list"}
     assert _search("search canvas")[0] == "lms__content__search"
     # Stemming: "tasks" and "completed" find "task" and "complete".
     assert _search("completed tasks")[0] == "tasks__item__complete"

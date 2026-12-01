@@ -4006,5 +4006,21 @@
   "capability_lms_announcement_find_changes_title": "查找公告中的日期变化",
   "assistant_field_schedule": "时间",
   "assistant_field_permission": "权限",
-  "assistant_field_event": "事件"
+  "assistant_field_event": "事件",
+  "capability_lms_flag_set_title": "标记 LMS 公告",
+  "capability_lms_flag_list_title": "列出已标记的 LMS 公告",
+  "lms_announcement_flag": "标记",
+  "lms_announcement_unflag": "取消标记",
+  "lms_announcement_flagged": "已标记",
+  "lms_announcement_add_task": "加入待办",
+  "lms_announcement_view_task": "查看待办",
+  "lms_announcement_task_title": "待办",
+  "lms_announcement_task_add": "添加",
+  "lms_announcement_task_link": "公告",
+  "lms_announcement_task_link_action": "查看公告",
+  "lms_announcements_search": "搜索公告",
+  "lms_announcements_only_flagged": "只看已标记",
+  "lms_announcements_deleted": "公告已删除",
+  "lms_announcements_deleted_on": "这条公告已从 {provider} 删除。",
+  "lms_announcements_deleted_description": "这条公告已从 LMS 删除。"
 }

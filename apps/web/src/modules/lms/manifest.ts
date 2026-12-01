@@ -64,6 +64,7 @@ import { assignmentTargetsOptions } from './assignment/queries'
 import { progressOf } from './assignment/status'
 import { AssessmentAssignmentCell } from './components/AssessmentAssignment'
 import { prefetchCourseLink, prefetchCourseTools } from './course-info'
+import { taskAnnouncementLink } from './components/TaskAnnouncement'
 import { taskAssignmentLink } from './components/TaskAssignment'
 import { assignmentSource, syllabusSource, wizardCourseSource } from './import/sources'
 import { canvasUi } from './providers/canvas'
@@ -431,7 +432,7 @@ export default defineModule({
     [TASK_DETAIL_SECTIONS]: [
       { id: 'lms.assignment', Component: preloadable(() => import('./components/TaskSubmission')) },
     ] satisfies TaskDetailSection[],
-    [TASK_LINKS]: [taskAssignmentLink] satisfies TaskLink[],
+    [TASK_LINKS]: [taskAssignmentLink, taskAnnouncementLink] satisfies TaskLink[],
   },
   uiPrefPrefixes: ['lms.'],
   keptQueries: {
@@ -504,6 +505,18 @@ export default defineModule({
         { _id: 'lmsAnnouncementList', path: { course_id: data.course_id } },
         'lmsTermAnnouncementList',
         { _id: 'lmsAnnouncementUnread', path: { program_id: data.program_id } },
+      ],
+    ],
+    // A to-do was made (one may be from an announcement): what the to-dos link back to.
+    'tasks.item.created': [
+      (data) => [{ _id: 'lmsAnnouncementTasks', path: { program_id: data.program_id } }],
+    ],
+    // A to-do was deleted: an announcement it was made from can have a new one.
+    'tasks.item.deleted': [
+      (data) => [
+        { _id: 'lmsAnnouncementTasks', path: { program_id: data.program_id } },
+        'lmsAnnouncementList',
+        'lmsTermAnnouncementList',
       ],
     ],
     // A course synced: its link (when, errors) and the assignments the sync read afresh.

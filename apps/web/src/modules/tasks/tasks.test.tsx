@@ -187,6 +187,19 @@ test("a to-do that is a platform assignment opens the assignment's details from 
   expect(router.state.location.search).toEqual({ assignment: 'c1:a7' })
 })
 
+test('a to-do made from an announcement opens it from its row', async () => {
+  server.use(
+    http.get(`${API}/programs/p1/lms/announcement-tasks`, () =>
+      HttpResponse.json({ items: [{ task_id: 't2', course_id: 'c1', announcement_id: 'n7' }] }),
+    ),
+  )
+  const { router } = renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'Announcement' }))
+  await waitFor(() =>
+    expect(router.state.location.href).toBe('/p/p1/c/c1/announcements?post=c1%3An7'),
+  )
+})
+
 test("a to-do's details say how its assignment stands, from what the sync kept", async () => {
   server.use(
     http.get(`${API}/programs/p1/lms/assignment-targets`, () =>

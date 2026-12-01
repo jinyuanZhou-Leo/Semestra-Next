@@ -479,9 +479,9 @@ async def create_task_row(
     return row
 
 
-# LMS tasks are made by the import, which tracks them; the assistant or an MCP client must not
-# make one.
-_APP_SOURCES = {"lms"}
+# LMS tasks are made by the import, which tracks them, and an announcement's by its "Add to
+# to-dos" (M09 §4.3); the assistant or an MCP client must not make one.
+_APP_SOURCES = {"lms", "lms_announcement"}
 
 
 def _caller_source(ctx: Ctx, fields: TaskFields, loc: list[str | int]) -> TaskFields:
@@ -538,6 +538,19 @@ async def existing_by_source(
         for r in rows
         if r.source_kind is not None and r.source_ref is not None
     }
+
+
+async def program_by_source_kind(ctx: Ctx, program_id: str, source_kind: str) -> list[TasksItem]:
+    """The ctx user's tasks of a Program made from one kind of source (open or done)."""
+    return list(
+        await ctx.db.scalars(
+            select(TasksItem).where(
+                TasksItem.user_id == ctx.user_id,
+                TasksItem.program_id == program_id,
+                TasksItem.source_kind == source_kind,
+            )
+        )
+    )
 
 
 async def create_tasks(
@@ -790,8 +803,8 @@ async def _next_occurrence(ctx: Ctx, row: TasksItem, text: str) -> TasksItem | N
         repeat_rule=text,
         repeat_series=row.repeat_series or new_id(),
         position=await _next_position(ctx, row.program_id, row.list_id),
-        # An import matches its own item once; the next task is the user's own.
-        source_kind="manual" if row.source_kind == "lms" else row.source_kind,
+        # An import or an announcement matches its own task once; the next task is the user's own.
+        source_kind="manual" if row.source_kind in _APP_SOURCES else row.source_kind,
         source_ref=None,
         created_at=ctx.now,
         updated_at=ctx.now,

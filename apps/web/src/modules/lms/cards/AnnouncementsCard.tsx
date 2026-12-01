@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { CircleAlert, Megaphone } from 'lucide-react'
+import { CircleAlert, Flag, Megaphone } from 'lucide-react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
 import type { CardProps } from '@/app/extensions'
 import { useNow } from '@/hooks/use-now'
@@ -15,7 +15,8 @@ const LIMIT: Record<string, number> = { m: 4, l: 8 }
 
 /**
  * Latest announcements from the LMS (M09 §6): the course's own, or on a term every linked
- * course's together, as the 公告 page lists them (unread ones with a dot and in bold). Titles open the
+ * course's together, as the 公告 page lists them (unread ones with a dot and in bold, flagged
+ * ones with a flag). Titles open the
  * announcement on the 公告 page.
  */
 export default function AnnouncementsCard({ scope, size }: CardProps) {
@@ -77,6 +78,12 @@ export default function AnnouncementsCard({ scope, size }: CardProps) {
                 </span>
               )}
             </span>
+            {item.flagged ? (
+              <Flag
+                aria-label={m.lms_announcement_flagged()}
+                className="size-3.5 shrink-0 fill-current text-primary"
+              />
+            ) : null}
             {item.posted_at ? (
               <span className="shrink-0 text-xs text-muted-foreground">
                 {postedLabel(item.posted_at, now)}

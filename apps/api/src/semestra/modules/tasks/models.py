@@ -47,14 +47,15 @@ class TasksItem(Base, OwnedMixin, TimestampMixin):
         Index("ix_tasks_items_program", "user_id", "program_id"),
         Index("ix_tasks_items_course", "course_id"),
         Index("ix_tasks_items_list", "list_id"),
-        # An LMS import never creates the same platform item twice.
+        # An LMS import never creates the same platform item twice, nor an announcement two
+        # to-dos.
         Index(
             "uq_tasks_items_source",
             "user_id",
             "source_kind",
             "source_ref",
             unique=True,
-            sqlite_where=text("source_kind = 'lms'"),
+            sqlite_where=text("source_kind IN ('lms', 'lms_announcement')"),
         ),
         # A dated assessment has exactly one task (M05 §3).
         Index(

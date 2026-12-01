@@ -30,8 +30,9 @@ from sqlalchemy import func, select
 from semestra.core.context import Ctx, run_as_system
 from semestra.core.errors import AppError
 from semestra.core.events import events, spawn
+from semestra.modules.academics import service as academics
 from semestra.modules.files import sources as files
-from semestra.modules.lms import html, service
+from semestra.modules.lms import html, refs, service
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import (
     LmsAnnouncement,
@@ -40,10 +41,19 @@ from semestra.modules.lms.models import (
     LmsMaterial,
 )
 from semestra.modules.lms.providers import Call
+from semestra.modules.lms.schemas.agent import (
+    LmsFlaggedAnnouncement,
+    LmsFlaggedInput,
+    LmsFlaggedList,
+)
 from semestra.modules.lms.schemas.dto import Announcement, Attachment, FileMeta
 from semestra.modules.lms.schemas.io import (
     AnnouncementAttachment,
+    AnnouncementFlagInput,
     AnnouncementList,
+    AnnouncementTask,
+    AnnouncementTaskInput,
+    AnnouncementTasks,
     AppTarget,
     CourseAnnouncement,
     CourseUnread,
@@ -64,6 +74,8 @@ from semestra.modules.lms.sync import (
     register_sync_stage,
 )
 from semestra.modules.lms.sync_round import Asked, SyncRound, one_by_one
+from semestra.modules.tasks import service as tasks
+from semestra.modules.tasks.schemas import Task, TaskFields
 
 log = structlog.get_logger()
 
@@ -78,6 +90,19 @@ STALE = timedelta(days=2)
 # The course's stored announcements changed (the stage, a read mark): {course_id, program_id}.
 UPDATED = "lms.announcement.updated"
 events.coalesce(UPDATED)
+
+# The to-do made from an announcement ("Add to to-dos"): one per announcement, its
+# `source_ref` names the announcement in its course (`task_ref`).
+TASK_SOURCE = "lms_announcement"
+TASK_REF = re.compile(r"^lms:(?P<course>[^:]+):announcement:(?P<id>.+)$")
+
+
+def task_ref(link: LmsCourseLink, external_id: str) -> str:
+    """What a to-do made from an announcement is known by: the announcement's id in its course
+    (the same LMS course linked in two Programs is two courses here). It survives relinking the
+    course, and a backup restore remaps the course id in it (courses come in before to-dos)."""
+    return f"lms:{link.course_id}:announcement:{external_id}"
+
 
 _MARK = re.compile(r'data-lms-kind="([^"]*)" data-lms-ref="([^"]*)"')
 
@@ -399,13 +424,17 @@ async def _out(
         wanted.update(marks[r.id])
         wanted.update(("file", str(x.get("external_id"))) for x in r.attachments)
     targets = await _targets(ctx, by_id, asked)
+    refs = {r.id: task_ref(by_id[r.link_id], r.external_id) for r in rows}
+    made = await tasks.existing_by_source(ctx, ((TASK_SOURCE, ref) for ref in refs.values()))
     out: list[CourseAnnouncement] = []
     for r in rows:
         mine = targets.get(r.link_id, {})
+        course_id = by_id[r.link_id].course_id
+        task = made.get((TASK_SOURCE, refs[r.id]))
         out.append(
             CourseAnnouncement(
                 external_id=r.external_id,
-                course_id=by_id[r.link_id].course_id,
+                course_id=course_id,
                 web_url=r.web_url,
                 title=r.title,
                 html=r.html,
@@ -414,6 +443,8 @@ async def _out(
                 posted_at=r.posted_at,
                 updated_at=r.updated_at,
                 unread=r.read_at is None,
+                flagged=r.flagged_at is not None,
+                task_id=task.id if task is not None else None,
                 attachments=[
                     AnnouncementAttachment.model_validate(
                         {**x, "file": mine.get(("file", str(x.get("external_id"))))}
@@ -538,3 +569,118 @@ async def _mark_on_platform(ctx: Ctx, course_id: str, external_id: str) -> None:
         )
     except AppError as exc:
         log.info("lms.mark_read_failed", code=exc.code, course_id=link.course_id)
+
+
+async def _linked_row(
+    ctx: Ctx, course_id: str, external_id: str
+) -> tuple[LmsCourseLink, LmsAnnouncement]:
+    link = await service.link_row(ctx, course_id)
+    row = await _row(ctx, link, external_id) if link is not None else None
+    if link is None or row is None:
+        raise lms_error("lms.not_found")
+    return link, row
+
+
+async def set_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> CourseAnnouncement:
+    """Flags it, or takes the flag off: the app's own, the platform is not told (M09 §4.3)."""
+    link, row = await _linked_row(ctx, inp.course_id, inp.announcement_id)
+    if (row.flagged_at is not None) != inp.flagged:
+        row.flagged_at = ctx.now if inp.flagged else None
+        await _updated(ctx, link)
+    return (await _out(ctx, [row], [link]))[0]
+
+
+async def preview_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> dict[str, Any]:
+    """The assistant's confirmation card (M12 §3.5): the announcement by its title."""
+    _, row = await _linked_row(ctx, inp.course_id, inp.announcement_id)
+    return {
+        "target": row.title,
+        "changes": [
+            {"field": "flagged", "before": row.flagged_at is not None, "after": inp.flagged}
+        ],
+    }
+
+
+async def add_task(ctx: Ctx, inp: AnnouncementTaskInput) -> Task:
+    """A to-do in the announcement's course that links back to it (M09 §4.3). An announcement
+    has one: asked again, the one it has is given."""
+    link, row = await _linked_row(ctx, inp.course_id, inp.announcement_id)
+    fields = TaskFields(
+        title=inp.title,
+        due_date=inp.due_date,
+        due_time=inp.due_time,
+        priority=inp.priority,
+        flagged=inp.flagged,
+        repeat=inp.repeat,
+        location=inp.location,
+        course_id=link.course_id,
+        source_kind=TASK_SOURCE,
+        source_ref=task_ref(link, row.external_id),
+    )
+    made = await tasks.create_tasks(ctx, link.program_id, [fields])
+    await _updated(ctx, link)
+    if made.created:
+        return made.created[0]
+    return await tasks.item_out(ctx, await tasks.get_item_row(ctx, made.skipped[0].task_id))
+
+
+async def task_targets(ctx: Ctx, program_id: str) -> AnnouncementTasks:
+    """Which announcement each to-do made from one is: what its link opens. One no longer kept
+    (deleted on the platform) is still given: its course's page says it was deleted."""
+    made = await tasks.program_by_source_kind(ctx, program_id, TASK_SOURCE)
+    if not made:
+        return AnnouncementTasks(items=[])
+    linked = {li.course_id for li in await service.program_links(ctx, program_id)}
+    items: list[AnnouncementTask] = []
+    for t in made:
+        if not t.source_ref or (m := TASK_REF.match(t.source_ref)) is None:
+            continue
+        # Its course no longer linked: the to-do's own course, whose page says it is gone.
+        course_id = m["course"] if m["course"] in linked else t.course_id
+        if course_id:
+            items.append(
+                AnnouncementTask(task_id=t.id, course_id=course_id, announcement_id=m["id"])
+            )
+    return AnnouncementTasks(items=items)
+
+
+async def flagged(ctx: Ctx, inp: LmsFlaggedInput) -> LmsFlaggedList:
+    """The flagged announcements of a Program, a term or a course, most recently flagged
+    first."""
+    if inp.course_id is not None:
+        link = await service.link_row(ctx, inp.course_id)
+        links = [link] if link is not None and link.program_id == inp.program_id else []
+    elif inp.term_id is not None:
+        links = [
+            li
+            for li in await service.term_links(ctx, inp.term_id)
+            if li.program_id == inp.program_id
+        ]
+    else:
+        links = list(await service.program_links(ctx, inp.program_id))
+    by_id = {li.id: li for li in links}
+    rows = await ctx.db.scalars(
+        select(LmsAnnouncement)
+        .where(
+            LmsAnnouncement.link_id.in_(list(by_id)),
+            LmsAnnouncement.flagged_at.is_not(None),
+        )
+        .order_by(LmsAnnouncement.flagged_at.desc())
+    )
+    courses = {
+        c.id: c.code or c.title
+        for c in await academics.courses_by_id(ctx, [li.course_id for li in links])
+    }
+    return LmsFlaggedList(
+        items=[
+            LmsFlaggedAnnouncement(
+                ref=refs.make("announcement", r.external_id),
+                course_id=by_id[r.link_id].course_id,
+                course=courses.get(by_id[r.link_id].course_id, ""),
+                title=r.title,
+                posted_at=r.posted_at,
+                flagged_at=r.flagged_at,  # pyright: ignore[reportArgumentType]
+            )
+            for r in rows
+        ]
+    )

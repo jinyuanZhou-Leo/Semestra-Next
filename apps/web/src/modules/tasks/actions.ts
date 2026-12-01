@@ -10,6 +10,7 @@ import {
   tasksItemCompleteMutation,
   tasksItemCreateMutation,
   tasksItemDeleteMutation,
+  tasksItemGetQueryKey,
   tasksItemMoveMutation,
   tasksItemUpdateMutation,
   tasksListCreateMutation,
@@ -22,7 +23,7 @@ import { toastError } from '@/lib/errors'
 import { cancelCompletion, scheduleCompletion } from './completion'
 import { invalidateTasks, taskQueryKeys } from './queries'
 
-type Snapshot = [readonly unknown[], TaskPage | undefined][]
+type Snapshot = [readonly unknown[], TaskPage | Task | undefined][]
 
 /** Changes the cached task pages in place; the returned snapshot puts them back on failure. */
 function patchPages(
@@ -82,9 +83,18 @@ export function useTaskActions() {
       await queryClient.cancelQueries({
         predicate: (query) => taskQueryKeys.isItemQuery(query.queryKey),
       })
-      return patchPages(queryClient, (page) =>
+      const snapshot = patchPages(queryClient, (page) =>
         page.items.map((t) => (t.id === path.task_id ? ({ ...t, ...body } as Task) : t)),
       )
+      // The task read on its own (an announcement's to-do) changes with the lists.
+      const key = tasksItemGetQueryKey({ path })
+      await queryClient.cancelQueries({ queryKey: key })
+      const one = queryClient.getQueryData<Task>(key)
+      if (one) {
+        snapshot.push([key, one])
+        queryClient.setQueryData<Task>(key, { ...one, ...body } as Task)
+      }
+      return snapshot
     },
     onError: (error, _vars, snapshot) => {
       restore(queryClient, snapshot)

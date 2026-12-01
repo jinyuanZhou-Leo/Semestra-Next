@@ -1,6 +1,6 @@
 """Inputs and outputs of the capabilities (M09 §5)."""
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, SecretStr, computed_field
@@ -33,6 +33,7 @@ from semestra.modules.lms.schemas.dto import (
     SubmissionDetail,
     WebUrl,
 )
+from semestra.modules.tasks.schemas import Location, Priority, Repeat, Title
 
 ExternalId = Annotated[str, Field(min_length=1, max_length=200)]
 
@@ -44,6 +45,7 @@ def _ref_id(kind: str) -> BeforeValidator:
 
 AssignmentId = Annotated[ExternalId, _ref_id("assignment")]
 FileId = Annotated[ExternalId, _ref_id("file")]
+AnnouncementId = Annotated[ExternalId, _ref_id("announcement")]
 
 # --- providers ------------------------------------------------------------------------------
 
@@ -378,6 +380,10 @@ class CourseAnnouncement(BaseModel):
     posted_at: datetime | None = None
     updated_at: datetime | None = None
     unread: bool = Field(description="Not opened in the app yet")
+    flagged: bool = Field(default=False, description="The user flagged it to find it again")
+    task_id: str | None = Field(
+        default=None, description='The to-do made from it ("Add to to-dos"), while it exists'
+    )
     attachments: list[AnnouncementAttachment] = []
     targets: list[LinkTarget] = Field(
         default=[], description="Where the platform links in `html` open in the app"
@@ -766,6 +772,40 @@ class FilePreview(BaseModel):
 class AnnouncementReadInput(BaseModel):
     course_id: Id = Field(description="Course id (must be linked)")
     announcement_id: ExternalId = Field(description="External announcement id")
+
+
+class AnnouncementFlagInput(BaseModel):
+    course_id: Id = Field(description="Course id (must be linked)")
+    announcement_id: AnnouncementId = Field(
+        description="The announcement's ref (announcement:<id>) or its external id"
+    )
+    flagged: bool = Field(description="true flags it, false takes the flag off")
+
+
+class AnnouncementTaskInput(BaseModel):
+    """A to-do made from an announcement: in its course, linked back to it."""
+
+    course_id: Id = Field(description="Course id (must be linked)")
+    announcement_id: AnnouncementId = Field(description="External announcement id")
+    title: Title = Field(description="What to do")
+    due_date: date | None = Field(default=None, description="Due date (Program time zone)")
+    due_time: time | None = Field(default=None, description="Due time of day; needs a due date")
+    priority: Priority | None = Field(default=None, description="Omit for the Program's default")
+    flagged: bool = Field(default=False, description="Flag the to-do")
+    repeat: Repeat | None = Field(default=None, description="Repeat; needs a due date")
+    location: Location | None = Field(default=None, description="Where it happens (a room)")
+
+
+class AnnouncementTask(BaseModel):
+    task_id: str
+    course_id: str
+    announcement_id: str = Field(description="The announcement's external id")
+
+
+class AnnouncementTasks(BaseModel):
+    items: list[AnnouncementTask] = Field(
+        description="The Program's to-dos made from an announcement, kept or deleted since"
+    )
 
 
 class FileSaveInput(BaseModel):

@@ -330,6 +330,9 @@ class LmsAnnouncement(Base, OwnedMixin):
     # When the user opened it here, or the platform said it was read (writes allowed). Null:
     # unread.
     read_at: Mapped[datetime | None] = mapped_column(default=None)
+    # When the user flagged it (to find it again, M09 §4.3); the app's own, never the
+    # platform's, and the sync leaves it alone. Null: not flagged.
+    flagged_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class LmsCalendarEvent(Base, OwnedMixin):

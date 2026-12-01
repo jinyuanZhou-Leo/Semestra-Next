@@ -8,6 +8,7 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/ui/item'
 import { CanvasBoundary } from '../CanvasBoundary'
 import { useCanvasPage } from '../context'
+import { AnnouncementFlag, AnnouncementTodo } from '@/modules/lms/content/AnnouncementActions'
 import { Attachments } from '@/modules/lms/content/Attachments'
 import { DetailHeader, LmsHtml, ViewHeader } from '@/modules/lms/content/LmsContent'
 import { viewQueries } from '../queries'
@@ -53,6 +54,12 @@ export function AnnouncementsView({ selected }: { selected?: string }) {
                   meta={meta}
                   webUrl={open.web_url}
                   withDisplay={Boolean(open.html)}
+                  tools={
+                    <>
+                      <AnnouncementFlag courseId={courseId} item={open} />
+                      <AnnouncementTodo programId={programId} courseId={courseId} item={open} />
+                    </>
+                  }
                   onBack={() => go({ tab: 'announcements' })}
                 />
                 {open.html ? <LmsHtml html={open.html} /> : null}
