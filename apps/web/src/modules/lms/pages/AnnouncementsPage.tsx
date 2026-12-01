@@ -2,7 +2,16 @@ import { type Course, lmsSyncRequest } from '@semestra/api-client'
 import { lmsCourseLinkGetOptions } from '@semestra/api-client/react-query'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useCanGoBack, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, CircleAlert, Megaphone, SearchX } from 'lucide-react'
+import {
+  ArrowLeft,
+  CircleAlert,
+  Flag,
+  Megaphone,
+  MegaphoneOff,
+  Search,
+  SearchX,
+} from 'lucide-react'
+import { useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { useNow } from '@/hooks/use-now'
 import { formatDateTime } from '@/lib/format'
@@ -21,6 +30,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/ui/empty'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/ui/item'
 import {
   Select,
@@ -34,7 +44,10 @@ import {
 import { ScrollArea } from '@/ui/scroll-area'
 import { Skeleton } from '@/ui/skeleton'
 import { Spinner } from '@/ui/spinner'
+import { Toggle } from '@/ui/toggle'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { postedLabel, postKey } from '../announcements'
+import { AnnouncementFlag, AnnouncementTodo } from '../content/AnnouncementActions'
 import { type LmsContent, LmsContentContext, type LmsDisplay } from '../content/context'
 import { useLmsDisplay } from '../content/display'
 import { useLmsLinkOpener } from '../content/link-opener'
@@ -69,8 +82,19 @@ export default function AnnouncementsPage({ scope }: PageProps) {
   const term = scope.kind === 'term'
   const posts = useAnnouncements(scope)
   const filter = term ? (search.course ?? ALL) : ALL
-  const shown = posts.rows.filter((p) => filter === ALL || p.course.id === filter)
+  // Typed and toggled here, not in the address: going back keeps them as they were.
+  const [query, setQuery] = useState('')
+  const [onlyFlagged, setOnlyFlagged] = useState(false)
+  const needle = query.trim().toLocaleLowerCase()
+  const shown = posts.rows.filter(
+    (p) =>
+      (filter === ALL || p.course.id === filter) &&
+      (!onlyFlagged || p.item.flagged) &&
+      (!needle || `${p.item.title} ${p.item.text}`.toLocaleLowerCase().includes(needle)),
+  )
   const open = posts.rows.find((p) => keyOf(p) === search.post)
+  // A link to one that is not here any more (deleted on the platform): said so, not ignored.
+  const gone = search.post !== undefined && !open
   // Opening an announcement is a step Back returns from; the course filter is not.
   const go = (next: { post?: string; course?: string }, replace = false) =>
     void navigate({
@@ -94,6 +118,8 @@ export default function AnnouncementsPage({ scope }: PageProps) {
     )
   }
   if (posts.loading) return <ListSkeleton />
+  if (posts.rows.length === 0 && gone && !posts.notRead)
+    return <Deleted courseId={search.post?.split(':')[0] ?? ''} />
   if (posts.rows.length === 0) {
     return (
       <Empty>
@@ -129,8 +155,40 @@ export default function AnnouncementsPage({ scope }: PageProps) {
   return (
     <div className={SPLIT}>
       <div
-        className={cn('flex min-h-0 min-w-0 flex-col gap-3', open && 'hidden @page-lg/main:flex')}
+        className={cn(
+          'flex min-h-0 min-w-0 flex-col gap-3',
+          (open || gone) && 'hidden @page-lg/main:flex',
+        )}
       >
+        <div className="flex items-center gap-2">
+          <InputGroup className="flex-1">
+            <InputGroupAddon>
+              <Search aria-hidden />
+            </InputGroupAddon>
+            <InputGroupInput
+              type="search"
+              placeholder={m.lms_announcements_search()}
+              aria-label={m.lms_announcements_search()}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </InputGroup>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Toggle
+                  variant="outline"
+                  aria-label={m.lms_announcements_only_flagged()}
+                  pressed={onlyFlagged}
+                  onPressedChange={setOnlyFlagged}
+                />
+              }
+            >
+              <Flag aria-hidden className={cn(onlyFlagged && 'fill-current text-primary')} />
+            </TooltipTrigger>
+            <TooltipContent>{m.lms_announcements_only_flagged()}</TooltipContent>
+          </Tooltip>
+        </div>
         {term ? (
           <CourseFilter
             courses={posts.courses}
@@ -147,7 +205,15 @@ export default function AnnouncementsPage({ scope }: PageProps) {
               <EmptyTitle>{m.lms_announcements_no_match()}</EmptyTitle>
             </EmptyHeader>
             <EmptyContent>
-              <Button variant="outline" size="sm" onClick={() => go({ course: undefined }, true)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setQuery('')
+                  setOnlyFlagged(false)
+                  go({ course: undefined }, true)
+                }}
+              >
                 {m.common_clear_filters()}
               </Button>
             </EmptyContent>
@@ -162,6 +228,7 @@ export default function AnnouncementsPage({ scope }: PageProps) {
                   post={p}
                   withCourse={term}
                   unread={p.item.unread}
+                  flagged={p.item.flagged ?? false}
                   selected={p === open}
                   now={now}
                   onOpen={() => go({ post: keyOf(p) })}
@@ -181,6 +248,22 @@ export default function AnnouncementsPage({ scope }: PageProps) {
           display={display}
           setDisplay={setDisplay}
         />
+      ) : gone ? (
+        <div className="flex min-h-0 flex-col gap-4">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2 self-start @page-lg/main:hidden"
+            onClick={back}
+          >
+            <ArrowLeft aria-hidden />
+            {m.lms_announcements_back()}
+          </Button>
+          <Deleted
+            courseId={search.post?.split(':')[0] ?? ''}
+            className="rounded-2xl border border-solid border-border"
+          />
+        </div>
       ) : (
         <Empty className="hidden rounded-2xl border border-solid border-border @page-lg/main:flex">
           <EmptyHeader>
@@ -251,6 +334,7 @@ function PostRow({
   post: { item: a, course },
   withCourse,
   unread,
+  flagged,
   selected,
   now,
   onOpen,
@@ -258,6 +342,7 @@ function PostRow({
   post: Post
   withCourse: boolean
   unread: boolean
+  flagged: boolean
   selected: boolean
   now: number
   onOpen: () => void
@@ -291,6 +376,12 @@ function PostRow({
           <ItemTitle className={cn('line-clamp-1 flex-1', unread && 'font-semibold')}>
             {a.title}
           </ItemTitle>
+          {flagged ? (
+            <Flag
+              aria-label={m.lms_announcement_flagged()}
+              className="size-3.5 shrink-0 self-center fill-current text-primary"
+            />
+          ) : null}
           {a.posted_at ? (
             <span className="shrink-0 text-xs text-muted-foreground">
               {postedLabel(a.posted_at, now)}
@@ -360,6 +451,12 @@ function Reading({
             }
             withDisplay={Boolean(a.html)}
             webUrl={a.web_url}
+            tools={
+              <>
+                <AnnouncementFlag courseId={course.id} item={a} />
+                <AnnouncementTodo programId={course.program_id} courseId={course.id} item={a} />
+              </>
+            }
           />
         </div>
         <ScrollArea className={cn('min-h-0 flex-1', FRAMED_SCROLLBAR)}>
@@ -374,6 +471,33 @@ function Reading({
         </ScrollArea>
       </article>
     </LmsContentContext>
+  )
+}
+
+/**
+ * Where a link to an announcement no longer kept leads (deleted on the platform): said so, with
+ * the platform the course is linked to by name.
+ */
+function Deleted({ courseId, className }: { courseId: string; className?: string }) {
+  const link = useQuery({
+    ...lmsCourseLinkGetOptions({ path: { course_id: courseId } }),
+    enabled: courseId !== '',
+  }).data?.link
+  const provider = useProviderName(link?.provider) ?? link?.provider
+  return (
+    <Empty className={className}>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <MegaphoneOff aria-hidden />
+        </EmptyMedia>
+        <EmptyTitle>{m.lms_announcements_deleted()}</EmptyTitle>
+        <EmptyDescription>
+          {provider
+            ? m.lms_announcements_deleted_on({ provider })
+            : m.lms_announcements_deleted_description()}
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   )
 }
 

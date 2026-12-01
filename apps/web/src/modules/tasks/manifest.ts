@@ -142,11 +142,15 @@ export default defineModule({
             navigate(
               `${coursePath(programId, occurrence.course_id, 'grades')}?assessment=${encodeURIComponent(assessment)}`,
             )
-          else if (occurrence.course_id)
-            navigate(coursePath(programId, occurrence.course_id, 'tasks'))
-          else if (occurrence.meta?.term_id)
-            navigate(termPath(programId, occurrence.meta?.term_id, 'tasks'))
-          else navigate(`/p/${programId}/tasks`)
+          else {
+            // The to-do's details open on its page (`?task=`).
+            const task = `?task=${encodeURIComponent(occurrence.ref.id)}`
+            if (occurrence.course_id)
+              navigate(`${coursePath(programId, occurrence.course_id, 'tasks')}${task}`)
+            else if (occurrence.meta?.term_id)
+              navigate(`${termPath(programId, occurrence.meta?.term_id, 'tasks')}${task}`)
+            else navigate(`/p/${programId}/tasks${task}`)
+          }
         },
       },
       More: CalendarTaskLinks,

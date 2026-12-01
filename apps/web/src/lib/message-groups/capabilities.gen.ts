@@ -109,6 +109,8 @@ export const capabilityMessages = {
   capability_layouts_card_remove_title: m.capability_layouts_card_remove_title,
   capability_lms_activity_list_title: m.capability_lms_activity_list_title,
   capability_lms_announcement_find_changes_title: m.capability_lms_announcement_find_changes_title,
+  capability_lms_announcement_flag_title: m.capability_lms_announcement_flag_title,
+  capability_lms_announcement_flagged_title: m.capability_lms_announcement_flagged_title,
   capability_lms_announcement_list_title: m.capability_lms_announcement_list_title,
   capability_lms_announcement_mark_read_title: m.capability_lms_announcement_mark_read_title,
   capability_lms_assignment_add_to_gradebook_title: m.capability_lms_assignment_add_to_gradebook_title,

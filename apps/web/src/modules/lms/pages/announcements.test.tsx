@@ -80,7 +80,22 @@ function mockApi({
   display = 'simplified',
 } = {}) {
   const marked: string[] = []
+  const { flags, tasks } = Object.assign(sent, { flags: [], tasks: [] })
   server.use(
+    http.post(
+      `${API}/courses/:course/lms/announcements/:id\\:flag`,
+      async ({ params, request }) => {
+        const { flagged } = (await request.json()) as { flagged: boolean }
+        flags.push(`${params.id}:${flagged}`)
+        const found = posts.find((p) => p.external_id === params.id)!
+        return HttpResponse.json({ ...found, flagged })
+      },
+    ),
+    http.post(`${API}/courses/:course/lms/announcements/:id\\:task`, async ({ request }) => {
+      const body = await request.json()
+      tasks.push(body)
+      return HttpResponse.json({ id: 'task-1', ...(body as object) })
+    }),
     http.get(`${API}/me/settings/lms`, () =>
       HttpResponse.json({
         namespace: 'lms',
@@ -129,6 +144,9 @@ function mockApi({
   )
   return marked
 }
+
+/** What the page sent besides read marks, since the last `mockApi`. */
+const sent: { flags: string[]; tasks: unknown[] } = { flags: [], tasks: [] }
 
 function renderPage(scope: Scope, path = '/') {
   const root = createRootRoute({ component: Outlet })
@@ -347,4 +365,49 @@ test('the display follows the account setting and a pick stays for the next anno
   await waitFor(() => expect(within(article()).getByText('One')).not.toHaveAttribute('style'))
   await userEvent.click(screen.getByRole('button', { name: /Second/ }))
   expect(await within(article()).findByText('Two')).not.toHaveAttribute('style')
+})
+
+test('a flag finds an announcement again; search and the flag narrow the list', async () => {
+  mockApi()
+  const api = sent
+  renderPage(COURSE)
+  await userEvent.click(await screen.findByRole('button', { name: /Welcome/ }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Flag' }))
+  await waitFor(() => expect(api.flags).toEqual(['2:true']))
+  const welcome = screen.getByRole('button', { name: /Welcome/ })
+  expect(within(welcome).getByLabelText('Flagged')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Unflag' })).toHaveAttribute('aria-pressed', 'true')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Flagged only' }))
+  expect(screen.queryByRole('button', { name: /Midterm room change/ })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Welcome/ })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Flagged only' }))
+
+  // The text is searched too, not only the titles.
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Search announcements' }), 'BA1160')
+  expect(screen.getByRole('button', { name: /Midterm room change/ })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Welcome/ })).not.toBeInTheDocument()
+})
+
+test('an announcement becomes a to-do in its course, once', async () => {
+  mockApi()
+  const api = sent
+  renderPage(COURSE, '/?post=c1:1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Add to to-dos' }))
+  const title = await screen.findByRole('textbox', { name: 'To-do' })
+  expect(title).toHaveValue('Midterm room change')
+  await userEvent.clear(title)
+  await userEvent.type(title, 'Check the new room')
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await waitFor(() => expect(api.tasks).toMatchObject([{ title: 'Check the new room' }]))
+  expect(await screen.findByRole('button', { name: 'View to-do' })).toBeInTheDocument()
+})
+
+test('a link to an announcement deleted on the platform says it was deleted', async () => {
+  mockApi()
+  renderPage(COURSE, '/?post=c1:99')
+  expect(await screen.findByText('Announcement deleted')).toBeInTheDocument()
+  expect(await screen.findByText('This announcement was deleted from Canvas.')).toBeInTheDocument()
+  // The list is still there to pick another.
+  expect(screen.getByRole('button', { name: /Welcome/ })).toBeInTheDocument()
 })

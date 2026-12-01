@@ -176,6 +176,7 @@ lms_announcements                    # 课程公告（§4.7）
   id, user_id, link_id → lms_course_links (CASCADE), external_id,
   title, html?, author?, web_url?, posted_at?, updated_at?,
   attachments [{external_id, name, mime_type?, size_bytes?}],
+  flagged_at?                        # 用户的标记（§4.7，迁移 0089）；只存在 Semestra，同步不改，公告离开时随行删除
   read_at?                           # 在 Semestra 里的已读时间；空 = 未读
   UNIQUE(link_id, external_id), INDEX(user_id, read_at)
 
@@ -779,6 +780,8 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 - **未读与通知**：一门课第一次被读时已有公告都记为已读；之后新出现的是未读，发布时间在 2 天内的进 `notices`。`lms.announcement.unread` 按课程给出未读数。存储变化时发 `lms.announcement.updated {course_id, program_id}`。
 - **还没读过**：`not_read` = `waiting` / `ended` / `paused`（§3.1 “没同步过的课程”）。
 - **附件与链接**：附件已在课程文件里的打开文件预览，否则经文件内容代理在新标签页打开；provider 给的下载地址只在服务器上用。正文里的平台内链输出 `targets`（课程文件、已导入的作业），在读取时计算。课程文件里的图片经文件内容代理加载。
+- **标记**（2026-12-01，迁移 0089）：`flagged_at` 是 Semestra 自己的，只用来找回，不改排序；同步改公告内容时保留，公告离开平台时随行删除。`lms.announcement.flag`（全部表面，带 `preview`）设置或取消，`lms.announcement.flagged`（全部表面）按 Program 列出已标记的公告；列表里每条带 `flagged`。公告页、卡片、手机页与 Canvas Tab 显示同一个旗标；公告页与手机页的列表上方有“只看已标记”，公告页另有按标题与正文的页内搜索（前端对已加载的列表筛选）。备份带上标记，旧备份没有这一项，恢复后都是未标记。
+- **加入待办**（2026-12-01）：`lms.announcement.add_task`（只开放 HTTP）在公告所属课程建一条待办，来源 `source_kind = lms_announcement`、`source_ref` = 公告的平台 id（备份恢复后仍对得上）；同一条公告只建一条（再调返回已有的），删掉待办后可再建。列表里每条带 `task_id`（按来源查待办得出，不在公告上另存）。`lms.announcement.tasks`（只开放 HTTP）给出 Program 里由公告建的待办与公告所在课程，待办上的“公告”链接（`TASK_LINKS`）据此打开公告页；重复待办的下一次不再带来源。公告被删除后待办保留，链接仍在：公告页阅读区显示“公告已删除”（旧链接、书签同样如此），不报错也不跳到别处。
 - **显示方式**：账户设置 `lms.display`（`simplified`/`original`），页面上的菜单只改当前页面。
 - **日期变化**：由 Sem 的工具 `lms.announcement.find_changes`（课程 + 最多 20 条公告的 ref）读公告，读出的截止时间、上课和考试变化作为一次 M08 导入（`lms_announcement`）列在同步面板「待处理」里，用户核对后才写入，从不自动改；平台日历上的事件跟随平台，不在这里改。同步不再自己读公告：用户用 M12 的自动任务（预设「公告中的日期变化」，事件「新公告」）决定读不读、读哪些课；它和其它自动任务一样可以看到、停用、修改。升级时原设置 `lms.read_announcements` 开着（默认）且绑了 LMS 的 Program 各建一个这样的任务（迁移 0088）。（2.9.0 发版前修订，2026-11-29；改为自动任务 2026-11-30）
   - **给模型看的对象**：每周的课全部列出，其余（考核、待办、事件、平台日历事件）按日期离公告发布日从近到远取，合计最多 `MAX_CANDIDATES` = 150 个，没有日期的排最后；作业很多的课也能对上课和事件。
@@ -837,6 +840,10 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 | `lms.announcement.list` | read | GET /courses/{id}/lms/announcements | 已保存的公告（§4.7），`checked_at` 为空表示还没读过这门课 |
 | `lms.announcement.mark_read` | write | POST /courses/{id}/lms/announcements/{id}:read | 本地已读；`allow_writes` 开时也写回平台；只开放 HTTP |
 | `lms.announcement.unread` | read | GET /programs/{id}/lms/announcements/unread | 每门课的未读数，可按 `term_id` 筛选；只开放 HTTP |
+| `lms.announcement.flag` | write | POST /courses/{id}/lms/announcements/{id}:flag | 标记或取消标记（§4.7），带 `preview` |
+| `lms.announcement.flagged` | read | GET /programs/{id}/lms/announcements/flagged | 已标记的公告，可按课程筛选 |
+| `lms.announcement.add_task` | write | POST /courses/{id}/lms/announcements/{id}:task | 由公告建待办（§4.7），只开放 HTTP |
+| `lms.announcement.tasks` | read | GET /programs/{id}/lms/announcement-tasks | 由公告建的待办与公告所在课程，只开放 HTTP |
 | `lms.assignment.list` | read | GET /courses/{id}/lms/assignments | 按 §3.1 “镜像优先”（#427）：每项的 `imported_as`（`{kind: assessment\|task, id}` 或空）、`state`、`due_state`；`new_ids`（表 3e，按截止排序）；`include_total` 时附带课程总成绩（镜像来源取 `lms_course_links` 的，实时来源一起读）；`source`、`as_of`；`refresh=true` 实时读平台（不存） |
 | `lms.assignment.get` | read | GET /courses/{id}/lms/assignments/{assignment_id} | 一份作业的全部（§7.3）：作业、我的提交与老师反馈、测验的题数与限时、它在 Semestra 里是哪项考核和待办（`assessment`、`task`）、说明里的链接在 Semestra 里的去处（`targets`）、`source` 与 `as_of`；镜像行，或 `held_for=<assessment|task>:<id>` 时留给那项考核或待办的行（§3.2，#427，回应带 `held`），镜像里没有或 `refresh=true` 时实时读这一份作业与提交（不存）；实时读也没有才是 `lms.not_found`；`quiz:<id>` 先找对应这份测验的作业，找不到才是练习测验，实时读（表 1）；只开放 HTTP |
 | `lms.assignment.targets` | read | GET /programs/{id}/lms/assignment-targets | 该 Program 里哪些考核和待办是平台上的作业（已导入的读镜像行，解绑后读留给它的行，§3.2），每项带作业状态（`state`、`marks`、`due_state`，表 3b/3d）、`feedback`、作业类型（`submission_types`、`is_quiz`）、锁定（`locked`、`lock_explanation`）与平台上的地址 `web_url`，留给它的行带 `held`（打开时传 `held_for`）；待办行、成绩册的“提交状态”列与筛选（M03 §5.1）、行菜单的“在 {平台} 中打开”据此给出；只开放 HTTP |

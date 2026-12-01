@@ -1,7 +1,7 @@
 import { lmsCourseLinkGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { CircleAlert, ExternalLink, Megaphone } from 'lucide-react'
+import { CircleAlert, ExternalLink, Flag, Megaphone, MegaphoneOff } from 'lucide-react'
 import { useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { MobileList, MobileSection } from '@/app/mobile/MobilePage'
@@ -14,7 +14,9 @@ import { Button } from '@/ui/button'
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/ui/drawer'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Skeleton } from '@/ui/skeleton'
+import { Toggle } from '@/ui/toggle'
 import { postedLabel, postKey } from '../announcements'
+import { AnnouncementFlag, AnnouncementTodo } from '../content/AnnouncementActions'
 import { Attachments } from '../content/Attachments'
 import { type LmsContent, LmsContentContext } from '../content/context'
 import { useLmsDisplay } from '../content/display'
@@ -37,6 +39,10 @@ export default function AnnouncementsMobile({ scope }: PageProps) {
   const posts = useAnnouncements(scope)
   const now = useNow()
   const open = posts.rows.find((p) => keyOf(p) === search.post) ?? null
+  // A link to one that is not here any more (deleted on the platform): said so, not ignored.
+  const gone = search.post !== undefined && open === null
+  const [onlyFlagged, setOnlyFlagged] = useState(false)
+  const rows = onlyFlagged ? posts.rows.filter((p) => p.item.flagged) : posts.rows
   // Kept while the drawer closes, so its text doesn't vanish under the animation.
   const [shown, setShown] = useState(open)
   if (open && (!shown || keyOf(open) !== keyOf(shown))) setShown(open)
@@ -65,6 +71,7 @@ export default function AnnouncementsMobile({ scope }: PageProps) {
       </MobileSection>
     )
   }
+  if (posts.rows.length === 0 && gone && !posts.notRead) return <Deleted />
   if (posts.rows.length === 0) {
     return (
       <Empty>
@@ -87,8 +94,23 @@ export default function AnnouncementsMobile({ scope }: PageProps) {
   return (
     <>
       <MobileSection title={m.lms_announcements_page_title()}>
+        {/* No tooltips on a phone: the toggle says what it does. */}
+        <div className="flex justify-end pb-2">
+          <Toggle
+            variant="outline"
+            size="sm"
+            pressed={onlyFlagged}
+            onPressedChange={setOnlyFlagged}
+          >
+            <Flag aria-hidden className={cn(onlyFlagged && 'fill-current text-primary')} />
+            {m.lms_announcements_only_flagged()}
+          </Toggle>
+        </div>
+        {gone && !posts.notRead ? (
+          <Deleted className="mb-3 rounded-2xl border border-solid border-border p-6" />
+        ) : null}
         <MobileList label={m.lms_announcements_page_title()}>
-          {posts.rows.map((p) => (
+          {rows.map((p) => (
             <li key={keyOf(p)}>
               <button
                 type="button"
@@ -112,6 +134,12 @@ export default function AnnouncementsMobile({ scope }: PageProps) {
                     >
                       {p.item.title}
                     </span>
+                    {p.item.flagged ? (
+                      <Flag
+                        aria-label={m.lms_announcement_flagged()}
+                        className="size-3.5 shrink-0 self-center fill-current text-primary"
+                      />
+                    ) : null}
                     {p.item.posted_at ? (
                       <span className="shrink-0 text-xs text-muted-foreground">
                         {postedLabel(p.item.posted_at, now)}
@@ -135,6 +163,21 @@ export default function AnnouncementsMobile({ scope }: PageProps) {
         </DrawerContent>
       </Drawer>
     </>
+  )
+}
+
+/** Where a link to an announcement no longer kept leads (deleted on the platform). */
+function Deleted({ className }: { className?: string }) {
+  return (
+    <Empty className={className}>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <MegaphoneOff aria-hidden />
+        </EmptyMedia>
+        <EmptyTitle>{m.lms_announcements_deleted()}</EmptyTitle>
+        <EmptyDescription>{m.lms_announcements_deleted_description()}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   )
 }
 
@@ -167,6 +210,10 @@ function Reading({
       <DrawerHeader className={HEADER}>
         <DrawerTitle className="font-heading text-lg leading-snug">{a.title}</DrawerTitle>
         <DrawerDescription>{meta}</DrawerDescription>
+        <div className="-ml-2 flex items-center gap-1">
+          <AnnouncementFlag courseId={course.id} item={a} />
+          <AnnouncementTodo programId={course.program_id} courseId={course.id} item={a} />
+        </div>
       </DrawerHeader>
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 pb-[max(env(safe-area-inset-bottom),1rem)]">
         {a.html ? (

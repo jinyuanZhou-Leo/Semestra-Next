@@ -4008,5 +4008,21 @@
   "capability_lms_announcement_find_changes_title": "Find date changes in announcements",
   "assistant_field_schedule": "Schedule",
   "assistant_field_permission": "Permissions",
-  "assistant_field_event": "Event"
+  "assistant_field_event": "Event",
+  "capability_lms_announcement_flag_title": "Flag an LMS announcement",
+  "capability_lms_announcement_flagged_title": "List flagged LMS announcements",
+  "lms_announcement_flag": "Flag",
+  "lms_announcement_unflag": "Unflag",
+  "lms_announcement_flagged": "Flagged",
+  "lms_announcement_add_task": "Add to to-dos",
+  "lms_announcement_view_task": "View to-do",
+  "lms_announcement_task_title": "To-do",
+  "lms_announcement_task_add": "Add",
+  "lms_announcement_task_link": "Announcement",
+  "lms_announcement_task_link_action": "View announcement",
+  "lms_announcements_search": "Search announcements",
+  "lms_announcements_only_flagged": "Flagged only",
+  "lms_announcements_deleted": "Announcement deleted",
+  "lms_announcements_deleted_on": "This announcement was deleted from {provider}.",
+  "lms_announcements_deleted_description": "This announcement was deleted from the LMS."
 }

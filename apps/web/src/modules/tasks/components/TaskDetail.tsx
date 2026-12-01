@@ -134,7 +134,8 @@ export function TaskDetail({
   }
   useHotkey('mod+enter', () => void save(), { allowInInputs: true })
 
-  const source = task.source_kind && task.source_kind !== 'manual' ? task.source_kind : null
+  // An announcement's to-do says where it came from with its link instead.
+  const source = task.source_kind && SOURCE_NAMES[task.source_kind] ? task.source_kind : null
   // An assessment's task follows it: its title, due date and course change in the gradebook.
   const managed = task.assessment_id !== null
   const taskCourse = courses.find((c) => c.id === task.course_id)
