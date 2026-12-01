@@ -433,7 +433,7 @@ async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     course_id = c.course_id(data.get("course_ref"))
     task = {
         "title": data["title"],
-        "notes": data.get("notes") or "",
+        "notes": data.get("notes") or data.get("location") or "",
         "due_date": data.get("due_date"),
         "due_time": data.get("due_time") if data.get("due_date") else None,
         "priority": data.get("priority") if data.get("priority") != "none" else None,

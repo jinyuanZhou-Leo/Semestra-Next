@@ -242,7 +242,7 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
     status: 'ready',
     job_id: null,
     source_refs: [],
-    summary: { counts: { task: 2 }, accepted: {}, issues: {} },
+    summary: { counts: { task: 2, event_patch: 1 }, accepted: {}, issues: {} },
     error_code: null,
     excerpt: 'Midterm: Oct 20 Lab 2 due Oct 24',
     created_at: stamp,
@@ -276,6 +276,17 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
         type: 'task',
         position: 1,
         data: { title: 'Midterm', due_date: '2026-10-20' },
+      },
+      {
+        ...draft,
+        id: 'i3',
+        type: 'event_patch',
+        position: 2,
+        data: {
+          event_id: 'e1',
+          label: 'Final exam',
+          changes: { date: { old: '2026-12-10', new: '2026-12-12', apply: true } },
+        },
       },
     ],
   }
@@ -342,7 +353,7 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
   await act(() => userEvent.click(screen.getByRole('button', { name: 'Import from this text' })))
 
   // Read right away, with nothing else to confirm, and reviewed in the list: no dialog.
-  expect(await screen.findByText('Found 2 items in the pasted text')).toBeTruthy()
+  expect(await screen.findByText('Found 3 items in the pasted text')).toBeTruthy()
   expect(created).toEqual([
     {
       source_kind: 'text',
@@ -362,12 +373,13 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
   await waitFor(() =>
     expect(decided).toEqual([{ id: 'i2', decision: 'reject', only_touched: true }]),
   )
-  await userEvent.click(await screen.findByRole('button', { name: 'Add 1 item' }))
-  // Added: the to-do is in the list, marked for a moment, and the block is gone with nothing
-  // left in its place.
+  await userEvent.click(await screen.findByRole('button', { name: 'Add 2 items' }))
+  // Added: the to-do is in the list, marked for a moment; the block is gone, and what is not in
+  // sight (the exam moved in the calendar) is said in one line.
   const added = await screen.findByRole('button', { name: 'Edit title: Lab 2' })
   expect(added.closest('li')).toHaveAttribute('data-just-added')
-  await waitFor(() => expect(screen.queryByText('Found 2 items in the pasted text')).toBeNull())
+  expect(await screen.findByText('Updated 1 event in the calendar')).toBeTruthy()
+  expect(screen.queryByText('Found 3 items in the pasted text')).toBeNull()
   expect(committed).toBe(true)
 })
 

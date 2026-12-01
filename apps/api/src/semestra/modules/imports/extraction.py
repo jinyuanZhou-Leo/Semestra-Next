@@ -494,6 +494,8 @@ def _dated_items(
                 fields.put("due_date", said, day)
                 if start is not None:
                     fields.put("due_time", d.start_time)
+            if all_tasks and (loc := _text(d.location)):
+                fields.put("location", d.location, loc[:200])
             # A task calls it due_text; its source moves with it.
             if "date_text" in fields.data:
                 fields.data["due_text"] = fields.data.pop("date_text")

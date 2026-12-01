@@ -1575,6 +1575,7 @@ async def test_pasted_text_dates_become_tasks(api: Api, fake_ai: list[dict[str, 
     assert pset["data"]["course_ref"] == f"course:{other['id']}"
     assert midterm["data"]["course_ref"] == ref  # named by its title
     assert (midterm["data"]["due_date"], midterm["data"]["due_time"]) == ("2026-03-03", "18:00:00")
+    assert midterm["data"]["location"] == "EX100"  # in the to-do's notes
     assert "course_ref" not in review["data"]  # last term's course is no candidate
     assert "course_ref" not in fair["data"]
 
@@ -1587,6 +1588,7 @@ async def test_pasted_text_dates_become_tasks(api: Api, fake_ai: list[dict[str, 
     }
     lab = next(t for t in tasks["items"] if t["title"] == "Lab 2 report")
     assert lab["course_id"] == course["id"]
+    assert next(t for t in tasks["items"] if t["title"] == "Midterm")["notes"] == "EX100"
     events = await api.call(
         "GET", f"/programs/{program_id}/events", params={"start": "2026-01-01", "end": "2026-04-01"}
     )
@@ -1696,7 +1698,7 @@ async def test_a_date_pasted_after_the_syllabus_updates_the_event_read_from_it(
     course = await api.course(program_id, term_id)
     fake_ai.append({"important_dates": [
         {"title": ev("Midterm"), "kind": ev("exam"), "date": ev("2026-03-03"),
-         "start_time": ev("18:00"), "end_time": ev("20:00")},
+         "start_time": ev("18:00"), "end_time": ev("20:00"), "location": ev("EX100")},
     ]})  # fmt: skip
     upload = await api.upload("syllabus.pdf", make_pdf(["Midterm: March 3"]), "application/pdf")
     first = await api.create(
@@ -1712,7 +1714,7 @@ async def test_a_date_pasted_after_the_syllabus_updates_the_event_read_from_it(
 
     fake_ai.append({"important_dates": [
         {"title": ev("Midterm"), "kind": ev("exam"), "date": ev("2026-03-05"),
-         "start_time": ev("19:00")},
+         "start_time": ev("19:00"), "location": ev("EX200")},
     ]})  # fmt: skip
     again = await api.create(
         program_id, source_kind="text", target={"kind": "course", "course_id": course["id"]},
@@ -1726,4 +1728,19 @@ async def test_a_date_pasted_after_the_syllabus_updates_the_event_read_from_it(
         "date": {"old": "2026-03-03", "new": "2026-03-05", "apply": True},
         "start_time": {"old": "18:00:00", "new": "19:00:00", "apply": True},
         "end_time": {"old": "20:00:00", "new": "21:00:00", "apply": True},
+        "location": {"old": "EX100", "new": "EX200", "apply": True},
     }  # fmt: skip
+
+    # Only the room changed: still an update of that event, not "nothing new".
+    fake_ai.append({"important_dates": [
+        {"title": ev("Midterm"), "kind": ev("exam"), "date": ev("2026-03-03"),
+         "start_time": ev("18:00"), "location": ev("EX300")},
+    ]})  # fmt: skip
+    room = await api.create(
+        program_id, source_kind="text", target={"kind": "course", "course_id": course["id"]},
+        text="Midterm room is now EX300", source_meta={"only": "dates"},
+    )  # fmt: skip
+    await run_jobs()
+    room = await api.call("GET", f"/imports/{room['id']}")
+    (moved,) = by_type(room, "event_patch")
+    assert moved["data"]["changes"] == {"location": {"old": "EX100", "new": "EX300", "apply": True}}

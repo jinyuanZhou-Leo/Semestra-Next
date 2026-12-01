@@ -35,18 +35,19 @@ export function useTaskCounts(scope: TaskScope) {
   })
 }
 
+type TasksQuery = { sort: SortKey; completed: 'hide' | 'only'; limit?: number }
+
 /**
  * The tasks of a selection (smart list, Unsorted or list) within a scope: the open ones, or with
  * `completed: 'only'` the finished ones the selection would show. The first `limit` of them;
  * `total` counts them all.
  */
-export function useTasks(
+export function tasksOptions(
   scope: TaskScope,
   selection: Selection,
-  { sort, completed, limit = 500 }: { sort: SortKey; completed: 'hide' | 'only'; limit?: number },
-  enabled = true,
+  { sort, completed, limit = 500 }: TasksQuery,
 ) {
-  const options = tasksItemQueryOptions({
+  return tasksItemQueryOptions({
     path: { program_id: scope.programId },
     query: {
       view:
@@ -59,6 +60,15 @@ export function useTasks(
       limit,
     },
   })
+}
+
+export function useTasks(
+  scope: TaskScope,
+  selection: Selection,
+  query: TasksQuery,
+  enabled = true,
+) {
+  const options = tasksOptions(scope, selection, query)
   return useQuery({
     ...options,
     staleTime: STALE,
@@ -82,7 +92,7 @@ function sameButLimit(a: readonly unknown[], b: readonly unknown[]): boolean {
 }
 
 /** The unfinished tasks due today or overdue, for the Today card (of a term: that term's). */
-function todayTasksOptions(programId: string, termId?: string) {
+export function todayTasksOptions(programId: string, termId?: string) {
   return {
     ...tasksItemQueryOptions({
       path: { program_id: programId },

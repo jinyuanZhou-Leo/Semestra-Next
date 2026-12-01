@@ -52,6 +52,7 @@ import { TaskListsColumn, TasksViewMenu, useTaskSelection } from '../components/
 import { type ScrollRequest, VirtualTaskList } from '../components/VirtualTaskList'
 import { newTaskPlace } from '../new-task'
 import {
+  tasksOptions,
   useProgramTimezone,
   useProgramToday,
   useTaskCounts,
@@ -481,6 +482,13 @@ export default function TasksPage({ scope }: PageProps) {
                         <PastedImports
                           state={pasted}
                           programId={programId}
+                          visibleKey={
+                            tasksOptions(taskScope, selection, {
+                              sort: viewPref.sort,
+                              completed: completedView ? 'only' : 'hide',
+                              limit: completedView ? doneLimit : openLimit,
+                            }).queryKey
+                          }
                           courses={courses}
                           hideCourse={hideCourse}
                         />

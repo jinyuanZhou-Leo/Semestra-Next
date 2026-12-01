@@ -48,6 +48,7 @@ export const FIELDS: Record<Exclude<ItemType, `${string}_patch`>, readonly Field
     { key: 'title', label: m.imports_field_title, kind: 'text', wide: true },
     { key: 'due_date', label: m.imports_field_due_date, kind: 'date' },
     { key: 'due_time', label: m.imports_field_due_time, kind: 'time' },
+    { key: 'location', label: m.imports_field_location, kind: 'text', wide: true },
   ],
   class_change: [
     { key: 'original_date', label: m.imports_field_original_date, kind: 'date' },

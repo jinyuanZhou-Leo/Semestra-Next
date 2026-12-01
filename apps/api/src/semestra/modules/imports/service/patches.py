@@ -91,10 +91,14 @@ TASK_AS_EVENT = {"due_date": "date", "due_time": "start_time"}
 
 
 def _task_as_event(task: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
-    """A to-do read from pasted text, as a change of the event it is: its day, and when it has
-    a time and the event has times, the event's start with its length kept."""
+    """A to-do read from pasted text, as a change of the event it is: its day and place, and when
+    it has a time and the event has times, the event's start with its length kept."""
     data = DATA_MODELS["task"].model_validate(task).model_dump(mode="json")
-    new: dict[str, Any] = {"title": data["title"], "date": data.get("due_date")}
+    new: dict[str, Any] = {
+        "title": data["title"],
+        "date": data.get("due_date"),
+        "location": data.get("location"),
+    }
     at, start, end = data.get("due_time"), now.get("start_time"), now.get("end_time")
     if data.get("due_date") and at and start and end:
         length = datetime.combine(date.min, time.fromisoformat(end)) - datetime.combine(

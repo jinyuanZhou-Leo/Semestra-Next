@@ -382,7 +382,8 @@
 }
 /*
  * A task just added from pasted text (M05 §5.1): tinted for a moment where it appears. The inset
- * ring in the page's colour keeps a gap between rows added together, as between selected rows.
+ * ring in the colour of the surface the list is on (`--just-added-gap`: the page, or a card)
+ * keeps a gap between rows added together, as between selected rows.
  */
 [data-just-added] {
   animation: task-just-added 1.6s ease-out;
@@ -391,7 +392,7 @@
   0%,
   40% {
     background-color: color-mix(in oklab, var(--primary) 12%, transparent);
-    box-shadow: inset 0 0 0 2px var(--background);
+    box-shadow: inset 0 0 0 2px var(--just-added-gap, var(--background));
   }
 }
 @keyframes task-check-pop {

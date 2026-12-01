@@ -2,7 +2,7 @@ import type { Course, ImportItem, ImportSessionDetail } from '@semestra/api-clie
 import { importsSessionDiscard, importsSessionRetry } from '@semestra/api-client'
 import { importsSessionCommitMutation } from '@semestra/api-client/react-query'
 import { useLocation } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { type QueryKey, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, CircleCheck, RefreshCw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
@@ -48,6 +48,8 @@ import { CourseMenuItems } from './TaskChips'
 
 type Shared = {
   programId: string
+  /** The query of the tasks on screen: what was added and is not among them is said. */
+  visibleKey: QueryKey
   courses: readonly Course[]
   hideCourse?: boolean
   /** Smaller, in a board card. */
@@ -91,12 +93,18 @@ export function usePastedImports({
   const added = found.filter((id) => !shown.includes(id))
   if (added.length > 0) setShown([...shown, ...added])
   const [closed, setClosed] = useState<readonly string[]>([])
+  // What an added import left to say: the to-dos not on screen, the calendar events it moved.
+  const [notes, setNotes] = useState<Readonly<Record<string, string>>>({})
   const ids = [...shown, ...added].filter((id) => !closed.includes(id))
   return {
     ids,
     starting,
+    notes,
     any: ids.length > 0 || starting.length > 0,
     close: (id: string) => setClosed([...closed, id]),
+    /** Added: the block closes, or says what is not in sight. */
+    settle: (id: string, note: string | null) =>
+      note === null ? setClosed([...closed, id]) : setNotes({ ...notes, [id]: note }),
   }
 }
 
@@ -109,7 +117,14 @@ export function PastedImports({ state, ...shared }: Shared & { state: PastedImpo
       {/* A block closes up as it goes, so the rows below slide instead of jumping. */}
       <TaskListPresence>
         {state.ids.map((id) => (
-          <PastedImport key={id} sessionId={id} onClose={() => state.close(id)} {...shared} />
+          <PastedImport
+            key={id}
+            sessionId={id}
+            note={state.notes[id]}
+            onClose={() => state.close(id)}
+            onSettle={(note) => state.settle(id, note)}
+            {...shared}
+          />
         ))}
       </TaskListPresence>
       {state.starting.map((entry) => (
@@ -220,9 +235,16 @@ function ReadingBar({
 
 function PastedImport({
   sessionId,
+  note,
   onClose,
+  onSettle,
   ...shared
-}: Shared & { sessionId: string; onClose: () => void }) {
+}: Shared & {
+  sessionId: string
+  note?: string
+  onClose: () => void
+  onSettle: (note: string | null) => void
+}) {
   const session = useImportSession(sessionId).data
   const { hash } = useLocation()
   const anchor = pastedAnchor(sessionId)
@@ -234,16 +256,18 @@ function PastedImport({
     }
   }, [loaded, hash, anchor])
   if (!session || session.status === 'discarded') return null
-  const props = { session, anchor, onClose, ...shared }
+  const props = { session, anchor, onClose, onSettle, ...shared }
   if (isReading(session)) return <Reading {...props} />
   if (session.status === 'failed') return <Failed {...props} />
   if (session.status === 'up_to_date') {
     return <Ended {...props} text={m.tasks_pasted_up_to_date()} />
   }
-  // Added: its to-dos are in the list now, and the block has closed (an import still listed
-  // elsewhere, a board card, shows nothing either).
+  // Added: its to-dos are in the list now and the block closed, or one line says what is not in
+  // sight (another place showing the same import shows nothing).
   const failed = session.items.filter((item) => item.result?.error_code)
-  if (session.status === 'committed' && failed.length === 0) return null
+  if (session.status === 'committed' && failed.length === 0) {
+    return note ? <Ended {...props} text={note} /> : null
+  }
   return <Review {...props} />
 }
 
@@ -251,6 +275,7 @@ type BlockProps = Shared & {
   session: ImportSessionDetail
   anchor: string
   onClose: () => void
+  onSettle: (note: string | null) => void
 }
 
 function discardSession(queryClient: ReturnType<typeof useQueryClient>, sessionId: string) {
@@ -365,7 +390,7 @@ function Failed({ session, anchor, compact }: BlockProps) {
   )
 }
 
-/** An import that found nothing new: one line in the list until it is closed. */
+/** An import that found nothing new, or added what is not in sight: one line until closed. */
 function Ended({ anchor, compact, onClose, text }: BlockProps & { text: string }) {
   const presence = useRowPresence(null, { enter: false, padY: 8 })
   return (
@@ -389,7 +414,7 @@ function Ended({ anchor, compact, onClose, text }: BlockProps & { text: string }
   )
 }
 
-function Review({ session, anchor, compact, onClose, ...shared }: BlockProps) {
+function Review({ session, anchor, compact, onClose, onSettle, ...shared }: BlockProps) {
   const queryClient = useQueryClient()
   const [submitting, setSubmitting] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -413,10 +438,23 @@ function Review({ session, anchor, compact, onClose, ...shared }: BlockProps) {
     if (result) {
       const written = result.session.items.filter((i) => i.result && !i.result.error_code)
       if (written.length === result.session.items.filter((i) => i.result).length) {
-        // All in: the to-dos come into the list before the block closes up in their favour.
+        // All in: the to-dos come into the list before the block closes up in their favour;
+        // those that went elsewhere (another list, a later day than Today) and events moved in
+        // the calendar are said in one line instead.
         await invalidateTasks(queryClient)
-        markJustAdded(written.map(taskOf).filter((id) => id !== null))
-        onClose()
+        const listed = new Set(
+          queryClient
+            .getQueryData<{ items: { id: string }[] }>(shared.visibleKey)
+            ?.items.map((task) => task.id),
+        )
+        const tasks = written.map(taskOf).filter((id) => id !== null)
+        markJustAdded(tasks.filter((id) => listed.has(id)))
+        onSettle(
+          settledNote(
+            tasks.filter((id) => !listed.has(id)).length,
+            written.filter((i) => i.type === 'event' || i.type === 'event_patch').length,
+          ),
+        )
       }
       storeSession(queryClient, result.session)
       void invalidateOperations(queryClient, ['importsSessionList'])
@@ -607,4 +645,21 @@ function taskOf(item: ImportItem): string | null {
   if (item.type === 'task') return item.result?.created_id ?? null
   if (item.type === 'task_patch') return item.result?.updated_id ?? null
   return null
+}
+
+/** What an added import says when not all of it is in sight; null when it all is. */
+function settledNote(elsewhere: number, events: number): string | null {
+  const parts = [
+    elsewhere === 0
+      ? null
+      : elsewhere === 1
+        ? m.tasks_pasted_added_elsewhere_one()
+        : m.tasks_pasted_added_elsewhere({ count: elsewhere }),
+    events === 0
+      ? null
+      : events === 1
+        ? m.tasks_pasted_updated_events_one()
+        : m.tasks_pasted_updated_events({ count: events }),
+  ].filter((part) => part !== null)
+  return parts.length > 0 ? parts.join(' · ') : null
 }

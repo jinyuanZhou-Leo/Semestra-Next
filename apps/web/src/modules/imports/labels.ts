@@ -129,6 +129,7 @@ export function itemChips(item: ImportItem): ValueChip[] {
       add('date', a.due_date ? formatDate(a.due_date, { short: true }) : null, ['due_date'])
       add('time', hm(a.due_time), ['due_time'])
       if (item.type === 'assessment') add('weight', percent(a.weight), ['weight'])
+      else add('place', (data as TaskData).location, ['location'])
       break
     }
     case 'event': {

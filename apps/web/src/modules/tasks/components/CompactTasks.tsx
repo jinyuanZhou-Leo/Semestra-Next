@@ -42,7 +42,8 @@ export function CompactTasks({
     )
   }
   return (
-    <ul>
+    // On a card: rows just added keep their gap in the card's colour.
+    <ul className="[--just-added-gap:var(--card)]">
       <TaskListPresence>
         {tasks.map((task) => (
           <CompactTask key={task.id} task={task} today={today} actions={actions} />

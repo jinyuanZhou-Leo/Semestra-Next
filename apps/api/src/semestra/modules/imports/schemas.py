@@ -289,6 +289,11 @@ class TaskData(BaseModel):
         default="none", description="Priority"
     )
     notes: Annotated[str, Field(max_length=2000)] | None = Field(default=None, description="Notes")
+    location: Text200 | None = Field(
+        default=None,
+        description="Where it happens (an exam's room): kept in the to-do's notes, and the place "
+        "of the event it moves when it is one",
+    )
     source_ref: Annotated[str, Field(max_length=500)] | None = Field(
         default=None, description=SOURCE_REF
     )
