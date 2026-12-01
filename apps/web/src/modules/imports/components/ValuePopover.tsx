@@ -4,6 +4,7 @@ import { type ReactElement, type ReactNode, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
+import { ScrollArea } from '@/ui/scroll-area'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { issueText, unsureFields } from '../labels'
 import { evidenceFor, LOOKS_RIGHT, SourceQuote, useConfirmUnsure } from './Evidence'
@@ -69,46 +70,54 @@ export function ValuePopover({
         {unsure.length > 0 ? <span className="sr-only">{m.imports_unsure()}</span> : null}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[26rem] gap-3 text-sm">
-        {shownIssues.length > 0 ? (
-          <ul className="space-y-1">
-            {shownIssues.map((issue) => {
-              const fixed = !issues.some((i) => i.code === issue.code)
-              const Icon = fixed ? CircleCheck : CircleAlert
-              return (
-                <li
-                  key={issue.code}
-                  className={cn('flex gap-2', fixed ? 'text-muted-foreground' : 'text-destructive')}
-                >
-                  <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
-                  {issueText(issue)}
-                </li>
-              )
-            })}
-          </ul>
-        ) : null}
-        {unsure.length > 0 || evidence ? (
-          <div className="space-y-2">
-            {unsure.length > 0 ? (
-              <p className="flex items-center gap-1.5 font-medium text-warning">
-                <ScanSearch aria-hidden className="size-4" />
-                {page ? m.imports_unsure_page({ page }) : m.imports_unsure()}
-              </p>
-            ) : (
-              <p className="text-muted-foreground">
-                {page ? m.imports_quote_page({ page }) : m.imports_quote()}
-              </p>
-            )}
-            {evidence ? (
-              <SourceQuote evidence={evidence} />
-            ) : (
-              <p className="text-muted-foreground">{m.imports_unsure_no_quote()}</p>
-            )}
+        {/* A long change or quote scrolls; "Looks right" stays in view below it. */}
+        <ScrollArea>
+          <div className="flex flex-col gap-3">
+            {shownIssues.length > 0 ? (
+              <ul className="space-y-1">
+                {shownIssues.map((issue) => {
+                  const fixed = !issues.some((i) => i.code === issue.code)
+                  const Icon = fixed ? CircleCheck : CircleAlert
+                  return (
+                    <li
+                      key={issue.code}
+                      className={cn(
+                        'flex gap-2',
+                        fixed ? 'text-muted-foreground' : 'text-destructive',
+                      )}
+                    >
+                      <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
+                      {issueText(issue)}
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+            {unsure.length > 0 || evidence ? (
+              <div className="space-y-2">
+                {unsure.length > 0 ? (
+                  <p className="flex items-center gap-1.5 font-medium text-warning">
+                    <ScanSearch aria-hidden className="size-4" />
+                    {page ? m.imports_unsure_page({ page }) : m.imports_unsure()}
+                  </p>
+                ) : (
+                  <p className="text-muted-foreground">
+                    {page ? m.imports_quote_page({ page }) : m.imports_quote()}
+                  </p>
+                )}
+                {evidence ? (
+                  <SourceQuote evidence={evidence} />
+                ) : (
+                  <p className="text-muted-foreground">{m.imports_unsure_no_quote()}</p>
+                )}
+              </div>
+            ) : null}
+            {children}
+            {fields.length > 0 || destination ? (
+              <FieldsForm item={item} keys={fields} editable={editable} destination={destination} />
+            ) : null}
           </div>
-        ) : null}
-        {children}
-        {fields.length > 0 || destination ? (
-          <FieldsForm item={item} keys={fields} editable={editable} destination={destination} />
-        ) : null}
+        </ScrollArea>
         {unsure.length > 0 && editable ? (
           <div className="flex justify-end">
             <Button

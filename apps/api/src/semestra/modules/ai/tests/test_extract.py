@@ -124,6 +124,27 @@ def test_a_paraphrased_quote_is_replaced_by_the_documents_own_words():
     assert len(warnings) == 3
 
 
+def test_a_quote_is_not_matched_to_a_row_that_only_reads_alike():
+    # Rows of an assessment table differ in their numbers; a quote whose own row is not there
+    # (or is unclear between two) gets no words rather than a neighbour's.
+    pages = [PageText(1, "Quiz 2 5% Oct 5\nQuiz 3 5% Oct 12\nLab 3 due Friday Week 5")]
+    value = Syllabus.model_validate(
+        {
+            "course_code": ev("", None, ""),
+            "instructor": ev("", None, ""),
+            "assessments": [
+                {"name": ev("Quiz 3", 1, "Quiz 3 - 5%, Oct 12"), "weight": ev(5, 1, "5%")},
+                {"name": ev("Quiz 4", 1, "Quiz 4 5% Oct 19"), "weight": ev(5, 1, "5%")},
+                {"name": ev("Lab 4", 1, "Lab 4 due Friday Week 6"), "weight": ev(5, 1, "5%")},
+            ],
+        }
+    )
+    verify_evidence(value, pages)
+    assert value.assessments[0].name.evidence == Evidence(page=1, quote="Quiz 3 5% Oct 12")
+    assert value.assessments[1].name.evidence is None
+    assert value.assessments[2].name.evidence is None
+
+
 def test_a_quote_from_a_scanned_page_with_a_line_of_text_is_kept():
     # Page 2 is a scan whose title line also has a text layer; the quote is from the image.
     pages = [PAGES[0], PageText(2, "Assessment")]

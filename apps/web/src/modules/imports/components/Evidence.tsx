@@ -165,23 +165,18 @@ const RELATED: Record<string, readonly string[]> = {
   start_time: ['date', 'date_text'],
   end_time: ['start_time', 'date', 'date_text'],
   weekday: ['weeks_text'],
-  weight: ['weight_total'],
 }
 
 /**
  * The words a value was read from: the field's own quote, else one that says it too (a date as
- * the source wrote it), else the item's own line (its title's); null only when the source was
- * not quoted at all.
+ * the source wrote it), else the item's own line (its title's, or the sentence a change was read from); null when
+ * none of these was quoted. Another value's words never stand in for it.
  */
 export function evidenceFor(item: ImportItem, fields: readonly string[]): EvidenceData | null {
-  const keys = [
-    ...fields,
-    ...fields.flatMap((f) => RELATED[f] ?? []),
-    'title',
-    'name',
-    'code',
-    ...Object.keys(item.evidence),
-  ]
+  // A patch's own fields are quoted beside each of them (`PatchEditor`); for all of it, only
+  // the sentence it was read from speaks.
+  if (fields.length === 0) return item.evidence.change?.quote ? item.evidence.change : null
+  const keys = [...fields, ...fields.flatMap((f) => RELATED[f] ?? []), 'title', 'name', 'code']
   for (const key of keys) {
     const evidence = item.evidence[key]
     if (evidence?.quote) return evidence
