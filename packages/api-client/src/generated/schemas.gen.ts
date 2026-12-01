@@ -923,6 +923,21 @@ export const AnnouncementAttachmentSchema = {
     title: 'AnnouncementAttachment'
 } as const;
 
+export const AnnouncementFlagInputBodySchema = {
+    properties: {
+        flagged: {
+            type: 'boolean',
+            title: 'Flagged',
+            description: 'true flags it, false takes the flag off'
+        }
+    },
+    type: 'object',
+    required: [
+        'flagged'
+    ],
+    title: 'AnnouncementFlagInputBody'
+} as const;
+
 export const AnnouncementListSchema = {
     properties: {
         items: {
@@ -957,6 +972,128 @@ export const AnnouncementListSchema = {
         'not_read'
     ],
     title: 'AnnouncementList'
+} as const;
+
+export const AnnouncementTaskSchema = {
+    properties: {
+        task_id: {
+            type: 'string',
+            title: 'Task Id'
+        },
+        course_id: {
+            type: 'string',
+            title: 'Course Id'
+        },
+        announcement_id: {
+            type: 'string',
+            title: 'Announcement Id',
+            description: 'The announcement\'s external id'
+        }
+    },
+    type: 'object',
+    required: [
+        'task_id',
+        'course_id',
+        'announcement_id'
+    ],
+    title: 'AnnouncementTask'
+} as const;
+
+export const AnnouncementTaskInputBodySchema = {
+    properties: {
+        title: {
+            type: 'string',
+            maxLength: 300,
+            minLength: 1,
+            title: 'Title',
+            description: 'What to do'
+        },
+        due_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Date',
+            description: 'Due date (Program time zone)'
+        },
+        due_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Time',
+            description: 'Due time of day; needs a due date'
+        },
+        priority: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'none',
+                        'low',
+                        'medium',
+                        'high',
+                        'urgent'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Priority',
+            description: 'Omit for the Program\'s default'
+        },
+        flagged: {
+            type: 'boolean',
+            title: 'Flagged',
+            description: 'Flag the to-do',
+            default: false
+        },
+        repeat: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Repeat'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Repeat; needs a due date'
+        }
+    },
+    type: 'object',
+    required: [
+        'title'
+    ],
+    title: 'AnnouncementTaskInputBody'
+} as const;
+
+export const AnnouncementTasksSchema = {
+    properties: {
+        items: {
+            items: {
+                $ref: '#/components/schemas/AnnouncementTask'
+            },
+            type: 'array',
+            title: 'Items',
+            description: 'The Program\'s to-dos made from an announcement, kept or deleted since'
+        }
+    },
+    type: 'object',
+    required: [
+        'items'
+    ],
+    title: 'AnnouncementTasks'
 } as const;
 
 export const AppTargetSchema = {
@@ -5785,6 +5922,24 @@ export const CourseAnnouncementSchema = {
             type: 'boolean',
             title: 'Unread',
             description: 'Not opened in the app yet'
+        },
+        flagged: {
+            type: 'boolean',
+            title: 'Flagged',
+            description: 'The user flagged it to find it again',
+            default: false
+        },
+        task_id: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Task Id',
+            description: 'The to-do made from it ("Add to to-dos"), while it exists'
         },
         attachments: {
             items: {
@@ -12880,6 +13035,74 @@ export const LmsCourseOutlineSchema = {
         'modules'
     ],
     title: 'LmsCourseOutline'
+} as const;
+
+export const LmsFlaggedAnnouncementSchema = {
+    properties: {
+        ref: {
+            type: 'string',
+            title: 'Ref',
+            description: 'Read it with lms.content.read'
+        },
+        course_id: {
+            type: 'string',
+            title: 'Course Id'
+        },
+        course: {
+            type: 'string',
+            title: 'Course',
+            description: 'The course\'s code or title'
+        },
+        title: {
+            type: 'string',
+            title: 'Title'
+        },
+        posted_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Posted At'
+        },
+        flagged_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Flagged At'
+        }
+    },
+    type: 'object',
+    required: [
+        'ref',
+        'course_id',
+        'course',
+        'title',
+        'posted_at',
+        'flagged_at'
+    ],
+    title: 'LmsFlaggedAnnouncement'
+} as const;
+
+export const LmsFlaggedListSchema = {
+    properties: {
+        items: {
+            items: {
+                $ref: '#/components/schemas/LmsFlaggedAnnouncement'
+            },
+            type: 'array',
+            title: 'Items',
+            description: 'Most recently flagged first'
+        }
+    },
+    type: 'object',
+    required: [
+        'items'
+    ],
+    title: 'LmsFlaggedList'
 } as const;
 
 export const LmsOutlineItemSchema = {
@@ -23243,6 +23466,7 @@ export const TaskSchema = {
                     type: 'string',
                     enum: [
                         'lms',
+                        'lms_announcement',
                         'syllabus',
                         'agent',
                         'manual'
@@ -23357,6 +23581,7 @@ export const TaskCandidateSchema = {
                     type: 'string',
                     enum: [
                         'lms',
+                        'lms_announcement',
                         'syllabus',
                         'agent',
                         'manual'
@@ -23679,12 +23904,13 @@ export const TaskCreateInputBodySchema = {
             type: 'string',
             enum: [
                 'lms',
+                'lms_announcement',
                 'syllabus',
                 'agent',
                 'manual'
             ],
             title: 'Source Kind',
-            description: 'Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms tasks are made by the app itself',
+            description: 'Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms and lms_announcement tasks are made by the app itself',
             default: 'manual'
         },
         source_ref: {
@@ -23889,12 +24115,13 @@ export const TaskFieldsSchema = {
             type: 'string',
             enum: [
                 'lms',
+                'lms_announcement',
                 'syllabus',
                 'agent',
                 'manual'
             ],
             title: 'Source Kind',
-            description: 'Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms tasks are made by the app itself',
+            description: 'Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms and lms_announcement tasks are made by the app itself',
             default: 'manual'
         },
         source_ref: {

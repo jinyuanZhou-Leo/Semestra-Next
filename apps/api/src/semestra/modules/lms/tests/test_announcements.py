@@ -176,6 +176,101 @@ async def test_listed_with_its_text(api: Api, fake: FakeProvider, clock: Clock):
     assert {a["external_id"]: a["text"] for a in term["items"]}["n1"] == listed["n1"]["text"]
 
 
+async def test_flags_are_the_users_own(api: Api, fake: FakeProvider, clock: Clock):
+    board = Board(fake)
+    program_id, term_id, course = await _course(api)
+    board.post("n1", "Exam room", clock.now - timedelta(days=1))
+    board.post("n2", "Office hours", clock.now)
+    await api.sync(program_id)
+
+    async def flagged(**params: str) -> list[str]:
+        out = await api.call(
+            "GET", f"/programs/{program_id}/lms/announcements/flagged", params=params
+        )
+        return [a["ref"] for a in out["items"]]
+
+    fake.calls.clear()
+    out = await api.call(
+        "POST", f"/courses/{course}/lms/announcements/n1:flag", json={"flagged": True}
+    )
+    assert out["flagged"] is True
+    assert fake.calls == []  # the platform is not told
+    assert {k: a["flagged"] for k, a in (await _listed(api, course)).items()} == {
+        "n1": True,
+        "n2": False,
+    }
+    assert await flagged() == ["announcement:n1"]
+    assert await flagged(term_id=term_id) == await flagged(course_id=course)
+
+    # The teacher's edits follow; the flag stays.
+    board.posts[-1].title = "Exam room (changed)"
+    clock.advance(hours=1)
+    await api.sync(program_id)
+    listed = await _listed(api, course)
+    assert (listed["n1"]["title"], listed["n1"]["flagged"]) == ("Exam room (changed)", True)
+
+    await api.call("POST", f"/courses/{course}/lms/announcements/n1:flag", json={"flagged": False})
+    assert await flagged() == []
+
+    # Deleted on the platform: gone with its flag.
+    await api.call("POST", f"/courses/{course}/lms/announcements/n2:flag", json={"flagged": True})
+    board.posts = [p for p in board.posts if p.external_id != "n2"]
+    clock.advance(hours=1)
+    await api.sync(program_id)
+    assert await flagged() == []
+    await api.call(
+        "POST",
+        f"/courses/{course}/lms/announcements/n2:flag",
+        json={"flagged": True},
+        status=404,
+    )
+
+
+async def test_a_todo_made_from_an_announcement(api: Api, fake: FakeProvider, clock: Clock):
+    board = Board(fake)
+    program_id, _, course = await _course(api)
+    board.post("n1", "Bring a calculator", clock.now)
+    board.post("n2", "Welcome", clock.now)
+    await api.sync(program_id)
+
+    task = await api.call(
+        "POST",
+        f"/courses/{course}/lms/announcements/n1:task",
+        json={"title": "Calculator for the midterm", "due_date": "2026-12-10"},
+    )
+    assert (task["title"], task["course_id"], task["due_date"]) == (
+        "Calculator for the midterm", course, "2026-12-10",
+    )  # fmt: skip
+    # One per announcement: asked again, the same to-do.
+    again = await api.call(
+        "POST", f"/courses/{course}/lms/announcements/n1:task", json={"title": "Again"}
+    )
+    assert again["id"] == task["id"]
+    listed = await _listed(api, course)
+    assert (listed["n1"]["task_id"], listed["n2"]["task_id"]) == (task["id"], None)
+
+    async def targets() -> list[dict[str, Any]]:
+        out = await api.call("GET", f"/programs/{program_id}/lms/announcement-tasks")
+        return out["items"]
+
+    mine = {"task_id": task["id"], "course_id": course, "announcement_id": "n1"}
+    assert await targets() == [mine]
+
+    # Deleted on the platform: the to-do stays and still names it (the page says it is gone).
+    board.posts = [p for p in board.posts if p.external_id != "n1"]
+    clock.advance(hours=1)
+    await api.sync(program_id)
+    assert "n1" not in await _listed(api, course)
+    assert (await api.call("GET", f"/tasks/{task['id']}"))["title"] == task["title"]
+    assert await targets() == [mine]
+
+    # The to-do deleted: the announcement can have a new one.
+    await api.call("POST", f"/courses/{course}/lms/announcements/n2:task", json={"title": "Hi"})
+    made = (await _listed(api, course))["n2"]["task_id"]
+    await api.call("DELETE", f"/tasks/{made}")
+    assert (await _listed(api, course))["n2"]["task_id"] is None
+
+
 async def test_links_and_attachments_open_what_the_app_has(
     api: Api, app: FastAPI, fake: FakeProvider, clock: Clock
 ):

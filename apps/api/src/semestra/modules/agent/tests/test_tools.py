@@ -32,10 +32,17 @@ def _search(*queries: str) -> list[str]:
 async def test_search_ranks_tools_by_what_the_words_mean(agent: Agent):
     del agent  # registers the modules
     assert "tasks__item__create" in _search("create task", "add todo")[:3]
-    # What the announcements say, and the one tool named for them (what they change).
-    assert set(_search("canvas announcements")[:2]) == {
+    # What the announcements say, and the tools named for them (what they change, the user's
+    # flags).
+    assert set(_search("canvas announcements")[:4]) == {
         "lms__activity__list",
         "lms__announcement__find_changes",
+        "lms__announcement__flag",
+        "lms__announcement__flagged",
+    }
+    assert set(_search("flagged announcements")[:2]) == {
+        "lms__announcement__flag",
+        "lms__announcement__flagged",
     }
     assert _search("search canvas")[0] == "lms__content__search"
     # Stemming: "tasks" and "completed" find "task" and "complete".

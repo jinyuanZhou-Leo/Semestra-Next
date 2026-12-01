@@ -689,6 +689,22 @@
       "plugin_id": null
     },
     {
+      "name": "lms__announcement__flag",
+      "capability": "lms.announcement.flag",
+      "module": "lms",
+      "effect": "write",
+      "summary": "Flag an announcement so the user can find it again, or take its flag off.",
+      "plugin_id": null
+    },
+    {
+      "name": "lms__announcement__flagged",
+      "capability": "lms.announcement.flagged",
+      "module": "lms",
+      "effect": "read",
+      "summary": "The announcements the user flagged to find again, in a Program, term or course.",
+      "plugin_id": null
+    },
+    {
       "name": "lms__assignment__bind",
       "capability": "lms.assignment.bind",
       "module": "lms",

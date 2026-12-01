@@ -16,6 +16,7 @@ from semestra.modules.lms import (
     sync_assignments,
     sync_status,
 )
+from semestra.modules.lms.schemas.agent import LmsFlaggedInput, LmsFlaggedList
 from semestra.modules.lms.schemas.dto import (
     FileMeta,
     FolderListing,
@@ -23,9 +24,12 @@ from semestra.modules.lms.schemas.dto import (
     RichText,
 )
 from semestra.modules.lms.schemas.io import (
+    AnnouncementFlagInput,
     AnnouncementList,
     AnnouncementReadInput,
     AnnouncementsInput,
+    AnnouncementTaskInput,
+    AnnouncementTasks,
     AssessmentRef,
     AssignmentBinding,
     AssignmentBindInput,
@@ -94,6 +98,7 @@ from semestra.modules.lms.schemas.sync import (
     SyncResolveInput,
     SyncStatus,
 )
+from semestra.modules.tasks.schemas import Task
 
 HTTP_ONLY = ("http",)
 TAGS = ("lms",)
@@ -480,6 +485,59 @@ things there (account setting `lms.allow_writes`). Not for agents.""",
 )
 async def announcement_mark_read(ctx: Ctx, inp: AnnouncementReadInput) -> CourseAnnouncement:
     return await announcements.mark_read(ctx, inp.course_id, inp.announcement_id)
+
+
+@capability(
+    name="lms.announcement.flag",
+    summary="Flag an announcement so the user can find it again, or take its flag off.",
+    description="""Flags are the app's own; the {lms} is not changed. The user's flagged
+announcements are listed by lms.announcement.flagged.""",
+    effect="write",
+    http=Http("POST", "/courses/{course_id}/lms/announcements/{announcement_id}:flag"),
+    preview=announcements.preview_flag,
+    tags=TAGS,
+)
+async def announcement_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> CourseAnnouncement:
+    return await announcements.set_flag(ctx, inp)
+
+
+@capability(
+    name="lms.announcement.flagged",
+    summary="The announcements the user flagged to find again, in a Program, term or course.",
+    description="""Most recently flagged first. Read one in full with lms.content.read.""",
+    effect="read",
+    http=Http("GET", "/programs/{program_id}/lms/announcements/flagged"),
+    tags=TAGS,
+)
+async def announcements_flagged(ctx: Ctx, inp: LmsFlaggedInput) -> LmsFlaggedList:
+    return await announcements.flagged(ctx, inp)
+
+
+@capability(
+    name="lms.announcement.add_task",
+    summary="Make a to-do from an announcement, in its course and linked back to it.",
+    description="""One per announcement: asked again, the to-do it has is given. Not for
+agents: they create to-dos with tasks.item.create.""",
+    effect="write",
+    http=Http("POST", "/courses/{course_id}/lms/announcements/{announcement_id}:task"),
+    expose=HTTP_ONLY,
+    tags=TAGS,
+)
+async def announcement_add_task(ctx: Ctx, inp: AnnouncementTaskInput) -> Task:
+    return await announcements.add_task(ctx, inp)
+
+
+@capability(
+    name="lms.announcement.tasks",
+    summary="The Program's to-dos made from an announcement, and which announcement each is.",
+    description="""What their rows link to. Not for agents.""",
+    effect="read",
+    http=Http("GET", "/programs/{program_id}/lms/announcement-tasks"),
+    expose=HTTP_ONLY,
+    tags=TAGS,
+)
+async def announcement_tasks(ctx: Ctx, inp: ProgramRef) -> AnnouncementTasks:
+    return await announcements.task_targets(ctx, inp.program_id)
 
 
 @capability(

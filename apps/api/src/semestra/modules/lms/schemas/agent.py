@@ -253,3 +253,22 @@ class LmsActivityList(BaseModel):
     items: list[LmsActivityItem] = Field(description="Newest first")
     skipped: list[LmsSkipped] = Field(default_factory=list)
     truncated: bool = False
+
+
+class LmsFlaggedInput(BaseModel):
+    program_id: Id = Field(description="Program id")
+    course_id: Id | None = Field(default=None, description="Only this course")
+    term_id: Id | None = Field(default=None, description="Only this term's courses")
+
+
+class LmsFlaggedAnnouncement(BaseModel):
+    ref: str = Field(description="Read it with lms.content.read")
+    course_id: str
+    course: str = Field(description="The course's code or title")
+    title: str
+    posted_at: datetime | None
+    flagged_at: datetime
+
+
+class LmsFlaggedList(BaseModel):
+    items: list[LmsFlaggedAnnouncement] = Field(description="Most recently flagged first")

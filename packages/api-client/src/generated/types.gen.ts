@@ -529,6 +529,18 @@ export type AnnouncementAttachment = {
 };
 
 /**
+ * AnnouncementFlagInputBody
+ */
+export type AnnouncementFlagInputBody = {
+    /**
+     * Flagged
+     *
+     * true flags it, false takes the flag off
+     */
+    flagged: boolean;
+};
+
+/**
  * AnnouncementList
  */
 export type AnnouncementList = {
@@ -544,6 +556,78 @@ export type AnnouncementList = {
      * Why the sync has not read the course's announcements yet; null: it has
      */
     not_read: 'waiting' | 'ended' | 'paused' | null;
+};
+
+/**
+ * AnnouncementTask
+ */
+export type AnnouncementTask = {
+    /**
+     * Task Id
+     */
+    task_id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Announcement Id
+     *
+     * The announcement's external id
+     */
+    announcement_id: string;
+};
+
+/**
+ * AnnouncementTaskInputBody
+ */
+export type AnnouncementTaskInputBody = {
+    /**
+     * Title
+     *
+     * What to do
+     */
+    title: string;
+    /**
+     * Due Date
+     *
+     * Due date (Program time zone)
+     */
+    due_date?: string | null;
+    /**
+     * Due Time
+     *
+     * Due time of day; needs a due date
+     */
+    due_time?: string | null;
+    /**
+     * Priority
+     *
+     * Omit for the Program's default
+     */
+    priority?: 'none' | 'low' | 'medium' | 'high' | 'urgent' | null;
+    /**
+     * Flagged
+     *
+     * Flag the to-do
+     */
+    flagged?: boolean;
+    /**
+     * Repeat; needs a due date
+     */
+    repeat?: Repeat | null;
+};
+
+/**
+ * AnnouncementTasks
+ */
+export type AnnouncementTasks = {
+    /**
+     * Items
+     *
+     * The Program's to-dos made from an announcement, kept or deleted since
+     */
+    items: Array<AnnouncementTask>;
 };
 
 /**
@@ -3308,6 +3392,18 @@ export type CourseAnnouncement = {
      * Not opened in the app yet
      */
     unread: boolean;
+    /**
+     * Flagged
+     *
+     * The user flagged it to find it again
+     */
+    flagged?: boolean;
+    /**
+     * Task Id
+     *
+     * The to-do made from it ("Add to to-dos"), while it exists
+     */
+    task_id?: string | null;
     /**
      * Attachments
      */
@@ -7315,6 +7411,52 @@ export type LmsCourseOutline = {
      * What could not be read, and why
      */
     skipped?: Array<LmsSkipped>;
+};
+
+/**
+ * LmsFlaggedAnnouncement
+ */
+export type LmsFlaggedAnnouncement = {
+    /**
+     * Ref
+     *
+     * Read it with lms.content.read
+     */
+    ref: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course
+     *
+     * The course's code or title
+     */
+    course: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Posted At
+     */
+    posted_at: string | null;
+    /**
+     * Flagged At
+     */
+    flagged_at: string;
+};
+
+/**
+ * LmsFlaggedList
+ */
+export type LmsFlaggedList = {
+    /**
+     * Items
+     *
+     * Most recently flagged first
+     */
+    items: Array<LmsFlaggedAnnouncement>;
 };
 
 /**
@@ -13283,7 +13425,7 @@ export type Task = {
     /**
      * Source Kind
      */
-    source_kind: 'lms' | 'syllabus' | 'agent' | 'manual' | null;
+    source_kind: 'lms' | 'lms_announcement' | 'syllabus' | 'agent' | 'manual' | null;
     /**
      * Source Ref
      */
@@ -13331,7 +13473,7 @@ export type TaskCandidate = {
     /**
      * Source Kind
      */
-    source_kind: 'lms' | 'syllabus' | 'agent' | 'manual' | null;
+    source_kind: 'lms' | 'lms_announcement' | 'syllabus' | 'agent' | 'manual' | null;
     /**
      * Assessment Id
      *
@@ -13517,9 +13659,9 @@ export type TaskCreateInputBody = {
     /**
      * Source Kind
      *
-     * Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms tasks are made by the app itself
+     * Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms and lms_announcement tasks are made by the app itself
      */
-    source_kind?: 'lms' | 'syllabus' | 'agent' | 'manual';
+    source_kind?: 'lms' | 'lms_announcement' | 'syllabus' | 'agent' | 'manual';
     /**
      * Source Ref
      *
@@ -13629,9 +13771,9 @@ export type TaskFields = {
     /**
      * Source Kind
      *
-     * Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms tasks are made by the app itself
+     * Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms and lms_announcement tasks are made by the app itself
      */
-    source_kind?: 'lms' | 'syllabus' | 'agent' | 'manual';
+    source_kind?: 'lms' | 'lms_announcement' | 'syllabus' | 'agent' | 'manual';
     /**
      * Source Ref
      *
@@ -22738,6 +22880,44 @@ export type LmsActivityListResponses = {
 
 export type LmsActivityListResponse = LmsActivityListResponses[keyof LmsActivityListResponses];
 
+export type LmsAnnouncementAddTaskData = {
+    body: AnnouncementTaskInputBody;
+    path: {
+        /**
+         * Course Id
+         *
+         * Course id (must be linked)
+         */
+        course_id: string;
+        /**
+         * Announcement Id
+         *
+         * External announcement id
+         */
+        announcement_id: string;
+    };
+    query?: never;
+    url: '/courses/{course_id}/lms/announcements/{announcement_id}:task';
+};
+
+export type LmsAnnouncementAddTaskErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type LmsAnnouncementAddTaskError = LmsAnnouncementAddTaskErrors[keyof LmsAnnouncementAddTaskErrors];
+
+export type LmsAnnouncementAddTaskResponses = {
+    /**
+     * Successful Response
+     */
+    200: Task;
+};
+
+export type LmsAnnouncementAddTaskResponse = LmsAnnouncementAddTaskResponses[keyof LmsAnnouncementAddTaskResponses];
+
 export type LmsAnnouncementFindChangesData = {
     body: FindChangesInputBody;
     path: {
@@ -22769,6 +22949,89 @@ export type LmsAnnouncementFindChangesResponses = {
 };
 
 export type LmsAnnouncementFindChangesResponse = LmsAnnouncementFindChangesResponses[keyof LmsAnnouncementFindChangesResponses];
+
+export type LmsAnnouncementFlagData = {
+    body: AnnouncementFlagInputBody;
+    path: {
+        /**
+         * Course Id
+         *
+         * Course id (must be linked)
+         */
+        course_id: string;
+        /**
+         * Announcement Id
+         *
+         * The announcement's ref (announcement:<id>) or its external id
+         */
+        announcement_id: string;
+    };
+    query?: never;
+    url: '/courses/{course_id}/lms/announcements/{announcement_id}:flag';
+};
+
+export type LmsAnnouncementFlagErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type LmsAnnouncementFlagError = LmsAnnouncementFlagErrors[keyof LmsAnnouncementFlagErrors];
+
+export type LmsAnnouncementFlagResponses = {
+    /**
+     * Successful Response
+     */
+    200: CourseAnnouncement;
+};
+
+export type LmsAnnouncementFlagResponse = LmsAnnouncementFlagResponses[keyof LmsAnnouncementFlagResponses];
+
+export type LmsAnnouncementFlaggedData = {
+    body?: never;
+    path: {
+        /**
+         * Program Id
+         *
+         * Program id
+         */
+        program_id: string;
+    };
+    query?: {
+        /**
+         * Course Id
+         *
+         * Only this course
+         */
+        course_id?: string | null;
+        /**
+         * Term Id
+         *
+         * Only this term's courses
+         */
+        term_id?: string | null;
+    };
+    url: '/programs/{program_id}/lms/announcements/flagged';
+};
+
+export type LmsAnnouncementFlaggedErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type LmsAnnouncementFlaggedError = LmsAnnouncementFlaggedErrors[keyof LmsAnnouncementFlaggedErrors];
+
+export type LmsAnnouncementFlaggedResponses = {
+    /**
+     * Successful Response
+     */
+    200: LmsFlaggedList;
+};
+
+export type LmsAnnouncementFlaggedResponse = LmsAnnouncementFlaggedResponses[keyof LmsAnnouncementFlaggedResponses];
 
 export type LmsAnnouncementListData = {
     body?: never;
@@ -22852,6 +23115,38 @@ export type LmsAnnouncementMarkReadResponses = {
 };
 
 export type LmsAnnouncementMarkReadResponse = LmsAnnouncementMarkReadResponses[keyof LmsAnnouncementMarkReadResponses];
+
+export type LmsAnnouncementTasksData = {
+    body?: never;
+    path: {
+        /**
+         * Program Id
+         *
+         * Program id
+         */
+        program_id: string;
+    };
+    query?: never;
+    url: '/programs/{program_id}/lms/announcement-tasks';
+};
+
+export type LmsAnnouncementTasksErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type LmsAnnouncementTasksError = LmsAnnouncementTasksErrors[keyof LmsAnnouncementTasksErrors];
+
+export type LmsAnnouncementTasksResponses = {
+    /**
+     * Successful Response
+     */
+    200: AnnouncementTasks;
+};
+
+export type LmsAnnouncementTasksResponse = LmsAnnouncementTasksResponses[keyof LmsAnnouncementTasksResponses];
 
 export type LmsAnnouncementUnreadData = {
     body?: never;
@@ -26810,7 +27105,7 @@ export type TasksItemQueryData = {
          *
          * With source_refs: the importer the refs belong to
          */
-        source_kind?: 'lms' | 'syllabus' | 'agent' | 'manual' | null;
+        source_kind?: 'lms' | 'lms_announcement' | 'syllabus' | 'agent' | 'manual' | null;
         /**
          * Source Refs
          *

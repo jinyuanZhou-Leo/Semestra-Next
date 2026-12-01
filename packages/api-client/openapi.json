@@ -12461,6 +12461,80 @@
         }
       }
     },
+    "/courses/{course_id}/lms/announcements/{announcement_id}:task": {
+      "post": {
+        "tags": [
+          "lms"
+        ],
+        "summary": "Make a to-do from an announcement, in its course and linked back to it.",
+        "description": "One per announcement: asked again, the to-do it has is given. Not for\nagents: they create to-dos with tasks.item.create.",
+        "operationId": "lmsAnnouncementAddTask",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Course id (must be linked)",
+              "title": "Course Id"
+            },
+            "description": "Course id (must be linked)"
+          },
+          {
+            "name": "announcement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "External announcement id",
+              "title": "Announcement Id"
+            },
+            "description": "External announcement id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnouncementTaskInputBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/courses/{course_id}/lms/announcements:find-changes": {
       "post": {
         "tags": [
@@ -12510,6 +12584,179 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FindChangesResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/courses/{course_id}/lms/announcements/{announcement_id}:flag": {
+      "post": {
+        "tags": [
+          "lms"
+        ],
+        "summary": "Flag an announcement so the user can find it again, or take its flag off.",
+        "description": "Flags are the app's own; the LMS (Canvas) is not changed. The user's flagged\nannouncements are listed by lms.announcement.flagged.",
+        "operationId": "lmsAnnouncementFlag",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          },
+          {
+            "personalAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Course id (must be linked)",
+              "title": "Course Id"
+            },
+            "description": "Course id (must be linked)"
+          },
+          {
+            "name": "announcement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The announcement's ref (announcement:<id>) or its external id",
+              "title": "Announcement Id"
+            },
+            "description": "The announcement's ref (announcement:<id>) or its external id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnouncementFlagInputBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourseAnnouncement"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/programs/{program_id}/lms/announcements/flagged": {
+      "get": {
+        "tags": [
+          "lms"
+        ],
+        "summary": "The announcements the user flagged to find again, in a Program, term or course.",
+        "description": "Most recently flagged first. Read one in full with lms.content.read.",
+        "operationId": "lmsAnnouncementFlagged",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          },
+          {
+            "personalAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "program_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Program id",
+              "title": "Program Id"
+            },
+            "description": "Program id"
+          },
+          {
+            "name": "course_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this course",
+              "title": "Course Id"
+            },
+            "description": "Only this course"
+          },
+          {
+            "name": "term_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this term's courses",
+              "title": "Term Id"
+            },
+            "description": "Only this term's courses"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LmsFlaggedList"
                 }
               }
             }
@@ -12678,6 +12925,59 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CourseAnnouncement"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/programs/{program_id}/lms/announcement-tasks": {
+      "get": {
+        "tags": [
+          "lms"
+        ],
+        "summary": "The Program's to-dos made from an announcement, and which announcement each is.",
+        "description": "What their rows link to. Not for agents.",
+        "operationId": "lmsAnnouncementTasks",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "program_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Program id",
+              "title": "Program Id"
+            },
+            "description": "Program id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnouncementTasks"
                 }
               }
             }
@@ -20260,6 +20560,7 @@
                 {
                   "enum": [
                     "lms",
+                    "lms_announcement",
                     "syllabus",
                     "agent",
                     "manual"
@@ -22023,6 +22324,20 @@
         ],
         "title": "AnnouncementAttachment"
       },
+      "AnnouncementFlagInputBody": {
+        "properties": {
+          "flagged": {
+            "type": "boolean",
+            "title": "Flagged",
+            "description": "true flags it, false takes the flag off"
+          }
+        },
+        "type": "object",
+        "required": [
+          "flagged"
+        ],
+        "title": "AnnouncementFlagInputBody"
+      },
       "AnnouncementList": {
         "properties": {
           "items": {
@@ -22057,6 +22372,125 @@
           "not_read"
         ],
         "title": "AnnouncementList"
+      },
+      "AnnouncementTask": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "course_id": {
+            "type": "string",
+            "title": "Course Id"
+          },
+          "announcement_id": {
+            "type": "string",
+            "title": "Announcement Id",
+            "description": "The announcement's external id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "course_id",
+          "announcement_id"
+        ],
+        "title": "AnnouncementTask"
+      },
+      "AnnouncementTaskInputBody": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Title",
+            "description": "What to do"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date",
+            "description": "Due date (Program time zone)"
+          },
+          "due_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Time",
+            "description": "Due time of day; needs a due date"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high",
+                  "urgent"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority",
+            "description": "Omit for the Program's default"
+          },
+          "flagged": {
+            "type": "boolean",
+            "title": "Flagged",
+            "description": "Flag the to-do",
+            "default": false
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Repeat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Repeat; needs a due date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "AnnouncementTaskInputBody"
+      },
+      "AnnouncementTasks": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AnnouncementTask"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "The Program's to-dos made from an announcement, kept or deleted since"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "AnnouncementTasks"
       },
       "AppTarget": {
         "properties": {
@@ -26832,6 +27266,24 @@
             "type": "boolean",
             "title": "Unread",
             "description": "Not opened in the app yet"
+          },
+          "flagged": {
+            "type": "boolean",
+            "title": "Flagged",
+            "description": "The user flagged it to find it again",
+            "default": false
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id",
+            "description": "The to-do made from it (\"Add to to-dos\"), while it exists"
           },
           "attachments": {
             "items": {
@@ -33793,6 +34245,72 @@
           "modules"
         ],
         "title": "LmsCourseOutline"
+      },
+      "LmsFlaggedAnnouncement": {
+        "properties": {
+          "ref": {
+            "type": "string",
+            "title": "Ref",
+            "description": "Read it with lms.content.read"
+          },
+          "course_id": {
+            "type": "string",
+            "title": "Course Id"
+          },
+          "course": {
+            "type": "string",
+            "title": "Course",
+            "description": "The course's code or title"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "flagged_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Flagged At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ref",
+          "course_id",
+          "course",
+          "title",
+          "posted_at",
+          "flagged_at"
+        ],
+        "title": "LmsFlaggedAnnouncement"
+      },
+      "LmsFlaggedList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LmsFlaggedAnnouncement"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Most recently flagged first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "LmsFlaggedList"
       },
       "LmsOutlineItem": {
         "properties": {
@@ -43973,6 +44491,7 @@
                 "type": "string",
                 "enum": [
                   "lms",
+                  "lms_announcement",
                   "syllabus",
                   "agent",
                   "manual"
@@ -44086,6 +44605,7 @@
                 "type": "string",
                 "enum": [
                   "lms",
+                  "lms_announcement",
                   "syllabus",
                   "agent",
                   "manual"
@@ -44402,12 +44922,13 @@
             "type": "string",
             "enum": [
               "lms",
+              "lms_announcement",
               "syllabus",
               "agent",
               "manual"
             ],
             "title": "Source Kind",
-            "description": "Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms tasks are made by the app itself",
+            "description": "Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms and lms_announcement tasks are made by the app itself",
             "default": "manual"
           },
           "source_ref": {
@@ -44608,12 +45129,13 @@
             "type": "string",
             "enum": [
               "lms",
+              "lms_announcement",
               "syllabus",
               "agent",
               "manual"
             ],
             "title": "Source Kind",
-            "description": "Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms tasks are made by the app itself",
+            "description": "Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms and lms_announcement tasks are made by the app itself",
             "default": "manual"
           },
           "source_ref": {

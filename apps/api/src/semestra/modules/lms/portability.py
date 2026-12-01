@@ -171,6 +171,8 @@ class AnnouncementRow(BaseModel):
     updated_at: datetime | None = None
     attachments: list[dict[str, Any]] = []
     read_at: datetime | None = None
+    # Not in a backup from before 2.10: none flagged.
+    flagged_at: datetime | None = None
     # A 2.9.0 backup also has `changes_state`/`changes_error` (whether reading its date changes
     # failed): dropped, as that reading became a routine (M12 自动任务).
 
