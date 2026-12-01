@@ -8,7 +8,6 @@ import { NewTaskRow } from '../components/NewTaskRow'
 import { PastedImports, usePastedImports } from '../components/PastedImports'
 import { closeNewTask, newTaskPlace, useNewTaskOpen } from '../new-task'
 import {
-  todayTasksOptions,
   useProgramTimezone,
   useProgramToday,
   useTaskSettings,
@@ -44,7 +43,6 @@ export default function TodayCard({ scope, instanceId }: CardProps) {
                 <PastedImports
                   state={pasted}
                   programId={scope.programId}
-                  visibleKey={todayTasksOptions(scope.programId, termId).queryKey}
                   courses={courses ?? []}
                   compact
                 />

@@ -374,12 +374,11 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
     expect(decided).toEqual([{ id: 'i2', decision: 'reject', only_touched: true }]),
   )
   await userEvent.click(await screen.findByRole('button', { name: 'Add 2 items' }))
-  // Added: the to-do is in the list, marked for a moment; the block is gone, and what is not in
-  // sight (the exam moved in the calendar) is said in one line.
+  // Added: the to-do is in the list, marked for a moment, and the block is gone with nothing
+  // left in its place.
   const added = await screen.findByRole('button', { name: 'Edit title: Lab 2' })
   expect(added.closest('li')).toHaveAttribute('data-just-added')
-  expect(await screen.findByText('Updated 1 event in the calendar')).toBeTruthy()
-  expect(screen.queryByText('Found 3 items in the pasted text')).toBeNull()
+  await waitFor(() => expect(screen.queryByText('Found 3 items in the pasted text')).toBeNull())
   expect(committed).toBe(true)
 })
 

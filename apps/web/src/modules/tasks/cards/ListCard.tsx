@@ -8,7 +8,6 @@ import { NewTaskRow } from '../components/NewTaskRow'
 import { PastedImports, usePastedImports } from '../components/PastedImports'
 import { closeNewTask, newTaskPlace, useNewTaskOpen } from '../new-task'
 import {
-  tasksOptions,
   useProgramTimezone,
   useProgramToday,
   useTaskSettings,
@@ -49,10 +48,6 @@ export default function ListCard({ scope, instanceId, settings }: CardProps<List
                 <PastedImports
                   state={pasted}
                   programId={scope.programId}
-                  visibleKey={
-                    tasksOptions(taskScope, selection, { sort: 'manual', completed: 'hide' })
-                      .queryKey
-                  }
                   courses={courses ?? []}
                   compact
                   hideCourse={Boolean(courseId)}
