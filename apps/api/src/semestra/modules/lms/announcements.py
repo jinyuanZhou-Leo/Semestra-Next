@@ -92,7 +92,7 @@ UPDATED = "lms.announcement.updated"
 events.coalesce(UPDATED)
 
 # The to-do made from an announcement ("Add to to-dos"): one per announcement, its
-# `source_ref` the announcement's external id (kept by a backup, unlike the app's ids).
+# `source_ref` names the announcement in its course (`task_ref`).
 TASK_SOURCE = "lms_announcement"
 TASK_REF = re.compile(r"^lms:(?P<course>[^:]+):announcement:(?P<id>.+)$")
 
