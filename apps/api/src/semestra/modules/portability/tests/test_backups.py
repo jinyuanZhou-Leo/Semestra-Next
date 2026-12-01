@@ -237,14 +237,25 @@ async def test_round_trip_into_another_account(
         assessment = await db.scalar(
             select(GradingAssessment.id).where(GradingAssessment.user_id == bob.id)
         )
-        task_ref = await db.scalar(select(TasksItem.source_ref).where(TasksItem.user_id == bob.id))
+        task_ref = await db.scalar(
+            select(TasksItem.source_ref).where(
+                TasksItem.user_id == bob.id, TasksItem.source_kind == "assessment"
+            )
+        )
         assert task_ref == assessment
+        # A to-do made from an announcement names it in the imported course.
+        course_id = await db.scalar(
+            select(AcademicsCourse.id).where(AcademicsCourse.user_id == bob.id)
+        )
+        made = await db.scalar(
+            select(TasksItem.source_ref).where(
+                TasksItem.user_id == bob.id, TasksItem.source_kind == "lms_announcement"
+            )
+        )
+        assert made == f"lms:{course_id}:announcement:501"
         # A routine's @course points at the imported course.
         refs = await db.scalar(
             select(AgentRoutine.references).where(AgentRoutine.user_id == bob.id)
-        )
-        course_id = await db.scalar(
-            select(AcademicsCourse.id).where(AcademicsCourse.user_id == bob.id)
         )
         assert refs is not None
         assert [r["id"] for r in refs] == [course_id]

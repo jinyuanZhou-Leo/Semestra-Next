@@ -94,14 +94,14 @@ events.coalesce(UPDATED)
 # The to-do made from an announcement ("Add to to-dos"): one per announcement, its
 # `source_ref` the announcement's external id (kept by a backup, unlike the app's ids).
 TASK_SOURCE = "lms_announcement"
-TASK_REF = re.compile(r"^lms:(?P<connection>[^:]+):(?P<program>[^:]+):announcement:(?P<id>.+)$")
+TASK_REF = re.compile(r"^lms:(?P<course>[^:]+):announcement:(?P<id>.+)$")
 
 
 def task_ref(link: LmsCourseLink, external_id: str) -> str:
-    """What a to-do made from an announcement is known by: the announcement's id on its LMS
-    connection, in its Program (the same Canvas course can be linked in two Programs). It
-    survives relinking the course and a backup restore (the ids in it are remapped)."""
-    return f"lms:{link.connection_id}:{link.program_id}:announcement:{external_id}"
+    """What a to-do made from an announcement is known by: the announcement's id in its course
+    (the same LMS course linked in two Programs is two courses here). It survives relinking the
+    course, and a backup restore remaps the course id in it (courses come in before to-dos)."""
+    return f"lms:{link.course_id}:announcement:{external_id}"
 
 
 _MARK = re.compile(r'data-lms-kind="([^"]*)" data-lms-ref="([^"]*)"')
@@ -626,27 +626,17 @@ async def add_task(ctx: Ctx, inp: AnnouncementTaskInput) -> Task:
 
 async def task_targets(ctx: Ctx, program_id: str) -> AnnouncementTasks:
     """Which announcement each to-do made from one is: what its link opens. One no longer kept
-    (deleted on the platform) is still given, in the to-do's course: the page says it was
-    deleted."""
+    (deleted on the platform) is still given: its course's page says it was deleted."""
     made = await tasks.program_by_source_kind(ctx, program_id, TASK_SOURCE)
     if not made:
         return AnnouncementTasks(items=[])
-    links = {li.id: li for li in await service.program_links(ctx, program_id)}
-    refs = {t.id: m for t in made if t.source_ref and (m := TASK_REF.match(t.source_ref))}
-    kept = {
-        (links[link_id].connection_id, external_id): links[link_id].course_id
-        for link_id, external_id in await ctx.db.execute(
-            select(LmsAnnouncement.link_id, LmsAnnouncement.external_id).where(
-                LmsAnnouncement.link_id.in_(list(links)),
-                LmsAnnouncement.external_id.in_([m["id"] for m in refs.values()]),
-            )
-        )
-    }
+    linked = {li.course_id for li in await service.program_links(ctx, program_id)}
     items: list[AnnouncementTask] = []
     for t in made:
-        if (m := refs.get(t.id)) is None or m["program"] != program_id:
+        if not t.source_ref or (m := TASK_REF.match(t.source_ref)) is None:
             continue
-        course_id = kept.get((m["connection"], m["id"])) or t.course_id
+        # Its course no longer linked: the to-do's own course, whose page says it is gone.
+        course_id = m["course"] if m["course"] in linked else t.course_id
         if course_id:
             items.append(
                 AnnouncementTask(task_id=t.id, course_id=course_id, announcement_id=m["id"])

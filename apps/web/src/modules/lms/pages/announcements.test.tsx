@@ -163,7 +163,7 @@ const TODO = {
   completed_at: null,
   position: 1,
   source_kind: 'lms_announcement',
-  source_ref: 'lms:k1:p1:announcement:1',
+  source_ref: 'lms:c1:announcement:1',
   assessment_id: null,
   overdue: false,
   created_at: '2026-02-10T15:00:00Z',

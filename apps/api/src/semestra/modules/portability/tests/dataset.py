@@ -459,6 +459,15 @@ async def populate(
                 source_kind="assessment",
                 source_ref=assessment_id,
             ),
+            # Made from the announcement above: it names the announcement in its course.
+            TasksItem(
+                **u,
+                program_id=program.id,
+                course_id=course.id,
+                title="Check the new room",
+                source_kind="lms_announcement",
+                source_ref=f"lms:{course.id}:announcement:501",
+            ),
             # A repeat: the done task and the next one, which holds the rule.
             *(
                 TasksItem(
