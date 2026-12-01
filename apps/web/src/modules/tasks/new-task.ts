@@ -34,6 +34,7 @@ export function newTaskPlace(
       repeat: null,
       priority,
       course_id: courseId ?? (selection.kind === 'course' ? selection.courseId : null),
+      location: null,
       flagged: smart === 'flagged',
     },
     termId,
@@ -57,6 +58,7 @@ export function newTaskBody(
   if (values.course_id) body.course_id = values.course_id
   else if (place.termId) body.term_id = place.termId
   if (place.listId) body.list_id = place.listId
+  if (values.location) body.location = values.location
   if (values.flagged) body.flagged = true
   return body
 }

@@ -518,6 +518,15 @@ test('Esc throws away the edit, and a chip saves right away', async () => {
   expect(log.updates).toHaveLength(1)
 })
 
+test("a task's place is set from its chip", async () => {
+  renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Lab report' }))
+  const row = screen.getByRole('textbox', { name: 'Title' }).closest('li')!
+  await userEvent.click(within(row).getByRole('button', { name: 'Location' }))
+  await userEvent.type(within(row).getByRole('textbox', { name: 'Location' }), ' EX 200 {Enter}')
+  await waitFor(() => expect(log.updates).toEqual([{ id: 't2', body: { location: 'EX 200' } }]))
+})
+
 test('clicking outside saves; a title left empty deletes the task without asking', async () => {
   renderTasksPage()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Lab report' }))

@@ -45,11 +45,12 @@ import {
 import { PRIORITY_NAMES, PriorityMarks } from './priority'
 import { EndRepeatPicker, RepeatMenu } from './RepeatMenu'
 import { fullRepeat, type Repeat, repeatLabel } from '../repeat'
-import { NOTES_MAX, TITLE_MAX } from '../limits'
+import { LOCATION_MAX, NOTES_MAX, TITLE_MAX } from '../limits'
 
 type Draft = {
   title: string
   notes: string
+  location: string
   due_date: string | null
   due_time: string | null
   repeat: Repeat | null
@@ -63,6 +64,7 @@ function draftOf(task: Task): Draft {
   return {
     title: task.title,
     notes: task.notes,
+    location: task.location ?? '',
     due_date: task.due_date,
     due_time: task.due_time?.slice(0, 5) ?? null,
     repeat: task.repeat ? fullRepeat(task.repeat) : null,
@@ -120,7 +122,13 @@ export function TaskDetail({
     setSaving(true)
     const body: Record<string, unknown> = {}
     for (const key of Object.keys(base) as (keyof Draft)[]) {
-      if (changed(key)) body[key] = key === 'title' ? draft.title.trim() : draft[key]
+      if (!changed(key)) continue
+      body[key] =
+        key === 'title'
+          ? draft.title.trim()
+          : key === 'location'
+            ? draft.location.trim() || null
+            : draft[key]
     }
     // Clearing the date clears the time and the repeat with it.
     if (draft.due_date === null) {
@@ -168,6 +176,15 @@ export function TaskDetail({
               />
             </div>
           )}
+          <Field>
+            <FieldLabel htmlFor="task-location">{m.tasks_location_label()}</FieldLabel>
+            <Input
+              id="task-location"
+              maxLength={LOCATION_MAX}
+              value={draft.location}
+              onChange={(event) => set('location', event.target.value)}
+            />
+          </Field>
           <Field>
             <FieldLabel htmlFor="task-notes">{m.tasks_notes_label()}</FieldLabel>
             <Textarea

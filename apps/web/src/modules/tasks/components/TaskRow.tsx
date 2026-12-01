@@ -2,7 +2,7 @@ import type { ReactNode, RefObject } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import type { Course, Task, TaskUpdateInputBody } from '@semestra/api-client'
-import { Flag, GripVertical, MoreHorizontal, PanelRight, Trash2 } from 'lucide-react'
+import { Flag, GripVertical, MapPin, MoreHorizontal, PanelRight, Trash2 } from 'lucide-react'
 import { memo, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { cn } from '@/lib/utils'
@@ -403,6 +403,12 @@ export const TaskRow = memo(function TaskRow({
                 >
                   {dueLabel(task, today)}
                   {task.repeat ? <RepeatMark repeat={task.repeat} /> : null}
+                </span>
+              ) : null}
+              {task.location ? (
+                <span className="inline-flex min-w-0 items-center gap-1">
+                  <MapPin aria-hidden className="size-3.5 shrink-0" />
+                  <span className="truncate">{task.location}</span>
                 </span>
               ) : null}
               {hideCourse ? null : <CourseTag task={task} courses={courses} actions={actions} />}

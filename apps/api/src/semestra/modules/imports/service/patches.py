@@ -110,15 +110,6 @@ def _task_as_event(task: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
     return new
 
 
-def _notes_with_place(notes: str, place: str | None) -> str | None:
-    """A to-do's notes once they name the place read again (an exam's new room), or None when
-    they already do: notes of at most one line are the place (the import wrote it there), longer
-    ones are the user's and keep it as their last line. The review shows old → new."""
-    if not place or place in notes:
-        return None
-    return f"{notes.rstrip()}\n{place}" if "\n" in notes.strip() else place
-
-
 async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) -> list[NewItem]:
     """Each to-do and event item whose source an earlier import already wrote (as the commit
     writes it) becomes a `task_patch`/`event_patch` of that one, listing only what would change;
@@ -152,8 +143,7 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
             new = {"title": data["title"]}
             if data.get("due_date"):  # a time means nothing without its day
                 new |= {"due_date": data["due_date"], "due_time": data.get("due_time")}
-            if notes := _notes_with_place(task.get("notes") or "", data.get("location")):
-                new["notes"] = notes
+            new["location"] = data.get("location")  # one not read changes nothing
             changes = _changes(task, new)
             found[index] = (
                 _patch(

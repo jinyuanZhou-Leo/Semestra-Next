@@ -13251,6 +13251,12 @@ export type Task = {
      */
     notes: string;
     /**
+     * Location
+     *
+     * Where it happens, such as an exam's room
+     */
+    location: string | null;
+    /**
      * Due Date
      */
     due_date: string | null;
@@ -13475,6 +13481,12 @@ export type TaskCreateInputBody = {
      */
     notes?: string;
     /**
+     * Location
+     *
+     * Where it happens (a room)
+     */
+    location?: string | null;
+    /**
      * Due Date
      *
      * Due date (Program time zone)
@@ -13586,6 +13598,12 @@ export type TaskFields = {
      * Notes
      */
     notes?: string;
+    /**
+     * Location
+     *
+     * Where it happens (a room)
+     */
+    location?: string | null;
     /**
      * Due Date
      *
@@ -13850,6 +13868,12 @@ export type TaskUpdateInputBody = {
      * Notes
      */
     notes?: string | null;
+    /**
+     * Location
+     *
+     * Where it happens; null clears it
+     */
+    location?: string | null;
     /**
      * Due Date
      *
@@ -26828,7 +26852,7 @@ export type TasksItemQueryData = {
          *
          * Agent/MCP only: return just these fields of each task (and its id)
          */
-        fields?: Array<'program_id' | 'term_id' | 'course_id' | 'list_id' | 'title' | 'notes' | 'due_date' | 'due_time' | 'priority' | 'flagged' | 'completed_at' | 'overdue' | 'repeat' | 'position' | 'source_kind' | 'source_ref' | 'assessment_id' | 'created_at' | 'updated_at'> | null;
+        fields?: Array<'program_id' | 'term_id' | 'course_id' | 'list_id' | 'title' | 'notes' | 'location' | 'due_date' | 'due_time' | 'priority' | 'flagged' | 'completed_at' | 'overdue' | 'repeat' | 'position' | 'source_kind' | 'source_ref' | 'assessment_id' | 'created_at' | 'updated_at'> | null;
         /**
          * Cursor
          *

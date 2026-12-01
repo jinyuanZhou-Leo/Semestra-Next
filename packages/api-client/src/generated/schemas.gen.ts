@@ -23179,6 +23179,18 @@ export const TaskSchema = {
             type: 'string',
             title: 'Notes'
         },
+        location: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'Where it happens, such as an exam\'s room'
+        },
         due_date: {
             anyOf: [
                 {
@@ -23311,6 +23323,7 @@ export const TaskSchema = {
         'list_id',
         'title',
         'notes',
+        'location',
         'due_date',
         'due_time',
         'priority',
@@ -23585,6 +23598,19 @@ export const TaskCreateInputBodySchema = {
             description: 'Notes',
             default: ''
         },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'Where it happens (a room)'
+        },
         due_date: {
             anyOf: [
                 {
@@ -23794,6 +23820,19 @@ export const TaskFieldsSchema = {
             title: 'Notes',
             description: 'Notes',
             default: ''
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'Where it happens (a room)'
         },
         due_date: {
             anyOf: [
@@ -24289,6 +24328,19 @@ export const TaskUpdateInputBodySchema = {
             ],
             title: 'Notes',
             description: 'Notes'
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'Where it happens; null clears it'
         },
         due_date: {
             anyOf: [

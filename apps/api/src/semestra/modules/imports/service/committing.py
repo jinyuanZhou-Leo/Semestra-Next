@@ -433,7 +433,8 @@ async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     course_id = c.course_id(data.get("course_ref"))
     task = {
         "title": data["title"],
-        "notes": data.get("notes") or data.get("location") or "",
+        "notes": data.get("notes") or "",
+        "location": data.get("location"),
         "due_date": data.get("due_date"),
         "due_time": data.get("due_time") if data.get("due_date") else None,
         "priority": data.get("priority") if data.get("priority") != "none" else None,
@@ -517,8 +518,7 @@ async def _write_class_change(c: _Commit, item: ImportsItem) -> dict[str, Any]:
 
 async def _write_task_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Gives a to-do an earlier import made the changes the user kept; the user's own fields
-    (priority, done) stay, and notes change only to name a new place (`patches._notes_with_place`,
-    shown old → new in the review)."""
+    (priority, notes, done) stay."""
     task_id = item.data["task_id"]
     changes = _applied(item.data)
     if not changes:

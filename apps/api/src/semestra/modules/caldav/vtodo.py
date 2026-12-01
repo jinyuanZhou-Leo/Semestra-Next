@@ -2,10 +2,10 @@
 
 A client's own text is kept (`CaldavItem.ical`) and sent back with only the properties Semestra
 owns rewritten, so what Semestra cannot store (extra alerts, X-APPLE-*) survives a round trip.
-Semestra owns the title, notes, due date and time, repeat, priority and completion, plus the one
-alert at the due time; everything else is left as the client wrote it. A repeat Semestra cannot
-keep ("the first Monday of the month", a count) is dropped, so the device shows what Semestra
-does; single dates added or skipped (RDATE, EXDATE) are dropped too.
+Semestra owns the title, notes, location, due date and time, repeat, priority and completion,
+plus the one alert at the due time; everything else is left as the client wrote it. A repeat
+Semestra cannot keep ("the first Monday of the month", a count) is dropped, so the device shows
+what Semestra does; single dates added or skipped (RDATE, EXDATE) are dropped too.
 """
 
 from dataclasses import dataclass, replace
@@ -23,6 +23,7 @@ PRODID = "-//Semestra//Semestra//EN"
 OWNED = (
     "SUMMARY",
     "DESCRIPTION",
+    "LOCATION",
     "DUE",
     "DTSTART",
     "RRULE",
@@ -37,6 +38,7 @@ OWNED = (
 REPEAT = ("RDATE", "EXDATE")
 TITLE_MAX = 300
 NOTES_MAX = 20_000
+LOCATION_MAX = 200
 
 # iCalendar priority: 1-4 high, 5 medium, 6-9 low, 0 or missing none (RFC 5545 §3.8.1.9).
 # Apple Reminders writes 1, 5 and 9.
@@ -53,6 +55,7 @@ class TaskState:
 
     title: str
     notes: str
+    location: str | None
     due_date: date | None
     due_time: time | None
     priority: str
@@ -68,6 +71,7 @@ class TodoFields:
     uid: str
     title: str
     notes: str
+    location: str | None
     due_date: date | None
     due_time: time | None
     # One of high/medium/low/none: the client cannot tell high from urgent (`priority_in`).
@@ -133,6 +137,7 @@ def parse(body: bytes, zone: ZoneInfo) -> tuple[TodoFields, str]:
         completed = False
     title = " ".join(str(todo.get("SUMMARY") or "").split())[:TITLE_MAX]
     notes = str(todo.get("DESCRIPTION") or "")[:NOTES_MAX]
+    location = " ".join(str(todo.get("LOCATION") or "").split())[:LOCATION_MAX] or None
     try:
         priority = priority_class(int(todo.get("PRIORITY") or 0))
     except TypeError, ValueError:
@@ -142,6 +147,7 @@ def parse(body: bytes, zone: ZoneInfo) -> tuple[TodoFields, str]:
         repeat=_repeat_in(todo, zone) if due_date is not None else None,
         title=title,
         notes=notes,
+        location=location,
         due_date=due_date,
         due_time=due_time,
         priority=priority,
@@ -226,6 +232,8 @@ def render(task: TaskState, uid: str, kept: str | None, zone: ZoneInfo) -> bytes
     todo.add("SUMMARY", task.title)
     if task.notes:
         todo.add("DESCRIPTION", task.notes)
+    if task.location:
+        todo.add("LOCATION", task.location)
     if task.due_date is not None:
         due_value: date | datetime = (
             _due_moment(task.due_date, task.due_time, zone)

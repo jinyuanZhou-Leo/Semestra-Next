@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field, StringConstraints
 Id = Annotated[str, Field(min_length=1, max_length=64)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+# Empty means none.
+Location = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
 Priority = Literal["none", "low", "medium", "high", "urgent"]
 SourceKind = Literal["lms", "syllabus", "agent", "manual"]
 Frequency = Literal["daily", "weekly", "monthly", "yearly"]
@@ -109,6 +111,7 @@ class Task(BaseModel):
     list_id: str | None = Field(description="Null for the Program's inbox")
     title: str
     notes: str
+    location: str | None = Field(description="Where it happens, such as an exam's room")
     due_date: date | None
     due_time: time | None = Field(description="Wall-clock time in the Program's time zone")
     priority: Priority
@@ -134,6 +137,7 @@ TaskField = Literal[
     "list_id",
     "title",
     "notes",
+    "location",
     "due_date",
     "due_time",
     "priority",
@@ -153,6 +157,7 @@ TaskField = Literal[
 class TaskFields(BaseModel):
     title: Title = Field(description="What to do")
     notes: Annotated[str, Field(max_length=20_000)] = Field(default="", description="Notes")
+    location: Location | None = Field(default=None, description="Where it happens (a room)")
     due_date: date | None = Field(default=None, description="Due date (Program time zone)")
     due_time: time | None = Field(
         default=None, description="Due time of day; needs a due date. Seconds are dropped."
@@ -204,6 +209,7 @@ class TaskUpdateInput(BaseModel):
     notes: Annotated[str, Field(max_length=20_000)] | None = Field(
         default=None, description="Notes"
     )
+    location: Location | None = Field(default=None, description="Where it happens; null clears it")
     due_date: date | None = Field(default=None, description="Due date; null clears date and time")
     due_time: time | None = Field(default=None, description="Due time; null clears it")
     priority: Priority | None = Field(default=None, description="Priority")

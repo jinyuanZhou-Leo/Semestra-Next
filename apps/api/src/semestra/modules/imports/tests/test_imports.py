@@ -1575,7 +1575,7 @@ async def test_pasted_text_dates_become_tasks(api: Api, fake_ai: list[dict[str, 
     assert pset["data"]["course_ref"] == f"course:{other['id']}"
     assert midterm["data"]["course_ref"] == ref  # named by its title
     assert (midterm["data"]["due_date"], midterm["data"]["due_time"]) == ("2026-03-03", "18:00:00")
-    assert midterm["data"]["location"] == "EX100"  # in the to-do's notes
+    assert midterm["data"]["location"] == "EX100"  # the to-do's place
     assert "course_ref" not in review["data"]  # last term's course is no candidate
     assert "course_ref" not in fair["data"]
 
@@ -1588,7 +1588,7 @@ async def test_pasted_text_dates_become_tasks(api: Api, fake_ai: list[dict[str, 
     }
     lab = next(t for t in tasks["items"] if t["title"] == "Lab 2 report")
     assert lab["course_id"] == course["id"]
-    assert next(t for t in tasks["items"] if t["title"] == "Midterm")["notes"] == "EX100"
+    assert next(t for t in tasks["items"] if t["title"] == "Midterm")["location"] == "EX100"
     events = await api.call(
         "GET", f"/programs/{program_id}/events", params={"start": "2026-01-01", "end": "2026-04-01"}
     )
@@ -1685,12 +1685,12 @@ async def test_text_whose_dates_are_all_in_already_is_up_to_date(
     assert statuses == ["ready", "up_to_date"]
 
 
-async def test_a_new_room_pasted_for_an_exam_to_do_updates_its_notes(
+async def test_a_new_room_pasted_for_an_exam_to_do_updates_its_place(
     api: Api, fake_ai: list[dict[str, Any]], run_jobs
 ):
-    """An exam pasted as a to-do keeps its room in the notes; a later text that moves it to
-    another room is an update of those notes (shown old → new), not "nothing new". Notes the
-    user wrote more in keep their text, with the new room as the last line."""
+    """An exam pasted as a to-do keeps its room as the to-do's place; a later text that moves it
+    to another room is an update of that place (shown old → new), not "nothing new", and the
+    notes the user wrote stay as they are."""
     program_id = await api.program()
     course = await api.course(program_id, await api.term(program_id))
 
@@ -1706,21 +1706,18 @@ async def test_a_new_room_pasted_for_an_exam_to_do_updates_its_notes(
         await run_jobs()
         return await api.call("GET", f"/imports/{session['id']}")
 
-    first = await paste("EX100")
-    await api.commit(first["id"])
+    await api.commit((await paste("EX100"))["id"])
     (task,) = (await api.call("GET", f"/programs/{program_id}/tasks"))["items"]
-    assert task["notes"] == "EX100"
+    assert (task["location"], task["notes"]) == ("EX100", "")
+    await api.call("PATCH", f"/tasks/{task['id']}", json={"notes": "Bring a calculator"})
 
     moved = await paste("EX200")
     (patch,) = by_type(moved, "task_patch")
-    assert patch["data"]["changes"] == {"notes": {"old": "EX100", "new": "EX200", "apply": True}}
+    assert patch["data"]["changes"] == {"location": {"old": "EX100", "new": "EX200", "apply": True}}
     await api.commit(moved["id"])
-    assert (await api.call("GET", f"/tasks/{task['id']}"))["notes"] == "EX200"
-
-    await api.call("PATCH", f"/tasks/{task['id']}", json={"notes": "EX200\nBring a calculator"})
-    (patch,) = by_type(await paste("EX300"), "task_patch")
-    assert patch["data"]["changes"]["notes"]["new"] == "EX200\nBring a calculator\nEX300"
-    assert (await paste("EX200"))["status"] == "up_to_date"  # the notes name it already
+    task = await api.call("GET", f"/tasks/{task['id']}")
+    assert (task["location"], task["notes"]) == ("EX200", "Bring a calculator")
+    assert (await paste("EX200"))["status"] == "up_to_date"
 
 
 async def test_a_date_pasted_after_the_syllabus_updates_the_event_read_from_it(

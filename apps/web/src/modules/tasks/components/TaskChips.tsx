@@ -1,5 +1,5 @@
 import type { Course, Task, TaskUpdateInputBody } from '@semestra/api-client'
-import { CalendarDays, Check, Clock2, Flag, GraduationCap, Repeat2 } from 'lucide-react'
+import { CalendarDays, Check, Clock2, Flag, GraduationCap, MapPin, Repeat2 } from 'lucide-react'
 import { useState } from 'react'
 import { formatTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -24,6 +24,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { dayDate, isoDay } from '@/lib/day'
 import { dueLabel } from '../due'
 import { fullRepeat, repeatLabel, repeatText } from '../repeat'
+import { LOCATION_MAX } from '../limits'
 import { RepeatMenu } from './RepeatMenu'
 import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
 import { PRIORITY_NAMES, PriorityMarks } from './priority'
@@ -40,12 +41,12 @@ export const TITLE_TINT =
 /** What the chips show and change: a saved task, or a new one being typed. */
 export type ChipValues = Pick<
   Task,
-  'due_date' | 'due_time' | 'repeat' | 'priority' | 'course_id' | 'flagged'
+  'due_date' | 'due_time' | 'repeat' | 'priority' | 'course_id' | 'location' | 'flagged'
 >
 
 /**
  * The property chips under a task being edited in place or added (M05 §5.1), like Reminders: due
- * date, time, priority, course and flag. Each change is reported right away.
+ * date, time, priority, course, place and flag. Each change is reported right away.
  */
 export function TaskChips({
   task,
@@ -231,6 +232,7 @@ export function TaskChips({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+      <LocationChip task={task} onChange={onChange} />
       <Button
         type="button"
         variant={task.flagged ? 'secondary' : 'outline'}
@@ -337,6 +339,67 @@ function TimeChip({
     >
       <Clock2 aria-hidden />
       {current ? formatTime(`${task.due_date}T${current}`) : m.tasks_due_time_label()}
+    </Button>
+  )
+}
+
+/** The place chip; a click turns it into a text field, saved on Enter or leaving it. */
+function LocationChip({
+  task,
+  onChange,
+}: {
+  task: ChipValues
+  onChange: (body: TaskUpdateInputBody) => void
+}) {
+  const current = task.location ?? ''
+  const [draft, setDraft] = useState<string | null>(null)
+  if (draft !== null) {
+    const finish = (save: boolean) => {
+      setDraft(null)
+      const next = draft.trim()
+      if (save && next !== current) onChange({ location: next || null })
+    }
+    return (
+      <InputGroup className="h-6 w-36">
+        <InputGroupAddon className="py-0 pl-2">
+          <MapPin className="size-3" aria-hidden />
+        </InputGroupAddon>
+        <InputGroupInput
+          ref={(el) => {
+            if (el && document.activeElement !== el) el.focus()
+          }}
+          aria-label={m.tasks_location_label()}
+          placeholder={m.tasks_location_label()}
+          maxLength={LOCATION_MAX}
+          className="px-1 text-xs md:text-xs"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={() => finish(true)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              finish(true)
+            }
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              finish(false)
+            }
+          }}
+        />
+      </InputGroup>
+    )
+  }
+  return (
+    <Button
+      type="button"
+      variant={current ? 'secondary' : 'outline'}
+      size="xs"
+      className={cn(chipClass(current !== ''), 'max-w-48')}
+      onClick={() => setDraft(current)}
+    >
+      <MapPin aria-hidden />
+      <span className="truncate">{current || m.tasks_location_label()}</span>
     </Button>
   )
 }
