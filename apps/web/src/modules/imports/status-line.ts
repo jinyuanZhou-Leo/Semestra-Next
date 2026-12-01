@@ -1,11 +1,12 @@
 import type { ImportSession } from '@semestra/api-client'
-import { useParams } from '@tanstack/react-router'
+import { useNavigate, useParams } from '@tanstack/react-router'
 import { CircleAlert, ListChecks, LoaderCircle } from 'lucide-react'
 import type { StatusItem } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 import { SOURCE_KIND_LABELS } from './labels'
 import { openImport } from './launcher'
 import { useImportState } from './state'
+import { isPastedText, pastedPage } from './pasted'
 import { isReading } from './status'
 import { sessionRequest, useUnfinishedImports } from './unfinished'
 
@@ -20,8 +21,8 @@ function importName(session: ImportSession): string {
 /**
  * The imports' line in the status bar (M08 §6.3): the one way back to an import that is still
  * being read, waits for review or failed while the user was away, from any page. Clicking it
- * opens the import dialog where the import stands (a failure says why; closing it is seeing it).
- * Term-wizard imports have their way back in the wizard instead, an announcement's changes in
+ * opens the import dialog where the import stands (a failure says why; closing it is seeing it);
+ * text pasted into a new to-do goes back to its to-do list, where it is read and reviewed. Term-wizard imports have their way back in the wizard instead, an announcement's changes in
  * the LMS sync panel (M09 §4.3).
  */
 export function useImportLine(): StatusItem | null {
@@ -36,8 +37,10 @@ export function useImportLine(): StatusItem | null {
   // What waits for the user comes first.
   const first = failed[0] ?? ready[0] ?? reading[0]
   const state = useImportState(first)
+  const navigate = useNavigate()
   if (!first || !state) return null
-  const onSelect = () => void openImport(sessionRequest(first))
+  const onSelect = () =>
+    void (isPastedText(first) ? navigate(pastedPage(first)) : openImport(sessionRequest(first)))
   const label = `${importName(first)} · ${state.text}`
   if (failed.length > 0) {
     return {

@@ -102,6 +102,7 @@ export const capabilityMessages = {
   capability_imports_session_discard_title: m.capability_imports_session_discard_title,
   capability_imports_session_get_title: m.capability_imports_session_get_title,
   capability_imports_session_list_title: m.capability_imports_session_list_title,
+  capability_imports_session_retry_title: m.capability_imports_session_retry_title,
   capability_layouts_board_get_title: m.capability_layouts_board_get_title,
   capability_layouts_card_add_title: m.capability_layouts_card_add_title,
   capability_layouts_card_list_title: m.capability_layouts_card_list_title,

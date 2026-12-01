@@ -4,7 +4,11 @@ import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { ClipboardPaste } from 'lucide-react'
 import { Button } from '@/ui/button'
-import { importableText, importPastedText, type NewTaskPlace, newTaskBody } from '../new-task'
+import { useQueryClient } from '@tanstack/react-query'
+import { AiRequired } from '@/components/AiRequired'
+import { toastError } from '@/lib/errors'
+import { startPastedImport } from '@/modules/imports/pasted'
+import { importableText, type NewTaskPlace, newTaskBody } from '../new-task'
 import { editorRowProps, focusAt, useEditorExit } from './editor-exit'
 import { useNewTaskDraft } from '../draft'
 import { TaskChips } from './TaskChips'
@@ -29,6 +33,8 @@ type Props = {
   smartParsing: boolean
   /** Smaller, for board cards. */
   compact?: boolean
+  /** The board card it is in: pasted text read from here is reviewed in the card. */
+  origin?: string
   /** Resolves with the new task, or `undefined` when it was not saved. */
   onAdd: (body: TaskCreateInputBody) => Promise<unknown>
 }
@@ -88,10 +94,12 @@ function NewTaskEditor({
   smartParsing,
   compact,
   onAdd,
+  origin,
 }: Omit<Props, 'openKey' | 'onOpen'> & { circle: React.ReactNode }) {
   const rowRef = useRef<HTMLLIElement>(null)
   const titleRef = useRef<HTMLInputElement>(null)
   const closed = useRef(false)
+  const queryClient = useQueryClient()
   const [notes, setNotes] = useState('')
   // Pasted text that reads like more than a title, offered for import while the title is still
   // what the paste made it: `text` is that title with the line breaks the input dropped, `title`
@@ -127,9 +135,15 @@ function NewTaskEditor({
   }
   useEditorExit(rowRef, { onLeave: () => finish(true), onEscape: () => finish(false) })
   const importPasted = (text: string) => {
-    // Closed first: the dialog taking focus would otherwise add the title as a task.
+    // The row turns into the reading in its place; nothing is added as a task.
     finish(false)
-    importPastedText(programId, { courseId: draft.values.course_id, termId: place.termId }, text)
+    startPastedImport(
+      queryClient,
+      programId,
+      { courseId: draft.values.course_id, termId: place.termId },
+      text.trim(),
+      origin,
+    ).catch(toastError)
   }
   const offered = pasted !== null && pasted.title === draft.title ? pasted.text : null
   const keys = (event: React.KeyboardEvent, enterAdds: boolean) => {
@@ -185,18 +199,19 @@ function NewTaskEditor({
             offered ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
           )}
         >
-          <div className="min-h-0 overflow-hidden">
-            <Button
-              variant="link"
-              size="xs"
-              tabIndex={offered ? 0 : -1}
-              aria-hidden={!offered}
-              className={cn('h-auto px-0 py-0.5', !compact && 'text-sm')}
-              onClick={() => offered && importPasted(offered)}
-            >
-              <ClipboardPaste aria-hidden data-icon="inline-start" />
-              {m.tasks_import_pasted()}
-            </Button>
+          {/* Collapsed, nothing in it can be reached (the AI notice in its place included). */}
+          <div className="min-h-0 overflow-hidden" inert={!offered} aria-hidden={!offered}>
+            <AiRequired purpose="extraction">
+              <Button
+                variant="link"
+                size="xs"
+                className={cn('h-auto px-0 py-0.5', !compact && 'text-sm')}
+                onClick={() => offered && importPasted(offered)}
+              >
+                <ClipboardPaste aria-hidden data-icon="inline-start" />
+                {m.tasks_import_pasted()}
+              </Button>
+            </AiRequired>
           </div>
         </div>
         <textarea

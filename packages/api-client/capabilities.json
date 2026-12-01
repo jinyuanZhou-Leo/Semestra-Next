@@ -633,6 +633,14 @@
       "plugin_id": null
     },
     {
+      "name": "imports__session__retry",
+      "capability": "imports.session.retry",
+      "module": "imports",
+      "effect": "write",
+      "summary": "Read a failed import's sources again.",
+      "plugin_id": null
+    },
+    {
       "name": "layouts__board__get",
       "capability": "layouts.board.get",
       "module": "layouts",

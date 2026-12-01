@@ -202,6 +202,32 @@ async def create_session(
     return await detail(ctx, row, limit=AGENT_PAGE if for_agent(ctx) else None)
 
 
+async def retry(ctx: Ctx, session_id: str) -> ImportSessionDetail:
+    """Reads a failed import's sources again (they are kept until it is discarded), as a new
+    reading of the same import: the user started it, so the AI is checked as when creating it."""
+    row = await get_session_row(ctx, session_id)
+    if row.status != "failed":
+        raise AppError("import.session_closed", 409, state=row.status)
+    purpose = AI_PURPOSE.get(row.source_kind)
+    if purpose is None:
+        raise AppError("import.session_closed", 409, state=row.status)
+    if not await ai.available(ctx, purpose):  # pyright: ignore[reportArgumentType]
+        raise AppError("ai.not_configured", 409, purpose=purpose)
+    from semestra.modules.imports.jobs import ExtractPayload
+
+    row.source_refs = [
+        {k: v for k, v in ref.items() if k != "error_code"} | {"status": "pending"}
+        for ref in row.source_refs
+    ]
+    row.error_code = None
+    row.readings = {}
+    job = await enqueue(ctx, "imports.extract", ExtractPayload(session_id=row.id))
+    row.job_id = job.id
+    row.updated_at = ctx.now
+    await move(ctx, row, "extracting")
+    return await detail(ctx, row, limit=AGENT_PAGE if for_agent(ctx) else None)
+
+
 async def _ics_items(ctx: Ctx, row: ImportsSession, uploads: Sequence[ImportsUpload]) -> None:
     program = await academics.get_program_row(ctx, row.program_id)
     context = await build_context(ctx, row)

@@ -564,6 +564,36 @@ async def test_a_failed_reading_waits_until_the_user_has_seen_it(
     assert unfinished["items"] == []
 
 
+async def test_a_failed_reading_is_read_again_from_the_text_it_kept(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """Retrying reads the same import again: the pasted text is still on the server, so it can
+    be retried from anywhere, not just where it was pasted."""
+    program_id = await api.program()
+    course = await api.course(program_id, await api.term(program_id))
+    fake_ai.append({})  # nothing read the first time
+    session = await api.create(
+        program_id, source_kind="text", target={"kind": "course", "course_id": course["id"]},
+        text="Lab 2 report is due Jan 23.", source_meta={"only": "dates"},
+    )  # fmt: skip
+    await run_jobs()
+    failed = await api.call("GET", f"/imports/{session['id']}")
+    assert failed["status"] == "failed"
+    fake_ai.append({"important_dates": [
+        {"title": ev("Lab 2 report"), "kind": ev("deadline"),
+         "date_text": ev("Jan 23"), "date": ev("2026-01-23")},
+    ]})  # fmt: skip
+    again = await api.call("POST", f"/imports/{session['id']}:retry")
+    assert (again["status"], again["error_code"]) == ("extracting", None)
+    await run_jobs()
+    done = await api.call("GET", f"/imports/{session['id']}")
+    assert done["status"] == "ready"
+    assert [i["data"]["title"] for i in by_type(done, "task")] == ["Lab 2 report"]
+    # Only a failed import is read again.
+    closed = await api.call("POST", f"/imports/{session['id']}:retry", 409)
+    assert closed["error"]["code"] == "import.session_closed"
+
+
 async def test_values_kept_as_read_are_no_longer_uncertain(
     api: Api, fake_ai: list[dict[str, Any]], run_jobs
 ):
@@ -1465,6 +1495,23 @@ async def test_days_pasted_text_writes_relative_to_now_are_worked_out_here(
     await run_jobs()
     (task,) = by_type(await api.call("GET", f"/imports/{session['id']}"), "task")
     assert task["data"]["due_date"] == "2026-01-16"
+
+
+async def test_pasted_text_is_listed_by_its_start_on_one_line(
+    api: Api, fake_ai: list[dict[str, Any]]
+):
+    """An unfinished import of pasted text says how the text starts, so its place in the to-do
+    list can show which text it is (the whole text stays on the server)."""
+    program_id = await api.program()
+    await api.term(program_id)
+    await api.create(
+        program_id, source_kind="text", target={"kind": "term"},
+        text="Lab 2\n  due Friday " + "x" * 300, source_meta={"only": "dates"},
+    )  # fmt: skip
+    (listed,) = (await api.call("GET", f"/programs/{program_id}/imports?unfinished=true"))["items"]
+    assert listed["excerpt"].startswith("Lab 2 due Friday x")
+    assert listed["excerpt"].endswith("…")
+    assert len(listed["excerpt"]) == 201
 
 
 async def test_pasted_text_dates_become_tasks_and_events(

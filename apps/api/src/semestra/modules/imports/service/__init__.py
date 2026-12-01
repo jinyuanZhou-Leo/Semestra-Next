@@ -15,6 +15,7 @@ from semestra.modules.imports.service.create import (
     add_items_capability,
     create_session,
     read_upload_bytes,
+    retry,
 )
 from semestra.modules.imports.service.patches import (
     class_day,
@@ -79,6 +80,7 @@ __all__ = [
     "read_upload_bytes",
     "register_commit_hook",
     "resolve_commit_conflicts",
+    "retry",
     "revalidate",
     "same_day",
     "same_value",

@@ -11199,6 +11199,18 @@ export const ImportSessionSchema = {
             ],
             title: 'Error Code'
         },
+        excerpt: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Excerpt',
+            description: 'The start of a pasted text (text sources), on one line'
+        },
         created_at: {
             type: 'string',
             format: 'date-time',
@@ -11317,6 +11329,18 @@ export const ImportSessionDetailSchema = {
                 }
             ],
             title: 'Error Code'
+        },
+        excerpt: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Excerpt',
+            description: 'The start of a pasted text (text sources), on one line'
         },
         created_at: {
             type: 'string',
@@ -21267,6 +21291,20 @@ export const SourceOptionsSchema = {
             title: 'Keep Files',
             description: 'false does not save an uploaded syllabus to the course files',
             default: true
+        },
+        card_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Card Id',
+            description: 'The board card text pasted into a new to-do was imported from: the app reviews it there as well as on its to-do page'
         }
     },
     additionalProperties: false,
