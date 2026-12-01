@@ -406,9 +406,10 @@ function NameMark({ session, item, opened, onChecked }: SpotProps) {
 }
 
 /** After the chips: what else an item has (an assessment's "Import to", a class's type). */
-function More({ session, item, opened, onChecked }: SpotProps) {
+function More({ session, item, opened, onChecked, retype }: SpotProps & { retype: boolean }) {
   const fields = moreFields(item)
-  const destination = !isBound(item) && (item.type === 'assessment' || item.type === 'task')
+  const destination =
+    retype && !isBound(item) && (item.type === 'assessment' || item.type === 'task')
   const editable = isEditable(session, item)
   if (!editable || (fields.length === 0 && !destination)) return null
   const unsure = unsureOf(item, fields)
@@ -514,6 +515,7 @@ export function ReviewRow({
   indented = false,
   checking = false,
   onChecked,
+  retype = false,
 }: {
   session: ImportSessionDetail
   item: ImportItem
@@ -527,6 +529,8 @@ export function ReviewRow({
   checking?: boolean
   /** Called when that value is closed. */
   onChecked?: () => void
+  /** Offers "Import to" (gradebook or to-do) where the list shows both. */
+  retype?: boolean
 }) {
   const accepted = item.decision === 'accept'
   const change = isChange(item)
@@ -554,7 +558,7 @@ export function ReviewRow({
             {chips.map((chip) => (
               <Chip key={chip.kind} {...spot(chip.kind)} chip={chip} />
             ))}
-            <More {...spot('more')} />
+            <More {...spot('more')} retype={retype} />
           </div>
         ) : null}
       </div>

@@ -511,6 +511,7 @@ export function ImportReview({
                       indented={nested.has(item.id)}
                       checking={expanded === item.id}
                       onChecked={() => setExpanded(null)}
+                      retype
                     />
                   ))}
                 </div>

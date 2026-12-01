@@ -176,7 +176,15 @@ export function evidenceFor(item: ImportItem, fields: readonly string[]): Eviden
   // A patch's own fields are quoted beside each of them (`PatchEditor`); for all of it, only
   // the sentence it was read from speaks.
   if (fields.length === 0) return item.evidence.change?.quote ? item.evidence.change : null
-  const keys = [...fields, ...fields.flatMap((f) => RELATED[f] ?? []), 'title', 'name', 'code']
+  const keys = [
+    ...fields,
+    ...fields.flatMap((f) => RELATED[f] ?? []),
+    'title',
+    'name',
+    'code',
+    // A change read from an announcement: the sentence that says all of it (M09 §4.3).
+    'change',
+  ]
   for (const key of keys) {
     const evidence = item.evidence[key]
     if (evidence?.quote) return evidence

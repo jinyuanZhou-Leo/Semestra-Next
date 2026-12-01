@@ -238,6 +238,7 @@ test("an announcement's changes show old and new values, the sentence that says 
           cancelled: true,
           before: { start_time: '10:00:00', end_time: '11:00:00', location: 'BA1130' },
         },
+        evidence: { change: { quote: "Thursday's lecture is cancelled." } },
       }),
       item({
         id: 'e1',
@@ -271,6 +272,9 @@ test("an announcement's changes show old and new values, the sentence that says 
   await userEvent.click(within(lab).getByRole('button', { name: /Due date/ }))
   expect(await screen.findByText('Lab 3 is now due Monday at 11:59 pm.')).toBeInTheDocument()
   expect(screen.getByRole('checkbox', { name: /Due date/ })).toBeChecked()
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(within(lecture).getByRole('button', { name: /Jan 22/ }))
+  expect(await screen.findByText("Thursday's lecture is cancelled.")).toBeInTheDocument()
 })
 
 test('saving commits the accepted items and reports what was written', async () => {
