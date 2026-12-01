@@ -1,6 +1,5 @@
 import type { Evidence as EvidenceData, ImportItem } from '@semestra/api-client'
 import { ExternalLink, Quote, ScanSearch } from 'lucide-react'
-import type { ReactNode } from 'react'
 import { apiUrl } from '@/lib/api-extras'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
@@ -9,8 +8,6 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { cn } from '@/lib/utils'
-import { unsureFields } from '../labels'
 import { trackEdit, useItemUpdate } from '../queries'
 
 /** Link to the uploaded file, at the page for PDFs (course files open in the M07 preview). */
@@ -32,7 +29,7 @@ function quoteTerms(quote: string): string[] {
  * The quote a value was read from, with a way to the source: a course file opens in the M07
  * preview at that page with the quote highlighted; an upload opens as is.
  */
-function SourceQuote({ evidence }: { evidence: EvidenceData }) {
+export function SourceQuote({ evidence }: { evidence: EvidenceData }) {
   const preview = useDialogTarget<PreviewTarget>()
   const url = sourceUrl(evidence)
   const fileItemId = evidence.file_item_id
@@ -152,6 +149,10 @@ export function UnsureIcon({ unsure }: { unsure: boolean }) {
 export const LOOKS_RIGHT =
   'border-transparent bg-warning/20 text-foreground hover:bg-warning/30 dark:border-transparent dark:bg-warning/25 dark:hover:bg-warning/35'
 
+/** A value read uncertainly: yellow, like its "Looks right". */
+export const UNSURE_CHIP =
+  'bg-warning/20 hover:bg-warning/30 dark:bg-warning/25 dark:hover:bg-warning/35'
+
 /** A value under a review row's title, as a task's chips. */
 export const CHIP =
   'inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-muted px-2 text-xs text-foreground'
@@ -164,114 +165,29 @@ const RELATED: Record<string, readonly string[]> = {
   start_time: ['date', 'date_text'],
   end_time: ['start_time', 'date', 'date_text'],
   weekday: ['weeks_text'],
-  weight: ['weight_total'],
 }
 
 /**
  * The words a value was read from: the field's own quote, else one that says it too (a date as
- * the source wrote it), else the item's own line (its title's); null only when the source was
- * not quoted at all.
+ * the source wrote it), else the item's own line (its title's, or the sentence a change was read from); null when
+ * none of these was quoted. Another value's words never stand in for it.
  */
 export function evidenceFor(item: ImportItem, fields: readonly string[]): EvidenceData | null {
+  // A patch's own fields are quoted beside each of them (`PatchEditor`); for all of it, only
+  // the sentence it was read from speaks.
+  if (fields.length === 0) return item.evidence.change?.quote ? item.evidence.change : null
   const keys = [
     ...fields,
     ...fields.flatMap((f) => RELATED[f] ?? []),
     'title',
     'name',
     'code',
-    ...Object.keys(item.evidence),
+    // A change read from an announcement: the sentence that says all of it (M09 §4.3).
+    'change',
   ]
   for (const key of keys) {
     const evidence = item.evidence[key]
     if (evidence?.quote) return evidence
   }
   return null
-}
-
-/**
- * A value of a row that was read uncertainly (M08 §6.2): tinted (a chip) or underlined (a
- * title), so it is seen without opening the row. Hovering or clicking shows the words it was
- * read from; "Looks right" keeps it as it is (it is no longer marked), "Edit" opens the row.
- * Nothing stops importing it unchecked. A value read with certainty is `fallback`.
- */
-export function UnsureMark({
-  item,
-  fields,
-  variant,
-  editable,
-  onEdit,
-  fallback,
-  children,
-}: {
-  item: ImportItem
-  /** The fields this value is made of. */
-  fields: readonly string[]
-  variant: 'chip' | 'text'
-  editable: boolean
-  onEdit: () => void
-  fallback: ReactNode
-  children: ReactNode
-}) {
-  const confirm = useConfirmUnsure(item)
-  const unsure = item.decision === 'accept' && !item.result ? unsureFields(item, fields) : []
-  if (unsure.length === 0) return fallback
-  const evidence = evidenceFor(item, unsure)
-  return (
-    <Popover>
-      <PopoverTrigger
-        openOnHover
-        delay={200}
-        onClick={(event) => event.stopPropagation()}
-        nativeButton={variant === 'chip'}
-        render={
-          variant === 'chip' ? (
-            // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by the value it wraps
-            <button
-              type="button"
-              className={cn(
-                CHIP,
-                'bg-warning/20 outline-none hover:bg-warning/30 focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-warning/25 dark:hover:bg-warning/35',
-              )}
-            />
-          ) : (
-            <span className="truncate underline decoration-warning decoration-dotted decoration-2 underline-offset-4" />
-          )
-        }
-      >
-        {children}
-        <span className="sr-only">{m.imports_unsure()}</span>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="w-80 space-y-2 text-sm"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <p className="flex items-center gap-1.5 font-medium text-warning">
-          <ScanSearch aria-hidden className="size-3.5" />
-          {evidence?.page ? m.imports_unsure_page({ page: evidence.page }) : m.imports_unsure()}
-        </p>
-        {evidence ? (
-          <SourceQuote evidence={evidence} />
-        ) : (
-          <p className="text-muted-foreground">{m.imports_unsure_no_quote()}</p>
-        )}
-        {editable ? (
-          <div className="flex justify-end gap-2 pt-1">
-            <Button variant="ghost" size="sm" onClick={onEdit}>
-              {m.imports_unsure_edit()}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className={LOOKS_RIGHT}
-              disabled={confirm.pending}
-              onClick={() => confirm.run(unsure)}
-            >
-              {m.imports_unsure_ok()}
-            </Button>
-          </div>
-        ) : null}
-      </PopoverContent>
-    </Popover>
-  )
 }

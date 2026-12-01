@@ -397,7 +397,6 @@ function Review({ session, anchor, compact, onClose, ...shared }: BlockProps) {
   const [submitting, setSubmitting] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [discarding, setDiscarding] = useState(false)
-  const [expanded, setExpanded] = useState<string | null>(null)
   const keep = useWorthKeeping(session)
   const commit = useMutation({ ...importsSessionCommitMutation(), onError: toastError })
   const committed = session.status === 'committed'
@@ -464,8 +463,6 @@ function Review({ session, anchor, compact, onClose, ...shared }: BlockProps) {
                 key={item.id}
                 session={session}
                 item={item}
-                open={expanded === item.id}
-                onToggle={(force) => setExpanded(expanded === item.id && !force ? null : item.id)}
                 checkbox={<DecideBox session={session} item={item} />}
                 aside={
                   shared.hideCourse || item.type.endsWith('_patch') ? null : (

@@ -752,7 +752,8 @@
 
 /*
  * A dialog whose body can grow long scrolls it in a shadcn ScrollArea placed directly inside
- * `DialogContent`, or inside a `<form>` that is (header and footer stay put). The dialog becomes a
+ * `DialogContent`, or inside a `<form>` that is (header and footer stay put); a popover's body
+ * likewise, directly inside `PopoverContent`. The dialog becomes a
  * flex column no taller than the window, the scroll area takes the room left and is the one scroll
  * container, and its bar sits in the dialog's padding, clear of the content and the rounded
  * corners. The edges fade while there is more to scroll. A dialog that should keep its height while
@@ -773,13 +774,22 @@
     max-height: calc(100dvh - 2rem);
   }
 
+  /* A popover (already a flex column) is the same, no taller than the room beside its trigger. */
+  [data-slot='popover-content']:has(> [data-slot='scroll-area']) {
+    max-height: var(--available-height);
+  }
+
   [data-slot='dialog-content'] > form:has(> [data-slot='scroll-area']) {
     flex: 1 1 auto;
     gap: inherit;
     min-height: 0;
   }
 
-  :is([data-slot='dialog-content'], [data-slot='dialog-content'] > form)
+  :is(
+      [data-slot='dialog-content'],
+      [data-slot='dialog-content'] > form,
+      [data-slot='popover-content']
+    )
     > [data-slot='scroll-area'] {
     display: flex;
     flex: 1 1 auto;
@@ -788,7 +798,11 @@
     margin: -0.25rem -1rem;
   }
 
-  :is([data-slot='dialog-content'], [data-slot='dialog-content'] > form)
+  :is(
+      [data-slot='dialog-content'],
+      [data-slot='dialog-content'] > form,
+      [data-slot='popover-content']
+    )
     > [data-slot='scroll-area']
     > [data-slot='scroll-area-viewport'] {
     display: flex;

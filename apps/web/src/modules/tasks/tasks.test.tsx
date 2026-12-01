@@ -354,6 +354,14 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
 
   // Read right away, with nothing else to confirm, and reviewed in the list: no dialog.
   expect(await screen.findByText('Found 3 items in the pasted text')).toBeTruthy()
+  // Everything here goes to the to-do list: no "Import to" choice that would take a row away.
+  const lab = screen.getByDisplayValue('Lab 2').closest<HTMLElement>('[data-import-item]')!
+  // (Its "More" holds only the place it has none of.)
+  await userEvent.click(within(lab).getByRole('button', { name: 'More' }))
+  expect(await screen.findByLabelText('Location')).toBeTruthy()
+  expect(screen.queryByText('Import to')).toBeNull()
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(created).toEqual([
     {
       source_kind: 'text',

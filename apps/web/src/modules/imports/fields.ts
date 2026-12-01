@@ -4,13 +4,13 @@ import type { ItemType } from './types'
 export type FieldKind = 'text' | 'number' | 'date' | 'time' | 'weekday' | 'recurrence' | 'switch'
 
 /** One editable field of an item's draft (`ImportItem.data[key]`). */
-export type FieldSpec = { key: string; label: () => string; kind: FieldKind; wide?: boolean }
+export type FieldSpec = { key: string; label: () => string; kind: FieldKind }
 
 /** The fields the review editor shows per item type, in order (M08 §2). */
 export const FIELDS: Record<Exclude<ItemType, `${string}_patch`>, readonly FieldSpec[]> = {
   course: [
     { key: 'code', label: m.imports_field_code, kind: 'text' },
-    { key: 'title', label: m.imports_field_title, kind: 'text', wide: true },
+    { key: 'title', label: m.imports_field_title, kind: 'text' },
     { key: 'credits', label: m.imports_field_credits, kind: 'number' },
     { key: 'planned_terms', label: m.imports_field_year_long, kind: 'switch' },
   ],
@@ -23,32 +23,32 @@ export const FIELDS: Record<Exclude<ItemType, `${string}_patch`>, readonly Field
     { key: 'end_time', label: m.imports_field_end_time, kind: 'time' },
     { key: 'first_date', label: m.imports_field_first_date, kind: 'date' },
     { key: 'last_date', label: m.imports_field_last_date, kind: 'date' },
-    { key: 'location', label: m.imports_field_location, kind: 'text', wide: true },
-    { key: 'instructor', label: m.imports_field_instructor, kind: 'text', wide: true },
+    { key: 'location', label: m.imports_field_location, kind: 'text' },
+    { key: 'instructor', label: m.imports_field_instructor, kind: 'text' },
   ],
   event: [
-    { key: 'title', label: m.imports_field_title, kind: 'text', wide: true },
+    { key: 'title', label: m.imports_field_title, kind: 'text' },
     { key: 'date', label: m.imports_field_date, kind: 'date' },
     { key: 'all_day', label: m.imports_field_all_day, kind: 'switch' },
     { key: 'start_time', label: m.imports_field_start_time, kind: 'time' },
     { key: 'end_time', label: m.imports_field_end_time, kind: 'time' },
-    { key: 'location', label: m.imports_field_location, kind: 'text', wide: true },
+    { key: 'location', label: m.imports_field_location, kind: 'text' },
   ],
   category: [
-    { key: 'name', label: m.imports_field_name, kind: 'text', wide: true },
+    { key: 'name', label: m.imports_field_name, kind: 'text' },
     { key: 'weight_total', label: m.imports_field_weight_total, kind: 'number' },
   ],
   assessment: [
-    { key: 'title', label: m.imports_field_title, kind: 'text', wide: true },
+    { key: 'title', label: m.imports_field_title, kind: 'text' },
     { key: 'weight', label: m.imports_field_weight, kind: 'number' },
     { key: 'due_date', label: m.imports_field_due_date, kind: 'date' },
     { key: 'due_time', label: m.imports_field_due_time, kind: 'time' },
   ],
   task: [
-    { key: 'title', label: m.imports_field_title, kind: 'text', wide: true },
+    { key: 'title', label: m.imports_field_title, kind: 'text' },
     { key: 'due_date', label: m.imports_field_due_date, kind: 'date' },
     { key: 'due_time', label: m.imports_field_due_time, kind: 'time' },
-    { key: 'location', label: m.imports_field_location, kind: 'text', wide: true },
+    { key: 'location', label: m.imports_field_location, kind: 'text' },
   ],
   class_change: [
     { key: 'original_date', label: m.imports_field_original_date, kind: 'date' },
@@ -56,7 +56,7 @@ export const FIELDS: Record<Exclude<ItemType, `${string}_patch`>, readonly Field
     { key: 'new_date', label: m.imports_field_new_date, kind: 'date' },
     { key: 'start_time', label: m.imports_field_start_time, kind: 'time' },
     { key: 'end_time', label: m.imports_field_end_time, kind: 'time' },
-    { key: 'location', label: m.imports_field_location, kind: 'text', wide: true },
+    { key: 'location', label: m.imports_field_location, kind: 'text' },
   ],
 }
 
