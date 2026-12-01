@@ -94,6 +94,15 @@ events.coalesce(UPDATED)
 # The to-do made from an announcement ("Add to to-dos"): one per announcement, its
 # `source_ref` the announcement's external id (kept by a backup, unlike the app's ids).
 TASK_SOURCE = "lms_announcement"
+TASK_REF = re.compile(r"^lms:(?P<connection>[^:]+):(?P<program>[^:]+):announcement:(?P<id>.+)$")
+
+
+def task_ref(link: LmsCourseLink, external_id: str) -> str:
+    """What a to-do made from an announcement is known by: the announcement's id on its LMS
+    connection, in its Program (the same Canvas course can be linked in two Programs). It
+    survives relinking the course and a backup restore (the ids in it are remapped)."""
+    return f"lms:{link.connection_id}:{link.program_id}:announcement:{external_id}"
+
 
 _MARK = re.compile(r'data-lms-kind="([^"]*)" data-lms-ref="([^"]*)"')
 
@@ -415,12 +424,13 @@ async def _out(
         wanted.update(marks[r.id])
         wanted.update(("file", str(x.get("external_id"))) for x in r.attachments)
     targets = await _targets(ctx, by_id, asked)
-    made = await tasks.existing_by_source(ctx, ((TASK_SOURCE, r.external_id) for r in rows))
+    refs = {r.id: task_ref(by_id[r.link_id], r.external_id) for r in rows}
+    made = await tasks.existing_by_source(ctx, ((TASK_SOURCE, ref) for ref in refs.values()))
     out: list[CourseAnnouncement] = []
     for r in rows:
         mine = targets.get(r.link_id, {})
         course_id = by_id[r.link_id].course_id
-        task = made.get((TASK_SOURCE, r.external_id))
+        task = made.get((TASK_SOURCE, refs[r.id]))
         out.append(
             CourseAnnouncement(
                 external_id=r.external_id,
@@ -602,9 +612,10 @@ async def add_task(ctx: Ctx, inp: AnnouncementTaskInput) -> Task:
         priority=inp.priority,
         flagged=inp.flagged,
         repeat=inp.repeat,
+        location=inp.location,
         course_id=link.course_id,
         source_kind=TASK_SOURCE,
-        source_ref=row.external_id,
+        source_ref=task_ref(link, row.external_id),
     )
     made = await tasks.create_tasks(ctx, link.program_id, [fields])
     await _updated(ctx, link)
@@ -621,21 +632,24 @@ async def task_targets(ctx: Ctx, program_id: str) -> AnnouncementTasks:
     if not made:
         return AnnouncementTasks(items=[])
     links = {li.id: li for li in await service.program_links(ctx, program_id)}
+    refs = {t.id: m for t in made if t.source_ref and (m := TASK_REF.match(t.source_ref))}
     kept = {
-        external_id: links[link_id].course_id
+        (links[link_id].connection_id, external_id): links[link_id].course_id
         for link_id, external_id in await ctx.db.execute(
             select(LmsAnnouncement.link_id, LmsAnnouncement.external_id).where(
                 LmsAnnouncement.link_id.in_(list(links)),
-                LmsAnnouncement.external_id.in_([t.source_ref for t in made]),
+                LmsAnnouncement.external_id.in_([m["id"] for m in refs.values()]),
             )
         )
     }
     items: list[AnnouncementTask] = []
     for t in made:
-        course_id = kept.get(t.source_ref or "") or t.course_id
-        if t.source_ref and course_id:
+        if (m := refs.get(t.id)) is None or m["program"] != program_id:
+            continue
+        course_id = kept.get((m["connection"], m["id"])) or t.course_id
+        if course_id:
             items.append(
-                AnnouncementTask(task_id=t.id, course_id=course_id, announcement_id=t.source_ref)
+                AnnouncementTask(task_id=t.id, course_id=course_id, announcement_id=m["id"])
             )
     return AnnouncementTasks(items=items)
 

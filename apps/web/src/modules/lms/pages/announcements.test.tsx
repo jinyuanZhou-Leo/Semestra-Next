@@ -16,6 +16,7 @@ import type { Scope } from '@/app/extensions'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { API, newQueryClient, server } from '@/test-utils'
 import { announcementSearch, hasAnnouncements } from '../announcements'
+import AnnouncementsMobile from '../mobile/AnnouncementsMobile'
 import AnnouncementsPage from './AnnouncementsPage'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -94,7 +95,7 @@ function mockApi({
     http.post(`${API}/courses/:course/lms/announcements/:id\\:task`, async ({ request }) => {
       const body = await request.json()
       tasks.push(body)
-      return HttpResponse.json({ id: 'task-1', ...(body as object) })
+      return HttpResponse.json({ ...TODO, ...(body as object) })
     }),
     http.get(`${API}/me/settings/lms`, () =>
       HttpResponse.json({
@@ -145,16 +146,40 @@ function mockApi({
   return marked
 }
 
+const TODO = {
+  id: 't1',
+  program_id: 'p1',
+  term_id: null,
+  course_id: 'c1',
+  list_id: null,
+  title: 'Check the new room',
+  notes: '',
+  location: null,
+  due_date: null,
+  due_time: null,
+  repeat: null,
+  priority: 'none',
+  flagged: false,
+  completed_at: null,
+  position: 1,
+  source_kind: 'lms_announcement',
+  source_ref: 'lms:k1:p1:announcement:1',
+  assessment_id: null,
+  overdue: false,
+  created_at: '2026-02-10T15:00:00Z',
+  updated_at: '2026-02-10T15:00:00Z',
+}
+
 /** What the page sent besides read marks, since the last `mockApi`. */
 const sent: { flags: string[]; tasks: unknown[] } = { flags: [], tasks: [] }
 
-function renderPage(scope: Scope, path = '/') {
+function renderPage(scope: Scope, path = '/', Page = AnnouncementsPage) {
   const root = createRootRoute({ component: Outlet })
   const index = createRoute({
     getParentRoute: () => root,
     path: '/',
     validateSearch: (search: Record<string, unknown>) => search as Record<string, string>,
-    component: () => <AnnouncementsPage scope={scope} />,
+    component: () => <Page scope={scope} />,
   })
   const router = createRouter({
     routeTree: root.addChildren([index]),
@@ -410,4 +435,55 @@ test('a link to an announcement deleted on the platform says it was deleted', as
   expect(await screen.findByText('This announcement was deleted from Canvas.')).toBeInTheDocument()
   // The list is still there to pick another.
   expect(screen.getByRole('button', { name: /Welcome/ })).toBeInTheDocument()
+})
+
+test('the to-do made from an announcement is its to-do row: changes show at once, save once', async () => {
+  const saved: Record<string, unknown>[] = []
+  let release = () => {}
+  mockApi({ posts: [{ ...COURSE_POSTS[0]!, task_id: 't1' }, COURSE_POSTS[1]!] })
+  server.use(
+    http.get(`${API}/tasks/:id`, () => HttpResponse.json(TODO)),
+    http.patch(`${API}/tasks/:id`, async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>
+      saved.push(body)
+      // The server answers only once the change has been seen on screen.
+      await new Promise<void>((resolve) => (release = resolve))
+      return HttpResponse.json({ ...TODO, ...body })
+    }),
+  )
+  const router = renderPage(COURSE, '/?post=c1:1')
+  await userEvent.click(await screen.findByRole('button', { name: 'View to-do' }))
+  const popover = await screen.findByRole('dialog')
+  await userEvent.click(
+    within(popover).getByRole('button', { name: 'Edit title: Check the new room' }),
+  )
+  const flag = within(popover).getByRole('button', { name: 'Flag' })
+  await userEvent.click(flag)
+  expect(within(popover).getByRole('button', { name: 'Flagged' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  release()
+  const title = within(popover).getByRole('textbox', { name: 'Title' })
+  expect(title).toHaveAttribute('maxlength')
+  await userEvent.clear(title)
+  await userEvent.type(title, 'Room BA1160{Enter}')
+  await waitFor(() => expect(saved).toHaveLength(2))
+  release()
+  expect(saved).toEqual([{ flagged: true }, { title: 'Room BA1160' }])
+
+  await userEvent.click(within(popover).getByRole('button', { name: 'Open in Tasks' }))
+  await waitFor(() => expect(router.state.location.href).toBe('/p/p1/c/c1/tasks?task=t1'))
+})
+
+test('on a phone the buttons say what they do, and "flagged only" with none flagged says so', async () => {
+  mockApi()
+  renderPage(COURSE, '/', AnnouncementsMobile)
+  await userEvent.click(await screen.findByRole('button', { name: 'Flagged only' }))
+  expect(screen.getByText('No matching announcements')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  await userEvent.click(screen.getByRole('button', { name: /Welcome/ }))
+  // No tooltips on a phone: the names are on the buttons.
+  expect(await screen.findByRole('button', { name: 'Flag' })).toHaveTextContent('Flag')
+  expect(screen.getByRole('button', { name: 'Add to to-dos' })).toHaveTextContent('Add to to-dos')
 })

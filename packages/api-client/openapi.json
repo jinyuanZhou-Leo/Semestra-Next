@@ -12601,179 +12601,6 @@
         }
       }
     },
-    "/courses/{course_id}/lms/announcements/{announcement_id}:flag": {
-      "post": {
-        "tags": [
-          "lms"
-        ],
-        "summary": "Flag an announcement so the user can find it again, or take its flag off.",
-        "description": "Flags are the app's own; the LMS (Canvas) is not changed. The user's flagged\nannouncements are listed by lms.announcement.flagged.",
-        "operationId": "lmsAnnouncementFlag",
-        "security": [
-          {
-            "sessionCookie": []
-          },
-          {
-            "accessToken": []
-          },
-          {
-            "personalAccessToken": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "course_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Course id (must be linked)",
-              "title": "Course Id"
-            },
-            "description": "Course id (must be linked)"
-          },
-          {
-            "name": "announcement_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "The announcement's ref (announcement:<id>) or its external id",
-              "title": "Announcement Id"
-            },
-            "description": "The announcement's ref (announcement:<id>) or its external id"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AnnouncementFlagInputBody"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CourseAnnouncement"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/programs/{program_id}/lms/announcements/flagged": {
-      "get": {
-        "tags": [
-          "lms"
-        ],
-        "summary": "The announcements the user flagged to find again, in a Program, term or course.",
-        "description": "Most recently flagged first. Read one in full with lms.content.read.",
-        "operationId": "lmsAnnouncementFlagged",
-        "security": [
-          {
-            "sessionCookie": []
-          },
-          {
-            "accessToken": []
-          },
-          {
-            "personalAccessToken": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "program_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Program id",
-              "title": "Program Id"
-            },
-            "description": "Program id"
-          },
-          {
-            "name": "course_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Only this course",
-              "title": "Course Id"
-            },
-            "description": "Only this course"
-          },
-          {
-            "name": "term_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Only this term's courses",
-              "title": "Term Id"
-            },
-            "description": "Only this term's courses"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LmsFlaggedList"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
     "/courses/{course_id}/lms/announcements": {
       "get": {
         "tags": [
@@ -15147,6 +14974,179 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FileList"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/programs/{program_id}/lms/announcements/flagged": {
+      "get": {
+        "tags": [
+          "lms"
+        ],
+        "summary": "The announcements the user flagged to find again, in a Program, term or course.",
+        "description": "Most recently flagged first. Read one in full with lms.content.read.",
+        "operationId": "lmsFlagList",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          },
+          {
+            "personalAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "program_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Program id",
+              "title": "Program Id"
+            },
+            "description": "Program id"
+          },
+          {
+            "name": "course_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this course",
+              "title": "Course Id"
+            },
+            "description": "Only this course"
+          },
+          {
+            "name": "term_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this term's courses",
+              "title": "Term Id"
+            },
+            "description": "Only this term's courses"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LmsFlaggedList"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/courses/{course_id}/lms/announcements/{announcement_id}:flag": {
+      "post": {
+        "tags": [
+          "lms"
+        ],
+        "summary": "Flag an announcement so the user can find it again, or take its flag off.",
+        "description": "Flags stay in the app: nothing changes on the platform. The flagged ones\nare listed by lms.flag.list.",
+        "operationId": "lmsFlagSet",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          },
+          {
+            "personalAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Course id (must be linked)",
+              "title": "Course Id"
+            },
+            "description": "Course id (must be linked)"
+          },
+          {
+            "name": "announcement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The announcement's ref (announcement:<id>) or its external id",
+              "title": "Announcement Id"
+            },
+            "description": "The announcement's ref (announcement:<id>) or its external id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnouncementFlagInputBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourseAnnouncement"
                 }
               }
             }
@@ -22468,6 +22468,19 @@
               }
             ],
             "description": "Repeat; needs a due date"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location",
+            "description": "Where it happens (a room)"
           }
         },
         "type": "object",

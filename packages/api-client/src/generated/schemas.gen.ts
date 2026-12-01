@@ -1069,6 +1069,19 @@ export const AnnouncementTaskInputBodySchema = {
                 }
             ],
             description: 'Repeat; needs a due date'
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'Where it happens (a room)'
         }
     },
     type: 'object',

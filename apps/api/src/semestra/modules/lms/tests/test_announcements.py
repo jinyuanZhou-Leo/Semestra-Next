@@ -236,10 +236,14 @@ async def test_a_todo_made_from_an_announcement(api: Api, fake: FakeProvider, cl
     task = await api.call(
         "POST",
         f"/courses/{course}/lms/announcements/n1:task",
-        json={"title": "Calculator for the midterm", "due_date": "2026-12-10"},
+        json={
+            "title": "Calculator for the midterm",
+            "due_date": "2026-12-10",
+            "location": "EX 100",
+        },
     )
-    assert (task["title"], task["course_id"], task["due_date"]) == (
-        "Calculator for the midterm", course, "2026-12-10",
+    assert (task["title"], task["course_id"], task["due_date"], task["location"]) == (
+        "Calculator for the midterm", course, "2026-12-10", "EX 100",
     )  # fmt: skip
     # One per announcement: asked again, the same to-do.
     again = await api.call(
@@ -269,6 +273,39 @@ async def test_a_todo_made_from_an_announcement(api: Api, fake: FakeProvider, cl
     made = (await _listed(api, course))["n2"]["task_id"]
     await api.call("DELETE", f"/tasks/{made}")
     assert (await _listed(api, course))["n2"]["task_id"] is None
+
+
+async def test_each_program_has_its_own_todo_for_an_announcement(
+    api: Api, fake: FakeProvider, clock: Clock
+):
+    # The same LMS course linked in two Programs: its announcement is two announcements.
+    board = Board(fake)
+    first, _, course_a = await _course(api)
+    second = await api.program()
+    term = await api.term(second)
+    connection = (await api.call("GET", "/lms/connections"))["items"][0]["id"]
+    await api.bind(second, connection)
+    course_b = await api.course(second, term)
+    await api.link(course_b, "101")
+    board.post("n1", "Bring a calculator", clock.now)
+    await api.sync(first)
+    await api.sync(second)
+
+    made = await api.call(
+        "POST", f"/courses/{course_a}/lms/announcements/n1:task", json={"title": "Calculator"}
+    )
+    assert (await _listed(api, course_b))["n1"]["task_id"] is None
+    other = await api.call(
+        "POST", f"/courses/{course_b}/lms/announcements/n1:task", json={"title": "In B"}
+    )
+    assert (other["id"] != made["id"], other["course_id"], other["title"]) == (
+        True, course_b, "In B",
+    )  # fmt: skip
+    for program, task, course in ((first, made, course_a), (second, other, course_b)):
+        out = await api.call("GET", f"/programs/{program}/lms/announcement-tasks")
+        assert out["items"] == [
+            {"task_id": task["id"], "course_id": course, "announcement_id": "n1"}
+        ]
 
 
 async def test_links_and_attachments_open_what_the_app_has(

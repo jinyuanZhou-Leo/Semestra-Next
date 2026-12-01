@@ -689,22 +689,6 @@
       "plugin_id": null
     },
     {
-      "name": "lms__announcement__flag",
-      "capability": "lms.announcement.flag",
-      "module": "lms",
-      "effect": "write",
-      "summary": "Flag an announcement so the user can find it again, or take its flag off.",
-      "plugin_id": null
-    },
-    {
-      "name": "lms__announcement__flagged",
-      "capability": "lms.announcement.flagged",
-      "module": "lms",
-      "effect": "read",
-      "summary": "The announcements the user flagged to find again, in a Program, term or course.",
-      "plugin_id": null
-    },
-    {
       "name": "lms__assignment__bind",
       "capability": "lms.assignment.bind",
       "module": "lms",
@@ -790,6 +774,22 @@
       "module": "lms",
       "effect": "write",
       "summary": "Save a file of a linked course on the LMS (Canvas) in Semestra (the course's files).",
+      "plugin_id": null
+    },
+    {
+      "name": "lms__flag__list",
+      "capability": "lms.flag.list",
+      "module": "lms",
+      "effect": "read",
+      "summary": "The announcements the user flagged to find again, in a Program, term or course.",
+      "plugin_id": null
+    },
+    {
+      "name": "lms__flag__set",
+      "capability": "lms.flag.set",
+      "module": "lms",
+      "effect": "write",
+      "summary": "Flag an announcement so the user can find it again, or take its flag off.",
       "plugin_id": null
     },
     {

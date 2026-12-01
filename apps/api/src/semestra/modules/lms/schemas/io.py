@@ -33,7 +33,7 @@ from semestra.modules.lms.schemas.dto import (
     SubmissionDetail,
     WebUrl,
 )
-from semestra.modules.tasks.schemas import Priority, Repeat, Title
+from semestra.modules.tasks.schemas import Location, Priority, Repeat, Title
 
 ExternalId = Annotated[str, Field(min_length=1, max_length=200)]
 
@@ -793,6 +793,7 @@ class AnnouncementTaskInput(BaseModel):
     priority: Priority | None = Field(default=None, description="Omit for the Program's default")
     flagged: bool = Field(default=False, description="Flag the to-do")
     repeat: Repeat | None = Field(default=None, description="Repeat; needs a due date")
+    location: Location | None = Field(default=None, description="Where it happens (a room)")
 
 
 class AnnouncementTask(BaseModel):

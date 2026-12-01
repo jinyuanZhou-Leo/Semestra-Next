@@ -488,10 +488,10 @@ async def announcement_mark_read(ctx: Ctx, inp: AnnouncementReadInput) -> Course
 
 
 @capability(
-    name="lms.announcement.flag",
+    name="lms.flag.set",
     summary="Flag an announcement so the user can find it again, or take its flag off.",
-    description="""Flags are the app's own; the {lms} is not changed. The user's flagged
-announcements are listed by lms.announcement.flagged.""",
+    description="""Flags stay in the app: nothing changes on the platform. The flagged ones
+are listed by lms.flag.list.""",
     effect="write",
     http=Http("POST", "/courses/{course_id}/lms/announcements/{announcement_id}:flag"),
     preview=announcements.preview_flag,
@@ -502,7 +502,7 @@ async def announcement_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> CourseAnnou
 
 
 @capability(
-    name="lms.announcement.flagged",
+    name="lms.flag.list",
     summary="The announcements the user flagged to find again, in a Program, term or course.",
     description="""Most recently flagged first. Read one in full with lms.content.read.""",
     effect="read",

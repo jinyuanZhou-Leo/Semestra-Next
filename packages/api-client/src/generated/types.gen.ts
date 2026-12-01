@@ -616,6 +616,12 @@ export type AnnouncementTaskInputBody = {
      * Repeat; needs a due date
      */
     repeat?: Repeat | null;
+    /**
+     * Location
+     *
+     * Where it happens (a room)
+     */
+    location?: string | null;
 };
 
 /**
@@ -22980,89 +22986,6 @@ export type LmsAnnouncementFindChangesResponses = {
 
 export type LmsAnnouncementFindChangesResponse = LmsAnnouncementFindChangesResponses[keyof LmsAnnouncementFindChangesResponses];
 
-export type LmsAnnouncementFlagData = {
-    body: AnnouncementFlagInputBody;
-    path: {
-        /**
-         * Course Id
-         *
-         * Course id (must be linked)
-         */
-        course_id: string;
-        /**
-         * Announcement Id
-         *
-         * The announcement's ref (announcement:<id>) or its external id
-         */
-        announcement_id: string;
-    };
-    query?: never;
-    url: '/courses/{course_id}/lms/announcements/{announcement_id}:flag';
-};
-
-export type LmsAnnouncementFlagErrors = {
-    /**
-     * Default Response
-     */
-    default: ErrorResponse;
-};
-
-export type LmsAnnouncementFlagError = LmsAnnouncementFlagErrors[keyof LmsAnnouncementFlagErrors];
-
-export type LmsAnnouncementFlagResponses = {
-    /**
-     * Successful Response
-     */
-    200: CourseAnnouncement;
-};
-
-export type LmsAnnouncementFlagResponse = LmsAnnouncementFlagResponses[keyof LmsAnnouncementFlagResponses];
-
-export type LmsAnnouncementFlaggedData = {
-    body?: never;
-    path: {
-        /**
-         * Program Id
-         *
-         * Program id
-         */
-        program_id: string;
-    };
-    query?: {
-        /**
-         * Course Id
-         *
-         * Only this course
-         */
-        course_id?: string | null;
-        /**
-         * Term Id
-         *
-         * Only this term's courses
-         */
-        term_id?: string | null;
-    };
-    url: '/programs/{program_id}/lms/announcements/flagged';
-};
-
-export type LmsAnnouncementFlaggedErrors = {
-    /**
-     * Default Response
-     */
-    default: ErrorResponse;
-};
-
-export type LmsAnnouncementFlaggedError = LmsAnnouncementFlaggedErrors[keyof LmsAnnouncementFlaggedErrors];
-
-export type LmsAnnouncementFlaggedResponses = {
-    /**
-     * Successful Response
-     */
-    200: LmsFlaggedList;
-};
-
-export type LmsAnnouncementFlaggedResponse = LmsAnnouncementFlaggedResponses[keyof LmsAnnouncementFlaggedResponses];
-
 export type LmsAnnouncementListData = {
     body?: never;
     path: {
@@ -24314,6 +24237,89 @@ export type LmsFileSearchResponses = {
 };
 
 export type LmsFileSearchResponse = LmsFileSearchResponses[keyof LmsFileSearchResponses];
+
+export type LmsFlagListData = {
+    body?: never;
+    path: {
+        /**
+         * Program Id
+         *
+         * Program id
+         */
+        program_id: string;
+    };
+    query?: {
+        /**
+         * Course Id
+         *
+         * Only this course
+         */
+        course_id?: string | null;
+        /**
+         * Term Id
+         *
+         * Only this term's courses
+         */
+        term_id?: string | null;
+    };
+    url: '/programs/{program_id}/lms/announcements/flagged';
+};
+
+export type LmsFlagListErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type LmsFlagListError = LmsFlagListErrors[keyof LmsFlagListErrors];
+
+export type LmsFlagListResponses = {
+    /**
+     * Successful Response
+     */
+    200: LmsFlaggedList;
+};
+
+export type LmsFlagListResponse = LmsFlagListResponses[keyof LmsFlagListResponses];
+
+export type LmsFlagSetData = {
+    body: AnnouncementFlagInputBody;
+    path: {
+        /**
+         * Course Id
+         *
+         * Course id (must be linked)
+         */
+        course_id: string;
+        /**
+         * Announcement Id
+         *
+         * The announcement's ref (announcement:<id>) or its external id
+         */
+        announcement_id: string;
+    };
+    query?: never;
+    url: '/courses/{course_id}/lms/announcements/{announcement_id}:flag';
+};
+
+export type LmsFlagSetErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type LmsFlagSetError = LmsFlagSetErrors[keyof LmsFlagSetErrors];
+
+export type LmsFlagSetResponses = {
+    /**
+     * Successful Response
+     */
+    200: CourseAnnouncement;
+};
+
+export type LmsFlagSetResponse = LmsFlagSetResponses[keyof LmsFlagSetResponses];
 
 export type LmsFolderGetData = {
     body?: never;
