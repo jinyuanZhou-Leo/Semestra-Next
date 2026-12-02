@@ -3,6 +3,12 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.10.1 (2026-12-02)
+
+### Fixed
+
+- **General:** The sign-in page loads faster.
+
 ## 2.10.0 (2026-12-02)
 
 ### New
