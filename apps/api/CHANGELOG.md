@@ -1,5 +1,34 @@
 # @semestra/api
 
+## 2.10.0
+
+### Minor Changes
+
+- b18646d: <!-- area: canvas -->
+  <!-- en -->
+  Flag important announcements, search them, and add one to your to-dos.
+  <!-- zh -->
+  重要公告可以标记、搜索，也可以一键加入待办。
+- 11f001a: <!-- area: sem -->
+  <!-- en -->
+  Sem no longer stops after a fixed number of actions, so long tasks such as setting up a whole term can finish in one go.
+  <!-- zh -->
+  Sem 不再在执行固定数量的操作后停下，整个学期的设置这类长任务可以一次完成。
+- e4a48f9: <!-- area: tasks -->
+  <!-- en -->
+  Tasks can have a location, such as an exam room, which also syncs with Apple Reminders.
+  <!-- zh -->
+  待办可以记录地点（如考场），并与 Apple 提醒事项同步。
+
+### Patch Changes
+
+- e7243b1: <!-- area: imports -->
+  <!-- improved -->
+  <!-- en -->
+  Import reviews are a simpler list grouped by course: click any value to see the words it was read from and change it.
+  <!-- zh -->
+  导入审核改为按课程分组的简洁列表，点任意一个值即可查看它出自原文的哪句话并直接修改。
+
 ## 2.9.0
 
 ### Minor Changes

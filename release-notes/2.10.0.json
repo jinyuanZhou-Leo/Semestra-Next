@@ -1,0 +1,79 @@
+{
+  "version": "2.10.0",
+  "date": "2026-12-02",
+  "level": "minor",
+  "items": [
+    {
+      "kind": "new",
+      "area": "sem",
+      "en": "Sem no longer stops after a fixed number of actions, so long tasks such as setting up a whole term can finish in one go.",
+      "zh": "Sem 不再在执行固定数量的操作后停下，整个学期的设置这类长任务可以一次完成。"
+    },
+    {
+      "kind": "new",
+      "area": "sem",
+      "en": "Routines: have Sem run a prompt on a schedule or when something happens in your courses, choose what each routine may do on its own, start from ready-made presets, and get notified of the result.",
+      "zh": "新增自动任务：让 Sem 按时或在课程有新动态时运行你的指令，可为每个任务设定权限，可从预设快速添加，并通知你结果。"
+    },
+    {
+      "kind": "new",
+      "area": "tasks",
+      "en": "Text pasted into a new task is now read and reviewed right in the task list, and everything with a date becomes a new task.",
+      "zh": "粘贴到新待办的文字现在直接在待办列表里读取和核对，读出的带日期内容都会成为新的待办。"
+    },
+    {
+      "kind": "new",
+      "area": "tasks",
+      "en": "Tasks can have a location, such as an exam room, which also syncs with Apple Reminders.",
+      "zh": "待办可以记录地点（如考场），并与 Apple 提醒事项同步。"
+    },
+    {
+      "kind": "new",
+      "area": "files",
+      "en": "Search within the current folder, or widen it to the whole course or term.",
+      "zh": "文件搜索可以限定在当前文件夹内，也可以扩大到整门课程或整个学期。"
+    },
+    {
+      "kind": "new",
+      "area": "canvas",
+      "en": "Reading announcements for date changes is now a routine you can see, turn off and limit to some courses; failed reads can be run again.",
+      "zh": "识别公告中的日期变化改为一个自动任务：可以查看运行记录、关闭，或只读取部分课程的公告；读取失败的可以重新运行。"
+    },
+    {
+      "kind": "new",
+      "area": "canvas",
+      "en": "Flag important announcements, search them, and add one to your to-dos.",
+      "zh": "重要公告可以标记、搜索，也可以一键加入待办。"
+    },
+    {
+      "kind": "improved",
+      "area": "imports",
+      "en": "Import reviews are a simpler list grouped by course: click any value to see the words it was read from and change it.",
+      "zh": "导入审核改为按课程分组的简洁列表，点任意一个值即可查看它出自原文的哪句话并直接修改。"
+    },
+    {
+      "kind": "improved",
+      "area": "ai",
+      "en": "The monthly AI limit now covers every paid AI request. Once it's reached, each AI feature says so and links to the limit setting.",
+      "zh": "每月 AI 上限现在涵盖所有付费 AI 调用。达到上限后，各 AI 功能会给出提示，并可直接前往上限设置。"
+    },
+    {
+      "kind": "fixed",
+      "area": "general",
+      "en": "Reordering pages in the manage dialog no longer makes the list jump.",
+      "zh": "在管理页面对话框中调整顺序时，列表不再跳动。"
+    },
+    {
+      "kind": "fixed",
+      "area": "overview",
+      "en": "\"Add card\" previews every size of a card, including the habit tracker.",
+      "zh": "“添加卡片”中每个尺寸都显示实时预览，习惯打卡也有预览。"
+    },
+    {
+      "kind": "fixed",
+      "area": "imports",
+      "en": "Importing something you have already imported, unchanged, now says there is nothing new instead of reporting that it couldn't be read.",
+      "zh": "再次导入已导入且没有变化的内容时，现在提示没有新内容，不再误报读取失败。"
+    }
+  ]
+}
