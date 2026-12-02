@@ -62,13 +62,17 @@ export function useSaveNav(kind: ScopeKind) {
   return useCallback(
     async (next: { order: string[]; hidden: string[] }) => {
       const { queryKey } = navOptions(kind)
-      let previous: Nav
-      try {
-        // A change made before the stored nav has loaded must still keep its other ids.
-        previous = await queryClient.ensureQueryData(navOptions(kind))
-      } catch (err) {
-        toastError(err)
-        return
+      // With the nav already cached the update below runs before the first await, so the tabs
+      // follow in the same event as the drop. A change made before the stored nav has loaded must
+      // still keep its other ids.
+      let previous = queryClient.getQueryData<Nav>(queryKey)
+      if (!previous) {
+        try {
+          previous = await queryClient.ensureQueryData(navOptions(kind))
+        } catch (err) {
+          toastError(err)
+          return
+        }
       }
       const keep = (ids: readonly string[] | undefined, shown: readonly string[]) =>
         (ids ?? []).filter((id) => !shown.includes(id))

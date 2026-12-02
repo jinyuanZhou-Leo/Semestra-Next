@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { File } from 'lucide-react'
@@ -11,7 +12,7 @@ import { openCommandPalette } from './commands'
 import { CommandCenter } from './commands/CommandCenter'
 import type { ModuleManifest, Scope } from './extensions'
 import { CardGrid } from './host/CardGrid'
-import { orderPages, useSaveNav } from './host/nav'
+import { navOptions, orderPages, useSaveNav } from './host/nav'
 import { PageHeader } from './host/PageHeader'
 import { ScopeNav } from './host/ScopeNav'
 import { StatusBar, visibleJobs } from './host/StatusBar'
@@ -396,6 +397,40 @@ test('hiding a page from Manage pages saves it for the scope type', async () => 
   const dialog = await screen.findByRole('dialog', { name: 'Manage pages' })
   await user.click(within(dialog).getByRole('switch', { name: 'Show Background tasks' }))
   await waitFor(() => expect(saved).toEqual({ order: ['template'], hidden: ['template'] }))
+})
+
+test('a saved nav order is in the cache before the save reaches the server', async () => {
+  let release!: () => void
+  const saving = { promise: new Promise<void>((r) => (release = r)), resolve: () => release() }
+  server.use(
+    http.get(`${API}/layouts/nav/term`, () =>
+      HttpResponse.json({ scope_type: 'term', order: ['a', 'b'], hidden: [] }),
+    ),
+    http.put(`${API}/layouts/nav/term`, async ({ request }) => {
+      await saving.promise
+      return HttpResponse.json({ scope_type: 'term', ...((await request.json()) as object) })
+    }),
+  )
+  const handle: { save?: ReturnType<typeof useSaveNav> } = {}
+  function Saver() {
+    const save = useSaveNav('term')
+    useEffect(() => {
+      handle.save = save
+    })
+    return null
+  }
+  const { queryClient } = renderWithRouter(<Saver />)
+  await queryClient.ensureQueryData(navOptions('term'))
+  // No await in between: tabs reading the cache must follow in the same event as the drop.
+  let done: Promise<unknown> | undefined
+  act(() => {
+    done = handle.save!({ order: ['b', 'a'], hidden: [] })
+  })
+  expect(queryClient.getQueryData<{ order: string[] }>(navOptions('term').queryKey)?.order).toEqual(
+    ['b', 'a'],
+  )
+  saving.resolve()
+  await done
 })
 
 test('a page change made before the stored nav loads keeps the ids it does not show', async () => {

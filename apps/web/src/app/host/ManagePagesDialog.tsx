@@ -16,7 +16,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { usePendingOrder } from '@/lib/pending-order'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -134,26 +134,14 @@ export function ManagePagesDialogView({
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
-  // The dropped order is shown at once, in the same render that ends the drag, until the save
-  // settles: the saved order reaches `pages` a moment later, and without this the row would snap
-  // back to where it was and then jump. Only the latest drop clears it.
-  const [pending, setPending] = useState<string[] | null>(null)
-  const latest = useRef(0)
-  const shown = pending ? pending.flatMap((id) => pages.filter((p) => p.id === id)) : pages
+  const { shown, reorder } = usePendingOrder(pages, (p) => p.id)
   const ids = shown.map((p) => p.id)
   const hiddenIds = ids.filter((id) => hidden.has(id))
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return
     const order = arrayMove(ids, ids.indexOf(String(active.id)), ids.indexOf(String(over.id)))
-    setPending(order)
-    latest.current += 1
-    const request = latest.current
-    void onSave({ order, hidden: hiddenIds })
-      .catch(() => {})
-      .finally(() => {
-        if (latest.current === request) setPending(null)
-      })
+    reorder(order, (next) => onSave({ order: next, hidden: hiddenIds }))
   }
   const setVisible = (id: string, visible: boolean) =>
     void onSave({
