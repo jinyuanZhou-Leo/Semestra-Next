@@ -16,6 +16,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical } from 'lucide-react'
+import { usePendingOrder } from '@/lib/pending-order'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -124,7 +125,7 @@ export function ManagePagesDialogView({
 }: {
   pages: readonly PageContribution[]
   hidden: ReadonlySet<string>
-  onSave: (next: { order: string[]; hidden: string[] }) => unknown
+  onSave: (next: { order: string[]; hidden: string[] }) => Promise<unknown>
   description: string
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -133,13 +134,14 @@ export function ManagePagesDialogView({
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
-  const ids = pages.map((p) => p.id)
+  const { shown, reorder } = usePendingOrder(pages, (p) => p.id)
+  const ids = shown.map((p) => p.id)
   const hiddenIds = ids.filter((id) => hidden.has(id))
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return
     const order = arrayMove(ids, ids.indexOf(String(active.id)), ids.indexOf(String(over.id)))
-    void onSave({ order, hidden: hiddenIds })
+    reorder(order, (next) => onSave({ order: next, hidden: hiddenIds }))
   }
   const setVisible = (id: string, visible: boolean) =>
     void onSave({
@@ -157,7 +159,7 @@ export function ManagePagesDialogView({
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
             <ul className="-mx-2 space-y-0.5">
-              {pages.map((page) => (
+              {shown.map((page) => (
                 <PageRow
                   key={page.id}
                   page={page}

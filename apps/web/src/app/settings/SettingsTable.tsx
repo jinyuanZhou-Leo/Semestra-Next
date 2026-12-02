@@ -26,7 +26,8 @@ import {
   useTable,
 } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, GripVertical, MoreHorizontal } from 'lucide-react'
-import { createContext, type ReactNode, use, useRef, useState } from 'react'
+import { createContext, type ReactNode, use } from 'react'
+import { usePendingOrder } from '@/lib/pending-order'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -114,17 +115,12 @@ export function SettingsTable<T extends RowData>({
   const columnClassName = fill
     ? { ...classes, [fill]: cn('w-full max-w-0', classes[fill]) }
     : classes
-  const [pending, setPending] = useState<string[] | null>(null)
-  // Only the latest reorder clears the shown order, so a second drag made while the first is
-  // still saving does not flash back to the server's order.
-  const latest = useRef(0)
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
-  const rows = pending
-    ? pending.flatMap((id) => data.filter((row) => getRowId(row) === id))
-    : [...data]
+  const { shown, reorder: showOrder } = usePendingOrder(data, getRowId)
+  const rows = [...shown]
   const ids = rows.map(getRowId)
   const table = useTable({ features: settingsTableFeatures, columns, data: rows, getRowId })
   if (import.meta.env.DEV && fill && !table.getAllLeafColumns().some((c) => c.id === fill)) {
@@ -132,17 +128,9 @@ export function SettingsTable<T extends RowData>({
   }
 
   const reorder = (next: string[]) => {
-    if (!onReorder) return
-    setPending(next)
-    latest.current += 1
-    const request = latest.current
-    void onReorder(next)
-      // A failed save is already reported by the caller's `onError`; the rows go back to the
-      // server's order.
-      .catch(() => {})
-      .finally(() => {
-        if (latest.current === request) setPending(null)
-      })
+    // A failed save is already reported by the caller's `onError`; the rows go back to the
+    // server's order.
+    if (onReorder) showOrder(next, onReorder)
   }
   const move = (id: string, by: -1 | 1) => {
     const from = ids.indexOf(id)
