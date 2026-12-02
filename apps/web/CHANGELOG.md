@@ -1,5 +1,16 @@
 # @semestra/web
 
+## 2.10.1
+
+### Patch Changes
+
+- dc7763e: <!-- area: general -->
+  <!-- en -->
+  The sign-in page loads faster.
+  <!-- zh -->
+  登录页加载更快。
+- @semestra/api-client@2.10.1
+
 ## 2.10.0
 
 ### Minor Changes

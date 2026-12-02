@@ -1,0 +1,13 @@
+{
+  "version": "2.10.1",
+  "date": "2026-12-02",
+  "level": "patch",
+  "items": [
+    {
+      "kind": "fixed",
+      "area": "general",
+      "en": "The sign-in page loads faster.",
+      "zh": "登录页加载更快。"
+    }
+  ]
+}
