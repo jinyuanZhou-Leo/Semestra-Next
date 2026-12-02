@@ -110,7 +110,8 @@ def _add_source_items(
         added = extraction.from_timetable(timetable, context, builder, source)
     elif row.source_meta.get("only") == "dates":
         found = extraction.SyllabusExtraction.model_validate(reading)
-        added = extraction.from_dates(found, context, builder, source)
+        pasted = build.pasted_into(row.source_meta) is not None
+        added = extraction.from_dates(found, context, builder, source, pasted=pasted)
     else:
         syllabus = extraction.SyllabusExtraction.model_validate(reading)
         added = extraction.from_syllabus(syllabus, context, builder, source)
