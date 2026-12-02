@@ -470,3 +470,11 @@ def written_source_kind(type_: str, session_kind: str) -> str:
     if type_ == "task":
         return {"lms": "lms", "agent": "agent"}.get(session_kind, "syllabus")
     return "syllabus" if session_kind in _READ_KINDS else session_kind
+
+
+def pasted_into(source_meta: dict[str, Any]) -> dict[str, Any] | None:
+    """Where the text of an import was pasted into a new to-do (`source_meta.pasted`, set only by
+    the app's to-do list, M05 §5.1), or None for any other import: what it reads are all new
+    to-dos there."""
+    pasted = source_meta.get("pasted")
+    return pasted if isinstance(pasted, dict) else None

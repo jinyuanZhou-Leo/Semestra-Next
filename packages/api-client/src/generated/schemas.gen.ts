@@ -16327,6 +16327,54 @@ export const PasswordResetVerifyInSchema = {
     title: 'PasswordResetVerifyIn'
 } as const;
 
+export const PastedIntoSchema = {
+    properties: {
+        page: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/PastedPage'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The to-do page it was pasted on: the app goes back there'
+        },
+        list_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'List Id',
+            description: 'The to-do list it was pasted in: its to-dos are added to it'
+        },
+        card_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Card Id',
+            description: 'The board card it was pasted in: also reviewed there'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    title: 'PastedInto',
+    description: 'Where text pasted into a new to-do was pasted (M05 §5.1): the mark of that feature.'
+} as const;
+
 export const PastedPageSchema = {
     properties: {
         scope: {
@@ -21550,7 +21598,7 @@ export const SourceOptionsSchema = {
                 }
             ],
             title: 'Only',
-            description: 'course_info keeps just the field changes of the target course; dates (text and syllabus) reads just the deadlines and dated events, as to-dos'
+            description: 'course_info keeps just the field changes of the target course; dates (text and syllabus) reads just the deadlines (as to-dos) and dated events'
         },
         keep_files: {
             type: 'boolean',
@@ -21558,44 +21606,16 @@ export const SourceOptionsSchema = {
             description: 'false does not save an uploaded syllabus to the course files',
             default: true
         },
-        card_id: {
+        pasted: {
             anyOf: [
                 {
-                    type: 'string',
-                    maxLength: 64,
-                    minLength: 1
+                    $ref: '#/components/schemas/PastedInto'
                 },
                 {
                     type: 'null'
                 }
             ],
-            title: 'Card Id',
-            description: 'The board card text pasted into a new to-do was imported from: the app reviews it there as well as on its to-do page'
-        },
-        list_id: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 64,
-                    minLength: 1
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'List Id',
-            description: 'The to-do list text pasted into a new to-do was imported from: its to-dos are added to that list'
-        },
-        page: {
-            anyOf: [
-                {
-                    $ref: '#/components/schemas/PastedPage'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            description: 'The to-do page text pasted into a new to-do was imported from: the app goes back there to review it'
+            description: 'Only the app\'s to-do list sets this: text pasted into a new to-do, read for its dates (with `only: dates`) as new to-dos of where it was pasted. Never set it otherwise'
         }
     },
     additionalProperties: false,

@@ -123,7 +123,14 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
         ref = build.shared_source_ref(item.type, item.data, "", _course_id(item.data))
         wanted[item.type][ref] = index
     found: dict[int, NewItem | None] = {}  # None: nothing would change
-    if wanted["task"] and deps.has_capability("tasks.item.query"):
+    # Text pasted into a new to-do (M05 §5.1) always makes new to-dos: a "Quiz" pasted again is
+    # another quiz, never a change of the to-do an earlier paste or import made. One that an
+    # earlier import wrote as an event (the syllabus's midterm) is still that event, moved.
+    pasted = build.pasted_into(row.source_meta) is not None
+    if pasted:
+        for ref, index in wanted["task"].items():
+            wanted["event"].setdefault(ref, index)
+    elif wanted["task"] and deps.has_capability("tasks.item.query"):
         page = await deps.call(
             ctx,
             "tasks.item.query",
@@ -154,12 +161,6 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
                 if changes
                 else None
             )
-    # Text pasted into the to-do list reads everything as to-dos (M05 §5.1); one that an earlier
-    # import wrote as an event (the syllabus's midterm) is still that event, moved.
-    if row.source_meta.get("only") == "dates":
-        for ref, index in wanted["task"].items():
-            if index not in found:
-                wanted["event"].setdefault(ref, index)
     if wanted["event"] and deps.has_capability("schedule.event.list"):
         listed = await deps.call(
             ctx,

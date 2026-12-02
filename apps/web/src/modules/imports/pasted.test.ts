@@ -10,17 +10,17 @@ const session = (source_meta: Record<string, unknown>) => ({
 
 test('a pasted text is reviewed back on the page it was pasted on', () => {
   // Pasted in the Program's list with a course picked: back to the Program's list.
-  expect(pastedPage(session({ page: { scope: 'program', id: 'p1' } }))).toMatchObject({
+  expect(pastedPage(session({ pasted: { page: { scope: 'program', id: 'p1' } } }))).toMatchObject({
     to: '/p/$programId/$page',
     params: { programId: 'p1', page: 'tasks' },
     hash: 'pasted-s1',
   })
-  expect(pastedPage(session({ page: { scope: 'term', id: 't1' } }))).toMatchObject({
+  expect(pastedPage(session({ pasted: { page: { scope: 'term', id: 't1' } } }))).toMatchObject({
     to: '/p/$programId/t/$termId/$page',
     params: { termId: 't1' },
   })
   // A card's (no page): its course's list.
-  expect(pastedPage(session({}))).toMatchObject({
+  expect(pastedPage(session({ pasted: {} }))).toMatchObject({
     to: '/p/$programId/c/$courseId/$page',
     params: { courseId: 'c1' },
   })

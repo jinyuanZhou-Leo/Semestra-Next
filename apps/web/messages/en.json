@@ -3934,6 +3934,7 @@
   "routines_reason_busy": "Sem was busy with your other conversations",
   "routines_reason_no_model": "no model was available",
   "routines_reason_interrupted": "it was interrupted",
+  "routines_reason_time_limit": "it ran for the one-hour maximum",
   "routines_run_header": "Routine · {title} · {when}",
   "routines_previous": "Previous result · {when}",
   "error_agent_routine_limit": "You can have at most {limit} routines on across all your Programs ({elsewhere} in other Programs).",

@@ -460,7 +460,7 @@ def _dated_items(
 ) -> None:
     """Dated items, of a syllabus or of a text (`only: dates`), by one set of rules: deadlines
     become tasks, "no class" days cancel the meetings of the same import, the rest are events.
-    Text pasted into the to-do list (`all_tasks`) is read as to-dos only: everything dated is a
+    Text pasted into a new to-do (`all_tasks`) is read as to-dos only: everything dated is a
     task, due when it happens, and a "no class" day is left out.
     One that is an assessment of this import (`titles`) is skipped; a task that is an
     assessment of its course already comes unchecked: that assessment has its own task."""
@@ -556,10 +556,16 @@ COURSE_MATCH = 0.85
 
 
 def from_dates(
-    ext: SyllabusExtraction, ctx: BuildContext, builder: Builder, source: dict[str, str | None]
+    ext: SyllabusExtraction,
+    ctx: BuildContext,
+    builder: Builder,
+    source: dict[str, str | None],
+    *,
+    pasted: bool = False,
 ) -> int:
     """The dated items of a text or document read for its dates only (M08 §4.4, `only: dates`),
-    each of the course it names: to-dos, since that is where such text is pasted (M05 §5.1)."""
+    by the syllabus's rules, each of the course it names. Text pasted into a new to-do
+    (`pasted`, M05 §5.1) is read as to-dos only, since that is where it was pasted."""
     before = len(builder.items)
     _dated_items(
         ext.important_dates,
@@ -568,7 +574,7 @@ def from_dates(
         source,
         lambda d: _dated_course(d, ctx),
         set(),
-        all_tasks=True,
+        all_tasks=pasted,
     )
     return len(builder.items) - before
 
