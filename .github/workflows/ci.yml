@@ -136,6 +136,8 @@ jobs:
       - run: pnpm install --frozen-lockfile --filter "@semestra/web..."
       - run: pnpm --filter @semestra/web lint
       - run: pnpm --filter @semestra/web typecheck
+      # The production build, for its checks: the sign-in page's JS budget (vite.config.ts).
+      - run: pnpm --filter @semestra/web exec vite build
       # PRs run the tests that import the changed files (`vitest related`); main runs everything.
       - name: vitest
         env:

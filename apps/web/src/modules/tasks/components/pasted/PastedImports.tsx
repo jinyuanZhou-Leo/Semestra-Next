@@ -6,10 +6,9 @@ import {
   pastedCard,
   pastedInScope,
   type PastedScope,
-  startingInScope,
-  useStartingPastes,
 } from '@/modules/imports/pasted'
 import { useImportSession } from '@/modules/imports/queries'
+import { startingInScope, useStartingPastes } from '@/modules/imports/starting-paste'
 import { isReading } from '@/modules/imports/status'
 import { useUnfinishedImports } from '@/modules/imports/unfinished'
 import { m } from '@/paraglide/messages'
