@@ -4,10 +4,12 @@ A routine runs at set times (`schedule`) or when something happens (`event`), ex
 the two. Its runs can gather what happened (`trigger`) before they start. Reading new
 announcements for changed dates becomes a preset routine (M12 自动任务): the LMS account setting
 `read_announcements` and the announcements' `changes_state`/`changes_error` go. Each Program
-bound to a learning platform of a user who had the setting on (the default) gets that routine,
-on when the user has a chat model to run it (off otherwise, like a newly bound Program), and
-recorded as offered (`agent_preset_offers`) so a deleted one does not come back; announcements
-whose reading had failed become a failed run of it, which the user can run again.
+bound to a learning platform gets that routine, on when the user had the setting on (the
+default) and has a chat model to run it and fewer than 10 routines on (off otherwise, like a
+newly bound Program); a user who had turned the setting off keeps it until 0093 records the
+choice on the account. Each is recorded as offered (`agent_preset_offers`) so a deleted one
+does not come back; announcements whose reading had failed become a failed run of it, which the
+user can run again.
 
 A routine also gets what its runs may do on their own (`permission`, M12 自动任务 · 权限): the
 routines from before, the announcement one included, may prepare drafts for the user to review
@@ -213,18 +215,33 @@ def _announcement_routines() -> None:
         data = _data(raw)
         if "read_announcements" not in data:
             continue
-        if data.pop("read_announcements") is False:
+        if data["read_announcements"] is False:
+            # Kept for 0093, which records the choice on the account for Programs bound later.
             off.add(user_id)
+            continue
+        del data["read_announcements"]
         conn.execute(
             sa.text("UPDATE settings_values SET data = :data WHERE id = :id"),
             {"data": json.dumps(data), "id": row_id},
         )
     locales = dict(conn.execute(sa.text("SELECT id, locale FROM auth_users")).all())
     bindings = conn.execute(sa.text("SELECT user_id, program_id FROM lms_program_bindings")).all()
+    # The routines already on per account: at most 10 are (M12 自动任务).
+    on = dict(
+        conn.execute(
+            sa.text(
+                "SELECT user_id, COUNT(*) FROM agent_routines WHERE enabled = 1 GROUP BY user_id"
+            )
+        ).all()
+    )
     by_program: dict[str, str] = {}
     for user_id, program_id in bindings:
-        if user_id in off:
-            continue
+        # Added off for a user who had turned reading announcements off, or without a model.
+        enabled = user_id not in off and (chat is None or user_id in chat)
+        if enabled and on.get(user_id, 0) >= 10:
+            enabled = False
+        if enabled:
+            on[user_id] = on.get(user_id, 0) + 1
         locale = "zh-CN" if str(locales.get(user_id) or "").startswith("zh") else "en"
         title, skill, prompt = TEXTS[locale]
         routine_id = _new_id()
@@ -241,7 +258,7 @@ def _announcement_routines() -> None:
                 event={"kind": "announcement", "course_ids": None, "inbox": False, "lead": None},
                 preset="announcement_changes",
                 permission="draft",
-                enabled=chat is None or user_id in chat,
+                enabled=enabled,
                 next_run_at=None,
                 armed_at=now,
                 created_at=now,

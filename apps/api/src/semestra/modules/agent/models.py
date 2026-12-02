@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, Integer, String, text
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, Integer, String, false, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from semestra.core.db import Base, OwnedMixin, new_id
@@ -146,6 +146,9 @@ class AgentPreferences(Base):
     updated_at: Mapped[datetime] = mapped_column()
     # When Auto Dream last tidied the memories (`memory.dream`): at most once a day.
     memory_dreamed_at: Mapped[datetime | None] = mapped_column(default=None)
+    # The user had turned off reading announcements for changed dates (an LMS setting before it
+    # became the preset routine): that routine is added off to Programs bound later.
+    announcement_routine_off: Mapped[bool] = mapped_column(default=False, server_default=false())
 
 
 class AgentMemory(Base, OwnedMixin):

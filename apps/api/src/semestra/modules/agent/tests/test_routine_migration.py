@@ -1,6 +1,8 @@
-"""Upgrading to routines on events (migration 0088): reading announcements for changed dates
-becomes a routine the user can see, turn off and change, for the users who had it on; it is on
-only where a chat model can run it. Routines from before may prepare drafts."""
+"""Upgrading to routines on events (migrations 0088, 0093): reading announcements for changed
+dates becomes a routine the user can see, turn on or off and change; it is on only for the users
+who had it on, where a chat model can run it and the account has room among its routines on. A
+user who had turned it off keeps it off, also on Programs bound later. Routines from before may
+prepare drafts."""
 
 import json
 import sqlite3
@@ -20,8 +22,10 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
     cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
     command.upgrade(cfg, "0087")
     db = sqlite3.connect(path)  # foreign keys are off: only the rows read are needed
-    # zh: on by default; en: on, with another LMS setting; off: turned it off; none: no binding.
-    for user, locale in (("zh", "zh-CN"), ("en", "en"), ("off", None), ("none", None)):
+    # zh: on by default; en: on, with another LMS setting; off: turned it off; none: no binding;
+    # full: already has 10 routines on.
+    users = (("zh", "zh-CN"), ("en", "en"), ("off", None), ("none", None), ("full", None))
+    for user, locale in users:
         db.execute(
             "INSERT INTO auth_users (id, email, display_name, locale, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, '2026-01-01', '2026-01-01')",
@@ -37,7 +41,7 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
             "VALUES (?, ?, 'lms', 'account', '', ?, '2026-01-01', '2026-01-01')",
             (row_id, user, json.dumps(data)),
         )
-    for user, program in (("zh", "p-zh"), ("en", "p-en"), ("off", "p-off")):
+    for user, program in (("zh", "p-zh"), ("en", "p-en"), ("off", "p-off"), ("full", "p-full")):
         db.execute(
             "INSERT INTO lms_program_bindings (program_id, connection_id, user_id, created_at, "
             "updated_at) VALUES (?, 'c', ?, '2026-01-01', '2026-01-01')",
@@ -45,7 +49,12 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
         )
     # zh can chat (a provider that always does); en has a compatible endpoint with no model
     # chosen for chat, which cannot.
-    providers = (("ai-zh", "zh", "anthropic"), ("ai-en", "en", "openai_compatible"))
+    providers = (
+        ("ai-zh", "zh", "anthropic"),
+        ("ai-en", "en", "openai_compatible"),
+        ("ai-off", "off", "anthropic"),
+        ("ai-full", "full", "anthropic"),
+    )
     for provider, user, kind in providers:
         db.execute(
             "INSERT INTO ai_providers (id, kind, display_name, capabilities, enabled, user_id, "
@@ -59,6 +68,14 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
         '\'Plan my day\', \'[]\', \'{"kind": "daily", "time": "08:00"}\', 1, '
         "'2026-01-01', '2026-01-01')"
     )
+    for i in range(10):
+        db.execute(
+            'INSERT INTO agent_routines (id, user_id, program_id, title, prompt, "references", '
+            "schedule, enabled, created_at, updated_at) VALUES (?, 'full', 'p-full', 'Plan', "
+            '\'Plan my day\', \'[]\', \'{"kind": "daily", "time": "08:00"}\', 1, '
+            "'2026-01-01', '2026-01-01')",
+            (f"r-full-{i}",),
+        )
     db.execute(
         "INSERT INTO academics_courses (id, program_id, title, code, subject_code, credits, "
         "include_in_gpa, instructors, planned_terms, sort_order, user_id, created_at, "
@@ -88,6 +105,8 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
     ).fetchall()
     assert [(r[1], r[2], r[3], r[6], r[7], r[8]) for r in routines] == [
         ("en", "p-en", "Date changes in announcements", "announcement_changes", 0, "draft"),
+        ("full", "p-full", "Date changes in announcements", "announcement_changes", 0, "draft"),
+        ("off", "p-off", "Date changes in announcements", "announcement_changes", 0, "draft"),
         ("zh", "p-zh", "公告中的日期变化", "announcement_changes", 1, "draft"),
     ]
     assert db.execute("SELECT permission FROM agent_routines WHERE id = 'r-old'").fetchall() == [
@@ -97,6 +116,8 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
     offers = db.execute("SELECT user_id, program_id, preset FROM agent_preset_offers ORDER BY 1")
     assert offers.fetchall() == [
         ("en", "p-en", "announcement_changes"),
+        ("full", "p-full", "announcement_changes"),
+        ("off", "p-off", "announcement_changes"),
         ("zh", "p-zh", "announcement_changes"),
     ]
     assert all(json.loads(r[4])["kind"] == "announcement" and r[5] is None for r in routines)
@@ -106,7 +127,7 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
             'SELECT prompt, "references" FROM agent_routines WHERE preset IS NOT NULL '
             "ORDER BY user_id"
         ),
-        ("en", "zh-CN"),
+        ("en", "en", "en", "zh-CN"),
         strict=True,
     ):
         preset = preset_out(BY_ID["announcement_changes"], locale)
@@ -114,9 +135,13 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
         assert json.loads(references) == [r.model_dump() for r in preset.references]
     # What had failed to be read (not what the user ignored) is a failed run to run again.
     [run] = db.execute('SELECT routine_id, status, reason, "trigger" FROM agent_routine_runs')
-    assert run[:3] == (routines[1][0], "failed", "ai.provider_error")
+    assert run[:3] == (routines[3][0], "failed", "ai.provider_error")
     assert [t["ref"] for t in json.loads(run[3])] == ["announcement:n1"]
     settings = db.execute("SELECT user_id, data FROM settings_values ORDER BY user_id").fetchall()
     assert [(u, json.loads(d)) for u, d in settings] == [("en", {"sync_every": "1d"}), ("off", {})]
+    # The choice stays on the account for Programs bound later.
+    assert db.execute(
+        "SELECT user_id FROM agent_preferences WHERE announcement_routine_off = 1"
+    ).fetchall() == [("off",)]
     db.close()
     command.downgrade(cfg, "0087")
