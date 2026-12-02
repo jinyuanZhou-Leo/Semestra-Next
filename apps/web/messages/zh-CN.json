@@ -3932,6 +3932,7 @@
   "routines_reason_busy": "Sem 正忙于你的其他对话",
   "routines_reason_no_model": "没有可用的模型",
   "routines_reason_interrupted": "运行被中断",
+  "routines_reason_time_limit": "运行时间达到 1 小时上限",
   "routines_run_header": "自动任务 · {title} · {when}",
   "routines_previous": "上次结果 · {when}",
   "error_agent_routine_limit": "所有 Program 合计最多启用 {limit} 个自动任务（其他 Program 中有 {elsewhere} 个）。",
