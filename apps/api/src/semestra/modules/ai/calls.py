@@ -312,16 +312,14 @@ async def complete(
     source_module: str,
     source_ref: str | None = None,
     rasterize: Rasterize | None = None,
-    background: bool = False,
 ) -> Completion:
     """A chat completion. Raises `ai.not_configured` when nothing serves `purpose`, and
-    `ai.usage_limit_reached` once the month's cost reached the user's limit (`usage_limit.check`):
-    for work the user started, only at its first call; for `background` work (no one asked for
-    it just now: a sync's files, Auto Dream), at every call."""
+    `ai.usage_limit_reached` once the month's cost reached the user's limit
+    (`usage_limit.check`, before every call)."""
     resolved = await resolve_provider(ctx, purpose)
     return await complete_with(
         ctx, resolved, messages, source_module=source_module, source_ref=source_ref,
-        rasterize=rasterize, background=background,
+        rasterize=rasterize,
     )  # fmt: skip
 
 
@@ -334,13 +332,12 @@ async def complete_with(
     source_ref: str | None = None,
     rasterize: Rasterize | None = None,
     transcribe: bool = False,
-    background: bool = False,
 ) -> Completion:
     """`complete` with the provider already resolved (many calls in a row, e.g. OCR pages).
     With `transcribe` (copying what an image says), the model does not reason first
     (`_no_reasoning`), and a reply cut off at the output limit raises `ai.output_truncated`
     instead of passing for the whole answer."""
-    await usage_limit.check(ctx, resolved, background=background)
+    await usage_limit.check(ctx, resolved)
     prepared = await _prepare_messages(resolved, messages, rasterize)
     call = _Call(ctx, resolved, source_module, source_ref, time.monotonic(), prepared)
     history = convert.to_messages(prepared)
@@ -435,9 +432,8 @@ async def structured_with[T: BaseModel](
     source_ref: str | None = None,
     max_retries: int = 2,
     rasterize: Rasterize | None = None,
-    background: bool = False,
 ) -> tuple[T, Usage]:
-    await usage_limit.check(ctx, resolved, background=background)
+    await usage_limit.check(ctx, resolved)
     prepared = await _prepare_messages(resolved, messages, rasterize)
     call = _Call(ctx, resolved, source_module, source_ref, time.monotonic(), prepared)
     history = convert.to_messages(prepared)
@@ -464,12 +460,11 @@ async def structured[T: BaseModel](
     source_ref: str | None = None,
     max_retries: int = 2,
     rasterize: Rasterize | None = None,
-    background: bool = False,
 ) -> T:
     """The model's answer as a validated `schema` instance: the provider's native structured
     output where it has one, otherwise the schema in the prompt; invalid output is retried with
-    the validation errors shown to the model, then raises `ai.output_invalid`. `background` as
-    in `complete`."""
+    the validation errors shown to the model, then raises `ai.output_invalid`. The monthly limit
+    as in `complete`."""
     resolved = await resolve_provider(ctx, purpose)
     value, _ = await structured_with(
         ctx,
@@ -480,7 +475,6 @@ async def structured[T: BaseModel](
         source_ref=source_ref,
         max_retries=max_retries,
         rasterize=rasterize,
-        background=background,
     )
     return value
 
@@ -511,12 +505,11 @@ async def embed(
     source_module: str,
     query: bool = False,
     retry: bool = True,
-    background: bool = False,
 ) -> EmbeddingResult:
     """Vectors for `texts` with the user's embedding model; `provider_kind`, `model` and `dim`
     identify the vector space (M07 rebuilds its index when they change). `query` marks search
     queries, which most retrieval models embed differently from documents; `retry=False` makes
-    one attempt (a search query falls back to keywords rather than wait). `background` as in
+    one attempt (a search query falls back to keywords rather than wait). The monthly limit as in
     `complete`; a model this server runs itself costs nothing and is never paused."""
     local = await local_embedding.choice(ctx)
     if local is not None:
@@ -536,7 +529,7 @@ async def embed(
         )
     resolved = await resolve_provider(ctx, "embedding")
     ep = resolved.endpoint
-    await usage_limit.check(ctx, resolved, background=background)
+    await usage_limit.check(ctx, resolved)
     rt = runtime(ctx.state)
     key = (ep.base_url, ep.provider_id)
     vectors: list[list[float]] = []
@@ -639,19 +632,19 @@ class AgentModel:
         return catalog.context_window(self.resolved.model, ep.kind, ep.base_url)
 
 
-async def _check_limit(ctx: Ctx, resolved: Resolved, *, background: bool) -> None:
+async def _check_limit(ctx: Ctx, resolved: Resolved) -> None:
     """The monthly limit check, read in a session of its own: the turn's session is kept without
     an open transaction while the model is called."""
     async with system_ctx(ctx.state, ctx.user_id) as check:
-        await usage_limit.check(check, resolved, background=background)
+        await usage_limit.check(check, resolved)
 
 
 def _limited(ctx: Ctx, resolved: Resolved, gate: Gate) -> Gate:
-    """`gate` after the monthly limit check, before every request of a background turn."""
+    """`gate` after the monthly limit check, before every request of a turn."""
 
     @asynccontextmanager
     async def checked() -> AsyncIterator[None]:
-        await _check_limit(ctx, resolved, background=True)
+        await _check_limit(ctx, resolved)
         async with gate():
             yield
 
@@ -660,13 +653,11 @@ def _limited(ctx: Ctx, resolved: Resolved, gate: Gate) -> Gate:
 
 @asynccontextmanager
 async def agent_model(
-    ctx: Ctx, purpose: Purpose = "chat", *, source_module: str = "agent", background: bool = False
+    ctx: Ctx, purpose: Purpose = "chat", *, source_module: str = "agent"
 ) -> AsyncIterator[AgentModel]:
     """The model for one assistant turn; the HTTP client it sends through lives for the block.
-    The monthly limit (`usage_limit`): a turn the user started is checked here, before its first
-    request, and then runs to its end, its tools' AI calls too (`usage_limit.admitted`);
-    `background` (a routine that runs on schedule): each request checks it, as the other
-    background calls do, and the turn ends with `ai.usage_limit_reached` once it is reached."""
+    The monthly limit (`usage_limit`) is checked before every request, as for any other call:
+    the turn ends with `ai.usage_limit_reached` once it is reached."""
     resolved = await resolve_provider(ctx, purpose)
     ep = resolved.endpoint
 
@@ -682,18 +673,8 @@ async def agent_model(
             model=response.model_name or resolved.model,
         )
 
-    if not background:
-        await _check_limit(ctx, resolved, background=False)
     async with _client(ctx, stream=True) as client:
-        gate = runtime(ctx.state).gate(ep)
-        if background:
-            gate = _limited(ctx, resolved, gate)
-            yield AgentModel(
-                semestra_model(client, ep, resolved.model, resolved.params, record, gate), resolved
-            )
-        else:
-            with usage_limit.admitted():
-                yield AgentModel(
-                    semestra_model(client, ep, resolved.model, resolved.params, record, gate),
-                    resolved,
-                )
+        gate = _limited(ctx, resolved, runtime(ctx.state).gate(ep))
+        yield AgentModel(
+            semestra_model(client, ep, resolved.model, resolved.params, record, gate), resolved
+        )

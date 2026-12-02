@@ -592,7 +592,7 @@ async def _due_again(ctx: Ctx, mime: str | None, document: FilesDocument) -> boo
     monthly AI limit (`ocr_paused`) that no longer holds."""
     if outdated(mime, document.parser_fingerprint):
         return True
-    return document.ocr_paused and not await ai.usage_limit.paused(ctx)
+    return document.ocr_paused and not await ai.usage_limit.stops(ctx, "ocr")
 
 
 async def items_to_read_again(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:

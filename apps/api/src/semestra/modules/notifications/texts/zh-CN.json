@@ -18,6 +18,7 @@
   "approval": { "title": "Sem 在等你确认", "body": "批准或拒绝提议的修改后才能继续。" },
   "routine_done": { "title": "$title", "body": "$summary" },
   "routine_failed": { "title": "$title 未能完成", "body": "打开对话查看原因。" },
+  "routine_usage_limit": { "title": "$title 未能完成", "body": "本月 AI 用量已达上限。" },
   "sign_in": { "title": "新的登录", "body": "$device 登录了你的账户。如果不是你，在设置 → 账户中将其退出。" },
   "lms_grades_one": { "title": "$course 有新成绩", "body": "$items" },
   "lms_grades_other": { "title": "$course 有新成绩", "body": "$items" },

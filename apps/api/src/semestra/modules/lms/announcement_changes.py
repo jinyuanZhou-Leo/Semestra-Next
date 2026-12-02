@@ -28,7 +28,6 @@ from semestra.core.events import events
 from semestra.modules import ai
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.schemas import Id
-from semestra.modules.agent import current as agent_current
 from semestra.modules.grading import service as grading
 from semestra.modules.grading.schemas import AssessmentListInput
 from semestra.modules.imports import dates
@@ -604,12 +603,8 @@ def _text(row: LmsAnnouncement) -> str:
     return f"{row.title}\n\n{html.to_text(row.html) or ''}".strip()[:MAX_TEXT]
 
 
-async def _reading(
-    ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement, *, background: bool
-) -> list[NewItem]:
-    """What one announcement changes, as import items. Only reads the database. `background`:
-    a routine's run on its own (not the user's chat), which stops at the monthly AI limit at each
-    announcement (M06 §7.1)."""
+async def _reading(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement) -> list[NewItem]:
+    """What one announcement changes, as import items. Only reads the database."""
     c = await _course(ctx, link, row.posted_at)
     weekday = c.posted.strftime("%A")
     extraction = await ai.extract(
@@ -622,7 +617,6 @@ async def _reading(
         source_module="lms",
         source_ref=row.id,
         label="announcement",
-        background=background,
     )
     return build_items(c, extraction.value)
 
@@ -704,7 +698,7 @@ async def find_changes(ctx: Ctx, course_id: str, refs: Sequence[str]) -> FindCha
                 one.changes, one.review_url = session.items, _review_url(link, session.id)
             continue
         try:
-            new = await _reading(ctx, link, row, background=agent_current.background.get())
+            new = await _reading(ctx, link, row)
         except AppError as exc:  # the model's error, the monthly limit (M06 §7.1)
             log.info("lms_announcement_not_read", code=exc.code, announcement_id=row.id)
             one.status, one.error_code = "failed", exc.code

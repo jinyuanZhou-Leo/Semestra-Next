@@ -389,7 +389,6 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
         source_module: str,
         query: bool = False,
         retry: bool = True,
-        background: bool = False,
     ) -> ai.EmbeddingResult:
         check_paused()
         if fake.fail_embedding or (

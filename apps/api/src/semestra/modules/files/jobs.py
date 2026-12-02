@@ -94,7 +94,7 @@ async def process(ctx: JobCtx, payload: ProcessPayload) -> ProcessResult:
     priority=-2,
 )
 async def process_synced(ctx: JobCtx, payload: ProcessPayload) -> ProcessResult:
-    page_count = await pipeline.run(ctx, payload.item_id, payload.version, background=True)
+    page_count = await pipeline.run(ctx, payload.item_id, payload.version)
     return ProcessResult(page_count=page_count)
 
 
@@ -193,7 +193,7 @@ async def read_paused(ctx: Ctx) -> None:
     for user_id, item_ids in waiting.items():
 
         async def again(user_ctx: Ctx, item_ids: list[str] = item_ids) -> None:
-            if await ai.usage_limit.paused(user_ctx):
+            if await ai.usage_limit.stops(user_ctx, "ocr"):
                 return
             rows = await user_ctx.db.scalars(select(FilesItem).where(FilesItem.id.in_(item_ids)))
             for row in rows:

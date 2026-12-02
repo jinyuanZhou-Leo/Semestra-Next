@@ -86,8 +86,14 @@ async def on_routine_finished(ctx: Ctx, event: Event) -> None:
     if event.user_id is None or event.data.get("manual") or status not in ("done", "failed"):
         return
     session_id, program_id = event.data.get("session_id"), event.data.get("program_id")
+    if status == "done":
+        kind = "routine_done"
+    elif event.data.get("reason") == "ai.usage_limit_reached":  # said as everywhere (M06 §7.1)
+        kind = "routine_usage_limit"
+    else:
+        kind = "routine_failed"
     message = Message(
-        kind="routine_done" if status == "done" else "routine_failed",
+        kind=kind,
         params={
             "title": event.data.get("title", ""),
             "summary": texts.plain(str(event.data.get("summary") or ""), 120),

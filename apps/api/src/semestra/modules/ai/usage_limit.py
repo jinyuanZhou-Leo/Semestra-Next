@@ -5,18 +5,14 @@ estimated cost of this calendar month's calls in the user's own time zone
 (`academics.zone.home_zone`). The models this server runs itself and the server's own provider (the
 operator's key, not the user's money) neither count nor stop, and nor do models known to be free.
 A model without a known price is not free: its calls add nothing to the sum (there is no estimate)
-but still stop. Once the month's cost reaches the limit, calls to such a model raise
-`ai.usage_limit_reached` before sending anything (`check`). Work the user starts (a Sem turn, an
-import, an upload) is checked when it starts and then runs to its end, so the month can go a
-task's cost past the limit; the user is told where they started it, with the way to the limit.
-Work no one asked for just now (`background=True`: files a sync brings, rebuilding the search
-index, reading announcements, Auto Dream, routines on schedule) is checked at every call and runs
-again by itself the next month or after the limit is raised, each on its own schedule.
+but still stop. One rule for every call, whoever started the work (owner 2026-12-02): once the
+month's cost reaches the limit, the next call to such a model raises `ai.usage_limit_reached`
+before sending anything (`check`), so calls already on their way can take the month a little past
+it. Work stopped this way says so where the user sees it (the limit's notice, with the way to the
+limit); what reads by itself (a sync's files, the search index) runs again on its own schedule
+once the limit is raised or the month ends. Whether a purpose stops now is `stops`.
 """
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
@@ -27,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
-from semestra.modules.ai import catalog
+from semestra.modules.ai import catalog, local_embedding, local_ocr
 from semestra.modules.ai.llm import Purpose
 from semestra.modules.ai.models import AiUsageEvent
 from semestra.modules.ai.resolve import Resolved, try_resolve
@@ -120,42 +116,29 @@ def counted(ctx: Ctx, resolved: Resolved) -> bool:
     )
 
 
-_ADMITTED = "ai.usage_limit.admitted"
-# Inside a piece of work the user started that spans several ctxs (a Sem turn, whose tools each
-# get one): checked once at its start (`admitted`).
-_admitted_work: ContextVar[bool] = ContextVar("ai_usage_admitted", default=False)
-
-
-@contextmanager
-def admitted() -> Iterator[None]:
-    """The user's own work, already checked at its start: the calls inside run to its end."""
-    token = _admitted_work.set(True)
-    try:
-        yield
-    finally:
-        _admitted_work.reset(token)
-
-
-async def check(ctx: Ctx, resolved: Resolved, *, background: bool = False) -> None:
+async def check(ctx: Ctx, resolved: Resolved) -> None:
     """Raises `ai.usage_limit_reached` when this month's cost has reached the user's limit and the
-    call would go to a model that stops at it (`counted`). Work the user started (`background`
-    false) is checked at its first such call only, then runs to its end (owner 2026-11-30): once
-    per `ctx`, the request or job doing it, or once for a whole `admitted` block. Background work
-    is checked at every call."""
-    if not counted(ctx, resolved):
-        return
-    if not background and (ctx.cache.get(_ADMITTED) or _admitted_work.get()):
-        return
-    if await paused(ctx):
+    call would go to a model that stops at it (`counted`). Every such call is checked."""
+    if counted(ctx, resolved) and await paused(ctx):
         raise AppError("ai.usage_limit_reached", 429)
-    if not background:
-        ctx.cache[_ADMITTED] = True
 
 
 async def stops(ctx: Ctx, purpose: Purpose) -> bool:
-    """Whether calls for `purpose` stop now at the limit (`check` would raise for them)."""
+    """Whether calls for `purpose` stop now at the limit (`check` would raise for them). A model
+    this server runs itself (local OCR or embedding, when chosen) never does."""
+    if await local_choice(ctx, purpose) is not None:
+        return False
     resolved = await try_resolve(ctx, purpose, with_key=False)
     return resolved is not None and counted(ctx, resolved) and await paused(ctx)
+
+
+async def local_choice(ctx: Ctx, purpose: Purpose) -> str | None:
+    """The model this server runs itself for `purpose` for this user, if any."""
+    if purpose == "ocr":
+        return await local_ocr.choice(ctx)
+    if purpose == "embedding":
+        return await local_embedding.choice(ctx)
+    return None
 
 
 async def crossed(ctx: Ctx, db: AsyncSession, cost: float, at: datetime) -> bool:
