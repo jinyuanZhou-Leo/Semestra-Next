@@ -1671,9 +1671,8 @@ async def test_only_the_app_marks_text_as_pasted(app: FastAPI, api: Api):
     for meta in ({"pasted": {}}, {"only": "course_info", "pasted": {}}):
         err = await api.create(program_id, 422, **body, source_meta=meta)
         assert err["error"]["params"]["errors"][0]["code"] == "text_dates"
-    err = await api.create(
-        program_id, 404, **body, source_meta={"only": "dates", "pasted": {"list_id": elsewhere["id"]}}
-    )
+    meta = {"only": "dates", "pasted": {"list_id": elsewhere["id"]}}
+    err = await api.create(program_id, 404, **body, source_meta=meta)
     assert err["error"]["code"] == "common.not_found"
 
     token = (
