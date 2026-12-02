@@ -17,8 +17,8 @@ export function usePendingOrder<T>(items: readonly T[], getId: (item: T) => stri
     const ordered = items
       .filter((item) => rank.has(getId(item)))
       .toSorted((a, b) => rank.get(getId(a))! - rank.get(getId(b))!)
-    let next = 0
-    shown = items.map((item) => (rank.has(getId(item)) ? ordered[next++]! : item))
+    const queue = [...ordered]
+    shown = items.map((item) => (rank.has(getId(item)) ? queue.shift()! : item))
   }
 
   /** Shows `ids` at once and clears them when `save` settles (a failure is the caller's to report). */
