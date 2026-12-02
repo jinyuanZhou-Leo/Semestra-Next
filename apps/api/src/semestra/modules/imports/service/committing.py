@@ -15,7 +15,7 @@ from semestra.core.storage import delete_after_commit, get_storage
 from semestra.modules.academics import service as academics
 from semestra.modules.grading import service as grading
 from semestra.modules.imports import dates, deps
-from semestra.modules.imports.build import shared_source_ref, written_source_kind
+from semestra.modules.imports.build import pasted_into, shared_source_ref, written_source_kind
 from semestra.modules.imports.models import ImportsItem, ImportsSession
 from semestra.modules.imports.schemas import (
     CommitInput,
@@ -431,6 +431,7 @@ async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     `task_patch` instead)."""
     ctx, data, program_id = c.ctx, item.data, c.row.program_id
     course_id = c.course_id(data.get("course_ref"))
+    pasted = pasted_into(c.row.source_meta)
     task = {
         "title": data["title"],
         "notes": data.get("notes") or "",
@@ -439,9 +440,12 @@ async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
         "due_time": data.get("due_time") if data.get("due_date") else None,
         "priority": data.get("priority") if data.get("priority") != "none" else None,
         "course_id": course_id,
-        "list_id": c.row.source_meta.get("list_id"),
+        "list_id": (pasted or {}).get("list_id"),
         "source_kind": written_source_kind("task", c.row.source_kind),
-        "source_ref": shared_source_ref("task", item.data, item.id, course_id),
+        # A pasted text's to-dos are new ones each time (M05 §5.1): nothing is matched to them.
+        "source_ref": f"import:{item.id}"
+        if pasted is not None
+        else shared_source_ref("task", item.data, item.id, course_id),
     }
     out = await deps.call(
         ctx, "tasks.item.create_many", {"program_id": program_id, "items": [task]}
