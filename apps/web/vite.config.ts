@@ -6,7 +6,7 @@ import { paraglideVitePlugin } from '@inlang/paraglide-js'
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import react from '@vitejs/plugin-react'
-import { type Plugin, defineConfig, normalizePath } from 'vite'
+import { type Plugin, type Rolldown, defineConfig, normalizePath } from 'vite'
 import { viteStaticCopy } from 'vite-plugin-static-copy'
 
 const { version } = JSON.parse(
@@ -50,8 +50,8 @@ function preloadFonts(): Plugin {
 // whatever happens to share them, and every release renames them. A group's chunk is downloaded
 // whole by whichever page imports any of its modules, so each group holds only packages used by
 // the same set of pages. Hashes of these chunks change only when the dependency does, so a release
-// makes returning users download the app's own code, not React again (the icon group is the
-// exception: it holds the icons two or more chunks share, and that set follows the app).
+// makes returning users download the app's own code, not React again (the icon groups are the
+// exception: they hold the icons two or more chunks share, and that set follows the app).
 // `loginBudget` below keeps the sign-in page from growing through any of this.
 const nodeModules = (packages: string) => new RegExp(`node_modules[\\\\/](${packages})[\\\\/]`)
 const vendorGroups = [
@@ -70,8 +70,15 @@ const vendorGroups = [
     test: nodeModules('@floating-ui[\\\\/][^\\\\/]+|@base-ui[\\\\/]utils'),
   },
   // Icons that two or more chunks share (one chunk per icon was the alternative); the rest stay
-  // inside the chunk that uses them.
-  { name: 'vendor-icons', test: nodeModules('lucide-react'), minShareCount: 2 },
+  // inside the chunk that uses them. The sign-in page's are a group of their own, so it does not
+  // download the icons of every page behind it.
+  {
+    name: (id: string, ctx: Rolldown.ChunkingContext) =>
+      onSignInPage(id, ctx) ? 'vendor-icons' : 'vendor-icons-app',
+    debugName: 'vendor-icons',
+    test: nodeModules('lucide-react'),
+    minShareCount: 2,
+  },
   // The signed-in shell: sidebar pins, assistant dock and shortcuts.
   {
     name: 'vendor-shell',
@@ -83,18 +90,99 @@ const vendorGroups = [
   { name: 'vendor-board', test: nodeModules('react-grid-layout|react-draggable|react-resizable') },
 ].map((group, index, all) => ({ ...group, priority: all.length - index }))
 
+// The sign-in page: the entry and the login route, with everything they import statically.
+const LOGIN_ROUTE = /src[\\/]routes[\\/]login\.tsx/
+
+// `import { a, b as c } from '…'` and `export { default as a } from '…'`, in a module's code.
+const IMPORT_LIST = /\bimport\s*\{([^}]*)\}\s*from\s*['"][^'"]+['"]/g
+const REEXPORT_LIST = /\bexport\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g
+/** The names a list brings in from the other module (`b as c` imports `b`) or offers (`a as b`). */
+const listNames = (list = '', side: 'imported' | 'exported') =>
+  list.split(',').flatMap((part) => {
+    const pair = part.trim().split(/\s+as\s+/)
+    const name = side === 'imported' ? pair[0] : pair.at(-1)
+    return name ? [name] : []
+  })
+
+// Worked out once per build (`loginBudget` clears it as a build starts).
+let signIn: ((id: string) => boolean) | undefined
+
+/**
+ * Whether the sign-in page uses a module, from the module graph as chunking starts. A barrel that
+ * re-exports the module (`lucide-react` re-exports every icon) counts only through the names the
+ * page imports from it; otherwise every icon of every page would count.
+ */
+function onSignInPage(id: string, ctx: Rolldown.ChunkingContext): boolean {
+  signIn ??= signInModules(id, ctx)
+  return signIn(id)
+}
+
+function signInModules(from: string, ctx: Rolldown.ChunkingContext) {
+  const info = (id: string) => ctx.getModuleInfo(id)
+  // Up from any module to the entry…
+  let entry: string | undefined
+  const seen = new Set([from])
+  for (const queue = [from]; queue.length > 0 && !entry;) {
+    const module = info(queue.shift()!)
+    if (module?.isEntry) entry = module.id
+    for (const by of [...(module?.importers ?? []), ...(module?.dynamicImporters ?? [])]) {
+      if (seen.has(by)) continue
+      seen.add(by)
+      queue.push(by)
+    }
+  }
+  // …then down through its static imports and the login route's.
+  const page = new Set<string>()
+  for (const stack = entry ? [entry] : []; stack.length > 0;) {
+    const id = stack.pop()!
+    if (page.has(id)) continue
+    page.add(id)
+    const module = info(id)
+    stack.push(...(module?.importedIds ?? []))
+    stack.push(...(module?.dynamicallyImportedIds ?? []).filter((next) => LOGIN_ROUTE.test(next)))
+  }
+  const imported = new Map<string, string[]>()
+  const importsOf = (id: string) => {
+    if (!imported.has(id)) {
+      const code = info(id)?.code ?? ''
+      imported.set(
+        id,
+        [...code.matchAll(IMPORT_LIST)].flatMap(([, l]) => listNames(l, 'imported')),
+      )
+    }
+    return imported.get(id)!
+  }
+  // A module on the page imports it, or imports one of the names a barrel on the page offers it as.
+  return (id: string) =>
+    (info(id)?.importers ?? []).some((by) => {
+      if (!page.has(by)) return false
+      const offered = [...(info(by)?.code ?? '').matchAll(REEXPORT_LIST)]
+        .filter(([, , spec = '']) => path.resolve(path.dirname(by), spec) === id)
+        .flatMap(([, list]) => listNames(list, 'exported'))
+      if (offered.length === 0) return true
+      return (info(by)?.importers ?? []).some(
+        (user) => page.has(user) && importsOf(user).some((name) => offered.includes(name)),
+      )
+    })
+}
+
 // What the sign-in page downloads before it renders (the entry, the login route and everything
 // they import statically), gzipped, in kB. `entry:check` follows source imports and cannot see a
 // chunk group pulling more code into these chunks, so the build measures the result and fails
 // above the budget (356 kB before the vendor groups; 362 kB with passkey sign-in; 364 kB once the
-// status lines loaded on demand). Raise it on purpose, with the reason in the commit, not to get a
-// build through.
-const LOGIN_BUDGET_KB = 370
+// status lines loaded on demand; 370 kB as the app grew, until the shared icons of the signed-in
+// pages, about 9 kB, left the sign-in page at 363 kB). CI's web job builds every PR, so a change
+// that crosses it fails there, not on the release. Raise it on purpose, with the reason in the
+// commit, not to get a build through.
+const LOGIN_BUDGET_KB = 366
 
 function loginBudget(): Plugin {
   return {
     name: 'semestra:login-budget',
     apply: 'build',
+    buildStart() {
+      signIn = undefined
+    },
     generateBundle(_options, bundle) {
       const chunks = Object.values(bundle).filter((file) => file.type === 'chunk')
       const byName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]))
@@ -105,7 +193,7 @@ function loginBudget(): Plugin {
         for (const next of byName.get(name)!.imports) visit(next)
       }
       for (const chunk of chunks) {
-        if (chunk.isEntry || /src[\\/]routes[\\/]login\.tsx/.test(chunk.facadeModuleId ?? '')) {
+        if (chunk.isEntry || LOGIN_ROUTE.test(chunk.facadeModuleId ?? '')) {
           visit(chunk.fileName)
         }
       }
