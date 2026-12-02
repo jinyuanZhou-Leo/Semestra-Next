@@ -21,7 +21,7 @@ from semestra.core.context import Ctx, system_ctx
 from semestra.core.db import Base, new_id
 from semestra.core.jobs import JobRunner
 from semestra.modules.academics.models import AcademicsCourse, AcademicsProgram, AcademicsTerm
-from semestra.modules.agent.models import AgentRoutine
+from semestra.modules.agent.models import AgentPresetOff, AgentRoutine
 from semestra.modules.ai.models import AiProvider
 from semestra.modules.auth.mailer import MemoryMailer
 from semestra.modules.auth.models import AuthUser
@@ -313,6 +313,55 @@ async def test_a_backup_with_the_dropped_course_order_still_imports(
     assert done["status"] == "imported", done
     assert done["report"]["imported"]["academics"]["courses"] == 1
     assert "term_course_order" not in done["report"]["imported"]["academics"]
+
+
+async def test_reading_announcements_turned_off_in_an_older_backup_stays_off(
+    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs, run_jobs: RunJobs
+) -> None:
+    """Backups made before migration 0093 have the announcement routine turned off for the
+    account as the LMS setting `read_announcements` turned off."""
+    alice = await make_user(email="alice@example.com")
+    await _seed(app, alice)
+    await login_as(client, alice)
+    source = zipfile.ZipFile(io.BytesIO(await _export(client, run_jobs)))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name in source.namelist():
+            data = source.read(name)
+            if name == "manifest.json":
+                data = json.dumps({**json.loads(data), "db_revision": "0090"}).encode()
+            elif name == "data/agent.json":
+                data = json.dumps({**json.loads(data), "preset_off": []}).encode()
+            elif name == "data/settings.json":
+                payload = json.loads(data)
+                payload["values"].append({
+                    "id": "00000000-0000-7000-8000-000000000093", "namespace": "lms",
+                    "scope_type": "account", "scope_id": "",
+                    "data": {"read_announcements": False, "sync_every": "1d"},
+                    "created_at": "2026-11-01T00:00:00+00:00",
+                    "updated_at": "2026-11-01T00:00:00+00:00",
+                })  # fmt: skip
+                data = json.dumps(payload).encode()
+            z.writestr(name, data)
+
+    bob = await make_user(email="bob@example.com")
+    async with _client(app) as bob_client:
+        await login_as(bob_client, bob)
+        upload_id = (await _upload(bob_client, out.getvalue())).json()["id"]
+        started = await bob_client.post(
+            f"/me/imports/{upload_id}:start", json={"mode": "merge", "include_preferences": True}
+        )
+        assert started.status_code == 200, started.text
+        await run_jobs()
+        done = (await bob_client.get(f"/me/imports/{upload_id}")).json()
+        assert done["status"] == "imported", done
+        lms = (await bob_client.get("/me/settings/lms")).json()
+    async with app.state.session_factory() as db:
+        off = (await db.scalars(select(AgentPresetOff.preset).where(
+            AgentPresetOff.user_id == bob.id
+        ))).all()  # fmt: skip
+    assert off == ["announcement_changes"]
+    assert "read_announcements" not in json.dumps(lms)
 
 
 async def test_merge_into_the_same_account_renames_and_selects_programs(

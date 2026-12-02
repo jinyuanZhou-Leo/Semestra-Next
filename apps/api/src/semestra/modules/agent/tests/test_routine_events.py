@@ -328,3 +328,23 @@ async def test_past_the_limit_of_routines_on_it_is_added_off(
     await _bound(agent, program["id"])
     added = [r for r in await _routines(agent, program["id"]) if r["preset"]]
     assert [(r["preset"], r["enabled"]) for r in added] == [("announcement_changes", False)]
+
+
+async def test_for_a_user_who_had_turned_reading_announcements_off_it_is_added_off(
+    agent: Agent, monkeypatch: pytest.MonkeyPatch
+):
+    from semestra.modules.agent.models import AgentPresetOff
+
+    await _with_model(monkeypatch)
+    me = await agent.call("GET", "/account/me")
+
+    async def turned_off(ctx: Ctx) -> None:  # as migration 0093 records it
+        ctx.db.add(
+            AgentPresetOff(user_id=me["id"], preset="announcement_changes", created_at=ctx.now)
+        )
+
+    await run_as_system(agent.app.state, me["id"], turned_off)
+    program = await agent.program()
+    await _bound(agent, program["id"])
+    [routine] = await _routines(agent, program["id"])
+    assert (routine["preset"], routine["enabled"]) == ("announcement_changes", False)

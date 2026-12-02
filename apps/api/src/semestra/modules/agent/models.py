@@ -303,6 +303,19 @@ class AgentRoutineRun(Base, OwnedMixin):
     created_at: Mapped[datetime] = mapped_column()
 
 
+class AgentPresetOff(Base, OwnedMixin):
+    """A preset routine the user turned off for the whole account: Semestra still adds it to a
+    Program on its own, but off. Only the announcement routine, for users who had turned off
+    reading announcements before it was a routine (migration 0093)."""
+
+    __tablename__ = "agent_preset_off"
+    __table_args__ = (Index("ux_agent_preset_off", "user_id", "preset", unique=True),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
+    preset: Mapped[str] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column()
+
+
 class AgentPresetOffer(Base, OwnedMixin):
     """A preset routine Semestra added to a Program on its own (the announcement routine when
     the Program is bound to a learning platform, M12 自动任务): added once, so one the user

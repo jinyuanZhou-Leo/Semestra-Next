@@ -19,6 +19,7 @@ from semestra.modules.agent.models import (
     AgentMemory,
     AgentMessage,
     AgentPreferences,
+    AgentPresetOff,
     AgentPresetOffer,
     AgentProposal,
     AgentRoutine,
@@ -563,6 +564,7 @@ async def populate(
                 AiModelAssignment(**u, purpose="chat", provider_id=provider.id, model="gpt-5"),
                 AiModelAssignment(**u, purpose="ocr", provider_id=None, model="PP-OCRv5_mobile"),
                 AgentPreferences(**u, auto_approve=["tasks.item.create"], updated_at=NOW),
+                AgentPresetOff(**u, preset="announcement_changes", created_at=NOW),
             ]
         )
     await db.commit()
