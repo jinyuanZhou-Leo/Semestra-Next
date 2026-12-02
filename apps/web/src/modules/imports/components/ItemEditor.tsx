@@ -17,6 +17,7 @@ import { SettingRow, SettingsGroup } from '@/app/settings/rows'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { FIELDS, type FieldSpec, PATCH_LABELS } from '../fields'
+import { maxLengthOf } from '../limits'
 import { changeValue, unsureFields } from '../labels'
 import { trackEdit, useItemUpdate } from '../queries'
 import type { FieldChange, PatchData } from '../types'
@@ -119,6 +120,7 @@ export function FieldsForm({
           <FieldInput
             key={spec.key}
             spec={spec}
+            maxLength={maxLengthOf(item.type, spec.key)}
             value={values[spec.key]}
             disabled={!editable}
             onChange={(value) => setValues((current) => ({ ...current, [spec.key]: value }))}
@@ -135,12 +137,15 @@ function movedOnly(key: string): boolean {
 
 function FieldInput({
   spec,
+  maxLength,
   value,
   disabled,
   onChange,
   onCommit,
 }: {
   spec: FieldSpec
+  /** For text: the API's limit. */
+  maxLength: number | undefined
   value: unknown
   disabled: boolean
   /** Typing: only the field changes. */
@@ -231,6 +236,7 @@ function FieldInput({
           id={id}
           type={spec.kind}
           step={spec.kind === 'number' ? 'any' : undefined}
+          maxLength={spec.kind === 'text' ? maxLength : undefined}
           value={text}
           disabled={disabled}
           className={spec.kind === 'number' ? 'w-28' : 'w-40'}

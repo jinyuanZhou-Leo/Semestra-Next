@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
 
+from semestra.core.openapi_models import publish_schema
 from semestra.modules.academics.schemas import Credits, Id, Instructor
 
 SourceKind = Literal[
@@ -822,3 +823,8 @@ class CommitResult(BaseModel):
     created: int
     updated: int
     failed: int
+
+
+# The fields the review edits, with their limits, for the front end (`imports/limits.ts`).
+for _type, _model in STRICT_MODELS.items():
+    publish_schema("Import" + "".join(p.title() for p in _type.split("_")) + "Fields", _model)
