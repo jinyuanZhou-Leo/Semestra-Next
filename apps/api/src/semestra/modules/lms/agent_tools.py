@@ -32,6 +32,7 @@ to find something specific, lms.content.search is faster.""",
     http=Http("GET", "/courses/{course_id}/lms/outline"),
     expose=AGENTS,
     tags=TAGS,
+    untrusted=True,
 )
 async def course_outline(ctx: Ctx, inp: LmsOutlineInput) -> LmsCourseOutline:
     return await content.outline(ctx, inp)

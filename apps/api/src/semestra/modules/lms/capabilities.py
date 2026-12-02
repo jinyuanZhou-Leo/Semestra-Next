@@ -291,6 +291,7 @@ to a course here: lms.course.link.set; to create courses from them: lms.course.i
             )
         ),
     ),
+    untrusted=True,
 )
 async def courses_list(ctx: Ctx, inp: ExternalCourseListInput) -> ExternalCourseList:
     return await service.external_courses(
@@ -343,6 +344,7 @@ what was imported through the old link.""",
     tags=TAGS,
     agent_output_fields=_LINK_FIELDS,
     check=service.check_link,
+    untrusted=True,
 )
 async def link_set(ctx: Ctx, inp: LinkSetInput) -> CourseLinkState:
     return await service.set_link(ctx, inp)
@@ -760,6 +762,7 @@ course files have keeps its copy in place; one they don't have is added with a c
     http=Http("POST", "/courses/{course_id}/lms/files/{file_id}:save"),
     preview=previews.preview_file_save,
     tags=TAGS,
+    untrusted=True,
 )
 async def file_save(ctx: Ctx, inp: FileSaveInput) -> SavedFile:
     from semestra.modules.lms import files
