@@ -91,7 +91,7 @@ class Turn:
     model: ChatLike
     caps: dict[str, Capability]
     auto_approve: frozenset[str]
-    # In a routine's run, what the routine may do (`routine_rules.allows`); None in a chat.
+    # In a routine's run, what the routine may do (`routines.rules.allows`); None in a chat.
     permission: Permission | None
     skills: dict[str, skills.Skill]
     counters: Counters

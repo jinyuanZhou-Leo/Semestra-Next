@@ -240,14 +240,14 @@ class AgentRoutine(Base, OwnedMixin):
     # what was picked with `/` and `@` (`MessageReference`s).
     prompt: Mapped[str] = mapped_column(String)
     references: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
-    # When it runs: at set times (`routine_rules.Schedule`: {kind, time, date?, weekdays?, day?}
-    # in the Program's time zone) or when something happens (`routine_rules.EventTrigger`:
+    # When it runs: at set times (`routines.rules.Schedule`: {kind, time, date?, weekdays?, day?}
+    # in the Program's time zone) or when something happens (`routines.rules.EventTrigger`:
     # {kind, course_ids, inbox, lead}); exactly one of the two.
     schedule: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), default=None)
     event: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), default=None)
     # The preset it was added from (`presets.PRESETS`); it never changes the routine afterwards.
     preset: Mapped[str | None] = mapped_column(String, default=None)
-    # What its runs may do without anyone there (`routine_rules.Permission`): read | draft |
+    # What its runs may do without anyone there (`routines.rules.Permission`): read | draft |
     # write | all. A run never shows a card; what this does not allow is not run.
     permission: Mapped[str] = mapped_column(String, default="draft", server_default="draft")
     enabled: Mapped[bool] = mapped_column(default=True)
@@ -268,7 +268,7 @@ class AgentRoutineRun(Base, OwnedMixin):
         Index(
             "ux_agent_routine_runs_scheduled", "routine_id", "scheduled_for", "manual", unique=True
         ),
-        # What happens gathers in one waiting run of a routine (`routine_events._gather`).
+        # What happens gathers in one waiting run of a routine (`routines.triggers._gather`).
         Index(
             "ux_agent_routine_runs_queued",
             "routine_id",

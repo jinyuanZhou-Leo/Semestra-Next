@@ -252,6 +252,26 @@ async def test_a_run_ends_with_its_turn_however_long_it_started_late(
     assert run["status"] == "done"
 
 
+async def test_a_time_due_while_its_last_run_still_goes_is_skipped(
+    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs,
+    monkeypatch: pytest.MonkeyPatch,
+):  # fmt: skip
+    monkeypatch.setattr(scheduling, "RUN_TIME_LIMIT", timedelta(days=2))
+    routine = await _routine(agent)
+    _stalled(model)
+    clock.advance(hours=1)
+    await run_periodic(agent.app.state, "agent.routines.tick")
+    await run_jobs()
+    clock.advance(days=1)
+    await run_periodic(agent.app.state, "agent.routines.tick")
+    later, first = await _runs(agent, routine)
+    assert (later["status"], later["reason"]) == ("skipped", "agent.routine_running")
+    assert first["status"] == "running"
+
+    agent.app.state.agent.stop(first["session_id"])
+    await agent.app.state.agent.drain()
+
+
 async def test_a_run_whose_turn_is_gone_was_interrupted(
     agent: Agent, clock: Clock, run_jobs: RunJobs
 ):

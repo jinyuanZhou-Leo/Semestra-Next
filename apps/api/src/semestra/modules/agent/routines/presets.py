@@ -40,7 +40,7 @@ class Preset:
     event: EventTrigger | None = None
     # The skill its prompt starts with.
     skill: str | None = None
-    # What its runs may do (`routine_rules.Permission`): only what the prompt needs.
+    # What its runs may do (`rules.Permission`): only what the prompt needs.
     permission: Permission = "read"
 
 

@@ -15,13 +15,8 @@
   happened.
 * Sem marks a run with nothing to tell (`agent.routine.quiet`): it is not notified, and its
   conversation is archived (still opened from the routine's runs).
-"""
 
-from semestra.modules.agent.routines import (  # noqa: F401  (registers on import)
-    capabilities,
-    editing,
-    offers,
-    running,
-    scheduling,
-    triggers,
-)
+The package imports none of its files: they register on import from the module
+(`agent/__init__.py`), so the session service and the loop can use `states` and `rules` without
+depending on the rest (which depends on them).
+"""
