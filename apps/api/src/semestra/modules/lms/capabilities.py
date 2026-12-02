@@ -495,6 +495,9 @@ are listed by lms.flag.list.""",
     effect="write",
     http=Http("POST", "/courses/{course_id}/lms/announcements/{announcement_id}:flag"),
     preview=announcements.preview_flag,
+    # Agents read the announcement with lms.content.read; they get what changed.
+    agent_output_fields=("external_id", "course_id", "title", "flagged"),
+    untrusted=True,
     tags=TAGS,
 )
 async def announcement_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> CourseAnnouncement:
@@ -507,6 +510,7 @@ async def announcement_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> CourseAnnou
     description="""Most recently flagged first. Read one in full with lms.content.read.""",
     effect="read",
     http=Http("GET", "/programs/{program_id}/lms/announcements/flagged"),
+    untrusted=True,
     tags=TAGS,
 )
 async def announcements_flagged(ctx: Ctx, inp: LmsFlaggedInput) -> LmsFlaggedList:
