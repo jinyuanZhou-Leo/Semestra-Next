@@ -56,15 +56,18 @@ export function useSidebarPages(programId: string, termId: string | undefined) {
   const hidden = new Set([...(programNav?.hidden ?? []), ...(termNav?.hidden ?? [])])
 
   const save = (next: Pick<Nav, 'order' | 'hidden'>) => {
-    void saveProgram(next)
+    const saves = [saveProgram(next)]
     // A page shown again is taken off the term tabs' old hidden list too.
     const termHidden = termNav?.hidden ?? []
     if (termHidden.some((id) => !next.hidden.includes(id) && next.order.includes(id))) {
-      void saveTerm({
-        order: termNav?.order ?? [],
-        hidden: termHidden.filter((id) => next.hidden.includes(id) || !next.order.includes(id)),
-      })
+      saves.push(
+        saveTerm({
+          order: termNav?.order ?? [],
+          hidden: termHidden.filter((id) => next.hidden.includes(id) || !next.order.includes(id)),
+        }),
+      )
     }
+    return Promise.all(saves)
   }
   return {
     all,
