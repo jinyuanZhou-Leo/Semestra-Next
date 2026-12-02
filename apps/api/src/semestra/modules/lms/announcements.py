@@ -26,6 +26,7 @@ from typing import Any, get_args
 
 import structlog
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.sqlite import insert
 
 from semestra.core.context import Ctx, run_as_system
 from semestra.core.errors import AppError
@@ -604,20 +605,21 @@ async def _flags(ctx: Ctx, course_ids: Iterable[str]) -> set[tuple[str, str]]:
 async def set_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> CourseAnnouncement:
     """Flags it, or takes the flag off: the app's own, the platform is not told (M09 §4.3)."""
     link, row = await _linked_row(ctx, inp.course_id, inp.announcement_id)
-    flag = await ctx.db.scalar(_flag_query(link.course_id, row.external_id))
-    if (flag is not None) != inp.flagged:
-        if flag is not None:
-            await ctx.db.delete(flag)
-        else:
-            ctx.db.add(
-                LmsAnnouncementFlag(
-                    user_id=ctx.user_id,
-                    course_id=link.course_id,
-                    external_id=row.external_id,
-                    flagged_at=ctx.now,
-                )
+    # One statement either way: the page and Sem flagging it at once both succeed.
+    if inp.flagged:
+        stmt: Any = (
+            insert(LmsAnnouncementFlag)
+            .values(
+                user_id=ctx.user_id,
+                course_id=link.course_id,
+                external_id=row.external_id,
+                flagged_at=ctx.now,
             )
-        await ctx.db.flush()
+            .on_conflict_do_nothing()
+        )
+    else:
+        stmt = _flag_query(link.course_id, row.external_id, delete)
+    if (await ctx.db.execute(stmt)).rowcount:  # pyright: ignore[reportAttributeAccessIssue]
         await _updated(ctx, link)
     return (await _out(ctx, [row], [link]))[0]
 
