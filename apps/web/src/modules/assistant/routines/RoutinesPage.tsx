@@ -658,6 +658,8 @@ function reasonText(code: string | null): string {
       return m.routines_reason_busy()
     case 'ai.not_configured':
       return m.routines_reason_no_model()
+    case 'agent.routine_time_limit':
+      return m.routines_reason_time_limit()
     case 'agent.interrupted':
     case null:
       return m.routines_reason_interrupted()
