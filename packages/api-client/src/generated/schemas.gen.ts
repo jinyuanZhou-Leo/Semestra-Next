@@ -16336,13 +16336,15 @@ export const PastedPageSchema = {
                 'term',
                 'course'
             ],
-            title: 'Scope'
+            title: 'Scope',
+            description: 'Which kind of page'
         },
         id: {
             type: 'string',
             maxLength: 64,
             minLength: 1,
-            title: 'Id'
+            title: 'Id',
+            description: 'The Program, term or course'
         }
     },
     additionalProperties: false,

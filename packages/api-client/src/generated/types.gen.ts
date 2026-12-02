@@ -9312,10 +9312,14 @@ export type PasswordResetVerifyIn = {
 export type PastedPage = {
     /**
      * Scope
+     *
+     * Which kind of page
      */
     scope: 'program' | 'term' | 'course';
     /**
      * Id
+     *
+     * The Program, term or course
      */
     id: string;
 };

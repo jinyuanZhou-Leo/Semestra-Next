@@ -474,8 +474,8 @@ class PastedPage(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    scope: Literal["program", "term", "course"]
-    id: Id
+    scope: Literal["program", "term", "course"] = Field(description="Which kind of page")
+    id: Id = Field(description="The Program, term or course")
 
 
 class SourceOptions(BaseModel):
