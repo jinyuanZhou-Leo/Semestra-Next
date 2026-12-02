@@ -35,16 +35,8 @@ from semestra.modules.imports.service.rows import (
     session_items,
 )
 from semestra.modules.imports.service.uploads import get_upload, store_upload
+from semestra.modules.imports.sources import SOURCES, source
 from semestra.modules.imports.states import CLOSED, announce, move
-
-AI_PURPOSE = {
-    "syllabus": "extraction",
-    "text": "extraction",
-    "paste": "extraction",
-    "timetable_image": "vision",
-}
-# Kinds that read the text they are given (kept with the session, `text`).
-TEXT_KINDS = ("text", "paste")
 
 
 async def _check_target(
@@ -128,11 +120,6 @@ async def read_upload_bytes(ctx: Ctx, upload: ImportsUpload) -> bytes:
     return b"".join([chunk async for chunk in get_storage(ctx).open(upload.storage_key)])
 
 
-# Imports another module starts with what it keeps for its commit hook (`module_meta`): the
-# platform's assignments and the changes announcements make (M09).
-MODULE_KINDS = ("lms", "lms_announcement")
-
-
 async def create_session(
     ctx: Ctx, inp: SessionCreateInput, *, module_meta: dict[str, Any] | None = None
 ) -> ImportSessionDetail:
@@ -141,7 +128,8 @@ async def create_session(
     program = await academics.get_program_row(ctx, inp.program_id)
     target = await _check_target(ctx, program, inp.target)
     kind = inp.source_kind
-    if kind in MODULE_KINDS and module_meta is None:
+    about = SOURCES[kind]
+    if about.module and module_meta is None:
         # Started by the module itself (M09), never through the capability.
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["source_kind"], "code": "invalid"}]
@@ -162,8 +150,8 @@ async def create_session(
     await paste.check(ctx, inp)
     if kind == "text" and not (inp.text or "").strip():
         raise AppError("common.validation", 422, errors=[{"loc": ["text"], "code": "missing"}])
-    purpose = AI_PURPOSE.get(kind)
-    if purpose is not None and not await ai.available(ctx, purpose):  # pyright: ignore[reportArgumentType]
+    purpose = about.purpose
+    if purpose is not None and not await ai.available(ctx, purpose):
         raise AppError("ai.not_configured", 409, purpose=purpose)
 
     row = ImportsSession(
@@ -175,7 +163,7 @@ async def create_session(
         status="extracting",  # read below (ICS, nothing to read) or by `imports.extract`
         source_refs=[],
         source_meta={**inp.source_meta.model_dump(exclude_defaults=True), **(module_meta or {})},
-        text=inp.text if kind in TEXT_KINDS else None,
+        text=inp.text if about.reads_text else None,
         summary={},
         created_at=ctx.now,
         updated_at=ctx.now,
@@ -193,7 +181,7 @@ async def create_session(
         refs.append(
             {"file_item_id": item_id, "filename": item.get("display_name"), "status": "pending"}
         )
-    if kind in TEXT_KINDS:
+    if about.reads_text:
         refs.append({"filename": None, "status": "pending"})
     row.source_refs = refs
 
@@ -216,10 +204,10 @@ async def retry(ctx: Ctx, session_id: str) -> ImportSessionDetail:
     row = await get_session_row(ctx, session_id)
     if row.status != "failed":
         raise AppError("import.session_closed", 409, state=row.status)
-    purpose = AI_PURPOSE.get(row.source_kind)
+    purpose = source(row.source_kind).purpose
     if purpose is None:
         raise AppError("import.session_closed", 409, state=row.status)
-    if not await ai.available(ctx, purpose):  # pyright: ignore[reportArgumentType]
+    if not await ai.available(ctx, purpose):
         raise AppError("ai.not_configured", 409, purpose=purpose)
     from semestra.modules.imports.jobs import ExtractPayload
 

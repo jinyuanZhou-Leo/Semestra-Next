@@ -1,18 +1,7 @@
 import type { ImportSessionDetail } from '@semestra/api-client'
 import { useState } from 'react'
+import { SOURCE_KINDS } from '../labels'
 import { isReading } from '../status'
-
-/**
- * Sources the model reads (or Sem builds): reading them again takes time and AI usage (an
- * announcement's changes are not read again at all, M09 §4.3).
- */
-const READ_BY_AI = new Set<ImportSessionDetail['source_kind']>([
-  'syllabus',
-  'timetable_image',
-  'text',
-  'agent',
-  'lms_announcement',
-])
 
 /** What the user can change in the review: an item's type, fields and decision. */
 function fingerprint(session: ImportSessionDetail): string {
@@ -28,7 +17,7 @@ export function useWorthKeeping(session: ImportSessionDetail | undefined): boole
   // The items as they first came up for review; a change from them is the user's.
   const [baseline, setBaseline] = useState<string | null>(null)
   if (!session || (session.status !== 'ready' && !isReading(session))) return false
-  if (READ_BY_AI.has(session.source_kind)) return true
+  if (SOURCE_KINDS[session.source_kind].readByAi) return true
   if (session.status !== 'ready') return false
   const now = fingerprint(session)
   if (baseline === null) {

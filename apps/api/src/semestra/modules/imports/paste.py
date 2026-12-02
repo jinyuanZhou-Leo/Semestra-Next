@@ -138,10 +138,10 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
 
 
 def task_fields(row: ImportsSession) -> dict[str, Any]:
-    """How a pasted to-do is written: into the list it was pasted in, as one the user added
-    (`manual`, with no source), so nothing later is ever matched to it."""
+    """Where a pasted to-do is written: into the list it was pasted in, with no source, so
+    nothing read later is ever matched to it (its `source_kind`, `manual`, is in `SOURCES`)."""
     pasted = row.source_meta.get("pasted") or {}
-    return {"list_id": pasted.get("list_id"), "source_kind": "manual", "source_ref": None}
+    return {"list_id": pasted.get("list_id"), "source_ref": None}
 
 
 @events.subscribe("tasks.list.deleted")

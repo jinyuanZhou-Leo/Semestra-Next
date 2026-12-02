@@ -30,6 +30,7 @@ from semestra.modules.imports.service.patches import (
 )
 from semestra.modules.imports.service.rows import detail, for_agent, get_session_row, session_items
 from semestra.modules.imports.service.uploads import session_uploads
+from semestra.modules.imports.sources import source
 from semestra.modules.imports.states import CLOSED, can_move, move
 
 log = structlog.get_logger()
@@ -206,7 +207,7 @@ async def _write_category(c: _Commit, item: ImportsItem) -> dict[str, Any]:
 
 
 def _assessment_source(c: _Commit) -> str:
-    return "lms" if c.row.source_kind == "lms" else "syllabus"
+    return source(c.row.source_kind).assessment
 
 
 async def _write_assessment(c: _Commit, item: ImportsItem) -> dict[str, Any]:

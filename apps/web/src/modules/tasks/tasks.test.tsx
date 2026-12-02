@@ -392,6 +392,12 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
   expect(await screen.findByText('Lab 2 due Oct 24')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Looks right' })).toBeTruthy()
 
+  // What AI read is not thrown away at one click, even untouched.
+  await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  const confirm = await screen.findByRole('alertdialog', { name: 'Discard this import?' })
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
   await userEvent.click(screen.getByRole('checkbox', { name: 'Import Midterm' }))
   await waitFor(() =>
     expect(decided).toEqual([{ id: 'i2', decision: 'reject', only_touched: true }]),

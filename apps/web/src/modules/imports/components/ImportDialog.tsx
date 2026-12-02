@@ -7,7 +7,7 @@ import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
-import { SOURCE_KIND_LABELS } from '../labels'
+import { SOURCE_KINDS } from '../labels'
 import { storeSession, useImportSession } from '../queries'
 import { SOURCES } from '../sources'
 import { isReading } from '../status'
@@ -212,7 +212,7 @@ function sessionTitle(session: ImportSessionDetail) {
   if (session.source_meta.only === 'course_info') return m.imports_course_info_review_title()
   if (session.source_meta.only === 'dates') return m.imports_dates_title()
   if (session.source_kind === 'lms_announcement') return m.imports_announcement_review_title()
-  return SOURCE_KIND_LABELS[session.source_kind]()
+  return SOURCE_KINDS[session.source_kind].label()
 }
 
 /** The announcement whose changes are reviewed (M09 §4.3): its title and when it was posted. */

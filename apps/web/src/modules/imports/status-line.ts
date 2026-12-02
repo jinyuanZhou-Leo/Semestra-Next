@@ -3,7 +3,7 @@ import { useNavigate, useParams } from '@tanstack/react-router'
 import { CircleAlert, ListChecks, LoaderCircle } from 'lucide-react'
 import type { StatusItem } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
-import { SOURCE_KIND_LABELS } from './labels'
+import { SOURCE_KINDS } from './labels'
 import { openImport } from './launcher'
 import { useImportState } from './state'
 import { isPastedText, pastedPage } from './pasted'
@@ -14,8 +14,8 @@ import { sessionRequest, useUnfinishedImports } from './unfinished'
 function importName(session: ImportSession): string {
   if (session.source_meta.only === 'course_info') return m.imports_course_info_title()
   if (session.source_meta.only === 'dates') return m.imports_dates_title()
-  if (session.source_meta.lms) return SOURCE_KIND_LABELS.lms()
-  return SOURCE_KIND_LABELS[session.source_kind]()
+  if (session.source_meta.lms) return SOURCE_KINDS.lms.label()
+  return SOURCE_KINDS[session.source_kind].label()
 }
 
 /**
