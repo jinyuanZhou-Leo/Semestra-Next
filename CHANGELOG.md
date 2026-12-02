@@ -3,6 +3,29 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.10.0 (2026-12-02)
+
+### New
+
+- **Sem:** Sem no longer stops after a fixed number of actions, so long tasks such as setting up a whole term can finish in one go.
+- **Sem:** Routines: have Sem run a prompt on a schedule or when something happens in your courses, choose what each routine may do on its own, start from ready-made presets, and get notified of the result.
+- **Tasks:** Text pasted into a new task is now read and reviewed right in the task list, and everything with a date becomes a new task.
+- **Tasks:** Tasks can have a location, such as an exam room, which also syncs with Apple Reminders.
+- **Files:** Search within the current folder, or widen it to the whole course or term.
+- **Canvas:** Reading announcements for date changes is now a routine you can see, turn off and limit to some courses; failed reads can be run again.
+- **Canvas:** Flag important announcements, search them, and add one to your to-dos.
+
+### Improved
+
+- **Import:** Import reviews are a simpler list grouped by course: click any value to see the words it was read from and change it.
+- **AI:** The monthly AI limit now covers every paid AI request. Once it's reached, each AI feature says so and links to the limit setting.
+
+### Fixed
+
+- **General:** Reordering pages in the manage dialog no longer makes the list jump.
+- **Overview & Today:** "Add card" previews every size of a card, including the habit tracker.
+- **Import:** Importing something you have already imported, unchanged, now says there is nothing new instead of reporting that it couldn't be read.
+
 ## 2.9.0 (2026-11-29)
 
 ### New
