@@ -68,7 +68,7 @@ export function itemTitle(item: ImportItem): string {
     case 'meeting': {
       const mt = data as MeetingData
       // The day, time and teacher are its chips.
-      return mt.section_code || mt.type_code || ''
+      return [mt.type_code, mt.section_code].filter(Boolean).join(' · ')
     }
     case 'category':
       return (data as CategoryData).name

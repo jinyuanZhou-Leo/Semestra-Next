@@ -261,7 +261,6 @@ test("an announcement's changes show old and new values, the sentence that says 
   const lab = screen.getByText('Lab 3').closest<HTMLElement>('[data-import-item]')!
   expect(within(lab).getByText(/Jan 23/).tagName).toBe('S')
   expect(lab).toHaveTextContent(/Due date.*Jan 19/)
-  expect(lab).toHaveTextContent('Update')
   const lecture = screen.getByText('LEC0101 · Thu').closest<HTMLElement>('[data-import-item]')!
   expect(lecture).toHaveTextContent(/Jan 22.*Cancelled/)
   // Each is listed under what it changes: the class times, the events.
@@ -444,7 +443,6 @@ test('a to-do imported before shows its changes, each of which can be left out',
     <SessionView session={session({ items: [lab] })} mode="direct" onDone={() => {}} />,
   )
   const row = (await screen.findByText('Lab 2 report')).closest<HTMLElement>('[data-import-item]')!
-  expect(within(row).getByText('Update')).toBeInTheDocument()
   await userEvent.click(within(row).getByRole('button', { name: /Due date/ }))
   await userEvent.click(screen.getByRole('checkbox', { name: /Due date/ }))
   await waitFor(() =>

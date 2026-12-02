@@ -1,6 +1,7 @@
 import type { TaskCreateInputBody } from '@semestra/api-client'
 import { useSyncExternalStore } from 'react'
 import type { ChipValues } from './components/TaskChips'
+import type { PastedPage } from '@/modules/imports/pasted'
 import { type Priority, type Selection } from './types'
 
 /** Where a new task is added: what it starts with and what it is filed under (M05 §5.1). */
@@ -10,6 +11,8 @@ export type NewTaskPlace = {
   /** Filed under the term unless a course is picked (the course's term is used then). */
   termId?: string
   listId?: string
+  /** The page it is added on, kept with text pasted there to be read (M05 §5.1). */
+  page?: PastedPage
 }
 
 /**

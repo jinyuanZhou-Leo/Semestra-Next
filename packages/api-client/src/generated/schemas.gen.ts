@@ -16327,6 +16327,34 @@ export const PasswordResetVerifyInSchema = {
     title: 'PasswordResetVerifyIn'
 } as const;
 
+export const PastedPageSchema = {
+    properties: {
+        scope: {
+            type: 'string',
+            enum: [
+                'program',
+                'term',
+                'course'
+            ],
+            title: 'Scope'
+        },
+        id: {
+            type: 'string',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Id'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: [
+        'scope',
+        'id'
+    ],
+    title: 'PastedPage',
+    description: 'The to-do page (a Program\'s, a term\'s or a course\'s) text was pasted on.'
+} as const;
+
 export const PendingItemSchema = {
     properties: {
         item_id: {
@@ -21555,6 +21583,17 @@ export const SourceOptionsSchema = {
             ],
             title: 'List Id',
             description: 'The to-do list text pasted into a new to-do was imported from: its to-dos are added to that list'
+        },
+        page: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/PastedPage'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The to-do page text pasted into a new to-do was imported from: the app goes back there to review it'
         }
     },
     additionalProperties: false,

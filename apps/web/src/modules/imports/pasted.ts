@@ -20,7 +20,16 @@ export function isPastedText(session: Pick<ImportSession, 'source_kind' | 'sourc
  * Where a new to-do was being added: its course, else the term (the current one when absent),
  * and the list it was in, which the to-dos read from the text are added to.
  */
-export type PastedTarget = { courseId: string | null; termId?: string; listId?: string }
+export type PastedTarget = {
+  courseId: string | null
+  termId?: string
+  listId?: string
+  /** The to-do page it was pasted on, which its way back (the status line) opens. */
+  page?: PastedPage
+}
+
+/** A to-do page: a Program's, a term's or a course's. */
+export type PastedPage = { scope: 'program' | 'term' | 'course'; id: string }
 
 /**
  * A text being sent, until its import exists: shown in its place right away, so the new to-do
@@ -79,6 +88,7 @@ export async function startPastedImport(
           only: 'dates',
           ...(origin ? { card_id: origin } : {}),
           ...(target.listId ? { list_id: target.listId } : {}),
+          ...(target.page ? { page: target.page } : {}),
         },
       },
       throwOnError: true,
@@ -92,20 +102,30 @@ export async function startPastedImport(
   }
 }
 
-/** The to-do page a pasted text waits on: its course's, else its term's. */
-export function pastedPage(session: Pick<ImportSession, 'program_id' | 'target' | 'id'>) {
+/**
+ * The to-do page a pasted text waits on: the one it was pasted on, else its course's, else its
+ * term's.
+ */
+export function pastedPage(
+  session: Pick<ImportSession, 'program_id' | 'target' | 'id' | 'source_meta'>,
+) {
   const { program_id: programId, target } = session
   const hash = pastedAnchor(session.id)
-  if (target.course_id) {
+  const page = session.source_meta.page as PastedPage | undefined
+  if (page?.scope === 'program') {
+    return { to: '/p/$programId/$page' as const, params: { programId, page: 'tasks' }, hash }
+  }
+  const courseId = page ? (page.scope === 'course' ? page.id : null) : target.course_id
+  if (courseId) {
     return {
       to: '/p/$programId/c/$courseId/$page' as const,
-      params: { programId, courseId: target.course_id, page: 'tasks' },
+      params: { programId, courseId, page: 'tasks' },
       hash,
     }
   }
   return {
     to: '/p/$programId/t/$termId/$page' as const,
-    params: { programId, termId: target.term_id ?? '', page: 'tasks' },
+    params: { programId, termId: page?.id ?? target.term_id ?? '', page: 'tasks' },
     hash,
   }
 }

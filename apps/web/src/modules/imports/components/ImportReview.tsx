@@ -255,19 +255,21 @@ function DestinationMenu({
         <ChevronsUpDown aria-hidden className="size-3.5 shrink-0" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto" onClick={(e) => e.stopPropagation()}>
-        <DropdownMenuRadioGroup
-          value={value}
-          onValueChange={(next) => {
-            if (next !== value) onChange(next as string)
-          }}
-        >
-          {options.map((option) => (
-            <Fragment key={option.value}>
-              {option.separated ? <DropdownMenuSeparator /> : null}
-              <DropdownMenuRadioItem value={option.value}>{option.label}</DropdownMenuRadioItem>
-            </Fragment>
-          ))}
-        </DropdownMenuRadioGroup>
+        <ScrollArea>
+          <DropdownMenuRadioGroup
+            value={value}
+            onValueChange={(next) => {
+              if (next !== value) onChange(next as string)
+            }}
+          >
+            {options.map((option) => (
+              <Fragment key={option.value}>
+                {option.separated ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuRadioItem value={option.value}>{option.label}</DropdownMenuRadioItem>
+              </Fragment>
+            ))}
+          </DropdownMenuRadioGroup>
+        </ScrollArea>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -386,7 +388,11 @@ function WeightTotal({
 }) {
   const total = session.summary.weights?.find((w) => w.course_ref === key)
   if (!total) return null
-  const className = cn('shrink-0 tabular-nums', total.ok ? 'text-muted-foreground' : 'text-warning')
+  // Not 100%: darker, not yellow (yellow is a value to check, red a problem).
+  const className = cn(
+    'shrink-0 tabular-nums',
+    total.ok ? 'text-muted-foreground' : 'text-foreground',
+  )
   const text = m.imports_weights_total({ total: total.total })
   if (total.existing === 0) return <span className={className}>{text}</span>
   // The gradebook's own assessments count too: said on hover.
@@ -469,14 +475,20 @@ export function ImportReview({
 
   return (
     <ReviewContext value={state}>
+      {/* Each course's header stays at the top while its rows scroll under it: the bar starts
+          below the header, and a row scrolled to ("N to check") stops below it too. */}
       <ScrollArea
-        className={cn('min-h-0 rounded-2xl border border-border', FRAMED_SCROLLBAR, className)}
+        className={cn(
+          'min-h-0 rounded-2xl border border-border **:data-[slot=scroll-area-scrollbar]:mt-12 **:data-[import-item]:scroll-mt-14 **:data-[import-item]:scroll-mb-2',
+          FRAMED_SCROLLBAR,
+          className,
+        )}
       >
         {groups.map((group) => {
           const accepted = group.items.filter((i) => i.decision === 'accept').length
           return (
             <section key={group.key} aria-label={group.label} className="pb-2">
-              <div className="sticky top-0 z-10 flex h-11 items-center gap-3 border-b bg-background/95 px-3 backdrop-blur">
+              <div className="sticky top-0 z-10 flex h-11 items-center gap-3 border-b bg-popover px-3">
                 <Checkbox
                   aria-label={m.imports_group_accept({ group: group.label })}
                   checked={accepted === group.items.length}

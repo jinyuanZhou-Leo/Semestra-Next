@@ -1,6 +1,6 @@
 import { type ImportSessionDetail, importsSessionDiscard } from '@semestra/api-client'
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
 import { AiGate } from '@/components/AiRequired'
 import { formatDate } from '@/lib/format'
@@ -82,6 +82,7 @@ export function ImportDialog({
   // File and text imports keep their picker (the "Read" progress) until the reading is done and
   // its check has shown; an import opened later on a finished reading goes straight to review.
   const [reviewing, setReviewing] = useState(false)
+  const popup = useRef<HTMLDivElement>(null)
   const [watched, setWatched] = useState(false)
   if (session && isReading(session) && !watched) setWatched(true)
   const picking = files !== null && !reviewing && (!session || isReading(session) || watched)
@@ -186,6 +187,9 @@ export function ImportDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && close(null)}>
       <DialogContent
+        ref={popup}
+        // The dialog itself, not its close button (whose ring would show on opening).
+        initialFocus={popup}
         className={cn(
           'flex flex-col',
           courseInfo

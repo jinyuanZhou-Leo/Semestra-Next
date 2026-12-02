@@ -395,6 +395,16 @@
     box-shadow: inset 0 0 0 2px var(--just-added-gap, var(--background));
   }
 }
+/* A pasted text's block come to from the status line (M05 §5.1): ringed for a moment. */
+[data-arrived] {
+  animation: import-arrived 1.6s ease-out;
+}
+@keyframes import-arrived {
+  0%,
+  50% {
+    box-shadow: 0 0 0 2px var(--primary);
+  }
+}
 @keyframes task-check-pop {
   0% {
     scale: 1;
@@ -736,6 +746,26 @@
     animation: scroll-fade linear both;
     animation-timeline: scroll(self);
   }
+}
+
+/* A checkbox for "some of these" (a group's box when only part of it is ticked): shadcn's checkbox
+   draws its tick for it too, on an unticked box's grey, which reads as a ticked box that is
+   disabled. It is the ticked box's colour with a dash instead. Unlayered, to win over the
+   component's utilities. */
+[data-slot='checkbox'][data-indeterminate] {
+  border-color: var(--primary);
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+[data-slot='checkbox'][data-indeterminate] > [data-slot='checkbox-indicator'] > svg {
+  display: none;
+}
+[data-slot='checkbox'][data-indeterminate] > [data-slot='checkbox-indicator']::before {
+  content: '';
+  width: 0.5rem;
+  height: 2px;
+  border-radius: 1px;
+  background-color: currentColor;
 }
 
 /* A dropdown menu that can grow long scrolls in a shadcn ScrollArea placed directly inside it

@@ -277,12 +277,10 @@ export default function TasksPage({ scope }: PageProps) {
     { enabled: selected?.assessment_id === null, ignoreEventWhen: outsideList },
   )
 
-  const place = newTaskPlace(selection, {
-    termId,
-    courseId,
-    today,
-    priority: settings.default_priority,
-  })
+  const place = {
+    ...newTaskPlace(selection, { termId, courseId, today, priority: settings.default_priority }),
+    page: { scope: scope.kind, id: scopeId },
+  }
   // Pasted text read for its dates waits at the end of the list, where it was pasted.
   const pasted = usePastedImports({ programId, scope: { termId, courseId } })
   const showPasted = pasted.any

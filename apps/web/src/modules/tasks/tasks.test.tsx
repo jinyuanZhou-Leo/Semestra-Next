@@ -380,13 +380,15 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
       source_kind: 'text',
       target: { kind: 'term', term_id: 'term1' },
       text: pasted,
-      source_meta: { only: 'dates' },
+      // The page it was pasted on: the status line comes back to it.
+      source_meta: { only: 'dates', page: { scope: 'term', id: 'term1' } },
     },
   ])
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(log.creates).toHaveLength(0)
-  // A value read uncertainly opens the words it was read from, and can be kept as read.
-  await userEvent.click(screen.getByRole('button', { name: /Oct 24/ }))
+  // A value read uncertainly is pointed at below, as in the import dialog: it opens the words
+  // it was read from, and can be kept as read.
+  await userEvent.click(screen.getByRole('button', { name: '1 to check' }))
   expect(await screen.findByText('Lab 2 due Oct 24')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Looks right' })).toBeTruthy()
 

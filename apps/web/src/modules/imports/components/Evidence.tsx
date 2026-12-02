@@ -1,6 +1,7 @@
 import type { Evidence as EvidenceData, ImportItem } from '@semestra/api-client'
 import { ExternalLink, Quote, ScanSearch } from 'lucide-react'
 import { apiUrl } from '@/lib/api-extras'
+import { cn } from '@/lib/utils'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
 import { PreviewDialog, type PreviewTarget } from '@/modules/files/components/PreviewDialog'
@@ -35,7 +36,13 @@ export function SourceQuote({ evidence }: { evidence: EvidenceData }) {
   const fileItemId = evidence.file_item_id
   return (
     <>
-      <blockquote className="border-l-2 pl-3 whitespace-pre-wrap text-muted-foreground">
+      {/* A long quote is cut short where the source can be opened, so the fields stay close. */}
+      <blockquote
+        className={cn(
+          'border-l-2 pl-3 whitespace-pre-wrap text-muted-foreground',
+          (fileItemId || url) && 'line-clamp-6',
+        )}
+      >
         {evidence.quote}
       </blockquote>
       {fileItemId || url ? (

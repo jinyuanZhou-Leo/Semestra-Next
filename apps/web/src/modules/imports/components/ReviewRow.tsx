@@ -6,10 +6,10 @@ import {
   Clock2,
   Ellipsis,
   GraduationCap,
+  Info,
   type LucideIcon,
   MapPin,
   PieChart,
-  RefreshCw,
   ScanSearch,
   User,
 } from 'lucide-react'
@@ -135,12 +135,13 @@ function Chip({ session, item, chip, opened, onChecked }: SpotProps & { chip: Va
         <Icon aria-hidden className="size-3.5 shrink-0 opacity-70" />
       )}
       <span className="truncate">{chip.text ?? chipPlaceholder(chip.kind)}</span>
+      {/* Not a problem and not a value to check (those are red and yellow): said on hover. */}
+      {short ? <Info aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /> : null}
     </>
   )
   const className = cn(
     CHIP,
     chip.text === null && 'border border-dashed border-border bg-transparent text-muted-foreground',
-    short && 'text-warning',
     unsure.length > 0 && UNSURE_CHIP,
     issues.length > 0 && 'border-transparent bg-destructive/10 text-destructive',
   )
@@ -150,12 +151,11 @@ function Chip({ session, item, chip, opened, onChecked }: SpotProps & { chip: Va
   }
   const popover = (
     <ValuePopover
-      key={String(opened)}
       item={item}
       fields={chip.fields}
       editable={editable}
       issues={issues}
-      defaultOpen={opened}
+      opened={opened}
       onOpenChange={(next) => {
         if (!next && opened) onChecked?.()
       }}
@@ -207,16 +207,15 @@ function ChangeText({ changes }: { changes: Change[] }) {
   )
 }
 
-/** Beside the title: a change to something the user has, or a class cancelled. */
-function KindMark({ item }: { item: ImportItem }) {
-  const cancelled = item.type === 'class_change' && Boolean(item.data.cancelled)
-  const change = item.type.endsWith('_patch') || item.type === 'class_change'
-  if (!change) return null
-  const Icon = cancelled ? CalendarX2 : RefreshCw
+/**
+ * Beside the title: a class cancelled. (A change says itself, old → new, under its title.)
+ */
+function CancelledMark({ item }: { item: ImportItem }) {
+  if (item.type !== 'class_change' || !item.data.cancelled) return null
   return (
     <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-      <Icon aria-hidden className="size-3.5" />
-      {cancelled ? m.imports_change_cancelled() : m.imports_dest_update()}
+      <CalendarX2 aria-hidden className="size-3.5" />
+      {m.imports_change_cancelled()}
     </span>
   )
 }
@@ -224,7 +223,8 @@ function KindMark({ item }: { item: ImportItem }) {
 /** The fields an item's name is, edited in place on its row. */
 const NAME_FIELDS: Partial<Record<string, readonly string[]>> = {
   course: ['code', 'title'],
-  meeting: ['section_code'],
+  // Its type first, so a lecture, a tutorial and office hours read apart at a glance.
+  meeting: ['type_code', 'section_code'],
   category: ['name'],
   assessment: ['title'],
   task: ['title'],
@@ -279,7 +279,7 @@ function firstFlagged(item: ImportItem): Spot | undefined {
 /** The name's box: its text, then (the row pointed at) the field it is. */
 const NAME_BOX = 'col-start-1 row-start-1 h-7 px-2 text-sm font-medium'
 const NAME_INPUT =
-  'w-full min-w-0 rounded-lg border-transparent bg-transparent shadow-none group-hover/row:border-border group-hover/row:bg-background focus-visible:bg-background dark:bg-transparent dark:group-hover/row:bg-background dark:focus-visible:bg-background'
+  'w-full min-w-0 rounded-lg border-transparent bg-transparent shadow-none group-hover/row:border-border focus-visible:bg-background dark:bg-transparent dark:focus-visible:bg-input/30'
 
 /** The item's name, edited in place (a course's code and title side by side). */
 function Name({ session, item }: { session: ImportSessionDetail; item: ImportItem }) {
@@ -377,13 +377,12 @@ function NameMark({ session, item, opened, onChecked }: SpotProps) {
   const Icon = issues.length > 0 ? CircleAlert : ScanSearch
   return (
     <ValuePopover
-      key={String(opened)}
       item={item}
       fields={[]}
       also={names}
       editable={isEditable(session, item)}
       issues={issues}
-      defaultOpen={opened}
+      opened={opened}
       onOpenChange={(next) => {
         if (!next && opened) onChecked?.()
       }}
@@ -415,12 +414,11 @@ function More({ session, item, opened, onChecked, retype }: SpotProps & { retype
   const unsure = unsureOf(item, fields)
   return (
     <ValuePopover
-      key={String(opened)}
       item={item}
       fields={fields}
       editable={editable}
       destination={destination}
-      defaultOpen={opened}
+      opened={opened}
       onOpenChange={(next) => {
         if (!next && opened) onChecked?.()
       }}
@@ -454,12 +452,11 @@ function ChangeLine({ session, item, opened, onChecked }: SpotProps) {
   const patch = item.type.endsWith('_patch')
   return (
     <ValuePopover
-      key={String(opened)}
       item={item}
       fields={patch ? [] : titleFields(item)}
       editable={editable}
       issues={nameIssues(item)}
-      defaultOpen={opened}
+      opened={opened}
       onOpenChange={(next) => {
         if (!next && opened) onChecked?.()
       }}
@@ -550,7 +547,7 @@ export function ReviewRow({
         <div className="flex min-w-0 items-center gap-2">
           <Name session={session} item={item} />
           {change ? null : <NameMark {...spot('name')} />}
-          <KindMark item={item} />
+          <CancelledMark item={item} />
         </div>
         {change ? <ChangeLine {...spot('change')} /> : null}
         {chips.length > 0 ? (
