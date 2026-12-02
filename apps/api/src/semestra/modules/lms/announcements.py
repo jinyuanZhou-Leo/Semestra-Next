@@ -25,7 +25,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, get_args
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from semestra.core.context import Ctx, run_as_system
 from semestra.core.errors import AppError
@@ -36,6 +36,7 @@ from semestra.modules.lms import html, refs, service
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import (
     LmsAnnouncement,
+    LmsAnnouncementFlag,
     LmsCourseLink,
     LmsImportedRef,
     LmsMaterial,
@@ -171,6 +172,7 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) 
             continue
         async with one_item(ctx, link, result, KIND, external_id, row.title) as item:
             await ctx.db.delete(row)
+            await ctx.db.execute(_flag_query(link.course_id, external_id, delete))
             await ctx.db.flush()
         changed |= item.ok
     # A first read of a course whose list was closed has read nothing yet.
@@ -425,6 +427,7 @@ async def _out(
         wanted.update(("file", str(x.get("external_id"))) for x in r.attachments)
     targets = await _targets(ctx, by_id, asked)
     refs = {r.id: task_ref(by_id[r.link_id], r.external_id) for r in rows}
+    flags = await _flags(ctx, {by_id[r.link_id].course_id for r in rows})
     made = await tasks.existing_by_source(ctx, ((TASK_SOURCE, ref) for ref in refs.values()))
     out: list[CourseAnnouncement] = []
     for r in rows:
@@ -443,7 +446,7 @@ async def _out(
                 posted_at=r.posted_at,
                 updated_at=r.updated_at,
                 unread=r.read_at is None,
-                flagged=r.flagged_at is not None,
+                flagged=(course_id, r.external_id) in flags,
                 task_id=task.id if task is not None else None,
                 attachments=[
                     AnnouncementAttachment.model_validate(
@@ -581,23 +584,51 @@ async def _linked_row(
     return link, row
 
 
+def _flag_query(course_id: str, external_id: str, verb: Any = select) -> Any:
+    return verb(LmsAnnouncementFlag).where(
+        LmsAnnouncementFlag.course_id == course_id,
+        LmsAnnouncementFlag.external_id == external_id,
+    )
+
+
+async def _flags(ctx: Ctx, course_ids: Iterable[str]) -> set[tuple[str, str]]:
+    """The flagged announcements of these courses, as (course id, platform id)."""
+    rows = await ctx.db.execute(
+        select(LmsAnnouncementFlag.course_id, LmsAnnouncementFlag.external_id).where(
+            LmsAnnouncementFlag.course_id.in_(list(course_ids))
+        )
+    )
+    return {(c, e) for c, e in rows}
+
+
 async def set_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> CourseAnnouncement:
     """Flags it, or takes the flag off: the app's own, the platform is not told (M09 §4.3)."""
     link, row = await _linked_row(ctx, inp.course_id, inp.announcement_id)
-    if (row.flagged_at is not None) != inp.flagged:
-        row.flagged_at = ctx.now if inp.flagged else None
+    flag = await ctx.db.scalar(_flag_query(link.course_id, row.external_id))
+    if (flag is not None) != inp.flagged:
+        if flag is not None:
+            await ctx.db.delete(flag)
+        else:
+            ctx.db.add(
+                LmsAnnouncementFlag(
+                    user_id=ctx.user_id,
+                    course_id=link.course_id,
+                    external_id=row.external_id,
+                    flagged_at=ctx.now,
+                )
+            )
+        await ctx.db.flush()
         await _updated(ctx, link)
     return (await _out(ctx, [row], [link]))[0]
 
 
 async def preview_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> dict[str, Any]:
     """The assistant's confirmation card (M12 §3.5): the announcement by its title."""
-    _, row = await _linked_row(ctx, inp.course_id, inp.announcement_id)
+    link, row = await _linked_row(ctx, inp.course_id, inp.announcement_id)
+    flagged = await ctx.db.scalar(_flag_query(link.course_id, row.external_id)) is not None
     return {
         "target": row.title,
-        "changes": [
-            {"field": "flagged", "before": row.flagged_at is not None, "after": inp.flagged}
-        ],
+        "changes": [{"field": "flagged", "before": flagged, "after": inp.flagged}],
     }
 
 
@@ -626,7 +657,9 @@ async def add_task(ctx: Ctx, inp: AnnouncementTaskInput) -> Task:
 
 async def task_targets(ctx: Ctx, program_id: str) -> AnnouncementTasks:
     """Which announcement each to-do made from one is: what its link opens. One no longer kept
-    (deleted on the platform) is still given: its course's page says it was deleted."""
+    (deleted on the platform) is still given: its course's page says it was deleted. While its
+    course is not linked the course has no announcements here, so the to-do has no link; it
+    comes back when the course is linked again."""
     made = await tasks.program_by_source_kind(ctx, program_id, TASK_SOURCE)
     if not made:
         return AnnouncementTasks(items=[])
@@ -635,11 +668,9 @@ async def task_targets(ctx: Ctx, program_id: str) -> AnnouncementTasks:
     for t in made:
         if not t.source_ref or (m := TASK_REF.match(t.source_ref)) is None:
             continue
-        # Its course no longer linked: the to-do's own course, whose page says it is gone.
-        course_id = m["course"] if m["course"] in linked else t.course_id
-        if course_id:
+        if m["course"] in linked:
             items.append(
-                AnnouncementTask(task_id=t.id, course_id=course_id, announcement_id=m["id"])
+                AnnouncementTask(task_id=t.id, course_id=m["course"], announcement_id=m["id"])
             )
     return AnnouncementTasks(items=items)
 
@@ -659,13 +690,16 @@ async def flagged(ctx: Ctx, inp: LmsFlaggedInput) -> LmsFlaggedList:
     else:
         links = list(await service.program_links(ctx, inp.program_id))
     by_id = {li.id: li for li in links}
-    rows = await ctx.db.scalars(
-        select(LmsAnnouncement)
-        .where(
-            LmsAnnouncement.link_id.in_(list(by_id)),
-            LmsAnnouncement.flagged_at.is_not(None),
+    rows = await ctx.db.execute(
+        select(LmsAnnouncement, LmsAnnouncementFlag.flagged_at)
+        .join(LmsCourseLink, LmsCourseLink.id == LmsAnnouncement.link_id)
+        .join(
+            LmsAnnouncementFlag,
+            (LmsAnnouncementFlag.course_id == LmsCourseLink.course_id)
+            & (LmsAnnouncementFlag.external_id == LmsAnnouncement.external_id),
         )
-        .order_by(LmsAnnouncement.flagged_at.desc())
+        .where(LmsAnnouncement.link_id.in_(list(by_id)))
+        .order_by(LmsAnnouncementFlag.flagged_at.desc())
     )
     courses = {
         c.id: c.code or c.title
@@ -679,8 +713,8 @@ async def flagged(ctx: Ctx, inp: LmsFlaggedInput) -> LmsFlaggedList:
                 course=courses.get(by_id[r.link_id].course_id, ""),
                 title=r.title,
                 posted_at=r.posted_at,
-                flagged_at=r.flagged_at,  # pyright: ignore[reportArgumentType]
+                flagged_at=flagged_at,
             )
-            for r in rows
+            for r, flagged_at in rows
         ]
     )

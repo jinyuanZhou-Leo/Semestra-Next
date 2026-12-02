@@ -13,7 +13,7 @@ from semestra.core.errors import AppError
 from semestra.modules.lms import imports as lms_imports
 from semestra.modules.lms import service
 from semestra.modules.lms.errors import lms_error
-from semestra.modules.lms.models import LmsConnection, LmsImportedRef
+from semestra.modules.lms.models import LmsAnnouncementFlag, LmsConnection, LmsImportedRef
 from semestra.modules.lms.schemas.io import CoursesImportInput
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
 from semestra.testing import collect_events
@@ -451,6 +451,12 @@ async def test_portability_round_trip(api: Api, app: FastAPI):
         row = await ctx.db.get(LmsConnection, conn)
         assert row is not None
         user_id = row.user_id
+        # A flag stays with the course, whatever the sync has stored.
+        flag = LmsAnnouncementFlag(
+            user_id=user_id, course_id=course, external_id="n9", flagged_at=ctx.now
+        )
+        ctx.db.add(flag)
+        await ctx.db.commit()
 
     class Writer:
         payload: Any = None
@@ -466,7 +472,7 @@ async def test_portability_round_trip(api: Api, app: FastAPI):
     assert "good-token-1" not in str(writer.payload)
     assert await portability.preview(writer.payload) == {
         "connections": 1, "bindings": 1, "links": 1, "refs": 0, "materials": 0,
-        "announcements": 0, "calendar_events": 0, "assignments": 0,
+        "announcements": 0, "announcement_flags": 1, "calendar_events": 0, "assignments": 0,
     }  # fmt: skip
     identity = {program_id: program_id, course: course}
     async with system_ctx(app.state, user_id) as ctx:
@@ -474,8 +480,11 @@ async def test_portability_round_trip(api: Api, app: FastAPI):
         await ctx.db.commit()
     assert report.imported == {
         "connections": 1, "bindings": 1, "links": 1, "refs": 0, "materials": 0,
-        "announcements": 0, "calendar_events": 0, "assignments": 0,
+        "announcements": 0, "announcement_flags": 1, "calendar_events": 0, "assignments": 0,
     }  # fmt: skip
+    async with system_ctx(app.state, user_id) as ctx:
+        flags = await ctx.db.scalars(select(LmsAnnouncementFlag))
+        assert [(f.course_id, f.external_id) for f in flags] == [(course, "n9")]
     listed = (await api.call("GET", "/lms/connections"))["items"]
     assert len(listed) == 1
     assert listed[0]["has_credentials"] is False
