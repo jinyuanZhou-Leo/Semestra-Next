@@ -113,7 +113,7 @@ export function SourcePicker({
   )
   const [picked, setPicked] = useState<string[]>([])
   const [keepFiles, setKeepFiles] = useState(true)
-  const [text, setText] = useState(request.text ?? '')
+  const [text, setText] = useState('')
   const [phase, setPhase] = useState<'idle' | 'uploading' | 'creating'>('idle')
   const [uploaded, setUploaded] = useState({ bytes: 0, count: 0 })
   const [startError, setStartError] = useState<unknown>(null)

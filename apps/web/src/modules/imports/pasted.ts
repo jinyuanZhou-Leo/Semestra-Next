@@ -9,21 +9,18 @@ import { useSyncExternalStore } from 'react'
 import { invalidateOperations } from '@/app/api'
 import { storeSession } from './queries'
 
-/**
- * Where text pasted into a new to-do was pasted (M05 §5.1): set only by the to-do list when it
- * starts the import, so no other import of text (the assistant's, the dialog's) is taken for one.
- */
+/** Where text pasted into a new to-do was pasted (M05 §5.1), kept with its import. */
 function pastedInto(session: Pick<ImportSession, 'source_meta'>): PastedInto | undefined {
   const pasted = session.source_meta.pasted
   return pasted && typeof pasted === 'object' ? (pasted as PastedInto) : undefined
 }
 
 /**
- * Text pasted into a new to-do, read and reviewed where it was pasted, in the to-do list, not in
- * the import dialog.
+ * Text pasted into a new to-do (an import of its own kind, `paste`, that only the to-do list
+ * starts): read and reviewed where it was pasted, in the to-do list, not in the import dialog.
  */
-export function isPastedText(session: Pick<ImportSession, 'source_meta'>) {
-  return pastedInto(session) !== undefined
+export function isPastedText(session: Pick<ImportSession, 'source_kind'>) {
+  return session.source_kind === 'paste'
 }
 
 /**
@@ -88,13 +85,12 @@ export async function startPastedImport(
     const { data } = await importsSessionCreate({
       path: { program_id: programId },
       body: {
-        source_kind: 'text',
+        source_kind: 'paste',
         target: target.courseId
           ? { kind: 'course', course_id: target.courseId }
           : { kind: 'term', term_id: target.termId ?? null },
         text,
         source_meta: {
-          only: 'dates',
           pasted: {
             ...(origin ? { card_id: origin } : {}),
             ...(target.listId ? { list_id: target.listId } : {}),

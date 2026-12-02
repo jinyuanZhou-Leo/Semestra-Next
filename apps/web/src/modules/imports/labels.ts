@@ -291,6 +291,7 @@ export const SOURCE_KIND_LABELS: Record<ImportSession['source_kind'], () => stri
   syllabus: m.imports_source_syllabus,
   timetable_image: m.imports_source_timetable,
   text: m.imports_source_text,
+  paste: m.imports_dates_title,
   lms: m.imports_source_lms,
   agent: m.imports_source_agent,
   lms_announcement: m.imports_source_lms_announcement,

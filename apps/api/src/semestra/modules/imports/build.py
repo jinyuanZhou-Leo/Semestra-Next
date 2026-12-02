@@ -459,7 +459,7 @@ def shared_source_ref(type_: str, data: dict[str, Any], item_id: str, course_id:
 # Imports that read a document or text with AI: their to-dos and events have one source, so
 # reading the same exam again from another kind (a pasted announcement after the syllabus) finds
 # the to-do and the event the first one made.
-_READ_KINDS = ("syllabus", "text", "timetable_image")
+_READ_KINDS = ("syllabus", "text", "paste", "timetable_image")
 
 
 def written_source_kind(type_: str, session_kind: str) -> str:
@@ -470,11 +470,3 @@ def written_source_kind(type_: str, session_kind: str) -> str:
     if type_ == "task":
         return {"lms": "lms", "agent": "agent"}.get(session_kind, "syllabus")
     return "syllabus" if session_kind in _READ_KINDS else session_kind
-
-
-def pasted_into(source_meta: dict[str, Any]) -> dict[str, Any] | None:
-    """Where the text of an import was pasted into a new to-do (`source_meta.pasted`, set only by
-    the app's to-do list, M05 §5.1), or None for any other import: what it reads are all new
-    to-dos there."""
-    pasted = source_meta.get("pasted")
-    return pasted if isinstance(pasted, dict) else None

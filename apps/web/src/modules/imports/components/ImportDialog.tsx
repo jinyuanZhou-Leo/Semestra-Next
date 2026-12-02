@@ -32,7 +32,7 @@ function fileRequest(
     mode: request.mode,
     source: session.source_kind as ImportSourceKind,
     target: session.target,
-    // Trying a failed reading again reads the same way (pasted text: only its dates).
+    // Trying a failed reading again reads the same way (a text read for its dates: only those).
     sourceMeta:
       session.source_meta.only === 'dates' ? { only: session.source_meta.only } : undefined,
   }
@@ -88,7 +88,7 @@ export function ImportDialog({
   const picking = files !== null && !reviewing && (!session || isReading(session) || watched)
   const finishing = !files && watched && !reviewing && session && !isReading(session)
   const courseInfo = session?.source_meta.only === 'course_info'
-  // Text pasted into a new to-do: only its deadlines and events are read.
+  // A text read for its dates (by Sem): only its deadlines and events are read.
   const dates = (files?.sourceMeta ?? session?.source_meta)?.only === 'dates'
 
   const title =

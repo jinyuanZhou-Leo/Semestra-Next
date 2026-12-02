@@ -249,8 +249,8 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
   const pastedSession = {
     id: 's1',
     program_id: 'p1',
-    source_kind: 'text',
-    source_meta: { only: 'dates', pasted: { page: { scope: 'term', id: 'term1' } } },
+    source_kind: 'paste',
+    source_meta: { pasted: { page: { scope: 'term', id: 'term1' } } },
     target: { kind: 'term', term_id: 'term1' },
     status: 'ready',
     job_id: null,
@@ -377,11 +377,11 @@ test('text pasted into a new task is read for its dates and reviewed in its plac
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(created).toEqual([
     {
-      source_kind: 'text',
+      source_kind: 'paste',
       target: { kind: 'term', term_id: 'term1' },
       text: pasted,
       // The page it was pasted on: the status line comes back to it.
-      source_meta: { only: 'dates', pasted: { page: { scope: 'term', id: 'term1' } } },
+      source_meta: { pasted: { page: { scope: 'term', id: 'term1' } } },
     },
   ])
   expect(screen.queryByRole('dialog')).toBeNull()

@@ -1,19 +1,14 @@
 import type { ImportSessionDetail } from '@semestra/api-client'
-import {
-  importsSessionCommitMutation,
-  importsSessionDiscardMutation,
-  importsSessionGetQueryKey,
-} from '@semestra/api-client/react-query'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { importsSessionGetQueryKey } from '@semestra/api-client/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { SearchX } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { invalidateOperations } from '@/app/api'
 import { AiAction } from '@/components/AiAction'
 import { UsageLimitNotice, useAiProblem } from '@/components/AiRequired'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useJob } from '@/hooks/use-job'
-import { errorMessage, toastError } from '@/lib/errors'
+import { errorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -26,7 +21,7 @@ import {
   EmptyTitle,
 } from '@/ui/empty'
 import { readingProgress } from '../state'
-import { settleEdits, storeSession } from '../queries'
+import { settleEdits, useSessionActions } from '../queries'
 import { SOURCES } from '../sources'
 import type { ImportSourceKind } from '../types'
 import { FileStatusList, sessionRows } from './FileStatusList'
@@ -107,10 +102,7 @@ export function SessionView({
   className?: string
 }) {
   const queryClient = useQueryClient()
-  // Set before the pending edits are awaited, so a second click cannot start a second commit.
-  const [submitting, setSubmitting] = useState(false)
-  const commit = useMutation({ ...importsSessionCommitMutation(), onError: toastError })
-  const discard = useMutation({ ...importsSessionDiscardMutation(), onError: toastError })
+  const actions = useSessionActions(session.id)
   const keep = useWorthKeeping(session)
   const [confirming, setConfirming] = useState(false)
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -219,23 +211,14 @@ export function SessionView({
   )
 
   const runCommit = async (itemIds?: string[]) => {
-    if (submitting) return
-    setSubmitting(true)
-    const body = itemIds ? { item_ids: itemIds } : {}
-    await settleEdits()
-    try {
-      const result = await commit.mutateAsync({ path: { session_id: session.id }, body })
-      storeSession(queryClient, result.session)
-      if (result.failed > 0) {
-        toast.error(m.imports_commit_partial({ failed: result.failed }))
-      } else {
-        toast.success(m.imports_committed({ created: result.created, updated: result.updated }))
-        onDone(result.session)
-      }
-    } catch {
-      // toastError already showed it
+    const result = await actions.commit({ itemIds })
+    if (!result) return
+    if (result.failed > 0) {
+      toast.error(m.imports_commit_partial({ failed: result.failed }))
+    } else {
+      toast.success(m.imports_committed({ created: result.created, updated: result.updated }))
+      onDone(result.session)
     }
-    setSubmitting(false)
   }
   // The wizard takes the courses as they are once the last edits are saved.
   const addToWizard = async () => {
@@ -244,15 +227,9 @@ export function SessionView({
     onDone(queryClient.getQueryData<ImportSessionDetail>(key) ?? session)
   }
   const runDiscard = () =>
-    discard.mutate(
-      { path: { session_id: session.id } },
-      {
-        onSuccess: () => {
-          void invalidateOperations(queryClient, ['importsSessionGet', 'importsSessionList'])
-          onDone(null)
-        },
-      },
-    )
+    void actions.discard().then((done) => {
+      if (done) onDone(null)
+    })
 
   return (
     <div data-import-review className={cn('flex min-h-0 flex-col gap-3', className)}>
@@ -289,7 +266,7 @@ export function SessionView({
               {m.common_close()}
             </Button>
             {failedIds.length > 0 ? (
-              <Button disabled={submitting} onClick={() => void runCommit(failedIds)}>
+              <Button disabled={actions.committing} onClick={() => void runCommit(failedIds)}>
                 {failedIds.length === 1
                   ? m.imports_retry_failed_one()
                   : m.imports_retry_failed({ count: failedIds.length })}
@@ -301,7 +278,7 @@ export function SessionView({
             <Button
               variant="destructive"
               className="mr-auto"
-              disabled={discard.isPending}
+              disabled={actions.discarding}
               onClick={() => (keep ? setConfirming(true) : runDiscard())}
             >
               {m.imports_discard()}
@@ -312,7 +289,7 @@ export function SessionView({
               title={m.imports_discard_title()}
               description={m.imports_discard_description()}
               confirmLabel={m.imports_discard()}
-              pending={discard.isPending}
+              pending={actions.discarding}
               onConfirm={runDiscard}
             />
             {/* Values read uncertainly and open issues: pointed at, never in the way
@@ -324,10 +301,10 @@ export function SessionView({
               </Button>
             ) : wizardPending ? null : (
               <Button
-                disabled={toWrite.length === 0 || submitting}
+                disabled={toWrite.length === 0 || actions.committing}
                 onClick={() => void runCommit()}
               >
-                {submitting
+                {actions.committing
                   ? m.common_loading()
                   : toWrite.length === 1
                     ? m.imports_commit_one()

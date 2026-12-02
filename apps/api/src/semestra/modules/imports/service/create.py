@@ -15,7 +15,7 @@ from semestra.modules import ai
 from semestra.modules.academics import rules as academics_rules
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourse, AcademicsProgram
-from semestra.modules.imports import build, deps
+from semestra.modules.imports import build, deps, paste
 from semestra.modules.imports.ics import parse_ics
 from semestra.modules.imports.models import ImportsItem, ImportsSession, ImportsUpload
 from semestra.modules.imports.schemas import (
@@ -23,7 +23,6 @@ from semestra.modules.imports.schemas import (
     STRICT_MODELS,
     ImportSessionDetail,
     NewItem,
-    PastedInto,
     SessionCreateInput,
     SessionTarget,
 )
@@ -38,7 +37,14 @@ from semestra.modules.imports.service.rows import (
 from semestra.modules.imports.service.uploads import get_upload, store_upload
 from semestra.modules.imports.states import CLOSED, announce, move
 
-AI_PURPOSE = {"syllabus": "extraction", "text": "extraction", "timetable_image": "vision"}
+AI_PURPOSE = {
+    "syllabus": "extraction",
+    "text": "extraction",
+    "paste": "extraction",
+    "timetable_image": "vision",
+}
+# Kinds that read the text they are given (kept with the session, `text`).
+TEXT_KINDS = ("text", "paste")
 
 
 async def _check_target(
@@ -153,8 +159,7 @@ async def create_session(
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["source_meta", "only"], "code": "dates"}]
         )
-    if inp.source_meta.pasted is not None:
-        await _check_pasted(ctx, inp, inp.source_meta.pasted)
+    await paste.check(ctx, inp)
     if kind == "text" and not (inp.text or "").strip():
         raise AppError("common.validation", 422, errors=[{"loc": ["text"], "code": "missing"}])
     purpose = AI_PURPOSE.get(kind)
@@ -170,7 +175,7 @@ async def create_session(
         status="extracting",  # read below (ICS, nothing to read) or by `imports.extract`
         source_refs=[],
         source_meta={**inp.source_meta.model_dump(exclude_defaults=True), **(module_meta or {})},
-        text=inp.text if kind == "text" else None,
+        text=inp.text if kind in TEXT_KINDS else None,
         summary={},
         created_at=ctx.now,
         updated_at=ctx.now,
@@ -188,7 +193,7 @@ async def create_session(
         refs.append(
             {"file_item_id": item_id, "filename": item.get("display_name"), "status": "pending"}
         )
-    if kind == "text":
+    if kind in TEXT_KINDS:
         refs.append({"filename": None, "status": "pending"})
     row.source_refs = refs
 
@@ -203,21 +208,6 @@ async def create_session(
         await move(ctx, row, "ready")
         await revalidate(ctx, row, [])
     return await detail(ctx, row, limit=AGENT_PAGE if for_agent(ctx) else None)
-
-
-async def _check_pasted(ctx: Ctx, inp: SessionCreateInput, pasted: PastedInto) -> None:
-    """Text pasted into a new to-do (M05 §5.1) is its own feature of the app's to-do list: only
-    that list marks an import so, and only for text read for its dates. An assistant or MCP
-    client imports text like any other source (M08 §4.4)."""
-    loc = ["source_meta", "pasted"]
-    if ctx.delegated:
-        raise AppError("common.validation", 422, errors=[{"loc": loc, "code": "app_only"}])
-    if inp.source_kind != "text" or inp.source_meta.only != "dates":
-        raise AppError("common.validation", 422, errors=[{"loc": loc, "code": "text_dates"}])
-    if pasted.list_id is not None:
-        lists = await deps.call(ctx, "tasks.list.list", {"program_id": inp.program_id})
-        if all(each["id"] != pasted.list_id for each in lists.get("items", [])):
-            raise not_found("list", pasted.list_id)
 
 
 async def retry(ctx: Ctx, session_id: str) -> ImportSessionDetail:
