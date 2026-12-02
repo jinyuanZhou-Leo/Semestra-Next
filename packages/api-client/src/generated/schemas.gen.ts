@@ -8565,7 +8565,7 @@ export const EventTriggerSchema = {
                 }
             ],
             title: 'Course Ids',
-            description: 'Only these courses; null for every course of the Program'
+            description: 'Only these courses; null for every course of the Program. due_soon may list none with `inbox` for only the to-dos that belong to no course'
         },
         inbox: {
             type: 'boolean',
