@@ -1413,3 +1413,39 @@ async def test_a_file_that_gave_up_on_vectors_is_not_said_to_wait_for_the_limit(
         await fx.run_jobs()
     fake_ai.paused = True
     assert (await fx.call("GET", f"/files/{item['id']}"))["vectors_paused"] is False
+
+
+async def test_nearest_among_chunks_is_exact_whatever_their_number(fx: Fx):
+    # A folder's subtree can be one chunk or thousands (searched in batches); another user's
+    # chunks never count.
+    import math
+    import random
+
+    from semestra.modules.files.vectors import VectorRow, fingerprint, get_vector_store
+
+    store = get_vector_store()
+    space = fingerprint("test", "model", 4)
+    rng = random.Random(7)  # noqa: S311 - test vectors
+
+    def vec() -> list[float]:
+        return [rng.uniform(-1, 1) for _ in range(4)]
+
+    rows = [VectorRow(f"c{i}", "me" if i % 5 else "other", "k", vec()) for i in range(1500)]
+    query = vec()
+
+    def distance(v: list[float]) -> float:
+        dot = sum(a * b for a, b in zip(v, query, strict=True))
+        return 1 - dot / (math.hypot(*v) * math.hypot(*query))
+
+    async with fx.app.state.session_factory() as db:
+        if not await store.available(db):
+            pytest.skip("sqlite-vec is not available")
+        await store.upsert(db, space, 4, rows)
+        for size in (1, 2, 40, 1500):
+            among = [r.chunk_id for r in rows[:size]]
+            got = await store.nearest_of(
+                db, space, user_id="me", vector=query, chunk_ids=among, k=10
+            )
+            mine = [r for r in rows[:size] if r.user_id == "me"]
+            exact = sorted(mine, key=lambda r: distance(list(r.embedding)))[:10]
+            assert [c for c, _ in got] == [r.chunk_id for r in exact]
