@@ -23,6 +23,7 @@ from semestra.modules.imports.schemas import (
     STRICT_MODELS,
     ImportSessionDetail,
     NewItem,
+    PastedInto,
     SessionCreateInput,
     SessionTarget,
 )
@@ -152,6 +153,8 @@ async def create_session(
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["source_meta", "only"], "code": "dates"}]
         )
+    if inp.source_meta.pasted is not None:
+        await _check_pasted(ctx, inp, inp.source_meta.pasted)
     if kind == "text" and not (inp.text or "").strip():
         raise AppError("common.validation", 422, errors=[{"loc": ["text"], "code": "missing"}])
     purpose = AI_PURPOSE.get(kind)
@@ -200,6 +203,21 @@ async def create_session(
         await move(ctx, row, "ready")
         await revalidate(ctx, row, [])
     return await detail(ctx, row, limit=AGENT_PAGE if for_agent(ctx) else None)
+
+
+async def _check_pasted(ctx: Ctx, inp: SessionCreateInput, pasted: PastedInto) -> None:
+    """Text pasted into a new to-do (M05 §5.1) is its own feature of the app's to-do list: only
+    that list marks an import so, and only for text read for its dates. An assistant or MCP
+    client imports text like any other source (M08 §4.4)."""
+    loc = ["source_meta", "pasted"]
+    if ctx.delegated:
+        raise AppError("common.validation", 422, errors=[{"loc": loc, "code": "app_only"}])
+    if inp.source_kind != "text" or inp.source_meta.only != "dates":
+        raise AppError("common.validation", 422, errors=[{"loc": loc, "code": "text_dates"}])
+    if pasted.list_id is not None:
+        lists = await deps.call(ctx, "tasks.list.list", {"program_id": inp.program_id})
+        if all(each["id"] != pasted.list_id for each in lists.get("items", [])):
+            raise not_found("list", pasted.list_id)
 
 
 async def retry(ctx: Ctx, session_id: str) -> ImportSessionDetail:

@@ -478,6 +478,22 @@ class PastedPage(BaseModel):
     id: Id = Field(description="The Program, term or course")
 
 
+class PastedInto(BaseModel):
+    """Where text pasted into a new to-do was pasted (M05 §5.1): the mark of that feature."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    page: PastedPage | None = Field(
+        default=None, description="The to-do page it was pasted on: the app goes back there"
+    )
+    list_id: Id | None = Field(
+        default=None, description="The to-do list it was pasted in: its to-dos are added to it"
+    )
+    card_id: Id | None = Field(
+        default=None, description="The board card it was pasted in: also reviewed there"
+    )
+
+
 class SourceOptions(BaseModel):
     """What the caller chooses about a new session. Anything else in a session's `source_meta`
     is written by the module that created it (M09's course links) and never comes from here."""
@@ -487,26 +503,17 @@ class SourceOptions(BaseModel):
     only: Literal["course_info", "dates"] | None = Field(
         default=None,
         description="course_info keeps just the field changes of the target course; dates "
-        "(text and syllabus) reads just the deadlines and dated events, as to-dos",
+        "(text and syllabus) reads just the deadlines (as to-dos) and dated events",
     )
     keep_files: bool = Field(
         default=True,
         description="false does not save an uploaded syllabus to the course files",
     )
-    card_id: Id | None = Field(
+    pasted: PastedInto | None = Field(
         default=None,
-        description="The board card text pasted into a new to-do was imported from: the app "
-        "reviews it there as well as on its to-do page",
-    )
-    list_id: Id | None = Field(
-        default=None,
-        description="The to-do list text pasted into a new to-do was imported from: its to-dos "
-        "are added to that list",
-    )
-    page: PastedPage | None = Field(
-        default=None,
-        description="The to-do page text pasted into a new to-do was imported from: the app goes "
-        "back there to review it",
+        description="Only the app's to-do list sets this: text pasted into a new to-do, read for "
+        "its dates (with `only: dates`) as new to-dos of where it was pasted. Never set it "
+        "otherwise",
     )
 
 

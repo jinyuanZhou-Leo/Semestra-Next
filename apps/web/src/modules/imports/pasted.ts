@@ -2,6 +2,7 @@ import {
   type ImportSession,
   type ImportSessionDetail,
   importsSessionCreate,
+  type PastedInto,
 } from '@semestra/api-client'
 import type { QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
@@ -9,11 +10,20 @@ import { invalidateOperations } from '@/app/api'
 import { storeSession } from './queries'
 
 /**
- * Text pasted into a new to-do and read for its dates (M08 §4.4, M05 §5.1). It is read and
- * reviewed where it was pasted, in the to-do list, not in the import dialog.
+ * Where text pasted into a new to-do was pasted (M05 §5.1): set only by the to-do list when it
+ * starts the import, so no other import of text (the assistant's, the dialog's) is taken for one.
  */
-export function isPastedText(session: Pick<ImportSession, 'source_kind' | 'source_meta'>) {
-  return session.source_kind === 'text' && session.source_meta.only === 'dates'
+function pastedInto(session: Pick<ImportSession, 'source_meta'>): PastedInto | undefined {
+  const pasted = session.source_meta.pasted
+  return pasted && typeof pasted === 'object' ? (pasted as PastedInto) : undefined
+}
+
+/**
+ * Text pasted into a new to-do, read and reviewed where it was pasted, in the to-do list, not in
+ * the import dialog.
+ */
+export function isPastedText(session: Pick<ImportSession, 'source_meta'>) {
+  return pastedInto(session) !== undefined
 }
 
 /**
@@ -56,8 +66,7 @@ export function useStartingPastes(): readonly StartingPaste[] {
 
 /** The board card an import of pasted text was started in (kept with the import). */
 export function pastedCard(session: Pick<ImportSession, 'source_meta'>): string | undefined {
-  const card = session.source_meta.card_id
-  return typeof card === 'string' ? card : undefined
+  return pastedInto(session)?.card_id ?? undefined
 }
 
 /**
@@ -86,9 +95,11 @@ export async function startPastedImport(
         text,
         source_meta: {
           only: 'dates',
-          ...(origin ? { card_id: origin } : {}),
-          ...(target.listId ? { list_id: target.listId } : {}),
-          ...(target.page ? { page: target.page } : {}),
+          pasted: {
+            ...(origin ? { card_id: origin } : {}),
+            ...(target.listId ? { list_id: target.listId } : {}),
+            ...(target.page ? { page: target.page } : {}),
+          },
         },
       },
       throwOnError: true,
@@ -111,7 +122,7 @@ export function pastedPage(
 ) {
   const { program_id: programId, target } = session
   const hash = pastedAnchor(session.id)
-  const page = session.source_meta.page as PastedPage | undefined
+  const page = pastedInto(session)?.page ?? undefined
   if (page?.scope === 'program') {
     return { to: '/p/$programId/$page' as const, params: { programId, page: 'tasks' }, hash }
   }

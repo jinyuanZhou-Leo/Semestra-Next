@@ -9305,6 +9305,30 @@ export type PasswordResetVerifyIn = {
 };
 
 /**
+ * PastedInto
+ *
+ * Where text pasted into a new to-do was pasted (M05 §5.1): the mark of that feature.
+ */
+export type PastedInto = {
+    /**
+     * The to-do page it was pasted on: the app goes back there
+     */
+    page?: PastedPage | null;
+    /**
+     * List Id
+     *
+     * The to-do list it was pasted in: its to-dos are added to it
+     */
+    list_id?: string | null;
+    /**
+     * Card Id
+     *
+     * The board card it was pasted in: also reviewed there
+     */
+    card_id?: string | null;
+};
+
+/**
  * PastedPage
  *
  * The to-do page (a Program's, a term's or a course's) text was pasted on.
@@ -12237,7 +12261,7 @@ export type SourceOptions = {
     /**
      * Only
      *
-     * course_info keeps just the field changes of the target course; dates (text and syllabus) reads just the deadlines and dated events, as to-dos
+     * course_info keeps just the field changes of the target course; dates (text and syllabus) reads just the deadlines (as to-dos) and dated events
      */
     only?: 'course_info' | 'dates' | null;
     /**
@@ -12247,21 +12271,9 @@ export type SourceOptions = {
      */
     keep_files?: boolean;
     /**
-     * Card Id
-     *
-     * The board card text pasted into a new to-do was imported from: the app reviews it there as well as on its to-do page
+     * Only the app's to-do list sets this: text pasted into a new to-do, read for its dates (with `only: dates`) as new to-dos of where it was pasted. Never set it otherwise
      */
-    card_id?: string | null;
-    /**
-     * List Id
-     *
-     * The to-do list text pasted into a new to-do was imported from: its to-dos are added to that list
-     */
-    list_id?: string | null;
-    /**
-     * The to-do page text pasted into a new to-do was imported from: the app goes back there to review it
-     */
-    page?: PastedPage | null;
+    pasted?: PastedInto | null;
 };
 
 /**
