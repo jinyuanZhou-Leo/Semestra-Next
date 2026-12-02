@@ -140,8 +140,8 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
     settings = db.execute("SELECT user_id, data FROM settings_values ORDER BY user_id").fetchall()
     assert [(u, json.loads(d)) for u, d in settings] == [("en", {"sync_every": "1d"}), ("off", {})]
     # The choice stays on the account for Programs bound later.
-    assert db.execute(
-        "SELECT user_id FROM agent_preferences WHERE announcement_routine_off = 1"
-    ).fetchall() == [("off",)]
+    assert db.execute("SELECT user_id, preset FROM agent_preset_off").fetchall() == [
+        ("off", "announcement_changes")
+    ]
     db.close()
     command.downgrade(cfg, "0087")

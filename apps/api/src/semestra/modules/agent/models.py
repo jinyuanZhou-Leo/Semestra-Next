@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, Integer, String, false, text
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from semestra.core.db import Base, OwnedMixin, new_id
@@ -146,9 +146,6 @@ class AgentPreferences(Base):
     updated_at: Mapped[datetime] = mapped_column()
     # When Auto Dream last tidied the memories (`memory.dream`): at most once a day.
     memory_dreamed_at: Mapped[datetime | None] = mapped_column(default=None)
-    # The user had turned off reading announcements for changed dates (an LMS setting before it
-    # became the preset routine): that routine is added off to Programs bound later.
-    announcement_routine_off: Mapped[bool] = mapped_column(default=False, server_default=false())
 
 
 class AgentMemory(Base, OwnedMixin):
@@ -303,6 +300,19 @@ class AgentRoutineRun(Base, OwnedMixin):
     skipped: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), default=None)
     # The first time the user opened that conversation (the unread dot until then).
     seen_at: Mapped[datetime | None] = mapped_column(default=None)
+    created_at: Mapped[datetime] = mapped_column()
+
+
+class AgentPresetOff(Base, OwnedMixin):
+    """A preset routine the user turned off for the whole account: Semestra still adds it to a
+    Program on its own, but off. Only the announcement routine, for users who had turned off
+    reading announcements before it was a routine (migration 0093)."""
+
+    __tablename__ = "agent_preset_off"
+    __table_args__ = (Index("ux_agent_preset_off", "user_id", "preset", unique=True),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
+    preset: Mapped[str] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column()
 
 

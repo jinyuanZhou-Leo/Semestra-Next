@@ -13,7 +13,9 @@ Routines travel switched off (a restored backup never starts running prompts on 
 with no next run, keeping what they may do; their runs, like the conversations they opened,
 stay. Which presets Semestra added to a Program on its own travels with the Program, so a routine
 deleted before the backup is not added again. Older backups have neither, which needs no new
-schema version.
+schema version. A preset turned off for the account travels with the account's settings; a backup
+made before migration 0093 has it as the LMS setting `read_announcements` turned off, read as
+that migration reads it (`_0093`).
 """
 
 from typing import Any
@@ -21,6 +23,7 @@ from typing import Any
 from sqlalchemy import func, select
 
 from semestra.core.context import Ctx
+from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.modules.agent import memory
 from semestra.modules.agent.models import (
@@ -30,6 +33,7 @@ from semestra.modules.agent.models import (
     AgentMemory,
     AgentMessage,
     AgentPreferences,
+    AgentPresetOff,
     AgentPresetOffer,
     AgentProposal,
     AgentRoutine,
@@ -38,7 +42,7 @@ from semestra.modules.agent.models import (
     AgentSuggestions,
 )
 from semestra.modules.portability import ImportOptions, Table, table_adapter
-from semestra.modules.portability.registry import OlderArchive
+from semestra.modules.portability.registry import OlderArchive, register_reshape
 
 # Version 1 categories → types (as in migration 0019).
 _TYPES = {"preference": "user", "context": "user", "goal": "project", "constraint": "project"}
@@ -110,6 +114,9 @@ ADAPTER = table_adapter(
         Table(AgentMcpChange, "mcp_changes", exported=False),
         Table(AgentRoutine, "routines", refs={"program_id": "required"}, transform=_routine),
         Table(AgentRoutineRun, "routine_runs", exported=False),
+        # A preset the user turned off for the whole account: an account choice, like the
+        # account's settings.
+        Table(AgentPresetOff, "preset_off", preferences=True, upsert_on=("preset",)),
         Table(
             AgentPresetOffer,
             "preset_offers",
@@ -126,3 +133,40 @@ ADAPTER = table_adapter(
         ),
     ),
 )
+
+
+def _lms_account(settings: dict[str, Any] | None) -> list[dict[str, Any]]:
+    return [
+        r
+        for r in (settings or {}).get("values") or []
+        if isinstance(r, dict) and r.get("namespace") == "lms" and r.get("scope_type") == "account"
+    ]
+
+
+def _0093(agent: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    """Reading announcements turned off (the LMS setting before it was a routine) is the
+    announcement routine turned off for the account."""
+    off = any(
+        (r.get("data") or {}).get("read_announcements") is False
+        for r in _lms_account(archive.payload("settings"))
+    )
+    if not off:
+        return agent
+    row = {"id": new_id(), "preset": "announcement_changes", "created_at": archive.now.isoformat()}
+    return {**agent, "preset_off": [*(agent.get("preset_off") or []), row]}
+
+
+def _settings_0093(settings: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    """The setting itself goes (migration 0093)."""
+    del archive
+    values = [
+        {**r, "data": {k: v for k, v in (r.get("data") or {}).items() if k != "read_announcements"}}
+        if r in _lms_account(settings)
+        else r
+        for r in settings.get("values") or []
+    ]
+    return {**settings, "values": values}
+
+
+register_reshape("0093", "agent", _0093)
+register_reshape("0093", "settings", _settings_0093)

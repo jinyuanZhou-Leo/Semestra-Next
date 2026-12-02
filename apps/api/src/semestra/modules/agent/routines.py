@@ -43,7 +43,7 @@ from semestra.core.jobs import JobCtx, enqueue, job_handler, periodic
 from semestra.modules.agent import current, service
 from semestra.modules.agent.models import (
     AgentMessage,
-    AgentPreferences,
+    AgentPresetOff,
     AgentPresetOffer,
     AgentRoutine,
     AgentRoutineRun,
@@ -528,7 +528,7 @@ async def on_program_bound(ctx: Ctx, event: Event) -> None:
     routines page, where it can be turned off or changed. Once per Program: one already added
     (even if turned off since) is left alone, and one the user deleted is not added again
     (`AgentPresetOffer`). It is added off when the user had turned reading announcements off
-    (`AgentPreferences.announcement_routine_off`, migration 0093), no model can run it or the
+    (`AgentPresetOff`, migration 0093), no model can run it or the
     account's limit of routines on is reached."""
     from semestra.modules import ai
 
@@ -555,8 +555,12 @@ async def on_program_bound(ctx: Ctx, event: Event) -> None:
     preset = preset_out(BY_ID[ANNOUNCEMENT_PRESET], ctx.user.locale or ctx.locale)
     # Off for a user who had turned reading announcements off before it was a routine; else on
     # only when it can run: with a model to run it and a free place among the routines on.
-    prefs = await ctx.db.get(AgentPreferences, ctx.user_id)
-    enabled = not (prefs and prefs.announcement_routine_off) and await ai.available(ctx, "chat")
+    turned_off = await ctx.db.scalar(
+        select(AgentPresetOff.id).where(
+            AgentPresetOff.user_id == ctx.user_id, AgentPresetOff.preset == ANNOUNCEMENT_PRESET
+        )
+    )
+    enabled = turned_off is None and await ai.available(ctx, "chat")
     if enabled:
         try:
             await _check_limit(ctx, program_id)
