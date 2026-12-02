@@ -18,7 +18,6 @@ tools (what is done, what is left) and the turn pauses: the user can press Conti
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Sequence
-from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import Any, cast
 
@@ -64,7 +63,6 @@ from semestra.core.context import Ctx, run_after_commit
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, validation_error
 from semestra.core.events import events
-from semestra.modules import ai
 from semestra.modules.agent import (
     chats,
     current,
@@ -691,16 +689,13 @@ def _delta(item: Any, answer: Answer) -> Event | None:
 
 
 async def generate(
-    state: State, user_id: str, session_id: str, cancel: asyncio.Event, *, resumed: bool = False
+    state: State, user_id: str, session_id: str, cancel: asyncio.Event
 ) -> AsyncIterator[Event]:
     """Runs the model until it answers, pauses on proposals or at the limit, or is stopped. A
-    history ending in decided proposals is resumed first. `resumed`: the turn goes on after the
-    user decided its cards or after a pause, the same work they started, so the monthly AI
-    limit checked at its start does not stop it now (M06 §7.1)."""
+    history ending in decided proposals is resumed first."""
     try:
-        with ai.usage_limit.admitted() if resumed else nullcontext():
-            async for item in _generate(state, user_id, session_id, cancel):
-                yield item
+        async for item in _generate(state, user_id, session_id, cancel):
+            yield item
     except AppError as exc:
         yield event("error", code=exc.code, params=exc.params)
 

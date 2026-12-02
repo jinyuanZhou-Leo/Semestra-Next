@@ -129,7 +129,7 @@ async def _effective(ctx: Ctx) -> dict[Purpose, tuple[str | None, str] | None]:
     """Which provider and model each purpose resolves to now, to see what a change affected."""
     out: dict[Purpose, tuple[str | None, str] | None] = {}
     for purpose in PURPOSES:
-        local = await _local_choice(ctx, purpose)
+        local = await usage_limit.local_choice(ctx, purpose)
         if local is not None:
             out[purpose] = (None, f"local:{local}")
             continue
@@ -395,15 +395,6 @@ async def _save_assignment(
 # --- status ---------------------------------------------------------------------------------
 
 
-async def _local_choice(ctx: Ctx, purpose: Purpose) -> str | None:
-    """The model this server runs itself for `purpose` for this user, if any."""
-    if purpose == "ocr":
-        return await ocr_local.choice(ctx)
-    if purpose == "embedding":
-        return await local_embedding.choice(ctx)
-    return None
-
-
 # Errors of a provider the user has to fix in its settings; any other failure may pass.
 PROVIDER_ERRORS = frozenset({"ai.invalid_key", "ai.out_of_credit", "ai.provider_unreachable"})
 
@@ -422,7 +413,7 @@ async def status(ctx: Ctx) -> AiStatusGet:
     # Whether anything is connected: then a purpose nothing serves is "unsupported".
     connected = bool(providers) or instance_endpoint(ctx.settings) is not None
     for purpose in PURPOSES:
-        local = await _local_choice(ctx, purpose)
+        local = await usage_limit.local_choice(ctx, purpose)
         if local is not None:
             items.append(
                 PurposeStatus(
@@ -513,7 +504,7 @@ async def status(ctx: Ctx) -> AiStatusGet:
 
 async def download_local_model(ctx: Ctx, inp: LocalModelDownloadInput) -> LocalModelDownload:
     """Starts downloading a model this server runs itself, unless it is already here."""
-    model = inp.model or await _local_choice(ctx, inp.purpose)
+    model = inp.model or await usage_limit.local_choice(ctx, inp.purpose)
     if inp.purpose == "ocr":
         ok = ocr_local.available(ctx.settings) and model in ocr_local.MODELS
     else:

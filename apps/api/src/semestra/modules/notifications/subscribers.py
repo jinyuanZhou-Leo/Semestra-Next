@@ -92,6 +92,8 @@ async def on_routine_finished(ctx: Ctx, event: Event) -> None:
     if session_id is None:
         # It failed before its conversation was opened: the reason is in the routine's runs.
         kind, url = "routine_not_started", f"/p/{program_id}/assistant/routines/{routine_id}"
+    elif status == "failed" and event.data.get("reason") == "ai.usage_limit_reached":
+        kind = "routine_usage_limit"  # said as everywhere (M06 §7.1)
     message = Message(
         kind=kind,
         params={

@@ -3842,7 +3842,7 @@
   "mobile_import_description": "导入的内容需要逐项核对后才会添加。",
   "mobile_import_ok": "知道了",
   "settings_ai_usage_monthly_limit_usd_label": "每月上限",
-  "settings_ai_usage_monthly_limit_usd_description": "本月估算费用达到上限后，后台 AI 暂停。",
+  "settings_ai_usage_monthly_limit_usd_description": "本月估算费用达到上限后，AI 暂停。",
   "imports_source_lms_announcement": "LMS 公告",
   "imports_type_class_change": "上课变化",
   "imports_change_cancelled": "停课",

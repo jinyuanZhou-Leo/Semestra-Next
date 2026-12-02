@@ -860,7 +860,7 @@ async def test_embedding_failure_keeps_keyword_search_and_is_retried(
 
 
 async def test_rebuilding_vectors_waits_out_the_monthly_ai_limit(fx: Fx, fake_ai: FakeAi):
-    """Rebuilding the index is background work: at the user's AI usage limit it stops without
+    """Rebuilding the index at the user's AI usage limit stops without
     counting it against the documents, and the periodic retry finishes it once the limit allows."""
     from semestra.core.jobs import run_periodic
     from semestra.modules.files import pipeline

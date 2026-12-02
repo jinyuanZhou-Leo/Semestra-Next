@@ -3842,7 +3842,7 @@
   "mobile_import_description": "Imported items are checked one by one before they are added.",
   "mobile_import_ok": "OK",
   "settings_ai_usage_monthly_limit_usd_label": "Monthly limit",
-  "settings_ai_usage_monthly_limit_usd_description": "Background AI pauses once this month's estimated cost reaches it.",
+  "settings_ai_usage_monthly_limit_usd_description": "AI pauses once this month's estimated cost reaches it.",
   "imports_source_lms_announcement": "LMS announcement",
   "imports_type_class_change": "Class change",
   "imports_change_cancelled": "Cancelled",

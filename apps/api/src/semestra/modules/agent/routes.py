@@ -74,13 +74,10 @@ async def _events(
     state: State,
     claim: Claim,
     decided: decisions.Claimed | None = None,
-    *,
-    resumed: bool = False,
 ) -> AsyncIterator[dict[str, str]]:
     """The turn's events. The first, `start`, names the last row stored before the turn: a
     client following from the start drops what it has after that row, as the events rebuild it.
-    Decided cards run first, as part of the turn: a client that reloads meanwhile follows it.
-    After decided cards or a pause (`resumed`) the turn goes on as the work the user started."""
+    Decided cards run first, as part of the turn: a client that reloads meanwhile follows it."""
     async with agent_ctx(state, claim.user_id, scope=None) as ctx:
         after = await service.last_message_id(ctx, claim.session_id)
     yield store.sse(store.event("start", after=after))
@@ -93,10 +90,7 @@ async def _events(
                 resume = await state.agent.chat_available(check)
         if not resume:
             return
-    turn = loop.generate(
-        state, claim.user_id, claim.session_id, claim.cancel, resumed=resumed or decided is not None
-    )
-    async for item in turn:
+    async for item in loop.generate(state, claim.user_id, claim.session_id, claim.cancel):
         yield store.sse(item)
 
 
@@ -321,7 +315,7 @@ async def continue_turn(
     except BaseException:
         claim.release()
         raise
-    return _respond(rt, _events(state, claim, resumed=True), claim)
+    return _respond(rt, _events(state, claim), claim)
 
 
 async def _drop_last_answer(ctx: Ctx, session: AgentSession, message_id: str) -> None:
