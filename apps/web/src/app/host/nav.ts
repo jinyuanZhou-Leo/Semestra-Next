@@ -1,13 +1,11 @@
 import type { Nav } from '@semestra/api-client'
-import { layoutsNavGetOptions, layoutsNavUpdateMutation } from '@semestra/api-client/react-query'
+import { layoutsNavUpdateMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { toastError } from '@/lib/errors'
 import type { PageContribution, Scope, ScopeKind } from '../extensions'
 import { usePages } from '../registry'
-
-/** The board page every scope opens on; it cannot be hidden. */
-export const OVERVIEW_PAGE = 'overview'
+import { navOptions, OVERVIEW_PAGE } from './nav-options'
 
 /**
  * Pages in the user's tab order (M10 §5.1): ids in `nav.order` first, in that order, then the
@@ -26,10 +24,6 @@ export function orderPages<P extends Pick<PageContribution, 'id'>>(
       return ra - rb
     })
     .map(({ page }) => page)
-}
-
-export function navOptions(kind: ScopeKind) {
-  return layoutsNavGetOptions({ path: { scope_type: kind } })
 }
 
 /** The pages of a scope in tab order: `pages` without the hidden ones, `all` with them. */

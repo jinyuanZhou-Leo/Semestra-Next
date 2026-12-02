@@ -1,5 +1,5 @@
 import type { PluginCatalog } from '@semestra/api-client'
-import { layoutsNavGetOptions, pluginsCatalogListOptions } from '@semestra/api-client/react-query'
+import { pluginsCatalogListOptions } from '@semestra/api-client/react-query'
 import { type QueryClient, skipToken, useQueries, useQuery } from '@tanstack/react-query'
 import {
   type ComponentType,
@@ -47,6 +47,7 @@ import type {
 } from './extensions'
 import { preload } from './extensions'
 import { boardOptions, boardRef } from './board/queries'
+import { navOptions } from './host/nav-options'
 
 /**
  * Every frontend module's manifest (M00 §4.4). Add new modules here, in no particular order.
@@ -101,12 +102,10 @@ export function preloadPage(
   } = {},
 ): Promise<void> {
   const parts: unknown[] = []
-  // The scope's page tabs (or the Program's sidebar) render with the page (`navOptions`, not
-  // imported: host/nav imports this file). Only when not cached: this runs on every hover, and
-  // the Program's sidebar stays mounted, kept fresh by realtime events.
-  queryClient
-    .ensureQueryData(layoutsNavGetOptions({ path: { scope_type: scope.kind } }))
-    .catch(() => undefined)
+  // The scope's page tabs (or the Program's sidebar) render with the page. Only when not cached:
+  // this runs on every hover, and the Program's sidebar stays mounted, kept fresh by realtime
+  // events.
+  queryClient.ensureQueryData(navOptions(scope.kind)).catch(() => undefined)
   for (const module of modules) {
     for (const page of module.pages ?? []) {
       if (page.id !== pageId || !page.scopes.includes(scope.kind)) continue

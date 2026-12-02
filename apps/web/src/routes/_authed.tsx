@@ -6,7 +6,8 @@ import { Outlet, createFileRoute } from '@tanstack/react-router'
 import { CommandCenter } from '@/app/commands'
 import { PREFERENCES_STALE, PreferencesSync } from '@/app/preferences'
 import { useRealtime } from '@/app/realtime'
-import { InstalledPluginsProvider, uiPrefPrefixes, useOverlays } from '@/app/registry'
+import { loadRegistry } from '@/app/load-registry'
+import { InstalledPluginsProvider, useOverlays } from '@/app/registry'
 import { SettingsDialog } from '@/app/settings/SettingsDialog'
 import { prefetchUiPrefs } from '@/app/ui-pref'
 import { aiStatusOptions } from '@/hooks/use-ai-status'
@@ -18,9 +19,15 @@ export const Route = createFileRoute('/_authed')({
   // or route code starts, so waiting here put the pages' code and data a round trip behind it.
   // A signed-out user's requests fail, and the loader sends them to sign in.
   beforeLoad: ({ context, preload }) => {
+    // The module registry: the pages below and this layout wait for it in their loaders.
+    const registry = loadRegistry(context.queryClient)
     // Not awaited: pages that read UI state wait for it themselves (see `useUiPref`). Not on a
     // link preload (hover), which would read it again for every link.
-    if (!preload) void prefetchUiPrefs(context.queryClient, uiPrefPrefixes())
+    if (!preload) {
+      registry
+        .then(({ uiPrefPrefixes }) => prefetchUiPrefs(context.queryClient, uiPrefPrefixes()))
+        .catch(() => undefined)
+    }
     // Only when not cached, as this runs on every navigation and hover; the layout reading
     // them stays mounted and is kept fresh by realtime events.
     // Which plugins are installed decides the pages, cards and commands shown (M10).
@@ -33,7 +40,12 @@ export const Route = createFileRoute('/_authed')({
     // open keeps them from showing one state and then the other.
     context.queryClient.ensureQueryData(aiStatusOptions()).catch(() => undefined)
   },
-  loader: ({ context, location }) => requireSignIn(context.queryClient, location.href),
+  loader: async ({ context, location }) => {
+    await Promise.all([
+      requireSignIn(context.queryClient, location.href),
+      loadRegistry(context.queryClient),
+    ])
+  },
   component: AuthedLayout,
 })
 
