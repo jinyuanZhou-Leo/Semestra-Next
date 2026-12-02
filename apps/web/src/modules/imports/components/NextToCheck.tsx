@@ -58,11 +58,11 @@ export function NextToCheck({
   if (ids.size === 0) return null
   const showNext = (event: React.MouseEvent<HTMLElement>) => {
     const review = event.currentTarget.closest('[data-import-review]') ?? document
-    const rows = [...review.querySelectorAll<HTMLElement>('[data-import-item]')].filter((row) =>
-      ids.has(row.dataset.importItem ?? ''),
-    )
+    // In the order of all rows, so "after the last one" holds once that one was checked too.
+    const rows = [...review.querySelectorAll<HTMLElement>('[data-import-item]')]
     const at = rows.findIndex((row) => row.dataset.importItem === last)
-    const row = rows[(at + 1) % rows.length]
+    const flagged = (row: HTMLElement) => ids.has(row.dataset.importItem ?? '')
+    const row = rows.slice(at + 1).find(flagged) ?? rows.find(flagged)
     const id = row?.dataset.importItem
     if (!row || !id) return
     setLast(id)

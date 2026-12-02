@@ -2271,6 +2271,7 @@
   "imports_bind_task": "Add as a task",
   "imports_bind_new": "Add as a new assessment",
   "imports_weights_total": "Weights total {total}%",
+  "imports_weights_not_100": "After the import, this course's weights don't add up to 100%",
   "imports_category_total": "Assessments here add up to {total}%",
   "imports_weights_existing": "Includes {count} already in the gradebook",
   "imports_row_done": "Saved",

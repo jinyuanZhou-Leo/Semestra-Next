@@ -68,7 +68,10 @@ export function itemTitle(item: ImportItem): string {
     case 'meeting': {
       const mt = data as MeetingData
       // The day, time and teacher are its chips.
-      return [mt.type_code, mt.section_code].filter(Boolean).join(' · ')
+      return meetingNames(mt)
+        .map((field) => mt[field])
+        .filter(Boolean)
+        .join(' · ')
     }
     case 'category':
       return (data as CategoryData).name
@@ -302,4 +305,21 @@ export const STATUS_LABELS: Record<ImportSession['status'], () => string> = {
   up_to_date: m.imports_status_up_to_date,
   failed: m.imports_status_failed,
   discarded: m.imports_status_discarded,
+}
+
+/**
+ * A class time's name, as fields: its section, which usually starts with its type ("LEC0101");
+ * its type and section when the section doesn't say the type ("LEC · 0101"); its type when it has
+ * no section, so a lecture, a tutorial and office hours read apart.
+ */
+export function meetingNames(
+  data: Pick<MeetingData, 'type_code' | 'section_code'>,
+): ('type_code' | 'section_code')[] {
+  const type = (data.type_code ?? '').trim()
+  const section = (data.section_code ?? '').trim()
+  if (!section) return type ? ['type_code'] : ['section_code']
+  if (type && !section.toUpperCase().startsWith(type.toUpperCase())) {
+    return ['type_code', 'section_code']
+  }
+  return ['section_code']
 }

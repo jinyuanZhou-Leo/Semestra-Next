@@ -20,6 +20,7 @@ import { Checkbox } from '@/ui/checkbox'
 import { Input } from '@/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { FIELDS } from '../fields'
+import type { MeetingData } from '../types'
 import {
   type Change,
   type ChipKind,
@@ -28,6 +29,7 @@ import {
   itemChanges,
   itemChips,
   itemTitle,
+  meetingNames,
   titleFields,
   unsureFields,
   type ValueChip,
@@ -146,38 +148,39 @@ function Chip({ session, item, chip, opened, onChecked }: SpotProps & { chip: Va
     issues.length > 0 && 'border-transparent bg-destructive/10 text-destructive',
   )
   const editable = isEditable(session, item) && !isBound(item)
-  if (chip.fields.length === 0 || !editable) {
-    return <span className={className}>{label}</span>
-  }
-  const popover = (
-    <ValuePopover
-      item={item}
-      fields={chip.fields}
-      editable={editable}
-      issues={issues}
-      opened={opened}
-      onOpenChange={(next) => {
-        if (!next && opened) onChecked?.()
-      }}
-      label={label}
-      trigger={
-        // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- PopoverTrigger renders the label inside it
-        <button
-          type="button"
-          className={cn(
-            className,
-            'outline-none hover:brightness-95 focus-visible:ring-3 focus-visible:ring-ring/50 dark:hover:brightness-110',
-          )}
-        />
-      }
-    />
-  )
-  if (!short) return popover
+  const chipEl =
+    chip.fields.length === 0 || !editable ? (
+      <span className={className}>{label}</span>
+    ) : (
+      <ValuePopover
+        item={item}
+        fields={chip.fields}
+        editable={editable}
+        issues={issues}
+        opened={opened}
+        onOpenChange={(next) => {
+          if (!next && opened) onChecked?.()
+        }}
+        label={label}
+        trigger={
+          // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- PopoverTrigger renders the label inside it
+          <button
+            type="button"
+            className={cn(
+              className,
+              'outline-none hover:brightness-95 focus-visible:ring-3 focus-visible:ring-ring/50 dark:hover:brightness-110',
+            )}
+          />
+        }
+      />
+    )
+  // Its ⓘ is said on hover wherever the chip is, read-only too.
+  if (!short) return chipEl
   const total = m.imports_category_total({ total: short.total })
   return (
     <Tooltip>
       <TooltipTrigger render={<span className="inline-flex" />}>
-        {popover}
+        {chipEl}
         <span className="sr-only">{total}</span>
       </TooltipTrigger>
       <TooltipContent>{total}</TooltipContent>
@@ -223,8 +226,8 @@ function CancelledMark({ item }: { item: ImportItem }) {
 /** The fields an item's name is, edited in place on its row. */
 const NAME_FIELDS: Partial<Record<string, readonly string[]>> = {
   course: ['code', 'title'],
-  // Its type first, so a lecture, a tutorial and office hours read apart at a glance.
-  meeting: ['type_code', 'section_code'],
+  // Its section (which usually starts with its type, "LEC0101"); see `meetingNames`.
+  meeting: ['section_code'],
   category: ['name'],
   assessment: ['title'],
   task: ['title'],
@@ -238,6 +241,7 @@ function isChange(item: ImportItem): boolean {
 /** Its name's fields when they can be edited (a category going into an existing one keeps its). */
 function nameFields(item: ImportItem): readonly string[] {
   if (isBound(item) || (item.type === 'category' && item.data.key)) return []
+  if (item.type === 'meeting') return meetingNames(item.data as MeetingData)
   return NAME_FIELDS[item.type] ?? []
 }
 

@@ -2271,6 +2271,7 @@
   "imports_bind_task": "作为待办",
   "imports_bind_new": "作为新考核加入",
   "imports_weights_total": "权重合计 {total}%",
+  "imports_weights_not_100": "导入后这门课的考核权重合计不是 100%",
   "imports_category_total": "这里的考核合计 {total}%",
   "imports_weights_existing": "包括成绩册里已有的 {count} 项",
   "imports_row_done": "已保存",
