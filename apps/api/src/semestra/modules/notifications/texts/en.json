@@ -18,6 +18,7 @@
   "approval": { "title": "Sem is waiting for you", "body": "Approve or decline the proposed changes to continue." },
   "routine_done": { "title": "$title", "body": "$summary" },
   "routine_failed": { "title": "$title did not finish", "body": "Open the conversation to see what went wrong." },
+  "routine_not_started": { "title": "$title did not run", "body": "Open the routine to see why." },
   "sign_in": { "title": "New sign-in", "body": "$device signed in to your account. Not you? Sign it out in Settings → Account." },
   "lms_grades_one": { "title": "New grade in $course", "body": "$items" },
   "lms_grades_other": { "title": "New grades in $course", "body": "$items" },
