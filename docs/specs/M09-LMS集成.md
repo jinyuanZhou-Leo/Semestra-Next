@@ -176,9 +176,14 @@ lms_announcements                    # 课程公告（§4.7）
   id, user_id, link_id → lms_course_links (CASCADE), external_id,
   title, html?, author?, web_url?, posted_at?, updated_at?,
   attachments [{external_id, name, mime_type?, size_bytes?}],
-  flagged_at?                        # 用户的标记（§4.7，迁移 0090）；只存在 Semestra，同步不改，公告离开时随行删除
   read_at?                           # 在 Semestra 里的已读时间；空 = 未读
   UNIQUE(link_id, external_id), INDEX(user_id, read_at)
+
+lms_announcement_flags               # 用户标记的公告（§4.7，迁移 0092；0090 时是 lms_announcements.flagged_at）
+  id, user_id, course_id → academics_courses (CASCADE), external_id, flagged_at
+  UNIQUE(course_id, external_id)     # 按“课程 + 平台公告 id”记，与由公告建的待办的 source_ref 同一个键；
+                                     # 取消关联、改关联、换连接都不动它，重新关联同一门平台课后标记回来；
+                                     # 平台删除公告时随之删除，课程删除时级联删除
 
 lms_calendar_events                  # 平台日历事件
   id, user_id, link_id → lms_course_links (CASCADE), external_id,
@@ -780,7 +785,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 - **未读与通知**：一门课第一次被读时已有公告都记为已读；之后新出现的是未读，发布时间在 2 天内的进 `notices`。`lms.announcement.unread` 按课程给出未读数。存储变化时发 `lms.announcement.updated {course_id, program_id}`。
 - **还没读过**：`not_read` = `waiting` / `ended` / `paused`（§3.1 “没同步过的课程”）。
 - **附件与链接**：附件已在课程文件里的打开文件预览，否则经文件内容代理在新标签页打开；provider 给的下载地址只在服务器上用。正文里的平台内链输出 `targets`（课程文件、已导入的作业），在读取时计算。课程文件里的图片经文件内容代理加载。
-- **标记**（2026-12-01，迁移 0090）：`flagged_at` 是 Semestra 自己的，只用来找回，不改排序；同步改公告内容时保留，公告离开平台时随行删除。`lms.flag.set`（全部表面，带 `preview`）设置或取消，`lms.flag.list`（全部表面）按 Program 列出已标记的公告；列表里每条带 `flagged`。公告页、卡片、手机页与 Canvas Tab 显示同一个旗标；公告页与手机页的列表上方有“只看已标记”开关（`Switch` + `Label`，立即生效），公告页另有按标题与正文的页内搜索（前端对已加载的列表筛选；有文字时末尾有清除按钮，Esc 清空，与 M07 §6.1 的搜索框一致）。备份带上标记，旧备份没有这一项，恢复后都是未标记。
+- **标记**（2026-12-01，迁移 0090）：标记是 Semestra 自己的（`lms_announcement_flags`），只用来找回，不改排序；同步改公告内容时保留，公告离开平台时随行删除。标记按课程与平台公告 id 记，不挂在保存的公告上：取消课程关联、改关联到另一门平台课、换连接或删连接时，课程的公告离开 Semestra，标记留着，重新关联同一门平台课、同步读回公告后标记随之回来（2026-12-02）。由公告建的待办的链接只在它的课程还关联时给出；没有关联时课程没有公告页，链接不显示，重新关联后回来。`lms.flag.set`（全部表面，带 `preview`）设置或取消，`lms.flag.list`（全部表面）按 Program 列出已标记的公告；列表里每条带 `flagged`。公告页、卡片、手机页与 Canvas Tab 显示同一个旗标；公告页与手机页的列表上方有“只看已标记”开关（`Switch` + `Label`，立即生效），公告页另有按标题与正文的页内搜索（前端对已加载的列表筛选；有文字时末尾有清除按钮，Esc 清空，与 M07 §6.1 的搜索框一致）。备份带上标记，旧备份没有这一项，恢复后都是未标记。
 - **加入待办**（2026-12-01）：`lms.announcement.add_task`（只开放 HTTP）在公告所属课程建一条待办，来源 `source_kind = lms_announcement`、`source_ref` = `lms:<课程>:announcement:<平台 id>`（按公告所在的 Semestra 课程区分：同一门 LMS 课关联到两个 Program 时是两门课，各是各的；重新关联课程后仍对得上；备份恢复时课程先于待办导入，其中的课程 id 随之换新，有测试）；同一条公告只建一条（再调返回已有的），删掉待办后可再建。列表里每条带 `task_id`（按来源查待办得出，不在公告上另存）。`lms.announcement.tasks`（只开放 HTTP）给出 Program 里由公告建的待办与公告所在课程，待办上的“公告”链接（`TASK_LINKS`）据此打开公告页；重复待办的下一次不再带来源。公告被删除后待办保留，链接仍在：公告页阅读区显示“公告已删除”（旧链接、书签同样如此），不报错也不跳到别处。
 - **显示方式**：账户设置 `lms.display`（`simplified`/`original`），页面上的菜单只改当前页面。
 - **日期变化**：由 Sem 的工具 `lms.announcement.find_changes`（课程 + 最多 20 条公告的 ref）读公告，读出的截止时间、上课和考试变化作为一次 M08 导入（`lms_announcement`）列在同步面板「待处理」里，用户核对后才写入，从不自动改；平台日历上的事件跟随平台，不在这里改。同步不再自己读公告：用户用 M12 的自动任务（预设「公告中的日期变化」，事件「新公告」）决定读不读、读哪些课；它和其它自动任务一样可以看到、停用、修改。升级时原设置 `lms.read_announcements` 开着（默认）且绑了 LMS 的 Program 各建一个这样的任务（迁移 0088）。（2.9.0 发版前修订，2026-11-29；改为自动任务 2026-11-30）
