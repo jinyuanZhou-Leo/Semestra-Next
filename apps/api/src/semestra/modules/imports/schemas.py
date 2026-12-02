@@ -15,7 +15,7 @@ from semestra.core.openapi_models import publish_schema
 from semestra.modules.academics.schemas import Credits, Id, Instructor
 
 SourceKind = Literal[
-    "ics", "syllabus", "timetable_image", "lms", "lms_announcement", "text", "agent"
+    "ics", "syllabus", "timetable_image", "lms", "lms_announcement", "text", "paste", "agent"
 ]
 SessionStatus = Literal[
     "extracting",
@@ -480,7 +480,7 @@ class PastedPage(BaseModel):
 
 
 class PastedInto(BaseModel):
-    """Where text pasted into a new to-do was pasted (M05 §5.1): the mark of that feature."""
+    """Where text was pasted into a new to-do (source_kind `paste`, M05 §5.1)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -512,9 +512,8 @@ class SourceOptions(BaseModel):
     )
     pasted: PastedInto | None = Field(
         default=None,
-        description="Only the app's to-do list sets this: text pasted into a new to-do, read for "
-        "its dates (with `only: dates`) as new to-dos of where it was pasted. Never set it "
-        "otherwise",
+        description="Only with source_kind `paste` (the app's to-do list): where the text was "
+        "pasted",
     )
 
 
@@ -522,7 +521,8 @@ class SessionCreateInput(BaseModel):
     program_id: Id = Field(description="Program id")
     source_kind: SourceKind = Field(
         description="ics, syllabus, timetable_image, text, or agent for items you add yourself "
-        "with imports.item.add_many"
+        "with imports.item.add_many. `paste` is the app's to-do list's own (text pasted into a "
+        "new to-do), never set it"
     )
     target: SessionTarget = Field(description="A term or a course; agents cannot use the wizard")
     upload_ids: list[Id] = Field(
@@ -542,7 +542,7 @@ class SessionCreateInput(BaseModel):
         ),
     )
     text: Annotated[str, Field(max_length=100_000)] | None = Field(
-        default=None, description="Only for source_kind `text`: text the user pasted"
+        default=None, description="Only for source_kind `text` (and `paste`): text the user pasted"
     )
     source_meta: SourceOptions = Field(
         default_factory=SourceOptions, description="Options for this import"

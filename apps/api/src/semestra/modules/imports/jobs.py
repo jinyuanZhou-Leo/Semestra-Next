@@ -11,7 +11,7 @@ from semestra.core.events import Event, events
 from semestra.core.jobs import CoreJob, JobCtx, enqueue, job_handler
 from semestra.modules import ai
 from semestra.modules.academics import service as academics
-from semestra.modules.imports import build, deps, extraction, service
+from semestra.modules.imports import build, deps, extraction, paste, service
 from semestra.modules.imports.models import ImportsSession, ImportsUpload
 from semestra.modules.imports.states import move
 
@@ -74,7 +74,7 @@ async def _read_source(
         return await extraction.extract_timetable(
             ctx, images, source_ref=row.id, on_segment=on_segment
         )
-    if row.source_meta.get("only") == "dates":
+    if row.source_kind == paste.KIND or row.source_meta.get("only") == "dates":
         program = await academics.get_program_row(ctx, row.program_id)
         return await extraction.extract_dates(
             ctx,
@@ -108,10 +108,12 @@ def _add_source_items(
     if row.source_kind == "timetable_image":
         timetable = extraction.TimetableExtraction.model_validate(reading)
         added = extraction.from_timetable(timetable, context, builder, source)
+    elif row.source_kind == paste.KIND:
+        found = extraction.SyllabusExtraction.model_validate(reading)
+        added = paste.build_items(found, context, builder, source)
     elif row.source_meta.get("only") == "dates":
         found = extraction.SyllabusExtraction.model_validate(reading)
-        pasted = build.pasted_into(row.source_meta) is not None
-        added = extraction.from_dates(found, context, builder, source, pasted=pasted)
+        added = extraction.from_dates(found, context, builder, source)
     else:
         syllabus = extraction.SyllabusExtraction.model_validate(reading)
         added = extraction.from_syllabus(syllabus, context, builder, source)
@@ -221,7 +223,10 @@ async def extract(ctx: JobCtx, payload: ExtractPayload) -> ExtractResult:
                 item.decision = "reject"
         # Read again: what an earlier import made is shown as an update of it.
         read = bool(builder.items)
-        builder.items = await service.patch_imported(ctx, row, builder.items)
+        patch_imported = (
+            paste.patch_imported if row.source_kind == paste.KIND else service.patch_imported
+        )
+        builder.items = await patch_imported(ctx, row, builder.items)
     row.job_id = None
     row.updated_at = ctx.now
     if builder.items:

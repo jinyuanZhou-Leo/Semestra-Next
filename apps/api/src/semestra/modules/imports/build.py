@@ -6,11 +6,12 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, time
-from typing import Any
+from typing import Any, Literal
 
 from semestra.modules.imports import dates
 from semestra.modules.imports.ics import IcsResult, normalize_code
 from semestra.modules.imports.schemas import Evidence, NewItem
+from semestra.modules.imports.sources import source
 
 # Built-in category keys (M03) and the words a syllabus or an LMS uses for them, English and
 # Chinese. English plurals need no entry of their own (`_words` makes them singular).
@@ -456,25 +457,7 @@ def shared_source_ref(type_: str, data: dict[str, Any], item_id: str, course_id:
     return ref[: SOURCE_REF_LIMIT[type_]]
 
 
-# Imports that read a document or text with AI: their to-dos and events have one source, so
-# reading the same exam again from another kind (a pasted announcement after the syllabus) finds
-# the to-do and the event the first one made.
-_READ_KINDS = ("syllabus", "text", "timetable_image")
-
-
-def written_source_kind(type_: str, session_kind: str) -> str:
+def written_source_kind(type_: Literal["task", "event"], session_kind: str) -> str:
     """The `source_kind` of the to-dos (`task`) or events (`event`) an import of this kind writes
-    and looks up when reading again. A to-do from anything but the LMS or the assistant is
-    `syllabus`; an event read from a document or text is too, others keep their kind (an ICS
-    event's ref is the calendar's own UID)."""
-    if type_ == "task":
-        return {"lms": "lms", "agent": "agent"}.get(session_kind, "syllabus")
-    return "syllabus" if session_kind in _READ_KINDS else session_kind
-
-
-def pasted_into(source_meta: dict[str, Any]) -> dict[str, Any] | None:
-    """Where the text of an import was pasted into a new to-do (`source_meta.pasted`, set only by
-    the app's to-do list, M05 §5.1), or None for any other import: what it reads are all new
-    to-dos there."""
-    pasted = source_meta.get("pasted")
-    return pasted if isinstance(pasted, dict) else None
+    and looks up when reading again (`sources.SOURCES`)."""
+    return getattr(source(session_kind), type_)

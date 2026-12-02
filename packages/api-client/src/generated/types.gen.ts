@@ -6490,7 +6490,7 @@ export type ImportSession = {
     /**
      * Source Kind
      */
-    source_kind: 'ics' | 'syllabus' | 'timetable_image' | 'lms' | 'lms_announcement' | 'text' | 'agent';
+    source_kind: 'ics' | 'syllabus' | 'timetable_image' | 'lms' | 'lms_announcement' | 'text' | 'paste' | 'agent';
     target: SessionTarget;
     /**
      * Status
@@ -6550,7 +6550,7 @@ export type ImportSessionDetail = {
     /**
      * Source Kind
      */
-    source_kind: 'ics' | 'syllabus' | 'timetable_image' | 'lms' | 'lms_announcement' | 'text' | 'agent';
+    source_kind: 'ics' | 'syllabus' | 'timetable_image' | 'lms' | 'lms_announcement' | 'text' | 'paste' | 'agent';
     target: SessionTarget;
     /**
      * Status
@@ -9307,7 +9307,7 @@ export type PasswordResetVerifyIn = {
 /**
  * PastedInto
  *
- * Where text pasted into a new to-do was pasted (M05 §5.1): the mark of that feature.
+ * Where text was pasted into a new to-do (source_kind `paste`, M05 §5.1).
  */
 export type PastedInto = {
     /**
@@ -11714,9 +11714,9 @@ export type SessionCreateInputBody = {
     /**
      * Source Kind
      *
-     * ics, syllabus, timetable_image, text, or agent for items you add yourself with imports.item.add_many
+     * ics, syllabus, timetable_image, text, or agent for items you add yourself with imports.item.add_many. `paste` is the app's to-do list's own (text pasted into a new to-do), never set it
      */
-    source_kind: 'ics' | 'syllabus' | 'timetable_image' | 'lms' | 'lms_announcement' | 'text' | 'agent';
+    source_kind: 'ics' | 'syllabus' | 'timetable_image' | 'lms' | 'lms_announcement' | 'text' | 'paste' | 'agent';
     /**
      * A term or a course; agents cannot use the wizard
      */
@@ -11742,7 +11742,7 @@ export type SessionCreateInputBody = {
     /**
      * Text
      *
-     * Only for source_kind `text`: text the user pasted
+     * Only for source_kind `text` (and `paste`): text the user pasted
      */
     text?: string | null;
     /**
@@ -12271,7 +12271,7 @@ export type SourceOptions = {
      */
     keep_files?: boolean;
     /**
-     * Only the app's to-do list sets this: text pasted into a new to-do, read for its dates (with `only: dates`) as new to-dos of where it was pasted. Never set it otherwise
+     * Only with source_kind `paste` (the app's to-do list): where the text was pasted
      */
     pasted?: PastedInto | null;
 };

@@ -17,7 +17,7 @@ class ImportsSession(Base, OwnedMixin, TimestampMixin):
     program_id: Mapped[str] = mapped_column(
         String, ForeignKey("academics_programs.id", ondelete="CASCADE")
     )
-    # ics | syllabus | timetable_image | lms | text | agent
+    # `SourceKind`; what each kind is: `sources.SOURCES`
     source_kind: Mapped[str] = mapped_column(String)
     # {kind: term_wizard | term | course, term_id?, course_id?, start_date?, end_date?}
     target: Mapped[dict[str, Any]] = mapped_column(JSON)
@@ -30,7 +30,7 @@ class ImportsSession(Base, OwnedMixin, TimestampMixin):
     # While extracting: file index → the model's reading of it or the error it ended with, kept
     # so a job that runs again does not pay for files read already (`jobs.extract`).
     readings: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    # Pasted text (source `text`); cleared on commit or discard.
+    # The text of a kind that reads one (`Source.reads_text`); cleared on commit or discard.
     text: Mapped[str | None] = mapped_column(String, default=None)
     summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     error_code: Mapped[str | None] = mapped_column(String, default=None)

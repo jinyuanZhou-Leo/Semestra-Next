@@ -1,7 +1,7 @@
 """Read again (M08 §3.4): a to-do or event an earlier import made becomes an update of it."""
 
 from collections.abc import Iterable
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -12,7 +12,7 @@ from semestra.modules.imports.models import ImportsSession
 from semestra.modules.imports.schemas import DATA_MODELS, NewItem
 
 
-def _course_id(data: dict[str, Any]) -> str | None:
+def course_id_of(data: dict[str, Any]) -> str | None:
     return str(data.get("course_ref") or "").removeprefix("course:") or None
 
 
@@ -46,7 +46,7 @@ def same_day(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
     return all(same_value(a.get(n), b.get(n)) for n in EXCEPTION_FIELDS)
 
 
-def _changes(now: dict[str, Any], new: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def field_changes(now: dict[str, Any], new: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """The fields the import would change: one it could not read (no value) changes nothing."""
     return {
         name: {"old": now.get(name), "new": value, "apply": True}
@@ -55,7 +55,7 @@ def _changes(now: dict[str, Any], new: dict[str, Any]) -> dict[str, dict[str, An
     }
 
 
-def _patch(item: NewItem, type_: str, data: dict[str, Any]) -> NewItem:
+def as_patch(item: NewItem, type_: str, data: dict[str, Any]) -> NewItem:
     """The update of an existing one that `item` becomes: it keeps where each changed value was
     read, how sure the reading is, and whether the item was proposed at all (a deadline already in
     the gradebook stays unticked)."""
@@ -87,27 +87,24 @@ def event_fields(event: dict[str, Any], tz: ZoneInfo) -> dict[str, Any]:
     }
 
 
-TASK_AS_EVENT = {"due_date": "date", "due_time": "start_time"}
-
-
-def _task_as_event(task: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
-    """A to-do read from pasted text, as a change of the event it is: its day and place, and when
-    it has a time and the event has times, the event's start with its length kept."""
-    data = DATA_MODELS["task"].model_validate(task).model_dump(mode="json")
-    new: dict[str, Any] = {
-        "title": data["title"],
-        "date": data.get("due_date"),
-        "location": data.get("location"),
-    }
-    at, start, end = data.get("due_time"), now.get("start_time"), now.get("end_time")
-    if data.get("due_date") and at and start and end:
-        length = datetime.combine(date.min, time.fromisoformat(end)) - datetime.combine(
-            date.min, time.fromisoformat(start)
-        )
-        moved = datetime.combine(date.min, time.fromisoformat(at))
-        if moved + length < datetime.combine(date.min + timedelta(days=1), time()):
-            new |= {"start_time": at, "end_time": (moved + length).time().isoformat()}
-    return new
+async def imported_events(
+    ctx: Ctx, program_id: str, source_kind: str, wanted: dict[str, int]
+) -> list[tuple[int, dict[str, Any], dict[str, Any]]]:
+    """The events an earlier import wrote with these sources (`wanted`: source → item index):
+    each with its item's index and its values as an import names them (`event_fields`)."""
+    if not wanted or not deps.has_capability("schedule.event.list"):
+        return []
+    listed = await deps.call(
+        ctx,
+        "schedule.event.list",
+        {"program_id": program_id, "source_kind": source_kind, "source_refs": list(wanted)[:500]},
+    )
+    tz = ZoneInfo((await academics.get_program_row(ctx, program_id)).timezone)
+    return [
+        (wanted[event["source_ref"]], event_fields(event, tz), event)
+        for event in listed.get("items", [])
+        if event["source_ref"] in wanted
+    ]
 
 
 async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) -> list[NewItem]:
@@ -120,17 +117,10 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
             continue
         if str(item.data.get("course_ref") or "").startswith("item:"):
             continue
-        ref = build.shared_source_ref(item.type, item.data, "", _course_id(item.data))
+        ref = build.shared_source_ref(item.type, item.data, "", course_id_of(item.data))
         wanted[item.type][ref] = index
     found: dict[int, NewItem | None] = {}  # None: nothing would change
-    # Text pasted into a new to-do (M05 §5.1) always makes new to-dos: a "Quiz" pasted again is
-    # another quiz, never a change of the to-do an earlier paste or import made. One that an
-    # earlier import wrote as an event (the syllabus's midterm) is still that event, moved.
-    pasted = build.pasted_into(row.source_meta) is not None
-    if pasted:
-        for ref, index in wanted["task"].items():
-            wanted["event"].setdefault(ref, index)
-    elif wanted["task"] and deps.has_capability("tasks.item.query"):
+    if wanted["task"] and deps.has_capability("tasks.item.query"):
         page = await deps.call(
             ctx,
             "tasks.item.query",
@@ -151,9 +141,9 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
             if data.get("due_date"):  # a time means nothing without its day
                 new |= {"due_date": data["due_date"], "due_time": data.get("due_time")}
             new["location"] = data.get("location")  # one not read changes nothing
-            changes = _changes(task, new)
+            changes = field_changes(task, new)
             found[index] = (
-                _patch(
+                as_patch(
                     items[index],
                     "task_patch",
                     {"task_id": task["id"], "label": task["title"], "changes": changes},
@@ -161,49 +151,23 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
                 if changes
                 else None
             )
-    if wanted["event"] and deps.has_capability("schedule.event.list"):
-        listed = await deps.call(
-            ctx,
-            "schedule.event.list",
-            {
-                "program_id": row.program_id,
-                "source_kind": build.written_source_kind("event", row.source_kind),
-                "source_refs": list(wanted["event"])[:500],
-            },
-        )
-        events = listed.get("items", [])
-        tz = ZoneInfo((await academics.get_program_row(ctx, row.program_id)).timezone)
-        for event in events:
-            index = wanted["event"].get(event["source_ref"])
-            if index is None:
-                continue
-            now = event_fields(event, tz)
-            item = items[index]
-            if item.type == "task":
-                new = _task_as_event(item.data, now)
-                # Where each value was read, under the event's names.
-                item = item.model_copy(
-                    update={
-                        part: {TASK_AS_EVENT.get(k, k): v for k, v in getattr(item, part).items()}
-                        for part in ("evidence", "confidence")
-                    }
-                )
-            else:
-                data = DATA_MODELS["event"].model_validate(items[index].data)
-                data = data.model_dump(mode="json")
-                new = {k: data.get(k) for k in ("title", "date", "location")}
-                if data.get("date") and not data.get("all_day"):
-                    new |= {"start_time": data.get("start_time"), "end_time": data.get("end_time")}
-            changes = _changes(now, new)
-            found[index] = (
-                _patch(
-                    item,
-                    "event_patch",
-                    {"event_id": event["id"], "label": event["title"], "changes": changes},
-                )
-                if changes
-                else None
+    for index, now, event in await imported_events(
+        ctx, row.program_id, build.written_source_kind("event", row.source_kind), wanted["event"]
+    ):
+        data = DATA_MODELS["event"].model_validate(items[index].data).model_dump(mode="json")
+        new = {k: data.get(k) for k in ("title", "date", "location")}
+        if data.get("date") and not data.get("all_day"):
+            new |= {"start_time": data.get("start_time"), "end_time": data.get("end_time")}
+        changes = field_changes(now, new)
+        found[index] = (
+            as_patch(
+                items[index],
+                "event_patch",
+                {"event_id": event["id"], "label": event["title"], "changes": changes},
             )
+            if changes
+            else None
+        )
     out: list[NewItem] = []
     for index, item in enumerate(items):
         patch = found.get(index, item)

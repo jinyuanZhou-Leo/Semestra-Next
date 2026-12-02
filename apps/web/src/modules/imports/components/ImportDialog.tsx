@@ -7,7 +7,7 @@ import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
-import { SOURCE_KIND_LABELS } from '../labels'
+import { SOURCE_KINDS } from '../labels'
 import { storeSession, useImportSession } from '../queries'
 import { SOURCES } from '../sources'
 import { isReading } from '../status'
@@ -32,7 +32,7 @@ function fileRequest(
     mode: request.mode,
     source: session.source_kind as ImportSourceKind,
     target: session.target,
-    // Trying a failed reading again reads the same way (pasted text: only its dates).
+    // Trying a failed reading again reads the same way (a text read for its dates: only those).
     sourceMeta:
       session.source_meta.only === 'dates' ? { only: session.source_meta.only } : undefined,
   }
@@ -88,7 +88,7 @@ export function ImportDialog({
   const picking = files !== null && !reviewing && (!session || isReading(session) || watched)
   const finishing = !files && watched && !reviewing && session && !isReading(session)
   const courseInfo = session?.source_meta.only === 'course_info'
-  // Text pasted into a new to-do: only its deadlines and events are read.
+  // A text read for its dates (by Sem): only its deadlines and events are read.
   const dates = (files?.sourceMeta ?? session?.source_meta)?.only === 'dates'
 
   const title =
@@ -212,7 +212,7 @@ function sessionTitle(session: ImportSessionDetail) {
   if (session.source_meta.only === 'course_info') return m.imports_course_info_review_title()
   if (session.source_meta.only === 'dates') return m.imports_dates_title()
   if (session.source_kind === 'lms_announcement') return m.imports_announcement_review_title()
-  return SOURCE_KIND_LABELS[session.source_kind]()
+  return SOURCE_KINDS[session.source_kind].label()
 }
 
 /** The announcement whose changes are reviewed (M09 §4.3): its title and when it was posted. */

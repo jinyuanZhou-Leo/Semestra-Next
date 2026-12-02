@@ -1,4 +1,4 @@
-"""Smart extraction from syllabi, pasted text and timetable screenshots (M08 §4.2-4.4).
+"""Smart extraction from syllabi, text and timetable screenshots (M08 §4.2-4.4).
 
 The model only reads; everything that interprets its answer (dates, weights, categories, year-long
 courses, duplicates) is deterministic code in `from_syllabus` / `from_timetable`.
@@ -7,7 +7,7 @@ courses, duplicates) is deterministic code in `from_syllabus` / `from_timetable`
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import date, time
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel, Field
 
@@ -448,6 +448,71 @@ def _syllabus_dates(
     _dated_items(ext.important_dates, ctx, builder, source, lambda _: ref, titles)
 
 
+class DatedItem(NamedTuple):
+    """One dated item as read: its fields so far (title, source, course, the date as written),
+    and the day it falls on, with where that day was read."""
+
+    read: ImportantDateX
+    name: str
+    fields: _Fields
+    day: date | None
+    said: ai.Evidenced[Any]
+
+
+def read_dated(
+    d: ImportantDateX,
+    ctx: BuildContext,
+    source: dict[str, str | None],
+    course_ref: str | None,
+    refs: Counter[str],
+) -> DatedItem | None:
+    """The common part of a dated item: its title, source, course and day ("this Friday" is
+    worked out from the Program's today, "Week 3, Friday" from the term). None without a title."""
+    name = _text(d.title)
+    if not name:
+        return None
+    fields = _Fields(source)
+    fields.put("title", d.title, name[:200])
+    # Tasks are kept apart per user and events per Program, so the commit adds the course;
+    # without the date, so a deadline that moved is the same one when imported again.
+    fields.data["source_ref"] = _source_ref(norm_title(name), refs)
+    if course_ref is not None:
+        fields.data["course_ref"] = course_ref
+    date_text = _text(d.date_text)
+    if date_text:
+        fields.put("date_text", d.date_text, date_text[:200])
+    resolved = dates.resolve(date_text, ctx.term) or (
+        dates.relative(date_text, ctx.today) if ctx.today else None
+    )
+    day = resolved or d.date.value
+    return DatedItem(d, name, fields, day, d.date_text if resolved else d.date)
+
+
+def add_dated_task(builder: Builder, ctx: BuildContext, item: DatedItem) -> None:
+    """A dated item as a to-do, due when it happens. One that is an assessment of its course
+    already comes unchecked: that assessment has its own to-do."""
+    fields = item.fields
+    if item.day is not None:
+        fields.put("due_date", item.said, item.day)
+        if item.read.start_time.value is not None:
+            fields.put("due_time", item.read.start_time)
+    # A task calls it due_text; its source moves with it.
+    if "date_text" in fields.data:
+        fields.data["due_text"] = fields.data.pop("date_text")
+    if "date_text" in fields.evidence:
+        fields.evidence["due_text"] = fields.evidence.pop("date_text")
+    ref = str(fields.data.get("course_ref") or "")
+    course_id = ref.removeprefix("course:") if ref.startswith("course:") else ""
+    known = norm_title(item.name) in ctx.existing_assessments.get(course_id, set())
+    builder.add(
+        "task",
+        fields.data,
+        evidence=fields.evidence,
+        confidence=fields.confidence,
+        decision="reject" if known else "accept",
+    )
+
+
 def _dated_items(
     found: Sequence[ImportantDateX],
     ctx: BuildContext,
@@ -455,64 +520,27 @@ def _dated_items(
     source: dict[str, str | None],
     course_of: Callable[[ImportantDateX], str | None],
     titles: set[str],
-    *,
-    all_tasks: bool = False,
 ) -> None:
-    """Dated items, of a syllabus or of a text (`only: dates`), by one set of rules: deadlines
-    become tasks, "no class" days cancel the meetings of the same import, the rest are events.
-    Text pasted into a new to-do (`all_tasks`) is read as to-dos only: everything dated is a
-    task, due when it happens, and a "no class" day is left out.
-    One that is an assessment of this import (`titles`) is skipped; a task that is an
-    assessment of its course already comes unchecked: that assessment has its own task."""
+    """Dated items, of a syllabus or of a text read for its dates (`only: dates`), by one set of
+    rules: deadlines become tasks, "no class" days cancel the meetings of the same import, the
+    rest are events. One that is an assessment of this import (`titles`) is skipped."""
     refs: Counter[str] = Counter()
     for d in found:
         name = _text(d.title)
         if not name or norm_title(name) in titles:
             continue  # already an assessment
         ref = course_of(d)
-        fields = _Fields(source)
-        fields.put("title", d.title, name[:200])
-        # Tasks are kept apart per user and events per Program, so the commit adds the course;
-        # without the date, so a deadline that moved is the same one when imported again.
-        fields.data["source_ref"] = _source_ref(norm_title(name), refs)
-        if ref is not None:
-            fields.data["course_ref"] = ref
-        date_text = _text(d.date_text)
-        if date_text:
-            fields.put("date_text", d.date_text, date_text[:200])
-        resolved = dates.resolve(date_text, ctx.term) or (
-            dates.relative(date_text, ctx.today) if ctx.today else None
-        )
-        day = resolved or d.date.value
-        said = d.date_text if resolved else d.date  # where the date comes from
-        start, end = d.start_time.value, d.end_time.value
+        item = read_dated(d, ctx, source, ref, refs)
+        if item is None:
+            continue
         kind = d.kind.value or "other"
-        if all_tasks and kind == "no_class":
+        if kind == "deadline":
+            add_dated_task(builder, ctx, item)
             continue
-        if kind == "deadline" or all_tasks:
-            if day is not None:
-                fields.put("due_date", said, day)
-                if start is not None:
-                    fields.put("due_time", d.start_time)
-            if all_tasks and (loc := _text(d.location)):
-                fields.put("location", d.location, loc[:200])
-            # A task calls it due_text; its source moves with it.
-            if "date_text" in fields.data:
-                fields.data["due_text"] = fields.data.pop("date_text")
-            if "date_text" in fields.evidence:
-                fields.evidence["due_text"] = fields.evidence.pop("date_text")
-            course_id = ref.removeprefix("course:") if ref and ref.startswith("course:") else ""
-            known = norm_title(name) in ctx.existing_assessments.get(course_id, set())
-            builder.add(
-                "task",
-                fields.data,
-                evidence=fields.evidence,
-                confidence=fields.confidence,
-                decision="reject" if known else "accept",
-            )
-            continue
+        day, fields = item.day, item.fields
         if kind == "no_class" and day is not None and ref and _cancel_meetings(builder, ref, day):
             continue  # "no class on Oct 14": a cancelled date of the course's meetings
+        start, end = d.start_time.value, d.end_time.value
         fields.data["kind"] = kind
         if start is not None and kind != "no_class":
             fields.put("start_time", d.start_time)
@@ -522,13 +550,13 @@ def _dated_items(
         if kind == "exam" and "EXAM" in {c.upper() for c in ctx.type_codes}:
             fields.data["type_code"] = "EXAM"
         if day is not None:
-            fields.put("date", said, day)
+            fields.put("date", item.said, day)
         if loc := _text(d.location):
             fields.put("location", d.location, loc[:200])
         builder.add("event", fields.data, evidence=fields.evidence, confidence=fields.confidence)
 
 
-def _dated_course(item: ImportantDateX, ctx: BuildContext) -> str | None:
+def dated_course(item: ImportantDateX, ctx: BuildContext) -> str | None:
     """The course a dated item of a text is for: the one course of the term the text clearly
     names ("APS105" for APS105H1, or its title), else the target course; dates never create
     courses. Only the term's courses are candidates, so a course taken before never matches."""
@@ -556,26 +584,12 @@ COURSE_MATCH = 0.85
 
 
 def from_dates(
-    ext: SyllabusExtraction,
-    ctx: BuildContext,
-    builder: Builder,
-    source: dict[str, str | None],
-    *,
-    pasted: bool = False,
+    ext: SyllabusExtraction, ctx: BuildContext, builder: Builder, source: dict[str, str | None]
 ) -> int:
     """The dated items of a text or document read for its dates only (M08 §4.4, `only: dates`),
-    by the syllabus's rules, each of the course it names. Text pasted into a new to-do
-    (`pasted`, M05 §5.1) is read as to-dos only, since that is where it was pasted."""
+    by the syllabus's rules, each of the course it names."""
     before = len(builder.items)
-    _dated_items(
-        ext.important_dates,
-        ctx,
-        builder,
-        source,
-        lambda d: _dated_course(d, ctx),
-        set(),
-        all_tasks=pasted,
-    )
+    _dated_items(ext.important_dates, ctx, builder, source, lambda d: dated_course(d, ctx), set())
     return len(builder.items) - before
 
 

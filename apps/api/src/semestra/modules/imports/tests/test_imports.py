@@ -1515,7 +1515,7 @@ async def test_pasted_text_is_listed_by_its_start_on_one_line(
 
 
 async def test_pasted_text_dates_become_tasks(api: Api, fake_ai: list[dict[str, Any]], run_jobs):
-    """Text pasted into a new to-do (`pasted`, M05 §5.1): everything dated is a to-do of the
+    """Text pasted into a new to-do (`paste`, M05 §5.1): everything dated is a to-do of the
     term's course the text names, due when it happens, in the list it was pasted in; a class
     cancelled is left out, and one that is an assessment already comes unchecked."""
     program_id = await api.program()
@@ -1537,8 +1537,8 @@ async def test_pasted_text_dates_become_tasks(api: Api, fake_ai: list[dict[str, 
     fake_ai.append(ANNOUNCEMENT)
     # Without a term: the Program's current one.
     session = await api.create(
-        program_id, source_kind="text", target={"kind": "term"}, text="Hi all, ...",
-        source_meta={"only": "dates", "pasted": {"list_id": pasted_in["id"]}},
+        program_id, source_kind="paste", target={"kind": "term"}, text="Hi all, ...",
+        source_meta={"pasted": {"list_id": pasted_in["id"]}},
     )  # fmt: skip
     assert session["target"]["term_id"] == term_id
     await run_jobs()
@@ -1569,6 +1569,8 @@ async def test_pasted_text_dates_become_tasks(api: Api, fake_ai: list[dict[str, 
     }
     lab = next(t for t in tasks["items"] if t["title"] == "Lab 2 report")
     assert lab["course_id"] == course["id"]
+    # Added like one the user typed: no source, so the to-do names none.
+    assert {(t["source_kind"], t["source_ref"]) for t in tasks["items"]} == {("manual", None)}
     assert next(t for t in tasks["items"] if t["title"] == "Midterm")["location"] == "EX100"
     events = await api.call(
         "GET", f"/programs/{program_id}/events", params={"start": "2026-01-01", "end": "2026-04-01"}
@@ -1639,8 +1641,8 @@ async def test_text_pasted_again_makes_new_to_dos(
             {"title": ev("Quiz"), "kind": ev("deadline"), "date": ev(day)},
         ]})  # fmt: skip
         session = await api.create(
-            program_id, source_kind="text", target={"kind": "course", "course_id": course["id"]},
-            text=f"Quiz on {day}", source_meta={"only": "dates", "pasted": {}},
+            program_id, source_kind="paste", target={"kind": "course", "course_id": course["id"]},
+            text=f"Quiz on {day}", source_meta={"pasted": {}},
         )  # fmt: skip
         await run_jobs()
         return await api.call("GET", f"/imports/{session['id']}")
@@ -1660,18 +1662,23 @@ async def test_text_pasted_again_makes_new_to_dos(
     assert [i["type"] for i in (await paste("2026-02-17"))["items"]] == ["task"]
 
 
-async def test_only_the_app_marks_text_as_pasted(app: FastAPI, api: Api):
-    """The mark is the app's to-do list's own: for text read for its dates, into a list of the
-    Program, and never from an assistant or MCP client."""
+async def test_only_the_app_pastes_text_into_a_new_to_do(app: FastAPI, api: Api):
+    """Pasted text (`paste`) is the app's to-do list's own: with its text, into a list of the
+    Program, and never from an assistant or MCP client; where it was pasted goes with no other
+    kind of import."""
     program_id = await api.program()
     await api.term(program_id)
     other = await api.program()
     elsewhere = await api.call("POST", f"/programs/{other}/task-lists", json={"name": "Elsewhere"})
-    body = {"source_kind": "text", "target": {"kind": "term"}, "text": "Quiz Friday"}
-    for meta in ({"pasted": {}}, {"only": "course_info", "pasted": {}}):
-        err = await api.create(program_id, 422, **body, source_meta=meta)
-        assert err["error"]["params"]["errors"][0]["code"] == "text_dates"
-    meta = {"only": "dates", "pasted": {"list_id": elsewhere["id"]}}
+    body = {"source_kind": "paste", "target": {"kind": "term"}, "text": "Quiz Friday"}
+    for wrong, code in (
+        ({**body, "text": "  "}, "missing"),
+        ({**body, "source_meta": {"only": "course_info"}}, "paste"),
+        ({**body, "source_kind": "text", "source_meta": {"pasted": {}}}, "paste_only"),
+    ):
+        err = await api.create(program_id, 422, **wrong)
+        assert err["error"]["params"]["errors"][0]["code"] == code
+    meta = {"pasted": {"list_id": elsewhere["id"]}}
     err = await api.create(program_id, 404, **body, source_meta=meta)
     assert err["error"]["code"] == "common.not_found"
 
@@ -1683,10 +1690,7 @@ async def test_only_the_app_marks_text_as_pasted(app: FastAPI, api: Api):
         base_url="http://testserver",
         headers={"Authorization": f"Bearer {token}"},
     ) as mcp:
-        r = await mcp.post(
-            f"/programs/{program_id}/imports",
-            json={**body, "source_meta": {"only": "dates", "pasted": {}}},
-        )
+        r = await mcp.post(f"/programs/{program_id}/imports", json=body)
     assert r.status_code == 422, r.text
     assert r.json()["error"]["params"]["errors"][0]["code"] == "app_only"
 
@@ -1703,8 +1707,8 @@ async def test_text_pasted_into_a_list_deleted_since_goes_to_unsorted(
         {"title": ev("Quiz"), "kind": ev("deadline"), "date": ev("2026-02-03")},
     ]})  # fmt: skip
     session = await api.create(
-        program_id, source_kind="text", target={"kind": "term"}, text="Quiz Feb 3",
-        source_meta={"only": "dates", "pasted": {"list_id": week["id"]}},
+        program_id, source_kind="paste", target={"kind": "term"}, text="Quiz Feb 3",
+        source_meta={"pasted": {"list_id": week["id"]}},
     )  # fmt: skip
     await run_jobs()
     await api.call("DELETE", f"/task-lists/{week['id']}")
@@ -1771,8 +1775,8 @@ async def test_a_date_pasted_after_the_syllabus_updates_the_event_read_from_it(
          "start_time": ev("19:00"), "location": ev("EX200")},
     ]})  # fmt: skip
     again = await api.create(
-        program_id, source_kind="text", target={"kind": "course", "course_id": course["id"]},
-        text="Midterm moved to March 5", source_meta={"only": "dates", "pasted": {}},
+        program_id, source_kind="paste", target={"kind": "course", "course_id": course["id"]},
+        text="Midterm moved to March 5", source_meta={"pasted": {}},
     )  # fmt: skip
     await run_jobs()
     again = await api.call("GET", f"/imports/{again['id']}")
@@ -1791,8 +1795,8 @@ async def test_a_date_pasted_after_the_syllabus_updates_the_event_read_from_it(
          "start_time": ev("18:00"), "location": ev("EX300")},
     ]})  # fmt: skip
     room = await api.create(
-        program_id, source_kind="text", target={"kind": "course", "course_id": course["id"]},
-        text="Midterm room is now EX300", source_meta={"only": "dates", "pasted": {}},
+        program_id, source_kind="paste", target={"kind": "course", "course_id": course["id"]},
+        text="Midterm room is now EX300", source_meta={"pasted": {}},
     )  # fmt: skip
     await run_jobs()
     room = await api.call("GET", f"/imports/{room['id']}")

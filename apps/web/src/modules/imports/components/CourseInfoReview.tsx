@@ -1,18 +1,11 @@
 import type { ImportSessionDetail } from '@semestra/api-client'
-import {
-  importsSessionCommitMutation,
-  importsSessionDiscardMutation,
-} from '@semestra/api-client/react-query'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown } from 'lucide-react'
 import { toast } from 'sonner'
-import { invalidateOperations } from '@/app/api'
-import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { DialogFooter } from '@/ui/dialog'
 import { unsureFields } from '../labels'
-import { settleEdits, storeSession } from '../queries'
+import { useSessionActions } from '../queries'
 import { PatchEditor } from './ItemEditor'
 
 /**
@@ -27,35 +20,23 @@ export function CourseInfoReview({
   session: ImportSessionDetail
   onDone: (session: ImportSessionDetail | null) => void
 }) {
-  const queryClient = useQueryClient()
-  const commit = useMutation({ ...importsSessionCommitMutation(), onError: toastError })
-  const discard = useMutation({ ...importsSessionDiscardMutation(), onError: toastError })
+  const actions = useSessionActions(session.id)
   const patch = session.items.find((i) => i.type === 'course_patch')
-  const busy = commit.isPending || discard.isPending
+  const busy = actions.committing || actions.discarding
   const unsure = patch ? unsureFields(patch).length : 0
   const showUnsure = () =>
     document.querySelector('[data-unsure]')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 
   const apply = async () => {
-    await settleEdits()
-    const result = await commit
-      .mutateAsync({ path: { session_id: session.id }, body: {} })
-      .catch(() => null) // reported by onError
+    const result = await actions.commit()
     if (!result) return
-    storeSession(queryClient, result.session)
     toast.success(m.imports_course_info_applied())
     onDone(result.session)
   }
   const drop = () =>
-    discard.mutate(
-      { path: { session_id: session.id } },
-      {
-        onSuccess: () => {
-          void invalidateOperations(queryClient, ['importsSessionGet', 'importsSessionList'])
-          onDone(null)
-        },
-      },
-    )
+    void actions.discard().then((done) => {
+      if (done) onDone(null)
+    })
 
   return (
     <>

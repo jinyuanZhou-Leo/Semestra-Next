@@ -15,6 +15,7 @@ from semestra.modules.imports import (  # noqa: F401
     jobs,
     labels,
     models,
+    paste,
     portability,
     subscribers,
 )

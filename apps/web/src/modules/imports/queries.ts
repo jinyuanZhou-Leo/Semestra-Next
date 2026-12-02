@@ -1,7 +1,10 @@
 import {
   type ImportSessionDetail,
   type ImportsItemUpdateData,
+  type ImportsSessionCommitResponse,
   importsItemUpdate,
+  importsSessionCommit,
+  importsSessionDiscard,
 } from '@semestra/api-client'
 import {
   importsSessionGetOptions,
@@ -9,6 +12,9 @@ import {
   importsSessionListOptions,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { invalidateOperations } from '@/app/api'
+import { toastError } from '@/lib/errors'
 import { isReading } from './status'
 
 /** Polls while the session is being read (the job's SSE progress also refetches it). */
@@ -89,4 +95,67 @@ export function useItemUpdate({ onError }: { onError?: (error: unknown) => void 
     onError,
     onSuccess: (session) => storeTouched(queryClient, session),
   })
+}
+
+type CommitResult = ImportsSessionCommitResponse
+
+/**
+ * Committing and discarding an import from its review, wherever it is reviewed (the dialog, a
+ * course's "Read from a file", text pasted into the to-do list): a commit waits for the edits still
+ * being saved, so it writes what the review shows, and runs once however often it is clicked.
+ * Errors are shown as a toast; `commit` and `discard` then answer null and false.
+ */
+export function useSessionActions(sessionId: string) {
+  const queryClient = useQueryClient()
+  // Set before the pending edits are awaited, so a second click cannot start a second commit.
+  const [committing, setCommitting] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
+  const commit = async ({
+    itemIds,
+    onCommitted,
+  }: {
+    /** Only these items (those that failed before); all that are ticked when absent. */
+    itemIds?: string[]
+    /** Before the review shows the committed session (e.g. to bring in what it wrote first). */
+    onCommitted?: (result: CommitResult) => Promise<void> | void
+  } = {}): Promise<CommitResult | null> => {
+    if (committing) return null
+    setCommitting(true)
+    await settleEdits()
+    const result = await importsSessionCommit({
+      path: { session_id: sessionId },
+      body: itemIds ? { item_ids: itemIds } : {},
+      throwOnError: true,
+    }).then(
+      ({ data }) => data,
+      (error: unknown) => {
+        toastError(error)
+        return null
+      },
+    )
+    if (result) {
+      await onCommitted?.(result)
+      storeSession(queryClient, result.session)
+      void invalidateOperations(queryClient, ['importsSessionList'])
+    }
+    setCommitting(false)
+    return result
+  }
+  const discard = async (): Promise<boolean> => {
+    setDiscarding(true)
+    const done = await importsSessionDiscard({
+      path: { session_id: sessionId },
+      throwOnError: true,
+    }).then(
+      () => true,
+      (error: unknown) => {
+        toastError(error)
+        return false
+      },
+    )
+    await invalidateOperations(queryClient, ['importsSessionGet', 'importsSessionList'])
+    setDiscarding(false)
+    return done
+  }
+  return { commit, committing, discard, discarding }
 }

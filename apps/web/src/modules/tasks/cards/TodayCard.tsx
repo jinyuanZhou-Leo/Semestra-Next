@@ -5,7 +5,7 @@ import { m } from '@/paraglide/messages'
 import { useTaskActions } from '../actions'
 import { CompactTasks } from '../components/CompactTasks'
 import { NewTaskRow } from '../components/NewTaskRow'
-import { PastedImports, usePastedImports } from '../components/PastedImports'
+import { PastedImports, usePastedImports } from '../components/pasted/PastedImports'
 import { closeNewTask, newTaskPlace, useNewTaskOpen } from '../new-task'
 import { useProgramTimezone, useProgramToday, useTaskSettings, useTodayTasks } from '../queries'
 

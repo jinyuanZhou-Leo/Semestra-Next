@@ -11309,6 +11309,7 @@ export const ImportSessionSchema = {
                 'lms',
                 'lms_announcement',
                 'text',
+                'paste',
                 'agent'
             ],
             title: 'Source Kind'
@@ -11440,6 +11441,7 @@ export const ImportSessionDetailSchema = {
                 'lms',
                 'lms_announcement',
                 'text',
+                'paste',
                 'agent'
             ],
             title: 'Source Kind'
@@ -16372,7 +16374,7 @@ export const PastedIntoSchema = {
     additionalProperties: false,
     type: 'object',
     title: 'PastedInto',
-    description: 'Where text pasted into a new to-do was pasted (M05 §5.1): the mark of that feature.'
+    description: 'Where text was pasted into a new to-do (source_kind `paste`, M05 §5.1).'
 } as const;
 
 export const PastedPageSchema = {
@@ -20697,10 +20699,11 @@ export const SessionCreateInputBodySchema = {
                 'lms',
                 'lms_announcement',
                 'text',
+                'paste',
                 'agent'
             ],
             title: 'Source Kind',
-            description: 'ics, syllabus, timetable_image, text, or agent for items you add yourself with imports.item.add_many'
+            description: 'ics, syllabus, timetable_image, text, or agent for items you add yourself with imports.item.add_many. `paste` is the app\'s to-do list\'s own (text pasted into a new to-do), never set it'
         },
         target: {
             $ref: '#/components/schemas/SessionTarget',
@@ -20750,7 +20753,7 @@ export const SessionCreateInputBodySchema = {
                 }
             ],
             title: 'Text',
-            description: 'Only for source_kind `text`: text the user pasted'
+            description: 'Only for source_kind `text` (and `paste`): text the user pasted'
         },
         source_meta: {
             $ref: '#/components/schemas/SourceOptions',
@@ -21615,7 +21618,7 @@ export const SourceOptionsSchema = {
                     type: 'null'
                 }
             ],
-            description: 'Only the app\'s to-do list sets this: text pasted into a new to-do, read for its dates (with `only: dates`) as new to-dos of where it was pasted. Never set it otherwise'
+            description: 'Only with source_kind `paste` (the app\'s to-do list): where the text was pasted'
         }
     },
     additionalProperties: false,
