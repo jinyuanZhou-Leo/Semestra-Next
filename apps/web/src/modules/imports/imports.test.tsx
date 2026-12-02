@@ -14,6 +14,8 @@ import { wizardSource } from './entries'
 import { errorMessage } from '@/lib/errors'
 import { itemChips } from './labels'
 import { finishImport, openImport } from './launcher'
+import { ImportAssessmentFieldsSchema } from '@semestra/api-client/schemas'
+import { m } from '@/paraglide/messages'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 beforeEach(() => {
@@ -155,6 +157,35 @@ test('a name is edited in place and saved on blur', async () => {
   await waitFor(() =>
     expect(patched).toHaveBeenCalledWith({ data: { title: 'Final' }, only_touched: true }),
   )
+})
+
+test("a name can't be longer than the API accepts", async () => {
+  server.use(courses())
+  renderWithRouter(<SessionView session={session()} mode="direct" onDone={() => {}} />)
+  expect(await screen.findByDisplayValue('Final exam')).toHaveAttribute(
+    'maxlength',
+    String(ImportAssessmentFieldsSchema.properties.title.maxLength),
+  )
+})
+
+test('an import with nothing new says so in terms of what it read', async () => {
+  const { unmount } = renderWithRouter(
+    <SessionView
+      session={session({ status: 'up_to_date', items: [] })}
+      mode="direct"
+      onDone={() => {}}
+    />,
+  )
+  expect(await screen.findByText(m.imports_up_to_date_imported())).toBeInTheDocument()
+  unmount()
+  renderWithRouter(
+    <SessionView
+      session={session({ status: 'up_to_date', items: [], source_meta: { only: 'course_info' } })}
+      mode="direct"
+      onDone={() => {}}
+    />,
+  )
+  expect(await screen.findByText(m.imports_up_to_date())).toBeInTheDocument()
 })
 
 test('the review groups items by course, marks problems and values to check on their cell', async () => {

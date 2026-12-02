@@ -8565,7 +8565,7 @@ export const EventTriggerSchema = {
                 }
             ],
             title: 'Course Ids',
-            description: 'Only these courses; null for every course of the Program'
+            description: 'Only these courses; null for every course of the Program. due_soon may list none with `inbox` for only the to-dos that belong to no course'
         },
         inbox: {
             type: 'boolean',
@@ -16327,6 +16327,54 @@ export const PasswordResetVerifyInSchema = {
     title: 'PasswordResetVerifyIn'
 } as const;
 
+export const PastedIntoSchema = {
+    properties: {
+        page: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/PastedPage'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The to-do page it was pasted on: the app goes back there'
+        },
+        list_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'List Id',
+            description: 'The to-do list it was pasted in: its to-dos are added to it'
+        },
+        card_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Card Id',
+            description: 'The board card it was pasted in: also reviewed there'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    title: 'PastedInto',
+    description: 'Where text pasted into a new to-do was pasted (M05 §5.1): the mark of that feature.'
+} as const;
+
 export const PastedPageSchema = {
     properties: {
         scope: {
@@ -21550,7 +21598,7 @@ export const SourceOptionsSchema = {
                 }
             ],
             title: 'Only',
-            description: 'course_info keeps just the field changes of the target course; dates (text and syllabus) reads just the deadlines and dated events, as to-dos'
+            description: 'course_info keeps just the field changes of the target course; dates (text and syllabus) reads just the deadlines (as to-dos) and dated events'
         },
         keep_files: {
             type: 'boolean',
@@ -21558,44 +21606,16 @@ export const SourceOptionsSchema = {
             description: 'false does not save an uploaded syllabus to the course files',
             default: true
         },
-        card_id: {
+        pasted: {
             anyOf: [
                 {
-                    type: 'string',
-                    maxLength: 64,
-                    minLength: 1
+                    $ref: '#/components/schemas/PastedInto'
                 },
                 {
                     type: 'null'
                 }
             ],
-            title: 'Card Id',
-            description: 'The board card text pasted into a new to-do was imported from: the app reviews it there as well as on its to-do page'
-        },
-        list_id: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 64,
-                    minLength: 1
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'List Id',
-            description: 'The to-do list text pasted into a new to-do was imported from: its to-dos are added to that list'
-        },
-        page: {
-            anyOf: [
-                {
-                    $ref: '#/components/schemas/PastedPage'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            description: 'The to-do page text pasted into a new to-do was imported from: the app goes back there to review it'
+            description: 'Only the app\'s to-do list sets this: text pasted into a new to-do, read for its dates (with `only: dates`) as new to-dos of where it was pasted. Never set it otherwise'
         }
     },
     additionalProperties: false,
@@ -27033,6 +27053,1187 @@ export const semestra__modules__schedule__schemas__DeletedSchema = {
     },
     type: 'object',
     title: 'Deleted'
+} as const;
+
+export const ImportAssessmentFieldsSchema = {
+    additionalProperties: false,
+    properties: {
+        course_ref: {
+            description: '`item:<key>` for a course item of this import, or `course:<id>` for an existing course',
+            pattern: '^(item|course):[A-Za-z0-9-]{1,64}$',
+            title: 'Course Ref',
+            type: 'string'
+        },
+        title: {
+            description: 'Assessment name',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Title',
+            type: 'string'
+        },
+        category_ref: {
+            anyOf: [
+                {
+                    pattern: '^(item:[A-Za-z0-9-]{1,64}|key:[a-z0-9_-]{1,32})$',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: '`item:<key>` for a category item, or `key:<key>`',
+            title: 'Category Ref'
+        },
+        weight: {
+            anyOf: [
+                {
+                    maximum: 100,
+                    minimum: 0,
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Weight in percent of the course grade; empty when unknown',
+            title: 'Weight'
+        },
+        due_date: {
+            anyOf: [
+                {
+                    format: 'date',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Local due date',
+            title: 'Due Date'
+        },
+        due_time: {
+            anyOf: [
+                {
+                    format: 'time',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Local due time',
+            title: 'Due Time'
+        },
+        due_text: {
+            anyOf: [
+                {
+                    maxLength: 200,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'The due date as the source wrote it, when it is unresolved',
+            title: 'Due Text'
+        },
+        note: {
+            anyOf: [
+                {
+                    maxLength: 2000,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Note',
+            title: 'Note'
+        },
+        source_ref: {
+            anyOf: [
+                {
+                    maxLength: 200,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Where the item came from (a UID, URL or page); repeats with the same value are merged',
+            title: 'Source Ref'
+        },
+        points_earned: {
+            anyOf: [
+                {
+                    maximum: 100000,
+                    minimum: 0,
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Points earned, when the source already has a grade',
+            title: 'Points Earned'
+        },
+        points_possible: {
+            anyOf: [
+                {
+                    exclusiveMinimum: 0,
+                    maximum: 100000,
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Points possible, with points_earned',
+            title: 'Points Possible'
+        },
+        dropped: {
+            default: false,
+            description: 'Not counted in the grade (the source excused it)',
+            title: 'Dropped',
+            type: 'boolean'
+        },
+        existing_assessment_id: {
+            anyOf: [
+                {
+                    maxLength: 64,
+                    minLength: 1,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'An assessment of the course made by hand that this item is bound to instead of being created (an item with a source_ref whose title matches it). Only its source is set; differing values come later as reviewed updates',
+            title: 'Existing Assessment Id'
+        },
+        held: {
+            anyOf: [
+                {
+                    additionalProperties: true,
+                    type: 'object'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Set by the app while the user switches the item\'s kind; leave it out',
+            title: 'Held'
+        }
+    },
+    required: [
+        'course_ref',
+        'title'
+    ],
+    title: 'ImportAssessmentFields',
+    type: 'object'
+} as const;
+
+export const FieldChangeSchema = {
+    properties: {
+        old: {
+            default: null,
+            description: 'Current value',
+            title: 'Old'
+        },
+        new: {
+            default: null,
+            description: 'Proposed value',
+            title: 'New'
+        },
+        apply: {
+            default: true,
+            description: 'Whether the change is applied on commit',
+            title: 'Apply',
+            type: 'boolean'
+        }
+    },
+    title: 'FieldChange',
+    type: 'object'
+} as const;
+
+export const ImportAssessmentPatchFieldsSchema = {
+    additionalProperties: false,
+    properties: {
+        assessment_id: {
+            description: 'The existing assessment',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Assessment Id',
+            type: 'string'
+        },
+        label: {
+            description: 'Its name as it is now',
+            maxLength: 200,
+            title: 'Label',
+            type: 'string'
+        },
+        changes: {
+            additionalProperties: {
+                $ref: '#/components/schemas/FieldChange'
+            },
+            description: 'Changed fields by name',
+            propertyNames: {
+                enum: [
+                    'due_date',
+                    'due_time'
+                ]
+            },
+            title: 'Changes',
+            type: 'object'
+        }
+    },
+    required: [
+        'assessment_id',
+        'label',
+        'changes'
+    ],
+    title: 'ImportAssessmentPatchFields',
+    type: 'object'
+} as const;
+
+export const ImportCategoryFieldsSchema = {
+    additionalProperties: false,
+    properties: {
+        course_ref: {
+            description: '`item:<key>` for a course item of this import, or `course:<id>` for an existing course',
+            pattern: '^(item|course):[A-Za-z0-9-]{1,64}$',
+            title: 'Course Ref',
+            type: 'string'
+        },
+        name: {
+            description: 'Category name, e.g. Quizzes',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Name',
+            type: 'string'
+        },
+        key: {
+            anyOf: [
+                {
+                    pattern: '^[a-z0-9][a-z0-9_-]{0,31}$',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Short key assessments refer to as `key:<key>`',
+            title: 'Key'
+        },
+        weight_total: {
+            anyOf: [
+                {
+                    maximum: 100,
+                    minimum: 0,
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Weight of the whole category in percent, per the syllabus',
+            title: 'Weight Total'
+        }
+    },
+    required: [
+        'course_ref',
+        'name'
+    ],
+    title: 'ImportCategoryFields',
+    type: 'object'
+} as const;
+
+export const ImportClassChangeFieldsSchema = {
+    additionalProperties: false,
+    properties: {
+        meeting_id: {
+            description: 'The weekly class time',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Meeting Id',
+            type: 'string'
+        },
+        label: {
+            description: 'The class, as the review shows it (\'LEC0101 · Thu\')',
+            maxLength: 200,
+            title: 'Label',
+            type: 'string'
+        },
+        original_date: {
+            description: 'The class day that changes',
+            format: 'date',
+            title: 'Original Date',
+            type: 'string'
+        },
+        cancelled: {
+            default: false,
+            description: 'No class that day',
+            title: 'Cancelled',
+            type: 'boolean'
+        },
+        new_date: {
+            anyOf: [
+                {
+                    format: 'date',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Moved to this day',
+            title: 'New Date'
+        },
+        start_time: {
+            anyOf: [
+                {
+                    format: 'time',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'New start time',
+            title: 'Start Time'
+        },
+        end_time: {
+            anyOf: [
+                {
+                    format: 'time',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'New end time',
+            title: 'End Time'
+        },
+        location: {
+            anyOf: [
+                {
+                    maxLength: 200,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'New room or place',
+            title: 'Location'
+        },
+        before: {
+            additionalProperties: true,
+            description: 'The class\'s times and place, shown as the old values',
+            title: 'Before',
+            type: 'object'
+        }
+    },
+    required: [
+        'meeting_id',
+        'label',
+        'original_date'
+    ],
+    title: 'ImportClassChangeFields',
+    type: 'object'
+} as const;
+
+export const ImportCourseFieldsSchema = {
+    additionalProperties: false,
+    properties: {
+        code: {
+            anyOf: [
+                {
+                    maxLength: 32,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Course code as the school writes it, e.g. CSC108H1',
+            title: 'Code'
+        },
+        title: {
+            description: 'Course name',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Title',
+            type: 'string'
+        },
+        alias: {
+            anyOf: [
+                {
+                    maxLength: 40,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Short name the user calls it',
+            title: 'Alias'
+        },
+        credits: {
+            anyOf: [
+                {
+                    maximum: 100,
+                    minimum: 0,
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Credits or units',
+            title: 'Credits'
+        },
+        instructors: {
+            description: 'Instructors',
+            items: {
+                $ref: '#/components/schemas/Instructor'
+            },
+            maxItems: 20,
+            title: 'Instructors',
+            type: 'array'
+        },
+        description: {
+            anyOf: [
+                {
+                    maxLength: 5000,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Course description',
+            title: 'Description'
+        },
+        website_url: {
+            anyOf: [
+                {
+                    maxLength: 500,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Course website',
+            title: 'Website Url'
+        },
+        planned_terms: {
+            default: 1,
+            description: 'How many terms the course runs (2 for a full-year course)',
+            maximum: 6,
+            minimum: 1,
+            title: 'Planned Terms',
+            type: 'integer'
+        },
+        term_ids: {
+            description: 'Existing terms to link it to; empty means the import\'s term',
+            items: {
+                maxLength: 64,
+                minLength: 1,
+                type: 'string'
+            },
+            maxItems: 6,
+            title: 'Term Ids',
+            type: 'array'
+        },
+        existing_course_id: {
+            anyOf: [
+                {
+                    maxLength: 64,
+                    minLength: 1,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'An existing course with the same code, if any',
+            title: 'Existing Course Id'
+        }
+    },
+    required: [
+        'title'
+    ],
+    title: 'ImportCourseFields',
+    type: 'object'
+} as const;
+
+export const ImportCoursePatchFieldsSchema = {
+    additionalProperties: false,
+    properties: {
+        course_id: {
+            description: 'The existing course',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Course Id',
+            type: 'string'
+        },
+        changes: {
+            additionalProperties: {
+                $ref: '#/components/schemas/FieldChange'
+            },
+            description: 'Changed fields by name',
+            propertyNames: {
+                enum: [
+                    'code',
+                    'title',
+                    'credits',
+                    'instructors',
+                    'description',
+                    'website_url',
+                    'planned_terms'
+                ]
+            },
+            title: 'Changes',
+            type: 'object'
+        }
+    },
+    required: [
+        'course_id',
+        'changes'
+    ],
+    title: 'ImportCoursePatchFields',
+    type: 'object'
+} as const;
+
+export const ImportEventFieldsSchema = {
+    additionalProperties: false,
+    properties: {
+        course_ref: {
+            anyOf: [
+                {
+                    pattern: '^(item|course):[A-Za-z0-9-]{1,64}$',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: '`item:<key>` for a course item of this import, or `course:<id>` for an existing course',
+            title: 'Course Ref'
+        },
+        term_ref: {
+            anyOf: [
+                {
+                    pattern: '^term:[A-Za-z0-9-]{1,64}$',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: '`term:<id>`; leave it out for the import\'s term',
+            title: 'Term Ref'
+        },
+        title: {
+            description: 'Event name',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Title',
+            type: 'string'
+        },
+        date: {
+            anyOf: [
+                {
+                    format: 'date',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Local date',
+            title: 'Date'
+        },
+        start_time: {
+            anyOf: [
+                {
+                    format: 'time',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Local start time',
+            title: 'Start Time'
+        },
+        end_time: {
+            anyOf: [
+                {
+                    format: 'time',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Local end time',
+            title: 'End Time'
+        },
+        end_date: {
+            anyOf: [
+                {
+                    format: 'date',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Last day, for events over several days',
+            title: 'End Date'
+        },
+        all_day: {
+            default: false,
+            description: 'Whether it has no times',
+            title: 'All Day',
+            type: 'boolean'
+        },
+        type_code: {
+            anyOf: [
+                {
+                    maxLength: 8,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Event type code of the Program, e.g. EXAM',
+            title: 'Type Code'
+        },
+        kind: {
+            default: 'other',
+            description: 'What the event is',
+            enum: [
+                'exam',
+                'deadline',
+                'no_class',
+                'other'
+            ],
+            title: 'Kind',
+            type: 'string'
+        },
+        date_text: {
+            anyOf: [
+                {
+                    maxLength: 200,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'The date as the source wrote it, when it could not be resolved',
+            title: 'Date Text'
+        },
+        location: {
+            anyOf: [
+                {
+                    maxLength: 200,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Room or place',
+            title: 'Location'
+        },
+        source_ref: {
+            anyOf: [
+                {
+                    maxLength: 500,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Where the item came from (a UID, URL or page); repeats with the same value are merged',
+            title: 'Source Ref'
+        }
+    },
+    required: [
+        'title'
+    ],
+    title: 'ImportEventFields',
+    type: 'object'
+} as const;
+
+export const ImportEventPatchFieldsSchema = {
+    additionalProperties: false,
+    properties: {
+        event_id: {
+            description: 'The existing event',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Event Id',
+            type: 'string'
+        },
+        label: {
+            description: 'Its title as it is now',
+            maxLength: 200,
+            title: 'Label',
+            type: 'string'
+        },
+        changes: {
+            additionalProperties: {
+                $ref: '#/components/schemas/FieldChange'
+            },
+            description: 'Changed fields by name',
+            propertyNames: {
+                enum: [
+                    'title',
+                    'date',
+                    'start_time',
+                    'end_time',
+                    'location'
+                ]
+            },
+            title: 'Changes',
+            type: 'object'
+        }
+    },
+    required: [
+        'event_id',
+        'label',
+        'changes'
+    ],
+    title: 'ImportEventPatchFields',
+    type: 'object'
+} as const;
+
+export const ImportMeetingFieldsSchema = {
+    additionalProperties: false,
+    properties: {
+        course_ref: {
+            description: '`item:<key>` for a course item of this import, or `course:<id>` for an existing course',
+            pattern: '^(item|course):[A-Za-z0-9-]{1,64}$',
+            title: 'Course Ref',
+            type: 'string'
+        },
+        term_ref: {
+            anyOf: [
+                {
+                    pattern: '^term:[A-Za-z0-9-]{1,64}$',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: '`term:<id>`; leave it out for the import\'s term',
+            title: 'Term Ref'
+        },
+        section_code: {
+            default: '',
+            description: 'Section, e.g. LEC0101',
+            maxLength: 32,
+            title: 'Section Code',
+            type: 'string'
+        },
+        type_code: {
+            default: 'LEC',
+            description: 'Class type code, e.g. LEC, TUT, PRA, OH',
+            maxLength: 8,
+            minLength: 1,
+            title: 'Type Code',
+            type: 'string'
+        },
+        weekday: {
+            description: '1 = Monday ... 7 = Sunday',
+            maximum: 7,
+            minimum: 1,
+            title: 'Weekday',
+            type: 'integer'
+        },
+        start_time: {
+            description: 'Local start time',
+            format: 'time',
+            title: 'Start Time',
+            type: 'string'
+        },
+        end_time: {
+            description: 'Local end time',
+            format: 'time',
+            title: 'End Time',
+            type: 'string'
+        },
+        recurrence: {
+            default: 'weekly',
+            description: 'Repeat',
+            enum: [
+                'weekly',
+                'biweekly'
+            ],
+            title: 'Recurrence',
+            type: 'string'
+        },
+        start_week: {
+            anyOf: [
+                {
+                    maximum: 60,
+                    minimum: 1,
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'First term week; or give first_date',
+            title: 'Start Week'
+        },
+        end_week: {
+            anyOf: [
+                {
+                    maximum: 60,
+                    minimum: 1,
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Last term week; or give last_date',
+            title: 'End Week'
+        },
+        first_date: {
+            anyOf: [
+                {
+                    format: 'date',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Date of the first class',
+            title: 'First Date'
+        },
+        last_date: {
+            anyOf: [
+                {
+                    format: 'date',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Date of the last class',
+            title: 'Last Date'
+        },
+        weeks_text: {
+            anyOf: [
+                {
+                    maxLength: 200,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'The weeks as the source wrote them, when they are irregular',
+            title: 'Weeks Text'
+        },
+        location: {
+            anyOf: [
+                {
+                    maxLength: 200,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Room or place',
+            title: 'Location'
+        },
+        instructor: {
+            anyOf: [
+                {
+                    maxLength: 200,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Who teaches this section',
+            title: 'Instructor'
+        },
+        source_ref: {
+            anyOf: [
+                {
+                    maxLength: 500,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Where the item came from (a UID, URL or page); repeats with the same value are merged',
+            title: 'Source Ref'
+        },
+        exceptions: {
+            description: 'Dates the class is cancelled; the term\'s break weeks are skipped anyway',
+            items: {
+                format: 'date',
+                type: 'string'
+            },
+            maxItems: 200,
+            title: 'Exceptions',
+            type: 'array'
+        }
+    },
+    required: [
+        'course_ref',
+        'weekday',
+        'start_time',
+        'end_time'
+    ],
+    title: 'ImportMeetingFields',
+    type: 'object'
+} as const;
+
+export const ImportTaskFieldsSchema = {
+    additionalProperties: false,
+    properties: {
+        course_ref: {
+            anyOf: [
+                {
+                    pattern: '^(item|course):[A-Za-z0-9-]{1,64}$',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: '`item:<key>` for a course item of this import, or `course:<id>` for an existing course',
+            title: 'Course Ref'
+        },
+        title: {
+            description: 'Task title',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Title',
+            type: 'string'
+        },
+        due_date: {
+            anyOf: [
+                {
+                    format: 'date',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Local due date',
+            title: 'Due Date'
+        },
+        due_time: {
+            anyOf: [
+                {
+                    format: 'time',
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Local due time',
+            title: 'Due Time'
+        },
+        due_text: {
+            anyOf: [
+                {
+                    maxLength: 200,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'The due date as the source wrote it, when it is unresolved',
+            title: 'Due Text'
+        },
+        priority: {
+            default: 'none',
+            description: 'Priority',
+            enum: [
+                'none',
+                'low',
+                'medium',
+                'high'
+            ],
+            title: 'Priority',
+            type: 'string'
+        },
+        notes: {
+            anyOf: [
+                {
+                    maxLength: 2000,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Notes',
+            title: 'Notes'
+        },
+        location: {
+            anyOf: [
+                {
+                    maxLength: 200,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Where it happens (an exam\'s room): the to-do\'s place, and the place of the event it moves when it is one',
+            title: 'Location'
+        },
+        source_ref: {
+            anyOf: [
+                {
+                    maxLength: 500,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Where the item came from (a UID, URL or page); repeats with the same value are merged',
+            title: 'Source Ref'
+        },
+        held: {
+            anyOf: [
+                {
+                    additionalProperties: true,
+                    type: 'object'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Set by the app while the user switches the item\'s kind; leave it out',
+            title: 'Held'
+        }
+    },
+    required: [
+        'title'
+    ],
+    title: 'ImportTaskFields',
+    type: 'object'
+} as const;
+
+export const ImportTaskPatchFieldsSchema = {
+    additionalProperties: false,
+    properties: {
+        task_id: {
+            description: 'The existing to-do',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Task Id',
+            type: 'string'
+        },
+        label: {
+            description: 'Its title as it is now',
+            maxLength: 200,
+            title: 'Label',
+            type: 'string'
+        },
+        changes: {
+            additionalProperties: {
+                $ref: '#/components/schemas/FieldChange'
+            },
+            description: 'Changed fields by name',
+            propertyNames: {
+                enum: [
+                    'title',
+                    'due_date',
+                    'due_time',
+                    'location'
+                ]
+            },
+            title: 'Changes',
+            type: 'object'
+        }
+    },
+    required: [
+        'task_id',
+        'label',
+        'changes'
+    ],
+    title: 'ImportTaskPatchFields',
+    type: 'object'
 } as const;
 
 export const AssignmentDetailWritableSchema = {

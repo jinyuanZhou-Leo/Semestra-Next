@@ -1,11 +1,12 @@
 import type { PresetOut, RoutineOut, RoutineRunOut } from '@semestra/api-client'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { SidebarProvider } from '@/ui/sidebar'
+import { Toaster } from '@/ui/sonner'
 import { RoutinesPage } from './RoutinesPage'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -143,6 +144,7 @@ function show(routineId: string | null = null) {
   renderWithRouter(
     <SidebarProvider>
       <RoutinesPage programId="p1" routineId={routineId} navigate={navigate} />
+      <Toaster />
     </SidebarProvider>,
     undefined,
     { path: '/p/$programId/assistant/routines', at: '/p/p1/assistant/routines' },
@@ -173,7 +175,7 @@ test('the list shows when each routine runs and turns one off', async () => {
   // Only a routine that may delete is marked in the list.
   expect(screen.getAllByLabelText('Full access')).toHaveLength(1)
   expect(screen.getByText(/^Every weekday at 8:00 AM · Next Dec 1 8:00 AM$/)).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('switch', { name: 'Run Morning plan on schedule' }))
+  await userEvent.click(screen.getByRole('switch', { name: 'Enable Morning plan' }))
   await waitFor(() =>
     expect(calls).toContainEqual({
       method: 'PATCH',
@@ -181,6 +183,38 @@ test('the list shows when each routine runs and turns one off', async () => {
       body: { enabled: false },
     }),
   )
+})
+
+test('turning on a once routine whose time has passed says so and offers to edit it', async () => {
+  serve([
+    routine({
+      enabled: false,
+      next_run_at: null,
+      schedule: { kind: 'once', time: '08:00', date: '2026-11-29', weekdays: [], day: null },
+    }),
+  ])
+  server.use(
+    http.patch(`${API}/agent/routines/:id`, () =>
+      HttpResponse.json(
+        {
+          error: {
+            code: 'common.validation',
+            params: { errors: [{ code: 'routine_time_passed' }] },
+            request_id: 'r',
+          },
+        },
+        { status: 422 },
+      ),
+    ),
+  )
+  show()
+  await userEvent.click(await screen.findByRole('switch', { name: 'Enable Morning plan' }))
+  expect(
+    await screen.findByText("This routine's time has passed. Choose a new time to turn it on."),
+  ).toBeInTheDocument()
+  // A toast's own button (sonner's pointer handling is not in jsdom).
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  expect(await screen.findByRole('dialog', { name: 'Edit routine' })).toBeInTheDocument()
 })
 
 test('a new weekly routine is created with the days and time chosen', async () => {

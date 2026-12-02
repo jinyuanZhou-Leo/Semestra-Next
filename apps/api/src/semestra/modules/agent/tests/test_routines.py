@@ -1,17 +1,21 @@
 """Routines (M12 自动任务): a prompt Sem runs on its own at set times."""
 
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from pydantic import ValidationError
+from pydantic_ai.messages import ModelMessage
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, run_as_system
 from semestra.core.jobs import run_periodic
-from semestra.modules.agent import current
-from semestra.modules.agent.routine_rules import Schedule, allows, next_run
+from semestra.modules.agent import current, routines
+from semestra.modules.agent.routine_rules import EventTrigger, Schedule, allows, next_run
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, say
 from semestra.testing import Clock
 
@@ -54,6 +58,14 @@ def test_weekly_runs_on_the_chosen_days_and_once_only_before_its_time():
     once = Schedule(kind="once", time="09:00", date=date(2026, 1, 15))
     assert next_run(once, TORONTO, at("2026-01-15T12:00:00")) == at("2026-01-15T14:00:00")
     assert next_run(once, TORONTO, at("2026-01-15T15:00:00")) is None
+
+
+def test_due_soon_can_watch_only_the_to_dos_of_no_course():
+    inbox = EventTrigger(kind="due_soon", lead="1d", course_ids=[], inbox=True)
+    assert inbox.wants(None)
+    assert not inbox.wants("c1")
+    with pytest.raises(ValidationError):
+        EventTrigger(kind="announcement", course_ids=[], inbox=True)
 
 
 # --- running --------------------------------------------------------------------------------
@@ -223,6 +235,87 @@ async def test_while_the_user_is_chatting_a_run_waits_without_opening_a_conversa
     await rt.drain()
     [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
     assert run["status"] == "done"
+
+
+def _stalled(model: FakeModel) -> None:
+    """The model starts answering, then waits until the turn is stopped."""
+
+    async def stalled(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+        yield "Looking"
+        await asyncio.Event().wait()
+        yield "never"
+
+    model.model = FunctionModel(stream_function=stalled, model_name=model.name)
+
+
+async def _runs(agent: Agent, routine: dict[str, Any]) -> list[dict[str, Any]]:
+    return (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+
+
+async def test_a_run_ends_with_its_turn_however_long_it_started_late(
+    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs,
+    monkeypatch: pytest.MonkeyPatch,
+):  # fmt: skip
+    monkeypatch.setattr(routines, "RUN_TIME_LIMIT", timedelta(days=1))
+    routine = await _routine(agent)
+    _stalled(model)
+    clock.advance(hours=1)
+    await run_periodic(agent.app.state, "agent.routines.tick")
+    await run_jobs()
+    # Hours later the turn still goes: still running, not "interrupted".
+    clock.advance(hours=5)
+    await run_periodic(agent.app.state, "agent.routines.tick")
+    [run] = await _runs(agent, routine)
+    assert (run["status"], run["reason"]) == ("running", None)
+
+    agent.app.state.agent.stop(run["session_id"])
+    await agent.app.state.agent.drain()
+    [run] = await _runs(agent, routine)
+    assert run["status"] == "done"
+
+
+async def test_a_run_whose_turn_is_gone_was_interrupted(
+    agent: Agent, clock: Clock, run_jobs: RunJobs
+):
+    from semestra.modules.agent.models import AgentRoutineRun
+
+    routine = await _routine(agent)
+    session = await agent.session()  # a conversation no turn runs in (the server restarted)
+    me = await agent.call("GET", "/account/me")
+
+    async def add(ctx: Ctx) -> None:
+        for session_id in (session["id"], None):
+            ctx.db.add(AgentRoutineRun(
+                user_id=me["id"], routine_id=routine["id"], scheduled_for=ctx.now,
+                manual=session_id is None, status="running", session_id=session_id,
+                created_at=ctx.now,
+            ))  # fmt: skip
+
+    await run_as_system(agent.app.state, me["id"], add)
+    await run_periodic(agent.app.state, "agent.routines.tick")
+    runs = await _runs(agent, routine)
+    # One had its conversation, one was not started and has no job left to start it.
+    assert [(r["status"], r["reason"]) for r in runs] == [("failed", "agent.interrupted")] * 2
+
+
+async def test_a_run_past_its_time_limit_is_stopped_and_not_finished(
+    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
+):
+    routine = await _routine(agent)
+    _stalled(model)
+    clock.advance(hours=1)
+    await run_periodic(agent.app.state, "agent.routines.tick")
+    await run_jobs()
+    clock.advance(minutes=59)
+    await run_periodic(agent.app.state, "agent.routines.tick")
+    [run] = await _runs(agent, routine)
+    assert run["status"] == "running"
+
+    clock.advance(minutes=1)
+    await run_periodic(agent.app.state, "agent.routines.tick")
+    await agent.app.state.agent.drain()
+    [run] = await _runs(agent, routine)
+    assert (run["status"], run["reason"]) == ("failed", "agent.routine_time_limit")
 
 
 async def test_a_run_without_a_model_is_skipped(agent: Agent, clock: Clock, run_jobs: RunJobs):

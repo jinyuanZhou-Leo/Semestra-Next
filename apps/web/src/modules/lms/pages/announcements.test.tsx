@@ -403,15 +403,19 @@ test('a flag finds an announcement again; search and the flag narrow the list', 
   expect(within(welcome).getByLabelText('Flagged')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Unflag' })).toHaveAttribute('aria-pressed', 'true')
 
-  await userEvent.click(screen.getByRole('button', { name: 'Flagged only' }))
+  await userEvent.click(screen.getByRole('switch', { name: 'Flagged only' }))
   expect(screen.queryByRole('button', { name: /Midterm room change/ })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: /Welcome/ })).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Flagged only' }))
+  await userEvent.click(screen.getByRole('switch', { name: 'Flagged only' }))
 
   // The text is searched too, not only the titles.
   await userEvent.type(screen.getByRole('searchbox', { name: 'Search announcements' }), 'BA1160')
   expect(screen.getByRole('button', { name: /Midterm room change/ })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Welcome/ })).not.toBeInTheDocument()
+  // Esc empties the box, as every search box does.
+  await userEvent.keyboard('{Escape}')
+  expect(screen.getByRole('searchbox', { name: 'Search announcements' })).toHaveValue('')
+  expect(screen.getByRole('button', { name: /Welcome/ })).toBeInTheDocument()
 })
 
 test('an announcement becomes a to-do in its course, once', async () => {
@@ -479,7 +483,7 @@ test('the to-do made from an announcement is its to-do row: changes show at once
 test('on a phone the buttons say what they do, and "flagged only" with none flagged says so', async () => {
   mockApi()
   renderPage(COURSE, '/', AnnouncementsMobile)
-  await userEvent.click(await screen.findByRole('button', { name: 'Flagged only' }))
+  await userEvent.click(await screen.findByRole('switch', { name: 'Flagged only' }))
   expect(screen.getByText('No matching announcements')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
   await userEvent.click(screen.getByRole('button', { name: /Welcome/ }))

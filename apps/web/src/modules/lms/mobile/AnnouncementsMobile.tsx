@@ -2,7 +2,7 @@ import { lmsCourseLinkGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { CircleAlert, ExternalLink, Flag, Megaphone, MegaphoneOff, SearchX } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { MobileList, MobileSection } from '@/app/mobile/MobilePage'
 import { useNow } from '@/hooks/use-now'
@@ -12,6 +12,7 @@ import { m } from '@/paraglide/messages'
 import { Alert, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/ui/drawer'
+import { Label } from '@/ui/label'
 import {
   Empty,
   EmptyContent,
@@ -21,7 +22,7 @@ import {
   EmptyTitle,
 } from '@/ui/empty'
 import { Skeleton } from '@/ui/skeleton'
-import { Toggle } from '@/ui/toggle'
+import { Switch } from '@/ui/switch'
 import { postedLabel, postKey } from '../announcements'
 import { AnnouncementFlag } from '../content/AnnouncementActions'
 import { Attachments } from '../content/Attachments'
@@ -50,6 +51,7 @@ export default function AnnouncementsMobile({ scope }: PageProps) {
   // A link to one that is not here any more (deleted on the platform): said so, not ignored.
   const gone = search.post !== undefined && open === null
   const [onlyFlagged, setOnlyFlagged] = useState(false)
+  const flaggedId = useId()
   const rows = onlyFlagged ? posts.rows.filter((p) => p.item.flagged) : posts.rows
   // Kept while the drawer closes, so its text doesn't vanish under the animation.
   const [shown, setShown] = useState(open)
@@ -102,17 +104,11 @@ export default function AnnouncementsMobile({ scope }: PageProps) {
   return (
     <>
       <MobileSection title={m.lms_announcements_page_title()}>
-        {/* No tooltips on a phone: the toggle says what it does. */}
-        <div className="flex justify-end pb-2">
-          <Toggle
-            variant="outline"
-            size="sm"
-            pressed={onlyFlagged}
-            onPressedChange={setOnlyFlagged}
-          >
-            <Flag aria-hidden className={cn(onlyFlagged && 'fill-current text-primary')} />
+        <div className="flex items-center justify-end gap-2 pb-2">
+          <Label htmlFor={flaggedId} className="font-normal">
             {m.lms_announcements_only_flagged()}
-          </Toggle>
+          </Label>
+          <Switch id={flaggedId} checked={onlyFlagged} onCheckedChange={setOnlyFlagged} />
         </div>
         {gone && !posts.notRead ? (
           <Deleted className="mb-3 rounded-2xl border border-solid border-border p-6" />

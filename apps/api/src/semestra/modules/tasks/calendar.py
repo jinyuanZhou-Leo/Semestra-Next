@@ -59,6 +59,7 @@ async def due_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
                 end_at=(midnight + timedelta(days=1)).astimezone(UTC) if all_day else None,
                 all_day=all_day,
                 course_id=r.course_id,
+                location=r.location,
                 color_ref=colors.get(r.course_id) if r.course_id else None,
                 status="done"
                 if done

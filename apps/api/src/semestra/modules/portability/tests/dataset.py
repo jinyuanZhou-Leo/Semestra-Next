@@ -55,6 +55,7 @@ from semestra.modules.layouts.models import (
 )
 from semestra.modules.lms.models import (
     LmsAnnouncement,
+    LmsAnnouncementFlag,
     LmsAssignment,
     LmsCalendarEvent,
     LmsConnection,
@@ -349,6 +350,9 @@ async def populate(
                 posted_at=NOW,
                 attachments=[{"external_id": "88", "name": "map.pdf", "size_bytes": 10}],
                 read_at=NOW,
+            ),
+            LmsAnnouncementFlag(
+                **u, course_id=course_link.course_id, external_id="501", flagged_at=NOW
             ),
             LmsCalendarEvent(
                 **u,

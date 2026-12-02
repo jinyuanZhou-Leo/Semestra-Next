@@ -330,9 +330,26 @@ class LmsAnnouncement(Base, OwnedMixin):
     # When the user opened it here, or the platform said it was read (writes allowed). Null:
     # unread.
     read_at: Mapped[datetime | None] = mapped_column(default=None)
-    # When the user flagged it (to find it again, M09 §4.3); the app's own, never the
-    # platform's, and the sync leaves it alone. Null: not flagged.
-    flagged_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class LmsAnnouncementFlag(Base, OwnedMixin):
+    """An announcement the user flagged to find again (M09 §4.3): the app's own, never the
+    platform's. Kept by the announcement's id in its course, not on the stored announcement,
+    so unlinking the course or linking it again leaves it alone (as a to-do made from an
+    announcement is, `announcements.task_ref`); it goes when the platform deletes the
+    announcement or the course is deleted."""
+
+    __tablename__ = "lms_announcement_flags"
+    __table_args__ = (
+        UniqueConstraint("course_id", "external_id", name="uq_lms_announcement_flags_item"),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
+    course_id: Mapped[str] = mapped_column(
+        String, ForeignKey("academics_courses.id", ondelete="CASCADE"), index=True
+    )
+    external_id: Mapped[str] = mapped_column(String)
+    flagged_at: Mapped[datetime] = mapped_column()
 
 
 class LmsCalendarEvent(Base, OwnedMixin):

@@ -4,8 +4,9 @@ Connections are exported without credentials: after an import they need the toke
 again (`has_credentials` false, status `error` with `lms.credentials_missing`). Bindings, links,
 imported assignments (refs), the assignments mirror with the user's submissions and the
 teacher's feedback (and what is held for assessments and to-dos, §3.2), materials,
-announcements (with whether each was read), calendar events, how each area's list last read
-(`area_reads`: a backup without it reads the calendar again) and the course total follow the id
+announcements (with whether each was read) and the flags on them, calendar events, how each
+area's list last read (`area_reads`: a backup without it reads the calendar again) and the
+course total follow the id
 map of Programs, courses, assessments, tasks and course files (the items the sync brought in).
 Not exported is what the background sync keeps for itself (its change log, its conflicts, what
 each area and single read last answered, the pages that only list others): the first sync after
@@ -30,6 +31,7 @@ from semestra.core.context import Ctx
 from semestra.core.db import new_id
 from semestra.modules.lms.models import (
     LmsAnnouncement,
+    LmsAnnouncementFlag,
     LmsAssignment,
     LmsCalendarEvent,
     LmsConnection,
@@ -171,10 +173,14 @@ class AnnouncementRow(BaseModel):
     updated_at: datetime | None = None
     attachments: list[dict[str, Any]] = []
     read_at: datetime | None = None
-    # Not in a backup from before 2.10: none flagged.
-    flagged_at: datetime | None = None
     # A 2.9.0 backup also has `changes_state`/`changes_error` (whether reading its date changes
     # failed): dropped, as that reading became a routine (M12 自动任务).
+
+
+class AnnouncementFlagRow(BaseModel):
+    course_id: str
+    external_id: str
+    flagged_at: datetime
 
 
 class CalendarEventRow(BaseModel):
@@ -198,6 +204,8 @@ class LmsPayload(BaseModel):
     refs: list[RefRow] = []
     materials: list[MaterialRow] = []
     announcements: list[AnnouncementRow] = []
+    # Not in a backup from before 2.10: none flagged.
+    announcement_flags: list[AnnouncementFlagRow] = []
     # Left out of backups made before the sync kept them: the next sync reads them (M09 §4.8).
     calendar_events: list[CalendarEventRow] = []
     # Left out of backups made before the mirror: the next sync reads it.
@@ -229,6 +237,9 @@ async def export(ctx: Ctx, writer: Writer) -> None:
         )
     )
     posts = await ctx.db.scalars(select(LmsAnnouncement).where(LmsAnnouncement.user_id == uid))
+    flags = await ctx.db.scalars(
+        select(LmsAnnouncementFlag).where(LmsAnnouncementFlag.user_id == uid)
+    )
     events = await ctx.db.scalars(select(LmsCalendarEvent).where(LmsCalendarEvent.user_id == uid))
     writer.write_json(
         LmsPayload(
@@ -265,6 +276,12 @@ async def export(ctx: Ctx, writer: Writer) -> None:
                 )
                 for r in posts
             ],
+            announcement_flags=[
+                AnnouncementFlagRow(
+                    course_id=f.course_id, external_id=f.external_id, flagged_at=f.flagged_at
+                )
+                for f in flags
+            ],
             calendar_events=[
                 CalendarEventRow.model_validate(
                     {k: getattr(e, k) for k in CalendarEventRow.model_fields}
@@ -297,6 +314,7 @@ async def import_(
             "refs": 0,
             "materials": 0,
             "announcements": 0,
+            "announcement_flags": 0,
             "calendar_events": 0,
             "assignments": 0,
         },
@@ -448,6 +466,19 @@ async def import_(
             )
         )
         report.imported["announcements"] += 1
+    for f in data.announcement_flags:
+        if (course_id := id_map.get(f.course_id)) is None:
+            skip("announcement_flags", f.course_id)
+            continue
+        ctx.db.add(
+            LmsAnnouncementFlag(
+                user_id=ctx.user_id,
+                course_id=course_id,
+                external_id=f.external_id,
+                flagged_at=f.flagged_at,
+            )
+        )
+        report.imported["announcement_flags"] += 1
     for r in data.calendar_events:
         if (got := mapped("calendar_events", r.link_id, None)) is None:
             continue
@@ -470,6 +501,7 @@ async def preview(payload: dict[str, Any]) -> dict[str, int]:
         "refs": len(data.refs),
         "materials": len(data.materials),
         "announcements": len(data.announcements),
+        "announcement_flags": len(data.announcement_flags),
         "calendar_events": len(data.calendar_events),
         "assignments": len(data.assignments),
     }
@@ -484,6 +516,7 @@ async def purge(ctx: Ctx) -> None:
         LmsItemCheck,
         LmsMaterial,
         LmsAnnouncement,
+        LmsAnnouncementFlag,
         LmsCalendarEvent,
         LmsCourseLink,
         LmsProgramBinding,
@@ -510,6 +543,7 @@ register_portability(
         LmsMaterial.__tablename__,
         LmsItemCheck.__tablename__,
         LmsAnnouncement.__tablename__,
+        LmsAnnouncementFlag.__tablename__,
         LmsCalendarEvent.__tablename__,
         LmsSyncChange.__tablename__,
     ),

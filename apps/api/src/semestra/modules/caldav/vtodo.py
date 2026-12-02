@@ -219,6 +219,10 @@ def render(task: TaskState, uid: str, kept: str | None, zone: ZoneInfo) -> bytes
     todo = None
     if isinstance(calendar, Calendar):
         todo = next((c for c in calendar.subcomponents if isinstance(c, Todo)), None)
+    if calendar is not None and todo is not None:
+        # Text kept before Semestra owned a property (location came later) may still carry it.
+        for name in (*OWNED, *REPEAT):
+            todo.pop(name, None)
     if calendar is None or todo is None:
         calendar = Calendar()
         calendar.add("PRODID", PRODID)
