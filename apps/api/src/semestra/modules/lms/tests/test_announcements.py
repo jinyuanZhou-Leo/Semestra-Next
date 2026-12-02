@@ -226,6 +226,34 @@ async def test_flags_are_the_users_own(api: Api, fake: FakeProvider, clock: Cloc
     )
 
 
+async def test_flags_and_todo_links_survive_linking_the_course_again(
+    api: Api, fake: FakeProvider, clock: Clock
+):
+    board = Board(fake)
+    program_id, _, course = await _course(api)
+    board.post("n1", "Exam room", clock.now)
+    await api.sync(program_id)
+    await api.call("POST", f"/courses/{course}/lms/announcements/n1:flag", json={"flagged": True})
+    task = await api.call(
+        "POST", f"/courses/{course}/lms/announcements/n1:task", json={"title": "Exam"}
+    )
+
+    async def targets() -> list[dict[str, Any]]:
+        out = await api.call("GET", f"/programs/{program_id}/lms/announcement-tasks")
+        return out["items"]
+
+    await api.call("DELETE", f"/courses/{course}/lms-link")
+    # Not linked: the course has no announcements here, so the to-do has nowhere to lead.
+    assert await targets() == []
+    await api.link(course, "101")
+    clock.advance(hours=1)
+    await api.sync(program_id)
+    assert (await _listed(api, course))["n1"]["flagged"] is True
+    assert await targets() == [
+        {"task_id": task["id"], "course_id": course, "announcement_id": "n1"}
+    ]
+
+
 async def test_a_todo_made_from_an_announcement(api: Api, fake: FakeProvider, clock: Clock):
     board = Board(fake)
     program_id, _, course = await _course(api)
