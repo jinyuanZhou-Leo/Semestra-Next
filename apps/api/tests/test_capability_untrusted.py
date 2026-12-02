@@ -58,4 +58,4 @@ def test_agent_tools_quoting_the_platform_are_untrusted():
     )
     assert unmarked == []
     # No stale names in the list.
-    assert NO_PLATFORM_TEXT <= {cap.name for cap in offered}
+    assert {cap.name for cap in offered} >= NO_PLATFORM_TEXT
