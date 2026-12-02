@@ -1131,9 +1131,16 @@ async def _watch(ctx: Ctx, run_id: str) -> None:
         run.reason != TIME_LIMIT
         and session is not None
         and session.created_at <= ctx.now - RUN_TIME_LIMIT
-        and rt.stop(run.session_id)
+        and rt.generating(run.session_id)
     ):
-        run.reason = TIME_LIMIT  # `_finish` records it once the turn has stopped
+        # Saved before the turn is told to stop, so `_finish` sees it however soon it ends.
+        run.reason = TIME_LIMIT
+        session_id = run.session_id
+
+        async def stop() -> None:
+            rt.stop(session_id)
+
+        ctx.after_commit.append(stop)
 
 
 @periodic("agent.routines.tick", every=timedelta(minutes=1), first_after=timedelta(seconds=10))
