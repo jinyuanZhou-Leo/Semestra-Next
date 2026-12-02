@@ -10,12 +10,14 @@ import {
   MegaphoneOff,
   Search,
   SearchX,
+  X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { useNow } from '@/hooks/use-now'
 import { formatDateTime } from '@/lib/format'
 import { toastError } from '@/lib/errors'
+import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
 import { cn } from '@/lib/utils'
 import { courseColor, courseLabel } from '@/modules/academics/color'
@@ -30,7 +32,8 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/ui/empty'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
+import { Label } from '@/ui/label'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/ui/item'
 import {
   Select,
@@ -44,8 +47,7 @@ import {
 import { ScrollArea } from '@/ui/scroll-area'
 import { Skeleton } from '@/ui/skeleton'
 import { Spinner } from '@/ui/spinner'
-import { Toggle } from '@/ui/toggle'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
+import { Switch } from '@/ui/switch'
 import { postedLabel, postKey } from '../announcements'
 import { AnnouncementFlag, AnnouncementTodo } from '../content/AnnouncementActions'
 import { type LmsContent, LmsContentContext, type LmsDisplay } from '../content/context'
@@ -85,6 +87,7 @@ export default function AnnouncementsPage({ scope }: PageProps) {
   // Typed and toggled here, not in the address: going back keeps them as they were.
   const [query, setQuery] = useState('')
   const [onlyFlagged, setOnlyFlagged] = useState(false)
+  const flaggedId = useId()
   const needle = query.trim().toLocaleLowerCase()
   const shown = posts.rows.filter(
     (p) =>
@@ -162,32 +165,35 @@ export default function AnnouncementsPage({ scope }: PageProps) {
       >
         <div className="flex items-center gap-2">
           <InputGroup className="flex-1">
-            <InputGroupAddon>
-              <Search aria-hidden />
-            </InputGroupAddon>
             <InputGroupInput
               type="search"
               placeholder={m.lms_announcements_search()}
               aria-label={m.lms_announcements_search()}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={clearOnEscape(query, () => setQuery(''))}
             />
+            <InputGroupAddon>
+              <Search aria-hidden />
+            </InputGroupAddon>
+            <InputGroupAddon align="inline-end">
+              {query ? (
+                <InputGroupButton
+                  size="icon-xs"
+                  aria-label={m.common_search_clear()}
+                  onClick={(event) => clearSearch(event, () => setQuery(''))}
+                >
+                  <X aria-hidden />
+                </InputGroupButton>
+              ) : null}
+            </InputGroupAddon>
           </InputGroup>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Toggle
-                  variant="outline"
-                  aria-label={m.lms_announcements_only_flagged()}
-                  pressed={onlyFlagged}
-                  onPressedChange={setOnlyFlagged}
-                />
-              }
-            >
-              <Flag aria-hidden className={cn(onlyFlagged && 'fill-current text-primary')} />
-            </TooltipTrigger>
-            <TooltipContent>{m.lms_announcements_only_flagged()}</TooltipContent>
-          </Tooltip>
+          <div className="flex shrink-0 items-center gap-2">
+            <Switch id={flaggedId} checked={onlyFlagged} onCheckedChange={setOnlyFlagged} />
+            <Label htmlFor={flaggedId} className="font-normal whitespace-nowrap">
+              {m.lms_announcements_only_flagged()}
+            </Label>
+          </div>
         </div>
         {term ? (
           <CourseFilter

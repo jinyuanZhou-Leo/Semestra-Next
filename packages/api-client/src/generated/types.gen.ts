@@ -4885,7 +4885,7 @@ export type EventTrigger = {
     /**
      * Course Ids
      *
-     * Only these courses; null for every course of the Program
+     * Only these courses; null for every course of the Program. due_soon may list none with `inbox` for only the to-dos that belong to no course
      */
     course_ids?: Array<string> | null;
     /**

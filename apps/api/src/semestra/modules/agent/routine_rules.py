@@ -144,7 +144,8 @@ class EventTrigger(BaseModel):
     course_ids: list[str] | None = Field(
         default=None,
         max_length=50,
-        description="Only these courses; null for every course of the Program",
+        description="Only these courses; null for every course of the Program. due_soon may "
+        "list none with `inbox` for only the to-dos that belong to no course",
     )
     inbox: bool = Field(
         default=False,
@@ -160,8 +161,11 @@ class EventTrigger(BaseModel):
             self.lead = None
             self.inbox = False
         if self.course_ids is not None:
-            if not self.course_ids:
-                raise ValueError("`course_ids` lists at least one course, or is null")
+            if not self.course_ids and not self.inbox:
+                raise ValueError(
+                    "`course_ids` lists at least one course (or, for due_soon, sets `inbox`), "
+                    "or is null"
+                )
             self.course_ids = list(dict.fromkeys(self.course_ids))
         else:
             self.inbox = False
