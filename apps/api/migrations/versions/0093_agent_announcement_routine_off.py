@@ -6,7 +6,7 @@ routine off on every Program bound to a learning platform, now (0088) and later:
 kept on the account (`agent_preset_off`), and travels with backups. The old setting goes.
 
 Revision ID: 0093
-Revises: 0090
+Revises: 0092
 Create Date: 2026-12-02 06:00:00.000000
 
 """
@@ -24,7 +24,7 @@ import semestra.core.db
 
 # revision identifiers, used by Alembic.
 revision: str = "0093"
-down_revision: str | Sequence[str] | None = "0090"
+down_revision: str | Sequence[str] | None = "0092"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
