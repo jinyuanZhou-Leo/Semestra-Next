@@ -214,7 +214,7 @@ _REF = {
 
 def trigger_text(items: Sequence[dict[str, Any]]) -> str:
     """What happened, for an event's run: one line each, the titles marked as others' text."""
-    from semestra.modules.agent.routine_rules import MAX_ITEMS
+    from semestra.modules.agent.routines.rules import MAX_ITEMS
 
     lines = []
     for item in items[:MAX_ITEMS]:

@@ -10,7 +10,7 @@ import pytest
 from semestra.core.context import Ctx, run_as_system
 from semestra.core.events import drain, events
 from semestra.core.jobs import run_periodic
-from semestra.modules.agent.routine_rules import DAILY_RUNS
+from semestra.modules.agent.routines.rules import DAILY_RUNS
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, say
 from semestra.testing import Clock
 
@@ -320,7 +320,7 @@ async def test_past_the_limit_of_routines_on_it_is_added_off(
     agent: Agent, monkeypatch: pytest.MonkeyPatch
 ):
     await _with_model(monkeypatch)
-    from semestra.modules.agent.routines import MAX_ENABLED
+    from semestra.modules.agent.routines.editing import MAX_ENABLED
 
     program = await agent.program()
     for _ in range(MAX_ENABLED):

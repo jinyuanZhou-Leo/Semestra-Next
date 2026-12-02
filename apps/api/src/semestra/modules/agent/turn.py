@@ -12,7 +12,7 @@ from semestra.core.capability import Capability
 from semestra.core.context import ScopeRef
 from semestra.modules.agent import skills
 from semestra.modules.agent.outcome import Outcome
-from semestra.modules.agent.routine_rules import Permission
+from semestra.modules.agent.routines.rules import Permission
 from semestra.modules.agent.runtime import ChatLike
 
 PARALLEL_READS = 4

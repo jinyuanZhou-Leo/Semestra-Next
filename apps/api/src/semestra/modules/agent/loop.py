@@ -55,7 +55,6 @@ from pydantic_ai.tools import (
     ToolDenied,
 )
 from pydantic_ai.usage import UsageLimits
-from sqlalchemy import select
 from starlette.datastructures import State
 
 from semestra.core.capability import Capability, registry
@@ -82,11 +81,11 @@ from semestra.modules.agent.models import (
     AgentMessage,
     AgentProposal,
     AgentRoutine,
-    AgentRoutineRun,
     AgentSession,
 )
 from semestra.modules.agent.outcome import Outcome
-from semestra.modules.agent.routine_rules import QUIET_TOOL, Permission, allows
+from semestra.modules.agent.routines import states as routine_states
+from semestra.modules.agent.routines.rules import QUIET_TOOL, Permission, allows
 from semestra.modules.agent.runtime import ChatLike, agent_ctx
 from semestra.modules.agent.store import (
     Answer,
@@ -315,12 +314,7 @@ async def _in_routine_run(
 async def _note_skipped(turn: Turn, name: str) -> None:
     """Adds what was not run to the run's list, in a transaction of its own."""
     async with agent_ctx(turn.state, turn.user_id, scope=None) as c:
-        run = await c.db.scalar(
-            select(AgentRoutineRun).where(
-                AgentRoutineRun.session_id == turn.session_id,
-                AgentRoutineRun.status == "running",
-            )
-        )
+        run = await routine_states.running_in(c, turn.session_id)
         if run is not None and name not in (run.skipped or []):
             run.skipped = [*(run.skipped or []), name]
             await c.db.commit()
@@ -545,12 +539,9 @@ async def _messages(
 
 async def _routine_run(ctx: Ctx, session_id: str) -> Permission | None:
     """What the routine whose run this conversation is may do; None outside a run."""
-    found = await ctx.db.scalar(
-        select(AgentRoutine.permission)
-        .join(AgentRoutineRun, AgentRoutineRun.routine_id == AgentRoutine.id)
-        .where(AgentRoutineRun.session_id == session_id, AgentRoutineRun.status == "running")
-    )
-    return cast(Permission, found) if found is not None else None
+    run = await routine_states.running_in(ctx, session_id)
+    routine = await ctx.db.get(AgentRoutine, run.routine_id) if run is not None else None
+    return cast(Permission, routine.permission) if routine is not None else None
 
 
 async def _prepare(

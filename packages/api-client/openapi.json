@@ -4955,7 +4955,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/semestra__modules__agent__routines__Deleted"
+                  "$ref": "#/components/schemas/semestra__modules__agent__routines__schemas__Deleted"
                 }
               }
             }
@@ -47852,7 +47852,7 @@
         ],
         "title": "Deleted"
       },
-      "semestra__modules__agent__routines__Deleted": {
+      "semestra__modules__agent__routines__schemas__Deleted": {
         "properties": {
           "deleted": {
             "type": "boolean",

@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from semestra.core.capability import Http, NoInput, capability, registry
 from semestra.core.context import Ctx
 from semestra.modules.agent import memory, service, skills, suggestions
-from semestra.modules.agent.routine_rules import QUIET_TOOL
+from semestra.modules.agent.routines.rules import QUIET_TOOL
 from semestra.modules.agent.schemas import (
     AgentPreferencesOut,
     AgentPreferenceUpdateInput,
@@ -58,9 +58,9 @@ async def session_list(ctx: Ctx, inp: AgentSessionListInput) -> AgentSessionList
     tags=TAGS,
 )
 async def session_get(ctx: Ctx, inp: SessionIdInput) -> AgentSessionDetail:
-    from semestra.modules.agent import routines
+    from semestra.modules.agent.routines.views import mark_seen
 
-    await routines.mark_seen(ctx, inp.id)
+    await mark_seen(ctx, inp.id)
     out = await service.detail(ctx, inp.id)
     await ctx.db.flush()  # expired proposals
     return out
