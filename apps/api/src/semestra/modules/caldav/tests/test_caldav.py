@@ -6,7 +6,9 @@ import hashlib
 import plistlib
 import xml.etree.ElementTree as ET
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import defusedxml.ElementTree as SafeET  # pyright: ignore[reportMissingTypeStubs]
 import httpx
@@ -17,6 +19,7 @@ from icalendar import Calendar
 
 from semestra.core.jobs import run_periodic
 from semestra.modules.caldav.store import course_for_title
+from semestra.modules.caldav.vtodo import TaskState, render
 from semestra.testing import TEST_ORIGIN, Clock, MakeUser, UserHandle
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
@@ -755,3 +758,32 @@ async def test_a_month_end_repeat_reaches_the_device_in_the_same_form(
     task = (await tasks(client, pid))["Rent"]
     await call(client, "POST", f"/tasks/{task['id']}:complete", json={})
     assert (await tasks(client, pid))["Rent"]["due_date"] == "2026-03-31"
+
+
+def test_text_kept_before_location_was_owned_takes_the_task_location():
+    # Stored before Semestra owned LOCATION: the device's location is still in the kept text.
+    kept = vtodo("R-6", "Exam", "LOCATION:EX 100").decode()
+    now = datetime(2026, 2, 1, tzinfo=UTC)
+
+    def location_of(location: str | None) -> list[str]:
+        task = TaskState(
+            title="Exam",
+            notes="",
+            location=location,
+            due_date=None,
+            due_time=None,
+            priority="none",
+            repeat_rule=None,
+            completed_at=None,
+            updated_at=now,
+            created_at=now,
+        )
+        text = render(task, "R-6", kept, ZoneInfo("UTC")).decode()
+        return [
+            line.removeprefix("LOCATION:")
+            for line in text.splitlines()
+            if line.startswith("LOCATION:")
+        ]
+
+    assert location_of("BA1160") == ["BA1160"]
+    assert location_of(None) == []

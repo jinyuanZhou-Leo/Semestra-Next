@@ -647,7 +647,14 @@ async def test_the_calendar_source_lists_dated_tasks(app: FastAPI, api: Api, use
     s = await api.setup()
     pid, courses = s["program"], s["courses"]
     await api.task(pid, "overdue", due_date="2026-01-10")
-    await api.task(pid, "in", due_date="2026-01-20", due_time="09:30", course_id=courses["aps"])
+    await api.task(
+        pid,
+        "in",
+        due_date="2026-01-20",
+        due_time="09:30",
+        course_id=courses["aps"],
+        location="EX 100",
+    )
     await api.task(pid, "edge", due_date="2026-02-01")
     finished = await api.task(pid, "finished", due_date="2026-01-21")
     await api.call("POST", f"/tasks/{finished['id']}:complete", json={})
@@ -670,7 +677,7 @@ async def test_the_calendar_source_lists_dated_tasks(app: FastAPI, api: Api, use
     assert (done.title, done.status) == ("finished", "done")
     assert item.start_at == datetime(2026, 1, 20, 9, 30, tzinfo=zone).astimezone(UTC)
     assert item.color_ref is not None
-    assert item.course_id == courses["aps"]
+    assert (item.course_id, item.location) == (courses["aps"], "EX 100")
     late = sorted(await occurrences(include_overdue=True), key=lambda o: o.start_at)
     assert [(o.title, o.status) for o in late] == [
         ("overdue", "overdue"),
