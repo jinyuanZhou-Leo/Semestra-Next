@@ -7,11 +7,12 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from pydantic import ValidationError
 
 from semestra.core.context import Ctx
 from semestra.core.jobs import run_periodic
 from semestra.modules.agent import current
-from semestra.modules.agent.routine_rules import Schedule, allows, next_run
+from semestra.modules.agent.routine_rules import EventTrigger, Schedule, allows, next_run
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, say
 from semestra.testing import Clock
 
@@ -54,6 +55,14 @@ def test_weekly_runs_on_the_chosen_days_and_once_only_before_its_time():
     once = Schedule(kind="once", time="09:00", date=date(2026, 1, 15))
     assert next_run(once, TORONTO, at("2026-01-15T12:00:00")) == at("2026-01-15T14:00:00")
     assert next_run(once, TORONTO, at("2026-01-15T15:00:00")) is None
+
+
+def test_due_soon_can_watch_only_the_to_dos_of_no_course():
+    inbox = EventTrigger(kind="due_soon", lead="1d", course_ids=[], inbox=True)
+    assert inbox.wants(None)
+    assert not inbox.wants("c1")
+    with pytest.raises(ValidationError):
+        EventTrigger(kind="announcement", course_ids=[], inbox=True)
 
 
 # --- running --------------------------------------------------------------------------------

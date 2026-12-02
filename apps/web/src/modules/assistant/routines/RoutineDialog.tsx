@@ -50,6 +50,7 @@ import {
 } from './trigger'
 
 const TITLE_MAX = RoutineCreateInputBodySchema.properties.title.maxLength
+const PROMPT_MAX = RoutineCreateInputBodySchema.properties.prompt.maxLength
 
 type Kind = Schedule['kind']
 
@@ -133,14 +134,23 @@ export function RoutineDialog({
   preset?: PresetOut | null
   onSaved?: (routine: RoutineOut) => void
 } & DialogTargetProps) {
+  // Kept while it closes, so the form does not collapse during the closing animation.
+  const [shown, setShown] = useState(false)
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={(isOpen) => {
+        setShown(isOpen)
+        onOpenChangeComplete(isOpen)
+      }}
+    >
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{routine ? m.routines_edit_title() : m.routines_new_title()}</DialogTitle>
         </DialogHeader>
         {/* A new form each time it opens, so it starts from what is saved. */}
-        {open ? (
+        {open || shown ? (
           <RoutineForm
             key={routine?.id ?? preset?.id ?? 'new'}
             programId={programId}
@@ -207,20 +217,22 @@ function RoutineForm({
 
   const titleMissing = !draft.title.trim()
   const promptMissing = !prompt.text.trim()
+  const promptTooLong = prompt.text.trim().length > PROMPT_MAX
 
   function submit(event?: FormEvent) {
     event?.preventDefault()
     setTouched(true)
     // Read from the editor: Enter right after a keystroke can come before `prompt` re-renders.
     const value = editor.current?.read() ?? prompt
-    if (titleMissing || !value.text.trim() || pending) return
+    const text = value.text.trim()
+    if (titleMissing || !text || text.length > PROMPT_MAX || pending) return
     const trigger =
       draft.trigger === 'event'
         ? { schedule: null, event: eventOf(draft) }
         : { schedule: scheduleOf(draft), event: null }
     const body = {
       title: draft.title.trim(),
-      prompt: value.text.trim(),
+      prompt: text,
       references: value.references,
       permission: draft.permission,
       ...trigger,
@@ -272,6 +284,9 @@ function RoutineForm({
             onChange={(value) => setPrompt(value)}
           />
           {touched && promptMissing ? <FieldError>{m.common_required()}</FieldError> : null}
+          {promptTooLong ? (
+            <FieldError>{m.routines_prompt_too_long({ max: PROMPT_MAX })}</FieldError>
+          ) : null}
         </Item>
       </SettingsGroup>
       <SettingsGroup>
