@@ -9305,6 +9305,26 @@ export type PasswordResetVerifyIn = {
 };
 
 /**
+ * PastedPage
+ *
+ * The to-do page (a Program's, a term's or a course's) text was pasted on.
+ */
+export type PastedPage = {
+    /**
+     * Scope
+     *
+     * Which kind of page
+     */
+    scope: 'program' | 'term' | 'course';
+    /**
+     * Id
+     *
+     * The Program, term or course
+     */
+    id: string;
+};
+
+/**
  * PendingItem
  */
 export type PendingItem = {
@@ -12238,6 +12258,10 @@ export type SourceOptions = {
      * The to-do list text pasted into a new to-do was imported from: its to-dos are added to that list
      */
     list_id?: string | null;
+    /**
+     * The to-do page text pasted into a new to-do was imported from: the app goes back there to review it
+     */
+    page?: PastedPage | null;
 };
 
 /**

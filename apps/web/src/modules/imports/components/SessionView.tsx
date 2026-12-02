@@ -5,7 +5,7 @@ import {
   importsSessionGetQueryKey,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, SearchX } from 'lucide-react'
+import { SearchX } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { invalidateOperations } from '@/app/api'
@@ -25,13 +25,13 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/ui/empty'
-import { needsCheck } from '../labels'
 import { readingProgress } from '../state'
 import { settleEdits, storeSession } from '../queries'
 import { SOURCES } from '../sources'
 import type { ImportSourceKind } from '../types'
 import { FileStatusList, sessionRows } from './FileStatusList'
 import { ImportReview } from './ImportReview'
+import { NextToCheck } from './NextToCheck'
 import { useWorthKeeping } from './worth-keeping'
 import { isReading } from '../status'
 
@@ -200,16 +200,6 @@ export function SessionView({
   const courses = toWrite.filter((i) => i.type === 'course').length
   const committed = session.status === 'committed'
   const wizardPending = session.target.kind === 'term_wizard' && !committed
-  // Values read uncertainly and open issues: pointed at, never in the way (owner 2026-11-14).
-  const toCheck = new Set(session.items.filter(needsCheck).map((item) => item.id))
-  // The first one in the table's order, opened and scrolled to.
-  const showNext = () => {
-    const rows = document.querySelectorAll<HTMLElement>('[data-import-item]')
-    const row = [...rows].find((el) => toCheck.has(el.dataset.importItem ?? ''))
-    if (!row?.dataset.importItem) return
-    setExpanded(row.dataset.importItem)
-    row.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }
   // A file read with a caveat (e.g. cut short): one line each, in review and after the commit.
   const warnings = session.source_refs.flatMap((ref) =>
     ref.warning_code
@@ -261,7 +251,7 @@ export function SessionView({
     )
 
   return (
-    <div className={cn('flex min-h-0 flex-col gap-3', className)}>
+    <div data-import-review className={cn('flex min-h-0 flex-col gap-3', className)}>
       {warnings.map((warning) => (
         <p key={warning} className="text-sm text-muted-foreground">
           {warning}
@@ -283,7 +273,9 @@ export function SessionView({
               )}
             >
               {failedIds.length > 0
-                ? m.imports_result_failed({ count: failedIds.length })
+                ? failedIds.length === 1
+                  ? m.imports_result_failed_one()
+                  : m.imports_result_failed({ count: failedIds.length })
                 : m.imports_result_done({
                     created: session.summary.created ?? 0,
                     updated: session.summary.updated ?? 0,
@@ -294,7 +286,9 @@ export function SessionView({
             </Button>
             {failedIds.length > 0 ? (
               <Button disabled={submitting} onClick={() => void runCommit(failedIds)}>
-                {m.imports_retry_failed({ count: failedIds.length })}
+                {failedIds.length === 1
+                  ? m.imports_retry_failed_one()
+                  : m.imports_retry_failed({ count: failedIds.length })}
               </Button>
             ) : null}
           </>
@@ -317,12 +311,9 @@ export function SessionView({
               pending={discard.isPending}
               onConfirm={runDiscard}
             />
-            {toCheck.size > 0 && !committed ? (
-              <Button variant="link" className="px-1 text-warning" onClick={showNext}>
-                {m.imports_needs_check({ count: toCheck.size })}
-                <ArrowDown aria-hidden />
-              </Button>
-            ) : null}
+            {/* Values read uncertainly and open issues: pointed at, never in the way
+                (owner 2026-11-14). */}
+            <NextToCheck items={session.items} onOpen={setExpanded} />
             {mode === 'wizard' ? (
               <Button disabled={courses === 0} onClick={() => void addToWizard()}>
                 {m.imports_add_to_wizard({ count: courses })}
@@ -332,7 +323,11 @@ export function SessionView({
                 disabled={toWrite.length === 0 || submitting}
                 onClick={() => void runCommit()}
               >
-                {submitting ? m.common_loading() : m.imports_commit({ count: toWrite.length })}
+                {submitting
+                  ? m.common_loading()
+                  : toWrite.length === 1
+                    ? m.imports_commit_one()
+                    : m.imports_commit({ count: toWrite.length })}
               </Button>
             )}
           </>

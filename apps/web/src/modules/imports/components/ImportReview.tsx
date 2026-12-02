@@ -1,7 +1,7 @@
 import type { ImportItem, ImportSessionDetail } from '@semestra/api-client'
 import { importsItemDecideManyMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronsUpDown, CircleAlert, CircleCheck } from 'lucide-react'
+import { ChevronsUpDown, CircleAlert, CircleCheck, ScanSearch } from 'lucide-react'
 import { createContext, Fragment, use } from 'react'
 import { toastError } from '@/lib/errors'
 import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
@@ -24,6 +24,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useTargetCategories } from '../categories'
 import { issueText, itemTitle } from '../labels'
 import { storeSession, useItemUpdate } from '../queries'
+import { CHIP, UNSURE_CHIP } from './Evidence'
 import { ISSUE_CHIP, isEditable, Marked, ReviewRow } from './ReviewRow'
 
 /** Where a course's items are listed, in this order (M08 §6.2). */
@@ -255,19 +256,21 @@ function DestinationMenu({
         <ChevronsUpDown aria-hidden className="size-3.5 shrink-0" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto" onClick={(e) => e.stopPropagation()}>
-        <DropdownMenuRadioGroup
-          value={value}
-          onValueChange={(next) => {
-            if (next !== value) onChange(next as string)
-          }}
-        >
-          {options.map((option) => (
-            <Fragment key={option.value}>
-              {option.separated ? <DropdownMenuSeparator /> : null}
-              <DropdownMenuRadioItem value={option.value}>{option.label}</DropdownMenuRadioItem>
-            </Fragment>
-          ))}
-        </DropdownMenuRadioGroup>
+        <ScrollArea>
+          <DropdownMenuRadioGroup
+            value={value}
+            onValueChange={(next) => {
+              if (next !== value) onChange(next as string)
+            }}
+          >
+            {options.map((option) => (
+              <Fragment key={option.value}>
+                {option.separated ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuRadioItem value={option.value}>{option.label}</DropdownMenuRadioItem>
+              </Fragment>
+            ))}
+          </DropdownMenuRadioGroup>
+        </ScrollArea>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -386,18 +389,32 @@ function WeightTotal({
 }) {
   const total = session.summary.weights?.find((w) => w.course_ref === key)
   if (!total) return null
-  const className = cn('shrink-0 tabular-nums', total.ok ? 'text-muted-foreground' : 'text-warning')
+  // Not 100%: worth a check, marked like the values to check (the docs ask the user to check it).
+  const className = cn(
+    'shrink-0 tabular-nums',
+    total.ok ? 'text-muted-foreground' : cn(CHIP, UNSURE_CHIP, 'h-5'),
+  )
   const text = m.imports_weights_total({ total: total.total })
-  if (total.existing === 0) return <span className={className}>{text}</span>
-  // The gradebook's own assessments count too: said on hover.
-  const existing = m.imports_weights_existing({ count: total.existing })
+  // Why it is marked, and that the gradebook's own assessments count too: said on hover.
+  const notes = [
+    total.ok ? null : m.imports_weights_not_100(),
+    total.existing > 0 ? m.imports_weights_existing({ count: total.existing }) : null,
+  ].filter((note) => note !== null)
+  const label = (
+    <>
+      {total.ok ? null : <ScanSearch aria-hidden className="size-3.5 shrink-0" />}
+      {text}
+    </>
+  )
+  if (notes.length === 0) return <span className={className}>{label}</span>
+  const note = notes.join(' · ')
   return (
     <Tooltip>
       <TooltipTrigger render={<span className={className} />}>
-        {text}
-        <span className="sr-only">{existing}</span>
+        {label}
+        <span className="sr-only">{note}</span>
       </TooltipTrigger>
-      <TooltipContent>{existing}</TooltipContent>
+      <TooltipContent>{note}</TooltipContent>
     </Tooltip>
   )
 }
@@ -469,14 +486,20 @@ export function ImportReview({
 
   return (
     <ReviewContext value={state}>
+      {/* Each course's header stays at the top while its rows scroll under it: the bar starts
+          below the header, and a row scrolled to ("N to check") stops below it too. */}
       <ScrollArea
-        className={cn('min-h-0 rounded-2xl border border-border', FRAMED_SCROLLBAR, className)}
+        className={cn(
+          'min-h-0 rounded-2xl border border-border **:data-[slot=scroll-area-scrollbar]:mt-12 **:data-[import-item]:scroll-mt-14 **:data-[import-item]:scroll-mb-2',
+          FRAMED_SCROLLBAR,
+          className,
+        )}
       >
         {groups.map((group) => {
           const accepted = group.items.filter((i) => i.decision === 'accept').length
           return (
             <section key={group.key} aria-label={group.label} className="pb-2">
-              <div className="sticky top-0 z-10 flex h-11 items-center gap-3 border-b bg-background/95 px-3 backdrop-blur">
+              <div className="sticky top-0 z-10 flex h-11 items-center gap-3 border-b bg-popover px-3">
                 <Checkbox
                   aria-label={m.imports_group_accept({ group: group.label })}
                   checked={accepted === group.items.length}

@@ -1,7 +1,7 @@
 import type { Course, ImportItem, ImportSessionDetail } from '@semestra/api-client'
 import { importsSessionDiscard, importsSessionRetry } from '@semestra/api-client'
 import { importsSessionCommitMutation } from '@semestra/api-client/react-query'
-import { useLocation } from '@tanstack/react-router'
+import { useLocation, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, CircleCheck, RefreshCw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -13,8 +13,8 @@ import { errorMessage, toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { ItemCheckbox, ReviewRow } from '@/modules/imports/components/ReviewRow'
+import { NextToCheck } from '@/modules/imports/components/NextToCheck'
 import { useWorthKeeping } from '@/modules/imports/components/worth-keeping'
-import { needsCheck } from '@/modules/imports/labels'
 import {
   isPastedText,
   pastedAnchor,
@@ -39,6 +39,7 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { Progress } from '@/ui/progress'
+import { ScrollArea } from '@/ui/scroll-area'
 import { Spinner } from '@/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { invalidateTasks } from '../queries'
@@ -133,8 +134,9 @@ function Block({
     <MotionLi
       {...presence}
       id={id}
+      data-import-review
       className={cn(
-        'mt-1 scroll-mt-4 bg-muted/70',
+        'mt-1 scroll-mt-4 scroll-mb-4 bg-muted/70',
         compact ? 'rounded-lg px-2 py-1.5 text-sm' : 'rounded-2xl px-3 py-2.5',
       )}
     >
@@ -230,12 +232,24 @@ function PastedImport({
   const { hash } = useLocation()
   const anchor = pastedAnchor(sessionId)
   const loaded = session !== undefined
-  // Come to from the status line: scrolled to.
+  const navigate = useNavigate()
+  // Come to from the status line: scrolled to, and marked for a moment so the eye finds it. The
+  // link's hash is then taken off, so the block is not come to again when it remounts, and the
+  // same link works again from this page.
   useEffect(() => {
-    if (loaded && hash === anchor) {
-      document.getElementById(anchor)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    const block = loaded && hash === anchor ? document.getElementById(anchor) : null
+    if (!block) return
+    block.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    // Outlives this effect (the hash goes at once): the mark comes off when its animation ends.
+    block.setAttribute('data-arrived', '')
+    const done = (event: AnimationEvent) => {
+      if (event.target !== block) return
+      block.removeAttribute('data-arrived')
+      block.removeEventListener('animationend', done)
     }
-  }, [loaded, hash, anchor])
+    block.addEventListener('animationend', done)
+    void navigate({ to: '.', search: true, params: true, hash: '', replace: true })
+  }, [loaded, hash, anchor, navigate])
   if (!session || session.status === 'discarded') return null
   const props = { session, anchor, onClose, ...shared }
   if (isReading(session)) return <Reading {...props} />
@@ -327,7 +341,12 @@ function Failed({ session, anchor, compact }: BlockProps) {
       .catch(toastError)
       .finally(() => setBusy(false))
   }
-  const reason = problem?.title ?? errorMessage({ error: { code, params: {} } })
+  // Nothing found is said for what a pasted text is read for: its dates.
+  const reason =
+    problem?.title ??
+    (code === 'import.no_content'
+      ? m.tasks_pasted_no_dates()
+      : errorMessage({ error: { code, params: {} } }))
   return (
     <Block id={anchor} compact={compact}>
       <Heading
@@ -335,18 +354,34 @@ function Failed({ session, anchor, compact }: BlockProps) {
         icon={OPEN_CIRCLE}
         title={m.tasks_pasted_failed()}
         excerpt={session.excerpt}
+        action={
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={m.common_close()}
+                  disabled={busy}
+                  onClick={close}
+                />
+              }
+            >
+              <X aria-hidden />
+            </TooltipTrigger>
+            <TooltipContent>{m.common_close()}</TooltipContent>
+          </Tooltip>
+        }
       />
-      <div className={cn('space-y-2 pt-2', compact ? 'pl-6.5' : 'pl-8')}>
+      {/* Why, and the one way forward, on one line under the text. */}
+      <div className={cn('flex flex-wrap items-center gap-2 pt-2', compact ? 'pl-6.5' : 'pl-8')}>
         {problem?.limit ? (
-          <UsageLimitNotice />
+          <UsageLimitNotice size="sm" />
         ) : (
-          <p className={cn('text-destructive', compact ? 'text-xs' : 'text-sm')}>{reason}</p>
-        )}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button variant="ghost" size="sm" className="mr-auto" disabled={busy} onClick={close}>
-            {m.common_close()}
-          </Button>
-          {problem?.limit ? null : (
+          <>
+            <p className={cn('mr-auto text-destructive', compact ? 'text-xs' : 'text-sm')}>
+              {reason}
+            </p>
             <Button
               variant={problem ? 'outline' : 'default'}
               size="sm"
@@ -356,13 +391,13 @@ function Failed({ session, anchor, compact }: BlockProps) {
               <RefreshCw aria-hidden />
               {m.ai_action_retry()}
             </Button>
-          )}
-          {problem && !problem.limit ? (
-            <Button size="sm" onClick={problem.fix}>
-              {problem.action}
-            </Button>
-          ) : null}
-        </div>
+            {problem ? (
+              <Button size="sm" onClick={problem.fix}>
+                {problem.action}
+              </Button>
+            ) : null}
+          </>
+        )}
       </div>
     </Block>
   )
@@ -397,6 +432,7 @@ function Review({ session, anchor, compact, onClose, ...shared }: BlockProps) {
   const [submitting, setSubmitting] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [discarding, setDiscarding] = useState(false)
+  const [expanded, setExpanded] = useState<string | null>(null)
   const keep = useWorthKeeping(session)
   const commit = useMutation({ ...importsSessionCommitMutation(), onError: toastError })
   const committed = session.status === 'committed'
@@ -404,7 +440,6 @@ function Review({ session, anchor, compact, onClose, ...shared }: BlockProps) {
   const toWrite = session.items.filter(
     (i) => i.decision === 'accept' && !(i.result && !i.result.error_code),
   )
-  const toCheck = session.items.filter(needsCheck).length
   const runCommit = async (itemIds?: string[]) => {
     if (submitting) return
     setSubmitting(true)
@@ -443,7 +478,9 @@ function Review({ session, anchor, compact, onClose, ...shared }: BlockProps) {
         icon={OPEN_CIRCLE}
         title={
           committed
-            ? m.imports_result_failed({ count: failedIds.length })
+            ? failedIds.length === 1
+              ? m.imports_result_failed_one()
+              : m.imports_result_failed({ count: failedIds.length })
             : count === 1
               ? m.tasks_pasted_found_one()
               : m.tasks_pasted_found({ count })
@@ -464,6 +501,8 @@ function Review({ session, anchor, compact, onClose, ...shared }: BlockProps) {
                 session={session}
                 item={item}
                 checkbox={<DecideBox session={session} item={item} />}
+                checking={expanded === item.id}
+                onChecked={() => setExpanded(null)}
                 aside={
                   shared.hideCourse || item.type.endsWith('_patch') ? null : (
                     <CoursePick session={session} item={item} courses={shared.courses} />
@@ -501,12 +540,12 @@ function Review({ session, anchor, compact, onClose, ...shared }: BlockProps) {
             />
           </>
         )}
-        {!committed && toCheck > 0 ? (
-          <span className="text-sm text-warning">{m.imports_needs_check({ count: toCheck })}</span>
-        ) : null}
+        {committed ? null : <NextToCheck items={session.items} onOpen={setExpanded} size="sm" />}
         {committed ? (
           <Button size="sm" disabled={submitting} onClick={() => void runCommit(failedIds)}>
-            {m.imports_retry_failed({ count: failedIds.length })}
+            {failedIds.length === 1
+              ? m.imports_retry_failed_one()
+              : m.imports_retry_failed({ count: failedIds.length })}
           </Button>
         ) : (
           <Button
@@ -592,11 +631,13 @@ function CoursePick({
         <ChevronDown aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <CourseMenuItems
-          courseId={courseId}
-          courses={courses}
-          onPick={(id) => update({ data: { course_ref: id ? `course:${id}` : null } })}
-        />
+        <ScrollArea>
+          <CourseMenuItems
+            courseId={courseId}
+            courses={courses}
+            onPick={(id) => update({ data: { course_ref: id ? `course:${id}` : null } })}
+          />
+        </ScrollArea>
       </DropdownMenuContent>
     </DropdownMenu>
   )

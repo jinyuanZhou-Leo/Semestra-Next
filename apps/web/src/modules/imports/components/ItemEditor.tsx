@@ -3,6 +3,7 @@ import { Clock2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
+import { DateField } from '@/components/DateField'
 import { WeekdayPicker } from '@/components/WeekdayPicker'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -210,6 +211,18 @@ function FieldInput({
             <Clock2 aria-hidden />
           </InputGroupAddon>
         </InputGroup>
+      )
+      break
+    case 'date':
+      control = (
+        <DateField
+          id={id}
+          className="w-40"
+          value={text}
+          placeholder={label}
+          disabled={disabled}
+          onChange={(day) => choose(day || null)}
+        />
       )
       break
     default:

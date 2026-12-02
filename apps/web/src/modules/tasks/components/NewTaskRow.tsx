@@ -140,7 +140,12 @@ function NewTaskEditor({
     startPastedImport(
       queryClient,
       programId,
-      { courseId: draft.values.course_id, termId: place.termId, listId: place.listId },
+      {
+        courseId: draft.values.course_id,
+        termId: place.termId,
+        listId: place.listId,
+        page: place.page,
+      },
       text.trim(),
       origin,
     ).catch(toastError)
@@ -190,7 +195,15 @@ function NewTaskEditor({
             const text = event.clipboardData.getData('text/plain')
             const { value, selectionStart, selectionEnd } = event.currentTarget
             const whole = `${value.slice(0, selectionStart ?? value.length)}${text}${value.slice(selectionEnd ?? value.length)}`
-            setPasted(importableText(text) ? { text: whole, title: null } : null)
+            const importable = importableText(text)
+            setPasted(importable ? { text: whole, title: null } : null)
+            // Lines pasted into one: shown from their start, so what was pasted reads at a glance.
+            if (importable) {
+              const input = event.currentTarget
+              requestAnimationFrame(() => {
+                input.scrollLeft = 0
+              })
+            }
           }}
         />
         <div

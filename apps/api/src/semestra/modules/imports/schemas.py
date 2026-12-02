@@ -469,6 +469,15 @@ class Upload(BaseModel):
 # --- inputs ---------------------------------------------------------------------------------
 
 
+class PastedPage(BaseModel):
+    """The to-do page (a Program's, a term's or a course's) text was pasted on."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scope: Literal["program", "term", "course"] = Field(description="Which kind of page")
+    id: Id = Field(description="The Program, term or course")
+
+
 class SourceOptions(BaseModel):
     """What the caller chooses about a new session. Anything else in a session's `source_meta`
     is written by the module that created it (M09's course links) and never comes from here."""
@@ -493,6 +502,11 @@ class SourceOptions(BaseModel):
         default=None,
         description="The to-do list text pasted into a new to-do was imported from: its to-dos "
         "are added to that list",
+    )
+    page: PastedPage | None = Field(
+        default=None,
+        description="The to-do page text pasted into a new to-do was imported from: the app goes "
+        "back there to review it",
     )
 
 

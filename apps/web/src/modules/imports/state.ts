@@ -18,9 +18,14 @@ export function readingProgress(
   return UPLOAD_SHARE + ((100 - UPLOAD_SHARE) * jobProgress) / 100
 }
 
-/** Items an import found, for "To review · 12". */
+/** Items an import found. */
 export function importItemCount(session: Pick<ImportSession, 'summary'>): number {
   return Object.values(session.summary.counts ?? {}).reduce((sum, n) => sum + n, 0)
+}
+
+/** Items ticked to import, for "To review · 12": the number its review's button imports. */
+function acceptedCount(session: Pick<ImportSession, 'summary'>): number {
+  return Object.values(session.summary.accepted ?? {}).reduce((sum, n) => sum + n, 0)
 }
 
 export type ImportState = {
@@ -51,7 +56,7 @@ export function useImportState(
     return { ...state, text, progress }
   }
   if (session.status === 'ready') {
-    return { ...state, text: m.imports_state_ready({ count: importItemCount(session) }) }
+    return { ...state, text: m.imports_state_ready({ count: acceptedCount(session) }) }
   }
   if (session.status === 'failed') return { ...state, failed: true, text: m.imports_state_failed() }
   return null
