@@ -53,6 +53,7 @@ CATEGORY: dict[str, str] = {
     "routine_done": "routines",
     "routine_failed": "routines",
     "routine_usage_limit": "routines",
+    "routine_not_started": "routines",
     "sign_in": "sign_in",
 }
 

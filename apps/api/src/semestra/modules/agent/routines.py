@@ -38,7 +38,7 @@ from semestra.core.capability import Http, capability
 from semestra.core.context import Ctx, run_after_commit, run_as_system
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import Event, events
-from semestra.core.jobs import JobCtx, enqueue, job_handler, periodic
+from semestra.core.jobs import CoreJob, JobCtx, enqueue, job_handler, periodic
 from semestra.modules.agent import current, service
 from semestra.modules.agent.models import (
     AgentMessage,
@@ -78,7 +78,10 @@ RETENTION = timedelta(days=90)
 # A run waits for one of the user's generation slots this long before it is skipped.
 BUSY_RETRIES = 10
 MAX_CATCH_UP_STEPS = 5000
-STALE_RUN = timedelta(hours=2)
+# A run's turn is stopped after this long. Generous on purpose: what bounds a routine's cost is
+# the user's monthly AI limit; this only ends a turn that would otherwise never stop.
+RUN_TIME_LIMIT = timedelta(hours=1)
+TIME_LIMIT = "agent.routine_time_limit"
 BUSY_WAIT = timedelta(minutes=1)
 
 UPDATED = "agent.routine.updated"
@@ -1091,14 +1094,59 @@ async def _reading(ctx: Ctx, trigger: list[dict[str, Any]] | None) -> bool:
     return any(r.doc_status in ("pending", "processing") for r in await files.find_items(ctx, ids))
 
 
+async def _queued(ctx: Ctx, run_id: str) -> bool:
+    """Whether the job that opens the run's conversation is still to run or running (it waits a
+    minute at a time while the user's conversations are busy)."""
+    job = await ctx.db.scalar(
+        select(CoreJob.id).where(
+            CoreJob.user_id == ctx.user_id,
+            CoreJob.kind == RUN_JOB,
+            CoreJob.status.in_(("pending", "running")),
+            CoreJob.payload["run_id"].as_string() == run_id,
+        )
+    )
+    return job is not None
+
+
+async def _watch(ctx: Ctx, run_id: str) -> None:
+    """A running run ends when its turn does (`_follow`). It was interrupted when neither its
+    turn nor the job that starts it is still going (the server restarted): the same rule as a
+    card left executing (`service.settle`). A turn that goes on past `RUN_TIME_LIMIT` is
+    stopped, and the run is recorded as not finished."""
+    run = await ctx.db.get(AgentRoutineRun, run_id)
+    if run is None or run.status != "running":
+        return
+    rt: AgentRuntime = ctx.state.agent
+    if run.session_id is None:
+        if not await _queued(ctx, run.id):
+            await _finish(ctx, run, "failed", "agent.interrupted")
+        return
+    if rt.generation(run.session_id) is None:
+        await _finish(ctx, run, "failed", "agent.interrupted")
+        return
+    session = await ctx.db.get(AgentSession, run.session_id)
+    if (
+        run.reason != TIME_LIMIT
+        and session is not None
+        and session.created_at <= ctx.now - RUN_TIME_LIMIT
+        and rt.generating(run.session_id)
+    ):
+        # Saved before the turn is told to stop, so `_finish` sees it however soon it ends.
+        run.reason = TIME_LIMIT
+        session_id = run.session_id
+
+        async def stop() -> None:
+            rt.stop(session_id)
+
+        ctx.after_commit.append(stop)
+
+
 @periodic("agent.routines.tick", every=timedelta(minutes=1), first_after=timedelta(seconds=10))
 async def tick(ctx: Ctx) -> None:
-    # A turn ends well within this; a run still "running" after it was cut off by a restart.
-    stale = (
+    running = (
         await ctx.db.execute(
             select(AgentRoutineRun.id, AgentRoutineRun.user_id).where(
-                AgentRoutineRun.status == "running",
-                AgentRoutineRun.created_at < ctx.now - STALE_RUN,
+                AgentRoutineRun.status == "running"
             )
         )
     ).all()
@@ -1117,8 +1165,11 @@ async def tick(ctx: Ctx) -> None:
         )
     ).all()
     await ctx.db.rollback()  # no read transaction left open while each one is taken
-    for run_id, user_id in stale:
-        await _record(ctx.state, user_id, run_id, "failed", "agent.interrupted")
+    for run_id, user_id in running:
+        try:
+            await run_as_system(ctx.state, user_id, lambda c, r=run_id: _watch(c, r))
+        except Exception:
+            log.exception("agent.routine.watch_failed", run_id=run_id)
     for routine_id, user_id in due:
         try:
             await run_as_system(ctx.state, user_id, lambda c, r=routine_id: _take(c, r))
@@ -1158,6 +1209,9 @@ async def on_program_updated(ctx: Ctx, event: Event) -> None:
 
 
 async def _finish(ctx: Ctx, run: AgentRoutineRun, status: str, reason: str | None) -> None:
+    if run.reason == TIME_LIMIT:
+        # Stopped at the time limit: whatever it said so far, it did not finish.
+        status, reason = "failed", TIME_LIMIT
     if status == "done" and run.reason == QUIET and not run.skipped:
         # Nothing to tell: not notified, and kept out of the conversations (still in the runs).
         # A run that wanted to do what it may not is told, whatever Sem made of it.
@@ -1172,7 +1226,7 @@ async def _finish(ctx: Ctx, run: AgentRoutineRun, status: str, reason: str | Non
     run.reason = reason
     await events.publish(ctx, UPDATED, {"routine_id": run.routine_id})
     routine = await ctx.db.get(AgentRoutine, run.routine_id)
-    if routine is None or status not in ("done", "failed") or run.session_id is None:
+    if routine is None or status not in ("done", "failed"):
         return
     await events.publish(
         ctx,
@@ -1186,7 +1240,7 @@ async def _finish(ctx: Ctx, run: AgentRoutineRun, status: str, reason: str | Non
             "status": status,
             "reason": reason,
             "manual": run.manual,
-            "summary": (await _answer_text(ctx, run.session_id))[:400],
+            "summary": (await _answer_text(ctx, run.session_id))[:400] if run.session_id else "",
         },
     )
 
@@ -1194,7 +1248,8 @@ async def _finish(ctx: Ctx, run: AgentRoutineRun, status: str, reason: str | Non
 async def _record(state: Any, user_id: str, run_id: str, status: str, reason: str | None) -> None:
     async def write(ctx: Ctx) -> None:
         run = await ctx.db.get(AgentRoutineRun, run_id)
-        if run is not None:
+        # Once only: a run found interrupted is not finished again by a turn ending later.
+        if run is not None and run.status == "running":
             await _finish(ctx, run, status, reason)
 
     await run_as_system(state, user_id, write)

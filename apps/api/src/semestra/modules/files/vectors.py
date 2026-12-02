@@ -72,7 +72,7 @@ class VectorStore(Protocol):
         chunk_ids: Sequence[str],
         k: int,
     ) -> list[tuple[str, float]]:
-        """Like `knn`, but only among these chunks (exact, for a search within a few files)."""
+        """Like `knn`, but only among these chunks (a folder's files, or a few files)."""
         ...
 
     async def spaces(self, db: AsyncSession) -> list[str]: ...
@@ -200,22 +200,26 @@ class SqliteVecStore:
     ) -> list[tuple[str, float]]:
         if not chunk_ids or space not in await self.spaces(db):
             return []
+        # The index's own search, limited to these chunks: each batch costs its own size, not a
+        # scan of all the user's vectors (a folder's whole subtree is thousands of chunks).
+        knn = (
+            f"SELECT chunk_id, distance FROM {_table(space)} "  # noqa: S608
+            "WHERE embedding MATCH :vector AND k = :k AND user_id = :user_id AND chunk_id IN :ids"
+        )
+        # sqlite-vec loses the only chunk of `chunk_id IN (x)` in a search (read as `=`): one
+        # chunk is measured directly.
+        one = (
+            "SELECT chunk_id, vec_distance_cosine(embedding, :vector) "  # noqa: S608
+            f"FROM {_table(space)} WHERE user_id = :user_id AND chunk_id IN :ids"
+        )
         out: list[tuple[str, float]] = []
-        for start in range(0, len(chunk_ids), 500):
+        for start in range(0, len(chunk_ids), 1000):
+            batch = list(chunk_ids[start : start + 1000])
             result = await db.execute(
-                text(
-                    "SELECT chunk_id, vec_distance_cosine(embedding, :vector) AS distance "  # noqa: S608
-                    f"FROM {_table(space)} WHERE user_id = :user_id AND chunk_id IN :ids "
-                    "ORDER BY distance LIMIT :k"
-                ).bindparams(bindparam("ids", expanding=True)),
-                {
-                    "vector": _pack(vector),
-                    "user_id": user_id,
-                    "ids": list(chunk_ids[start : start + 500]),
-                    "k": k,
-                },
+                text(knn if len(batch) > 1 else one).bindparams(bindparam("ids", expanding=True)),
+                {"vector": _pack(vector), "user_id": user_id, "ids": batch, "k": min(k, MAX_K)},
             )
-            out += [(row[0], float(row[1])) for row in result.all()]
+            out += [(row[0], float(row[1])) for row in result.all() if row[1] is not None]
         return sorted(out, key=lambda hit: hit[1])[:k]
 
     async def drop(self, db: AsyncSession, space: str) -> None:

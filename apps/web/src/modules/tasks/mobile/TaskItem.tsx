@@ -1,5 +1,5 @@
 import type { Course, Task } from '@semestra/api-client'
-import { Repeat2 } from 'lucide-react'
+import { MapPin, Repeat2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { m } from '@/paraglide/messages'
@@ -87,6 +87,13 @@ export function TaskItem({
                     <span className="sr-only">{repeatText(fullRepeat(task.repeat))}</span>
                   </>
                 ) : null}
+              </span>
+            ) : null}
+            {(course || due) && task.location ? <span aria-hidden>·</span> : null}
+            {task.location ? (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <MapPin aria-hidden className="size-3.5 shrink-0" />
+                <span className="truncate">{task.location}</span>
               </span>
             ) : null}
             <TaskLinks task={task} shape="pill" className="relative z-10 h-7 px-2.5" />

@@ -33,7 +33,8 @@ import {
   Zap,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useEffectEvent, useState } from 'react'
-import { invalidateOperations } from '@/app/api'
+import { toast } from 'sonner'
+import { invalidateOperations, toApiError } from '@/app/api'
 import { ShellToolbar } from '@/app/host/ShellToolbar'
 import { RowMenu } from '@/app/settings/SettingsTable'
 import { AiRequired, useAiGate } from '@/components/AiRequired'
@@ -169,7 +170,6 @@ function useRoutineActions(
   const update = useMutation({
     ...agentRoutineUpdateMutation(),
     onSuccess: (saved) => routineSaved(queryClient, saved),
-    onError: toastError,
   })
   const runNow = useMutation({
     ...agentRoutineRunNowMutation(),
@@ -221,7 +221,21 @@ function useRoutineActions(
     edit: (routine: RoutineOut) => edit.show({ routine, preset: null }),
     remove: (routine: RoutineOut) => deleting.show(routine),
     toggle: (routine: RoutineOut, enabled: boolean) =>
-      update.mutate({ path: { id: routine.id }, body: { enabled } }),
+      update.mutate(
+        { path: { id: routine.id }, body: { enabled } },
+        {
+          onError: (error) => {
+            // A "once" routine whose time has passed: the time is what to change.
+            if (!timePassed(error)) return toastError(error)
+            toast.error(m.routines_turn_on_time_passed(), {
+              action: {
+                label: m.routines_edit(),
+                onClick: () => edit.show({ routine, preset: null }),
+              },
+            })
+          },
+        },
+      ),
     runNow: (routine: RoutineOut) => runNow.mutate({ path: { id: routine.id } }),
     runAgain: (run: RoutineRunOut) =>
       runAgain.mutate(
@@ -232,6 +246,11 @@ function useRoutineActions(
     // Nothing would answer now (no model, the monthly AI limit): said beside the detail's button.
     blocked: gate?.blocking ?? false,
   }
+}
+
+function timePassed(error: unknown): boolean {
+  const errors = (toApiError(error).params.errors ?? []) as { code?: string }[]
+  return errors.some((e) => e.code === 'routine_time_passed')
 }
 
 type Actions = ReturnType<typeof useRoutineActions>
@@ -658,6 +677,8 @@ function reasonText(code: string | null): string {
       return m.routines_reason_busy()
     case 'ai.not_configured':
       return m.routines_reason_no_model()
+    case 'agent.routine_time_limit':
+      return m.routines_reason_time_limit()
     case 'agent.interrupted':
     case null:
       return m.routines_reason_interrupted()

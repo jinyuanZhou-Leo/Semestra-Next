@@ -19,6 +19,7 @@ import { m } from '@/paraglide/messages'
 import { Checkbox } from '@/ui/checkbox'
 import { Input } from '@/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
+import { maxLengthOf } from '../limits'
 import { FIELDS } from '../fields'
 import type { MeetingData } from '../types'
 import {
@@ -351,6 +352,7 @@ function NameInput({
         aria-label={label}
         placeholder={label}
         size={1}
+        maxLength={maxLengthOf(item.type, field)}
         value={value}
         onChange={(event) => setValue(event.target.value)}
         onBlur={() => save(field, value.trim() || null, () => setValue(stored))}

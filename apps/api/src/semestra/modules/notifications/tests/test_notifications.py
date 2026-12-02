@@ -530,9 +530,13 @@ async def test_a_routine_tells_its_result_unless_run_by_hand(
     browser = Browser()
     await call(client, "POST", "/me/notifications/devices", json=browser.subscription())
 
-    async def finish(status: str, *, manual: bool = False, reason: str | None = None) -> None:
+    async def finish(
+        status: str, *, manual: bool = False, session_id: str | None = "s1",
+        reason: str | None = None,
+    ) -> None:  # fmt: skip
         data = {
-            "routine_id": "r1", "title": "Morning plan", "program_id": "p1", "session_id": "s1",
+            "routine_id": "r1", "title": "Morning plan", "program_id": "p1",
+            "session_id": session_id,
             "status": status, "manual": manual, "reason": reason,
             "summary": "**Three classes** today; see [the lab](https://x.test) " + "x" * 200,
         }  # fmt: skip
@@ -548,12 +552,18 @@ async def test_a_routine_tells_its_result_unless_run_by_hand(
     assert len(message["body"]) == 120
     assert message["url"] == "/p/p1/assistant/s1"
 
+    # Failed before its conversation was opened: told too, and taken to the routine's runs.
+    await finish("failed", session_id=None)
+    [_, message] = received(push, browser)
+    assert message["title"] == "Morning plan did not run"
+    assert message["url"] == "/p/p1/assistant/routines/r1"
+
     await finish("failed", reason="ai.usage_limit_reached")  # says why, as everywhere
     assert received(push, browser)[-1]["body"] == "This month's AI usage limit has been reached."
 
     await call(client, "PATCH", "/me/settings/notifications", json={"values": {"routines": False}})
     await finish("failed")
-    assert len(received(push, browser)) == 2
+    assert len(received(push, browser)) == 3
 
 
 async def test_what_an_lms_sync_did_is_told_per_course_and_kind(

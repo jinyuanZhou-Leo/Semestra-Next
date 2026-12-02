@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from semestra import __version__
-from semestra.core import events, jobs, storage
+from semestra.core import events, jobs, openapi_models, storage
 from semestra.core.backup import backup_loop
 from semestra.core.capability import mount_http
 from semestra.core.config import Settings, get_settings
@@ -124,6 +124,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(realtime_router)
     register_all(app)
     mount_http(app)
+    openapi_models.install(app)
 
     # Keep last: the SPA catch-all must come after every API route.
     if settings.serve_web:

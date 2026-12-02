@@ -86,20 +86,22 @@ async def on_routine_finished(ctx: Ctx, event: Event) -> None:
     if event.user_id is None or event.data.get("manual") or status not in ("done", "failed"):
         return
     session_id, program_id = event.data.get("session_id"), event.data.get("program_id")
-    if status == "done":
-        kind = "routine_done"
-    elif event.data.get("reason") == "ai.usage_limit_reached":  # said as everywhere (M06 §7.1)
-        kind = "routine_usage_limit"
-    else:
-        kind = "routine_failed"
+    routine_id = event.data.get("routine_id")
+    kind = "routine_done" if status == "done" else "routine_failed"
+    url = f"/p/{program_id}/assistant/{session_id}"
+    if session_id is None:
+        # It failed before its conversation was opened: the reason is in the routine's runs.
+        kind, url = "routine_not_started", f"/p/{program_id}/assistant/routines/{routine_id}"
+    elif status == "failed" and event.data.get("reason") == "ai.usage_limit_reached":
+        kind = "routine_usage_limit"  # said as everywhere (M06 §7.1)
     message = Message(
         kind=kind,
         params={
             "title": event.data.get("title", ""),
             "summary": texts.plain(str(event.data.get("summary") or ""), 120),
         },
-        url=f"/p/{program_id}/assistant/{session_id}",
-        tag=f"routine:{event.data.get('routine_id')}",
+        url=url,
+        tag=f"routine:{routine_id}",
         held=True,
     )
     service.notify_after_commit(ctx, message, user_id=event.user_id)
