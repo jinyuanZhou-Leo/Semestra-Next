@@ -15395,7 +15395,7 @@ export type SemestraModulesAgentCapabilitiesDeleted = {
 /**
  * Deleted
  */
-export type SemestraModulesAgentRoutinesDeleted = {
+export type SemestraModulesAgentRoutinesSchemasDeleted = {
     /**
      * Deleted
      */
@@ -19636,7 +19636,7 @@ export type AgentRoutineDeleteResponses = {
     /**
      * Successful Response
      */
-    200: SemestraModulesAgentRoutinesDeleted;
+    200: SemestraModulesAgentRoutinesSchemasDeleted;
 };
 
 export type AgentRoutineDeleteResponse = AgentRoutineDeleteResponses[keyof AgentRoutineDeleteResponses];

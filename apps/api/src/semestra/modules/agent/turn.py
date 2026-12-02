@@ -12,7 +12,7 @@ from semestra.core.capability import Capability
 from semestra.core.context import ScopeRef
 from semestra.modules.agent import skills
 from semestra.modules.agent.outcome import Outcome
-from semestra.modules.agent.routine_rules import Permission
+from semestra.modules.agent.routines.rules import Permission
 from semestra.modules.agent.runtime import ChatLike
 
 PARALLEL_READS = 4
@@ -91,7 +91,7 @@ class Turn:
     model: ChatLike
     caps: dict[str, Capability]
     auto_approve: frozenset[str]
-    # In a routine's run, what the routine may do (`routine_rules.allows`); None in a chat.
+    # In a routine's run, what the routine may do (`routines.rules.allows`); None in a chat.
     permission: Permission | None
     skills: dict[str, skills.Skill]
     counters: Counters

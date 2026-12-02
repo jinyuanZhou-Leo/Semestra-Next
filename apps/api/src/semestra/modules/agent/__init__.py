@@ -19,10 +19,18 @@ from semestra.modules.agent import (  # noqa: F401  (registers on import)
     memory,
     models,
     portability,
-    routine_events,
-    routines,
 )
 from semestra.modules.agent.routes import router
+from semestra.modules.agent.routines import (  # noqa: F401  (registers on import)
+    capabilities as routine_capabilities,
+)
+from semestra.modules.agent.routines import (  # noqa: F401  (registers on import)
+    editing,
+    offers,
+    running,
+    scheduling,
+    triggers,
+)
 from semestra.modules.agent.runtime import AgentRuntime
 from semestra.modules.agent.settings import AssistantSettings
 from semestra.modules.settings import register_settings

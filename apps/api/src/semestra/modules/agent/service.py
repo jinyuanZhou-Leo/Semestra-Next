@@ -25,6 +25,7 @@ from semestra.modules.agent.models import (
     AgentRoutineRun,
     AgentSession,
 )
+from semestra.modules.agent.routines import states as routine_states
 from semestra.modules.agent.schemas import (
     AgentAttachmentOut,
     AgentMessageOut,
@@ -86,7 +87,7 @@ async def routine_runs(ctx: Ctx, session_ids: Sequence[str]) -> dict[str, Sessio
             routine_id=run.routine_id,
             scheduled_for=run.scheduled_for,
             day=run.scheduled_for.astimezone(zones[program_id]).date(),
-            unread=run.seen_at is None and run.status not in ("running", "quiet"),
+            unread=routine_states.is_unread(run),
         )
     return out
 

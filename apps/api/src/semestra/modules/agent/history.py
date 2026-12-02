@@ -183,7 +183,7 @@ async def user_request(
     return ModelRequest(parts=parts, timestamp=row.created_at)
 
 
-# What a routine's run is told it may do (`routine_rules.allows`); the rest is not run.
+# What a routine's run is told it may do (`routines.rules.allows`); the rest is not run.
 ROUTINE_PERMISSION = {
     "read": "The user let it only read: changes are not run.",
     "draft": "The user let it read and prepare imports the user reviews later: other changes "
@@ -193,7 +193,7 @@ ROUTINE_PERMISSION = {
 }
 
 
-# What an event's run is told of each kind of thing that happened (`routine_events`).
+# What an event's run is told of each kind of thing that happened (`routines.triggers`).
 _HAPPENED = {
     "announcement": "New announcement",
     "assignment": "New assignment on the LMS",
@@ -214,7 +214,7 @@ _REF = {
 
 def trigger_text(items: Sequence[dict[str, Any]]) -> str:
     """What happened, for an event's run: one line each, the titles marked as others' text."""
-    from semestra.modules.agent.routine_rules import MAX_ITEMS
+    from semestra.modules.agent.routines.rules import MAX_ITEMS
 
     lines = []
     for item in items[:MAX_ITEMS]:

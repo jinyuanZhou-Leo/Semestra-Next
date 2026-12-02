@@ -1,0 +1,180 @@
+"""Setting up routines: adding, changing and deleting them, and when each runs next (M12
+自动任务)."""
+
+from datetime import datetime
+
+from sqlalchemy import select
+
+from semestra.core.context import Ctx
+from semestra.core.errors import AppError, not_found
+from semestra.core.events import Event, events
+from semestra.modules.agent.models import AgentRoutine
+from semestra.modules.agent.routines import states, views
+from semestra.modules.agent.routines.rules import EventTrigger, Schedule, next_run
+from semestra.modules.agent.routines.schemas import RoutineCreateInput, RoutineUpdateInput
+
+# At most this many routines are on across the account (owner 2026-11-30: what bounds the worst
+# cost).
+MAX_ENABLED = 10
+
+
+async def check_limit(ctx: Ctx, program_id: str, *, besides: str | None = None) -> None:
+    """At most `MAX_ENABLED` routines are on across the account. The error says how many of them
+    are in other Programs, as the page lists one Program's."""
+    rows = (
+        (
+            await ctx.db.execute(
+                select(AgentRoutine.program_id).where(
+                    AgentRoutine.user_id == ctx.user_id,
+                    AgentRoutine.enabled.is_(True),
+                    *([AgentRoutine.id != besides] if besides is not None else []),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if len(rows) >= MAX_ENABLED:
+        elsewhere = sum(1 for p in rows if p != program_id)
+        raise AppError("agent.routine_limit", 409, limit=MAX_ENABLED, elsewhere=elsewhere)
+
+
+async def plan(ctx: Ctx, row: AgentRoutine, *, was_on: bool = False) -> None:
+    """Sets when it runs next; a `once` routine whose time has passed turns off. One turned on
+    (`was_on`: it was on before) starts looking at what happens from now."""
+    if row.enabled and not was_on:
+        row.armed_at = ctx.now
+    schedule = views.schedule_of(row)
+    if not row.enabled or schedule is None:
+        row.next_run_at = None
+        return
+    row.next_run_at = next_run(schedule, await views.zone_of(ctx, row.program_id), ctx.now)
+    if row.next_run_at is None:
+        row.enabled = False
+
+
+def _check_once(schedule: Schedule, when: datetime | None) -> None:
+    if schedule.kind == "once" and when is None:
+        raise AppError(
+            "common.validation",
+            422,
+            errors=[{"loc": ["schedule", "date"], "code": "routine_time_passed"}],
+        )
+
+
+async def _check_event(ctx: Ctx, program_id: str, event: EventTrigger) -> None:
+    """The courses an event's routine names are the Program's."""
+    from semestra.modules.academics import service as academics
+
+    for course_id in event.course_ids or []:
+        course = await academics.get_course_row(ctx, course_id)
+        if course.program_id != program_id:
+            raise not_found("course", course_id)
+
+
+async def check_create(ctx: Ctx, inp: RoutineCreateInput) -> None:
+    from semestra.modules.academics import service as academics
+
+    await academics.get_program_row(ctx, inp.program_id)
+    if inp.enabled:
+        await check_limit(ctx, inp.program_id)
+    if inp.event is not None:
+        await _check_event(ctx, inp.program_id, inp.event)
+    if inp.enabled and inp.schedule is not None:
+        _check_once(
+            inp.schedule, next_run(inp.schedule, await views.zone_of(ctx, inp.program_id), ctx.now)
+        )
+
+
+async def check_update(ctx: Ctx, inp: RoutineUpdateInput) -> None:
+    row = await views.get_row(ctx, inp.id)
+    enabled = row.enabled if inp.enabled is None else inp.enabled
+    if enabled and not row.enabled:
+        await check_limit(ctx, row.program_id, besides=row.id)
+    if inp.event is not None:
+        await _check_event(ctx, row.program_id, inp.event)
+    schedule = inp.schedule or (views.schedule_of(row) if inp.event is None else None)
+    if enabled and schedule is not None and (inp.schedule is not None or inp.enabled):
+        _check_once(schedule, next_run(schedule, await views.zone_of(ctx, row.program_id), ctx.now))
+
+
+async def create(ctx: Ctx, inp: RoutineCreateInput) -> AgentRoutine:
+    await check_create(ctx, inp)
+    row = AgentRoutine(
+        user_id=ctx.user_id,
+        program_id=inp.program_id,
+        title=inp.title,
+        prompt=inp.prompt,
+        references=[r.model_dump() for r in inp.references],
+        schedule=inp.schedule.model_dump(mode="json") if inp.schedule is not None else None,
+        event=inp.event.model_dump(mode="json") if inp.event is not None else None,
+        preset=inp.preset,
+        permission=inp.permission,
+        enabled=inp.enabled,
+        created_at=ctx.now,
+        updated_at=ctx.now,
+    )
+    await plan(ctx, row)
+    ctx.db.add(row)
+    await ctx.db.flush()
+    await states.announce(ctx, row.id)
+    return row
+
+
+async def update_routine(ctx: Ctx, inp: RoutineUpdateInput) -> AgentRoutine:
+    await check_update(ctx, inp)
+    row = await views.get_row(ctx, inp.id)
+    was_on = row.enabled
+    if inp.title is not None:
+        row.title = inp.title
+    if inp.prompt is not None:
+        row.prompt = inp.prompt
+        # References belong to the text they were picked in: a new text without new ones keeps
+        # only those it still names.
+        if inp.references is None:
+            row.references = [
+                r
+                for r in row.references
+                if f"{'/' if r.get('kind') == 'skill' else '@'}{r.get('label', '')}" in inp.prompt
+            ]
+    if inp.references is not None:
+        row.references = [r.model_dump() for r in inp.references]
+    if inp.schedule is not None:
+        row.schedule, row.event = inp.schedule.model_dump(mode="json"), None
+    if inp.event is not None:
+        before = views.event_of(row)
+        row.event, row.schedule = inp.event.model_dump(mode="json"), None
+        # Another kind of event, or another lead, looks at what happens from now.
+        if before is None or (before.kind, before.lead) != (inp.event.kind, inp.event.lead):
+            was_on = False
+    if inp.permission is not None:
+        row.permission = inp.permission
+    if inp.enabled is not None:
+        row.enabled = inp.enabled
+    await plan(ctx, row, was_on=was_on)
+    row.updated_at = ctx.now
+    await ctx.db.flush()
+    await states.announce(ctx, row.id)
+    return row
+
+
+async def delete_routine(ctx: Ctx, routine_id: str) -> None:
+    row = await views.get_row(ctx, routine_id)
+    await ctx.db.delete(row)
+    await ctx.db.flush()
+    await events.publish(ctx, states.UPDATED, {"routine_id": routine_id, "deleted": True})
+
+
+@events.subscribe("academics.program.updated")
+async def on_program_updated(ctx: Ctx, event: Event) -> None:
+    """Times are wall-clock in the Program's time zone: a new zone moves the next run."""
+    if "timezone" not in (event.data.get("fields") or []):
+        return
+    rows = await ctx.db.scalars(
+        select(AgentRoutine).where(
+            AgentRoutine.program_id == event.data["program_id"], AgentRoutine.enabled.is_(True)
+        )
+    )
+    for row in rows:
+        await plan(ctx, row)
+        await states.announce(ctx, row.id)

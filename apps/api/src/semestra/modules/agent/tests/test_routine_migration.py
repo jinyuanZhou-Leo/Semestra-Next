@@ -11,7 +11,7 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 
-from semestra.modules.agent.presets import BY_ID, preset_out
+from semestra.modules.agent.routines.presets import BY_ID, preset_out
 from semestra.testing import API_DIR
 
 

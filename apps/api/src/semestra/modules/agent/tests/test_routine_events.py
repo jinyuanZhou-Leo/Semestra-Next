@@ -10,7 +10,7 @@ import pytest
 from semestra.core.context import Ctx, run_as_system
 from semestra.core.events import drain, events
 from semestra.core.jobs import run_periodic
-from semestra.modules.agent.routine_rules import DAILY_RUNS
+from semestra.modules.agent.routines.rules import DAILY_RUNS
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, say
 from semestra.testing import Clock
 
@@ -96,6 +96,19 @@ async def test_what_happens_in_its_courses_is_gathered_into_one_run(
     await agent.call("PATCH", f"/agent/routines/{routine['id']}", json={"enabled": False})
     await _synced(agent, program_id, course, "n3")
     assert len(await _runs(agent, routine)) == 1
+
+
+async def test_a_run_still_gathering_when_its_routine_is_turned_off_is_skipped(
+    agent: Agent, clock: Clock, run_jobs: RunJobs
+):
+    program_id, course, _ = await _setup(agent)
+    routine = await _on_event(agent, program_id, kind="announcement")
+    await _synced(agent, program_id, course, "n1")
+    await agent.call("PATCH", f"/agent/routines/{routine['id']}", json={"enabled": False})
+    clock.advance(minutes=6)
+    await _tick(agent, run_jobs)
+    [run] = await _runs(agent, routine)
+    assert (run["status"], run["reason"]) == ("skipped", "agent.routine_off")
 
 
 async def test_a_routine_runs_on_events_at_most_so_many_times_a_day(
@@ -320,7 +333,7 @@ async def test_past_the_limit_of_routines_on_it_is_added_off(
     agent: Agent, monkeypatch: pytest.MonkeyPatch
 ):
     await _with_model(monkeypatch)
-    from semestra.modules.agent.routines import MAX_ENABLED
+    from semestra.modules.agent.routines.editing import MAX_ENABLED
 
     program = await agent.program()
     for _ in range(MAX_ENABLED):

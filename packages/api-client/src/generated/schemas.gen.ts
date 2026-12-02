@@ -26899,7 +26899,7 @@ export const semestra__modules__agent__capabilities__DeletedSchema = {
     title: 'Deleted'
 } as const;
 
-export const semestra__modules__agent__routines__DeletedSchema = {
+export const semestra__modules__agent__routines__schemas__DeletedSchema = {
     properties: {
         deleted: {
             type: 'boolean',

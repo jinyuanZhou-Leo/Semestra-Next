@@ -9,7 +9,7 @@ none of these start a routine.
 
 What happens is offered to the Program's routines on that kind of event (`offer`): those whose
 courses it is about gather it in a `queued` run that starts `GATHER` after its first event, so
-what one sync finds in several courses is one run (`routines._start`).
+what one sync finds in several courses is one run (`scheduling.start`).
 """
 
 from datetime import UTC, datetime, time, timedelta
@@ -24,8 +24,8 @@ from semestra.core.context import Ctx, run_as_system
 from semestra.core.events import Event, events
 from semestra.core.jobs import periodic
 from semestra.modules.agent.models import AgentRoutine, AgentRoutineRun
-from semestra.modules.agent.routine_rules import GATHER, LEADS, EventKind, EventTrigger
-from semestra.modules.agent.routines import UPDATED
+from semestra.modules.agent.routines import states
+from semestra.modules.agent.routines.rules import GATHER, LEADS, EventKind, EventTrigger
 
 log = structlog.get_logger()
 
@@ -105,25 +105,15 @@ async def _gather(ctx: Ctx, row: AgentRoutine, items: list[dict[str, Any]]) -> N
         )
     )
     if run is None:
-        ctx.db.add(
-            AgentRoutineRun(
-                user_id=row.user_id,
-                routine_id=row.id,
-                scheduled_for=ctx.now + GATHER,
-                manual=False,
-                status="queued",
-                trigger=items,
-                created_at=ctx.now,
-            )
-        )
-    else:
-        known = {(i["event"], i["ref"]) for i in run.trigger or []}
-        new = [i for i in items if (i["event"], i["ref"]) not in known]
-        if not new:
-            return
-        run.trigger = [*(run.trigger or []), *new]
+        await states.record(ctx, row, "queued", scheduled_for=ctx.now + GATHER, trigger=items)
+        return
+    known = {(i["event"], i["ref"]) for i in run.trigger or []}
+    new = [i for i in items if (i["event"], i["ref"]) not in known]
+    if not new:
+        return
+    run.trigger = [*(run.trigger or []), *new]
     await ctx.db.flush()
-    await events.publish(ctx, UPDATED, {"routine_id": row.id})
+    await states.announce(ctx, row.id)
 
 
 async def _course_name(ctx: Ctx, course_id: str) -> str:

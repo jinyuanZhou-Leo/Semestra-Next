@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from semestra.core.context import DEFAULT_LOCALE, SUPPORTED_LOCALES
 from semestra.modules.agent import skills
-from semestra.modules.agent.routine_rules import EventTrigger, Permission, Schedule
+from semestra.modules.agent.routines.rules import EventTrigger, Permission, Schedule
 from semestra.modules.agent.schemas import MessageReference
 
 _DIR = Path(__file__).resolve().parent / "preset_texts"
@@ -40,12 +40,12 @@ class Preset:
     event: EventTrigger | None = None
     # The skill its prompt starts with.
     skill: str | None = None
-    # What its runs may do (`routine_rules.Permission`): only what the prompt needs.
+    # What its runs may do (`rules.Permission`): only what the prompt needs.
     permission: Permission = "read"
 
 
 LMS_SKILL = "use-lms"
-# Added on its own when a Program is bound to a learning platform (`routines.on_program_bound`).
+# Added on its own when a Program is bound to a learning platform (`offers.on_program_bound`).
 ANNOUNCEMENT_PRESET: PresetId = "announcement_changes"
 
 PRESETS: tuple[Preset, ...] = (

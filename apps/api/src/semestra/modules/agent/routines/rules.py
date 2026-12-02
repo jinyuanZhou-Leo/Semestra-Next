@@ -183,7 +183,7 @@ class EventTrigger(BaseModel):
 # data, or anything (deleting too). Nothing else asks during a run: what it may not do is skipped.
 Permission = Literal["read", "draft", "write", "all"]
 
-# A run's own tool: marks that it has nothing to tell (`routines.routine_quiet`).
+# A run's own tool: marks that it has nothing to tell (`capabilities.routine_quiet`).
 QUIET_TOOL = "agent.routine.quiet"
 
 
