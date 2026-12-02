@@ -15489,6 +15489,638 @@ export type SemestraModulesScheduleSchemasDeleted = {
 };
 
 /**
+ * ImportAssessmentFields
+ */
+export type ImportAssessmentFields = {
+    /**
+     * Course Ref
+     *
+     * `item:<key>` for a course item of this import, or `course:<id>` for an existing course
+     */
+    course_ref: string;
+    /**
+     * Title
+     *
+     * Assessment name
+     */
+    title: string;
+    /**
+     * Category Ref
+     *
+     * `item:<key>` for a category item, or `key:<key>`
+     */
+    category_ref?: string | null;
+    /**
+     * Weight
+     *
+     * Weight in percent of the course grade; empty when unknown
+     */
+    weight?: number | null;
+    /**
+     * Due Date
+     *
+     * Local due date
+     */
+    due_date?: string | null;
+    /**
+     * Due Time
+     *
+     * Local due time
+     */
+    due_time?: string | null;
+    /**
+     * Due Text
+     *
+     * The due date as the source wrote it, when it is unresolved
+     */
+    due_text?: string | null;
+    /**
+     * Note
+     *
+     * Note
+     */
+    note?: string | null;
+    /**
+     * Source Ref
+     *
+     * Where the item came from (a UID, URL or page); repeats with the same value are merged
+     */
+    source_ref?: string | null;
+    /**
+     * Points Earned
+     *
+     * Points earned, when the source already has a grade
+     */
+    points_earned?: number | null;
+    /**
+     * Points Possible
+     *
+     * Points possible, with points_earned
+     */
+    points_possible?: number | null;
+    /**
+     * Dropped
+     *
+     * Not counted in the grade (the source excused it)
+     */
+    dropped?: boolean;
+    /**
+     * Existing Assessment Id
+     *
+     * An assessment of the course made by hand that this item is bound to instead of being created (an item with a source_ref whose title matches it). Only its source is set; differing values come later as reviewed updates
+     */
+    existing_assessment_id?: string | null;
+    /**
+     * Held
+     *
+     * Set by the app while the user switches the item's kind; leave it out
+     */
+    held?: {
+        [key: string]: unknown;
+    } | null;
+};
+
+/**
+ * FieldChange
+ */
+export type FieldChange = {
+    /**
+     * Old
+     *
+     * Current value
+     */
+    old?: unknown;
+    /**
+     * New
+     *
+     * Proposed value
+     */
+    new?: unknown;
+    /**
+     * Apply
+     *
+     * Whether the change is applied on commit
+     */
+    apply?: boolean;
+};
+
+/**
+ * ImportAssessmentPatchFields
+ */
+export type ImportAssessmentPatchFields = {
+    /**
+     * Assessment Id
+     *
+     * The existing assessment
+     */
+    assessment_id: string;
+    /**
+     * Label
+     *
+     * Its name as it is now
+     */
+    label: string;
+    /**
+     * Changes
+     *
+     * Changed fields by name
+     */
+    changes: {
+        [key: string]: FieldChange;
+    };
+};
+
+/**
+ * ImportCategoryFields
+ */
+export type ImportCategoryFields = {
+    /**
+     * Course Ref
+     *
+     * `item:<key>` for a course item of this import, or `course:<id>` for an existing course
+     */
+    course_ref: string;
+    /**
+     * Name
+     *
+     * Category name, e.g. Quizzes
+     */
+    name: string;
+    /**
+     * Key
+     *
+     * Short key assessments refer to as `key:<key>`
+     */
+    key?: string | null;
+    /**
+     * Weight Total
+     *
+     * Weight of the whole category in percent, per the syllabus
+     */
+    weight_total?: number | null;
+};
+
+/**
+ * ImportClassChangeFields
+ */
+export type ImportClassChangeFields = {
+    /**
+     * Meeting Id
+     *
+     * The weekly class time
+     */
+    meeting_id: string;
+    /**
+     * Label
+     *
+     * The class, as the review shows it ('LEC0101 · Thu')
+     */
+    label: string;
+    /**
+     * Original Date
+     *
+     * The class day that changes
+     */
+    original_date: string;
+    /**
+     * Cancelled
+     *
+     * No class that day
+     */
+    cancelled?: boolean;
+    /**
+     * New Date
+     *
+     * Moved to this day
+     */
+    new_date?: string | null;
+    /**
+     * Start Time
+     *
+     * New start time
+     */
+    start_time?: string | null;
+    /**
+     * End Time
+     *
+     * New end time
+     */
+    end_time?: string | null;
+    /**
+     * Location
+     *
+     * New room or place
+     */
+    location?: string | null;
+    /**
+     * Before
+     *
+     * The class's times and place, shown as the old values
+     */
+    before?: {
+        [key: string]: unknown;
+    };
+};
+
+/**
+ * ImportCourseFields
+ */
+export type ImportCourseFields = {
+    /**
+     * Code
+     *
+     * Course code as the school writes it, e.g. CSC108H1
+     */
+    code?: string | null;
+    /**
+     * Title
+     *
+     * Course name
+     */
+    title: string;
+    /**
+     * Alias
+     *
+     * Short name the user calls it
+     */
+    alias?: string | null;
+    /**
+     * Credits
+     *
+     * Credits or units
+     */
+    credits?: number | null;
+    /**
+     * Instructors
+     *
+     * Instructors
+     */
+    instructors?: Array<Instructor>;
+    /**
+     * Description
+     *
+     * Course description
+     */
+    description?: string | null;
+    /**
+     * Website Url
+     *
+     * Course website
+     */
+    website_url?: string | null;
+    /**
+     * Planned Terms
+     *
+     * How many terms the course runs (2 for a full-year course)
+     */
+    planned_terms?: number;
+    /**
+     * Term Ids
+     *
+     * Existing terms to link it to; empty means the import's term
+     */
+    term_ids?: Array<string>;
+    /**
+     * Existing Course Id
+     *
+     * An existing course with the same code, if any
+     */
+    existing_course_id?: string | null;
+};
+
+/**
+ * ImportCoursePatchFields
+ */
+export type ImportCoursePatchFields = {
+    /**
+     * Course Id
+     *
+     * The existing course
+     */
+    course_id: string;
+    /**
+     * Changes
+     *
+     * Changed fields by name
+     */
+    changes: {
+        [key: string]: FieldChange;
+    };
+};
+
+/**
+ * ImportEventFields
+ */
+export type ImportEventFields = {
+    /**
+     * Course Ref
+     *
+     * `item:<key>` for a course item of this import, or `course:<id>` for an existing course
+     */
+    course_ref?: string | null;
+    /**
+     * Term Ref
+     *
+     * `term:<id>`; leave it out for the import's term
+     */
+    term_ref?: string | null;
+    /**
+     * Title
+     *
+     * Event name
+     */
+    title: string;
+    /**
+     * Date
+     *
+     * Local date
+     */
+    date?: string | null;
+    /**
+     * Start Time
+     *
+     * Local start time
+     */
+    start_time?: string | null;
+    /**
+     * End Time
+     *
+     * Local end time
+     */
+    end_time?: string | null;
+    /**
+     * End Date
+     *
+     * Last day, for events over several days
+     */
+    end_date?: string | null;
+    /**
+     * All Day
+     *
+     * Whether it has no times
+     */
+    all_day?: boolean;
+    /**
+     * Type Code
+     *
+     * Event type code of the Program, e.g. EXAM
+     */
+    type_code?: string | null;
+    /**
+     * Kind
+     *
+     * What the event is
+     */
+    kind?: 'exam' | 'deadline' | 'no_class' | 'other';
+    /**
+     * Date Text
+     *
+     * The date as the source wrote it, when it could not be resolved
+     */
+    date_text?: string | null;
+    /**
+     * Location
+     *
+     * Room or place
+     */
+    location?: string | null;
+    /**
+     * Source Ref
+     *
+     * Where the item came from (a UID, URL or page); repeats with the same value are merged
+     */
+    source_ref?: string | null;
+};
+
+/**
+ * ImportEventPatchFields
+ */
+export type ImportEventPatchFields = {
+    /**
+     * Event Id
+     *
+     * The existing event
+     */
+    event_id: string;
+    /**
+     * Label
+     *
+     * Its title as it is now
+     */
+    label: string;
+    /**
+     * Changes
+     *
+     * Changed fields by name
+     */
+    changes: {
+        [key: string]: FieldChange;
+    };
+};
+
+/**
+ * ImportMeetingFields
+ */
+export type ImportMeetingFields = {
+    /**
+     * Course Ref
+     *
+     * `item:<key>` for a course item of this import, or `course:<id>` for an existing course
+     */
+    course_ref: string;
+    /**
+     * Term Ref
+     *
+     * `term:<id>`; leave it out for the import's term
+     */
+    term_ref?: string | null;
+    /**
+     * Section Code
+     *
+     * Section, e.g. LEC0101
+     */
+    section_code?: string;
+    /**
+     * Type Code
+     *
+     * Class type code, e.g. LEC, TUT, PRA, OH
+     */
+    type_code?: string;
+    /**
+     * Weekday
+     *
+     * 1 = Monday ... 7 = Sunday
+     */
+    weekday: number;
+    /**
+     * Start Time
+     *
+     * Local start time
+     */
+    start_time: string;
+    /**
+     * End Time
+     *
+     * Local end time
+     */
+    end_time: string;
+    /**
+     * Recurrence
+     *
+     * Repeat
+     */
+    recurrence?: 'weekly' | 'biweekly';
+    /**
+     * Start Week
+     *
+     * First term week; or give first_date
+     */
+    start_week?: number | null;
+    /**
+     * End Week
+     *
+     * Last term week; or give last_date
+     */
+    end_week?: number | null;
+    /**
+     * First Date
+     *
+     * Date of the first class
+     */
+    first_date?: string | null;
+    /**
+     * Last Date
+     *
+     * Date of the last class
+     */
+    last_date?: string | null;
+    /**
+     * Weeks Text
+     *
+     * The weeks as the source wrote them, when they are irregular
+     */
+    weeks_text?: string | null;
+    /**
+     * Location
+     *
+     * Room or place
+     */
+    location?: string | null;
+    /**
+     * Instructor
+     *
+     * Who teaches this section
+     */
+    instructor?: string | null;
+    /**
+     * Source Ref
+     *
+     * Where the item came from (a UID, URL or page); repeats with the same value are merged
+     */
+    source_ref?: string | null;
+    /**
+     * Exceptions
+     *
+     * Dates the class is cancelled; the term's break weeks are skipped anyway
+     */
+    exceptions?: Array<string>;
+};
+
+/**
+ * ImportTaskFields
+ */
+export type ImportTaskFields = {
+    /**
+     * Course Ref
+     *
+     * `item:<key>` for a course item of this import, or `course:<id>` for an existing course
+     */
+    course_ref?: string | null;
+    /**
+     * Title
+     *
+     * Task title
+     */
+    title: string;
+    /**
+     * Due Date
+     *
+     * Local due date
+     */
+    due_date?: string | null;
+    /**
+     * Due Time
+     *
+     * Local due time
+     */
+    due_time?: string | null;
+    /**
+     * Due Text
+     *
+     * The due date as the source wrote it, when it is unresolved
+     */
+    due_text?: string | null;
+    /**
+     * Priority
+     *
+     * Priority
+     */
+    priority?: 'none' | 'low' | 'medium' | 'high';
+    /**
+     * Notes
+     *
+     * Notes
+     */
+    notes?: string | null;
+    /**
+     * Location
+     *
+     * Where it happens (an exam's room): the to-do's place, and the place of the event it moves when it is one
+     */
+    location?: string | null;
+    /**
+     * Source Ref
+     *
+     * Where the item came from (a UID, URL or page); repeats with the same value are merged
+     */
+    source_ref?: string | null;
+    /**
+     * Held
+     *
+     * Set by the app while the user switches the item's kind; leave it out
+     */
+    held?: {
+        [key: string]: unknown;
+    } | null;
+};
+
+/**
+ * ImportTaskPatchFields
+ */
+export type ImportTaskPatchFields = {
+    /**
+     * Task Id
+     *
+     * The existing to-do
+     */
+    task_id: string;
+    /**
+     * Label
+     *
+     * Its title as it is now
+     */
+    label: string;
+    /**
+     * Changes
+     *
+     * Changed fields by name
+     */
+    changes: {
+        [key: string]: FieldChange;
+    };
+};
+
+/**
  * AssignmentDetail
  *
  * One assignment, whole (M09 §5): as the sync last kept it, or as the platform has it now

@@ -147,7 +147,11 @@ export function SessionView({
   if (session.status === 'discarded' || session.status === 'up_to_date') {
     return (
       <p className={cn('text-sm text-muted-foreground', className)}>
-        {session.status === 'discarded' ? m.imports_discarded() : m.imports_up_to_date()}
+        {session.status === 'discarded'
+          ? m.imports_discarded()
+          : session.source_meta.only === 'course_info'
+            ? m.imports_up_to_date()
+            : m.imports_up_to_date_imported()}
       </p>
     )
   }

@@ -2376,6 +2376,7 @@
   "error_import_target_unavailable": "暂时无法保存这类内容",
   "error_import_extraction_failed": "读取文件失败",
   "imports_up_to_date": "课程信息已是最新。",
+  "imports_up_to_date_imported": "读到的内容都已导入过，没有变化。",
   "tasks_name": "待办",
   "tasks_description": "待办列表、智能列表、截止日期，以及由考核生成的待办。",
   "tasks_view_today": "今天",
