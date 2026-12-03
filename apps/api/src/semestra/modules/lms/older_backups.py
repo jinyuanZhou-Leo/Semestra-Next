@@ -536,6 +536,70 @@ def _settings_0064(settings: Row, archive: OlderArchive) -> Row:
     )
 
 
+# --- 0094: an assignment's to-do and assessment are known by the assignment in its course ---
+
+_ASSIGNMENT_REF = re.compile(r"^lms:[^:]+:assignment:(?P<id>.+)$")
+
+
+def _wrong_program_0094(lms: Mapping[str, Any] | None, tasks: Mapping[str, Any] | None) -> set[Any]:
+    """The records (by course link and assignment) that point at a to-do of another Program than
+    their course's."""
+    programs = {t.get("id"): t.get("program_id") for t in _rows(tasks, "items")}
+    links = {k.get("id"): k.get("program_id") for k in _rows(lms, "links")}
+    return {
+        _record(r)
+        for r in _rows(lms, "refs")
+        if r.get("target_kind") == "task"
+        and r.get("target_id") in programs
+        and programs[r.get("target_id")] != links.get(r.get("link_id"))
+    }
+
+
+def _record(ref: Row) -> tuple[Any, Any]:
+    return (ref.get("link_id"), ref.get("external_id"))
+
+
+def _course_ref(row: Row, course_id: object) -> Row:
+    ref = row.get("source_ref")
+    if row.get("source_kind") != "lms" or not isinstance(ref, str) or not course_id:
+        return row
+    if (m := _ASSIGNMENT_REF.match(ref)) is None:
+        return row
+    return {**row, "source_ref": f"lms:{course_id}:assignment:{m.group('id')}"}
+
+
+def _0094(lms: Row, archive: OlderArchive) -> Row:
+    """A record that points at a to-do of another Program goes: the assignment is new again in
+    its course (migration 0094)."""
+    wrong = _wrong_program_0094(lms, archive.payload("tasks"))
+    return {**lms, "refs": [r for r in _rows(lms, "refs") if _record(r) not in wrong]}
+
+
+def _tasks_0094(tasks: Row, archive: OlderArchive) -> Row:
+    """A to-do's ref names the course of the record that points at it from its own Program,
+    else its own course."""
+    lms = archive.payload("lms")
+    wrong = _wrong_program_0094(lms, tasks)
+    courses = {k.get("id"): k.get("course_id") for k in _rows(lms, "links")}
+    course_of = {
+        r.get("target_id"): courses.get(r.get("link_id"))
+        for r in _rows(lms, "refs")
+        if r.get("target_kind") == "task" and _record(r) not in wrong
+    }
+    items = [
+        _course_ref(i, course_of.get(i.get("id")) or i.get("course_id"))
+        for i in _rows(tasks, "items")
+    ]
+    return {**tasks, "items": items}
+
+
+def _grading_0094(grading: Row, archive: OlderArchive) -> Row:
+    """An assessment's ref names its course."""
+    del archive
+    assessments = [_course_ref(a, a.get("course_id")) for a in _rows(grading, "assessments")]
+    return {**grading, "assessments": assessments}
+
+
 register_reshape("0056", "lms", _0056)
 register_reshape("0057", "lms", _0057)
 register_reshape("0060", "lms", _0060)
@@ -548,3 +612,6 @@ register_reshape("0070", "files", _files_0070)
 register_reshape("0072", "lms", _0072)
 register_reshape("0060", "settings", _settings_0060)
 register_reshape("0064", "settings", _settings_0064)
+register_reshape("0094", "lms", _0094)
+register_reshape("0094", "tasks", _tasks_0094)
+register_reshape("0094", "grading", _grading_0094)

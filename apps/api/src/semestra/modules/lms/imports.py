@@ -45,9 +45,12 @@ MAX_TEXT = 100_000
 CODE = re.compile(r"\b([A-Z]{2,5}\s?\d{2,4}[A-Z0-9]{0,3})\b")
 
 
-def source_ref(connection_id: str, assignment_id: str) -> str:
-    """What the gradebook (M03) and tasks (M05) dedupe re-imports by."""
-    return f"lms:{connection_id}:assignment:{assignment_id}"
+def source_ref(course_id: str, assignment_id: str) -> str:
+    """What the gradebook (M03) and tasks (M05) dedupe re-imports by, and what an assessment
+    takes its to-do over by: the assignment in its Semestra course (to-dos are told apart across
+    the user's Programs, and the same LMS course linked in two Programs is two courses here, as
+    for an announcement's to-do). A backup restore remaps the course id in it."""
+    return f"lms:{course_id}:assignment:{assignment_id}"
 
 
 def course_code(raw: str | None) -> str | None:
@@ -294,7 +297,7 @@ async def _import(
     for a, kind in picked:
         external_id = str(a["external_id"])
         due_date, due_time = _local(a.get("due_at"), tz)
-        ref = source_ref(b.row.id, external_id)
+        ref = source_ref(course_id, external_id)
         note = a.get("web_url")
         key = f"a{len(new)}"
         if kind == "assessment":
@@ -514,7 +517,7 @@ async def bind_assignment(ctx: Ctx, inp: AssignmentBindInput) -> AssignmentBindi
         raise lms_error("lms.not_found")
     if inp.assignment_id in await reads.imported_targets(ctx, link.id):
         raise lms_error("lms.assignment_already_imported", title=a["name"])
-    await grading.set_source(ctx, row.id, ("lms", source_ref(b.row.id, inp.assignment_id)))
+    await grading.set_source(ctx, row.id, ("lms", source_ref(row.course_id, inp.assignment_id)))
     snap = bound_snapshot(snapshot(a, weights_of(data).get(inp.assignment_id)))
     await assignment_refs.enter(
         ctx,
