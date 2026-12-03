@@ -445,6 +445,13 @@ class CourseUpdateInput(BaseModel):
     sort_order: int | None = Field(default=None, description="Display position (then code, title)")
 
 
+class CourseAddTermsInput(BaseModel):
+    course_id: Id = Field(description="Course id")
+    term_ids: list[Id] = Field(
+        min_length=1, max_length=6, description="Terms to add; the course keeps its others"
+    )
+
+
 class CourseSetTermsInput(BaseModel):
     course_id: Id = Field(description="Course id")
     term_ids: list[Id] = Field(

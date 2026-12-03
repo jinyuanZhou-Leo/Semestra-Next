@@ -10,6 +10,7 @@ from semestra.modules.academics.models import AcademicsCourse, AcademicsProgram,
 from semestra.modules.academics.schemas import (
     CalendarInfo,
     Course,
+    CourseAddTermsInput,
     CourseCandidates,
     CourseCreateInput,
     CourseCreateManyInput,
@@ -384,13 +385,29 @@ async def course_preview_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> Course
 
 
 @capability(
+    name="academics.course.add_terms",
+    summary="Add terms to a course (e.g. make it year-long); its other terms stay.",
+    description="""Adds terms the course also runs in. With its current terms they must be next to
+each other in time. Never deletes anything; to remove a term use academics.course.set_terms.""",
+    effect="write",
+    expose=("agent", "mcp"),  # the app's settings save all terms at once with set_terms
+    preview=service.preview_course_add_terms,
+    tags=TAGS,
+    agent_output_fields=("id", "code", "term_ids", "end_term_id"),
+)
+async def course_add_terms(ctx: Ctx, inp: CourseAddTermsInput) -> Course:
+    return await service.add_course_terms(ctx, inp.course_id, inp.term_ids)
+
+
+@capability(
     name="academics.course.set_terms",
-    summary="Set which terms a course runs in (consecutive terms for a year-long course).",
+    summary="Replace a course's terms; removing a term deletes its schedule there.",
     description="""Replaces the course's terms. They must belong to its Program and be next to each
 other in time. Irreversible when it removes a term: the course's schedule there (sections, class
-times, cancellations and moves) is deleted; the confirmation shows how much.""",
-    # Destructive whatever the arguments: removing a term deletes, and asking first for every call
-    # is the one rule every gate (Sem's auto-approve, MCP, routines) can follow.
+times, cancellations and moves) is deleted; the confirmation shows how much. To only add terms,
+use academics.course.add_terms.""",
+    # Removing a term deletes, and the gates (Sem's auto-approve, MCP, routines) read the effect;
+    # adding alone is `add_terms`, a write, so adding never needs delete permission.
     effect="destructive",
     http=Http("PUT", "/courses/{course_id}/terms"),
     preview=service.preview_course_set_terms,

@@ -670,11 +670,12 @@ export const academicsCoursePreviewSetTerms = <ThrowOnError extends boolean = fa
 });
 
 /**
- * Set which terms a course runs in (consecutive terms for a year-long course).
+ * Replace a course's terms; removing a term deletes its schedule there.
  *
  * Replaces the course's terms. They must belong to its Program and be next to each
  * other in time. Irreversible when it removes a term: the course's schedule there (sections, class
- * times, cancellations and moves) is deleted; the confirmation shows how much.
+ * times, cancellations and moves) is deleted; the confirmation shows how much. To only add terms,
+ * use academics.course.add_terms.
  */
 export const academicsCourseSetTerms = <ThrowOnError extends boolean = false>(options: Options<AcademicsCourseSetTermsData, ThrowOnError>): RequestResult<AcademicsCourseSetTermsResponses, AcademicsCourseSetTermsErrors, ThrowOnError> => (options.client ?? client).put<AcademicsCourseSetTermsResponses, AcademicsCourseSetTermsErrors, ThrowOnError>({
     security: [

@@ -29,6 +29,7 @@ from semestra.modules.academics.schemas import (
     CalendarInfo,
     ColorRef,
     Course,
+    CourseAddTermsInput,
     CourseCandidate,
     CourseCandidates,
     CourseFields,
@@ -232,6 +233,13 @@ async def preview_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> CourseTermsPr
     kept = [t for t in order if t in wanted]
     deleted = await term_usage(ctx, course.id, kept) if removed else []
     return CourseTermsPreview(removed_term_ids=removed, deleted=deleted)
+
+
+async def preview_course_add_terms(ctx: Ctx, inp: CourseAddTermsInput) -> dict[str, Any]:
+    """The course's terms before → after; adding deletes nothing."""
+    current = (await _links(ctx, [inp.course_id])).get(inp.course_id, set())
+    wanted = CourseSetTermsInput(course_id=inp.course_id, term_ids=[*current, *inp.term_ids])
+    return await preview_course_set_terms(ctx, wanted)
 
 
 async def preview_course_delete(ctx: Ctx, inp: CourseRef) -> dict[str, Any]:
@@ -1149,6 +1157,17 @@ async def set_course_terms(ctx: Ctx, course_id: str, term_ids: Sequence[str]) ->
     current = (await _links(ctx, [course.id])).get(course.id, set())
     if wanted != current:
         await _link(ctx, course, wanted - current, current - wanted)
+    return await course_out(ctx, course)
+
+
+async def add_course_terms(ctx: Ctx, course_id: str, term_ids: Sequence[str]) -> Course:
+    """Only adds terms, so it never deletes: the write-only way to extend a course (a year-long
+    course's next term), apart from `set_course_terms`, which may remove."""
+    course = await get_course_row(ctx, course_id)
+    current = (await _links(ctx, [course.id])).get(course.id, set())
+    wanted = set(await _validated_terms(ctx, course.program_id, [*current, *term_ids], course.id))
+    if added := wanted - current:
+        await _link(ctx, course, added, set())
     return await course_out(ctx, course)
 
 

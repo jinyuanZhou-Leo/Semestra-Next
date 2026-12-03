@@ -20,6 +20,7 @@ metadata:
     academics.course.list
     academics.course.get
     academics.course.create_many
+    academics.course.add_terms
     academics.course.set_terms
     academics.course.update
     academics.course.delete
@@ -56,9 +57,9 @@ returns every term with its dates and breaks and marks the current one (`is_curr
 - "Which dates is week 6?" or "the Friday of week 3": `academics.term.get_weeks`.
 - Course fields: `academics.course.update`. A subject's color for all its courses:
   `academics.program.set_subject_color`.
-- Make a course year-long or move it: `academics.course.set_terms` with all its terms, which must
-  be consecutive terms of the Program. Removing a term deletes the course's schedule in it; say so
-  in one sentence before asking.
+- Make a course year-long (add its next term): `academics.course.add_terms`. Move it or take it out
+  of a term: `academics.course.set_terms` with all its terms, which must be consecutive terms of
+  the Program. Removing a term deletes the course's schedule in it; say so in one sentence first.
 
 **Deleting** (cannot be undone). Tell the user in one sentence what goes with it. For a term,
 get the counts from `academics.term.preview_delete` first (courses deleted, year-long courses kept). Deleting a

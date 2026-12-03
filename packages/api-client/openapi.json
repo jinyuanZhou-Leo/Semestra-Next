@@ -2169,8 +2169,8 @@
         "tags": [
           "academics"
         ],
-        "summary": "Set which terms a course runs in (consecutive terms for a year-long course).",
-        "description": "Replaces the course's terms. They must belong to its Program and be next to each\nother in time. Irreversible when it removes a term: the course's schedule there (sections, class\ntimes, cancellations and moves) is deleted; the confirmation shows how much.",
+        "summary": "Replace a course's terms; removing a term deletes its schedule there.",
+        "description": "Replaces the course's terms. They must belong to its Program and be next to each\nother in time. Irreversible when it removes a term: the course's schedule there (sections, class\ntimes, cancellations and moves) is deleted; the confirmation shows how much. To only add terms,\nuse academics.course.add_terms.",
         "operationId": "academicsCourseSetTerms",
         "security": [
           {
