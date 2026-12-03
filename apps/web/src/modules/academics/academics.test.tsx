@@ -728,3 +728,59 @@ test("on Sem's page the side panel button continues the conversation there", asy
   await userEvent.click(button)
   expect(openAssistant).toHaveBeenCalledOnce()
 })
+
+test("leaving a term asks first when the course's schedule there is deleted with it", async () => {
+  world.courses = world.courses.map((c) => (c.id === 'c3' ? { ...c, planned_terms: 2 } : c))
+  const previews: unknown[] = []
+  const saved: unknown[] = []
+  let deleted = [
+    { kind: 'schedule.sections', count: 1 },
+    { kind: 'schedule.meetings', count: 3 },
+  ]
+  server.use(
+    http.post(`${API}/courses/:id/terms\\:preview`, async ({ request }) => {
+      previews.push(await request.json())
+      return HttpResponse.json({ removed_term_ids: ['t2'], deleted })
+    }),
+    http.put(`${API}/courses/:id/terms`, async ({ request }) => {
+      const body = (await request.json()) as { term_ids: string[] }
+      saved.push(body)
+      return HttpResponse.json(world.courses.find((c) => c.id === 'c3'))
+    }),
+    http.patch(`${API}/courses/:id`, () =>
+      HttpResponse.json(world.courses.find((c) => c.id === 'c3')),
+    ),
+  )
+  mount('/p/p1/c/c3?settings=course/general')
+  const dialog = await screen.findByRole('dialog', { name: /ESC180Y1/ })
+  const yearLong = await within(dialog).findByRole('switch', { name: 'Year-long course' })
+
+  await userEvent.click(yearLong)
+  const confirm = await screen.findByRole('alertdialog', {
+    name: 'Remove this course from Winter 2026?',
+  })
+  expect(confirm).toHaveTextContent(
+    'Its schedule in Winter 2026 will be deleted, including 1 section and 3 class times.',
+  )
+  expect(previews).toEqual([{ term_ids: ['t1'] }])
+  expect(saved).toEqual([])
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+  expect(saved).toEqual([])
+  expect(yearLong).toBeChecked()
+
+  await userEvent.click(yearLong)
+  await userEvent.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }),
+  )
+  await waitFor(() => expect(saved).toEqual([{ term_ids: ['t1'] }]))
+
+  // Nothing there to lose: saved at once, as before. (The fake server kept the course year-long.)
+  saved.length = 0
+  deleted = []
+  await waitFor(() =>
+    expect(within(dialog).getByRole('switch', { name: 'Year-long course' })).toBeChecked(),
+  )
+  await userEvent.click(within(dialog).getByRole('switch', { name: 'Year-long course' }))
+  await waitFor(() => expect(saved).toEqual([{ term_ids: ['t1'] }]))
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+})

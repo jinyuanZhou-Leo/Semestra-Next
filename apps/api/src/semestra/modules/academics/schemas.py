@@ -257,6 +257,18 @@ class TermUpdateInput(BaseModel):
     )
 
 
+class TermUsage(BaseModel):
+    kind: str = Field(description="What goes, as <module>.<kind>, e.g. schedule.meetings")
+    count: int
+
+
+class CourseTermsPreview(BaseModel):
+    removed_term_ids: list[str] = Field(description="Terms the course would leave, in order")
+    deleted: list[TermUsage] = Field(
+        description="What the course has in those terms, deleted when it leaves them"
+    )
+
+
 class TermDeletePreview(BaseModel):
     deleted_course_count: int = Field(description="Courses only in this term, deleted with it")
     kept_course_count: int = Field(description="Multi-term courses that stay in their other terms")

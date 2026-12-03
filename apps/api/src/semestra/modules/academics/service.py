@@ -36,6 +36,7 @@ from semestra.modules.academics.schemas import (
     CoursePage,
     CourseRef,
     CourseSetTermsInput,
+    CourseTermsPreview,
     CourseUpdateInput,
     Program,
     ProgramCreateInput,
@@ -48,6 +49,7 @@ from semestra.modules.academics.schemas import (
     TermDeleteResult,
     TermRef,
     TermUpdateInput,
+    TermUsage,
     TermWeek,
 )
 from semestra.modules.settings import service as settings_service
@@ -201,21 +203,32 @@ async def preview_term_delete(ctx: Ctx, inp: TermRef) -> dict[str, Any]:
 
 
 async def preview_course_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> dict[str, Any]:
-    """The course's terms before → after, by name and in the Program's order."""
+    """The course's terms before → after, by name and in the Program's order, and what it has in
+    the terms it leaves (deleted with them; the same counts as `preview_set_terms`)."""
     course = await get_course_row(ctx, inp.course_id)
     terms = await program_terms(ctx, course.program_id)
     current = (await _links(ctx, [course.id])).get(course.id, set())
     wanted = set(inp.term_ids)
-    return {
-        "target": course.code or course.title,
-        "changes": [
-            {
-                "field": "terms",
-                "before": [t.name for t in terms if t.id in current],
-                "after": [t.name for t in terms if t.id in wanted],
-            }
-        ],
-    }
+    changes: list[dict[str, Any]] = [
+        {
+            "field": "terms",
+            "before": [t.name for t in terms if t.id in current],
+            "after": [t.name for t in terms if t.id in wanted],
+        }
+    ]
+    if deleted := await term_usage(ctx, course.id, sorted(current - wanted)):
+        changes.append({"field": "term_usage", "after": [u.model_dump() for u in deleted]})
+    return {"target": course.code or course.title, "changes": changes}
+
+
+async def preview_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> CourseTermsPreview:
+    course = await get_course_row(ctx, inp.course_id)
+    current = (await _links(ctx, [course.id])).get(course.id, set())
+    order = [t.id for t in await program_terms(ctx, course.program_id)]
+    removed = [t for t in order if t in current - set(inp.term_ids)]
+    return CourseTermsPreview(
+        removed_term_ids=removed, deleted=await term_usage(ctx, course.id, removed)
+    )
 
 
 async def preview_course_delete(ctx: Ctx, inp: CourseRef) -> dict[str, Any]:
@@ -703,13 +716,15 @@ async def delete_term(ctx: Ctx, term_id: str) -> TermDeleteResult:
         )
     for course_id in kept:
         remaining = links.get(course_id, set()) - {term.id}
+        term_ids = [t for t in order if t in remaining]
+        await _announce_terms_removing(ctx, course_id, term.program_id, term_ids, {term.id})
         await events.publish(
             ctx,
             "academics.course.terms_changed",
             {
                 "course_id": course_id,
                 "program_id": term.program_id,
-                "term_ids": [t for t in order if t in remaining],
+                "term_ids": term_ids,
                 "added": [],
                 "removed": [term.id],
             },
@@ -1001,6 +1016,28 @@ def register_course_source(name: str, linked: CourseSources) -> None:
     _course_sources[name] = linked
 
 
+# Other modules say what a course has in some of its terms (M04: its sections there), which goes
+# when the course leaves them (`academics.course.terms_removing`): counts by kind, zeros left out.
+TermUsageCount = Callable[[Ctx, str, list[str]], Awaitable[dict[str, int]]]
+_term_usage: dict[str, TermUsageCount] = {}
+
+
+def register_term_usage(name: str, count: TermUsageCount) -> None:
+    """`count(ctx, course_id, term_ids)` returns how many of each kind the course has there."""
+    _term_usage[name] = count
+
+
+async def term_usage(ctx: Ctx, course_id: str, term_ids: list[str]) -> list[TermUsage]:
+    if not term_ids:
+        return []
+    return [
+        TermUsage(kind=f"{name}.{kind}", count=count)
+        for name in sorted(_term_usage)
+        for kind, count in (await _term_usage[name](ctx, course_id, term_ids)).items()
+        if count
+    ]
+
+
 async def _sources(ctx: Ctx, course_ids: list[str]) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for name in sorted(_course_sources):
@@ -1067,14 +1104,34 @@ async def _link(ctx: Ctx, course: AcademicsCourse, added: set[str], removed: set
         raise AppError("academics.course_terms_not_adjacent", 422, course_ids=[course.id])
     course.planned_terms = max(course.planned_terms, len(linked))
     course.updated_at = ctx.now
+    term_ids = [t for t in order if t in linked]
+    if removed:
+        await _announce_terms_removing(ctx, course.id, course.program_id, term_ids, removed)
     await events.publish(
         ctx,
         "academics.course.terms_changed",
         {
             "course_id": course.id,
             "program_id": course.program_id,
-            "term_ids": [t for t in order if t in linked],
+            "term_ids": term_ids,
             "added": [t for t in order if t in added],
+            "removed": sorted(removed),
+        },
+    )
+
+
+async def _announce_terms_removing(
+    ctx: Ctx, course_id: str, program_id: str, term_ids: list[str], removed: set[str]
+) -> None:
+    """In the same transaction, like `*.deleting`: what the course has in the terms it leaves goes
+    with the change or not at all (M02 §3)."""
+    await events.publish_in_transaction(
+        ctx,
+        "academics.course.terms_removing",
+        {
+            "course_id": course_id,
+            "program_id": program_id,
+            "term_ids": term_ids,
             "removed": sorted(removed),
         },
     )

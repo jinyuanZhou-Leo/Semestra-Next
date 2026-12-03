@@ -5,7 +5,7 @@ app to refetch the calendar."""
 
 from collections.abc import Sequence
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 
 from semestra.core.context import Ctx
 from semestra.core.events import events
@@ -14,6 +14,8 @@ from semestra.modules.schedule.models import (
     ScheduleEvent,
     ScheduleEventType,
     ScheduleFeed,
+    ScheduleMeeting,
+    ScheduleMeetingException,
     ScheduleSection,
 )
 
@@ -71,9 +73,9 @@ async def delete_for_program(ctx: Ctx, program_id: str) -> None:
 async def unlink_course_terms(
     ctx: Ctx, course_id: str, program_id: str, term_ids: Sequence[str]
 ) -> None:
-    """A course left some terms: their sections go, and its events there stop naming the term
-    (they stay on the course). This runs after the academics commit, so it announces itself for
-    clients that already refetched."""
+    """A course leaves some terms: its sections there go, and its events there stop naming the
+    term (they stay on the course). Runs in the academics transaction, so it happens with the
+    change or not at all; the events it publishes go out after the commit."""
     section_ids = (
         await ctx.db.scalars(
             select(ScheduleSection.id).where(
@@ -114,3 +116,22 @@ async def unlink_course_terms(
         )
     if section_ids or event_ids:
         await events.publish(ctx, "calendar.changed", {"program_id": program_id})
+
+
+async def term_usage(ctx: Ctx, course_id: str, term_ids: list[str]) -> dict[str, int]:
+    """What `unlink_course_terms` would delete when the course leaves these terms."""
+    sections = select(ScheduleSection.id).where(
+        ScheduleSection.user_id == ctx.user_id,
+        ScheduleSection.course_id == course_id,
+        ScheduleSection.term_id.in_(term_ids),
+    )
+    meetings = select(ScheduleMeeting.id).where(ScheduleMeeting.section_id.in_(sections))
+    count = func.count()
+    return {
+        "sections": await ctx.db.scalar(select(count).select_from(sections.subquery())) or 0,
+        "meetings": await ctx.db.scalar(select(count).select_from(meetings.subquery())) or 0,
+        "exceptions": await ctx.db.scalar(
+            select(count).where(ScheduleMeetingException.meeting_id.in_(meetings))
+        )
+        or 0,
+    }

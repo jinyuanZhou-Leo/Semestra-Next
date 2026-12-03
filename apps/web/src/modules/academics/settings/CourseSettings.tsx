@@ -1,7 +1,9 @@
 import {
+  academicsCoursePreviewSetTerms,
   academicsCourseSetTerms,
   academicsCourseUpdate,
   type Course,
+  type CourseTermsPreview,
   type CourseUpdateInputBody,
   type Instructor,
   type Term,
@@ -28,6 +30,8 @@ import {
 } from '@/app/settings'
 import { useExtensions } from '@/app/registry'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { useDialogTarget } from '@/lib/dialog-target'
 import { ChoiceControl } from '@/app/settings/choice'
 import { toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
@@ -42,6 +46,7 @@ import { type ColorRef, fromColorRef, toColorRef } from '../color'
 import { DeleteCourseDialog } from '../components/DeleteCourseDialog'
 import { invalidateAcademics, useCourse, useTerms } from '../queries'
 import { endChoices, NEXT_TERM, rangeOf, rangeTerms, spanFrom } from '../term-range'
+import { listText, termUsageText } from '../term-usage'
 import { COURSE_INFO_FILLS, type CourseInfoFill } from '../types'
 
 /** An instructor with its position; instructors have no ids, their place identifies them. */
@@ -184,6 +189,27 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
     onError: toastError,
     onSettled: () => invalidateAcademics(queryClient),
   })
+  // Leaving a term deletes the course's schedule there: asked first when there is any (M02 §3).
+  const leaving = useDialogTarget<{ next: Saved; preview: CourseTermsPreview }>()
+  const changeTerms = async (next: Saved) => {
+    if (course.term_ids.every((id) => next.term_ids.includes(id))) return setTerms.mutate(next)
+    try {
+      const { data: preview } = await academicsCoursePreviewSetTerms({
+        path: { course_id: course.id },
+        body: { term_ids: next.term_ids },
+        throwOnError: true,
+      })
+      if (preview.deleted.length === 0) setTerms.mutate(next)
+      else leaving.show({ next, preview })
+    } catch (error) {
+      toastError(error)
+    }
+  }
+  const leavingTerms = listText(
+    (leaving.target?.preview.removed_term_ids ?? []).map(
+      (id) => terms.find((t) => t.id === id)?.name ?? '',
+    ),
+  )
   const { queue } = useAutosave<CourseUpdateInputBody>({
     save: async (body) => {
       try {
@@ -317,9 +343,22 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
           terms={terms}
           termIds={course.term_ids}
           planned={course.planned_terms}
-          onChange={(next) => setTerms.mutate(next)}
+          onChange={(next) => void changeTerms(next)}
         />
       </SettingsBlock>
+      <ConfirmDialog
+        {...leaving.props}
+        title={m.academics_course_leave_terms_title({ terms: leavingTerms })}
+        description={m.academics_course_leave_terms_description({
+          terms: leavingTerms,
+          usage: termUsageText(leaving.target?.preview.deleted ?? []),
+        })}
+        confirmLabel={m.academics_course_leave_terms_confirm()}
+        onConfirm={() => {
+          if (leaving.target) setTerms.mutate(leaving.target.next)
+          leaving.close()
+        }}
+      />
     </>
   )
 }
