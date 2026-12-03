@@ -86,16 +86,15 @@ function draftOf(
   courseId?: string,
 ): Draft {
   if (event) {
-    const start = toWall(event.start_at, tz).slice(0, 16)
-    const end = toWall(event.end_at, tz).slice(0, 16)
+    // All-day events keep their first and last day; timed ones their moments.
+    const days = event.all_day && event.start_date && event.end_date
     return {
       title: event.title,
       course_id: event.course_id ?? NONE,
       type_code: event.type_code ?? NONE,
       all_day: event.all_day,
-      start,
-      // All-day events end at the midnight after their last day.
-      end: event.all_day ? `${plusDays(end.slice(0, 10), -1)}T00:00` : end,
+      start: days ? `${event.start_date}T00:00` : toWall(event.start_at, tz).slice(0, 16),
+      end: days ? `${event.end_date}T00:00` : toWall(event.end_at, tz).slice(0, 16),
       location: event.location ?? '',
       note: event.note ?? '',
     }

@@ -1176,24 +1176,6 @@ export const AssessmentSchema = {
             type: 'string',
             title: 'Title'
         },
-        due_at: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'date-time'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Due At',
-            description: 'Deadline (UTC)'
-        },
-        due_has_time: {
-            type: 'boolean',
-            title: 'Due Has Time',
-            description: 'False when only the date is known'
-        },
         due_date: {
             anyOf: [
                 {
@@ -1218,7 +1200,20 @@ export const AssessmentSchema = {
                 }
             ],
             title: 'Due Time',
-            description: 'Deadline time in the Program\'s time zone'
+            description: 'Deadline time in the Program\'s time zone; null when only the date is known'
+        },
+        due_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due At',
+            description: 'The moment the deadline falls on (UTC), from due_date and due_time in the Program\'s time zone (the end of the day without a time)'
         },
         weight: {
             type: 'number',
@@ -1328,10 +1323,9 @@ export const AssessmentSchema = {
         'course_id',
         'category_id',
         'title',
-        'due_at',
-        'due_has_time',
         'due_date',
         'due_time',
+        'due_at',
         'weight',
         'score_percentage',
         'points_earned',
@@ -1551,7 +1545,7 @@ export const AssessmentCreateInputBodySchema = {
                 }
             ],
             title: 'Due At',
-            description: 'Exact deadline with time zone; wins over due_date/due_time'
+            description: 'Exact deadline with time zone, read as a date and time in the Program\'s time zone; wins over due_date/due_time'
         },
         due_date: {
             anyOf: [
@@ -1788,7 +1782,7 @@ export const AssessmentFieldsSchema = {
                 }
             ],
             title: 'Due At',
-            description: 'Exact deadline with time zone; wins over due_date/due_time'
+            description: 'Exact deadline with time zone, read as a date and time in the Program\'s time zone; wins over due_date/due_time'
         },
         due_date: {
             anyOf: [
@@ -15618,16 +15612,44 @@ export const OneOffEventSchema = {
         start_at: {
             type: 'string',
             format: 'date-time',
-            title: 'Start At'
+            title: 'Start At',
+            description: 'Start (UTC); for an all-day event, its first day\'s midnight in the Program\'s time zone'
         },
         end_at: {
             type: 'string',
             format: 'date-time',
-            title: 'End At'
+            title: 'End At',
+            description: 'End (UTC); for an all-day event, the midnight after its last day'
         },
         all_day: {
             type: 'boolean',
             title: 'All Day'
+        },
+        start_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Start Date',
+            description: 'An all-day event\'s first day in the Program\'s time zone; null when timed'
+        },
+        end_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'End Date',
+            description: 'An all-day event\'s last day (included); null when timed'
         },
         location: {
             anyOf: [
@@ -15695,6 +15717,8 @@ export const OneOffEventSchema = {
         'start_at',
         'end_at',
         'all_day',
+        'start_date',
+        'end_date',
         'location',
         'note',
         'source_kind',

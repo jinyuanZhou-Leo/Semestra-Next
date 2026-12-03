@@ -377,14 +377,10 @@ async def test_due_dates_use_the_programs_time_zone(api: Api):
     cid = course["id"]
     # Date only: the end of that day in Toronto (EST, UTC-5) is 04:59 UTC the next day.
     a = await api.assessment(cid, "Essay", 10, due_date="2025-11-10")
-    assert (a["due_at"], a["due_has_time"]) == ("2025-11-11T04:59:00Z", False)
+    assert a["due_at"] == "2025-11-11T04:59:00Z"
     assert (a["due_date"], a["due_time"]) == ("2025-11-10", None)
     b = await api.assessment(cid, "Quiz", 10, due_date="2025-11-10", due_time="10:30:00")
-    assert (b["due_at"], b["due_has_time"], b["due_time"]) == (
-        "2025-11-10T15:30:00Z",
-        True,
-        "10:30:00",
-    )
+    assert (b["due_at"], b["due_time"]) == ("2025-11-10T15:30:00Z", "10:30:00")
     c = await api.assessment(cid, "Exam", 10, due_at="2025-12-01T14:00:00Z")
     assert (c["due_date"], c["due_time"]) == ("2025-12-01", "09:00:00")
     d = await api.assessment(cid, "Daylight", 10, due_date="2026-07-01", due_time="09:00:00")
@@ -394,7 +390,7 @@ async def test_due_dates_use_the_programs_time_zone(api: Api):
     moved = await api.call("PATCH", f"/assessments/{b['id']}", json={"due_date": "2025-11-12"})
     assert (moved["due_at"], moved["due_time"]) == ("2025-11-12T15:30:00Z", "10:30:00")
     dated = await api.call("PATCH", f"/assessments/{b['id']}", json={"due_time": None})
-    assert (dated["due_has_time"], dated["due_at"]) == (False, "2025-11-13T04:59:00Z")
+    assert (dated["due_time"], dated["due_at"]) == (None, "2025-11-13T04:59:00Z")
     cleared = await api.call("PATCH", f"/assessments/{b['id']}", json={"due_at": None})
     assert (cleared["due_at"], cleared["due_date"]) == (None, None)
 
@@ -554,7 +550,7 @@ async def test_events_say_what_changed(api: Api, app: FastAPI):
         points = {"points_earned": 90, "points_possible": 100}
         await api.call("PATCH", f"/assessments/{a['id']}", json=points)
         await api.call("PATCH", f"/assessments/{a['id']}", json={"due_date": "2025-10-02"})
-        # an explicit 23:59 is the same instant as "end of day", but now shows a time
+        # an explicit 23:59 falls on the same moment as "end of day", but now shows a time
         await api.call("PATCH", f"/assessments/{a['id']}", json={"due_time": "23:59:00"})
         await api.call("PATCH", f"/assessments/{a['id']}", json={"note": "same"})
         await api.call("PATCH", f"/assessments/{a['id']}", json={"note": "same"})
@@ -564,12 +560,12 @@ async def test_events_say_what_changed(api: Api, app: FastAPI):
         (e["type"], e["data"].get("changed")) for e in pushed if e["type"].startswith("grading.")
     ]
     assert kinds == [
-        ("grading.assessment.created", ["due_at"]),
+        ("grading.assessment.created", ["due_date"]),
         ("grading.assessment.updated", ["score_percentage"]),
         ("grading.assessment.updated", ["score_percentage", "points_earned", "points_possible"]),
         ("grading.assessment.updated", ["points_earned", "points_possible"]),
-        ("grading.assessment.updated", ["due_at"]),
-        ("grading.assessment.updated", ["due_has_time"]),
+        ("grading.assessment.updated", ["due_date"]),
+        ("grading.assessment.updated", ["due_time"]),
         ("grading.assessment.updated", ["note"]),  # the repeated identical note publishes nothing
         ("grading.course_result.updated", None),
         ("grading.assessment.deleted", []),

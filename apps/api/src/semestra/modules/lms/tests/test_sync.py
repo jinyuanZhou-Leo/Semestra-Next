@@ -726,28 +726,38 @@ async def test_editing_an_imported_item_refreshes_the_sync_panel(api: Api, app: 
     assert told(messages) == [{"program_id": program_id}]
 
 
-async def test_a_to_do_follows_its_due_when_the_program_changes_zone(api: Api, fake: FakeProvider):
-    """A to-do keeps a wall-clock due; the platform's due is an instant."""
+async def test_imported_items_follow_their_due_when_the_program_changes_zone(
+    api: Api, fake: FakeProvider
+):
+    """An assessment and a to-do keep a wall-clock due in the Program's zone (M03 §2); the
+    platform's due is a moment, so after a change of zone the sync reads it anew."""
     from semestra.modules.lms.schemas.dto import Assignment
 
-    fake.course_assignments["101"].append(
-        Assignment(external_id="a4", name="Reading 9", points=0,
-                   due_at=datetime(2026, 3, 6, 4, 59, tzinfo=UTC))
-    )  # fmt: skip
-    program_id, course = await _course(api, "a4")
-    del course
+    due = datetime(2026, 3, 6, 4, 59, tzinfo=UTC)
+    fake.course_assignments["101"] += [
+        Assignment(external_id="a4", name="Reading 9", points=0, due_at=due),
+        Assignment(external_id="a5", name="Quiz 9", points=10, due_at=due),
+    ]
+    program_id, course = await _course(api, "a4", "a5")
     tasks = (await api.call("GET", f"/programs/{program_id}/tasks"))["items"]
     [reading] = [t for t in tasks if t["title"] == "Reading 9"]
     assert (reading["due_date"], reading["due_time"]) == ("2026-03-05", "23:59:00")
+    quiz = (await _assessments(api, course))["a5"]
+    assert (quiz["due_date"], quiz["due_time"]) == ("2026-03-05", "23:59:00")
     await api.call("PATCH", f"/programs/{program_id}", json={"timezone": "America/Vancouver"})
     # Not something the user set apart; the sync takes the new reading of the due.
     status = await api.call("GET", f"/programs/{program_id}/lms/sync")
     assert status["different"] == []
     status = await api.sync(program_id)
     assert [i for i in status["pending"] if i["kind"] == "conflict"] == []
-    assert [(c["title"], c["field"]) for c in status["recent"]] == [("Reading 9", "due_at")]
+    assert sorted((c["title"], c["field"]) for c in status["recent"]) == [
+        ("Quiz 9", "due_at"),
+        ("Reading 9", "due_at"),
+    ]
     reading = await api.call("GET", f"/tasks/{reading['id']}")
     assert (reading["due_date"], reading["due_time"]) == ("2026-03-05", "20:59:00")
+    quiz = (await _assessments(api, course))["a5"]
+    assert (quiz["due_date"], quiz["due_time"]) == ("2026-03-05", "20:59:00")
     assert (await api.sync(program_id))["different"] == []
 
 

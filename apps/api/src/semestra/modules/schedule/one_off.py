@@ -2,7 +2,7 @@
 hours are a section (type OH)."""
 
 from collections.abc import Sequence
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -48,22 +48,43 @@ def _aware(value: datetime, tz: ZoneInfo) -> datetime:
     return (value.replace(tzinfo=tz) if value.tzinfo is None else value).astimezone(UTC)
 
 
-def _normalize_times(
-    start: datetime, end: datetime, all_day: bool, tz: ZoneInfo
-) -> tuple[datetime, datetime]:
-    """All-day events span whole local days: from the first day's midnight to the midnight after
-    the last day."""
+Span = tuple[datetime | None, datetime | None, date | None, date | None]
+"""What an event stores of its time: (start_at, end_at) when timed, (start_date, end_date) when
+all day."""
+
+
+def _span(start: datetime, end: datetime, all_day: bool, tz: ZoneInfo) -> Span:
+    """An all-day event spans whole local days, the first to the last (both included); an end
+    at midnight closes the day before it."""
     start, end = _aware(start, tz), _aware(end, tz)
     if end < start:
         raise AppError("schedule.time_range_invalid", 422)
     if not all_day:
-        return start, end
+        return start, end, None, None
     first = start.astimezone(tz).date()
     local_end = end.astimezone(tz)
     last = local_end.date()
     if local_end.time() == time(0, 0) and last > first:
         last -= timedelta(days=1)
-    return rules.local_midnight(first, tz), rules.local_midnight(last + timedelta(days=1), tz)
+    return None, None, first, last
+
+
+def event_moments(row: ScheduleEvent, tz: ZoneInfo) -> tuple[datetime, datetime]:
+    """When the event starts and ends: an all-day one from its first day's midnight to the
+    midnight after its last day in the Program's zone now."""
+    if row.all_day and row.start_date is not None and row.end_date is not None:
+        return (
+            rules.local_midnight(row.start_date, tz),
+            rules.local_midnight(row.end_date + timedelta(days=1), tz),
+        )
+    assert row.start_at is not None
+    assert row.end_at is not None
+    return row.start_at, row.end_at
+
+
+def _set_span(row: ScheduleEvent, span: Span, all_day: bool) -> None:
+    row.start_at, row.end_at, row.start_date, row.end_date = span
+    row.all_day = all_day
 
 
 async def _check_event_links(
@@ -81,12 +102,14 @@ async def _check_event_links(
             raise not_found()
 
 
-def event_out(row: ScheduleEvent) -> OneOffEvent:
-    return OneOffEvent.model_validate(columns(row))
+def event_out(row: ScheduleEvent, tz: ZoneInfo) -> OneOffEvent:
+    start_at, end_at = event_moments(row, tz)
+    return OneOffEvent.model_validate({**columns(row), "start_at": start_at, "end_at": end_at})
 
 
 async def list_events(ctx: Ctx, inp: EventListInput) -> list[OneOffEvent]:
-    await academics.get_program_row(ctx, inp.program_id)
+    program = await academics.get_program_row(ctx, inp.program_id)
+    tz = program_tz(program)
     q = select(ScheduleEvent).where(
         ScheduleEvent.user_id == ctx.user_id, ScheduleEvent.program_id == inp.program_id
     )
@@ -99,12 +122,14 @@ async def list_events(ctx: Ctx, inp: EventListInput) -> list[OneOffEvent]:
             ScheduleEvent.source_kind == inp.source_kind,
             ScheduleEvent.source_ref.in_(inp.source_refs),
         )
-    rows = (await ctx.db.scalars(q.order_by(ScheduleEvent.start_at, ScheduleEvent.id))).all()
-    return [event_out(r) for r in rows]
+    outs = [event_out(r, tz) for r in await ctx.db.scalars(q)]
+    return sorted(outs, key=lambda e: (e.start_at, e.id))
 
 
 async def get_event(ctx: Ctx, event_id: str) -> OneOffEvent:
-    return event_out(await _event_row(ctx, event_id))
+    row = await _event_row(ctx, event_id)
+    program = await academics.get_program_row(ctx, row.program_id)
+    return event_out(row, program_tz(program))
 
 
 async def _write_event(
@@ -124,10 +149,9 @@ async def _write_event(
         row = ScheduleEvent(id=new_id(), user_id=ctx.user_id, created_at=ctx.now)
         ctx.db.add(row)
     if sent & {"start_at", "end_at", "all_day"}:
-        row.start_at, row.end_at = _normalize_times(
-            inp.start_at, inp.end_at, inp.all_day, program_tz(program)
+        _set_span(
+            row, _span(inp.start_at, inp.end_at, inp.all_day, program_tz(program)), inp.all_day
         )
-        row.all_day = inp.all_day
     row.program_id = program.id
     row.course_id, row.term_id, row.type_code = course_id, term_id, type_code
     for name in ("title", "location", "note", "source_kind", "source_ref"):
@@ -142,7 +166,7 @@ async def create_event(ctx: Ctx, inp: EventCreateInput) -> OneOffEvent:
     row = await _write_event(ctx, program, inp)
     await ctx.db.flush()
     await announce(ctx, program.id, "schedule.event.created", {"event_id": row.id})
-    return event_out(row)
+    return event_out(row, program_tz(program))
 
 
 async def create_events(
@@ -185,7 +209,9 @@ async def create_events(
         await events.publish(ctx, "calendar.changed", {"program_id": program.id})
     unique = list({r.id: r for r in rows}.values())
     return EventCreateManyResult(
-        items=[event_out(r) for r in unique], created_ids=created, updated_ids=updated
+        items=[event_out(r, program_tz(program)) for r in unique],
+        created_ids=created,
+        updated_ids=updated,
     )
 
 
@@ -209,25 +235,25 @@ async def update_event(ctx: Ctx, inp: EventUpdateInput) -> OneOffEvent:
     for field in ("title", "course_id", "term_id", "type_code", "location", "note"):
         if field in sent:
             setattr(row, field, getattr(inp, field))
+    tz = program_tz(program)
     if sent & {"start_at", "end_at", "all_day"}:
         all_day = inp.all_day if inp.all_day is not None else row.all_day
-        start = inp.start_at or row.start_at
-        end = inp.end_at or row.end_at
+        was_start, was_end = event_moments(row, tz)
+        start = inp.start_at or was_start
+        end = inp.end_at or was_end
         if inp.start_at is not None and inp.end_at is None:
-            tz = program_tz(program)
             if all_day:  # keep the number of local days, which a DST change would shift
-                days = row.end_at.astimezone(tz).date() - row.start_at.astimezone(tz).date()
+                days = was_end.astimezone(tz).date() - was_start.astimezone(tz).date()
                 end = rules.local_midnight(_aware(start, tz).astimezone(tz).date() + days, tz)
             else:
-                end = _aware(start, tz) + (row.end_at - row.start_at)  # keep the duration
-        row.start_at, row.end_at = _normalize_times(start, end, all_day, program_tz(program))
-        row.all_day = all_day
+                end = _aware(start, tz) + (was_end - was_start)  # keep the duration
+        _set_span(row, _span(start, end, all_day, tz), all_day)
     row.updated_at = ctx.now
     await ctx.db.flush()
     await announce(
         ctx, program.id, "schedule.event.updated", {"event_id": row.id, "fields": sorted(sent)}
     )
-    return event_out(row)
+    return event_out(row, tz)
 
 
 async def delete_event(ctx: Ctx, event_id: str) -> None:

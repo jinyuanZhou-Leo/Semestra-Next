@@ -9,8 +9,7 @@ keeping a second one. This module is the only writer of that link."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
-from zoneinfo import ZoneInfo
+from datetime import date, time
 
 from sqlalchemy import select, tuple_
 
@@ -32,8 +31,8 @@ class AssessmentInfo:
     program_id: str
     title: str
     course_code: str | None
-    due_at: datetime | None
-    due_has_time: bool
+    due_date: date | None
+    due_time: time | None
     scored: bool = False  # graded or dropped
     source_kind: str | None = None
     source_ref: str | None = None
@@ -46,8 +45,8 @@ def _info(row: GradingAssessment, course: AcademicsCourse) -> AssessmentInfo:
         program_id=course.program_id,
         title=row.title,
         course_code=course.code or course.alias or course.title,
-        due_at=row.due_at,
-        due_has_time=row.due_has_time,
+        due_date=row.due_date,
+        due_time=row.due_time,
         # A dropped assessment counts as done: nothing is left to hand in for it.
         scored=row.score_percentage is not None or row.dropped,
         source_kind=row.source_kind,
@@ -106,7 +105,7 @@ async def sync(ctx: Ctx, assessment_ids: Sequence[str]) -> None:
     }
     same_source = await _same_source(ctx, list(infos.values()))
     lookups: dict[str, tuple[AcademicsProgram, service.TermLookup]] = {}
-    for program_id in {i.program_id for i in infos.values() if i.due_at is not None}:
+    for program_id in {i.program_id for i in infos.values() if i.due_date is not None}:
         program = await academics.get_program_row(ctx, program_id)
         course_ids = [i.course_id for i in infos.values() if i.program_id == program_id]
         lookups[program_id] = (program, await service.term_lookup(ctx, program, course_ids))
@@ -126,7 +125,7 @@ async def sync(ctx: Ctx, assessment_ids: Sequence[str]) -> None:
                 task = imported
                 task.assessment_id = info.id
                 changed.append("assessment_id")
-        if info is None or info.due_at is None:
+        if info is None or info.due_date is None:
             if task is not None:
                 await _drop(ctx, task)
             continue
@@ -165,10 +164,9 @@ async def _apply(
     program: AcademicsProgram,
     terms: service.TermLookup,
 ) -> None:
-    assert info.due_at is not None
-    local = info.due_at.astimezone(ZoneInfo(program.timezone))
-    due_date = local.date()
-    due_time = local.time().replace(tzinfo=None) if info.due_has_time else None
+    # The same date and time as the assessment's, both in the Program's zone (M03 §2).
+    assert info.due_date is not None
+    due_date, due_time = info.due_date, info.due_time
     title = rules.auto_title(info.course_code, info.title)
     if task is None:
         fields = TaskFields(

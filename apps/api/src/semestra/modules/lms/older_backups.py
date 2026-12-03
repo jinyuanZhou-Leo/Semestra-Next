@@ -536,6 +536,29 @@ def _settings_0064(settings: Row, archive: OlderArchive) -> Row:
     )
 
 
+def _0095(lms: Row, archive: OlderArchive) -> Row:
+    """An assessment's due date is a date and time in the Program's zone now, like a to-do's, so
+    its import record notes the zone the platform's due was read in, as a to-do's does: the
+    Program's at the time (as 0095)."""
+    academics = archive.payload("academics") or {}
+    zones = {p.get("id"): p.get("timezone") for p in _rows(academics, "programs")}
+    link_zone = {li.get("id"): zones.get(li.get("program_id")) for li in _rows(lms, "links")}
+    refs: list[Row] = []
+    for r in _rows(lms, "refs"):
+        snap = r.get("snapshot")
+        zone = link_zone.get(r.get("link_id"))
+        if (
+            r.get("target_kind") == "assessment"
+            and isinstance(snap, dict)
+            and snap.get("due_at")  # pyright: ignore[reportUnknownMemberType]
+            and "zone" not in snap
+            and isinstance(zone, str)
+        ):
+            r = {**r, "snapshot": {**snap, "zone": zone}}  # pyright: ignore[reportUnknownVariableType]
+        refs.append(r)
+    return {**lms, "refs": refs}
+
+
 register_reshape("0056", "lms", _0056)
 register_reshape("0057", "lms", _0057)
 register_reshape("0060", "lms", _0060)
@@ -546,5 +569,6 @@ register_reshape("0066", "files", _files_0066)
 register_reshape("0070", "lms", _0070)
 register_reshape("0070", "files", _files_0070)
 register_reshape("0072", "lms", _0072)
+register_reshape("0095", "lms", _0095)
 register_reshape("0060", "settings", _settings_0060)
 register_reshape("0064", "settings", _settings_0064)

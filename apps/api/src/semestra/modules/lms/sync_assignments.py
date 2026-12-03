@@ -85,14 +85,11 @@ FIELDS: dict[str, tuple[SyncField, ...]] = {
 # --- values ----------------------------------------------------------------------------------
 
 
-def _assessment_values(row: GradingAssessment, tz: ZoneInfo) -> dict[str, Any]:
+def _assessment_values(row: GradingAssessment) -> dict[str, Any]:
     due = None
-    if row.due_at is not None:
-        local = row.due_at.astimezone(tz)
-        time = (
-            local.time().replace(second=0, microsecond=0).isoformat() if row.due_has_time else None
-        )
-        due = {"date": local.date().isoformat(), "time": time}
+    if row.due_date is not None:
+        time = row.due_time.replace(second=0, microsecond=0).isoformat() if row.due_time else None
+        due = {"date": row.due_date.isoformat(), "time": time}
     if row.points_earned is not None and row.points_possible is not None:
         score: dict[str, float] | None = {
             "points_earned": row.points_earned,
@@ -142,7 +139,7 @@ async def local_values(
     out: dict[str, dict[str, Any]] = {}
     for ref in refs:
         if ref.target_kind == "assessment" and ref.target_id in assessments:
-            out[ref.id] = _assessment_values(assessments[ref.target_id], tz)
+            out[ref.id] = _assessment_values(assessments[ref.target_id])
         elif ref.target_kind == "task" and ref.target_id in tasks:
             out[ref.id] = _task_values(tasks[ref.target_id])
     return out
@@ -255,7 +252,7 @@ async def _follow(
                 snap[name] = None
                 conflicts.pop(name, None)
             case Action.AGREE:
-                advance(snap, ref.target_kind, name, platform[name], tz)
+                advance(snap, name, platform[name], tz)
                 conflicts.pop(name, None)
             case Action.KEEP:
                 # A question about a platform value since taken back has nothing left to ask.
@@ -279,7 +276,7 @@ async def _follow(
                     }
                     continue
                 applied.append(await _log(ctx, ref, name, mine, p, title))
-                advance(snap, ref.target_kind, name, platform[name], tz)
+                advance(snap, name, platform[name], tz)
                 conflicts.pop(name, None)
     if snap != ref.snapshot:
         ref.snapshot = snap
@@ -705,7 +702,7 @@ async def answer(ctx: Ctx, ref_id: str, name: str, choice: str) -> str:
             await write(ctx, ref, name, conflict["value"])
             await _log(ctx, ref, name, local.get(name), conflict["value"], title)
         snap = dict(ref.snapshot)
-        advance(snap, ref.target_kind, name, conflict["raw"], tz)
+        advance(snap, name, conflict["raw"], tz)
         ref.snapshot = snap
         ref.conflicts = {f: c for f, c in ref.conflicts.items() if f != name}
     else:

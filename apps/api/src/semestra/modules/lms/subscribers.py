@@ -10,8 +10,8 @@ from semestra.modules.lms.sync import UPDATED
 FOLLOWED = {
     "assessment": {
         "title",
-        "due_at",
-        "due_has_time",
+        "due_date",
+        "due_time",
         "weight",
         "score_percentage",
         "points_earned",

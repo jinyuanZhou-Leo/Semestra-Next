@@ -935,6 +935,28 @@ async def test_assessment_changes_follow_through(app: FastAPI, api: Api, user: U
     assert await api.titles(pid) == []
 
 
+async def test_a_new_time_zone_keeps_the_days_and_times_deadlines_read_as(api: Api):
+    """A deadline is a date (and time) in the Program's zone: moving the Program to another zone
+    (a student going home) keeps the assessment and its to-do on the same day and time."""
+    s = await api.setup()
+    pid, aps = s["program"], s["courses"]["aps"]
+    await assessment(api, aps, "Essay", due_date="2026-02-10")
+    await assessment(api, aps, "Quiz", due_date="2026-02-11", due_time="09:00")
+    await api.call("PATCH", f"/programs/{pid}", json={"timezone": "Asia/Shanghai"})
+    page = await api.call("GET", f"/courses/{aps}/assessments")
+    essay, quiz = (next(a for a in page["items"] if a["title"] == t) for t in ("Essay", "Quiz"))
+    assert (essay["due_date"], essay["due_time"]) == ("2026-02-10", None)
+    assert (quiz["due_date"], quiz["due_time"]) == ("2026-02-11", "09:00:00")
+    # Its moment is read in the new zone: 09:00 in Shanghai.
+    assert quiz["due_at"] == "2026-02-11T01:00:00Z"
+    tasks = {t["title"]: t for t in (await api.call("GET", f"/programs/{pid}/tasks"))["items"]}
+    assert (tasks["APS105H1 · Essay"]["due_date"], tasks["APS105H1 · Essay"]["due_time"]) == (
+        "2026-02-10",
+        None,
+    )
+    assert tasks["APS105H1 · Quiz"]["due_time"] == "09:00:00"
+
+
 async def test_assessment_due_dates_reach_the_calendar_through_their_tasks(
     app: FastAPI, api: Api, user: UserHandle
 ):

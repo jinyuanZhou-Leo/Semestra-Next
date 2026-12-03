@@ -644,6 +644,8 @@ test('saving a multi-day all-day event keeps its last day', async () => {
     start_at: '2026-10-01T04:00:00Z',
     end_at: '2026-10-04T04:00:00Z',
     all_day: true,
+    start_date: '2026-10-01',
+    end_date: '2026-10-03',
     location: null,
     note: null,
     source_kind: null,

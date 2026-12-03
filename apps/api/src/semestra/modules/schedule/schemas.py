@@ -334,9 +334,20 @@ class OneOffEvent(BaseModel):
     course_id: str | None
     type_code: str | None
     title: str
-    start_at: datetime
-    end_at: datetime
+    start_at: datetime = Field(
+        description="Start (UTC); for an all-day event, its first day's midnight in the "
+        "Program's time zone"
+    )
+    end_at: datetime = Field(
+        description="End (UTC); for an all-day event, the midnight after its last day"
+    )
     all_day: bool
+    start_date: date | None = Field(
+        description="An all-day event's first day in the Program's time zone; null when timed"
+    )
+    end_date: date | None = Field(
+        description="An all-day event's last day (included); null when timed"
+    )
     location: str | None
     note: str | None
     source_kind: str | None

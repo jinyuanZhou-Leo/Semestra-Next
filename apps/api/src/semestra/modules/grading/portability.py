@@ -1,10 +1,14 @@
 """M13 export/import adapter: grade scales, course results, categories and assessments.
 
 Version 2 names a scale's switch `hide_grades` (it hides every grade figure, migration 0047);
-version 1 (up to 2.0 beta) called it `hide_gpa`, and `_v1_to_v2` renames it.
+version 1 (up to 2.0 beta) called it `hide_gpa`, and `_v1_to_v2` renames it. Backups made before
+migration 0095 keep an assessment's deadline as a moment (`due_at`, `due_has_time`); `_0095`
+reads it as a date and time in its Program's zone, as the migration does.
 """
 
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from semestra.modules.grading.models import (
     GradingAssessment,
@@ -13,7 +17,7 @@ from semestra.modules.grading.models import (
     GradingScale,
 )
 from semestra.modules.portability import Table, table_adapter
-from semestra.modules.portability.registry import OlderArchive
+from semestra.modules.portability.registry import OlderArchive, register_reshape
 
 
 def _v1_to_v2(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
@@ -27,6 +31,61 @@ def _v1_to_v2(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
         for scale in payload.get("scales") or []
     ]
     return {**payload, "scales": scales}
+
+
+def _zone(name: Any) -> ZoneInfo:
+    try:
+        return ZoneInfo(str(name))
+    except ZoneInfoNotFoundError, ValueError:
+        return ZoneInfo("UTC")
+
+
+def course_zones(archive: OlderArchive) -> dict[str, ZoneInfo]:
+    """Each course's Program's time zone in the archive, by course id."""
+    academics = archive.payload("academics") or {}
+    programs = {
+        p.get("id"): _zone(p.get("timezone"))
+        for p in academics.get("programs") or []
+        if isinstance(p, dict)
+    }
+    return {
+        c["id"]: programs.get(c.get("program_id"), ZoneInfo("UTC"))
+        for c in academics.get("courses") or []
+        if isinstance(c, dict) and c.get("id")
+    }
+
+
+def local_due(raw: Any, has_time: bool, zone: ZoneInfo) -> tuple[str | None, str | None]:
+    """A deadline kept as a moment, as the date and time it reads as in `zone` (ISO strings):
+    a date-only one was stored as 23:59 of its day there."""
+    if not isinstance(raw, str) or not raw:
+        return None, None
+    try:
+        local = datetime.fromisoformat(raw).astimezone(zone)
+    except ValueError:
+        return None, None
+    clock = local.time().replace(second=0, microsecond=0, tzinfo=None)
+    return local.date().isoformat(), clock.isoformat() if has_time else None
+
+
+def _0095(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    zones = course_zones(archive)
+    assessments: list[Any] = []
+    for a in payload.get("assessments") or []:
+        if isinstance(a, dict) and "due_at" in a:
+            rest: dict[str, Any] = {
+                k: v
+                for k, v in a.items()  # pyright: ignore[reportUnknownVariableType]
+                if k not in ("due_at", "due_has_time")
+            }
+            zone = zones.get(str(rest.get("course_id")), ZoneInfo("UTC"))
+            day, clock = local_due(a.get("due_at"), bool(a.get("due_has_time")), zone)  # pyright: ignore[reportUnknownArgumentType, reportUnknownMemberType]
+            a = {**rest, "due_date": day, "due_time": clock}
+        assessments.append(a)
+    return {**payload, "assessments": assessments}
+
+
+register_reshape("0095", "grading", _0095)
 
 
 ADAPTER = table_adapter(

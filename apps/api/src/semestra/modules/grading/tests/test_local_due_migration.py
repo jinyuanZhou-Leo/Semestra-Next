@@ -1,0 +1,107 @@
+"""Upgrading to local deadlines (migration 0095): an assessment's deadline and an all-day event's
+days are read once in their Program's zone, and an assessment's import record notes that zone."""
+
+import json
+import sqlite3
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+
+from semestra.testing import API_DIR
+
+STAMP = "'2026-01-01 00:00:00.000000'"
+
+
+def test_deadlines_and_all_day_events_keep_the_days_they_read_as(tmp_path: Path):
+    path = tmp_path / "m.db"
+    cfg = Config(str(API_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(API_DIR / "migrations"))
+    cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
+    command.upgrade(cfg, "0093")
+    db = sqlite3.connect(path)  # foreign keys are off: only the rows read are needed
+    db.execute(
+        "INSERT INTO academics_programs (id, name, timezone, default_course_credits, "
+        "subject_colors, sort_order, user_id, created_at, updated_at) VALUES "
+        f"('p', 'P', 'America/Toronto', 0.5, '{{}}', 0, 'u', {STAMP}, {STAMP})"
+    )
+    db.execute(
+        "INSERT INTO academics_courses (id, program_id, title, subject_code, credits, "
+        "include_in_gpa, instructors, planned_terms, sort_order, user_id, created_at, updated_at) "
+        f"VALUES ('c', 'p', 'C', 'MAT', 0.5, 1, '[]', 1, 0, 'u', {STAMP}, {STAMP})"
+    )
+    # Nov 20 by the end of the day (23:59 Toronto), and Nov 20 at 10:00 Toronto.
+    for aid, due, has_time in (
+        ("day", "2026-11-21 04:59:00.000000", 0),
+        ("timed", "2026-11-20 15:00:00.000000", 1),
+        ("none", None, 0),
+    ):
+        db.execute(
+            "INSERT INTO grading_assessments (id, course_id, title, due_at, due_has_time, weight, "
+            "dropped, position, user_id, created_at, updated_at) VALUES "
+            f"(?, 'c', 'A', ?, ?, 0, 0, 0, 'u', {STAMP}, {STAMP})",
+            (aid, due, has_time),
+        )
+    # Reading week, Feb 16 to 20: from midnight Toronto to the midnight after the 20th.
+    for eid, start, end, all_day in (
+        ("week", "2026-02-16 05:00:00.000000", "2026-02-21 05:00:00.000000", 1),
+        ("exam", "2026-02-10 14:00:00.000000", "2026-02-10 16:00:00.000000", 0),
+    ):
+        db.execute(
+            "INSERT INTO schedule_events (id, program_id, title, start_at, end_at, all_day, "
+            f"user_id, created_at, updated_at) VALUES (?, 'p', 'E', ?, ?, ?, 'u', {STAMP}, {STAMP})",
+            (eid, start, end, all_day),
+        )
+    db.execute(
+        "INSERT INTO lms_course_links (id, course_id, program_id, connection_id, "
+        "external_course_id, sync_enabled, user_id, created_at, updated_at, area_reads, "
+        f"sync_problems) VALUES ('l', 'c', 'p', 'x', '1', 1, 'u', {STAMP}, {STAMP}, '{{}}', '{{}}')"
+    )
+    due = {"due_at": "2026-11-21T04:59:59Z", "title": "A"}
+    for rid, kind, snap in (
+        ("a", "assessment", due),
+        ("t", "task", {**due, "zone": "Asia/Shanghai"}),
+        ("bound", "assessment", {"due_at": None, "title": "A"}),
+    ):
+        db.execute(
+            "INSERT INTO lms_imported_refs (id, link_id, external_id, target_kind, snapshot, "
+            "user_id, conflicts) VALUES (?, 'l', ?, ?, ?, 'u', '{}')",
+            (rid, rid, kind, json.dumps(snap)),
+        )
+    db.commit()
+    db.close()
+
+    command.upgrade(cfg, "0095")
+    db = sqlite3.connect(path)
+    dues = {
+        r[0]: (r[1], r[2])
+        for r in db.execute("SELECT id, due_date, due_time FROM grading_assessments")
+    }
+    assert dues["day"] == ("2026-11-20", None)
+    assert dues["timed"][0] == "2026-11-20"
+    assert dues["timed"][1].startswith("10:00:00")
+    assert dues["none"] == (None, None)
+    spans = {
+        r[0]: r[1:]
+        for r in db.execute(
+            "SELECT id, start_at, end_at, start_date, end_date FROM schedule_events"
+        )
+    }
+    assert spans["week"] == (None, None, "2026-02-16", "2026-02-20")
+    assert spans["exam"][2:] == (None, None)
+    assert spans["exam"][0] is not None
+    snaps = {
+        r[0]: json.loads(r[1]) for r in db.execute("SELECT id, snapshot FROM lms_imported_refs")
+    }
+    assert snaps["a"]["zone"] == "America/Toronto"
+    assert snaps["t"]["zone"] == "Asia/Shanghai"  # a to-do's own stays
+    assert "zone" not in snaps["bound"]  # nothing taken from the platform yet
+    db.close()
+
+    command.downgrade(cfg, "0093")
+    db = sqlite3.connect(path)
+    back = dict(db.execute("SELECT id, due_at FROM grading_assessments"))
+    assert back["day"].startswith("2026-11-21 04:59")
+    assert dict(db.execute("SELECT id, start_at FROM schedule_events"))["week"].startswith(
+        "2026-02-16 05:00"
+    )
