@@ -44,7 +44,7 @@
       "name": "academics__course__set_terms",
       "capability": "academics.course.set_terms",
       "module": "academics",
-      "effect": "write",
+      "effect": "destructive",
       "summary": "Set which terms a course runs in (consecutive terms for a year-long course).",
       "plugin_id": null
     },

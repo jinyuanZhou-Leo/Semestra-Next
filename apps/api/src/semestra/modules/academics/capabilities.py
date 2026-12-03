@@ -372,7 +372,7 @@ async def course_update(ctx: Ctx, inp: CourseUpdateInput) -> Course:
 
 @capability(
     name="academics.course.preview_set_terms",
-    summary="What changing a course's terms would delete: its schedule in the terms it leaves.",
+    summary="What changing a course's terms would delete: its schedule outside kept terms.",
     description="Shown to the user before academics.course.set_terms removes a term.",
     effect="read",
     http=Http("POST", "/courses/{course_id}/terms:preview"),
@@ -387,9 +387,11 @@ async def course_preview_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> Course
     name="academics.course.set_terms",
     summary="Set which terms a course runs in (consecutive terms for a year-long course).",
     description="""Replaces the course's terms. They must belong to its Program and be next to each
-other in time. Leaving a term deletes the course's schedule there (sections, class times, class
-changes); the confirmation shows how much.""",
-    effect="write",
+other in time. Irreversible when it removes a term: the course's schedule there (sections, class
+times, cancellations and moves) is deleted; the confirmation shows how much.""",
+    # Destructive whatever the arguments: removing a term deletes, and asking first for every call
+    # is the one rule every gate (Sem's auto-approve, MCP, routines) can follow.
+    effect="destructive",
     http=Http("PUT", "/courses/{course_id}/terms"),
     preview=service.preview_course_set_terms,
     tags=TAGS,

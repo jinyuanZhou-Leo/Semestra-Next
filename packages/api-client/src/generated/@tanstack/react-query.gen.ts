@@ -828,7 +828,7 @@ export const academicsCourseUpdateMutation = (options?: Partial<Options<Academic
 };
 
 /**
- * What changing a course's terms would delete: its schedule in the terms it leaves.
+ * What changing a course's terms would delete: its schedule outside kept terms.
  *
  * Shown to the user before academics.course.set_terms removes a term.
  */
@@ -850,8 +850,8 @@ export const academicsCoursePreviewSetTermsMutation = (options?: Partial<Options
  * Set which terms a course runs in (consecutive terms for a year-long course).
  *
  * Replaces the course's terms. They must belong to its Program and be next to each
- * other in time. Leaving a term deletes the course's schedule there (sections, class times, class
- * changes); the confirmation shows how much.
+ * other in time. Irreversible when it removes a term: the course's schedule there (sections, class
+ * times, cancellations and moves) is deleted; the confirmation shows how much.
  */
 export const academicsCourseSetTermsMutation = (options?: Partial<Options<AcademicsCourseSetTermsData>>): UseMutationOptions<AcademicsCourseSetTermsResponse, AcademicsCourseSetTermsError, Options<AcademicsCourseSetTermsData>> => {
     const mutationOptions: UseMutationOptions<AcademicsCourseSetTermsResponse, AcademicsCourseSetTermsError, Options<AcademicsCourseSetTermsData>> = {

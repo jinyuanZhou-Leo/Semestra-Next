@@ -203,32 +203,35 @@ async def preview_term_delete(ctx: Ctx, inp: TermRef) -> dict[str, Any]:
 
 
 async def preview_course_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> dict[str, Any]:
-    """The course's terms before → after, by name and in the Program's order, and what it has in
-    the terms it leaves (deleted with them; the same counts as `preview_set_terms`)."""
+    """The course's terms before → after, by name and in the Program's order, and what leaving
+    terms deletes (the same counts as `preview_set_terms`)."""
     course = await get_course_row(ctx, inp.course_id)
     terms = await program_terms(ctx, course.program_id)
     current = (await _links(ctx, [course.id])).get(course.id, set())
-    wanted = set(inp.term_ids)
+    preview = await preview_set_terms(ctx, inp)
     changes: list[dict[str, Any]] = [
         {
             "field": "terms",
             "before": [t.name for t in terms if t.id in current],
-            "after": [t.name for t in terms if t.id in wanted],
+            "after": [t.name for t in terms if t.id in inp.term_ids],
         }
     ]
-    if deleted := await term_usage(ctx, course.id, sorted(current - wanted)):
-        changes.append({"field": "term_usage", "after": [u.model_dump() for u in deleted]})
+    if preview.deleted:
+        changes.append({"field": "term_usage", "after": [u.model_dump() for u in preview.deleted]})
     return {"target": course.code or course.title, "changes": changes}
 
 
 async def preview_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> CourseTermsPreview:
+    """What `set_course_terms` would delete: only a change that leaves a term deletes, and then
+    everything of the course outside the terms it keeps (`academics.course.terms_removing`)."""
     course = await get_course_row(ctx, inp.course_id)
     current = (await _links(ctx, [course.id])).get(course.id, set())
     order = [t.id for t in await program_terms(ctx, course.program_id)]
-    removed = [t for t in order if t in current - set(inp.term_ids)]
-    return CourseTermsPreview(
-        removed_term_ids=removed, deleted=await term_usage(ctx, course.id, removed)
-    )
+    wanted = set(inp.term_ids)
+    removed = [t for t in order if t in current - wanted]
+    kept = [t for t in order if t in wanted]
+    deleted = await term_usage(ctx, course.id, kept) if removed else []
+    return CourseTermsPreview(removed_term_ids=removed, deleted=deleted)
 
 
 async def preview_course_delete(ctx: Ctx, inp: CourseRef) -> dict[str, Any]:
@@ -1016,26 +1019,29 @@ def register_course_source(name: str, linked: CourseSources) -> None:
     _course_sources[name] = linked
 
 
-# Other modules say what a course has in some of its terms (M04: its sections there), which goes
-# when the course leaves them (`academics.course.terms_removing`): counts by kind, zeros left out.
+# Other modules say what of a course goes when it leaves terms (M04: its sections, class times
+# and class changes there), counted by the same rule their `academics.course.terms_removing`
+# subscriber deletes by: everything of the course outside the terms it keeps. Each kind has the
+# texts `term_usage_<name>_<kind>` and `..._one` in the web app's messages (a test checks).
 TermUsageCount = Callable[[Ctx, str, list[str]], Awaitable[dict[str, int]]]
-_term_usage: dict[str, TermUsageCount] = {}
+_term_usage: dict[str, tuple[tuple[str, ...], TermUsageCount]] = {}
 
 
-def register_term_usage(name: str, count: TermUsageCount) -> None:
-    """`count(ctx, course_id, term_ids)` returns how many of each kind the course has there."""
-    _term_usage[name] = count
+def register_term_usage(name: str, kinds: tuple[str, ...], count: TermUsageCount) -> None:
+    """`count(ctx, course_id, kept_term_ids)` returns how many of each of `kinds` would go."""
+    _term_usage[name] = (kinds, count)
 
 
-async def term_usage(ctx: Ctx, course_id: str, term_ids: list[str]) -> list[TermUsage]:
-    if not term_ids:
-        return []
-    return [
-        TermUsage(kind=f"{name}.{kind}", count=count)
-        for name in sorted(_term_usage)
-        for kind, count in (await _term_usage[name](ctx, course_id, term_ids)).items()
-        if count
-    ]
+def term_usage_kinds() -> list[str]:
+    return [f"{name}.{kind}" for name, (kinds, _) in sorted(_term_usage.items()) for kind in kinds]
+
+
+async def term_usage(ctx: Ctx, course_id: str, kept_term_ids: list[str]) -> list[TermUsage]:
+    out: list[TermUsage] = []
+    for name, (kinds, count) in sorted(_term_usage.items()):
+        counts = await count(ctx, course_id, kept_term_ids)
+        out += [TermUsage(kind=f"{name}.{k}", count=counts[k]) for k in kinds if counts.get(k)]
+    return out
 
 
 async def _sources(ctx: Ctx, course_ids: list[str]) -> dict[str, list[str]]:

@@ -2106,7 +2106,7 @@
         "tags": [
           "academics"
         ],
-        "summary": "What changing a course's terms would delete: its schedule in the terms it leaves.",
+        "summary": "What changing a course's terms would delete: its schedule outside kept terms.",
         "description": "Shown to the user before academics.course.set_terms removes a term.",
         "operationId": "academicsCoursePreviewSetTerms",
         "security": [
@@ -2170,7 +2170,7 @@
           "academics"
         ],
         "summary": "Set which terms a course runs in (consecutive terms for a year-long course).",
-        "description": "Replaces the course's terms. They must belong to its Program and be next to each\nother in time. Leaving a term deletes the course's schedule there (sections, class times, class\nchanges); the confirmation shows how much.",
+        "description": "Replaces the course's terms. They must belong to its Program and be next to each\nother in time. Irreversible when it removes a term: the course's schedule there (sections, class\ntimes, cancellations and moves) is deleted; the confirmation shows how much.",
         "operationId": "academicsCourseSetTerms",
         "security": [
           {

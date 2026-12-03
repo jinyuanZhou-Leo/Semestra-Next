@@ -7,13 +7,14 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from icalendar import Calendar
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from semestra.core.capability import registry
 from semestra.core.context import Ctx, system_ctx
 from semestra.core.errors import AppError
 from semestra.core.events import Event, events
 from semestra.modules.academics import service as academics
+from semestra.modules.academics.models import AcademicsCourseTerm
 from semestra.modules.academics.schemas import CourseSetTermsInput
 from semestra.modules.auth.models import AuthRateLimit
 from semestra.testing import Clock, MakeUser, UserHandle, collect_events
@@ -671,7 +672,7 @@ async def test_cleanup_on_course_and_term_changes(api: Api, app: FastAPI):
         m["type"] for m in pushed
     }
     async with system_ctx(app.state, user_id) as ctx:
-        assert await academics.term_usage(ctx, course_id, [summer_id]) == []
+        assert await academics.term_usage(ctx, course_id, [term_id]) == []
     sections = (await api.call("GET", f"/courses/{course_id}/sections"))["items"]
     assert [s["term_id"] for s in sections] == [term_id]
     quiz = await api.call("PATCH", f"/events/{summer_exam['id']}", json={"title": "Quiz"})
@@ -990,6 +991,43 @@ async def test_a_repeated_import_keeps_hidden_sections_and_does_not_duplicate_ev
     assert [(e["title"], e["location"]) for e in events] == [("Midterm", "EX 100")]
     one = await api.call("GET", f"/events/{made['created_ids'][0]}")
     assert (one["location"], one["note"]) == ("EX 100", "Bring a calculator")
+
+
+async def test_the_confirmation_counts_what_leaving_a_term_deletes_by_the_same_rule(
+    api: Api, app: FastAPI
+):
+    program_id, term_id, course_id = await api.setup()
+    user_id = (await api.call("GET", "/account/me"))["id"]
+    terms = [term_id]
+    for name, start, end in (
+        ("Summer", "2026-05-11", "2026-08-14"),
+        ("Fall", "2026-09-08", "2026-12-18"),
+    ):
+        made = await api.call(
+            "POST",
+            f"/programs/{program_id}/terms",
+            json={"name": name, "start_date": start, "end_date": end},
+        )
+        terms.append(made["term"]["id"])
+    winter, summer, fall = terms
+    await api.call("PUT", f"/courses/{course_id}/terms", json={"term_ids": terms})
+    await api.meeting(course_id, summer)
+    await api.meeting(course_id, fall)
+    # A section left in a term the course is no longer in (what the old after-commit clean-up
+    # could leave behind) goes with the next change that leaves a term, and is counted first.
+    async with system_ctx(app.state, user_id) as ctx:
+        await ctx.db.execute(
+            delete(AcademicsCourseTerm).where(
+                AcademicsCourseTerm.course_id == course_id, AcademicsCourseTerm.term_id == fall
+            )
+        )
+        await ctx.db.commit()
+    leave = {"term_ids": [winter]}
+    preview = await api.call("POST", f"/courses/{course_id}/terms:preview", json=leave)
+    assert preview["removed_term_ids"] == [summer]
+    assert {"kind": "schedule.meetings", "count": 2} in preview["deleted"]
+    await api.call("PUT", f"/courses/{course_id}/terms", json=leave)
+    assert (await api.call("GET", f"/courses/{course_id}/sections"))["items"] == []
 
 
 async def test_deleting_a_term_keeps_the_events_of_courses_that_stay(api: Api):

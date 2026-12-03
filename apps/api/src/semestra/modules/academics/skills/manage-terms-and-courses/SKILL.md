@@ -57,7 +57,8 @@ returns every term with its dates and breaks and marks the current one (`is_curr
 - Course fields: `academics.course.update`. A subject's color for all its courses:
   `academics.program.set_subject_color`.
 - Make a course year-long or move it: `academics.course.set_terms` with all its terms, which must
-  be consecutive terms of the Program.
+  be consecutive terms of the Program. Removing a term deletes the course's schedule in it; say so
+  in one sentence before asking.
 
 **Deleting** (cannot be undone). Tell the user in one sentence what goes with it. For a term,
 get the counts from `academics.term.preview_delete` first (courses deleted, year-long courses kept). Deleting a

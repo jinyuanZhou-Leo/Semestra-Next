@@ -647,7 +647,7 @@ export const academicsCourseUpdate = <ThrowOnError extends boolean = false>(opti
 });
 
 /**
- * What changing a course's terms would delete: its schedule in the terms it leaves.
+ * What changing a course's terms would delete: its schedule outside kept terms.
  *
  * Shown to the user before academics.course.set_terms removes a term.
  */
@@ -673,8 +673,8 @@ export const academicsCoursePreviewSetTerms = <ThrowOnError extends boolean = fa
  * Set which terms a course runs in (consecutive terms for a year-long course).
  *
  * Replaces the course's terms. They must belong to its Program and be next to each
- * other in time. Leaving a term deletes the course's schedule there (sections, class times, class
- * changes); the confirmation shows how much.
+ * other in time. Irreversible when it removes a term: the course's schedule there (sections, class
+ * times, cancellations and moves) is deleted; the confirmation shows how much.
  */
 export const academicsCourseSetTerms = <ThrowOnError extends boolean = false>(options: Options<AcademicsCourseSetTermsData, ThrowOnError>): RequestResult<AcademicsCourseSetTermsResponses, AcademicsCourseSetTermsErrors, ThrowOnError> => (options.client ?? client).put<AcademicsCourseSetTermsResponses, AcademicsCourseSetTermsErrors, ThrowOnError>({
     security: [

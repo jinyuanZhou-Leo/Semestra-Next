@@ -1,27 +1,20 @@
 import type { TermUsage } from '@semestra/api-client'
 import { intl } from '@/lib/format'
-import { m } from '@/paraglide/messages'
+import { termUsageMessages } from '@/lib/message-groups/term-usage.gen'
 import { getLocale } from '@/paraglide/runtime'
 
-/** Words for what a course has in a term (`academics.course.preview_set_terms`), by kind. */
-const KINDS: Record<string, (count: number) => string> = {
-  'schedule.sections': (count) =>
-    count === 1
-      ? m.academics_term_usage_sections_one()
-      : m.academics_term_usage_sections({ count }),
-  'schedule.meetings': (count) =>
-    count === 1
-      ? m.academics_term_usage_meetings_one()
-      : m.academics_term_usage_meetings({ count }),
-  'schedule.exceptions': (count) =>
-    count === 1
-      ? m.academics_term_usage_exceptions_one()
-      : m.academics_term_usage_exceptions({ count }),
+/** "3 class times": one kind of what leaving terms deletes (`academics.course.preview_set_terms`),
+ * from `term_usage_<module>_<kind>` and `..._one`, which the backend checks every registered
+ * kind has. */
+function usageText({ kind, count }: TermUsage): string {
+  const key = `term_usage_${kind.replaceAll('.', '_')}`
+  const text = termUsageMessages[count === 1 ? `${key}_one` : key]
+  return text ? text({ count }) : `${kind}: ${count}`
 }
 
 /** "2 sections, 5 class times and 1 cancelled or moved class". */
 export function termUsageText(usage: readonly TermUsage[]): string {
-  return listText(usage.flatMap((u) => KINDS[u.kind]?.(u.count) ?? []))
+  return listText(usage.map(usageText))
 }
 
 /** Names in a sentence: "A, B and C"; in Chinese "A、B、C", which keeps the spaces around Latin
