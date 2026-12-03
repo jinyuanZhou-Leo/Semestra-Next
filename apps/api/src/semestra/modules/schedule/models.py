@@ -124,12 +124,21 @@ class ScheduleMeetingException(Base, OwnedMixin):
 
 
 class ScheduleEvent(Base, OwnedMixin, TimestampMixin):
-    """A one-off event: an exam, a make-up class or a single extra office hour."""
+    """A one-off event: an exam, a make-up class or a single extra office hour. A timed one
+    spans two moments (`start_at`, `end_at`); an all-day one whole days in the Program's zone
+    (`start_date` to `end_date`, both included), which stay those days when the zone changes."""
 
     __tablename__ = "schedule_events"
     __table_args__ = (
-        CheckConstraint("start_at <= end_at", name="ck_schedule_events_times"),
+        CheckConstraint(
+            "(all_day = 0 AND start_at IS NOT NULL AND end_at IS NOT NULL AND start_at <= end_at"
+            " AND start_date IS NULL AND end_date IS NULL)"
+            " OR (all_day = 1 AND start_date IS NOT NULL AND end_date IS NOT NULL"
+            " AND start_date <= end_date AND start_at IS NULL AND end_at IS NULL)",
+            name="ck_schedule_events_times",
+        ),
         Index("ix_schedule_events_program_start", "program_id", "start_at"),
+        Index("ix_schedule_events_program_start_date", "program_id", "start_date"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
@@ -144,8 +153,10 @@ class ScheduleEvent(Base, OwnedMixin, TimestampMixin):
     )
     type_code: Mapped[str | None] = mapped_column(String, default=None)
     title: Mapped[str] = mapped_column(String)
-    start_at: Mapped[datetime] = mapped_column(UTCDateTime)
-    end_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    start_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+    end_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+    start_date: Mapped[date | None] = mapped_column(Date, default=None)
+    end_date: Mapped[date | None] = mapped_column(Date, default=None)
     all_day: Mapped[bool] = mapped_column(Boolean, default=False)
     location: Mapped[str | None] = mapped_column(String, default=None)
     note: Mapped[str | None] = mapped_column(String, default=None)

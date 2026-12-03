@@ -66,5 +66,6 @@ the user is not in with `schedule.meeting.set_enabled` (`enabled: false`), passi
 of those sections, rather than deleting them.
 
 **One-off events.** `schedule.event.create_many` with the course when it belongs to one. Times without
-an offset are read in the Program's time zone; use `all_day` for whole days.
+an offset are read in the Program's time zone. For whole days set `all_day` and give the first
+and last day as `start_date` and `end_date` (no times); a timed event takes `start_at` and `end_at`.
 `schedule.event.update` and `schedule.event.delete` take the event id.

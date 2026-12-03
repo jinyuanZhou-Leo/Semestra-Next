@@ -42,21 +42,24 @@ from semestra.modules.grading.service.categories import get_category
 from semestra.modules.grading.service.common import program_courses, reject_nulls
 from semestra.modules.grading.service.courses import course_and_program, ensure_course_setup
 
+END_OF_DAY = time(23, 59)
+"""When a deadline with only a date is due: the end of that day."""
 
-def _local(due_at: datetime, tz: str) -> datetime:
-    return due_at.astimezone(ZoneInfo(tz))
+
+def due_instant(due_date: date | None, due_time: time | None, tz: str) -> datetime | None:
+    """The moment a deadline falls on in the Program's zone now (UTC): what is sorted and
+    compared with the clock. Derived, never stored (M03 §2)."""
+    if due_date is None:
+        return None
+    return datetime.combine(due_date, due_time or END_OF_DAY, tzinfo=ZoneInfo(tz)).astimezone(UTC)
 
 
 def assessment_out(row: models.GradingAssessment, tz: str) -> Assessment:
-    local = _local(row.due_at, tz) if row.due_at is not None else None
     status = "graded" if row.score_percentage is not None else "pending"
     return Assessment.model_validate(
         {
             **{c.key: getattr(row, c.key) for c in row.__table__.columns},
-            "due_date": local.date() if local else None,
-            "due_time": local.time().replace(second=0, microsecond=0)
-            if local and row.due_has_time
-            else None,
+            "due_at": due_instant(row.due_date, row.due_time, tz),
             "status": status,
         }
     )
@@ -126,19 +129,16 @@ async def _get_assessment(ctx: Ctx, assessment_id: str) -> models.GradingAssessm
 
 def _resolve_due(
     tz: str, due_at: datetime | None, due_date: date | None, due_time: time | None
-) -> tuple[datetime | None, bool]:
-    """The stored deadline (UTC) and whether it has a time of day (M03 §2).
-
-    A date without a time means "by the end of that day", stored as 23:59 local time.
-    """
-    zone = ZoneInfo(tz)
+) -> tuple[date | None, time | None]:
+    """The stored deadline: a date and an optional time in the Program's zone (M03 §2). An exact
+    moment (`due_at`, an import's) is read in the Program's zone once, here."""
     if due_at is not None:
-        aware = due_at if due_at.tzinfo is not None else due_at.replace(tzinfo=zone)
-        return aware.astimezone(UTC), True
+        aware = due_at if due_at.tzinfo is not None else due_at.replace(tzinfo=ZoneInfo(tz))
+        local = aware.astimezone(ZoneInfo(tz))
+        return local.date(), local.time().replace(second=0, microsecond=0, tzinfo=None)
     if due_date is None:
-        return None, False
-    local = datetime.combine(due_date, due_time or time(23, 59), tzinfo=zone)
-    return local.astimezone(UTC), due_time is not None
+        return None, None
+    return due_date, due_time.replace(second=0, microsecond=0) if due_time else None
 
 
 async def _check_category(ctx: Ctx, course_id: str, category_id: str | None) -> None:
@@ -176,7 +176,7 @@ async def _next_position(ctx: Ctx, course_id: str) -> int:
 def _new_assessment(
     ctx: Ctx, course_id: str, tz: str, fields: AssessmentFields, position: int
 ) -> models.GradingAssessment:
-    due_at, has_time = _resolve_due(tz, fields.due_at, fields.due_date, fields.due_time)
+    due_date, due_time = _resolve_due(tz, fields.due_at, fields.due_date, fields.due_time)
     percentage, earned, possible = _score_fields(
         fields.points_earned, fields.points_possible, fields.score_percentage
     )
@@ -186,8 +186,8 @@ def _new_assessment(
         course_id=course_id,
         category_id=fields.category_id,
         title=fields.title.strip(),
-        due_at=due_at,
-        due_has_time=has_time,
+        due_date=due_date,
+        due_time=due_time,
         weight=fields.weight,
         score_percentage=percentage,
         points_earned=earned,
@@ -274,8 +274,8 @@ async def create_assessments(
             known[(item.source_kind, item.source_ref)] = row.id
     await ctx.db.flush()
     if created:
-        dated = any(r.due_at is not None for r in created)
-        await _announce(ctx, "created", created, program.id, ["due_at"] if dated else [])
+        dated = any(r.due_date is not None for r in created)
+        await _announce(ctx, "created", created, program.id, ["due_date"] if dated else [])
     return AssessmentCreateManyResult(
         created=[assessment_out(r, program.timezone) for r in created], skipped=skipped
     )
@@ -346,8 +346,8 @@ async def update_assessment(ctx: Ctx, inp: AssessmentUpdateInput) -> Assessment:
         for k in (
             "title",
             "category_id",
-            "due_at",
-            "due_has_time",
+            "due_date",
+            "due_time",
             "weight",
             "score_percentage",
             "points_earned",
@@ -369,7 +369,7 @@ async def update_assessment(ctx: Ctx, inp: AssessmentUpdateInput) -> Assessment:
         row.note = inp.note
 
     if sent & {"due_at", "due_date", "due_time"}:
-        row.due_at, row.due_has_time = _updated_due(row, inp, sent, tz)
+        row.due_date, row.due_time = _updated_due(row, inp, sent, tz)
 
     if sent & {"score_percentage", "points_earned", "points_possible"}:
         row.score_percentage, row.points_earned, row.points_possible = _updated_score(
@@ -412,17 +412,13 @@ def _updated_score(
 
 def _updated_due(
     row: models.GradingAssessment, inp: AssessmentUpdateInput, sent: set[str], tz: str
-) -> tuple[datetime | None, bool]:
+) -> tuple[date | None, time | None]:
     if "due_at" in sent and inp.due_at is not None:
         return _resolve_due(tz, inp.due_at, None, None)
     if "due_at" in sent and not sent & {"due_date", "due_time"}:
-        return None, False  # due_at: null on its own clears the deadline
-    local = _local(row.due_at, tz) if row.due_at is not None else None
-    day = inp.due_date if "due_date" in sent else (local.date() if local else None)
-    if "due_time" in sent:
-        clock = inp.due_time
-    else:
-        clock = local.time() if local and row.due_has_time else None
+        return None, None  # due_at: null on its own clears the deadline
+    day = inp.due_date if "due_date" in sent else row.due_date
+    clock = inp.due_time if "due_time" in sent else row.due_time
     return _resolve_due(tz, None, day, clock)
 
 
@@ -644,11 +640,13 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
     scope = ctx.scope
     names: dict[str, tuple[str | None, str]] = {}  # course id → (code, title)
     current: set[str] = set()  # courses of each searched Program's current term
+    zones: dict[str, str] = {}  # course id → its Program's time zone
     if inp.course_id is not None:
         row = await academics.get_course_row(ctx, inp.course_id)
         course = await academics.course_out(ctx, row)
         names[course.id] = (course.code, course.title)
         program = await academics.get_program_row(ctx, course.program_id)
+        zones[course.id] = program.timezone
         if await _current_term_id(ctx, program) in course.term_ids:
             current.add(course.id)
     else:
@@ -662,6 +660,7 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
             program = await academics.get_program_row(ctx, pid)
             all_courses = await program_courses(ctx, program.id)
             names |= {c.id: (c.code, c.title) for c in all_courses}
+            zones |= dict.fromkeys((c.id for c in all_courses), program.timezone)
             term_id = await _current_term_id(ctx, program)
             current |= {c.id for c in all_courses if term_id in c.term_ids}
     rows_by_course = await assessment_rows(ctx, list(names))
@@ -678,7 +677,9 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
         key=lambda pair: (
             -pair[0],
             pair[1].course_id not in current,
-            abs((pair[1].due_at - ctx.now).total_seconds()) if pair[1].due_at else float("inf"),
+            abs((due - ctx.now).total_seconds())
+            if (due := due_instant(pair[1].due_date, pair[1].due_time, zones[pair[1].course_id]))
+            else float("inf"),
             pair[1].title,
         )
     )
@@ -704,7 +705,7 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
                 title=r.title,
                 category_id=r.category_id,
                 category_name=categories.get(r.category_id) if r.category_id else None,
-                due_at=r.due_at,
+                due_at=due_instant(r.due_date, r.due_time, zones[r.course_id]),
                 weight=r.weight,
                 score_percentage=r.score_percentage,
                 score=round(min(1.0, s), 3),
@@ -730,6 +731,7 @@ async def upcoming_assessments(ctx: Ctx, inp: UpcomingInput) -> UpcomingAssessme
     terms or one course: the "upcoming" card in one request. A past one waits for its grade; it
     is not upcoming (and whether it was handed in is its to-do's business)."""
     program = await academics.get_program_row(ctx, inp.program_id)
+    tz = ZoneInfo(program.timezone)
     allowed = {c.id for c in await program_courses(ctx, program.id, inp.term_id)}
     wanted = [inp.course_id] if inp.course_id is not None else sorted(allowed)
     wanted = [c for c in wanted if c in allowed]
@@ -737,19 +739,23 @@ async def upcoming_assessments(ctx: Ctx, inp: UpcomingInput) -> UpcomingAssessme
         return UpcomingAssessments(items=[])
     rows = (
         await ctx.db.scalars(
-            select(models.GradingAssessment)
-            .where(
+            select(models.GradingAssessment).where(
                 models.GradingAssessment.user_id == ctx.user_id,
                 models.GradingAssessment.course_id.in_(wanted),
                 models.GradingAssessment.dropped.is_(False),
                 models.GradingAssessment.score_percentage.is_(None),
-                models.GradingAssessment.due_at >= ctx.now,
+                models.GradingAssessment.due_date >= ctx.now.astimezone(tz).date(),
             )
-            .order_by(models.GradingAssessment.due_at, models.GradingAssessment.title)
-            .limit(inp.limit)
         )
     ).all()
-    return UpcomingAssessments(items=[assessment_out(r, program.timezone) for r in rows])
+    due = {r.id: due_instant(r.due_date, r.due_time, program.timezone) for r in rows}
+    coming = sorted(
+        (r for r in rows if (d := due[r.id]) is not None and d >= ctx.now),
+        key=lambda r: (due[r.id], r.title),
+    )
+    return UpcomingAssessments(
+        items=[assessment_out(r, program.timezone) for r in coming[: inp.limit]]
+    )
 
 
 @dataclass(frozen=True)

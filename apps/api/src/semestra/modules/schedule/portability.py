@@ -6,10 +6,14 @@ Subscription links are not exported: their token is a credential. They go with t
 Version 1 (up to 1.15) had no sections: each meeting carried its section's type, code,
 instructor and weeks. `_v1_to_v2` groups them into sections the way migration 0037 does.
 Backups made before migration 0081 get the built-in office hours type (`_0081`); before 0084,
-events read from a text or timetable image get the source kind `syllabus` (`_0084`).
+events read from a text or timetable image get the source kind `syllabus` (`_0084`); before
+0095, an all-day event was kept as the moments of its local midnights, which `_0095` reads as its
+days in the Program's zone.
 """
 
+from datetime import datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from semestra.core.db import new_id
 from semestra.modules.portability import Table, table_adapter
@@ -135,6 +139,50 @@ def _0084(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
 
 
 register_reshape("0084", "schedule", _0084)
+
+
+def _zone(name: Any) -> ZoneInfo:
+    try:
+        return ZoneInfo(str(name))
+    except ZoneInfoNotFoundError, ValueError:
+        return ZoneInfo("UTC")
+
+
+def _days(start: Any, end: Any, zone: ZoneInfo) -> tuple[str | None, str | None]:
+    """An all-day event's first and last day, from the midnights it was kept as."""
+    try:
+        first = datetime.fromisoformat(str(start)).astimezone(zone)
+        after = datetime.fromisoformat(str(end)).astimezone(zone)
+    except ValueError:
+        return None, None
+    last = after.date()
+    if after.time() == time(0, 0) and last > first.date():
+        last -= timedelta(days=1)
+    return first.date().isoformat(), max(last, first.date()).isoformat()
+
+
+def _0095(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    """All-day events keep their days, timed ones their moments (as migration 0095)."""
+    academics = archive.payload("academics") or {}
+    zones = {
+        p.get("id"): _zone(p.get("timezone"))
+        for p in academics.get("programs") or []
+        if isinstance(p, dict)
+    }
+    events: list[Any] = []
+    for e in payload.get("events") or []:
+        if isinstance(e, dict) and "start_date" not in e:
+            if e.get("all_day"):  # pyright: ignore[reportUnknownMemberType]
+                zone = zones.get(e.get("program_id"), ZoneInfo("UTC"))  # pyright: ignore[reportUnknownMemberType]
+                first, last = _days(e.get("start_at"), e.get("end_at"), zone)  # pyright: ignore[reportUnknownMemberType]
+                e = {**e, "start_at": None, "end_at": None, "start_date": first, "end_date": last}
+            else:
+                e = {**e, "start_date": None, "end_date": None}
+        events.append(e)
+    return {**payload, "events": events}
+
+
+register_reshape("0095", "schedule", _0095)
 
 
 ADAPTER = table_adapter(

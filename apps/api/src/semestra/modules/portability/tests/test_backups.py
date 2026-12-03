@@ -6,6 +6,7 @@ import re
 import zipfile
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import date, time
 from typing import Any
 
 import anyio
@@ -37,6 +38,7 @@ from semestra.modules.portability.tests.dataset import (
     SECRET_KEY,
     populate,
 )
+from semestra.modules.schedule.models import ScheduleEvent
 from semestra.modules.settings.models import SettingsPreferences
 from semestra.modules.tasks.models import TasksItem
 from semestra.testing import API_DIR, TEST_ORIGIN, Clock, MakeUser, UserHandle
@@ -362,6 +364,84 @@ async def test_reading_announcements_turned_off_in_an_older_backup_stays_off(
         ))).all()  # fmt: skip
     assert off == ["announcement_changes"]
     assert "read_announcements" not in json.dumps(lms)
+
+
+async def test_deadlines_of_an_older_backup_keep_the_days_they_read_as(
+    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs, run_jobs: RunJobs
+) -> None:
+    """Backups made before migration 0095 keep an assessment's deadline and an all-day event as
+    moments; they come back as the dates and times they read as in their Program's zone, and an
+    assessment's import record notes that zone (as the migration does)."""
+    alice = await make_user(email="alice@example.com")
+    await _seed(app, alice)
+    await login_as(client, alice)
+    source = zipfile.ZipFile(io.BytesIO(await _export(client, run_jobs)))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name in source.namelist():
+            data = source.read(name)
+            if name == "manifest.json":
+                data = json.dumps({**json.loads(data), "db_revision": "0093"}).encode()
+            elif name == "data/grading.json":
+                payload = json.loads(data)
+                for a in payload["assessments"]:
+                    del a["due_date"], a["due_time"]
+                    # Oct 20 at 10:00 Toronto (EDT).
+                    a |= {"due_at": "2025-10-20T14:00:00+00:00", "due_has_time": True}
+                data = json.dumps(payload).encode()
+            elif name == "data/schedule.json":
+                payload = json.loads(data)
+                for e in payload["events"]:
+                    if e["all_day"]:  # Nov 3 to 7, from midnight Toronto (EST)
+                        e |= {
+                            "start_at": "2025-11-03T05:00:00+00:00",
+                            "end_at": "2025-11-08T05:00:00+00:00",
+                        }
+                    del e["start_date"], e["end_date"]
+                data = json.dumps(payload).encode()
+            elif name == "data/lms.json":
+                payload = json.loads(data)
+                for r in payload["refs"]:
+                    r["snapshot"] = {**r["snapshot"], "due_at": "2025-10-20T14:00:00Z"}
+                data = json.dumps(payload).encode()
+            z.writestr(name, data)
+
+    bob = await make_user(email="bob@example.com")
+    async with _client(app) as bob_client:
+        await login_as(bob_client, bob)
+        upload_id = (await _upload(bob_client, out.getvalue())).json()["id"]
+        started = await bob_client.post(
+            f"/me/imports/{upload_id}:start", json={"mode": "merge", "include_preferences": True}
+        )
+        assert started.status_code == 200, started.text
+        await run_jobs()
+        done = (await bob_client.get(f"/me/imports/{upload_id}")).json()
+        assert done["status"] == "imported", done
+    async with app.state.session_factory() as db:
+        dues = (
+            await db.execute(
+                select(GradingAssessment.due_date, GradingAssessment.due_time).where(
+                    GradingAssessment.user_id == bob.id
+                )
+            )
+        ).all()
+        days = (
+            await db.execute(
+                select(ScheduleEvent.start_date, ScheduleEvent.end_date).where(
+                    ScheduleEvent.user_id == bob.id, ScheduleEvent.all_day.is_(True)
+                )
+            )
+        ).all()
+        snaps = (
+            await db.scalars(
+                select(LmsImportedRef.snapshot).where(
+                    LmsImportedRef.user_id == bob.id, LmsImportedRef.target_kind == "assessment"
+                )
+            )
+        ).all()
+    assert [tuple(r) for r in dues] == [(date(2025, 10, 20), time(10, 0))]
+    assert [tuple(r) for r in days] == [(date(2025, 11, 3), date(2025, 11, 7))]
+    assert [s["zone"] for s in snaps] == ["America/Toronto"]
 
 
 async def test_merge_into_the_same_account_renames_and_selects_programs(

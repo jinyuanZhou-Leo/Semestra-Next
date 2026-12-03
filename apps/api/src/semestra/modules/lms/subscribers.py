@@ -5,13 +5,14 @@ from semestra.core.context import Ctx
 from semestra.core.events import Event, events
 from semestra.modules.lms import service
 from semestra.modules.lms.sync import UPDATED
+from semestra.modules.lms.sync_assignments import rezone_program
 
 # The `changed` names of the fields the sync compares (M09 §4.1).
 FOLLOWED = {
     "assessment": {
         "title",
-        "due_at",
-        "due_has_time",
+        "due_date",
+        "due_time",
         "weight",
         "score_percentage",
         "points_earned",
@@ -24,6 +25,16 @@ FOLLOWED = {
 async def _sync_changed(ctx: Ctx, event: Event) -> None:
     if isinstance(program_id := event.data.get("program_id"), str):
         await events.publish(ctx, UPDATED, {"program_id": program_id})
+
+
+@events.subscribe("academics.program.updated", in_transaction=True)
+async def on_program_updated(ctx: Ctx, event: Event) -> None:
+    """Imported deadlines read again in the Program's new zone (M09 §4.1), with the change of
+    zone: they are the platform's moments, not changes from it."""
+    if "timezone" not in (event.data.get("fields") or []):
+        return
+    if isinstance(pid := event.data.get("program_id"), str) and await rezone_program(ctx, pid):
+        await _sync_changed(ctx, event)
 
 
 @events.subscribe("academics.course.deleting", in_transaction=True)

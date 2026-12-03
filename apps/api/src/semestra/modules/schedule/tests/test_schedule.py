@@ -441,10 +441,27 @@ async def test_one_off_events(api: Api):
         f"/programs/{program_id}/events",
         json={
             "title": "Study day",
-            "start_at": "2026-02-27T00:00:00-05:00",
-            "end_at": "2026-02-27T00:00:00-05:00",
+            "start_date": "2026-02-27",
             "all_day": True,
         },
+    )
+    # Whole days are given as days, times as times.
+    await api.call(
+        "POST",
+        f"/programs/{program_id}/events",
+        422,
+        json={
+            "title": "Bad",
+            "start_at": "2026-02-27T00:00",
+            "end_at": "2026-02-28T00:00",
+            "all_day": True,
+        },
+    )
+    await api.call(
+        "POST",
+        f"/programs/{program_id}/events",
+        422,
+        json={"title": "Bad", "start_date": "2026-02-27"},
     )
     assert (holiday["start_at"], holiday["end_at"]) == (
         "2026-02-27T05:00:00Z",
@@ -772,8 +789,7 @@ async def test_agent_surface(
         f"/programs/{program_id}/events",
         json={
             "title": "Reading day",
-            "start_at": "2026-03-08T00:00:00-05:00",
-            "end_at": "2026-03-08T00:00:00-05:00",
+            "start_date": "2026-03-08",
             "all_day": True,
         },
     )
@@ -849,14 +865,66 @@ async def test_moving_an_all_day_event_keeps_its_days_across_dst(api: Api):
         f"/programs/{program_id}/events",
         json={
             "title": "Retreat",
-            "start_at": "2026-10-31T00:00",
-            "end_at": "2026-11-02T00:00",
+            "start_date": "2026-10-31",
+            "end_date": "2026-11-01",
             "all_day": True,
         },
     )
     assert (event["start_at"], event["end_at"]) == ("2026-10-31T04:00:00Z", "2026-11-02T05:00:00Z")
-    moved = await api.call("PATCH", f"/events/{event['id']}", json={"start_at": "2026-12-05T00:00"})
+    moved = await api.call("PATCH", f"/events/{event['id']}", json={"start_date": "2026-12-05"})
+    assert (moved["start_date"], moved["end_date"]) == ("2026-12-05", "2026-12-06")
     assert (moved["start_at"], moved["end_at"]) == ("2026-12-05T05:00:00Z", "2026-12-07T05:00:00Z")
+    # Times on an all-day event, or a timed event without its start, are refused.
+    await api.call("PATCH", f"/events/{event['id']}", 422, json={"start_at": "2026-12-05T09:00"})
+    await api.call("PATCH", f"/events/{event['id']}", 422, json={"all_day": False})
+    timed = await api.call(
+        "PATCH",
+        f"/events/{event['id']}",
+        json={"all_day": False, "start_at": "2026-12-05T09:00", "end_at": "2026-12-05T10:00"},
+    )
+    assert (timed["start_date"], timed["start_at"]) == (None, "2026-12-05T14:00:00Z")
+    back = await api.call(
+        "PATCH", f"/events/{timed['id']}", json={"all_day": True, "start_date": "2026-12-07"}
+    )
+    assert (back["start_date"], back["end_date"]) == ("2026-12-07", "2026-12-07")
+
+
+async def test_an_all_day_event_keeps_its_days_when_the_program_changes_zone(api: Api):
+    """Whole days are days in the Program's zone, not moments: moving the Program to another
+    zone keeps them, and a timed event keeps its moment."""
+    program_id, _, _ = await api.setup()
+    week = await api.call(
+        "POST",
+        f"/programs/{program_id}/events",
+        json={
+            "title": "Reading week",
+            "start_date": "2026-02-16",
+            "end_date": "2026-02-20",
+            "all_day": True,
+        },
+    )
+    assert (week["start_date"], week["end_date"]) == ("2026-02-16", "2026-02-20")
+    exam = await api.call(
+        "POST",
+        f"/programs/{program_id}/events",
+        json={"title": "Exam", "start_at": "2026-02-10T09:00", "end_at": "2026-02-10T11:00"},
+    )
+    await api.call("PATCH", f"/programs/{program_id}", json={"timezone": "Asia/Shanghai"})
+    listed = await api.call("GET", f"/programs/{program_id}/events")
+    events = {e["title"]: e for e in listed["items"]}
+    assert (events["Reading week"]["start_date"], events["Reading week"]["end_date"]) == (
+        "2026-02-16",
+        "2026-02-20",
+    )
+    # Midnight in Shanghai now.
+    assert events["Reading week"]["start_at"] == "2026-02-15T16:00:00Z"
+    assert events["Exam"]["start_at"] == exam["start_at"]
+    occurrences = await api.call(
+        "GET",
+        f"/programs/{program_id}/calendar",
+        params={"start": "2026-02-20", "end": "2026-02-21"},
+    )
+    assert [o["title"] for o in occurrences["items"] if o["kind"] == "event"] == ["Reading week"]
 
 
 async def test_editing_a_weekly_section_with_a_null_anchor(api: Api):

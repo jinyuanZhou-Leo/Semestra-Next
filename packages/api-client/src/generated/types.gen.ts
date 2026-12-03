@@ -684,18 +684,6 @@ export type Assessment = {
      */
     title: string;
     /**
-     * Due At
-     *
-     * Deadline (UTC)
-     */
-    due_at: string | null;
-    /**
-     * Due Has Time
-     *
-     * False when only the date is known
-     */
-    due_has_time: boolean;
-    /**
      * Due Date
      *
      * Deadline date in the Program's time zone
@@ -704,9 +692,15 @@ export type Assessment = {
     /**
      * Due Time
      *
-     * Deadline time in the Program's time zone
+     * Deadline time in the Program's time zone; null when only the date is known
      */
     due_time: string | null;
+    /**
+     * Due At
+     *
+     * The moment the deadline falls on (UTC), from due_date and due_time in the Program's time zone (the end of the day without a time)
+     */
+    due_at: string | null;
     /**
      * Weight
      */
@@ -880,7 +874,7 @@ export type AssessmentCreateInputBody = {
     /**
      * Due At
      *
-     * Exact deadline with time zone; wins over due_date/due_time
+     * Exact deadline with time zone, read as a date and time in the Program's time zone; wins over due_date/due_time
      */
     due_at?: string | null;
     /**
@@ -1006,7 +1000,7 @@ export type AssessmentFields = {
     /**
      * Due At
      *
-     * Exact deadline with time zone; wins over due_date/due_time
+     * Exact deadline with time zone, read as a date and time in the Program's time zone; wins over due_date/due_time
      */
     due_at?: string | null;
     /**
@@ -4727,21 +4721,33 @@ export type EventCreateInputBody = {
     /**
      * Start At
      *
-     * Start; without an offset it is read in the Program's time zone
+     * Start of a timed event; without an offset it is read in the Program's time zone
      */
-    start_at: string;
+    start_at?: string | null;
     /**
      * End At
      *
-     * End (not before the start)
+     * End of a timed event (not before the start)
      */
-    end_at: string;
+    end_at?: string | null;
     /**
      * All Day
      *
-     * Whole days; times are ignored
+     * Whole days, given as start_date/end_date
      */
     all_day?: boolean;
+    /**
+     * Start Date
+     *
+     * First day of an all-day event, in the Program's time zone
+     */
+    start_date?: string | null;
+    /**
+     * End Date
+     *
+     * Last day of an all-day event (included); default start_date
+     */
+    end_date?: string | null;
     /**
      * Course Id
      *
@@ -4818,6 +4824,9 @@ export type EventCreateManyResult = {
 
 /**
  * EventFields
+ *
+ * A timed event has `start_at` and `end_at`; an all-day one (`all_day`) has `start_date`
+ * and, when it lasts more than a day, `end_date`.
  */
 export type EventFields = {
     /**
@@ -4829,21 +4838,33 @@ export type EventFields = {
     /**
      * Start At
      *
-     * Start; without an offset it is read in the Program's time zone
+     * Start of a timed event; without an offset it is read in the Program's time zone
      */
-    start_at: string;
+    start_at?: string | null;
     /**
      * End At
      *
-     * End (not before the start)
+     * End of a timed event (not before the start)
      */
-    end_at: string;
+    end_at?: string | null;
     /**
      * All Day
      *
-     * Whole days; times are ignored
+     * Whole days, given as start_date/end_date
      */
     all_day?: boolean;
+    /**
+     * Start Date
+     *
+     * First day of an all-day event, in the Program's time zone
+     */
+    start_date?: string | null;
+    /**
+     * End Date
+     *
+     * Last day of an all-day event (included); default start_date
+     */
+    end_date?: string | null;
     /**
      * Course Id
      *
@@ -5053,21 +5074,33 @@ export type EventUpdateInputBody = {
     /**
      * Start At
      *
-     * Start
+     * Start of a timed event
      */
     start_at?: string | null;
     /**
      * End At
      *
-     * End
+     * End of a timed event
      */
     end_at?: string | null;
     /**
      * All Day
      *
-     * Whole days
+     * Whole days; switching needs the other kind's start (start_date or start_at and end_at)
      */
     all_day?: boolean | null;
+    /**
+     * Start Date
+     *
+     * First day of an all-day event
+     */
+    start_date?: string | null;
+    /**
+     * End Date
+     *
+     * Last day of an all-day event (included)
+     */
+    end_date?: string | null;
     /**
      * Course Id
      *
@@ -8887,16 +8920,32 @@ export type OneOffEvent = {
     title: string;
     /**
      * Start At
+     *
+     * Start (UTC); for an all-day event, its first day's midnight in the Program's time zone
      */
     start_at: string;
     /**
      * End At
+     *
+     * End (UTC); for an all-day event, the midnight after its last day
      */
     end_at: string;
     /**
      * All Day
      */
     all_day: boolean;
+    /**
+     * Start Date
+     *
+     * An all-day event's first day in the Program's time zone; null when timed
+     */
+    start_date: string | null;
+    /**
+     * End Date
+     *
+     * An all-day event's last day (included); null when timed
+     */
+    end_date: string | null;
     /**
      * Location
      */
@@ -21948,7 +21997,7 @@ export type GradingAssessmentListData = {
          *
          * Agent/MCP only: return just these fields of each assessment (and its id)
          */
-        fields?: Array<'course_id' | 'category_id' | 'title' | 'due_at' | 'due_has_time' | 'due_date' | 'due_time' | 'weight' | 'score_percentage' | 'points_earned' | 'points_possible' | 'dropped' | 'note' | 'source_kind' | 'source_ref' | 'position' | 'status' | 'created_at' | 'updated_at'> | null;
+        fields?: Array<'course_id' | 'category_id' | 'title' | 'due_at' | 'due_date' | 'due_time' | 'weight' | 'score_percentage' | 'points_earned' | 'points_possible' | 'dropped' | 'note' | 'source_kind' | 'source_ref' | 'position' | 'status' | 'created_at' | 'updated_at'> | null;
         /**
          * Cursor
          *
