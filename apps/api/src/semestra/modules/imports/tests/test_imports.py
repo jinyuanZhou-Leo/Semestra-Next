@@ -208,6 +208,22 @@ async def test_ics_import_creates_courses_and_meetings_once(api: Api):
     assert len(meetings) == 3
 
 
+async def test_ics_import_marks_full_year_courses_by_their_code(api: Api):
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    data = ics(
+        vevent(uid=":y1", summary=":CSC110Y1 LEC0101", dtstart=":20260302T140000",
+               dtend=":20260302T150000"),
+    )  # fmt: skip
+    upload = await api.upload("year.ics", data, "text/calendar")
+    session = await api.create(
+        program_id, source_kind="ics", target={"kind": "term", "term_id": term_id},
+        upload_ids=[upload],
+    )  # fmt: skip
+    (course,) = by_type(session, "course")
+    assert course["data"]["planned_terms"] == 2
+
+
 async def test_a_repeated_import_takes_back_only_its_own_cancellations(api: Api):
     program_id = await api.program()
     term_id = await api.term(program_id)

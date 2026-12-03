@@ -5,7 +5,7 @@
       "capability": "academics.course.create_many",
       "module": "academics",
       "effect": "write",
-      "summary": "Add one or more courses, each to one term or to consecutive terms (year-long).",
+      "summary": "Add one or more courses, each to one term or to several (year-long).",
       "plugin_id": null
     },
     {
@@ -45,7 +45,7 @@
       "capability": "academics.course.set_terms",
       "module": "academics",
       "effect": "write",
-      "summary": "Set which terms a course runs in (consecutive terms for a year-long course).",
+      "summary": "Set which terms a course runs in, and how many it spans (year-long courses).",
       "plugin_id": null
     },
     {

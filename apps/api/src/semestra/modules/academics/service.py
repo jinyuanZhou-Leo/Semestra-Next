@@ -206,16 +206,19 @@ async def preview_course_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> dict[s
     terms = await program_terms(ctx, course.program_id)
     current = (await _links(ctx, [course.id])).get(course.id, set())
     wanted = set(inp.term_ids)
-    return {
-        "target": course.code or course.title,
-        "changes": [
-            {
-                "field": "terms",
-                "before": [t.name for t in terms if t.id in current],
-                "after": [t.name for t in terms if t.id in wanted],
-            }
-        ],
-    }
+    changes: list[dict[str, Any]] = [
+        {
+            "field": "terms",
+            "before": [t.name for t in terms if t.id in current],
+            "after": [t.name for t in terms if t.id in wanted],
+        }
+    ]
+    planned = max(
+        inp.planned_terms if inp.planned_terms is not None else course.planned_terms, len(wanted)
+    )
+    if planned != course.planned_terms:
+        changes.append({"field": "planned_terms", "before": course.planned_terms, "after": planned})
+    return {"target": course.code or course.title, "changes": changes}
 
 
 async def preview_course_delete(ctx: Ctx, inp: CourseRef) -> dict[str, Any]:
@@ -573,19 +576,6 @@ def _breaks(start: date, end: date, items: Sequence[BreakIn | Break]) -> list[di
     ]
 
 
-async def check_adjacency(ctx: Ctx, program_id: str) -> None:
-    """Every multi-term course must still cover neighbouring terms (e.g. after a term was
-    inserted between two terms of a year-long course, or its dates moved)."""
-    order = [t.id for t in await program_terms(ctx, program_id)]
-    bad = sorted(
-        course_id
-        for course_id, term_ids in (await program_links(ctx, program_id)).items()
-        if len(term_ids) > 1 and not rules.is_consecutive(order, term_ids)
-    )
-    if bad:
-        raise AppError("academics.course_terms_not_adjacent", 422, course_ids=bad)
-
-
 async def list_terms(ctx: Ctx, program_id: str) -> list[Term]:
     program = await get_program_row(ctx, program_id)
     return await _terms_out(ctx, program, await program_terms(ctx, program_id))
@@ -616,7 +606,6 @@ async def create_term(ctx: Ctx, inp: TermCreateInput) -> TermCreateResult:
         await _link(ctx, course, {term.id}, set())
         continued.append(course_id)
     created = [await create_course(ctx, program, draft, [term.id]) for draft in inp.courses]
-    await check_adjacency(ctx, program.id)
     await events.publish(
         ctx, "academics.term.created", {"term_id": term.id, "program_id": program.id}
     )
@@ -656,8 +645,6 @@ async def update_term(ctx: Ctx, inp: TermUpdateInput) -> Term:
     if changed:
         term.updated_at = ctx.now
         await ctx.db.flush()
-        if {"start_date", "end_date"} & set(changed):
-            await check_adjacency(ctx, term.program_id)
         await events.publish(
             ctx,
             "academics.term.updated",
@@ -827,11 +814,14 @@ async def _validated_terms(
             "academics.course_terms_cross_program", 422, course_ids=[course_id] if course_id else []
         )
     order = [t.id for t in await program_terms(ctx, program_id)]
-    if not rules.is_consecutive(order, wanted):
-        raise AppError(
-            "academics.course_terms_not_adjacent", 422, course_ids=[course_id] if course_id else []
-        )
     return [t for t in order if t in set(wanted)]
+
+
+def planned_terms(code: str | None, planned: int | None) -> int:
+    """The terms a new course spans: as given, else from its code (M02 §2)."""
+    if planned is not None:
+        return planned
+    return 2 if rules.year_long(code) else 1
 
 
 async def create_course(
@@ -858,7 +848,7 @@ async def create_course(
         instructors=[i.model_dump(mode="json") for i in fields.instructors],
         description=fields.description,
         website_url=fields.website_url,
-        planned_terms=max(fields.planned_terms, len(ordered)),
+        planned_terms=max(planned_terms(fields.code, fields.planned_terms), len(ordered)),
         sort_order=0,
         created_at=ctx.now,
         updated_at=ctx.now,
@@ -1034,9 +1024,6 @@ async def update_course(ctx: Ctx, inp: CourseUpdateInput) -> Course:
         if subject != course.subject_code:
             course.subject_code = subject
             changed.append("subject_code")
-    if "planned_terms" in changed:
-        count = len((await _links(ctx, [course.id])).get(course.id, set()))
-        course.planned_terms = max(course.planned_terms, count)
     if changed:
         ensure_subject_color(program, course.subject_code)
         course.updated_at = ctx.now
@@ -1063,8 +1050,6 @@ async def _link(ctx: Ctx, course: AcademicsCourse, added: set[str], removed: set
     await ctx.db.flush()
     order = [t.id for t in await program_terms(ctx, course.program_id)]
     linked = (await _links(ctx, [course.id])).get(course.id, set())
-    if not rules.is_consecutive(order, linked):
-        raise AppError("academics.course_terms_not_adjacent", 422, course_ids=[course.id])
     course.planned_terms = max(course.planned_terms, len(linked))
     course.updated_at = ctx.now
     await events.publish(
@@ -1080,12 +1065,32 @@ async def _link(ctx: Ctx, course: AcademicsCourse, added: set[str], removed: set
     )
 
 
-async def set_course_terms(ctx: Ctx, course_id: str, term_ids: Sequence[str]) -> Course:
+async def set_course_terms(
+    ctx: Ctx, course_id: str, term_ids: Sequence[str], planned: int | None = None
+) -> Course:
+    """The course's terms and how many it spans in all: one choice, saved together (M02 §3)."""
     course = await get_course_row(ctx, course_id)
     wanted = set(await _validated_terms(ctx, course.program_id, term_ids, course.id))
     current = (await _links(ctx, [course.id])).get(course.id, set())
+    before = course.planned_terms
+    if planned is not None:
+        course.planned_terms = planned
     if wanted != current:
         await _link(ctx, course, wanted - current, current - wanted)
+    else:
+        course.planned_terms = max(course.planned_terms, len(wanted))
+        if course.planned_terms != before:
+            course.updated_at = ctx.now
+            await ctx.db.flush()
+            await events.publish(
+                ctx,
+                "academics.course.updated",
+                {
+                    "course_id": course.id,
+                    "program_id": course.program_id,
+                    "fields": ["planned_terms"],
+                },
+            )
     return await course_out(ctx, course)
 
 

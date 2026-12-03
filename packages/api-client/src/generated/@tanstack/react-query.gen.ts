@@ -726,7 +726,7 @@ export const academicsCourseListInfiniteOptions = (options: Options<AcademicsCou
 };
 
 /**
- * Add a course to one term, or to consecutive terms for a year-long course.
+ * Add a course to one term, or to several for a year-long course.
  *
  * Use when the user adds a course. Get term ids from academics.term.list.
  * For a year-long course whose second term does not exist yet, link the current term only and set
@@ -747,7 +747,7 @@ export const academicsCourseCreateMutation = (options?: Partial<Options<Academic
 };
 
 /**
- * Add one or more courses, each to one term or to consecutive terms (year-long).
+ * Add one or more courses, each to one term or to several (year-long).
  *
  * Use when the user adds courses in the chat, one or several. Get term ids from
  * academics.term.list. For a year-long course whose second term does not exist yet, link the current
@@ -828,10 +828,11 @@ export const academicsCourseUpdateMutation = (options?: Partial<Options<Academic
 };
 
 /**
- * Set which terms a course runs in (consecutive terms for a year-long course).
+ * Set which terms a course runs in, and how many it spans (year-long courses).
  *
- * Replaces the course's terms. They must belong to its Program and be next to each
- * other in time.
+ * Replaces the course's terms: any terms of its Program, at least one. A term
+ * between them that the course is not in stays without it. `planned_terms` 2 with one term marks a
+ * year-long course whose next term is still to come; the term wizard offers to continue it.
  */
 export const academicsCourseSetTermsMutation = (options?: Partial<Options<AcademicsCourseSetTermsData>>): UseMutationOptions<AcademicsCourseSetTermsResponse, AcademicsCourseSetTermsError, Options<AcademicsCourseSetTermsData>> => {
     const mutationOptions: UseMutationOptions<AcademicsCourseSetTermsResponse, AcademicsCourseSetTermsError, Options<AcademicsCourseSetTermsData>> = {
@@ -1059,8 +1060,7 @@ export const academicsTermGetOptions = (options: Options<AcademicsTermGetData>) 
  * Change a term's name, dates, breaks or week numbering.
  *
  * Partial update. `breaks` replaces the whole list; keep the ids of breaks that
- * stay. Fails with academics.course_terms_not_adjacent when new dates would separate the terms of
- * a year-long course.
+ * stay.
  */
 export const academicsTermUpdateMutation = (options?: Partial<Options<AcademicsTermUpdateData>>): UseMutationOptions<AcademicsTermUpdateResponse, AcademicsTermUpdateError, Options<AcademicsTermUpdateData>> => {
     const mutationOptions: UseMutationOptions<AcademicsTermUpdateResponse, AcademicsTermUpdateError, Options<AcademicsTermUpdateData>> = {

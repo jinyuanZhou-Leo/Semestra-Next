@@ -5797,7 +5797,8 @@ export const CourseSchema = {
         },
         planned_terms: {
             type: 'integer',
-            title: 'Planned Terms'
+            title: 'Planned Terms',
+            description: 'Terms the course spans in all; more than len(term_ids) while terms are still to be added'
         },
         sort_order: {
             type: 'integer',
@@ -6103,12 +6104,18 @@ export const CourseCreateInputBodySchema = {
             description: 'Course website'
         },
         planned_terms: {
-            type: 'integer',
-            maximum: 6,
-            minimum: 1,
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 6,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Planned Terms',
-            description: 'Consecutive terms the course spans; 2 for a year-long course',
-            default: 1
+            description: 'Terms the course spans; 2 for a year-long course. Left out: 2 for a full-year course code such as MAT137Y1, else 1'
         },
         term_ids: {
             items: {
@@ -6250,12 +6257,18 @@ export const CourseCreateItemSchema = {
             description: 'Course website'
         },
         planned_terms: {
-            type: 'integer',
-            maximum: 6,
-            minimum: 1,
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 6,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Planned Terms',
-            description: 'Consecutive terms the course spans; 2 for a year-long course',
-            default: 1
+            description: 'Terms the course spans; 2 for a year-long course. Left out: 2 for a full-year course code such as MAT137Y1, else 1'
         },
         term_ids: {
             items: {
@@ -6417,12 +6430,18 @@ export const CourseFieldsSchema = {
             description: 'Course website'
         },
         planned_terms: {
-            type: 'integer',
-            maximum: 6,
-            minimum: 1,
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 6,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Planned Terms',
-            description: 'Consecutive terms the course spans; 2 for a year-long course',
-            default: 1
+            description: 'Terms the course spans; 2 for a year-long course. Left out: 2 for a full-year course code such as MAT137Y1, else 1'
         }
     },
     type: 'object',
@@ -7209,7 +7228,21 @@ export const CourseSetTermsInputBodySchema = {
             type: 'array',
             maxItems: 6,
             title: 'Term Ids',
-            description: 'All terms of the course; must be consecutive'
+            description: 'All terms of the course, any of its Program\'s'
+        },
+        planned_terms: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 6,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Planned Terms',
+            description: 'Terms the course spans in all, counting ones not added yet (2 for a year-long course whose second term is still to come); at least len(term_ids). Left out: unchanged, raised to len(term_ids) if lower'
         }
     },
     type: 'object',
@@ -7408,20 +7441,6 @@ export const CourseUpdateInputBodySchema = {
             ],
             title: 'Website Url',
             description: 'Website'
-        },
-        planned_terms: {
-            anyOf: [
-                {
-                    type: 'integer',
-                    maximum: 6,
-                    minimum: 1
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Planned Terms',
-            description: 'Consecutive terms the course spans'
         },
         sort_order: {
             anyOf: [
@@ -27555,12 +27574,19 @@ export const ImportCourseFieldsSchema = {
             title: 'Website Url'
         },
         planned_terms: {
-            default: 1,
-            description: 'How many terms the course runs (2 for a full-year course)',
-            maximum: 6,
-            minimum: 1,
-            title: 'Planned Terms',
-            type: 'integer'
+            anyOf: [
+                {
+                    maximum: 6,
+                    minimum: 1,
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'How many terms the course runs (2 for a full-year course). Left out: 2 for a full-year course code such as MAT137Y1, else 1',
+            title: 'Planned Terms'
         },
         term_ids: {
             description: 'Existing terms to link it to; empty means the import\'s term',
@@ -28236,6 +28262,22 @@ export const ImportTaskPatchFieldsSchema = {
         'changes'
     ],
     title: 'ImportTaskPatchFields',
+    type: 'object'
+} as const;
+
+export const YearLongCourseCodeSchema = {
+    description: 'The full-year course code rule (`rules.year_long`), for a course typed in the web app:\nupper-cased, without spaces and hyphens, a code matching `code` spans two terms.',
+    properties: {
+        code: {
+            pattern: '^[A-Z]{2,4}\\d{3,4}Y\\d?[A-Z]?$',
+            title: 'Code',
+            type: 'string'
+        }
+    },
+    required: [
+        'code'
+    ],
+    title: 'YearLongCourseCode',
     type: 'object'
 } as const;
 

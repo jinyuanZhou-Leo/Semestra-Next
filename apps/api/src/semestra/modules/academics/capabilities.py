@@ -63,8 +63,6 @@ agent_hints(
         "dates.",
         "academics.breaks_overlap": "The named breaks overlap; make them disjoint or merge them.",
         "academics.course_requires_term": "A course needs at least one term_id.",
-        "academics.course_terms_not_adjacent": "A course spans consecutive terms only; pick terms "
-        "next to each other.",
         "academics.course_terms_cross_program": "The course and its terms must belong to the same "
         "Program.",
         "academics.program_last": "The user's only Program cannot be deleted; they can create "
@@ -233,8 +231,7 @@ async def term_create(ctx: Ctx, inp: TermCreateInput) -> TermCreateResult:
     record=("term_id", owned_row(AcademicsTerm)),
     summary="Change a term's name, dates, breaks or week numbering.",
     description="""Partial update. `breaks` replaces the whole list; keep the ids of breaks that
-stay. Fails with academics.course_terms_not_adjacent when new dates would separate the terms of
-a year-long course.""",
+stay.""",
     effect="write",
     http=Http("PATCH", "/terms/{term_id}"),
     tags=TAGS,
@@ -323,7 +320,7 @@ async def course_find(ctx: Ctx, inp: CourseFindInput) -> CourseCandidates:
 
 @capability(
     name="academics.course.create",
-    summary="Add a course to one term, or to consecutive terms for a year-long course.",
+    summary="Add a course to one term, or to several for a year-long course.",
     description="""Use when the user adds a course. Get term ids from academics.term.list.
 For a year-long course whose second term does not exist yet, link the current term only and set
 `planned_terms` to 2; the term wizard offers to continue it later.""",
@@ -338,7 +335,7 @@ async def course_create(ctx: Ctx, inp: CourseCreateInput) -> Course:
 
 @capability(
     name="academics.course.create_many",
-    summary="Add one or more courses, each to one term or to consecutive terms (year-long).",
+    summary="Add one or more courses, each to one term or to several (year-long).",
     description="""Use when the user adds courses in the chat, one or several. Get term ids from
 academics.term.list. For a year-long course whose second term does not exist yet, link the current
 term only and set `planned_terms` to 2; the term wizard offers to continue it later. Courses in a
@@ -371,9 +368,10 @@ async def course_update(ctx: Ctx, inp: CourseUpdateInput) -> Course:
 
 @capability(
     name="academics.course.set_terms",
-    summary="Set which terms a course runs in (consecutive terms for a year-long course).",
-    description="""Replaces the course's terms. They must belong to its Program and be next to each
-other in time.""",
+    summary="Set which terms a course runs in, and how many it spans (year-long courses).",
+    description="""Replaces the course's terms: any terms of its Program, at least one. A term
+between them that the course is not in stays without it. `planned_terms` 2 with one term marks a
+year-long course whose next term is still to come; the term wizard offers to continue it.""",
     effect="write",
     http=Http("PUT", "/courses/{course_id}/terms"),
     preview=service.preview_course_set_terms,
@@ -381,7 +379,7 @@ other in time.""",
     agent_output_fields=("id", "code", "term_ids", "end_term_id"),
 )
 async def course_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> Course:
-    return await service.set_course_terms(ctx, inp.course_id, inp.term_ids)
+    return await service.set_course_terms(ctx, inp.course_id, inp.term_ids, inp.planned_terms)
 
 
 @capability(

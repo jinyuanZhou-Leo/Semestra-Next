@@ -20,6 +20,7 @@ from sqlalchemy import select
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
+from semestra.modules.academics import rules as academics_rules
 from semestra.modules.academics import service as academics
 from semestra.modules.grading import service as grading
 from semestra.modules.grading.models import GradingAssessment
@@ -167,6 +168,9 @@ async def import_courses(ctx: Ctx, inp: CoursesImportInput) -> ImportStarted:
             data["alias"] = course.code.strip()[:40]
         if course.web_url:
             data["website_url"] = course.web_url[:500]
+        # A full-year course by its code or by the platform's term ("Fall/Winter 2026").
+        year_long = academics_rules.year_long(data.get("code"), term_name=course.term)
+        data["planned_terms"] = 2 if year_long else 1
         new.append(NewItem(key=key, type="course", data=data))
         by_key[key] = {
             "external_id": course.external_id,

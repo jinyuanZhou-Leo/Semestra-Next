@@ -14,6 +14,7 @@ from semestra.modules.lms import imports as lms_imports
 from semestra.modules.lms import service
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import LmsAnnouncementFlag, LmsConnection, LmsImportedRef
+from semestra.modules.lms.schemas.dto import LmsCourse
 from semestra.modules.lms.schemas.io import CoursesImportInput
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
 from semestra.testing import collect_events
@@ -272,6 +273,25 @@ async def test_import_courses_creates_links_in_the_commit(api: Api):
         json={"external_course_ids": ["101"], "term_id": term_id},
     )  # fmt: skip
     assert err["error"]["code"] == "import.no_content"
+
+
+async def test_import_courses_marks_full_year_courses(api: Api, fake: FakeProvider):
+    fake.courses = [
+        LmsCourse(external_id="201", name="Calculus", code="MAT137Y1 Y LEC0101", term="2026 Fall"),
+        LmsCourse(external_id="202", name="Physics", code="PHY151", term="Fall/Winter 2026-27"),
+        LmsCourse(external_id="203", name="Writing", code="WRI100H1 F", term="Fall 2026"),
+    ]
+    program_id, term_id, _ = await setup_program(api)
+    started = await api.call(
+        "POST", f"/programs/{program_id}/lms/imports:courses",
+        json={"external_course_ids": ["201", "202", "203"], "term_id": term_id},
+    )  # fmt: skip
+    session = await api.call("GET", f"/imports/{started['session_id']}")
+    planned = {c["data"]["title"]: c["data"]["planned_terms"] for c in by_type(session, "course")}
+    assert planned == {"Calculus": 2, "Physics": 2, "Writing": 1}
+    await api.commit(started["session_id"])
+    courses = await api.call("GET", f"/programs/{program_id}/courses")
+    assert {c["title"]: c["planned_terms"] for c in courses["items"]} == planned
 
 
 async def test_agent_cannot_import_courses_for_the_wizard(api: Api, app: FastAPI):
