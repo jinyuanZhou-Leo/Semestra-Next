@@ -36,7 +36,7 @@ def _v1_to_v2(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
             if linked is not None:
                 item["assessment_id"] = linked["id"]
         items.append(item)
-    _take_over_same_source(items, assessments)
+    _take_over_same_source(items, assessments, archive)
     items = [
         i
         for i in items
@@ -50,16 +50,21 @@ def _v1_to_v2(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
 
 
 def _take_over_same_source(
-    items: list[dict[str, Any]], assessments: dict[str, dict[str, Any]]
+    items: list[dict[str, Any]], assessments: dict[str, dict[str, Any]], archive: OlderArchive
 ) -> None:
+    """In its own Program only, as the app does (`auto._same_source`)."""
+    programs = {
+        c.get("id"): c.get("program_id") for c in _rows(archive.payload("academics"), "courses")
+    }
     linked = {i.get("assessment_id") for i in items}
-    unlinked: dict[tuple[Any, Any], dict[str, Any]] = {}
+    unlinked: dict[tuple[Any, Any, Any], dict[str, Any]] = {}
     for i in items:
         if i.get("assessment_id") is None and i.get("source_kind") and i.get("source_ref"):
-            unlinked.setdefault((i["source_kind"], i["source_ref"]), i)
+            unlinked.setdefault((i.get("program_id"), i["source_kind"], i["source_ref"]), i)
     for a in assessments.values():
-        source = (a.get("source_kind"), a.get("source_ref"))
-        if a["id"] not in linked and all(source) and (task := unlinked.pop(source, None)):
+        kind, ref = a.get("source_kind"), a.get("source_ref")
+        source = (programs.get(a.get("course_id")), kind, ref)
+        if a["id"] not in linked and kind and ref and (task := unlinked.pop(source, None)):
             task["assessment_id"] = a["id"]
 
 

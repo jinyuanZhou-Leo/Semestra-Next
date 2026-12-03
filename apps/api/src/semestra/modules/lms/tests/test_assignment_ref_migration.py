@@ -1,6 +1,7 @@
-"""Upgrading to assignment refs by course (migration 0094): what an assignment was imported as is
-known by the assignment in its Semestra course, and a record pointing at another Program's to-do
-goes, so the assignment is new again in its course."""
+"""Upgrading to Programs that never share a to-do made from a source (migration 0094): a to-do
+taken over by another Program's assessment goes to that Program, what an assignment was imported
+as is known by the assignment in its Semestra course, and a record pointing at another Program's
+to-do goes (with the sync's changes of it), so the assignment is new again in its course."""
 
 import sqlite3
 from pathlib import Path
@@ -20,7 +21,30 @@ def test_refs_name_the_course_and_records_of_another_programs_todo_go(tmp_path: 
     db = sqlite3.connect(path)  # foreign keys are off: only the rows read are needed
 
     # One platform course (connection "c") linked in Programs A and B; B's import of a4 found
-    # A's to-do and recorded it as B's.
+    # A's to-do and recorded it as B's; B's assessment of a8 took over A's to-do of a8.
+    for course, program in (("ca", "A"), ("cb", "B")):
+        db.execute(
+            "INSERT INTO academics_courses (id, program_id, title, subject_code, credits, "
+            "include_in_gpa, instructors, planned_terms, sort_order, user_id, created_at, "
+            "updated_at) VALUES (?, ?, 'x', 'X', 0.5, 1, '[]', 1, 0, 'u', '2026-01-01', "
+            "'2026-01-01')",
+            (course, program),
+        )
+    for term, start, end in (
+        ("fall", "2025-09-01", "2025-12-20"),
+        ("winter", "2026-01-05", "2026-04-30"),
+    ):
+        db.execute(
+            "INSERT INTO academics_terms (id, program_id, name, start_date, end_date, breaks, "
+            "count_break_weeks, user_id, created_at, updated_at) VALUES "
+            "(?, 'B', 'x', ?, ?, '[]', 0, 'u', '2026-01-01', '2026-01-01')",
+            (term, start, end),
+        )
+        db.execute(
+            "INSERT INTO academics_course_terms (course_id, term_id, user_id) "
+            "VALUES ('cb', ?, 'u')",
+            (term,),
+        )
     for link, course, program in (("la", "ca", "A"), ("lb", "cb", "B")):
         db.execute(
             "INSERT INTO lms_course_links (id, course_id, program_id, connection_id, "
@@ -33,6 +57,7 @@ def test_refs_name_the_course_and_records_of_another_programs_todo_go(tmp_path: 
         ("tx", "A", None, "lms:c:assignment:a5"),  # its course cleared, still followed by A
         ("tn", "A", None, "lms:c:assignment:a6"),  # no course and no record: left as it is
         ("tm", "A", "ca", None),
+        ("tt", "A", "cb", "lms:c:assignment:a8"),  # taken over by B's assessment g8
     ):
         db.execute(
             "INSERT INTO tasks_items (id, program_id, course_id, title, notes, priority, flagged, "
@@ -40,23 +65,34 @@ def test_refs_name_the_course_and_records_of_another_programs_todo_go(tmp_path: 
             "(?, ?, ?, 'x', '', 'none', 0, 0, ?, ?, 'u', '2026-01-01', '2026-01-01')",
             (task, program, course, "lms" if ref else None, ref),
         )
-    db.execute(
-        "INSERT INTO grading_assessments (id, course_id, title, due_has_time, weight, dropped, "
-        "position, source_kind, source_ref, user_id, created_at, updated_at) VALUES "
-        "('g', 'cb', 'Midterm', 0, 10, 0, 0, 'lms', 'lms:c:assignment:a1', 'u', '2026-01-01', "
-        "'2026-01-01')"
-    )
+    db.execute("UPDATE tasks_items SET assessment_id = 'g8', list_id = 'la-list', term_id = 'x', "
+               "due_date = '2026-03-05' WHERE id = 'tt'")  # fmt: skip
+    for assessment, ref in (("g", "lms:c:assignment:a1"), ("g8", "lms:c:assignment:a8")):
+        db.execute(
+            "INSERT INTO grading_assessments (id, course_id, title, due_has_time, weight, "
+            "dropped, position, source_kind, source_ref, user_id, created_at, updated_at) "
+            "VALUES (?, 'cb', 'Midterm', 0, 10, 0, 0, 'lms', ?, 'u', '2026-01-01', '2026-01-01')",
+            (assessment, ref),
+        )
     for ref, link, external, kind, target in (
         ("ra", "la", "a4", "task", "ta"),
         ("rb", "lb", "a4", "task", "ta"),  # B's record of A's to-do
         ("rx", "la", "a5", "task", "tx"),
         ("rg", "lb", "a1", "assessment", "g"),
         ("ri", "lb", "a7", None, None),  # ignored
+        ("rt", "la", "a8", "task", "tt"),  # A's record of the to-do B's assessment took over
+        ("rg8", "lb", "a8", "assessment", "g8"),
     ):
         db.execute(
             "INSERT INTO lms_imported_refs (id, link_id, external_id, target_kind, target_id, "
             "snapshot, user_id) VALUES (?, ?, ?, ?, ?, '{}', 'u')",
             (ref, link, external, kind, target),
+        )
+    for change, ref in (("sb", "rb"), ("st", "rt"), ("sa", "ra")):
+        db.execute(
+            "INSERT INTO lms_sync_changes (id, ref_id, field, at, user_id) "
+            "VALUES (?, ?, 'title', '2026-01-01', 'u')",
+            (change, ref),
         )
     db.commit()
     db.close()
@@ -68,13 +104,23 @@ def test_refs_name_the_course_and_records_of_another_programs_todo_go(tmp_path: 
         "tx": "lms:ca:assignment:a5",
         "tn": "lms:c:assignment:a6",
         "tm": None,
+        "tt": "lms:cb:assignment:a8",
     }
-    assert list(db.execute("SELECT source_ref FROM grading_assessments")) == [
-        ("lms:cb:assignment:a1",)
-    ]
+    # The taken-over to-do is the assessment's, in its Program, out of A's list, in the term
+    # that holds its due date.
+    assert list(
+        db.execute(
+            "SELECT program_id, course_id, list_id, term_id FROM tasks_items WHERE id = 'tt'"
+        )
+    ) == [("B", "cb", None, "winter")]
+    assert dict(db.execute("SELECT id, source_ref FROM grading_assessments")) == {
+        "g": "lms:cb:assignment:a1",
+        "g8": "lms:cb:assignment:a8",
+    }
     assert {r for (r,) in db.execute("SELECT id FROM lms_imported_refs")} == {
-        "ra", "rx", "rg", "ri",
+        "ra", "rx", "rg", "ri", "rg8",
     }  # fmt: skip
+    assert {c for (c,) in db.execute("SELECT id FROM lms_sync_changes")} == {"sa"}
     db.close()
 
 
@@ -95,6 +141,17 @@ def test_older_backups_are_read_as_the_migration_changed_the_tables():
         def payload(self, module: str) -> Any:
             return self.payloads[module]
 
+    academics = {
+        "courses": [{"id": "ca", "program_id": "A"}, {"id": "cb", "program_id": "B"}],
+        "terms": [
+            {"id": "fall", "start_date": "2025-09-01", "end_date": "2025-12-20"},
+            {"id": "winter", "start_date": "2026-01-05", "end_date": "2026-04-30"},
+        ],
+        "course_terms": [
+            {"course_id": "cb", "term_id": "fall"},
+            {"course_id": "cb", "term_id": "winter"},
+        ],
+    }
     lms = {
         "links": [
             {"id": "la", "course_id": "ca", "program_id": "A"},
@@ -104,6 +161,9 @@ def test_older_backups_are_read_as_the_migration_changed_the_tables():
             {"link_id": "la", "external_id": "a4", "target_kind": "task", "target_id": "ta"},
             {"link_id": "lb", "external_id": "a4", "target_kind": "task", "target_id": "ta"},
             {"link_id": "lb", "external_id": "a1", "target_kind": "assessment", "target_id": "g"},
+            # A's record of the to-do B's assessment g8 took over.
+            {"link_id": "la", "external_id": "a8", "target_kind": "task", "target_id": "tt"},
+            {"link_id": "lb", "external_id": "a8", "target_kind": "assessment", "target_id": "g8"},
         ],
     }
     tasks = {
@@ -112,19 +172,32 @@ def test_older_backups_are_read_as_the_migration_changed_the_tables():
              "source_ref": "lms:c:assignment:a4"},
             {"id": "tm", "program_id": "A", "course_id": "ca", "source_kind": "manual",
              "source_ref": None},
+            {"id": "tt", "program_id": "A", "course_id": "cb", "list_id": "l", "term_id": "x",
+             "assessment_id": "g8", "due_date": "2026-03-05", "source_kind": "lms",
+             "source_ref": "lms:c:assignment:a8"},
         ]
     }  # fmt: skip
     grading = {
         "assessments": [
             {"id": "g", "course_id": "cb", "source_kind": "lms",
              "source_ref": "lms:c:assignment:a1"},
+            {"id": "g8", "course_id": "cb", "source_kind": "lms",
+             "source_ref": "lms:c:assignment:a8"},
         ]
     }  # fmt: skip
-    archive = Archive({"lms": lms, "tasks": tasks, "grading": grading})
+    archive = Archive({"academics": academics, "lms": lms, "tasks": tasks, "grading": grading})
 
     refs = older_backups._0094(lms, archive)["refs"]  # pyright: ignore[reportPrivateUsage]
-    assert [(r["link_id"], r["external_id"]) for r in refs] == [("la", "a4"), ("lb", "a1")]
+    assert [(r["link_id"], r["external_id"]) for r in refs] == [
+        ("la", "a4"), ("lb", "a1"), ("lb", "a8"),
+    ]  # fmt: skip
     items = older_backups._tasks_0094(tasks, archive)["items"]  # pyright: ignore[reportPrivateUsage]
-    assert [i["source_ref"] for i in items] == ["lms:ca:assignment:a4", None]
-    (assessment,) = older_backups._grading_0094(grading, archive)["assessments"]  # pyright: ignore[reportPrivateUsage]
-    assert assessment["source_ref"] == "lms:cb:assignment:a1"
+    assert [i["source_ref"] for i in items] == [
+        "lms:ca:assignment:a4", None, "lms:cb:assignment:a8",
+    ]  # fmt: skip
+    moved = items[2]
+    assert (moved["program_id"], moved["list_id"], moved["term_id"]) == ("B", None, "winter")
+    assessments = older_backups._grading_0094(grading, archive)["assessments"]  # pyright: ignore[reportPrivateUsage]
+    assert [a["source_ref"] for a in assessments] == [
+        "lms:cb:assignment:a1", "lms:cb:assignment:a8",
+    ]  # fmt: skip

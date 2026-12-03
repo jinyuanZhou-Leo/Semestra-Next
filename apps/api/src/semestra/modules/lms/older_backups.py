@@ -536,15 +536,35 @@ def _settings_0064(settings: Row, archive: OlderArchive) -> Row:
     )
 
 
-# --- 0094: an assignment's to-do and assessment are known by the assignment in its course ---
+# --- 0094: Programs never share a to-do made from a source ---------------------------------
 
 _ASSIGNMENT_REF = re.compile(r"^lms:[^:]+:assignment:(?P<id>.+)$")
 
 
-def _wrong_program_0094(lms: Mapping[str, Any] | None, tasks: Mapping[str, Any] | None) -> set[Any]:
+def _assessment_courses_0094(archive: OlderArchive) -> dict[Any, Any]:
+    return {
+        a.get("id"): a.get("course_id") for a in _rows(archive.payload("grading"), "assessments")
+    }
+
+
+def _course_programs_0094(archive: OlderArchive) -> dict[Any, Any]:
+    return {
+        c.get("id"): c.get("program_id") for c in _rows(archive.payload("academics"), "courses")
+    }
+
+
+def _program_of_0094(task: Row, archive: OlderArchive) -> Any:
+    """The Program a to-do is in after the migration: its assessment's, when it has one."""
+    course = _assessment_courses_0094(archive).get(task.get("assessment_id"))
+    return _course_programs_0094(archive).get(course) or task.get("program_id")
+
+
+def _other_program_0094(lms: Mapping[str, Any] | None, archive: OlderArchive) -> set[Any]:
     """The records (by course link and assignment) that point at a to-do of another Program than
     their course's."""
-    programs = {t.get("id"): t.get("program_id") for t in _rows(tasks, "items")}
+    programs = {
+        t.get("id"): _program_of_0094(t, archive) for t in _rows(archive.payload("tasks"), "items")
+    }
     links = {k.get("id"): k.get("program_id") for k in _rows(lms, "links")}
     return {
         _record(r)
@@ -570,26 +590,44 @@ def _course_ref(row: Row, course_id: object) -> Row:
 
 def _0094(lms: Row, archive: OlderArchive) -> Row:
     """A record that points at a to-do of another Program goes: the assignment is new again in
-    its course (migration 0094)."""
-    wrong = _wrong_program_0094(lms, archive.payload("tasks"))
-    return {**lms, "refs": [r for r in _rows(lms, "refs") if _record(r) not in wrong]}
+    its course (migration 0094; the sync's changes are not in backups)."""
+    other = _other_program_0094(lms, archive)
+    return {**lms, "refs": [r for r in _rows(lms, "refs") if _record(r) not in other]}
+
+
+def _term_0094(course_id: Any, due: Any, academics: Row | None) -> Any:
+    """The course term that holds the due date, else the course's earliest (as the migration)."""
+    terms = {t.get("id"): t for t in _rows(academics, "terms")}
+    own = sorted(
+        (terms[ct.get("term_id")] for ct in _rows(academics, "course_terms")
+         if ct.get("course_id") == course_id and ct.get("term_id") in terms),
+        key=lambda t: (str(t.get("start_date")), str(t.get("id"))),
+    )  # fmt: skip
+    holding = [t for t in own if due and str(t.get("start_date")) <= due <= str(t.get("end_date"))]
+    return (holding or own or [{}])[0].get("id")
 
 
 def _tasks_0094(tasks: Row, archive: OlderArchive) -> Row:
-    """A to-do's ref names the course of the record that points at it from its own Program,
-    else its own course."""
+    """A to-do taken over by an assessment of another Program goes to that Program (out of its
+    list, in the course term that holds its due date); a to-do's ref names the course of the
+    record that points at it from its own Program, else its own course."""
     lms = archive.payload("lms")
-    wrong = _wrong_program_0094(lms, tasks)
     courses = {k.get("id"): k.get("course_id") for k in _rows(lms, "links")}
+    other = _other_program_0094(lms, archive)
     course_of = {
         r.get("target_id"): courses.get(r.get("link_id"))
         for r in _rows(lms, "refs")
-        if r.get("target_kind") == "task" and _record(r) not in wrong
+        if r.get("target_kind") == "task" and _record(r) not in other
     }
-    items = [
-        _course_ref(i, course_of.get(i.get("id")) or i.get("course_id"))
-        for i in _rows(tasks, "items")
-    ]
+    assessment_course = _assessment_courses_0094(archive)
+    items: list[Row] = []
+    for i in _rows(tasks, "items"):
+        program = _program_of_0094(i, archive)
+        if program != i.get("program_id"):
+            course = assessment_course.get(i.get("assessment_id"))
+            term = _term_0094(course, i.get("due_date"), archive.payload("academics"))
+            i = {**i, "program_id": program, "course_id": course, "list_id": None, "term_id": term}
+        items.append(_course_ref(i, course_of.get(i.get("id")) or i.get("course_id")))
     return {**tasks, "items": items}
 
 

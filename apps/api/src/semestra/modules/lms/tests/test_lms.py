@@ -983,6 +983,49 @@ async def test_each_program_has_its_own_todo_for_an_assignment(
     assert titles == {first: "Mine", second: "Reading 10"}
 
 
+async def test_an_assessment_takes_over_a_todo_only_in_its_program(api: Api, fake: FakeProvider):
+    """The first Program has the assignment as a to-do; once it is worth points the second
+    imports it into its gradebook: the second's assessment gets a to-do of its own in its
+    Program, and the first Program's to-do stays as it was."""
+    from semestra.modules.lms.schemas.dto import Assignment
+
+    first, term_a, conn = await setup_program(api)
+    course_a = await api.course(first, term_a)
+    await api.link(course_a, "101")
+    second = await api.program()
+    await api.bind(second, conn)
+    course_b = await api.course(second, await api.term(second))
+    await api.link(course_b, "101")
+    fake.course_assignments["101"].append(
+        Assignment(external_id="a4", name="Reading 9", points=0,
+                   due_at=datetime(2026, 3, 6, 4, 59, tzinfo=UTC))
+    )  # fmt: skip
+    started = await api.call(
+        "POST", f"/courses/{course_a}/lms/imports:assignments", json={"external_ids": ["a4"]}
+    )
+    await api.commit(started["session_id"])
+    (mine,) = (await api.call("GET", f"/programs/{first}/tasks"))["items"]
+
+    fake.course_assignments["101"][-1].points = 10
+    started = await api.call(
+        "POST", f"/courses/{course_b}/lms/imports:assignments", json={"external_ids": ["a4"]}
+    )
+    session = await api.call("GET", f"/imports/{started['session_id']}")
+    (item,) = by_type(session, "assessment")
+    await api.call(
+        "PATCH", f"/imports/{session['id']}/items/{item['id']}", json={"data": {"weight": 5}}
+    )
+    await api.commit(started["session_id"])
+
+    (assessment,) = (await api.call("GET", f"/courses/{course_b}/assessments"))["items"]
+    (theirs,) = (await api.call("GET", f"/programs/{second}/tasks"))["items"]
+    assert (theirs["assessment_id"], theirs["course_id"]) == (assessment["id"], course_b)
+    kept = await api.call("GET", f"/tasks/{mine['id']}")
+    assert (kept["assessment_id"], kept["course_id"], kept["program_id"]) == (
+        None, course_a, first,
+    )  # fmt: skip
+
+
 async def test_one_import_puts_each_assignment_in_one_place(api: Api, fake: FakeProvider):
     """Worth points: an assessment with its to-do. Worth none: a to-do, which "Add to gradebook"
     turns into an assessment that keeps the to-do (M09 §4)."""

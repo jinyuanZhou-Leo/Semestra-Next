@@ -47,11 +47,11 @@ class TasksItem(Base, OwnedMixin, TimestampMixin):
         Index("ix_tasks_items_program", "user_id", "program_id"),
         Index("ix_tasks_items_course", "course_id"),
         Index("ix_tasks_items_list", "list_id"),
-        # An LMS import never creates the same platform item twice, nor an announcement two
-        # to-dos.
+        # An LMS import never creates the same platform item twice in a Program, nor an
+        # announcement two to-dos; Programs never share one (migration 0094).
         Index(
             "uq_tasks_items_source",
-            "user_id",
+            "program_id",
             "source_kind",
             "source_ref",
             unique=True,

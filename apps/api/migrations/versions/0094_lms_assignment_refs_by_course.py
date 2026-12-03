@@ -1,12 +1,24 @@
-"""lms: an assignment's to-do and assessment are known by the assignment in its course
+"""tasks, lms: Programs never share a to-do made from a source
 
-The `source_ref` of what an assignment was imported as named the connection
-(`lms:<connection>:assignment:<id>`), while to-dos are told apart across all of the user's
-Programs: the same LMS course linked in two Programs found the first Program's to-do when the
-second imported the assignment, and the second course's record pointed at it (its sync then
-changed the first Program's to-do). Refs now name the Semestra course
-(`lms:<course>:assignment:<id>`, as an announcement's to-do). A record that points at a to-do of
-another Program goes: the assignment is new again in its course, and the next sync offers it.
+To-dos were looked up by source across all of the user's Programs (the unique index, the import's
+"already there" check, an assessment taking over the to-do of its item), while what an LMS
+assignment was imported as was known by its connection (`lms:<connection>:assignment:<id>`). The
+same LMS course linked in two Programs therefore found the first Program's to-do when the second
+imported an assignment (the second course's record then followed it), and an assessment of the
+second Program could take over the first Program's to-do (it kept its Program, with the other
+Program's course).
+
+Sources are now looked up in their Program only (the unique index is on the Program), and refs
+name the Semestra course (`lms:<course>:assignment:<id>`, as an announcement's to-do). Existing
+data, in order:
+1. A to-do taken over by an assessment of another Program goes to the assessment's Program (it
+   is that assessment's to-do): out of its list, in the course term that holds its due date, else
+   the course's earliest.
+2. Refs name the course: a to-do's is the course of the record that points at it from its own
+   Program, else its own course; an assessment's is its course. One whose new ref is taken (the
+   course was linked to another connection with the same ids) keeps its old one.
+3. A record that points at a to-do of another Program goes, with the sync's changes of it (the
+   foreign keys are not enforced here): the assignment is new again in its course.
 
 Revision ID: 0094
 Revises: 0093
@@ -16,6 +28,7 @@ Create Date: 2026-12-03 02:00:00.000000
 
 from collections.abc import Sequence
 
+import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0094"
@@ -26,11 +39,28 @@ depends_on: str | Sequence[str] | None = None
 # The assignment's id is what follows the first ":assignment:" (connection and course ids are
 # UUIDs): `substr(source_ref, instr(source_ref, ':assignment:') + 12)`.
 
+_INDEX = "uq_tasks_items_source"
+_WHERE = sa.text("source_kind IN ('lms', 'lms_announcement')")
+
 
 def upgrade() -> None:
-    # A to-do: the course of the record that points at it from its own Program, else its own
-    # course (a record of a course unlinked since is gone). One whose new ref is taken (the
-    # course was linked to another connection with the same ids) keeps its old one.
+    op.execute(
+        "UPDATE tasks_items SET "
+        "program_id = (SELECT c.program_id FROM grading_assessments a "
+        "JOIN academics_courses c ON c.id = a.course_id WHERE a.id = tasks_items.assessment_id), "
+        "course_id = (SELECT a.course_id FROM grading_assessments a "
+        "WHERE a.id = tasks_items.assessment_id), "
+        "list_id = NULL, "
+        "term_id = (SELECT ct.term_id FROM grading_assessments a "
+        "JOIN academics_course_terms ct ON ct.course_id = a.course_id "
+        "JOIN academics_terms t ON t.id = ct.term_id "
+        "WHERE a.id = tasks_items.assessment_id "
+        "ORDER BY tasks_items.due_date BETWEEN t.start_date AND t.end_date DESC, "
+        "t.start_date, t.id LIMIT 1) "
+        "WHERE assessment_id IS NOT NULL AND program_id != ("
+        "SELECT c.program_id FROM grading_assessments a "
+        "JOIN academics_courses c ON c.id = a.course_id WHERE a.id = tasks_items.assessment_id)"
+    )
     op.execute(
         "UPDATE OR IGNORE tasks_items SET source_ref = 'lms:' || COALESCE(("
         "SELECT l.course_id FROM lms_imported_refs r "
@@ -49,16 +79,28 @@ def upgrade() -> None:
         "|| ':assignment:' || substr(source_ref, instr(source_ref, ':assignment:') + 12) "
         "WHERE source_kind = 'lms' AND source_ref LIKE 'lms:%:assignment:%'"
     )
-    op.execute(
-        "DELETE FROM lms_imported_refs WHERE target_kind = 'task' AND EXISTS ("
-        "SELECT 1 FROM tasks_items t JOIN lms_course_links l ON l.id = lms_imported_refs.link_id "
-        "WHERE t.id = lms_imported_refs.target_id AND t.program_id != l.program_id)"
+    other_program = (
+        "SELECT r.id FROM lms_imported_refs r JOIN lms_course_links l ON l.id = r.link_id "
+        "JOIN tasks_items t ON t.id = r.target_id "
+        "WHERE r.target_kind = 'task' AND t.program_id != l.program_id"
     )
+    op.execute(f"DELETE FROM lms_sync_changes WHERE ref_id IN ({other_program})")  # noqa: S608
+    op.execute(f"DELETE FROM lms_imported_refs WHERE id IN ({other_program})")  # noqa: S608
+    with op.batch_alter_table("tasks_items") as batch:
+        batch.drop_index(_INDEX)
+        batch.create_index(
+            _INDEX, ["program_id", "source_kind", "source_ref"], unique=True, sqlite_where=_WHERE
+        )
 
 
 def downgrade() -> None:
-    # The connection of the course's link (refs of unlinked courses keep the course id); the
-    # records removed by the upgrade do not come back (the sync offers those assignments again).
+    with op.batch_alter_table("tasks_items") as batch:
+        batch.drop_index(_INDEX)
+        batch.create_index(
+            _INDEX, ["user_id", "source_kind", "source_ref"], unique=True, sqlite_where=_WHERE
+        )
+    # The connection of the course's link (refs of unlinked courses keep the course id); moved
+    # to-dos and removed records do not come back (the sync offers those assignments again).
     for statement in (
         "UPDATE OR IGNORE tasks_items SET source_ref = 'lms:' || ("
         "SELECT l.connection_id FROM lms_course_links l WHERE l.course_id = tasks_items.course_id)"

@@ -31,6 +31,7 @@ from semestra.modules.lms import assignment_refs, html, reads, service
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.fit import OUT, fit, fit_or_default, snapshot_for
 from semestra.modules.lms.models import LmsCourseLink, LmsImportedRef
+from semestra.modules.lms.refs import source as item_source
 from semestra.modules.lms.schemas.io import (
     AssessmentRef,
     AssignmentBinding,
@@ -47,10 +48,8 @@ CODE = re.compile(r"\b([A-Z]{2,5}\s?\d{2,4}[A-Z0-9]{0,3})\b")
 
 def source_ref(course_id: str, assignment_id: str) -> str:
     """What the gradebook (M03) and tasks (M05) dedupe re-imports by, and what an assessment
-    takes its to-do over by: the assignment in its Semestra course (to-dos are told apart across
-    the user's Programs, and the same LMS course linked in two Programs is two courses here, as
-    for an announcement's to-do). A backup restore remaps the course id in it."""
-    return f"lms:{course_id}:assignment:{assignment_id}"
+    takes its to-do over by (`refs.source`)."""
+    return item_source(course_id, "assignment", assignment_id)
 
 
 def course_code(raw: str | None) -> str | None:
