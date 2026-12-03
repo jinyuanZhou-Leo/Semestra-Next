@@ -611,7 +611,6 @@ async def list_program_cards(ctx: Ctx, inp: CardInstanceListInput) -> CardInstan
     terms too, the user may name a card on one): stored boards, card settings and templates are
     read once for all of them."""
     from semestra.modules.academics import service as academics
-    from semestra.modules.academics.schemas import CourseListInput
 
     program = await academics.get_program_row(ctx, inp.program_id)
     boards: list[tuple[str, str, str]] = [
@@ -619,15 +618,10 @@ async def list_program_cards(ctx: Ctx, inp: CardInstanceListInput) -> CardInstan
         ("today", program.id, program.name),
     ]
     boards += [("term", t.id, t.name) for t in await academics.program_terms(ctx, program.id)]
-    cursor: str | None = None
-    while True:
-        page = await academics.list_courses(
-            ctx, CourseListInput(program_id=program.id, cursor=cursor, limit=500)
-        )
-        boards += [("course", c.id, c.code or c.title) for c in page.items]
-        cursor = page.next_cursor
-        if cursor is None:
-            break
+    boards += [
+        ("course", c.id, c.code or c.title)
+        for c in await academics.program_courses(ctx, program.id)
+    ]
     installed = await installed_ids(ctx)
     ids = {scope_id for _, scope_id, _ in boards}
     stored = {

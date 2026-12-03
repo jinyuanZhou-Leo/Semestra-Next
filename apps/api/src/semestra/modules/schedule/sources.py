@@ -24,7 +24,6 @@ from semestra.modules.schedule.common import (
     MAX_RANGE_DAYS,
     UPCOMING_DAYS,
     course_label,
-    program_courses,
     program_tz,
     term_info,
 )
@@ -83,7 +82,7 @@ async def meetings_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
     terms = await _range_terms(ctx, q, tz)
     if not terms:
         return []
-    courses = await program_courses(ctx, program.id)
+    courses = {c.id: c for c in await academics.program_courses(ctx, program.id)}
     pairs = (
         await ctx.db.execute(
             select(ScheduleMeeting, ScheduleSection)
@@ -184,7 +183,11 @@ async def events_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
         rows = [r for r in rows if r.term_id in (None, q.term_id)]
     if q.course_ids is not None:
         rows = [r for r in rows if q.wants_course(r.course_id)]
-    courses = await program_courses(ctx, q.program_id) if any(r.course_id for r in rows) else {}
+    courses = (
+        {c.id: c for c in await academics.program_courses(ctx, q.program_id)}
+        if any(r.course_id for r in rows)
+        else {}
+    )
     type_colors = {t.code: t.color for t in await type_rows(ctx, q.program_id)}
     out: list[Occurrence] = []
     for r in rows:

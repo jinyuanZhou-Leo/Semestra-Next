@@ -9,7 +9,7 @@ from semestra.core.context import Ctx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.modules.academics import service as academics
-from semestra.modules.schedule.common import announce, columns, program_course_ids
+from semestra.modules.schedule.common import announce, columns
 from semestra.modules.schedule.models import (
     ScheduleEvent,
     ScheduleEventType,
@@ -141,7 +141,9 @@ async def delete_event_type(ctx: Ctx, type_id: str) -> None:
         .select_from(ScheduleSection)
         .where(
             ScheduleSection.user_id == ctx.user_id,
-            ScheduleSection.course_id.in_(await program_course_ids(ctx, row.program_id)),
+            ScheduleSection.course_id.in_(
+                [c.id for c in await academics.program_courses(ctx, row.program_id)]
+            ),
             ScheduleSection.type_code == row.code,
         )
     )

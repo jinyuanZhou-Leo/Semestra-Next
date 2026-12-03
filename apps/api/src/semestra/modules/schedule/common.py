@@ -10,7 +10,7 @@ from semestra.core.events import events
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram, AcademicsTerm
 from semestra.modules.academics.rules import BreakSpan, Week
-from semestra.modules.academics.schemas import Course, CourseListInput
+from semestra.modules.academics.schemas import Course
 
 MAX_RANGE_DAYS = 120
 
@@ -33,23 +33,6 @@ async def announce(ctx: Ctx, program_id: str, event_type: str, data: dict[str, A
 
 def program_tz(program: AcademicsProgram) -> ZoneInfo:
     return ZoneInfo(program.timezone)
-
-
-async def program_courses(ctx: Ctx, program_id: str) -> dict[str, Course]:
-    courses: dict[str, Course] = {}
-    cursor: str | None = None
-    while True:
-        page = await academics.list_courses(
-            ctx, CourseListInput(program_id=program_id, cursor=cursor, limit=500)
-        )
-        courses.update((c.id, c) for c in page.items)
-        if page.next_cursor is None:
-            return courses
-        cursor = page.next_cursor
-
-
-async def program_course_ids(ctx: Ctx, program_id: str) -> list[str]:
-    return list(await program_courses(ctx, program_id))
 
 
 def course_label(course: Course) -> str:

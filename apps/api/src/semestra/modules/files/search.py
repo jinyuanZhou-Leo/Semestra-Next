@@ -383,7 +383,7 @@ def citation(hit: SearchHit) -> Citation:
 async def _scope(ctx: Ctx, inp: SearchInput) -> list[str]:
     """The courses to search; course ids outside the Program (or term) are an error, not an
     empty result."""
-    course_ids = await service.program_course_ids(ctx, inp.program_id, inp.term_id)
+    course_ids = [c.id for c in await academics.program_courses(ctx, inp.program_id, inp.term_id)]
     if inp.course_ids is None:
         return course_ids
     known = set(course_ids)
