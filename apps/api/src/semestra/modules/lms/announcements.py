@@ -77,6 +77,7 @@ from semestra.modules.lms.sync import (
 )
 from semestra.modules.lms.sync_round import Asked, SyncRound, one_by_one
 from semestra.modules.tasks import service as tasks
+from semestra.modules.tasks.models import TasksItem
 from semestra.modules.tasks.schemas import Task, TaskFields
 
 log = structlog.get_logger()
@@ -94,16 +95,12 @@ UPDATED = "lms.announcement.updated"
 events.coalesce(UPDATED)
 
 # The to-do made from an announcement ("Add to to-dos"): one per announcement, its
-# `source_ref` names the announcement in its course (`task_ref`).
+# `source_ref` names the announcement in its course (`refs.source`).
 TASK_SOURCE = "lms_announcement"
-TASK_REF = re.compile(r"^lms:(?P<course>[^:]+):announcement:(?P<id>.+)$")
 
 
 def task_ref(link: LmsCourseLink, external_id: str) -> str:
-    """What a to-do made from an announcement is known by: the announcement's id in its course
-    (the same LMS course linked in two Programs is two courses here). It survives relinking the
-    course, and a backup restore remaps the course id in it (courses come in before to-dos)."""
-    return f"lms:{link.course_id}:announcement:{external_id}"
+    return refs.source(link.course_id, "announcement", external_id)
 
 
 _MARK = re.compile(r'data-lms-kind="([^"]*)" data-lms-ref="([^"]*)"')
@@ -427,14 +424,21 @@ async def _out(
         wanted.update(marks[r.id])
         wanted.update(("file", str(x.get("external_id"))) for x in r.attachments)
     targets = await _targets(ctx, by_id, asked)
-    refs = {r.id: task_ref(by_id[r.link_id], r.external_id) for r in rows}
+    task_refs = {r.id: task_ref(by_id[r.link_id], r.external_id) for r in rows}
     flags = await _flags(ctx, {by_id[r.link_id].course_id for r in rows})
-    made = await tasks.existing_by_source(ctx, ((TASK_SOURCE, ref) for ref in refs.values()))
+    made: dict[tuple[str, str], TasksItem] = {}
+    for program_id in {li.program_id for li in by_id.values()}:
+        wanted = [
+            (TASK_SOURCE, task_refs[r.id])
+            for r in rows
+            if by_id[r.link_id].program_id == program_id
+        ]
+        made.update(await tasks.existing_by_source(ctx, program_id, wanted))
     out: list[CourseAnnouncement] = []
     for r in rows:
         mine = targets.get(r.link_id, {})
         course_id = by_id[r.link_id].course_id
-        task = made.get((TASK_SOURCE, refs[r.id]))
+        task = made.get((TASK_SOURCE, task_refs[r.id]))
         out.append(
             CourseAnnouncement(
                 external_id=r.external_id,
@@ -668,7 +672,8 @@ async def task_targets(ctx: Ctx, program_id: str) -> AnnouncementTasks:
     linked = {li.course_id for li in await service.program_links(ctx, program_id)}
     items: list[AnnouncementTask] = []
     for t in made:
-        if not t.source_ref or (m := TASK_REF.match(t.source_ref)) is None:
+        m = refs.SOURCE.match(t.source_ref or "")
+        if m is None or m["kind"] != "announcement":
             continue
         if m["course"] in linked:
             items.append(

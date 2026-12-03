@@ -57,10 +57,11 @@ def _info(row: GradingAssessment, course: AcademicsCourse) -> AssessmentInfo:
 
 async def _same_source(
     ctx: Ctx, infos: Sequence[AssessmentInfo]
-) -> dict[tuple[str, str], TasksItem]:
-    """To-dos of no assessment imported from the same items as these assessments."""
+) -> dict[tuple[str, str, str], TasksItem]:
+    """To-dos of no assessment imported from the same items as these assessments, by (Program,
+    source kind, source ref): an assessment takes over a to-do only in its own Program."""
     keys = {
-        (i.source_kind, i.source_ref)
+        (i.program_id, i.source_kind, i.source_ref)
         for i in infos
         if i.source_kind is not None and i.source_ref is not None
     }
@@ -70,11 +71,11 @@ async def _same_source(
         select(TasksItem).where(
             TasksItem.user_id == ctx.user_id,
             TasksItem.assessment_id.is_(None),
-            tuple_(TasksItem.source_kind, TasksItem.source_ref).in_(keys),
+            tuple_(TasksItem.program_id, TasksItem.source_kind, TasksItem.source_ref).in_(keys),
         )
     )
     return {
-        (r.source_kind, r.source_ref): r
+        (r.program_id, r.source_kind, r.source_ref): r
         for r in rows
         if r.source_kind is not None and r.source_ref is not None
     }
@@ -118,7 +119,9 @@ async def sync(ctx: Ctx, assessment_ids: Sequence[str]) -> None:
         # assessment's; without a due date it goes, like any assessment to-do. The one the
         # assessment had (it was made by hand, then bound to that item) goes into it.
         if info is not None and info.source_ref is not None:
-            imported = same_source.pop((str(info.source_kind), info.source_ref), None)
+            imported = same_source.pop(
+                (info.program_id, str(info.source_kind), info.source_ref), None
+            )
             if imported is not None:
                 if task is not None:
                     changed.extend(_merge(imported, task))

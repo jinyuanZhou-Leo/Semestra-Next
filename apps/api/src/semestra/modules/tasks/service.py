@@ -521,15 +521,17 @@ async def create_task(ctx: Ctx, program_id: str, fields: TaskFields) -> Task:
 
 
 async def existing_by_source(
-    ctx: Ctx, keys: Iterable[tuple[str, str]]
+    ctx: Ctx, program_id: str, keys: Iterable[tuple[str, str]]
 ) -> dict[tuple[str, str], TasksItem]:
-    """The ctx user's tasks with these (source kind, source ref) pairs, in one query."""
+    """The Program's tasks with these (source kind, source ref) pairs, in one query. A source
+    is looked up only in its Program: Programs never share a to-do (M05 §3)."""
     wanted = set(keys)
     if not wanted:
         return {}
     rows = await ctx.db.scalars(
         select(TasksItem).where(
             TasksItem.user_id == ctx.user_id,
+            TasksItem.program_id == program_id,
             tuple_(TasksItem.source_kind, TasksItem.source_ref).in_(wanted),
         )
     )
@@ -566,7 +568,9 @@ async def create_tasks(
         key: row.id
         for key, row in (
             await existing_by_source(
-                ctx, ((f.source_kind, f.source_ref) for f in items if f.source_ref is not None)
+                ctx,
+                program.id,
+                ((f.source_kind, f.source_ref) for f in items if f.source_ref is not None),
             )
         ).items()
     }
