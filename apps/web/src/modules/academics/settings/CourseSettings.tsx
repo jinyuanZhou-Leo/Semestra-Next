@@ -1,6 +1,5 @@
 import {
   academicsCourseSetTerms,
-  academicsCourseUpdate,
   type Course,
   type CourseUpdateInputBody,
   type Instructor,
@@ -173,31 +172,19 @@ export function CourseBasicsSection({ scope }: SettingsSectionProps) {
 function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
   const queryClient = useQueryClient()
   const update = useMutation({ ...academicsCourseUpdateMutation() })
-  // Each change of the terms or the year-long switch is one request: shown at once
-  // (optimistically) and put back from the server if the save fails.
+  // Each change of the terms is one request: shown at once (optimistically) and put back from
+  // the server if the save fails. The course then spans exactly the terms picked here.
   const courseKey = academicsCourseGetQueryKey({ path: { course_id: course.id } })
   const setTerms = useMutation({
-    mutationFn: async (next: TermsChange) => {
-      const path = { course_id: course.id }
-      if ('term_ids' in next) {
-        await academicsCourseSetTerms({ path, body: next, throwOnError: true })
-      } else {
-        await academicsCourseUpdate({ path, body: next, throwOnError: true })
-      }
+    mutationFn: async (termIds: string[]) => {
+      const body = { term_ids: termIds, planned_terms: termIds.length }
+      await academicsCourseSetTerms({ path: { course_id: course.id }, body, throwOnError: true })
     },
-    onMutate: async (next) => {
+    onMutate: async (termIds) => {
       await queryClient.cancelQueries({ queryKey: courseKey })
       queryClient.setQueryData<Course>(
         courseKey,
-        (current) =>
-          current && {
-            ...current,
-            ...next,
-            planned_terms: Math.max(
-              'planned_terms' in next ? next.planned_terms : current.planned_terms,
-              ('term_ids' in next ? next.term_ids : current.term_ids).length,
-            ),
-          },
+        (current) => current && { ...current, term_ids: termIds, planned_terms: termIds.length },
       )
     },
     onError: toastError,
@@ -335,8 +322,7 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
         <CourseTerms
           terms={terms}
           termIds={course.term_ids}
-          planned={course.planned_terms}
-          onChange={(next) => setTerms.mutate(next)}
+          onChange={(termIds) => setTerms.mutate(termIds)}
         />
       </SettingsBlock>
     </>
@@ -372,33 +358,25 @@ function CourseDanger({ course }: { course: Course }) {
   )
 }
 
-/** The course's terms (its span grows with them), or only its span. */
-type TermsChange = { term_ids: string[] } | { planned_terms: number }
-
 /**
- * The course's terms (M02 §3): any terms of its Program, picked in one list, and whether it is
- * year-long. A year-long course in one term waits for its next term (the term wizard offers it);
- * one in several terms is year-long by that alone.
+ * The course's terms (M02 §3): any terms of its Program, picked in one list. A year-long course
+ * is simply in two terms; one still waiting for its next term is continued from that term's
+ * "Add course" menu.
  */
 function CourseTerms({
   terms,
   termIds,
-  planned,
   onChange,
 }: {
   terms: Term[]
   termIds: string[]
-  planned: number
-  onChange: (next: TermsChange) => void
+  onChange: (termIds: string[]) => void
 }) {
   const anchor = useComboboxAnchor()
   const selected = terms.filter((t) => termIds.includes(t.id))
-  const yearLong = planned > 1 || selected.length > 1
-  const pending = planned - selected.length
   const pick = (next: Term[]) => {
     if (next.length === 0) return // a course is always in a term
-    const ids = terms.filter((t) => next.some((n) => n.id === t.id)).map((t) => t.id)
-    onChange({ term_ids: ids })
+    onChange(terms.filter((t) => next.some((n) => n.id === t.id)).map((t) => t.id))
   }
 
   return (
@@ -439,24 +417,6 @@ function CourseTerms({
               </ComboboxList>
             </ComboboxContent>
           </Combobox>
-        )}
-      </SettingRow>
-      <SettingRow
-        label={m.academics_course_year_long()}
-        description={
-          pending > 0
-            ? m.academics_course_terms_pending({ count: pending })
-            : m.academics_course_year_long_hint()
-        }
-      >
-        {(labelId) => (
-          <Switch
-            aria-labelledby={labelId}
-            checked={yearLong}
-            // In several terms it is year-long by that; remove a term to make it single-term.
-            disabled={selected.length > 1}
-            onCheckedChange={(on) => onChange({ planned_terms: on ? 2 : 1 })}
-          />
         )}
       </SettingRow>
     </SettingsGroup>

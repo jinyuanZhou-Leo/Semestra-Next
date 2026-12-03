@@ -285,10 +285,8 @@ export function TermWizard({
           }
           sources={sources}
           rows={draft.rows}
-          continuing={candidates.map((course) => ({
-            course,
-            kept: draft.continueIds.includes(course.id),
-          }))}
+          continuing={candidates.filter((c) => draft.continueIds.includes(c.id))}
+          continuable={candidates.filter((c) => !draft.continueIds.includes(c.id))}
           touched={touched}
           defaultCredits={defaultCredits}
           startDate={draft.start || undefined}
@@ -296,12 +294,9 @@ export function TermWizard({
           onRowsChange={(update) =>
             setDraft((current) => ({ ...current, rows: update(current.rows) }))
           }
-          onContinue={(courseId, kept) =>
-            patch({
-              continueIds: kept
-                ? [...draft.continueIds, courseId]
-                : draft.continueIds.filter((cid) => cid !== courseId),
-            })
+          onContinue={(courseId) => patch({ continueIds: [...draft.continueIds, courseId] })}
+          onUncontinue={(courseId) =>
+            patch({ continueIds: draft.continueIds.filter((cid) => cid !== courseId) })
           }
         />
       ) : null}

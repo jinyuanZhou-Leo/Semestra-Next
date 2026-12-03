@@ -5,10 +5,9 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table'
-import { Plus, Repeat, Trash2 } from 'lucide-react'
+import { Repeat, Trash2 } from 'lucide-react'
 import { createContext, use } from 'react'
 import { formatCredits } from '@/lib/format'
-import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
@@ -22,11 +21,10 @@ import { type DraftRow, creditsProblem, rowIsEmpty } from './draft'
 
 /**
  * A row of the wizard's course table: a course typed or imported for the new term, or a
- * year-long course of the previous term that continues into it (read-only, can be left out).
+ * year-long course of an earlier term the user chose to continue into it (read-only, can be
+ * removed again).
  */
-export type WizardRow =
-  | { kind: 'draft'; row: DraftRow }
-  | { kind: 'continue'; course: Course; kept: boolean }
+export type WizardRow = { kind: 'draft'; row: DraftRow } | { kind: 'continue'; course: Course }
 
 const features = tableFeatures({})
 const column = createColumnHelper<typeof features, WizardRow>()
@@ -44,8 +42,8 @@ type RowsState = {
   sources: readonly TermWizardImportSource[]
   onChange: (key: string, change: Partial<DraftRow>) => void
   onRemove: (key: string) => void
-  /** Keeps or leaves out a continuing course. */
-  onContinue: (courseId: string, kept: boolean) => void
+  /** Stops continuing a year-long course into the term. */
+  onUncontinue: (courseId: string) => void
 }
 
 const RowsContext = createContext<RowsState | null>(null)
@@ -57,9 +55,6 @@ function useRowsState(): RowsState {
 }
 
 const rowKey = (r: WizardRow) => (r.kind === 'draft' ? r.row.key : `continue-${r.course.id}`)
-
-/** Year-long courses not chosen to continue are dimmed until the user adds them. */
-const leftOut = (r: WizardRow) => r.kind === 'continue' && !r.kept
 
 function CodeCell({ row }: CellProps) {
   const { onChange } = useRowsState()
@@ -101,12 +96,10 @@ function TitleCell({ row }: CellProps) {
     return (
       <div className="flex min-w-0 items-center gap-2 px-3">
         <span className="truncate">{r.course.title}</span>
-        {r.kept ? (
-          <Badge variant="secondary" className="shrink-0">
-            <Repeat aria-hidden />
-            {m.academics_wizard_continued_badge()}
-          </Badge>
-        ) : null}
+        <Badge variant="secondary" className="shrink-0">
+          <Repeat aria-hidden />
+          {m.academics_wizard_continued_badge()}
+        </Badge>
       </div>
     )
   }
@@ -173,25 +166,23 @@ function YearLongCell({ row }: CellProps) {
 }
 
 function RemoveCell({ row }: CellProps) {
-  const { onRemove, onContinue } = useRowsState()
+  const { onRemove, onUncontinue } = useRowsState()
   const r = row.original
   if (r.kind === 'continue') {
-    const label = r.kept
-      ? m.academics_wizard_continue_skip({ name: r.course.code || r.course.title })
-      : m.academics_wizard_continue_keep({ name: r.course.code || r.course.title })
+    const label = m.academics_wizard_continue_skip({ name: r.course.code || r.course.title })
     return (
       <Tooltip>
         <TooltipTrigger
           render={
             <Button
-              variant={r.kept ? 'destructive' : 'ghost'}
+              variant="destructive"
               size="icon-sm"
               aria-label={label}
-              onClick={() => onContinue(r.course.id, !r.kept)}
+              onClick={() => onUncontinue(r.course.id)}
             />
           }
         >
-          {r.kept ? <Trash2 aria-hidden /> : <Plus aria-hidden />}
+          <Trash2 aria-hidden />
         </TooltipTrigger>
         <TooltipContent>{label}</TooltipContent>
       </Tooltip>
@@ -255,14 +246,7 @@ export function CourseRowsTable({ rows, ...state }: RowsState & { rows: WizardRo
         </TableHeader>
         <TableBody>
           {table.getRowModel().rows.map((row) => (
-            <TableRow
-              key={row.id}
-              className={cn(
-                'h-14 hover:bg-transparent',
-                leftOut(row.original) &&
-                  '[&>td:not(:last-child)]:text-muted-foreground [&>td:not(:last-child)]:opacity-60',
-              )}
-            >
+            <TableRow key={row.id} className="h-14 hover:bg-transparent">
               {row.getAllCells().map((cell) => (
                 <TableCell key={cell.id} className={CELL_CLASS[cell.column.id] ?? 'px-2 py-1.5'}>
                   <table.FlexRender cell={cell} />
