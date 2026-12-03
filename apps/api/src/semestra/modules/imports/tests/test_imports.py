@@ -1818,3 +1818,41 @@ async def test_a_date_pasted_after_the_syllabus_updates_the_event_read_from_it(
     room = await api.call("GET", f"/imports/{room['id']}")
     (moved,) = by_type(room, "event_patch")
     assert moved["data"]["changes"] == {"location": {"old": "EX100", "new": "EX300", "apply": True}}
+
+
+async def test_course_items_say_how_many_terms_and_a_patch_saves_it_with_the_terms(
+    app: FastAPI, api: Api
+):
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    existing = await api.course(program_id, term_id, code="APS105H1", title="APS 105")
+    me = await api.call("GET", "/account/me")
+    async with system_ctx(app.state, me["id"]) as ctx:
+        ctx.actor = "agent"
+        created = await registry.invoke(
+            ctx,
+            "imports.session.create",
+            {"program_id": program_id, "source_kind": "agent",
+             "target": {"kind": "term", "term_id": term_id}},
+            "agent",
+        )  # fmt: skip
+        assert isinstance(created, dict)
+        session_id = created["id"]
+        await registry.invoke(
+            ctx,
+            "imports.item.add_many",
+            {"session_id": session_id, "items": [
+                {"type": "course", "data": {"title": "Calculus", "code": "MAT137Y1"}},
+                {"type": "course_patch", "data": {"course_id": existing["id"], "changes": {
+                    "planned_terms": {"old": 1, "new": 2}}}},
+            ]},
+            "agent",
+        )  # fmt: skip
+        await ctx.db.commit()
+    session = await api.call("GET", f"/imports/{session_id}")
+    # Left out by the source, the code decides: shown in the review before the commit.
+    assert by_type(session, "course")[0]["data"]["planned_terms"] == 2
+    done = await api.commit(session_id)
+    assert done["failed"] == 0
+    patched = await api.call("GET", f"/courses/{existing['id']}")
+    assert (patched["term_ids"], patched["planned_terms"]) == ([term_id], 2)

@@ -728,3 +728,36 @@ test("on Sem's page the side panel button continues the conversation there", asy
   await userEvent.click(button)
   expect(openAssistant).toHaveBeenCalledOnce()
 })
+
+test('a course takes any terms and its year-long span in one save', async () => {
+  const saved: unknown[] = []
+  server.use(
+    http.put(`${API}/courses/:id/terms`, async ({ request, params }) => {
+      const body = (await request.json()) as { term_ids: string[]; planned_terms: number }
+      saved.push(body)
+      const course = world.courses.find((c) => c.id === params.id)!
+      Object.assign(course, body, { end_term_id: body.term_ids.at(-1) })
+      return HttpResponse.json(course)
+    }),
+  )
+  mount('/p/p1/c/c1?settings=course/general')
+  const dialog = await screen.findByRole('dialog', { name: /APS105H1/ })
+  const yearLong = await within(dialog).findByRole('switch', { name: 'Year-long course' })
+
+  // Waiting for its next term: one term, two planned.
+  await userEvent.click(yearLong)
+  await waitFor(() => expect(saved).toEqual([{ term_ids: ['t2'], planned_terms: 2 }]))
+  expect(await within(dialog).findByText('Terms still to add: 1')).toBeInTheDocument()
+
+  // Adding the other term keeps the span; in two terms it stays year-long.
+  await userEvent.click(within(dialog).getByRole('combobox', { name: 'Runs in' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Fall 2025' }))
+  await waitFor(() => expect(saved.at(-1)).toEqual({ term_ids: ['t1', 't2'], planned_terms: 2 }))
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() =>
+    expect(within(dialog).getByRole('switch', { name: 'Year-long course' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    ),
+  )
+})

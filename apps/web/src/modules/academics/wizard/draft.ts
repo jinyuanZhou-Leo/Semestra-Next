@@ -10,6 +10,8 @@ export type DraftRow = {
   /** Empty: the Program's default credits. */
   credits: string
   yearLong: boolean
+  /** Once the user (or an import) set year-long, the code stops deciding it. */
+  yearLongChosen?: boolean
   sourceId?: string
   draft?: CourseDraft
 }
@@ -87,18 +89,21 @@ export function suggestTermName(start: string): string {
 }
 
 /**
- * Year-long courses waiting for another term: they ended in the term right before the new one
- * and planned more terms than they have (M02 §2, §5.6).
+ * Year-long courses waiting for another term (M02 §2, §5.6): they planned more terms than they
+ * have, and their last term ends before the new one starts. A short term in between (a January
+ * term) does not stop them from continuing in the next one.
  */
 export function continuationCandidates(
   terms: readonly Term[],
   courses: readonly Course[],
   start: string,
 ): Course[] {
-  const before = terms.filter((t) => !start || t.start_date < start)
-  const previous = before.at(-1)
-  if (!previous) return []
-  return courses.filter((c) => c.end_term_id === previous.id && c.term_ids.length < c.planned_terms)
+  if (!start) return []
+  const ends = new Map(terms.map((t) => [t.id, t.end_date]))
+  return courses.filter((c) => {
+    const end = ends.get(c.end_term_id)
+    return c.term_ids.length < c.planned_terms && end !== undefined && end < start
+  })
 }
 
 let counter = 0
@@ -115,6 +120,7 @@ export function importedRow(sourceId: string, d: CourseDraft): DraftRow {
     title: d.title,
     credits: d.credits == null ? '' : String(d.credits),
     yearLong: (d.plannedTerms ?? 1) > 1,
+    yearLongChosen: d.plannedTerms != null,
     sourceId,
     draft: d,
   }

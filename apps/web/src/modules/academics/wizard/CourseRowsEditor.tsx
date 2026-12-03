@@ -18,6 +18,7 @@ import { FieldError } from '@/ui/field'
 import type { TermWizardContext, TermWizardImportSource } from '../types'
 import { CourseRowsTable, type WizardRow } from './CourseRowsTable'
 import { type DraftRow, filledRows, importedRow, newRowKey, rowsInvalid } from './draft'
+import { editRow } from './edit-row'
 
 /**
  * The course rows of a term, shared by the term wizard and "Add course → Enter manually": typed
@@ -152,7 +153,7 @@ export function CourseRowsEditor({
             defaultCredits={defaultCredits}
             onChange={(key, change) =>
               onRowsChange((current) =>
-                current.map((row) => (row.key === key ? { ...row, ...change } : row)),
+                current.map((row) => (row.key === key ? editRow(row, change) : row)),
               )
             }
             onRemove={(key) => onRowsChange((current) => current.filter((r) => r.key !== key))}

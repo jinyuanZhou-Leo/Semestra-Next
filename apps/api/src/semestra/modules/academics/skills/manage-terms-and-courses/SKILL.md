@@ -28,7 +28,7 @@ metadata:
 # Managing terms and courses
 
 **Structure.** A Program (degree) has terms (semesters) and courses. A course runs in one term,
-or in two or more consecutive terms (a year-long course, e.g. "MAT137Y1" from fall to winter).
+or in two or more terms (a year-long course, e.g. "MAT137Y1" from fall to winter).
 There are no courses without a term.
 
 **Finding things.** The work context gives the Program and usually the term. `academics.term.list`
@@ -56,8 +56,8 @@ returns every term with its dates and breaks and marks the current one (`is_curr
 - "Which dates is week 6?" or "the Friday of week 3": `academics.term.get_weeks`.
 - Course fields: `academics.course.update`. A subject's color for all its courses:
   `academics.program.set_subject_color`.
-- Make a course year-long or move it: `academics.course.set_terms` with all its terms, which must
-  be consecutive terms of the Program.
+- Make a course year-long or move it: `academics.course.set_terms` with all its terms (any terms
+  of the Program) and, for a year-long course whose next term does not exist yet, `planned_terms: 2`.
 
 **Deleting** (cannot be undone). Tell the user in one sentence what goes with it. For a term,
 get the counts from `academics.term.preview_delete` first (courses deleted, year-long courses kept). Deleting a
