@@ -24,7 +24,8 @@ export function loadRegistry(queryClient: QueryClient): Promise<Registry> {
     },
     (error: unknown) => {
       loading = undefined
-      reloadOnceIfMissing(error)
+      // While the page reloads, keep the route waiting rather than showing an error.
+      if (reloadOnceIfMissing(error)) return new Promise<never>(() => {})
       throw error
     },
   )
@@ -32,13 +33,14 @@ export function loadRegistry(queryClient: QueryClient): Promise<Registry> {
 }
 
 /** After a deploy the old chunk names are gone: reload once to get the new ones. */
-function reloadOnceIfMissing(error: unknown) {
+function reloadOnceIfMissing(error: unknown): boolean {
   const message = error instanceof Error ? error.message : ''
   const missing =
     /^(Failed to fetch|error loading) dynamically imported module|^Importing a module script failed/
-  if (!missing.test(message) || typeof sessionStorage === 'undefined') return
+  if (!missing.test(message) || typeof sessionStorage === 'undefined') return false
   const key = `semestra:reloaded-for:${message}`
-  if (sessionStorage.getItem(key)) return
+  if (sessionStorage.getItem(key)) return false
   sessionStorage.setItem(key, '1')
   window.location.reload()
+  return true
 }
