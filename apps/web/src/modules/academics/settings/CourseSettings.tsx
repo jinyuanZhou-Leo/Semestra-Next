@@ -1,5 +1,6 @@
 import {
   academicsCourseSetTerms,
+  academicsCourseUpdate,
   type Course,
   type CourseUpdateInputBody,
   type Instructor,
@@ -172,15 +173,32 @@ export function CourseBasicsSection({ scope }: SettingsSectionProps) {
 function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
   const queryClient = useQueryClient()
   const update = useMutation({ ...academicsCourseUpdateMutation() })
-  // The terms and how many it spans are one choice, saved in one request: shown at once
+  // Each change of the terms or the year-long switch is one request: shown at once
   // (optimistically) and put back from the server if the save fails.
   const courseKey = academicsCourseGetQueryKey({ path: { course_id: course.id } })
   const setTerms = useMutation({
-    mutationFn: (next: Saved) =>
-      academicsCourseSetTerms({ path: { course_id: course.id }, body: next, throwOnError: true }),
+    mutationFn: async (next: TermsChange) => {
+      const path = { course_id: course.id }
+      if ('term_ids' in next) {
+        await academicsCourseSetTerms({ path, body: next, throwOnError: true })
+      } else {
+        await academicsCourseUpdate({ path, body: next, throwOnError: true })
+      }
+    },
     onMutate: async (next) => {
       await queryClient.cancelQueries({ queryKey: courseKey })
-      queryClient.setQueryData<Course>(courseKey, (current) => current && { ...current, ...next })
+      queryClient.setQueryData<Course>(
+        courseKey,
+        (current) =>
+          current && {
+            ...current,
+            ...next,
+            planned_terms: Math.max(
+              'planned_terms' in next ? next.planned_terms : current.planned_terms,
+              ('term_ids' in next ? next.term_ids : current.term_ids).length,
+            ),
+          },
+      )
     },
     onError: toastError,
     onSettled: () => invalidateAcademics(queryClient),
@@ -354,7 +372,8 @@ function CourseDanger({ course }: { course: Course }) {
   )
 }
 
-type Saved = { term_ids: string[]; planned_terms: number }
+/** The course's terms (its span grows with them), or only its span. */
+type TermsChange = { term_ids: string[] } | { planned_terms: number }
 
 /**
  * The course's terms (M02 §3): any terms of its Program, picked in one list, and whether it is
@@ -370,7 +389,7 @@ function CourseTerms({
   terms: Term[]
   termIds: string[]
   planned: number
-  onChange: (next: Saved) => void
+  onChange: (next: TermsChange) => void
 }) {
   const anchor = useComboboxAnchor()
   const selected = terms.filter((t) => termIds.includes(t.id))
@@ -379,7 +398,7 @@ function CourseTerms({
   const pick = (next: Term[]) => {
     if (next.length === 0) return // a course is always in a term
     const ids = terms.filter((t) => next.some((n) => n.id === t.id)).map((t) => t.id)
-    onChange({ term_ids: ids, planned_terms: Math.max(planned, ids.length) })
+    onChange({ term_ids: ids })
   }
 
   return (
@@ -436,9 +455,7 @@ function CourseTerms({
             checked={yearLong}
             // In several terms it is year-long by that; remove a term to make it single-term.
             disabled={selected.length > 1}
-            onCheckedChange={(on) =>
-              onChange({ term_ids: selected.map((t) => t.id), planned_terms: on ? 2 : 1 })
-            }
+            onCheckedChange={(on) => onChange({ planned_terms: on ? 2 : 1 })}
           />
         )}
       </SettingRow>

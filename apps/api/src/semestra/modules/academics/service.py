@@ -828,6 +828,8 @@ async def create_course(
     ctx: Ctx, program: AcademicsProgram, fields: CourseFields, term_ids: Sequence[str]
 ) -> AcademicsCourse:
     ordered = await _validated_terms(ctx, program.id, term_ids)
+    if fields.planned_terms is not None:
+        _check_planned(fields.planned_terms, len(ordered))
     subject = (
         fields.subject_code.strip().upper()
         if fields.subject_code is not None
@@ -1013,6 +1015,9 @@ async def update_course(ctx: Ctx, inp: CourseUpdateInput) -> Course:
         inp.title = inp.title.strip()
     if "subject_code" in sent and inp.subject_code is not None:
         inp.subject_code = inp.subject_code.strip().upper()
+    if inp.planned_terms is not None:
+        count = len((await _links(ctx, [course.id])).get(course.id, set()))
+        _check_planned(inp.planned_terms, count)
     changed = _apply(course, inp, _NULLABLE_COURSE, exclude={"course_id"})
     # A subject that was parsed from the old code follows the new code.
     if (
@@ -1065,32 +1070,34 @@ async def _link(ctx: Ctx, course: AcademicsCourse, added: set[str], removed: set
     )
 
 
+def _check_planned(planned: int, terms: int) -> None:
+    """A course never spans fewer terms than it is in: refused, not quietly raised."""
+    if planned < terms:
+        raise AppError("academics.planned_terms_below_terms", 422, terms=terms)
+
+
 async def set_course_terms(
     ctx: Ctx, course_id: str, term_ids: Sequence[str], planned: int | None = None
 ) -> Course:
-    """The course's terms and how many it spans in all: one choice, saved together (M02 §3)."""
+    """The course's terms, and optionally how many it spans in all, in one save (M02 §3).
+    Without `planned`, the span stays, or grows to the number of terms when they are more."""
     course = await get_course_row(ctx, course_id)
     wanted = set(await _validated_terms(ctx, course.program_id, term_ids, course.id))
     current = (await _links(ctx, [course.id])).get(course.id, set())
     before = course.planned_terms
     if planned is not None:
+        _check_planned(planned, len(wanted))
         course.planned_terms = planned
     if wanted != current:
         await _link(ctx, course, wanted - current, current - wanted)
-    else:
-        course.planned_terms = max(course.planned_terms, len(wanted))
-        if course.planned_terms != before:
-            course.updated_at = ctx.now
-            await ctx.db.flush()
-            await events.publish(
-                ctx,
-                "academics.course.updated",
-                {
-                    "course_id": course.id,
-                    "program_id": course.program_id,
-                    "fields": ["planned_terms"],
-                },
-            )
+    elif course.planned_terms != before:
+        course.updated_at = ctx.now
+        await ctx.db.flush()
+        await events.publish(
+            ctx,
+            "academics.course.updated",
+            {"course_id": course.id, "program_id": course.program_id, "fields": ["planned_terms"]},
+        )
     return await course_out(ctx, course)
 
 

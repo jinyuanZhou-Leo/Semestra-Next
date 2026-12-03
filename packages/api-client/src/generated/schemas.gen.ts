@@ -6126,7 +6126,7 @@ export const CourseCreateInputBodySchema = {
             type: 'array',
             maxItems: 6,
             title: 'Term Ids',
-            description: 'Terms the course runs in; consecutive terms for a year-long one'
+            description: 'Terms the course runs in; two or more for a year-long one'
         }
     },
     type: 'object',
@@ -7242,7 +7242,7 @@ export const CourseSetTermsInputBodySchema = {
                 }
             ],
             title: 'Planned Terms',
-            description: 'Terms the course spans in all, counting ones not added yet (2 for a year-long course whose second term is still to come); at least len(term_ids). Left out: unchanged, raised to len(term_ids) if lower'
+            description: 'Terms the course spans in all, counting ones not added yet (2 for a year-long course whose second term is still to come); not fewer than term_ids. Left out: unchanged, or the number of term_ids when that is more'
         }
     },
     type: 'object',
@@ -7441,6 +7441,20 @@ export const CourseUpdateInputBodySchema = {
             ],
             title: 'Website Url',
             description: 'Website'
+        },
+        planned_terms: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 6,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Planned Terms',
+            description: 'Terms the course spans in all, counting ones not added yet (2: year-long); not fewer than the terms it is in. Its terms change with academics.course.set_terms'
         },
         sort_order: {
             anyOf: [
@@ -25049,7 +25063,7 @@ export const TermCreateInputBodySchema = {
             type: 'array',
             maxItems: 50,
             title: 'Continue Course Ids',
-            description: 'Year-long courses of the previous term that continue into the new term (from academics.course.list of that term)'
+            description: 'Year-long courses still waiting for a term (planned_terms above their number of terms) that continue into the new term'
         }
     },
     type: 'object',

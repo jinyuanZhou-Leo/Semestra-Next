@@ -238,8 +238,8 @@ class TermCreateInput(BaseModel):
     continue_course_ids: list[Id] = Field(
         default_factory=list,
         max_length=50,
-        description="Year-long courses of the previous term that continue into the new term "
-        "(from academics.course.list of that term)",
+        description="Year-long courses still waiting for a term (planned_terms above their "
+        "number of terms) that continue into the new term",
     )
 
 
@@ -396,7 +396,7 @@ class CourseCandidates(BaseModel):
 class CourseCreateInput(CourseFields):
     program_id: Id = Field(description="Program id")
     term_ids: list[Id] = Field(
-        max_length=6, description="Terms the course runs in; consecutive terms for a year-long one"
+        max_length=6, description="Terms the course runs in; two or more for a year-long one"
     )
 
 
@@ -435,6 +435,11 @@ class CourseUpdateInput(BaseModel):
         default=None, description="Description"
     )
     website_url: WebsiteUrl | None = Field(default=None, description="Website")
+    planned_terms: Annotated[int, Field(ge=1, le=6)] | None = Field(
+        default=None,
+        description="Terms the course spans in all, counting ones not added yet (2: year-long); "
+        "not fewer than the terms it is in. Its terms change with academics.course.set_terms",
+    )
     sort_order: int | None = Field(default=None, description="Display position (then code, title)")
 
 
@@ -446,8 +451,8 @@ class CourseSetTermsInput(BaseModel):
     planned_terms: Annotated[int, Field(ge=1, le=6)] | None = Field(
         default=None,
         description="Terms the course spans in all, counting ones not added yet (2 for a "
-        "year-long course whose second term is still to come); at least len(term_ids). "
-        "Left out: unchanged, raised to len(term_ids) if lower",
+        "year-long course whose second term is still to come); not fewer than term_ids. "
+        "Left out: unchanged, or the number of term_ids when that is more",
     )
 
 

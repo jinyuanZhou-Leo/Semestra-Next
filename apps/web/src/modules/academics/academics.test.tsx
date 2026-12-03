@@ -514,6 +514,30 @@ test('the term wizard survives a reload and creates the term in one request', as
   expect(sessionStorage.getItem('semestra.termWizard.p1')).toBeNull()
 })
 
+test('a year-long course waiting for a term is continued only when chosen', async () => {
+  world.courses.push({
+    ...world.courses[0]!,
+    id: 'c4',
+    code: 'MAT137Y1',
+    title: 'Calculus',
+    term_ids: ['t2'],
+    end_term_id: 't2',
+    planned_terms: 2,
+  })
+  mount('/p/p1/terms/new')
+  await screen.findByRole('button', { name: 'Dates' })
+  await pickDates('Dates', '2026-09-08', '2026-12-20')
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+  // Listed, not added: the user decides, as a short term in between would be wrong to fill.
+  await userEvent.click(await screen.findByRole('button', { name: 'Continue MAT137Y1' }))
+  expect(screen.getByRole('button', { name: 'Don’t continue MAT137Y1' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Create term' }))
+  await waitFor(() =>
+    expect(world.termCreates).toEqual([expect.objectContaining({ continue_course_ids: ['c4'] })]),
+  )
+})
+
 test('on a phone a Program opens in the phone shell, without the desktop sidebar (M17)', async () => {
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query === PHONE_QUERY,
@@ -729,14 +753,22 @@ test("on Sem's page the side panel button continues the conversation there", asy
   expect(openAssistant).toHaveBeenCalledOnce()
 })
 
-test('a course takes any terms and its year-long span in one save', async () => {
+test('a course takes any terms, and the year-long switch saves its span', async () => {
   const saved: unknown[] = []
   server.use(
     http.put(`${API}/courses/:id/terms`, async ({ request, params }) => {
-      const body = (await request.json()) as { term_ids: string[]; planned_terms: number }
+      const body = (await request.json()) as { term_ids: string[] }
       saved.push(body)
       const course = world.courses.find((c) => c.id === params.id)!
-      Object.assign(course, body, { end_term_id: body.term_ids.at(-1) })
+      const planned = Math.max(course.planned_terms, body.term_ids.length)
+      Object.assign(course, body, { end_term_id: body.term_ids.at(-1), planned_terms: planned })
+      return HttpResponse.json(course)
+    }),
+    http.patch(`${API}/courses/:id`, async ({ request, params }) => {
+      const body = (await request.json()) as { planned_terms: number }
+      saved.push(body)
+      const course = world.courses.find((c) => c.id === params.id)!
+      Object.assign(course, body)
       return HttpResponse.json(course)
     }),
   )
@@ -746,13 +778,13 @@ test('a course takes any terms and its year-long span in one save', async () => 
 
   // Waiting for its next term: one term, two planned.
   await userEvent.click(yearLong)
-  await waitFor(() => expect(saved).toEqual([{ term_ids: ['t2'], planned_terms: 2 }]))
+  await waitFor(() => expect(saved).toEqual([{ planned_terms: 2 }]))
   expect(await within(dialog).findByText('Terms still to add: 1')).toBeInTheDocument()
 
   // Adding the other term keeps the span; in two terms it stays year-long.
   await userEvent.click(within(dialog).getByRole('combobox', { name: 'Runs in' }))
   await userEvent.click(await screen.findByRole('option', { name: 'Fall 2025' }))
-  await waitFor(() => expect(saved.at(-1)).toEqual({ term_ids: ['t1', 't2'], planned_terms: 2 }))
+  await waitFor(() => expect(saved.at(-1)).toEqual({ term_ids: ['t1', 't2'] }))
   await userEvent.keyboard('{Escape}')
   await waitFor(() =>
     expect(within(dialog).getByRole('switch', { name: 'Year-long course' })).toHaveAttribute(

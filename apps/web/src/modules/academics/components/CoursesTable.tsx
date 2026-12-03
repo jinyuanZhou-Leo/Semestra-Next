@@ -45,7 +45,7 @@ import {
 } from '@/components/row-selection'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
-import { formatCredits } from '@/lib/format'
+import { formatCredits, intl } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -327,11 +327,11 @@ export function CoursesTable({
 
   const inScope = lockTerm ? courses.filter((c) => termId && c.term_ids.includes(termId)) : courses
   const termName = (id: string) => terms.find((t) => t.id === id)?.name ?? ''
-  const termSpan = (course: Course) => {
-    const first = termName(course.term_ids[0] ?? '')
-    const last = termName(course.end_term_id)
-    return course.term_ids.length > 1 ? `${first} – ${last}` : first
-  }
+  // Every term it is in, not a range: a term between them may not have it (M02 §2).
+  const termSpan = (course: Course) =>
+    intl(Intl.ListFormat, { type: 'conjunction', style: 'narrow' }).format(
+      course.term_ids.map(termName),
+    )
   const subjects = [...new Set(inScope.map((c) => c.subject_code).filter(Boolean))].toSorted()
   // One dropdown per column that contributes filters; options that say they are unavailable
   // (e.g. GPA thresholds while GPA is hidden) are neither offered nor applied.

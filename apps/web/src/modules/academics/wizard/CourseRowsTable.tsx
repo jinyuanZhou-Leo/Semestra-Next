@@ -5,7 +5,7 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table'
-import { Repeat, Trash2, Undo2 } from 'lucide-react'
+import { Plus, Repeat, Trash2 } from 'lucide-react'
 import { createContext, use } from 'react'
 import { formatCredits } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -58,7 +58,7 @@ function useRowsState(): RowsState {
 
 const rowKey = (r: WizardRow) => (r.kind === 'draft' ? r.row.key : `continue-${r.course.id}`)
 
-/** Continuing rows that are left out are dimmed and struck through, not removed. */
+/** Year-long courses not chosen to continue are dimmed until the user adds them. */
 const leftOut = (r: WizardRow) => r.kind === 'continue' && !r.kept
 
 function CodeCell({ row }: CellProps) {
@@ -189,7 +189,7 @@ function RemoveCell({ row }: CellProps) {
             />
           }
         >
-          {r.kept ? <Trash2 aria-hidden /> : <Undo2 aria-hidden />}
+          {r.kept ? <Trash2 aria-hidden /> : <Plus aria-hidden />}
         </TooltipTrigger>
         <TooltipContent>{label}</TooltipContent>
       </Tooltip>
@@ -258,7 +258,7 @@ export function CourseRowsTable({ rows, ...state }: RowsState & { rows: WizardRo
               className={cn(
                 'h-14 hover:bg-transparent',
                 leftOut(row.original) &&
-                  '[&>td:not(:last-child)]:text-muted-foreground [&>td:not(:last-child)]:line-through [&>td:not(:last-child)]:opacity-60',
+                  '[&>td:not(:last-child)]:text-muted-foreground [&>td:not(:last-child)]:opacity-60',
               )}
             >
               {row.getAllCells().map((cell) => (

@@ -181,19 +181,10 @@ async def _write_course_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     }
     if not changes:
         return {"updated_id": data["course_id"], "reused": True}
-    course_id = data["course_id"]
-    # How many terms it spans is saved with its terms (M02 §3).
-    planned = changes.pop("planned_terms", None)
-    if changes:
-        await deps.call(ctx, "academics.course.update", {"course_id": course_id, **changes})
-    if planned is not None:
-        course = await deps.call(ctx, "academics.course.get", {"course_id": course_id})
-        await deps.call(
-            ctx,
-            "academics.course.set_terms",
-            {"course_id": course_id, "term_ids": course["term_ids"], "planned_terms": planned},
-        )
-    return {"updated_id": course_id}
+    out = await deps.call(
+        ctx, "academics.course.update", {"course_id": data["course_id"], **changes}
+    )
+    return {"updated_id": out["id"]}
 
 
 async def _write_category(c: _Commit, item: ImportsItem) -> dict[str, Any]:

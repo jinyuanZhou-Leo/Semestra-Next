@@ -2041,7 +2041,7 @@
           "academics"
         ],
         "summary": "Change a course's code, title, alias, credits, color, instructors or other fields.",
-        "description": "Partial update: only the fields that are sent change. To move a course to other\nterms or make it year-long, use academics.course.set_terms.",
+        "description": "Partial update: only the fields that are sent change. `planned_terms` 2 on a\ncourse in one term makes it year-long, its next term still to come; to move a course to other\nterms, use academics.course.set_terms.",
         "operationId": "academicsCourseUpdate",
         "security": [
           {
@@ -2518,7 +2518,7 @@
           "academics"
         ],
         "summary": "Create a term, optionally with its courses, in one step.",
-        "description": "Use when the user starts a new semester. Check academics.term.list first so the\nterm does not exist already. `courses` creates courses in the new term; `continue_course_ids`\nextends year-long courses of the previous term into it.",
+        "description": "Use when the user starts a new semester. Check academics.term.list first so the\nterm does not exist already. `courses` creates courses in the new term; `continue_course_ids`\nadds the new term to year-long courses still waiting for a term (`planned_terms` above their\nnumber of terms).",
         "operationId": "academicsTermCreate",
         "security": [
           {
@@ -27470,7 +27470,7 @@
             "type": "array",
             "maxItems": 6,
             "title": "Term Ids",
-            "description": "Terms the course runs in; consecutive terms for a year-long one"
+            "description": "Terms the course runs in; two or more for a year-long one"
           }
         },
         "type": "object",
@@ -28571,7 +28571,7 @@
               }
             ],
             "title": "Planned Terms",
-            "description": "Terms the course spans in all, counting ones not added yet (2 for a year-long course whose second term is still to come); at least len(term_ids). Left out: unchanged, raised to len(term_ids) if lower"
+            "description": "Terms the course spans in all, counting ones not added yet (2 for a year-long course whose second term is still to come); not fewer than term_ids. Left out: unchanged, or the number of term_ids when that is more"
           }
         },
         "type": "object",
@@ -28767,6 +28767,20 @@
             ],
             "title": "Website Url",
             "description": "Website"
+          },
+          "planned_terms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 6.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Terms",
+            "description": "Terms the course spans in all, counting ones not added yet (2: year-long); not fewer than the terms it is in. Its terms change with academics.course.set_terms"
           },
           "sort_order": {
             "anyOf": [
@@ -46046,7 +46060,7 @@
             "type": "array",
             "maxItems": 50,
             "title": "Continue Course Ids",
-            "description": "Year-long courses of the previous term that continue into the new term (from academics.course.list of that term)"
+            "description": "Year-long courses still waiting for a term (planned_terms above their number of terms) that continue into the new term"
           }
         },
         "type": "object",

@@ -26,8 +26,8 @@ export type WizardDraft = {
   breaks: BreakIn[]
   countBreakWeeks: boolean
   rows: DraftRow[]
-  /** Year-long courses the user chose not to continue (all others are, by default). */
-  skipContinue: string[]
+  /** Year-long courses the user chose to continue into the new term (none by default). */
+  continueIds: string[]
 }
 
 export const EMPTY_DRAFT: WizardDraft = {
@@ -39,7 +39,7 @@ export const EMPTY_DRAFT: WizardDraft = {
   breaks: [],
   countBreakWeeks: false,
   rows: [],
-  skipContinue: [],
+  continueIds: [],
 }
 
 const key = (programId: string) => `semestra.termWizard.${programId}`

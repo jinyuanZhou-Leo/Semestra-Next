@@ -235,11 +235,24 @@ async def test_terms_and_planned_terms_are_saved_together(api: Api):
     # Back to one term: both in one request.
     single = await api.call("PUT", url, json={"term_ids": [winter["id"]], "planned_terms": 1})
     assert (single["term_ids"], single["planned_terms"]) == ([winter["id"]], 1)
-    # Never fewer than the terms it is in.
-    both = await api.call(
-        "PUT", url, json={"term_ids": [fall["id"], winter["id"]], "planned_terms": 1}
+    # Never fewer than the terms it is in: refused, not quietly raised.
+    r = await api.call(
+        "PUT", url, 422, json={"term_ids": [fall["id"], winter["id"]], "planned_terms": 1}
     )
+    assert r["error"]["code"] == "academics.planned_terms_below_terms"
+    # Adding a term without a span: the span grows with the terms.
+    both = await api.call("PUT", url, json={"term_ids": [fall["id"], winter["id"]]})
     assert both["planned_terms"] == 2
+    r = await api.call("PATCH", f"/courses/{course['id']}", 422, json={"planned_terms": 1})
+    assert r["error"] == {
+        "code": "academics.planned_terms_below_terms",
+        "params": {"terms": 2},
+        "request_id": r["error"]["request_id"],
+    }
+    # Only the span: year-long, waiting for its next term.
+    await api.call("PUT", url, json={"term_ids": [fall["id"]]})
+    waiting = await api.call("PATCH", f"/courses/{course['id']}", json={"planned_terms": 2})
+    assert (waiting["term_ids"], waiting["planned_terms"]) == ([fall["id"]], 2)
 
 
 async def test_course_code_decides_year_long_when_not_given(api: Api):

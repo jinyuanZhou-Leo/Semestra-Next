@@ -617,8 +617,9 @@ export const academicsCourseGet = <ThrowOnError extends boolean = false>(options
 /**
  * Change a course's code, title, alias, credits, color, instructors or other fields.
  *
- * Partial update: only the fields that are sent change. To move a course to other
- * terms or make it year-long, use academics.course.set_terms.
+ * Partial update: only the fields that are sent change. `planned_terms` 2 on a
+ * course in one term makes it year-long, its next term still to come; to move a course to other
+ * terms, use academics.course.set_terms.
  */
 export const academicsCourseUpdate = <ThrowOnError extends boolean = false>(options: Options<AcademicsCourseUpdateData, ThrowOnError>): RequestResult<AcademicsCourseUpdateResponses, AcademicsCourseUpdateErrors, ThrowOnError> => (options.client ?? client).patch<AcademicsCourseUpdateResponses, AcademicsCourseUpdateErrors, ThrowOnError>({
     security: [
@@ -894,7 +895,8 @@ export const academicsTermList = <ThrowOnError extends boolean = false>(options:
  *
  * Use when the user starts a new semester. Check academics.term.list first so the
  * term does not exist already. `courses` creates courses in the new term; `continue_course_ids`
- * extends year-long courses of the previous term into it.
+ * adds the new term to year-long courses still waiting for a term (`planned_terms` above their
+ * number of terms).
  */
 export const academicsTermCreate = <ThrowOnError extends boolean = false>(options: Options<AcademicsTermCreateData, ThrowOnError>): RequestResult<AcademicsTermCreateResponses, AcademicsTermCreateErrors, ThrowOnError> => (options.client ?? client).post<AcademicsTermCreateResponses, AcademicsTermCreateErrors, ThrowOnError>({
     security: [

@@ -63,6 +63,8 @@ agent_hints(
         "dates.",
         "academics.breaks_overlap": "The named breaks overlap; make them disjoint or merge them.",
         "academics.course_requires_term": "A course needs at least one term_id.",
+        "academics.planned_terms_below_terms": "planned_terms counts the terms the course is in; "
+        "send at least that many, or remove terms with academics.course.set_terms first.",
         "academics.course_terms_cross_program": "The course and its terms must belong to the same "
         "Program.",
         "academics.program_last": "The user's only Program cannot be deleted; they can create "
@@ -209,7 +211,8 @@ async def term_calendar_info(ctx: Ctx, inp: TermRef) -> CalendarInfo:
     summary="Create a term, optionally with its courses, in one step.",
     description="""Use when the user starts a new semester. Check academics.term.list first so the
 term does not exist already. `courses` creates courses in the new term; `continue_course_ids`
-extends year-long courses of the previous term into it.""",
+adds the new term to year-long courses still waiting for a term (`planned_terms` above their
+number of terms).""",
     effect="write",
     http=Http("POST", "/programs/{program_id}/terms"),
     tags=TAGS,
@@ -355,8 +358,9 @@ async def course_create_many(ctx: Ctx, inp: CourseCreateManyInput) -> CourseList
     name="academics.course.update",
     record=("course_id", owned_row(AcademicsCourse)),
     summary="Change a course's code, title, alias, credits, color, instructors or other fields.",
-    description="""Partial update: only the fields that are sent change. To move a course to other
-terms or make it year-long, use academics.course.set_terms.""",
+    description="""Partial update: only the fields that are sent change. `planned_terms` 2 on a
+course in one term makes it year-long, its next term still to come; to move a course to other
+terms, use academics.course.set_terms.""",
     effect="write",
     http=Http("PATCH", "/courses/{course_id}"),
     tags=TAGS,

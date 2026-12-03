@@ -119,7 +119,7 @@ export function TermWizard({
   // A draft saved by the three-step wizard may still be on its last step.
   const step = Math.min(draft.step, STEPS.length - 1)
   const candidates = continuationCandidates(terms, courses, draft.start)
-  const continueIds = candidates.filter((c) => !draft.skipContinue.includes(c.id)).map((c) => c.id)
+  const continueIds = candidates.filter((c) => draft.continueIds.includes(c.id)).map((c) => c.id)
   const filled = filledRows(draft.rows)
   const problems = basicsProblems(draft)
   const defaultCredits = program?.default_course_credits ?? 0.5
@@ -287,7 +287,7 @@ export function TermWizard({
           rows={draft.rows}
           continuing={candidates.map((course) => ({
             course,
-            kept: !draft.skipContinue.includes(course.id),
+            kept: draft.continueIds.includes(course.id),
           }))}
           touched={touched}
           defaultCredits={defaultCredits}
@@ -298,9 +298,9 @@ export function TermWizard({
           }
           onContinue={(courseId, kept) =>
             patch({
-              skipContinue: kept
-                ? draft.skipContinue.filter((cid) => cid !== courseId)
-                : [...draft.skipContinue, courseId],
+              continueIds: kept
+                ? [...draft.continueIds, courseId]
+                : draft.continueIds.filter((cid) => cid !== courseId),
             })
           }
         />

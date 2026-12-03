@@ -810,8 +810,9 @@ export const academicsCourseGetOptions = (options: Options<AcademicsCourseGetDat
 /**
  * Change a course's code, title, alias, credits, color, instructors or other fields.
  *
- * Partial update: only the fields that are sent change. To move a course to other
- * terms or make it year-long, use academics.course.set_terms.
+ * Partial update: only the fields that are sent change. `planned_terms` 2 on a
+ * course in one term makes it year-long, its next term still to come; to move a course to other
+ * terms, use academics.course.set_terms.
  */
 export const academicsCourseUpdateMutation = (options?: Partial<Options<AcademicsCourseUpdateData>>): UseMutationOptions<AcademicsCourseUpdateResponse, AcademicsCourseUpdateError, Options<AcademicsCourseUpdateData>> => {
     const mutationOptions: UseMutationOptions<AcademicsCourseUpdateResponse, AcademicsCourseUpdateError, Options<AcademicsCourseUpdateData>> = {
@@ -998,7 +999,8 @@ export const academicsTermListOptions = (options: Options<AcademicsTermListData>
  *
  * Use when the user starts a new semester. Check academics.term.list first so the
  * term does not exist already. `courses` creates courses in the new term; `continue_course_ids`
- * extends year-long courses of the previous term into it.
+ * adds the new term to year-long courses still waiting for a term (`planned_terms` above their
+ * number of terms).
  */
 export const academicsTermCreateMutation = (options?: Partial<Options<AcademicsTermCreateData>>): UseMutationOptions<AcademicsTermCreateResponse, AcademicsTermCreateError, Options<AcademicsTermCreateData>> => {
     const mutationOptions: UseMutationOptions<AcademicsTermCreateResponse, AcademicsTermCreateError, Options<AcademicsTermCreateData>> = {

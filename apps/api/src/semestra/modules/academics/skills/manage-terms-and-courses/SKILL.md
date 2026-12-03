@@ -40,7 +40,7 @@ returns every term with its dates and breaks and marks the current one (`is_curr
 - A new semester: check `academics.term.list` first (it may exist), then `academics.term.create`
   with name and dates. Reading weeks and holidays go in `breaks`; they must lie inside the term
   and not overlap. Courses of the new term can be created in the same call (`courses`).
-- Year-long courses that continue from the term before go in `continue_course_ids` (ids from
+- Year-long courses still waiting for a term (`planned_terms` above their terms) go in `continue_course_ids` (ids from
   `academics.course.list` of that term).
 - New courses, one or several: `academics.course.create_many`, each with `term_ids`. If a course
   is year-long but the next term does not exist yet, link only the current term and set
