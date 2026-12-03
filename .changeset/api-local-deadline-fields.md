@@ -1,8 +1,9 @@
 ---
-"@semestra/web": major
+"@semestra/web": minor
 ---
 
 <!-- area: api -->
+<!-- improved -->
 <!-- en -->
 If you use an API token: an all-day event is now created and changed with its first and last day (start_date, end_date), and an assessment no longer has due_has_time (an empty due_time means a date only).
 <!-- zh -->
