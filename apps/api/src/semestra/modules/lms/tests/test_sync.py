@@ -730,35 +730,38 @@ async def test_imported_items_follow_their_due_when_the_program_changes_zone(
     api: Api, fake: FakeProvider
 ):
     """An assessment and a to-do keep a wall-clock due in the Program's zone (M03 §2); the
-    platform's due is a moment, so after a change of zone the sync reads it anew."""
+    platform's due is a moment, so a change of zone reads it anew at once. That is not a change
+    on the platform: nothing is logged or asked, and a due the user set stays theirs."""
     from semestra.modules.lms.schemas.dto import Assignment
 
     due = datetime(2026, 3, 6, 4, 59, tzinfo=UTC)
     fake.course_assignments["101"] += [
         Assignment(external_id="a4", name="Reading 9", points=0, due_at=due),
         Assignment(external_id="a5", name="Quiz 9", points=10, due_at=due),
+        Assignment(external_id="a6", name="Quiz 10", points=10, due_at=due),
     ]
-    program_id, course = await _course(api, "a4", "a5")
+    program_id, course = await _course(api, "a4", "a5", "a6")
     tasks = (await api.call("GET", f"/programs/{program_id}/tasks"))["items"]
     [reading] = [t for t in tasks if t["title"] == "Reading 9"]
     assert (reading["due_date"], reading["due_time"]) == ("2026-03-05", "23:59:00")
     quiz = (await _assessments(api, course))["a5"]
     assert (quiz["due_date"], quiz["due_time"]) == ("2026-03-05", "23:59:00")
+    mine = (await _assessments(api, course))["a6"]
+    await api.call(
+        "PATCH", f"/assessments/{mine['id']}", json={"due_date": "2026-03-04", "due_time": None}
+    )
     await api.call("PATCH", f"/programs/{program_id}", json={"timezone": "America/Vancouver"})
-    # Not something the user set apart; the sync takes the new reading of the due.
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
-    assert status["different"] == []
-    status = await api.sync(program_id)
-    assert [i for i in status["pending"] if i["kind"] == "conflict"] == []
-    assert sorted((c["title"], c["field"]) for c in status["recent"]) == [
-        ("Quiz 9", "due_at"),
-        ("Reading 9", "due_at"),
-    ]
     reading = await api.call("GET", f"/tasks/{reading['id']}")
     assert (reading["due_date"], reading["due_time"]) == ("2026-03-05", "20:59:00")
-    quiz = (await _assessments(api, course))["a5"]
-    assert (quiz["due_date"], quiz["due_time"]) == ("2026-03-05", "20:59:00")
-    assert (await api.sync(program_id))["different"] == []
+    after = await _assessments(api, course)
+    assert (after["a5"]["due_date"], after["a5"]["due_time"]) == ("2026-03-05", "20:59:00")
+    assert (after["a6"]["due_date"], after["a6"]["due_time"]) == ("2026-03-04", None)
+    status = await api.sync(program_id)
+    assert [i for i in status["pending"] if i["kind"] == "conflict"] == []
+    assert status["recent"] == []
+    assert [(d["title"], d["field"]) for d in status["different"]] == [("Quiz 10", "due_at")]
+    after = await _assessments(api, course)
+    assert (after["a5"]["due_date"], after["a5"]["due_time"]) == ("2026-03-05", "20:59:00")
 
 
 async def test_the_mirror_changes_only_with_the_platform(

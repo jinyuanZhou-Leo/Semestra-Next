@@ -438,7 +438,14 @@ function TermCalendar({
       updateEvent.mutate(
         {
           path: { event_id: o.ref.id },
-          body: { start_at: wall(start), end_at: wall(end), all_day: info.event.allDay },
+          // Whole days on the all-day row (FullCalendar's end is the day after the last one).
+          body: info.event.allDay
+            ? {
+                all_day: true,
+                start_date: isoDay(start),
+                end_date: info.event.end ? plusDays(isoDay(info.event.end), -1) : isoDay(start),
+              }
+            : { start_at: wall(start), end_at: wall(end), all_day: false },
         },
         {
           onError: (error) => {

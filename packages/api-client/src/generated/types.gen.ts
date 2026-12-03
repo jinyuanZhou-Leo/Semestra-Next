@@ -4703,21 +4703,33 @@ export type EventCreateInputBody = {
     /**
      * Start At
      *
-     * Start; without an offset it is read in the Program's time zone
+     * Start of a timed event; without an offset it is read in the Program's time zone
      */
-    start_at: string;
+    start_at?: string | null;
     /**
      * End At
      *
-     * End (not before the start)
+     * End of a timed event (not before the start)
      */
-    end_at: string;
+    end_at?: string | null;
     /**
      * All Day
      *
-     * Whole days; times are ignored
+     * Whole days, given as start_date/end_date
      */
     all_day?: boolean;
+    /**
+     * Start Date
+     *
+     * First day of an all-day event, in the Program's time zone
+     */
+    start_date?: string | null;
+    /**
+     * End Date
+     *
+     * Last day of an all-day event (included); default start_date
+     */
+    end_date?: string | null;
     /**
      * Course Id
      *
@@ -4794,6 +4806,9 @@ export type EventCreateManyResult = {
 
 /**
  * EventFields
+ *
+ * A timed event has `start_at` and `end_at`; an all-day one (`all_day`) has `start_date`
+ * and, when it lasts more than a day, `end_date`.
  */
 export type EventFields = {
     /**
@@ -4805,21 +4820,33 @@ export type EventFields = {
     /**
      * Start At
      *
-     * Start; without an offset it is read in the Program's time zone
+     * Start of a timed event; without an offset it is read in the Program's time zone
      */
-    start_at: string;
+    start_at?: string | null;
     /**
      * End At
      *
-     * End (not before the start)
+     * End of a timed event (not before the start)
      */
-    end_at: string;
+    end_at?: string | null;
     /**
      * All Day
      *
-     * Whole days; times are ignored
+     * Whole days, given as start_date/end_date
      */
     all_day?: boolean;
+    /**
+     * Start Date
+     *
+     * First day of an all-day event, in the Program's time zone
+     */
+    start_date?: string | null;
+    /**
+     * End Date
+     *
+     * Last day of an all-day event (included); default start_date
+     */
+    end_date?: string | null;
     /**
      * Course Id
      *
@@ -5029,21 +5056,33 @@ export type EventUpdateInputBody = {
     /**
      * Start At
      *
-     * Start
+     * Start of a timed event
      */
     start_at?: string | null;
     /**
      * End At
      *
-     * End
+     * End of a timed event
      */
     end_at?: string | null;
     /**
      * All Day
      *
-     * Whole days
+     * Whole days; switching needs the other kind's start (start_date or start_at and end_at)
      */
     all_day?: boolean | null;
+    /**
+     * Start Date
+     *
+     * First day of an all-day event
+     */
+    start_date?: string | null;
+    /**
+     * End Date
+     *
+     * Last day of an all-day event (included)
+     */
+    end_date?: string | null;
     /**
      * Course Id
      *

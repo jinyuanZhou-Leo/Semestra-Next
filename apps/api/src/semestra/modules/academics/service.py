@@ -448,9 +448,11 @@ async def update_program(ctx: Ctx, inp: ProgramUpdateInput) -> Program:
     if changed:
         row.updated_at = ctx.now
         await ctx.db.flush()
-        await events.publish(
-            ctx, "academics.program.updated", {"program_id": row.id, "fields": changed}
-        )
+        data = {"program_id": row.id, "fields": changed}
+        # In the transaction too: what follows the Program's zone (LMS deadlines, M09 §4.1)
+        # moves with it.
+        await events.publish_in_transaction(ctx, "academics.program.updated", data)
+        await events.publish(ctx, "academics.program.updated", data)
     return await program_out(ctx, row)
 
 

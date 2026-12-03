@@ -41,7 +41,7 @@ from semestra.modules.lms import settings as lms_settings
 from semestra.modules.lms.assignment_facts import Facts, Side, Source, facts_of
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.fit import OUT, OUT_OF_RANGE, set_out
-from semestra.modules.lms.imports import advance, snapshot, taken_in, weights_of
+from semestra.modules.lms.imports import ZONE, advance, snapshot, taken_in, weights_of
 from semestra.modules.lms.models import (
     LmsAssignment,
     LmsCourseLink,
@@ -170,8 +170,8 @@ def differences(ref: LmsImportedRef, local: dict[str, Any], tz: ZoneInfo) -> lis
             out.append(Difference(name, mine, out_of_range[name], out_of_range=True))
             continue
         p = platform_value(name, raw, tz, kind)
-        # Its base is the value as first taken (in the zone of then), so a change of the
-        # Program's zone since is not taken for the user's own (the next sync follows that).
+        # Its base is the value as taken, in the zone it was read in (`rezone` reads it again
+        # when the Program's zone changes).
         base = base_value(name, raw, taken_in(ref, tz), kind)
         if diverged(name, base, mine, p):
             out.append(Difference(name, mine, p))
@@ -201,6 +201,54 @@ async def write(ctx: Ctx, ref: LmsImportedRef, name: str, value: Any) -> None:
     kind = ref.target_kind
     capability = "grading.assessment.update" if kind == "assessment" else "tasks.item.update"
     await deps.call(ctx, capability, {f"{kind}_id": ref.target_id, **_args(name, value)})
+
+
+async def rezone(ctx: Ctx, refs: Iterable[LmsImportedRef], tz: ZoneInfo) -> bool:
+    """Reads the imported deadlines again in the Program's new zone (M09 §4.1). Changing the
+    zone changes how the platform's moment reads, not the platform: a due date the object holds
+    as taken moves to the day and time it reads as now, without a change record or a question,
+    and one the user set apart stays theirs. A question about the due date is put in the new
+    zone. A deadline the object refuses where it now reads (past a repeating to-do's end) keeps
+    the zone it was taken in, so the next sync asks about it. Returns whether anything changed."""
+    refs = [r for r in refs if r.target_id is not None]
+    stale = [r for r in refs if r.snapshot.get(ZONE) not in (None, tz.key)]
+    local = await local_values(ctx, stale)
+    changed = False
+    for ref in stale:
+        raw = ref.snapshot.get("due_at")
+        before = base_value("due_at", raw, taken_in(ref, tz), ref.target_kind)
+        after = base_value("due_at", raw, tz, ref.target_kind)
+        mine = local.get(ref.id, {}).get("due_at")
+        if ref.id in local and same("due_at", mine, before) and not same("due_at", mine, after):
+            try:
+                await write(ctx, ref, "due_at", after)
+            except AppError as e:
+                if e.code not in REFUSED_BY_OBJECT:
+                    raise
+                continue
+        ref.snapshot = {**ref.snapshot, ZONE: tz.key}
+        changed = True
+    for ref in refs:
+        asked = ref.conflicts.get("due_at")
+        if asked is None:
+            continue
+        value = platform_value("due_at", asked.get("raw"), tz, ref.target_kind)
+        if not same("due_at", value, asked.get("value")):
+            ref.conflicts = {**ref.conflicts, "due_at": {**asked, "value": value}}
+            changed = True
+    await ctx.db.flush()
+    return changed
+
+
+async def rezone_program(ctx: Ctx, program_id: str) -> bool:
+    """`rezone` for every imported object of a Program's linked courses."""
+    program = await academics.get_program_row(ctx, program_id)
+    refs = await ctx.db.scalars(
+        select(LmsImportedRef)
+        .join(LmsCourseLink, LmsCourseLink.id == LmsImportedRef.link_id)
+        .where(LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.program_id == program_id)
+    )
+    return await rezone(ctx, list(refs), ZoneInfo(program.timezone))
 
 
 # --- the stage -------------------------------------------------------------------------------
@@ -536,6 +584,9 @@ async def _one(
             out.pending += ref.removed_at is not None
         else:
             tz = await s.zone.get()
+            # Normally done when the zone changed (`rezone_program`); here for a sync that read
+            # the import record before that.
+            await rezone(ctx, [ref], tz)
             local = (await local_values(ctx, [ref])).get(ref.id)
             if local is not None:  # else its object is being deleted
                 platform = snapshot(a, (await s.weights.get()).get(ext))

@@ -8227,22 +8227,62 @@ export const EventCreateInputBodySchema = {
             description: 'E.g. \'Midterm\''
         },
         start_at: {
-            type: 'string',
-            format: 'date-time',
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Start At',
-            description: 'Start; without an offset it is read in the Program\'s time zone'
+            description: 'Start of a timed event; without an offset it is read in the Program\'s time zone'
         },
         end_at: {
-            type: 'string',
-            format: 'date-time',
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'End At',
-            description: 'End (not before the start)'
+            description: 'End of a timed event (not before the start)'
         },
         all_day: {
             type: 'boolean',
             title: 'All Day',
-            description: 'Whole days; times are ignored',
+            description: 'Whole days, given as start_date/end_date',
             default: false
+        },
+        start_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Start Date',
+            description: 'First day of an all-day event, in the Program\'s time zone'
+        },
+        end_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'End Date',
+            description: 'Last day of an all-day event (included); default start_date'
         },
         course_id: {
             anyOf: [
@@ -8340,9 +8380,7 @@ export const EventCreateInputBodySchema = {
     },
     type: 'object',
     required: [
-        'title',
-        'start_at',
-        'end_at'
+        'title'
     ],
     title: 'EventCreateInputBody'
 } as const;
@@ -8410,22 +8448,62 @@ export const EventFieldsSchema = {
             description: 'E.g. \'Midterm\''
         },
         start_at: {
-            type: 'string',
-            format: 'date-time',
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Start At',
-            description: 'Start; without an offset it is read in the Program\'s time zone'
+            description: 'Start of a timed event; without an offset it is read in the Program\'s time zone'
         },
         end_at: {
-            type: 'string',
-            format: 'date-time',
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'End At',
-            description: 'End (not before the start)'
+            description: 'End of a timed event (not before the start)'
         },
         all_day: {
             type: 'boolean',
             title: 'All Day',
-            description: 'Whole days; times are ignored',
+            description: 'Whole days, given as start_date/end_date',
             default: false
+        },
+        start_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Start Date',
+            description: 'First day of an all-day event, in the Program\'s time zone'
+        },
+        end_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'End Date',
+            description: 'Last day of an all-day event (included); default start_date'
         },
         course_id: {
             anyOf: [
@@ -8523,11 +8601,10 @@ export const EventFieldsSchema = {
     },
     type: 'object',
     required: [
-        'title',
-        'start_at',
-        'end_at'
+        'title'
     ],
-    title: 'EventFields'
+    title: 'EventFields',
+    description: 'A timed event has `start_at` and `end_at`; an all-day one (`all_day`) has `start_date`\nand, when it lasts more than a day, `end_date`.'
 } as const;
 
 export const EventTriggerSchema = {
@@ -8823,7 +8900,7 @@ export const EventUpdateInputBodySchema = {
                 }
             ],
             title: 'Start At',
-            description: 'Start'
+            description: 'Start of a timed event'
         },
         end_at: {
             anyOf: [
@@ -8836,7 +8913,7 @@ export const EventUpdateInputBodySchema = {
                 }
             ],
             title: 'End At',
-            description: 'End'
+            description: 'End of a timed event'
         },
         all_day: {
             anyOf: [
@@ -8848,7 +8925,33 @@ export const EventUpdateInputBodySchema = {
                 }
             ],
             title: 'All Day',
-            description: 'Whole days'
+            description: 'Whole days; switching needs the other kind\'s start (start_date or start_at and end_at)'
+        },
+        start_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Start Date',
+            description: 'First day of an all-day event'
+        },
+        end_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'End Date',
+            description: 'Last day of an all-day event (included)'
         },
         course_id: {
             anyOf: [

@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from semestra.modules.schedule.calendar import Occurrence, OccurrenceKind
@@ -376,13 +376,30 @@ class EventListInput(BaseModel):
     )
 
 
+EVENT_TIMES = ("start_at", "end_at")
+EVENT_DAYS = ("start_date", "end_date")
+
+
 class EventFields(BaseModel):
+    """A timed event has `start_at` and `end_at`; an all-day one (`all_day`) has `start_date`
+    and, when it lasts more than a day, `end_date`."""
+
     title: Name = Field(description="E.g. 'Midterm'")
-    start_at: datetime = Field(
-        description="Start; without an offset it is read in the Program's time zone"
+    start_at: datetime | None = Field(
+        default=None,
+        description="Start of a timed event; without an offset it is read in the Program's "
+        "time zone",
     )
-    end_at: datetime = Field(description="End (not before the start)")
-    all_day: bool = Field(default=False, description="Whole days; times are ignored")
+    end_at: datetime | None = Field(
+        default=None, description="End of a timed event (not before the start)"
+    )
+    all_day: bool = Field(default=False, description="Whole days, given as start_date/end_date")
+    start_date: date | None = Field(
+        default=None, description="First day of an all-day event, in the Program's time zone"
+    )
+    end_date: date | None = Field(
+        default=None, description="Last day of an all-day event (included); default start_date"
+    )
     course_id: Id | None = Field(default=None, description="Course it belongs to")
     term_id: Id | None = Field(default=None, description="Term it belongs to")
     type_code: TypeCode | None = Field(default=None, description="Event type code, e.g. 'TUT'")
@@ -394,6 +411,17 @@ class EventFields(BaseModel):
     source_ref: Annotated[str, Field(max_length=500)] | None = Field(
         default=None, description="Id in the import source"
     )
+
+    @model_validator(mode="after")
+    def _times_or_days(self) -> Self:
+        wanted, other = (EVENT_DAYS, EVENT_TIMES) if self.all_day else (EVENT_TIMES, EVENT_DAYS)
+        if any(getattr(self, f) is not None for f in other):
+            raise ValueError("an all-day event has days, a timed one times")
+        if getattr(self, wanted[0]) is None or (not self.all_day and self.end_at is None):
+            raise ValueError(
+                "start_date is required" if self.all_day else "start_at and end_at are required"
+            )
+        return self
 
 
 class EventCreateInput(EventFields):
@@ -416,9 +444,17 @@ class EventCreateManyResult(BaseModel):
 class EventUpdateInput(BaseModel):
     event_id: Id = Field(description="Event id")
     title: Name | None = Field(default=None, description="Title")
-    start_at: datetime | None = Field(default=None, description="Start")
-    end_at: datetime | None = Field(default=None, description="End")
-    all_day: bool | None = Field(default=None, description="Whole days")
+    start_at: datetime | None = Field(default=None, description="Start of a timed event")
+    end_at: datetime | None = Field(default=None, description="End of a timed event")
+    all_day: bool | None = Field(
+        default=None,
+        description="Whole days; switching needs the other kind's start (start_date or start_at "
+        "and end_at)",
+    )
+    start_date: date | None = Field(default=None, description="First day of an all-day event")
+    end_date: date | None = Field(
+        default=None, description="Last day of an all-day event (included)"
+    )
     course_id: Id | None = Field(default=None, description="Course, or null")
     term_id: Id | None = Field(default=None, description="Term, or null")
     type_code: TypeCode | None = Field(default=None, description="Event type code, or null")

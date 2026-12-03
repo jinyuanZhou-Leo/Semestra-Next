@@ -671,8 +671,8 @@ test('saving a multi-day all-day event keeps its last day', async () => {
         method: 'PATCH',
         path: '/events/e1',
         body: expect.objectContaining({
-          start_at: '2026-10-01T00:00',
-          end_at: '2026-10-04T00:00',
+          start_date: '2026-10-01',
+          end_date: '2026-10-03',
           all_day: true,
         }),
       }),

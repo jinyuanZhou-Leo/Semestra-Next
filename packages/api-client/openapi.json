@@ -17626,7 +17626,7 @@
           "schedule"
         ],
         "summary": "Add a one-off event: an exam, make-up class or appointment.",
-        "description": "Times without an offset are read in the Program's time zone. For something\nthat repeats weekly (classes, office hours) use schedule.meeting.create.",
+        "description": "A timed event takes start_at and end_at (without an offset they are read in\nthe Program's time zone); an all-day one (all_day) takes start_date and, for several days,\nend_date (the last day). For something that repeats weekly (classes, office hours) use\nschedule.meeting.create.",
         "operationId": "scheduleEventCreate",
         "security": [
           {
@@ -17825,7 +17825,7 @@
           "schedule"
         ],
         "summary": "Add one or more one-off events: exams, make-up classes, appointments.",
-        "description": "Times without an offset are read in the Program's time zone. For something\nthat repeats weekly (classes, office hours) use schedule.section.create_many. An item with the\nsame source_kind and source_ref as an existing event of the Program updates it.",
+        "description": "A timed event takes start_at and end_at (without an offset they are read in\nthe Program's time zone); an all-day one (all_day) takes start_date and, for several days,\nend_date (the last day). For something that repeats weekly (classes, office hours) use\nschedule.section.create_many. An item with the\nsame source_kind and source_ref as an existing event of the Program updates it.",
         "operationId": "scheduleEventCreateMany",
         "security": [
           {
@@ -17996,7 +17996,7 @@
           "schedule"
         ],
         "summary": "Change a one-off event.",
-        "description": "Only the fields that are sent change. Moving only `start_at` keeps the event's\nduration. Find the id with schedule.event.list; a weekly class is changed with\nschedule.meeting.update or, for one week, schedule.exception.upsert.",
+        "description": "Only the fields that are sent change. Moving only `start_at` keeps a timed\nevent's duration, moving only `start_date` an all-day event's number of days; making an event\nall-day needs start_date, making it timed start_at and end_at. Find the id with\nschedule.event.list; a weekly class is changed with schedule.meeting.update or, for one week,\nschedule.exception.upsert.",
         "operationId": "scheduleEventUpdate",
         "security": [
           {
@@ -29523,22 +29523,62 @@
             "description": "E.g. 'Midterm'"
           },
           "start_at": {
-            "type": "string",
-            "format": "date-time",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Start At",
-            "description": "Start; without an offset it is read in the Program's time zone"
+            "description": "Start of a timed event; without an offset it is read in the Program's time zone"
           },
           "end_at": {
-            "type": "string",
-            "format": "date-time",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "End At",
-            "description": "End (not before the start)"
+            "description": "End of a timed event (not before the start)"
           },
           "all_day": {
             "type": "boolean",
             "title": "All Day",
-            "description": "Whole days; times are ignored",
+            "description": "Whole days, given as start_date/end_date",
             "default": false
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date",
+            "description": "First day of an all-day event, in the Program's time zone"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date",
+            "description": "Last day of an all-day event (included); default start_date"
           },
           "course_id": {
             "anyOf": [
@@ -29636,9 +29676,7 @@
         },
         "type": "object",
         "required": [
-          "title",
-          "start_at",
-          "end_at"
+          "title"
         ],
         "title": "EventCreateInputBody"
       },
@@ -29703,22 +29741,62 @@
             "description": "E.g. 'Midterm'"
           },
           "start_at": {
-            "type": "string",
-            "format": "date-time",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Start At",
-            "description": "Start; without an offset it is read in the Program's time zone"
+            "description": "Start of a timed event; without an offset it is read in the Program's time zone"
           },
           "end_at": {
-            "type": "string",
-            "format": "date-time",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "End At",
-            "description": "End (not before the start)"
+            "description": "End of a timed event (not before the start)"
           },
           "all_day": {
             "type": "boolean",
             "title": "All Day",
-            "description": "Whole days; times are ignored",
+            "description": "Whole days, given as start_date/end_date",
             "default": false
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date",
+            "description": "First day of an all-day event, in the Program's time zone"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date",
+            "description": "Last day of an all-day event (included); default start_date"
           },
           "course_id": {
             "anyOf": [
@@ -29816,11 +29894,10 @@
         },
         "type": "object",
         "required": [
-          "title",
-          "start_at",
-          "end_at"
+          "title"
         ],
-        "title": "EventFields"
+        "title": "EventFields",
+        "description": "A timed event has `start_at` and `end_at`; an all-day one (`all_day`) has `start_date`\nand, when it lasts more than a day, `end_date`."
       },
       "EventTrigger": {
         "properties": {
@@ -30109,7 +30186,7 @@
               }
             ],
             "title": "Start At",
-            "description": "Start"
+            "description": "Start of a timed event"
           },
           "end_at": {
             "anyOf": [
@@ -30122,7 +30199,7 @@
               }
             ],
             "title": "End At",
-            "description": "End"
+            "description": "End of a timed event"
           },
           "all_day": {
             "anyOf": [
@@ -30134,7 +30211,33 @@
               }
             ],
             "title": "All Day",
-            "description": "Whole days"
+            "description": "Whole days; switching needs the other kind's start (start_date or start_at and end_at)"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date",
+            "description": "First day of an all-day event"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date",
+            "description": "Last day of an all-day event (included)"
           },
           "course_id": {
             "anyOf": [

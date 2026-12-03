@@ -2,7 +2,7 @@
 hours are a section (type OH)."""
 
 from collections.abc import Sequence
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -53,20 +53,25 @@ Span = tuple[datetime | None, datetime | None, date | None, date | None]
 all day."""
 
 
-def _span(start: datetime, end: datetime, all_day: bool, tz: ZoneInfo) -> Span:
-    """An all-day event spans whole local days, the first to the last (both included); an end
-    at midnight closes the day before it."""
+def _timed(start: datetime, end: datetime, tz: ZoneInfo) -> Span:
     start, end = _aware(start, tz), _aware(end, tz)
     if end < start:
         raise AppError("schedule.time_range_invalid", 422)
-    if not all_day:
-        return start, end, None, None
-    first = start.astimezone(tz).date()
-    local_end = end.astimezone(tz)
-    last = local_end.date()
-    if local_end.time() == time(0, 0) and last > first:
-        last -= timedelta(days=1)
+    return start, end, None, None
+
+
+def _days(first: date, last: date | None) -> Span:
+    """An all-day event's days in the Program's zone, both included."""
+    last = first if last is None else last
+    if last < first:
+        raise AppError("schedule.time_range_invalid", 422)
     return None, None, first, last
+
+
+def _missing(*fields: str) -> AppError:
+    return AppError(
+        "common.validation", 422, errors=[{"loc": [f], "code": "missing"} for f in fields]
+    )
 
 
 def event_moments(row: ScheduleEvent, tz: ZoneInfo) -> tuple[datetime, datetime]:
@@ -148,10 +153,16 @@ async def _write_event(
     if row is None:
         row = ScheduleEvent(id=new_id(), user_id=ctx.user_id, created_at=ctx.now)
         ctx.db.add(row)
-    if sent & {"start_at", "end_at", "all_day"}:
-        _set_span(
-            row, _span(inp.start_at, inp.end_at, inp.all_day, program_tz(program)), inp.all_day
-        )
+    if sent & {"start_at", "end_at", "start_date", "end_date", "all_day"}:
+        # The input's own check makes sure the kind's fields are there.
+        if inp.all_day:
+            assert inp.start_date is not None
+            span = _days(inp.start_date, inp.end_date)
+        else:
+            assert inp.start_at is not None
+            assert inp.end_at is not None
+            span = _timed(inp.start_at, inp.end_at, program_tz(program))
+        _set_span(row, span, inp.all_day)
     row.program_id = program.id
     row.course_id, row.term_id, row.type_code = course_id, term_id, type_code
     for name in ("title", "location", "note", "source_kind", "source_ref"):
@@ -236,24 +247,44 @@ async def update_event(ctx: Ctx, inp: EventUpdateInput) -> OneOffEvent:
         if field in sent:
             setattr(row, field, getattr(inp, field))
     tz = program_tz(program)
-    if sent & {"start_at", "end_at", "all_day"}:
+    if sent & {"start_at", "end_at", "start_date", "end_date", "all_day"}:
         all_day = inp.all_day if inp.all_day is not None else row.all_day
-        was_start, was_end = event_moments(row, tz)
-        start = inp.start_at or was_start
-        end = inp.end_at or was_end
-        if inp.start_at is not None and inp.end_at is None:
-            if all_day:  # keep the number of local days, which a DST change would shift
-                days = was_end.astimezone(tz).date() - was_start.astimezone(tz).date()
-                end = rules.local_midnight(_aware(start, tz).astimezone(tz).date() + days, tz)
-            else:
-                end = _aware(start, tz) + (was_end - was_start)  # keep the duration
-        _set_span(row, _span(start, end, all_day, tz), all_day)
+        _set_span(row, _updated_span(row, inp, all_day, tz), all_day)
     row.updated_at = ctx.now
     await ctx.db.flush()
     await announce(
         ctx, program.id, "schedule.event.updated", {"event_id": row.id, "fields": sorted(sent)}
     )
     return event_out(row, tz)
+
+
+def _updated_span(row: ScheduleEvent, inp: EventUpdateInput, all_day: bool, tz: ZoneInfo) -> Span:
+    """An all-day event takes days, a timed one times; switching from one to the other needs
+    the new kind's start. Moving only the start keeps the number of days, or the duration."""
+    if all_day:
+        if inp.start_at is not None or inp.end_at is not None:
+            raise AppError("schedule.time_range_invalid", 422)
+        was = (row.start_date, row.end_date) if row.all_day else (None, None)
+        first = inp.start_date or was[0]
+        if first is None:
+            raise _missing("start_date")
+        if inp.end_date is not None:
+            return _days(first, inp.end_date)
+        if was[0] is not None and was[1] is not None:
+            return _days(first, first + (was[1] - was[0]))
+        return _days(first, None)
+    if inp.start_date is not None or inp.end_date is not None:
+        raise AppError("schedule.time_range_invalid", 422)
+    if not row.all_day:
+        assert row.start_at is not None
+        assert row.end_at is not None
+        start = inp.start_at or row.start_at
+        if inp.start_at is not None and inp.end_at is None:
+            return _timed(start, _aware(start, tz) + (row.end_at - row.start_at), tz)
+        return _timed(start, inp.end_at or row.end_at, tz)
+    if inp.start_at is None or inp.end_at is None:
+        raise _missing(*(f for f in ("start_at", "end_at") if getattr(inp, f) is None))
+    return _timed(inp.start_at, inp.end_at, tz)
 
 
 async def delete_event(ctx: Ctx, event_id: str) -> None:

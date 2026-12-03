@@ -401,16 +401,19 @@ async def _write_event(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     day = date.fromisoformat(data["date"])
     end_day = date.fromisoformat(data["end_date"]) if data.get("end_date") else day
     all_day = bool(data.get("all_day")) or not data.get("start_time")
-    start_at = _local_iso(day, None if all_day else time.fromisoformat(data["start_time"]))
-    end_time = str(data.get("end_time") or data.get("start_time") or "00:00")
-    # All-day: any time on the last day makes it inclusive.
-    end_at = _local_iso(end_day, time(12, 0) if all_day else time.fromisoformat(end_time))
+    if all_day:
+        when: dict[str, Any] = {"start_date": day.isoformat(), "end_date": end_day.isoformat()}
+    else:
+        end_time = str(data.get("end_time") or data["start_time"])
+        when = {
+            "start_at": _local_iso(day, time.fromisoformat(data["start_time"])),
+            "end_at": _local_iso(end_day, time.fromisoformat(end_time)),
+        }
     term_ref = data.get("term_ref")
     term_id = term_ref.removeprefix("term:") if term_ref else c.term_id
     event = {
         "title": data["title"],
-        "start_at": start_at,
-        "end_at": end_at,
+        **when,
         "all_day": all_day,
         "course_id": course_id,
         "term_id": term_id if course_id is None else None,
@@ -548,14 +551,17 @@ async def _write_event_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     if changes.keys() & {"date", "start_time", "end_time"}:
         day = date.fromisoformat(changes.get("date", now["date"]))
         start = changes.get("start_time", now["start_time"])
-        if start is None:  # stays a whole-day event, on its new day
-            update["start_at"] = _local_iso(day, None)
+        if start is None:  # stays a whole-day event, on its new day (as many days long)
+            update["start_date"] = day.isoformat()
         else:
             update |= {"start_at": _local_iso(day, time.fromisoformat(start)), "all_day": False}
-            # It ends when it said (or now says) on its day; one past midnight keeps its length.
+            # It ends when it said (or now says) on its day; one past midnight keeps its length
+            # (a whole-day event becoming timed needs its end: its start then).
             end = changes.get("end_time") or (start if event["all_day"] else now["end_time"])
-            if time.fromisoformat(end) >= time.fromisoformat(start):
-                update["end_at"] = _local_iso(day, time.fromisoformat(end))
+            if time.fromisoformat(end) >= time.fromisoformat(start) or event["all_day"]:
+                update["end_at"] = _local_iso(
+                    day, max(time.fromisoformat(end), time.fromisoformat(start))
+                )
     await deps.call(ctx, "schedule.event.update", update)
     return {"updated_id": event_id}
 

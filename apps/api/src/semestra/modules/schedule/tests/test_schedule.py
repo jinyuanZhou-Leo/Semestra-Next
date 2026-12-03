@@ -436,10 +436,27 @@ async def test_one_off_events(api: Api):
         f"/programs/{program_id}/events",
         json={
             "title": "Study day",
-            "start_at": "2026-02-27T00:00:00-05:00",
-            "end_at": "2026-02-27T00:00:00-05:00",
+            "start_date": "2026-02-27",
             "all_day": True,
         },
+    )
+    # Whole days are given as days, times as times.
+    await api.call(
+        "POST",
+        f"/programs/{program_id}/events",
+        422,
+        json={
+            "title": "Bad",
+            "start_at": "2026-02-27T00:00",
+            "end_at": "2026-02-28T00:00",
+            "all_day": True,
+        },
+    )
+    await api.call(
+        "POST",
+        f"/programs/{program_id}/events",
+        422,
+        json={"title": "Bad", "start_date": "2026-02-27"},
     )
     assert (holiday["start_at"], holiday["end_at"]) == (
         "2026-02-27T05:00:00Z",
@@ -731,8 +748,7 @@ async def test_agent_surface(
         f"/programs/{program_id}/events",
         json={
             "title": "Reading day",
-            "start_at": "2026-03-08T00:00:00-05:00",
-            "end_at": "2026-03-08T00:00:00-05:00",
+            "start_date": "2026-03-08",
             "all_day": True,
         },
     )
@@ -808,14 +824,28 @@ async def test_moving_an_all_day_event_keeps_its_days_across_dst(api: Api):
         f"/programs/{program_id}/events",
         json={
             "title": "Retreat",
-            "start_at": "2026-10-31T00:00",
-            "end_at": "2026-11-02T00:00",
+            "start_date": "2026-10-31",
+            "end_date": "2026-11-01",
             "all_day": True,
         },
     )
     assert (event["start_at"], event["end_at"]) == ("2026-10-31T04:00:00Z", "2026-11-02T05:00:00Z")
-    moved = await api.call("PATCH", f"/events/{event['id']}", json={"start_at": "2026-12-05T00:00"})
+    moved = await api.call("PATCH", f"/events/{event['id']}", json={"start_date": "2026-12-05"})
+    assert (moved["start_date"], moved["end_date"]) == ("2026-12-05", "2026-12-06")
     assert (moved["start_at"], moved["end_at"]) == ("2026-12-05T05:00:00Z", "2026-12-07T05:00:00Z")
+    # Times on an all-day event, or a timed event without its start, are refused.
+    await api.call("PATCH", f"/events/{event['id']}", 422, json={"start_at": "2026-12-05T09:00"})
+    await api.call("PATCH", f"/events/{event['id']}", 422, json={"all_day": False})
+    timed = await api.call(
+        "PATCH",
+        f"/events/{event['id']}",
+        json={"all_day": False, "start_at": "2026-12-05T09:00", "end_at": "2026-12-05T10:00"},
+    )
+    assert (timed["start_date"], timed["start_at"]) == (None, "2026-12-05T14:00:00Z")
+    back = await api.call(
+        "PATCH", f"/events/{timed['id']}", json={"all_day": True, "start_date": "2026-12-07"}
+    )
+    assert (back["start_date"], back["end_date"]) == ("2026-12-07", "2026-12-07")
 
 
 async def test_an_all_day_event_keeps_its_days_when_the_program_changes_zone(api: Api):
@@ -827,8 +857,8 @@ async def test_an_all_day_event_keeps_its_days_when_the_program_changes_zone(api
         f"/programs/{program_id}/events",
         json={
             "title": "Reading week",
-            "start_at": "2026-02-16T00:00",
-            "end_at": "2026-02-21T00:00",
+            "start_date": "2026-02-16",
+            "end_date": "2026-02-20",
             "all_day": True,
         },
     )
