@@ -10,8 +10,6 @@ from alembic.config import Config
 
 from semestra.testing import API_DIR
 
-STAMP = "'2026-01-01 00:00:00.000000'"
-
 
 def test_deadlines_and_all_day_events_keep_the_days_they_read_as(tmp_path: Path):
     path = tmp_path / "m.db"
@@ -23,12 +21,12 @@ def test_deadlines_and_all_day_events_keep_the_days_they_read_as(tmp_path: Path)
     db.execute(
         "INSERT INTO academics_programs (id, name, timezone, default_course_credits, "
         "subject_colors, sort_order, user_id, created_at, updated_at) VALUES "
-        f"('p', 'P', 'America/Toronto', 0.5, '{{}}', 0, 'u', {STAMP}, {STAMP})"
+        "('p', 'P', 'America/Toronto', 0.5, '{}', 0, 'u', '2026-01-01', '2026-01-01')"
     )
     db.execute(
         "INSERT INTO academics_courses (id, program_id, title, subject_code, credits, "
         "include_in_gpa, instructors, planned_terms, sort_order, user_id, created_at, updated_at) "
-        f"VALUES ('c', 'p', 'C', 'MAT', 0.5, 1, '[]', 1, 0, 'u', {STAMP}, {STAMP})"
+        "VALUES ('c', 'p', 'C', 'MAT', 0.5, 1, '[]', 1, 0, 'u', '2026-01-01', '2026-01-01')"
     )
     # Nov 20 by the end of the day (23:59 Toronto), and Nov 20 at 10:00 Toronto.
     for aid, due, has_time in (
@@ -39,7 +37,7 @@ def test_deadlines_and_all_day_events_keep_the_days_they_read_as(tmp_path: Path)
         db.execute(
             "INSERT INTO grading_assessments (id, course_id, title, due_at, due_has_time, weight, "
             "dropped, position, user_id, created_at, updated_at) VALUES "
-            f"(?, 'c', 'A', ?, ?, 0, 0, 0, 'u', {STAMP}, {STAMP})",
+            "(?, 'c', 'A', ?, ?, 0, 0, 0, 'u', '2026-01-01', '2026-01-01')",
             (aid, due, has_time),
         )
     # Reading week, Feb 16 to 20: from midnight Toronto to the midnight after the 20th.
@@ -49,13 +47,15 @@ def test_deadlines_and_all_day_events_keep_the_days_they_read_as(tmp_path: Path)
     ):
         db.execute(
             "INSERT INTO schedule_events (id, program_id, title, start_at, end_at, all_day, "
-            f"user_id, created_at, updated_at) VALUES (?, 'p', 'E', ?, ?, ?, 'u', {STAMP}, {STAMP})",
+            "user_id, created_at, updated_at) "
+            "VALUES (?, 'p', 'E', ?, ?, ?, 'u', '2026-01-01', '2026-01-01')",
             (eid, start, end, all_day),
         )
     db.execute(
         "INSERT INTO lms_course_links (id, course_id, program_id, connection_id, "
         "external_course_id, sync_enabled, user_id, created_at, updated_at, area_reads, "
-        f"sync_problems) VALUES ('l', 'c', 'p', 'x', '1', 1, 'u', {STAMP}, {STAMP}, '{{}}', '{{}}')"
+        "sync_problems) "
+        "VALUES ('l', 'c', 'p', 'x', '1', 1, 'u', '2026-01-01', '2026-01-01', '{}', '{}')"
     )
     due = {"due_at": "2026-11-21T04:59:59Z", "title": "A"}
     for rid, kind, snap in (

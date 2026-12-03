@@ -116,9 +116,7 @@ def _task_values(row: TasksItem) -> dict[str, Any]:
     return {"title": row.title, "due_at": due}
 
 
-async def local_values(
-    ctx: Ctx, refs: list[LmsImportedRef], tz: ZoneInfo
-) -> dict[str, dict[str, Any]]:
+async def local_values(ctx: Ctx, refs: list[LmsImportedRef]) -> dict[str, dict[str, Any]]:
     """The Semestra values of each imported ref's object, by ref id (missing objects left out)."""
     assessments = await grading.find_assessment_rows(
         ctx, [r.target_id for r in refs if r.target_kind == "assessment" and r.target_id]
@@ -538,7 +536,7 @@ async def _one(
             out.pending += ref.removed_at is not None
         else:
             tz = await s.zone.get()
-            local = (await local_values(ctx, [ref], tz)).get(ref.id)
+            local = (await local_values(ctx, [ref])).get(ref.id)
             if local is not None:  # else its object is being deleted
                 platform = snapshot(a, (await s.weights.get()).get(ext))
                 if ref.target_kind != "assessment":
@@ -692,7 +690,7 @@ async def answer(ctx: Ctx, ref_id: str, name: str, choice: str) -> str:
         raise lms_error("lms.sync_nothing_to_resolve")
     program = await academics.get_program_row(ctx, link.program_id)
     tz = ZoneInfo(program.timezone)
-    local = (await local_values(ctx, [ref], tz)).get(ref.id)
+    local = (await local_values(ctx, [ref])).get(ref.id)
     if local is None:
         raise lms_error("lms.sync_nothing_to_resolve")
     title = str(ref.snapshot.get("title") or "")
@@ -730,14 +728,7 @@ async def toggleable(ctx: Ctx, changes: list[tuple[LmsSyncChange, LmsImportedRef
     refs = {ref.id: ref for _, ref in changes if ref.target_id is not None}
     if not refs:
         return set()
-    link_ids = {ref.link_id for ref in refs.values()}
-    links = list(await ctx.db.scalars(select(LmsCourseLink).where(LmsCourseLink.id.in_(link_ids))))
-    programs = {li.id: await academics.get_program_row(ctx, li.program_id) for li in links}
-    local: dict[str, dict[str, Any]] = {}
-    for link_id, program in programs.items():
-        tz = ZoneInfo(program.timezone)
-        mine = [r for r in refs.values() if r.link_id == link_id]
-        local.update(await local_values(ctx, mine, tz))
+    local = await local_values(ctx, list(refs.values()))
     return {
         change.id
         for change in newest.values()
