@@ -120,6 +120,7 @@ export const assistantFieldMessages = {
   assistant_field_target_points: m.assistant_field_target_points,
   assistant_field_tasks: m.assistant_field_tasks,
   assistant_field_term: m.assistant_field_term,
+  assistant_field_term_usage: m.assistant_field_term_usage,
   assistant_field_terms: m.assistant_field_terms,
   assistant_field_text: m.assistant_field_text,
   assistant_field_timezone: m.assistant_field_timezone,

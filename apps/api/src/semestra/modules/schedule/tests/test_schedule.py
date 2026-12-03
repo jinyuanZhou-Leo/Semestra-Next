@@ -7,10 +7,15 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from icalendar import Calendar
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from semestra.core.capability import registry
-from semestra.core.context import system_ctx
+from semestra.core.context import Ctx, system_ctx
+from semestra.core.errors import AppError
+from semestra.core.events import Event, events
+from semestra.modules.academics import service as academics
+from semestra.modules.academics.models import AcademicsCourseTerm
+from semestra.modules.academics.schemas import CourseSetTermsInput
 from semestra.modules.auth.models import AuthRateLimit
 from semestra.testing import Clock, MakeUser, UserHandle, collect_events
 
@@ -610,8 +615,31 @@ async def test_cleanup_on_course_and_term_changes(api: Api, app: FastAPI):
     summer_id = second["term"]["id"]
     await api.call("PUT", f"/courses/{course_id}/terms", json={"term_ids": [term_id, summer_id]})
     await api.meeting(course_id, term_id)
-    await api.meeting(course_id, summer_id)
+    summer_meeting = await api.meeting(course_id, summer_id)
+    await api.call(
+        "PUT", f"/meetings/{summer_meeting['id']}/exceptions/2026-05-11", json={"kind": "cancelled"}
+    )
     assert len((await api.call("GET", f"/courses/{course_id}/sections"))["items"]) == 2
+    # The confirmation before leaving the term says what goes with it.
+    leave = {"term_ids": [term_id]}
+    preview = await api.call("POST", f"/courses/{course_id}/terms:preview", json=leave)
+    assert preview == {
+        "removed_term_ids": [summer_id],
+        "deleted": [
+            {"kind": "schedule.sections", "count": 1},
+            {"kind": "schedule.meetings", "count": 1},
+            {"kind": "schedule.exceptions", "count": 1},
+        ],
+    }
+    async with system_ctx(app.state, user_id) as ctx:  # Sem's confirmation card says the same
+        card = await academics.preview_course_set_terms(
+            ctx, CourseSetTermsInput(course_id=course_id, term_ids=[term_id])
+        )
+    assert card["changes"][1] == {"field": "term_usage", "after": preview["deleted"]}
+    adding = await api.call(
+        "POST", f"/courses/{course_id}/terms:preview", json={"term_ids": [term_id, summer_id]}
+    )
+    assert adding == {"removed_term_ids": [], "deleted": []}
     summer_exam = await api.call(
         "POST",
         f"/programs/{program_id}/events",
@@ -623,15 +651,28 @@ async def test_cleanup_on_course_and_term_changes(api: Api, app: FastAPI):
             "term_id": summer_id,
         },
     )
-    # Leaving the summer term drops its meetings; its events keep the course but not the term,
-    # and clients hear about it after the clean-up commits.
+
+    # The clean-up is part of the change: when anything after it fails, the schedule stays.
+    async def _fail(ctx: Ctx, event: Event) -> None:
+        raise AppError("common.conflict", 409)
+
+    removing = events._in_transaction["academics.course.terms_removing"]  # pyright: ignore[reportPrivateUsage]
+    removing.append(_fail)
+    try:
+        await api.call("PUT", f"/courses/{course_id}/terms", 409, json=leave)
+    finally:
+        removing.remove(_fail)
+    assert (await api.call("GET", f"/courses/{course_id}"))["term_ids"] == [term_id, summer_id]
+    assert len((await api.call("GET", f"/courses/{course_id}/sections"))["items"]) == 2
+    # Leaving the summer term drops its meetings in the same transaction; its events keep the
+    # course but not the term.
     with collect_events(app, user_id) as pushed:
-        await api.call("PUT", f"/courses/{course_id}/terms", json={"term_ids": [term_id]})
-    assert [m["type"] for m in pushed][-3:] == [
-        "schedule.section.deleted",
-        "schedule.event.updated",
-        "calendar.changed",
-    ]
+        await api.call("PUT", f"/courses/{course_id}/terms", json=leave)
+    assert {"schedule.section.deleted", "schedule.event.updated", "calendar.changed"} <= {
+        m["type"] for m in pushed
+    }
+    async with system_ctx(app.state, user_id) as ctx:
+        assert await academics.term_usage(ctx, course_id, [term_id]) == []
     sections = (await api.call("GET", f"/courses/{course_id}/sections"))["items"]
     assert [s["term_id"] for s in sections] == [term_id]
     quiz = await api.call("PATCH", f"/events/{summer_exam['id']}", json={"title": "Quiz"})
@@ -950,6 +991,43 @@ async def test_a_repeated_import_keeps_hidden_sections_and_does_not_duplicate_ev
     assert [(e["title"], e["location"]) for e in events] == [("Midterm", "EX 100")]
     one = await api.call("GET", f"/events/{made['created_ids'][0]}")
     assert (one["location"], one["note"]) == ("EX 100", "Bring a calculator")
+
+
+async def test_the_confirmation_counts_what_leaving_a_term_deletes_by_the_same_rule(
+    api: Api, app: FastAPI
+):
+    program_id, term_id, course_id = await api.setup()
+    user_id = (await api.call("GET", "/account/me"))["id"]
+    terms = [term_id]
+    for name, start, end in (
+        ("Summer", "2026-05-11", "2026-08-14"),
+        ("Fall", "2026-09-08", "2026-12-18"),
+    ):
+        made = await api.call(
+            "POST",
+            f"/programs/{program_id}/terms",
+            json={"name": name, "start_date": start, "end_date": end},
+        )
+        terms.append(made["term"]["id"])
+    winter, summer, fall = terms
+    await api.call("PUT", f"/courses/{course_id}/terms", json={"term_ids": terms})
+    await api.meeting(course_id, summer)
+    await api.meeting(course_id, fall)
+    # A section left in a term the course is no longer in (what the old after-commit clean-up
+    # could leave behind) goes with the next change that leaves a term, and is counted first.
+    async with system_ctx(app.state, user_id) as ctx:
+        await ctx.db.execute(
+            delete(AcademicsCourseTerm).where(
+                AcademicsCourseTerm.course_id == course_id, AcademicsCourseTerm.term_id == fall
+            )
+        )
+        await ctx.db.commit()
+    leave = {"term_ids": [winter]}
+    preview = await api.call("POST", f"/courses/{course_id}/terms:preview", json=leave)
+    assert preview["removed_term_ids"] == [summer]
+    assert {"kind": "schedule.meetings", "count": 2} in preview["deleted"]
+    await api.call("PUT", f"/courses/{course_id}/terms", json=leave)
+    assert (await api.call("GET", f"/courses/{course_id}/sections"))["items"] == []
 
 
 async def test_deleting_a_term_keeps_the_events_of_courses_that_stay(api: Api):

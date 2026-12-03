@@ -5,6 +5,7 @@ export const GROUPS = [
   { file: 'capabilities', name: 'capabilityMessages', prefix: 'capability_' },
   { file: 'assistant-fields', name: 'assistantFieldMessages', prefix: 'assistant_field_' },
   { file: 'job-steps', name: 'jobStepMessages', prefix: 'job_step_' },
+  { file: 'term-usage', name: 'termUsageMessages', prefix: 'term_usage_' },
   {
     file: 'portability-entities',
     name: 'portabilityEntityMessages',
