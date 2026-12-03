@@ -16,7 +16,7 @@ def test_deadlines_and_all_day_events_keep_the_days_they_read_as(tmp_path: Path)
     cfg = Config(str(API_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
     cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
-    command.upgrade(cfg, "0093")
+    command.upgrade(cfg, "0094")
     db = sqlite3.connect(path)  # foreign keys are off: only the rows read are needed
     db.execute(
         "INSERT INTO academics_programs (id, name, timezone, default_course_credits, "
@@ -98,7 +98,7 @@ def test_deadlines_and_all_day_events_keep_the_days_they_read_as(tmp_path: Path)
     assert "zone" not in snaps["bound"]  # nothing taken from the platform yet
     db.close()
 
-    command.downgrade(cfg, "0093")
+    command.downgrade(cfg, "0094")
     db = sqlite3.connect(path)
     back = dict(db.execute("SELECT id, due_at FROM grading_assessments"))
     assert back["day"].startswith("2026-11-21 04:59")

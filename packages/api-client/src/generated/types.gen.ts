@@ -4040,6 +4040,24 @@ export type CourseSetTermsInputBody = {
 };
 
 /**
+ * CourseTermsPreview
+ */
+export type CourseTermsPreview = {
+    /**
+     * Removed Term Ids
+     *
+     * Terms the course would leave, in order
+     */
+    removed_term_ids: Array<string>;
+    /**
+     * Deleted
+     *
+     * What the course has in those terms, deleted when it leaves them
+     */
+    deleted: Array<TermUsage>;
+};
+
+/**
  * CourseTotal
  *
  * The user's course total as the platform shows it.
@@ -14613,6 +14631,22 @@ export type TermUpdateInputBody = {
 };
 
 /**
+ * TermUsage
+ */
+export type TermUsage = {
+    /**
+     * Kind
+     *
+     * What goes, as <module>.<kind>, e.g. schedule.meetings
+     */
+    kind: string;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
  * TermWeek
  */
 export type TermWeek = {
@@ -18108,6 +18142,38 @@ export type AcademicsCourseUpdateResponses = {
 };
 
 export type AcademicsCourseUpdateResponse = AcademicsCourseUpdateResponses[keyof AcademicsCourseUpdateResponses];
+
+export type AcademicsCoursePreviewSetTermsData = {
+    body: CourseSetTermsInputBody;
+    path: {
+        /**
+         * Course Id
+         *
+         * Course id
+         */
+        course_id: string;
+    };
+    query?: never;
+    url: '/courses/{course_id}/terms:preview';
+};
+
+export type AcademicsCoursePreviewSetTermsErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type AcademicsCoursePreviewSetTermsError = AcademicsCoursePreviewSetTermsErrors[keyof AcademicsCoursePreviewSetTermsErrors];
+
+export type AcademicsCoursePreviewSetTermsResponses = {
+    /**
+     * Successful Response
+     */
+    200: CourseTermsPreview;
+};
+
+export type AcademicsCoursePreviewSetTermsResponse = AcademicsCoursePreviewSetTermsResponses[keyof AcademicsCoursePreviewSetTermsResponses];
 
 export type AcademicsCourseSetTermsData = {
     body: CourseSetTermsInputBody;

@@ -1,13 +1,13 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { preloadPage } from '@/app/registry'
+import { loadRegistry } from '@/app/load-registry'
 import { pageSearch } from '@/lib/page-search'
 import { TermView } from '@/modules/academics/shell/ScopeView'
 
 /** String search params belong to the page itself (e.g. the open announcement, M09). */
 export const Route = createFileRoute('/_authed/p/$programId/t/$termId/$page')({
   validateSearch: pageSearch,
-  loader: ({ context, params, preload }) =>
-    preloadPage(
+  loader: async ({ context, params, preload }) =>
+    (await loadRegistry(context.queryClient)).preloadPage(
       { kind: 'term', programId: params.programId, termId: params.termId },
       params.page,
       context.queryClient,

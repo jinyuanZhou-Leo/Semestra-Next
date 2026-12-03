@@ -6,10 +6,10 @@ import {
 import { Outlet, createFileRoute } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { preload, preloadable } from '@/app/extensions'
-import { navOptions } from '@/app/host/nav'
+import { navOptions } from '@/app/host/nav-options'
 import { isPhone, usePhone } from '@/app/mobile/phone'
 import { usePreferences, useUpdatePreferences } from '@/app/preferences'
-import { installedModules } from '@/app/registry'
+import { loadRegistry } from '@/app/load-registry'
 import { prefetchCurrentTermCourses } from '@/modules/academics/current-term'
 import { useLeaveDeletedScope } from '@/modules/academics/leave-deleted'
 import { AppShell } from '@/modules/academics/shell/AppShell'
@@ -24,7 +24,7 @@ export const Route = createFileRoute('/_authed/p/$programId')({
   // the first render. Not awaited: the shell shows its own loading state and errors. Only when
   // not cached: the loader runs on every navigation and hover, and the shell, which stays
   // mounted, is kept fresh by realtime events.
-  loader: ({ context: { queryClient }, params: { programId } }) => {
+  loader: async ({ context: { queryClient }, params: { programId } }) => {
     const path = { program_id: programId }
     const ignore = () => undefined
     queryClient.ensureQueryData(academicsProgramGetOptions({ path })).catch(ignore)
@@ -35,6 +35,7 @@ export const Route = createFileRoute('/_authed/p/$programId')({
     prefetchCurrentTermCourses(queryClient, programId).catch(ignore)
     if (isPhone()) return preload(MobileShell)
     // The desktop shell's content renders inside the assistant's dock.
+    const { installedModules } = await loadRegistry(queryClient)
     return preload(installedModules(queryClient).find((m) => m.assistant)?.assistant?.Dock)
   },
   component: ProgramLayout,

@@ -52,8 +52,9 @@ for (const group of GROUPS) {
   if (check) stale.push(`src/lib/message-groups/${group.file}.gen.ts`)
   else writeFileSync(target, content)
 }
-// The backend copy for MCP forms: plain messages only (no placeholders), per locale.
-const LABEL_PREFIXES = ['capability_', 'assistant_field_', 'assistant_value_']
+// The backend copy for MCP forms: plain messages only (no placeholders), per locale; what leaving
+// a term deletes (`term_usage_`) keeps its `{count}`, which the backend fills in.
+const LABEL_PREFIXES = ['capability_', 'assistant_field_', 'assistant_value_', 'term_usage_']
 const labelsFile = new URL(
   '../../api/src/semestra/modules/agent/mcp_texts/labels.json',
   import.meta.url,
@@ -66,7 +67,12 @@ for (const locale of ['en', 'zh-CN']) {
   labels[locale] = Object.fromEntries(
     Object.keys(all)
       .filter((key) => LABEL_PREFIXES.some((p) => key.startsWith(p)))
-      .filter((key) => typeof all[key] === 'string' && !all[key].includes('{'))
+      .filter(
+        (key) =>
+          typeof all[key] === 'string' &&
+          (!all[key].includes('{') ||
+            (key.startsWith('term_usage_') && !all[key].replaceAll('{count}', '').includes('{'))),
+      )
       .toSorted()
       .map((key) => [key, all[key]]),
   )

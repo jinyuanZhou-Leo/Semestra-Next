@@ -70,6 +70,25 @@ test('a shortened list says how many more there are; a card kind reads as its ti
   expect(kind).toBe('Task')
 })
 
+test('a course leaving a term says what of its schedule goes with it', () => {
+  render(
+    <ProposalChanges
+      proposal={proposal({
+        changes: [
+          {
+            field: 'term_usage',
+            after: [
+              { kind: 'schedule.sections', count: 2 },
+              { kind: 'schedule.meetings', count: 1 },
+            ],
+          },
+        ],
+      })}
+    />,
+  )
+  expect(rows()).toEqual(['2 sections and 1 class time'])
+})
+
 test('what a delete removes is struck through, without "cleared" after it', () => {
   render(
     <ProposalChanges

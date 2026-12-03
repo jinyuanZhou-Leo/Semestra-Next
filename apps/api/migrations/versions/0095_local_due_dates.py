@@ -11,7 +11,7 @@ was read in (`snapshot.zone`), as a to-do's does, so a later change of the Progr
 followed from the platform's moment.
 
 Revision ID: 0095
-Revises: 0093
+Revises: 0094
 Create Date: 2026-12-03 02:00:00.000000
 
 """
@@ -27,7 +27,7 @@ import semestra.core.db
 
 # revision identifiers, used by Alembic.
 revision: str = "0095"
-down_revision: str | Sequence[str] | None = "0093"
+down_revision: str | Sequence[str] | None = "0094"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

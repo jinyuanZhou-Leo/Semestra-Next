@@ -7213,6 +7213,33 @@ export const CourseSetTermsInputBodySchema = {
     title: 'CourseSetTermsInputBody'
 } as const;
 
+export const CourseTermsPreviewSchema = {
+    properties: {
+        removed_term_ids: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Removed Term Ids',
+            description: 'Terms the course would leave, in order'
+        },
+        deleted: {
+            items: {
+                $ref: '#/components/schemas/TermUsage'
+            },
+            type: 'array',
+            title: 'Deleted',
+            description: 'What the course has in those terms, deleted when it leaves them'
+        }
+    },
+    type: 'object',
+    required: [
+        'removed_term_ids',
+        'deleted'
+    ],
+    title: 'CourseTermsPreview'
+} as const;
+
 export const CourseTotalSchema = {
     properties: {
         score: {
@@ -25647,6 +25674,26 @@ export const TermUpdateInputBodySchema = {
     },
     type: 'object',
     title: 'TermUpdateInputBody'
+} as const;
+
+export const TermUsageSchema = {
+    properties: {
+        kind: {
+            type: 'string',
+            title: 'Kind',
+            description: 'What goes, as <module>.<kind>, e.g. schedule.meetings'
+        },
+        count: {
+            type: 'integer',
+            title: 'Count'
+        }
+    },
+    type: 'object',
+    required: [
+        'kind',
+        'count'
+    ],
+    title: 'TermUsage'
 } as const;
 
 export const TermWeekSchema = {

@@ -1,7 +1,8 @@
 // Keeps the first load small (M00 §4.1). `src/app/registry.ts` imports every module manifest, so
 // whatever a manifest imports statically, directly or through other files, is downloaded and
-// parsed before the sign-in page can show. One import of a barrel file once pulled the whole
-// settings framework and its drag-and-drop library in; CI does not build, so nothing noticed.
+// parsed before any signed-in page can show (the sign-in page loads none of it: see
+// `app/load-registry.ts` and `loginBudget` in vite.config.ts). One import of a barrel file once
+// pulled the whole settings framework and its drag-and-drop library in.
 //
 // This walks the static imports from the registry (`import()` and `import type` do not count) and
 // fails when they reach something that must load on demand, printing the chain of imports that got

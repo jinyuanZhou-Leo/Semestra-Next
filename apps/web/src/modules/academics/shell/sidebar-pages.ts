@@ -1,7 +1,8 @@
 import type { Nav } from '@semestra/api-client'
 import { useQuery } from '@tanstack/react-query'
 import { type PageContribution, type Scope, scopePath } from '@/app/extensions'
-import { navOptions, OVERVIEW_PAGE, orderPages, useSaveNav } from '@/app/host/nav'
+import { orderPages, useSaveNav } from '@/app/host/nav'
+import { navOptions, OVERVIEW_PAGE } from '@/app/host/nav-options'
 import { usePages } from '@/app/registry'
 
 /** The Program's overview board, shown at the bottom of the sidebar as "Academic summary". */
