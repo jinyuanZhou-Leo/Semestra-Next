@@ -2101,13 +2101,76 @@
         }
       }
     },
+    "/courses/{course_id}/terms:preview": {
+      "post": {
+        "tags": [
+          "academics"
+        ],
+        "summary": "What changing a course's terms would delete: its schedule outside kept terms.",
+        "description": "Shown to the user before academics.course.set_terms removes a term.",
+        "operationId": "academicsCoursePreviewSetTerms",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Course id",
+              "title": "Course Id"
+            },
+            "description": "Course id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourseSetTermsInputBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourseTermsPreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/courses/{course_id}/terms": {
       "put": {
         "tags": [
           "academics"
         ],
-        "summary": "Set which terms a course runs in.",
-        "description": "Replaces the course's terms: any terms of its Program, at least one. A term\nbetween them that the course is not in stays without it. To only mark a course year-long (its\nnext term still to come), use academics.course.update with `planned_terms` instead.",
+        "summary": "Replace a course's terms; removing a term deletes its schedule there.",
+        "description": "Replaces the course's terms: any terms of its Program, at least one. Irreversible\nwhen it removes a term: the course's schedule there (sections, class times, cancellations and\nmoves) is deleted; the confirmation shows how much. To only add terms, use\nacademics.course.add_terms; to only mark a course year-long (its next term still to come), use\nacademics.course.update with `planned_terms`.",
         "operationId": "academicsCourseSetTerms",
         "security": [
           {
@@ -28580,6 +28643,32 @@
         ],
         "title": "CourseSetTermsInputBody"
       },
+      "CourseTermsPreview": {
+        "properties": {
+          "removed_term_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Removed Term Ids",
+            "description": "Terms the course would leave, in order"
+          },
+          "deleted": {
+            "items": {
+              "$ref": "#/components/schemas/TermUsage"
+            },
+            "type": "array",
+            "title": "Deleted",
+            "description": "What the course has in those terms, deleted when it leaves them"
+          }
+        },
+        "type": "object",
+        "required": [
+          "removed_term_ids",
+          "deleted"
+        ],
+        "title": "CourseTermsPreview"
+      },
       "CourseTotal": {
         "properties": {
           "score": {
@@ -46541,6 +46630,25 @@
         },
         "type": "object",
         "title": "TermUpdateInputBody"
+      },
+      "TermUsage": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "What goes, as <module>.<kind>, e.g. schedule.meetings"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "count"
+        ],
+        "title": "TermUsage"
       },
       "TermWeek": {
         "properties": {

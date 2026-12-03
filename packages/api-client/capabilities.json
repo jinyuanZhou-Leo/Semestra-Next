@@ -1,6 +1,14 @@
 {
   "tools": [
     {
+      "name": "academics__course__add_terms",
+      "capability": "academics.course.add_terms",
+      "module": "academics",
+      "effect": "write",
+      "summary": "Add terms to a course (e.g. make it year-long); its other terms stay.",
+      "plugin_id": null
+    },
+    {
       "name": "academics__course__create_many",
       "capability": "academics.course.create_many",
       "module": "academics",
@@ -44,8 +52,8 @@
       "name": "academics__course__set_terms",
       "capability": "academics.course.set_terms",
       "module": "academics",
-      "effect": "write",
-      "summary": "Set which terms a course runs in.",
+      "effect": "destructive",
+      "summary": "Replace a course's terms; removing a term deletes its schedule there.",
       "plugin_id": null
     },
     {
@@ -1290,6 +1298,7 @@
         "academics__course__list",
         "academics__course__get",
         "academics__course__create_many",
+        "academics__course__add_terms",
         "academics__course__set_terms",
         "academics__course__update",
         "academics__course__delete"

@@ -20,7 +20,8 @@ import type {
   Scope,
 } from '../extensions'
 import { scopePath } from '../extensions'
-import { OVERVIEW_PAGE, useScopePages } from '../host/nav'
+import { useScopePages } from '../host/nav'
+import { OVERVIEW_PAGE } from '../host/nav-options'
 import { formatHotkey } from '../hotkeys'
 import { useModules } from '../registry'
 import { useUiPref } from '../ui-pref'

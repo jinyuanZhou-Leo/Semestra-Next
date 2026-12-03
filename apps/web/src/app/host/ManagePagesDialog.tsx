@@ -23,7 +23,8 @@ import { Button } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Switch } from '@/ui/switch'
 import type { PageContribution, Scope } from '../extensions'
-import { OVERVIEW_PAGE, useSaveNav, useScopePages } from './nav'
+import { useSaveNav, useScopePages } from './nav'
+import { OVERVIEW_PAGE } from './nav-options'
 
 const NOTE = {
   program: m.host_nav_applies_program,

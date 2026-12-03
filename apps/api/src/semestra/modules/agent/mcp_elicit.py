@@ -247,6 +247,13 @@ def field_name(locale: str, name: str) -> str:
     return _label(locale, f"assistant_field_{name}") or name.replace("_", " ")
 
 
+def usage_text(locale: str, kind: str, count: int) -> str:
+    """What leaving a term deletes ("3 class times"), in the app's words."""
+    key = f"term_usage_{kind.replace('.', '_')}"
+    text = _label(locale, f"{key}_one" if count == 1 else key)
+    return text.replace("{count}", str(count)) if text else f"{kind}: {count}"
+
+
 def value_text(locale: str, value: Any) -> str:
     """A value as people read it: lists as lists, named things by name, moments without
     seconds."""
@@ -256,6 +263,8 @@ def value_text(locale: str, value: Any) -> str:
         return word(locale, "yes" if value else "no")
     if isinstance(value, list):
         return word(locale, "list").join(value_text(locale, v) for v in value)  # pyright: ignore[reportUnknownVariableType]
+    if isinstance(value, dict) and set(value) == {"kind", "count"}:  # pyright: ignore[reportUnknownArgumentType]
+        return usage_text(locale, str(value["kind"]), int(value["count"]))  # pyright: ignore[reportUnknownArgumentType]
     if isinstance(value, dict):
         for key in ("name", "title", "code"):
             if isinstance(value.get(key), str) and value[key]:  # pyright: ignore[reportUnknownMemberType]

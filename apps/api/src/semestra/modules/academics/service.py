@@ -29,6 +29,7 @@ from semestra.modules.academics.schemas import (
     CalendarInfo,
     ColorRef,
     Course,
+    CourseAddTermsInput,
     CourseCandidate,
     CourseCandidates,
     CourseFields,
@@ -36,6 +37,7 @@ from semestra.modules.academics.schemas import (
     CoursePage,
     CourseRef,
     CourseSetTermsInput,
+    CourseTermsPreview,
     CourseUpdateInput,
     Program,
     ProgramCreateInput,
@@ -48,6 +50,7 @@ from semestra.modules.academics.schemas import (
     TermDeleteResult,
     TermRef,
     TermUpdateInput,
+    TermUsage,
     TermWeek,
 )
 from semestra.modules.settings import service as settings_service
@@ -201,24 +204,48 @@ async def preview_term_delete(ctx: Ctx, inp: TermRef) -> dict[str, Any]:
 
 
 async def preview_course_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> dict[str, Any]:
-    """The course's terms before → after, by name and in the Program's order."""
+    """The course's terms before → after, by name and in the Program's order, and what leaving
+    terms deletes (the same counts as `preview_set_terms`)."""
     course = await get_course_row(ctx, inp.course_id)
     terms = await program_terms(ctx, course.program_id)
     current = (await _links(ctx, [course.id])).get(course.id, set())
-    wanted = set(inp.term_ids)
+    preview = await preview_set_terms(ctx, inp)
     changes: list[dict[str, Any]] = [
         {
             "field": "terms",
             "before": [t.name for t in terms if t.id in current],
-            "after": [t.name for t in terms if t.id in wanted],
+            "after": [t.name for t in terms if t.id in inp.term_ids],
         }
     ]
     planned = max(
-        inp.planned_terms if inp.planned_terms is not None else course.planned_terms, len(wanted)
+        inp.planned_terms if inp.planned_terms is not None else course.planned_terms,
+        len(set(inp.term_ids)),
     )
     if planned != course.planned_terms:
         changes.append({"field": "planned_terms", "before": course.planned_terms, "after": planned})
+    if preview.deleted:
+        changes.append({"field": "term_usage", "after": [u.model_dump() for u in preview.deleted]})
     return {"target": course.code or course.title, "changes": changes}
+
+
+async def preview_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> CourseTermsPreview:
+    """What `set_course_terms` would delete: only a change that leaves a term deletes, and then
+    everything of the course outside the terms it keeps (`academics.course.terms_removing`)."""
+    course = await get_course_row(ctx, inp.course_id)
+    current = (await _links(ctx, [course.id])).get(course.id, set())
+    order = [t.id for t in await program_terms(ctx, course.program_id)]
+    wanted = set(inp.term_ids)
+    removed = [t for t in order if t in current - wanted]
+    kept = [t for t in order if t in wanted]
+    deleted = await term_usage(ctx, course.id, kept) if removed else []
+    return CourseTermsPreview(removed_term_ids=removed, deleted=deleted)
+
+
+async def preview_course_add_terms(ctx: Ctx, inp: CourseAddTermsInput) -> dict[str, Any]:
+    """The course's terms before → after; adding deletes nothing."""
+    current = (await _links(ctx, [inp.course_id])).get(inp.course_id, set())
+    wanted = CourseSetTermsInput(course_id=inp.course_id, term_ids=[*current, *inp.term_ids])
+    return await preview_course_set_terms(ctx, wanted)
 
 
 async def preview_course_delete(ctx: Ctx, inp: CourseRef) -> dict[str, Any]:
@@ -690,13 +717,15 @@ async def delete_term(ctx: Ctx, term_id: str) -> TermDeleteResult:
         )
     for course_id in kept:
         remaining = links.get(course_id, set()) - {term.id}
+        term_ids = [t for t in order if t in remaining]
+        await _announce_terms_removing(ctx, course_id, term.program_id, term_ids, {term.id})
         await events.publish(
             ctx,
             "academics.course.terms_changed",
             {
                 "course_id": course_id,
                 "program_id": term.program_id,
-                "term_ids": [t for t in order if t in remaining],
+                "term_ids": term_ids,
                 "added": [],
                 "removed": [term.id],
             },
@@ -993,6 +1022,31 @@ def register_course_source(name: str, linked: CourseSources) -> None:
     _course_sources[name] = linked
 
 
+# Other modules say what of a course goes when it leaves terms (M04: its sections, class times
+# and class changes there), counted by the same rule their `academics.course.terms_removing`
+# subscriber deletes by: everything of the course outside the terms it keeps. Each kind has the
+# texts `term_usage_<name>_<kind>` and `..._one` in the web app's messages (a test checks).
+TermUsageCount = Callable[[Ctx, str, list[str]], Awaitable[dict[str, int]]]
+_term_usage: dict[str, tuple[tuple[str, ...], TermUsageCount]] = {}
+
+
+def register_term_usage(name: str, kinds: tuple[str, ...], count: TermUsageCount) -> None:
+    """`count(ctx, course_id, kept_term_ids)` returns how many of each of `kinds` would go."""
+    _term_usage[name] = (kinds, count)
+
+
+def term_usage_kinds() -> list[str]:
+    return [f"{name}.{kind}" for name, (kinds, _) in sorted(_term_usage.items()) for kind in kinds]
+
+
+async def term_usage(ctx: Ctx, course_id: str, kept_term_ids: list[str]) -> list[TermUsage]:
+    out: list[TermUsage] = []
+    for name, (kinds, count) in sorted(_term_usage.items()):
+        counts = await count(ctx, course_id, kept_term_ids)
+        out += [TermUsage(kind=f"{name}.{k}", count=counts[k]) for k in kinds if counts.get(k)]
+    return out
+
+
 async def _sources(ctx: Ctx, course_ids: list[str]) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for name in sorted(_course_sources):
@@ -1057,13 +1111,16 @@ async def _link(ctx: Ctx, course: AcademicsCourse, added: set[str], removed: set
     linked = (await _links(ctx, [course.id])).get(course.id, set())
     course.planned_terms = max(course.planned_terms, len(linked))
     course.updated_at = ctx.now
+    term_ids = [t for t in order if t in linked]
+    if removed:
+        await _announce_terms_removing(ctx, course.id, course.program_id, term_ids, removed)
     await events.publish(
         ctx,
         "academics.course.terms_changed",
         {
             "course_id": course.id,
             "program_id": course.program_id,
-            "term_ids": [t for t in order if t in linked],
+            "term_ids": term_ids,
             "added": [t for t in order if t in added],
             "removed": sorted(removed),
         },
@@ -1074,6 +1131,23 @@ def _check_planned(planned: int, terms: int) -> None:
     """A course never spans fewer terms than it is in: refused, not quietly raised."""
     if planned < terms:
         raise AppError("academics.planned_terms_below_terms", 422, terms=terms)
+
+
+async def _announce_terms_removing(
+    ctx: Ctx, course_id: str, program_id: str, term_ids: list[str], removed: set[str]
+) -> None:
+    """In the same transaction, like `*.deleting`: what the course has in the terms it leaves goes
+    with the change or not at all (M02 §3)."""
+    await events.publish_in_transaction(
+        ctx,
+        "academics.course.terms_removing",
+        {
+            "course_id": course_id,
+            "program_id": program_id,
+            "term_ids": term_ids,
+            "removed": sorted(removed),
+        },
+    )
 
 
 async def set_course_terms(
@@ -1098,6 +1172,17 @@ async def set_course_terms(
             "academics.course.updated",
             {"course_id": course.id, "program_id": course.program_id, "fields": ["planned_terms"]},
         )
+    return await course_out(ctx, course)
+
+
+async def add_course_terms(ctx: Ctx, course_id: str, term_ids: Sequence[str]) -> Course:
+    """Only adds terms, so it never deletes: the write-only way to extend a course (a year-long
+    course's next term), apart from `set_course_terms`, which may remove."""
+    course = await get_course_row(ctx, course_id)
+    current = (await _links(ctx, [course.id])).get(course.id, set())
+    wanted = set(await _validated_terms(ctx, course.program_id, [*current, *term_ids], course.id))
+    if added := wanted - current:
+        await _link(ctx, course, added, set())
     return await course_out(ctx, course)
 
 

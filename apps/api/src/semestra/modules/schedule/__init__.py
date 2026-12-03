@@ -3,8 +3,10 @@
 from fastapi import FastAPI
 
 from semestra.core.capability import registry
+from semestra.modules.academics.service import register_term_usage
 from semestra.modules.schedule import (  # noqa: F401  (registers on import)
     capabilities,
+    cleanup,
     labels,
     models,
     portability,
@@ -14,6 +16,7 @@ from semestra.modules.schedule.routes import router
 from semestra.modules.schedule.settings import CalendarSettings
 from semestra.modules.settings import register_settings
 
+register_term_usage("schedule", cleanup.TERM_USAGE_KINDS, cleanup.term_usage)
 register_settings(
     namespace="calendar", schema=CalendarSettings, levels=("account", "program", "term")
 )

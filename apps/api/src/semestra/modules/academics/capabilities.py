@@ -10,6 +10,7 @@ from semestra.modules.academics.models import AcademicsCourse, AcademicsProgram,
 from semestra.modules.academics.schemas import (
     CalendarInfo,
     Course,
+    CourseAddTermsInput,
     CourseCandidates,
     CourseCreateInput,
     CourseCreateManyInput,
@@ -19,6 +20,7 @@ from semestra.modules.academics.schemas import (
     CoursePage,
     CourseRef,
     CourseSetTermsInput,
+    CourseTermsPreview,
     CourseUpdateInput,
     Deleted,
     Program,
@@ -371,12 +373,44 @@ async def course_update(ctx: Ctx, inp: CourseUpdateInput) -> Course:
 
 
 @capability(
-    name="academics.course.set_terms",
-    summary="Set which terms a course runs in.",
-    description="""Replaces the course's terms: any terms of its Program, at least one. A term
-between them that the course is not in stays without it. To only mark a course year-long (its
-next term still to come), use academics.course.update with `planned_terms` instead.""",
+    name="academics.course.preview_set_terms",
+    summary="What changing a course's terms would delete: its schedule outside kept terms.",
+    description="Shown to the user before academics.course.set_terms removes a term.",
+    effect="read",
+    http=Http("POST", "/courses/{course_id}/terms:preview"),
+    expose=("http",),  # Sem and MCP see the same counts on set_terms' confirmation
+    tags=TAGS,
+)
+async def course_preview_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> CourseTermsPreview:
+    return await service.preview_set_terms(ctx, inp)
+
+
+@capability(
+    name="academics.course.add_terms",
+    summary="Add terms to a course (e.g. make it year-long); its other terms stay.",
+    description="""Adds terms the course also runs in: any terms of its Program. Never deletes
+anything; to remove a term use academics.course.set_terms.""",
     effect="write",
+    expose=("agent", "mcp"),  # the app's settings save all terms at once with set_terms
+    preview=service.preview_course_add_terms,
+    tags=TAGS,
+    agent_output_fields=("id", "code", "term_ids", "end_term_id"),
+)
+async def course_add_terms(ctx: Ctx, inp: CourseAddTermsInput) -> Course:
+    return await service.add_course_terms(ctx, inp.course_id, inp.term_ids)
+
+
+@capability(
+    name="academics.course.set_terms",
+    summary="Replace a course's terms; removing a term deletes its schedule there.",
+    description="""Replaces the course's terms: any terms of its Program, at least one. Irreversible
+when it removes a term: the course's schedule there (sections, class times, cancellations and
+moves) is deleted; the confirmation shows how much. To only add terms, use
+academics.course.add_terms; to only mark a course year-long (its next term still to come), use
+academics.course.update with `planned_terms`.""",
+    # Removing a term deletes, and the gates (Sem's auto-approve, MCP, routines) read the effect;
+    # adding alone is `add_terms`, a write, so adding never needs delete permission.
+    effect="destructive",
     http=Http("PUT", "/courses/{course_id}/terms"),
     preview=service.preview_course_set_terms,
     tags=TAGS,

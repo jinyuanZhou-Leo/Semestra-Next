@@ -4,7 +4,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { preloadExtensions } from '@/app/extensions'
-import { installedModules } from '@/app/registry'
+import { loadRegistry } from '@/app/load-registry'
 import { Onboarding } from '@/modules/academics/onboarding/Onboarding'
 import { onboardingInProgress } from '@/modules/academics/onboarding/progress'
 import { requireSignIn } from '@/modules/auth/redirect'
@@ -24,7 +24,9 @@ export const Route = createFileRoute('/_authed/onboarding')({
     }
   },
   // The Program step shows fields other modules contribute; their code loads on demand.
-  loader: ({ context }) =>
-    preloadExtensions(installedModules(context.queryClient), PROGRAM_SETUP_FIELDS),
+  loader: async ({ context }) => {
+    const { installedModules } = await loadRegistry(context.queryClient)
+    return preloadExtensions(installedModules(context.queryClient), PROGRAM_SETUP_FIELDS)
+  },
   component: Onboarding,
 })

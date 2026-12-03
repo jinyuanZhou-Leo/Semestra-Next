@@ -262,6 +262,18 @@ class TermUpdateInput(BaseModel):
     )
 
 
+class TermUsage(BaseModel):
+    kind: str = Field(description="What goes, as <module>.<kind>, e.g. schedule.meetings")
+    count: int
+
+
+class CourseTermsPreview(BaseModel):
+    removed_term_ids: list[str] = Field(description="Terms the course would leave, in order")
+    deleted: list[TermUsage] = Field(
+        description="What the course has in those terms, deleted when it leaves them"
+    )
+
+
 class TermDeletePreview(BaseModel):
     deleted_course_count: int = Field(description="Courses only in this term, deleted with it")
     kept_course_count: int = Field(description="Multi-term courses that stay in their other terms")
@@ -441,6 +453,13 @@ class CourseUpdateInput(BaseModel):
         "not fewer than the terms it is in. Its terms change with academics.course.set_terms",
     )
     sort_order: int | None = Field(default=None, description="Display position (then code, title)")
+
+
+class CourseAddTermsInput(BaseModel):
+    course_id: Id = Field(description="Course id")
+    term_ids: list[Id] = Field(
+        min_length=1, max_length=6, description="Terms to add; the course keeps its others"
+    )
 
 
 class CourseSetTermsInput(BaseModel):

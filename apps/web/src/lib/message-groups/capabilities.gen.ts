@@ -5,6 +5,7 @@ type MessageFn = (params?: Record<string, unknown>) => string
 
 /** Messages whose key starts with `capability_`, for lookups by a computed key. */
 export const capabilityMessages = {
+  capability_academics_course_add_terms_title: m.capability_academics_course_add_terms_title,
   capability_academics_course_create_many_title: m.capability_academics_course_create_many_title,
   capability_academics_course_create_title: m.capability_academics_course_create_title,
   capability_academics_course_delete_title: m.capability_academics_course_delete_title,

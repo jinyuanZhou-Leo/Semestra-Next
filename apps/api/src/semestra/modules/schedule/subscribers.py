@@ -26,8 +26,8 @@ async def on_program_deleting(ctx: Ctx, event: Event) -> None:
     await cleanup.delete_for_program(ctx, event.data["program_id"])
 
 
-@events.subscribe("academics.course.terms_changed")
-async def on_terms_changed(ctx: Ctx, event: Event) -> None:
+@events.subscribe("academics.course.terms_removing", in_transaction=True)
+async def on_terms_removing(ctx: Ctx, event: Event) -> None:
     data = event.data
     await cleanup.unlink_course_terms(ctx, data["course_id"], data["program_id"], data["term_ids"])
 

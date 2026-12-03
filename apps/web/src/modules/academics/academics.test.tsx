@@ -777,3 +777,56 @@ test('a course takes any terms, and spans the terms picked', async () => {
   await waitFor(() => expect(saved).toEqual([{ term_ids: ['t1', 't2'], planned_terms: 2 }]))
   expect(within(dialog).queryByRole('switch', { name: 'Year-long course' })).not.toBeInTheDocument()
 })
+
+test("leaving a term asks first when the course's schedule there is deleted with it", async () => {
+  const previews: unknown[] = []
+  const saved: unknown[] = []
+  let deleted = [
+    { kind: 'schedule.sections', count: 1 },
+    { kind: 'schedule.meetings', count: 3 },
+  ]
+  server.use(
+    http.post(`${API}/courses/:id/terms\\:preview`, async ({ request }) => {
+      previews.push(await request.json())
+      return HttpResponse.json({ removed_term_ids: ['t2'], deleted })
+    }),
+    http.put(`${API}/courses/:id/terms`, async ({ request }) => {
+      saved.push(await request.json())
+      return HttpResponse.json(world.courses.find((c) => c.id === 'c3'))
+    }),
+  )
+  mount('/p/p1/c/c3?settings=course/general')
+  const dialog = await screen.findByRole('dialog', { name: /ESC180Y1/ })
+  const removeWinter = async () => {
+    await within(dialog).findByRole('combobox', { name: 'Runs in' })
+    const chip = [...dialog.querySelectorAll<HTMLElement>('[data-slot="combobox-chip"]')].find(
+      (c) => c.textContent === 'Winter 2026',
+    )!
+    await userEvent.click(within(chip).getByRole('button'))
+  }
+
+  await removeWinter()
+  const confirm = await screen.findByRole('alertdialog', {
+    name: 'Remove this course from Winter 2026?',
+  })
+  expect(confirm).toHaveTextContent(
+    'Its schedule in Winter 2026 will be deleted, including 1 section and 3 class times.',
+  )
+  expect(previews).toEqual([{ term_ids: ['t1'] }])
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+  expect(saved).toEqual([])
+  expect(dialog.querySelectorAll('[data-slot="combobox-chip"]')).toHaveLength(2)
+
+  await removeWinter()
+  await userEvent.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }),
+  )
+  await waitFor(() => expect(saved).toEqual([{ term_ids: ['t1'], planned_terms: 1 }]))
+
+  // Nothing there to lose: saved at once. (The fake server kept the course in both terms.)
+  saved.length = 0
+  deleted = []
+  await removeWinter()
+  await waitFor(() => expect(saved).toEqual([{ term_ids: ['t1'], planned_terms: 1 }]))
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+})

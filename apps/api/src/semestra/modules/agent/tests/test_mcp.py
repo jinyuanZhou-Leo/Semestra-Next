@@ -444,3 +444,14 @@ def test_form_texts_have_the_same_keys_in_every_language() -> None:
     from semestra.modules.agent import mcp_elicit
 
     assert mcp_elicit.catalog("en").keys() == mcp_elicit.catalog("zh-CN").keys()
+
+
+def test_what_leaving_a_term_deletes_reads_as_the_app_says_it() -> None:
+    from semestra.modules.agent import mcp_elicit
+
+    usage = [
+        {"kind": "schedule.sections", "count": 1},
+        {"kind": "schedule.meetings", "count": 3},
+    ]
+    assert mcp_elicit.value_text("en", usage) == "1 section, 3 class times"
+    assert mcp_elicit.value_text("zh-CN", usage) == "1 个 Section、3 个上课时间"
