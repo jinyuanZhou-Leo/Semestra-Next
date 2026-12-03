@@ -119,7 +119,7 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
     refs = [r for r in refs if r.link_id not in paused]
     tz = ZoneInfo(program.timezone)
     imported = [r for r in refs if r.target_id is not None and r.removed_at is None]
-    local = await local_values(ctx, imported, tz)
+    local = await local_values(ctx, imported)
     pending: list[SyncItem] = []
     ignored: list[SyncItem] = []
     # New assignments (table 3e) come from the mirror, by mirror row id; so do the ignored ones

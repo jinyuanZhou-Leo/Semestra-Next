@@ -6905,8 +6905,10 @@ export const scheduleEventList = <ThrowOnError extends boolean = false>(options:
 /**
  * Add a one-off event: an exam, make-up class or appointment.
  *
- * Times without an offset are read in the Program's time zone. For something
- * that repeats weekly (classes, office hours) use schedule.meeting.create.
+ * A timed event takes start_at and end_at (without an offset they are read in
+ * the Program's time zone); an all-day one (all_day) takes start_date and, for several days,
+ * end_date (the last day). For something that repeats weekly (classes, office hours) use
+ * schedule.meeting.create.
  */
 export const scheduleEventCreate = <ThrowOnError extends boolean = false>(options: Options<ScheduleEventCreateData, ThrowOnError>): RequestResult<ScheduleEventCreateResponses, ScheduleEventCreateErrors, ThrowOnError> => (options.client ?? client).post<ScheduleEventCreateResponses, ScheduleEventCreateErrors, ThrowOnError>({
     security: [{
@@ -6929,8 +6931,10 @@ export const scheduleEventCreate = <ThrowOnError extends boolean = false>(option
 /**
  * Add one or more one-off events: exams, make-up classes, appointments.
  *
- * Times without an offset are read in the Program's time zone. For something
- * that repeats weekly (classes, office hours) use schedule.section.create_many. An item with the
+ * A timed event takes start_at and end_at (without an offset they are read in
+ * the Program's time zone); an all-day one (all_day) takes start_date and, for several days,
+ * end_date (the last day). For something that repeats weekly (classes, office hours) use
+ * schedule.section.create_many. An item with the
  * same source_kind and source_ref as an existing event of the Program updates it.
  */
 export const scheduleEventCreateMany = <ThrowOnError extends boolean = false>(options: Options<ScheduleEventCreateManyData, ThrowOnError>): RequestResult<ScheduleEventCreateManyResponses, ScheduleEventCreateManyErrors, ThrowOnError> => (options.client ?? client).post<ScheduleEventCreateManyResponses, ScheduleEventCreateManyErrors, ThrowOnError>({
@@ -7010,9 +7014,11 @@ export const scheduleEventGet = <ThrowOnError extends boolean = false>(options: 
 /**
  * Change a one-off event.
  *
- * Only the fields that are sent change. Moving only `start_at` keeps the event's
- * duration. Find the id with schedule.event.list; a weekly class is changed with
- * schedule.meeting.update or, for one week, schedule.exception.upsert.
+ * Only the fields that are sent change. Moving only `start_at` keeps a timed
+ * event's duration, moving only `start_date` an all-day event's number of days; making an event
+ * all-day needs start_date, making it timed start_at and end_at. Find the id with
+ * schedule.event.list; a weekly class is changed with schedule.meeting.update or, for one week,
+ * schedule.exception.upsert.
  */
 export const scheduleEventUpdate = <ThrowOnError extends boolean = false>(options: Options<ScheduleEventUpdateData, ThrowOnError>): RequestResult<ScheduleEventUpdateResponses, ScheduleEventUpdateErrors, ThrowOnError> => (options.client ?? client).patch<ScheduleEventUpdateResponses, ScheduleEventUpdateErrors, ThrowOnError>({
     security: [

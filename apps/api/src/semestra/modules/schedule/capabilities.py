@@ -480,8 +480,10 @@ async def event_get(ctx: Ctx, inp: EventRef) -> OneOffEvent:
 @capability(
     name="schedule.event.create",
     summary="Add a one-off event: an exam, make-up class or appointment.",
-    description="""Times without an offset are read in the Program's time zone. For something
-that repeats weekly (classes, office hours) use schedule.meeting.create.""",
+    description="""A timed event takes start_at and end_at (without an offset they are read in
+the Program's time zone); an all-day one (all_day) takes start_date and, for several days,
+end_date (the last day). For something that repeats weekly (classes, office hours) use
+schedule.meeting.create.""",
     effect="write",
     expose=("http",),  # Sem and MCP use create_many, with one item or more
     http=Http("POST", "/programs/{program_id}/events"),
@@ -494,8 +496,10 @@ async def event_create(ctx: Ctx, inp: EventCreateInput) -> OneOffEvent:
 @capability(
     name="schedule.event.create_many",
     summary="Add one or more one-off events: exams, make-up classes, appointments.",
-    description="""Times without an offset are read in the Program's time zone. For something
-that repeats weekly (classes, office hours) use schedule.section.create_many. An item with the
+    description="""A timed event takes start_at and end_at (without an offset they are read in
+the Program's time zone); an all-day one (all_day) takes start_date and, for several days,
+end_date (the last day). For something that repeats weekly (classes, office hours) use
+schedule.section.create_many. An item with the
 same source_kind and source_ref as an existing event of the Program updates it.""",
     effect="write",
     confirm=("events",),
@@ -511,9 +515,11 @@ async def event_create_many(ctx: Ctx, inp: EventCreateManyInput) -> EventCreateM
     name="schedule.event.update",
     record=("event_id", owned_row(ScheduleEvent)),
     summary="Change a one-off event.",
-    description="""Only the fields that are sent change. Moving only `start_at` keeps the event's
-duration. Find the id with schedule.event.list; a weekly class is changed with
-schedule.meeting.update or, for one week, schedule.exception.upsert.""",
+    description="""Only the fields that are sent change. Moving only `start_at` keeps a timed
+event's duration, moving only `start_date` an all-day event's number of days; making an event
+all-day needs start_date, making it timed start_at and end_at. Find the id with
+schedule.event.list; a weekly class is changed with schedule.meeting.update or, for one week,
+schedule.exception.upsert.""",
     effect="write",
     http=Http("PATCH", "/events/{event_id}"),
     tags=TAGS,

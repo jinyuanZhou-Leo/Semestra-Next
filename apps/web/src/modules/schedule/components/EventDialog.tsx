@@ -42,7 +42,6 @@ import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { typeName } from '../labels'
 import { invalidateSchedule, useEventTypes } from '../queries'
-import { plusDays } from '@/lib/day'
 import { toWall } from '../time'
 
 function calendarDay(value: string): string {
@@ -86,16 +85,15 @@ function draftOf(
   courseId?: string,
 ): Draft {
   if (event) {
-    const start = toWall(event.start_at, tz).slice(0, 16)
-    const end = toWall(event.end_at, tz).slice(0, 16)
+    // All-day events keep their first and last day; timed ones their moments.
+    const days = event.all_day && event.start_date && event.end_date
     return {
       title: event.title,
       course_id: event.course_id ?? NONE,
       type_code: event.type_code ?? NONE,
       all_day: event.all_day,
-      start,
-      // All-day events end at the midnight after their last day.
-      end: event.all_day ? `${plusDays(end.slice(0, 10), -1)}T00:00` : end,
+      start: days ? `${event.start_date}T00:00` : toWall(event.start_at, tz).slice(0, 16),
+      end: days ? `${event.end_date}T00:00` : toWall(event.end_at, tz).slice(0, 16),
       location: event.location ?? '',
       note: event.note ?? '',
     }
@@ -186,15 +184,11 @@ export function EventDialog({
   const pending = create.isPending || update.isPending
 
   const startDay = calendarDay(draft.start)
-  const endDay = calendarDay(draft.end)
-  const start = draft.all_day ? `${startDay}T00:00` : draft.start
-  // The form shows an all-day event's last day; the API takes the midnight after it.
-  const end = draft.all_day ? `${plusDays(endDay || startDay, 1)}T00:00` : draft.end || draft.start
+  const endDay = calendarDay(draft.end) || startDay
+  const end = draft.end || draft.start
   const titleMissing = draft.title.trim() === ''
   const timeMissing = startDay === ''
-  // All-day: compare the days shown, before the end becomes the midnight after the last one.
-  const timeInvalid =
-    !timeMissing && (draft.all_day ? (endDay || startDay) < startDay : end < start)
+  const timeInvalid = !timeMissing && (draft.all_day ? endDay < startDay : end < draft.start)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -207,8 +201,10 @@ export function EventDialog({
     const term = event ? event.term_id : termId
     const body = {
       title: draft.title.trim(),
-      start_at: start,
-      end_at: end,
+      // An all-day event is its first and last day; a timed one its start and end.
+      ...(draft.all_day
+        ? { start_date: startDay, end_date: endDay }
+        : { start_at: draft.start, end_at: end }),
       all_day: draft.all_day,
       course_id: pickedCourse,
       term_id: term && (!course || course.term_ids.includes(term)) ? term : null,

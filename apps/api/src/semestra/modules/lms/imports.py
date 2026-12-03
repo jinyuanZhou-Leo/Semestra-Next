@@ -429,25 +429,26 @@ def snapshot(a: dict[str, Any], weight: float | None = None) -> dict[str, Any]:
     }
 
 
-# The zone a to-do's due date was last taken from the platform in (M09 §4.1). A to-do keeps its
-# due as a wall-clock date and time, unlike an assessment (an instant): what the sync wrote is
-# that wall-clock time in the Program's zone of the day, so a later change of zone changes what
-# the platform's due reads as, which the sync then follows like any platform change.
+# The zone an object's due date was last taken from the platform in (M09 §4.1). Assessments and
+# to-dos keep their due as a wall-clock date and time in the Program's zone (M03 §2, M05): what
+# the sync wrote is the platform's moment read in the Program's zone of the day, so a later change
+# of zone changes what the platform's due reads as, which the sync then follows like any platform
+# change.
 ZONE = "zone"
 
 
-def advance(snap: dict[str, Any], kind: str | None, name: str, raw: Any, tz: ZoneInfo) -> None:
-    """Records `raw` as the platform value last taken into the object (and, for a to-do's due,
-    the zone it was read in)."""
+def advance(snap: dict[str, Any], name: str, raw: Any, tz: ZoneInfo) -> None:
+    """Records `raw` as the platform value last taken into the object (and, for a due date, the
+    zone it was read in)."""
     snap[name] = raw
-    if name == "due_at" and kind == "task":
+    if name == "due_at":
         snap[ZONE] = tz.key
 
 
 def taken_in(ref: LmsImportedRef, tz: ZoneInfo) -> ZoneInfo:
-    """The zone to read the snapshot's due in: the one it was taken in for a to-do, the
-    Program's current one for an assessment."""
-    zone = ref.snapshot.get(ZONE) if ref.target_kind == "task" else None
+    """The zone to read the snapshot's due in: the one it was taken in (the Program's current
+    one when it has none: nothing taken yet)."""
+    zone = ref.snapshot.get(ZONE)
     return ZoneInfo(zone) if isinstance(zone, str) else tz
 
 
@@ -656,8 +657,7 @@ async def on_commit(ctx: Ctx, row: ImportsSession, created: dict[str, str]) -> N
             **info["snapshot"],
             **({} if item.type == "assessment" else {"score": None, "dropped": None}),
         }
-        if item.type == "task":
-            snap[ZONE] = zones[link.program_id].key
+        snap[ZONE] = zones[link.program_id].key
         if str(item.data.get("existing_assessment_id")) in bound:
             snap = bound_snapshot(info["snapshot"])
         # A platform number out of what the object takes went in as the field's default.

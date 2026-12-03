@@ -6341,8 +6341,10 @@ export const scheduleEventListOptions = (options: Options<ScheduleEventListData>
 /**
  * Add a one-off event: an exam, make-up class or appointment.
  *
- * Times without an offset are read in the Program's time zone. For something
- * that repeats weekly (classes, office hours) use schedule.meeting.create.
+ * A timed event takes start_at and end_at (without an offset they are read in
+ * the Program's time zone); an all-day one (all_day) takes start_date and, for several days,
+ * end_date (the last day). For something that repeats weekly (classes, office hours) use
+ * schedule.meeting.create.
  */
 export const scheduleEventCreateMutation = (options?: Partial<Options<ScheduleEventCreateData>>): UseMutationOptions<ScheduleEventCreateResponse, ScheduleEventCreateError, Options<ScheduleEventCreateData>> => {
     const mutationOptions: UseMutationOptions<ScheduleEventCreateResponse, ScheduleEventCreateError, Options<ScheduleEventCreateData>> = {
@@ -6361,8 +6363,10 @@ export const scheduleEventCreateMutation = (options?: Partial<Options<ScheduleEv
 /**
  * Add one or more one-off events: exams, make-up classes, appointments.
  *
- * Times without an offset are read in the Program's time zone. For something
- * that repeats weekly (classes, office hours) use schedule.section.create_many. An item with the
+ * A timed event takes start_at and end_at (without an offset they are read in
+ * the Program's time zone); an all-day one (all_day) takes start_date and, for several days,
+ * end_date (the last day). For something that repeats weekly (classes, office hours) use
+ * schedule.section.create_many. An item with the
  * same source_kind and source_ref as an existing event of the Program updates it.
  */
 export const scheduleEventCreateManyMutation = (options?: Partial<Options<ScheduleEventCreateManyData>>): UseMutationOptions<ScheduleEventCreateManyResponse, ScheduleEventCreateManyError, Options<ScheduleEventCreateManyData>> => {
@@ -6423,9 +6427,11 @@ export const scheduleEventGetOptions = (options: Options<ScheduleEventGetData>) 
 /**
  * Change a one-off event.
  *
- * Only the fields that are sent change. Moving only `start_at` keeps the event's
- * duration. Find the id with schedule.event.list; a weekly class is changed with
- * schedule.meeting.update or, for one week, schedule.exception.upsert.
+ * Only the fields that are sent change. Moving only `start_at` keeps a timed
+ * event's duration, moving only `start_date` an all-day event's number of days; making an event
+ * all-day needs start_date, making it timed start_at and end_at. Find the id with
+ * schedule.event.list; a weekly class is changed with schedule.meeting.update or, for one week,
+ * schedule.exception.upsert.
  */
 export const scheduleEventUpdateMutation = (options?: Partial<Options<ScheduleEventUpdateData>>): UseMutationOptions<ScheduleEventUpdateResponse, ScheduleEventUpdateError, Options<ScheduleEventUpdateData>> => {
     const mutationOptions: UseMutationOptions<ScheduleEventUpdateResponse, ScheduleEventUpdateError, Options<ScheduleEventUpdateData>> = {

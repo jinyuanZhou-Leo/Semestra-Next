@@ -363,7 +363,6 @@ test('deadlines show the Program-local date, not the browser-zone conversion', a
         due_at: '2026-10-19T03:59:59Z',
         due_date: '2026-10-18',
         due_time: null,
-        due_has_time: false,
       }),
     ],
   })
