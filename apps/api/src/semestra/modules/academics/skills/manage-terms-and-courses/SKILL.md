@@ -56,8 +56,10 @@ returns every term with its dates and breaks and marks the current one (`is_curr
 - "Which dates is week 6?" or "the Friday of week 3": `academics.term.get_weeks`.
 - Course fields: `academics.course.update`. A subject's color for all its courses:
   `academics.program.set_subject_color`.
-- Make a course year-long or move it: `academics.course.set_terms` with all its terms (any terms
-  of the Program) and, for a year-long course whose next term does not exist yet, `planned_terms: 2`.
+- Make a course year-long whose next term does not exist yet: `academics.course.update` with
+  `planned_terms: 2`; the term wizard then offers to continue it.
+- Move a course to other terms: `academics.course.set_terms` with all its terms (any terms of the
+  Program).
 
 **Deleting** (cannot be undone). Tell the user in one sentence what goes with it. For a term,
 get the counts from `academics.term.preview_delete` first (courses deleted, year-long courses kept). Deleting a

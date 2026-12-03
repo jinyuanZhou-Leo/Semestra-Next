@@ -89,7 +89,7 @@ class CourseData(BaseModel):
     planned_terms: Annotated[int, Field(ge=1, le=6)] | None = Field(
         default=None,
         description="How many terms the course runs (2 for a full-year course). Left out: 2 "
-        "for a full-year course code such as MAT137Y1, else 1",
+        "for a full-year course code such as MAT137Y1, else 1; never fewer than its term_ids",
     )
     term_ids: list[Id] = Field(
         default_factory=list,
@@ -102,10 +102,18 @@ class CourseData(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _planned_from_code(self) -> Self:
-        """Every course item says how many terms it spans; by its code when no source said."""
+    def _planned_terms(self) -> Self:
+        """Every course item says how many terms it spans: by its code when no source said, and
+        never fewer than the terms it is linked to (as `academics.course.create`)."""
         if self.planned_terms is None:
-            self.planned_terms = 2 if academics_rules.year_long(self.code) else 1
+            by_code = 2 if academics_rules.year_long(self.code) else 1
+            self.planned_terms = max(by_code, len(self.term_ids))
+        elif self.planned_terms < len(self.term_ids):
+            raise PydanticCustomError(
+                "planned_terms_below_terms",
+                "planned_terms is fewer than the {terms} term_ids",
+                {"terms": len(self.term_ids)},
+            )
         return self
 
 

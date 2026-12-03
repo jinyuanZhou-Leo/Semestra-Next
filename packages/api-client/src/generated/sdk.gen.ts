@@ -648,11 +648,11 @@ export const academicsCourseUpdate = <ThrowOnError extends boolean = false>(opti
 });
 
 /**
- * Set which terms a course runs in, and how many it spans (year-long courses).
+ * Set which terms a course runs in.
  *
  * Replaces the course's terms: any terms of its Program, at least one. A term
- * between them that the course is not in stays without it. `planned_terms` 2 with one term marks a
- * year-long course whose next term is still to come; the term wizard offers to continue it.
+ * between them that the course is not in stays without it. To only mark a course year-long (its
+ * next term still to come), use academics.course.update with `planned_terms` instead.
  */
 export const academicsCourseSetTerms = <ThrowOnError extends boolean = false>(options: Options<AcademicsCourseSetTermsData, ThrowOnError>): RequestResult<AcademicsCourseSetTermsResponses, AcademicsCourseSetTermsErrors, ThrowOnError> => (options.client ?? client).put<AcademicsCourseSetTermsResponses, AcademicsCourseSetTermsErrors, ThrowOnError>({
     security: [

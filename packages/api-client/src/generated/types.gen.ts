@@ -15779,7 +15779,7 @@ export type ImportCourseFields = {
     /**
      * Planned Terms
      *
-     * How many terms the course runs (2 for a full-year course). Left out: 2 for a full-year course code such as MAT137Y1, else 1
+     * How many terms the course runs (2 for a full-year course). Left out: 2 for a full-year course code such as MAT137Y1, else 1; never fewer than its term_ids
      */
     planned_terms?: number | null;
     /**

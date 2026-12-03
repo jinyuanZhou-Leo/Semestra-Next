@@ -101,10 +101,12 @@ function TitleCell({ row }: CellProps) {
     return (
       <div className="flex min-w-0 items-center gap-2 px-3">
         <span className="truncate">{r.course.title}</span>
-        <Badge variant="secondary" className="shrink-0">
-          <Repeat aria-hidden />
-          {m.academics_wizard_continued_badge()}
-        </Badge>
+        {r.kept ? (
+          <Badge variant="secondary" className="shrink-0">
+            <Repeat aria-hidden />
+            {m.academics_wizard_continued_badge()}
+          </Badge>
+        ) : null}
       </div>
     )
   }

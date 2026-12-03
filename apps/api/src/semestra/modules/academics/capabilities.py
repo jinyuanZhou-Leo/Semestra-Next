@@ -372,10 +372,10 @@ async def course_update(ctx: Ctx, inp: CourseUpdateInput) -> Course:
 
 @capability(
     name="academics.course.set_terms",
-    summary="Set which terms a course runs in, and how many it spans (year-long courses).",
+    summary="Set which terms a course runs in.",
     description="""Replaces the course's terms: any terms of its Program, at least one. A term
-between them that the course is not in stays without it. `planned_terms` 2 with one term marks a
-year-long course whose next term is still to come; the term wizard offers to continue it.""",
+between them that the course is not in stays without it. To only mark a course year-long (its
+next term still to come), use academics.course.update with `planned_terms` instead.""",
     effect="write",
     http=Http("PUT", "/courses/{course_id}/terms"),
     preview=service.preview_course_set_terms,

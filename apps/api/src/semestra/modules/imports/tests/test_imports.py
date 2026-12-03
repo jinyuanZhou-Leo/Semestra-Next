@@ -1826,6 +1826,8 @@ async def test_course_items_say_how_many_terms_and_a_patch_saves_it_with_the_ter
     program_id = await api.program()
     term_id = await api.term(program_id)
     existing = await api.course(program_id, term_id, code="APS105H1", title="APS 105")
+    fall = await api.call("POST", f"/programs/{program_id}/terms", json={
+        "name": "Fall 2026", "start_date": "2026-09-08", "end_date": "2026-12-18"})  # fmt: skip
     me = await api.call("GET", "/account/me")
     async with system_ctx(app.state, me["id"]) as ctx:
         ctx.actor = "agent"
@@ -1843,6 +1845,8 @@ async def test_course_items_say_how_many_terms_and_a_patch_saves_it_with_the_ter
             "imports.item.add_many",
             {"session_id": session_id, "items": [
                 {"type": "course", "data": {"title": "Calculus", "code": "MAT137Y1"}},
+                {"type": "course", "data": {"title": "Seminar", "code": "SEM100H1",
+                 "term_ids": [term_id, fall["term"]["id"]]}},
                 {"type": "course_patch", "data": {"course_id": existing["id"], "changes": {
                     "planned_terms": {"old": 1, "new": 2}}}},
             ]},
@@ -1851,7 +1855,8 @@ async def test_course_items_say_how_many_terms_and_a_patch_saves_it_with_the_ter
         await ctx.db.commit()
     session = await api.call("GET", f"/imports/{session_id}")
     # Left out by the source, the code decides: shown in the review before the commit.
-    assert by_type(session, "course")[0]["data"]["planned_terms"] == 2
+    # ...and never says fewer terms than the course is linked to.
+    assert [c["data"]["planned_terms"] for c in by_type(session, "course")] == [2, 2]
     done = await api.commit(session_id)
     assert done["failed"] == 0
     patched = await api.call("GET", f"/courses/{existing['id']}")

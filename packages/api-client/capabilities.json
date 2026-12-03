@@ -45,7 +45,7 @@
       "capability": "academics.course.set_terms",
       "module": "academics",
       "effect": "write",
-      "summary": "Set which terms a course runs in, and how many it spans (year-long courses).",
+      "summary": "Set which terms a course runs in.",
       "plugin_id": null
     },
     {
