@@ -5,6 +5,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from pydantic import AfterValidator, BaseModel, Field, JsonValue, StringConstraints
 
+from semestra.core.openapi_models import publish_schema
+from semestra.modules.academics.rules import YEAR_LONG_CODE
+
 PALETTE_SIZE = 12
 
 # Trimmed before the length check, so a name of only spaces is rejected.
@@ -211,8 +214,10 @@ class CourseFields(BaseModel):
         default=None, description="Course description"
     )
     website_url: WebsiteUrl | None = Field(default=None, description="Course website")
-    planned_terms: Annotated[int, Field(ge=1, le=6)] = Field(
-        default=1, description="Consecutive terms the course spans; 2 for a year-long course"
+    planned_terms: Annotated[int, Field(ge=1, le=6)] | None = Field(
+        default=None,
+        description="Terms the course spans; 2 for a year-long course. Left out: 2 for a "
+        "full-year course code such as MAT137Y1, else 1",
     )
 
 
@@ -233,8 +238,8 @@ class TermCreateInput(BaseModel):
     continue_course_ids: list[Id] = Field(
         default_factory=list,
         max_length=50,
-        description="Year-long courses of the previous term that continue into the new term "
-        "(from academics.course.list of that term)",
+        description="Year-long courses still waiting for a term (planned_terms above their "
+        "number of terms) that continue into the new term",
     )
 
 
@@ -312,7 +317,10 @@ class Course(BaseModel):
     instructors: list[Instructor]
     description: str | None
     website_url: str | None
-    planned_terms: int
+    planned_terms: int = Field(
+        description="Terms the course spans in all; more than len(term_ids) while terms are "
+        "still to be added"
+    )
     sort_order: int
     term_ids: list[str] = Field(description="Linked terms in chronological order")
     end_term_id: str = Field(description="The latest linked term; grades count there")
@@ -400,7 +408,7 @@ class CourseCandidates(BaseModel):
 class CourseCreateInput(CourseFields):
     program_id: Id = Field(description="Program id")
     term_ids: list[Id] = Field(
-        max_length=6, description="Terms the course runs in; consecutive terms for a year-long one"
+        max_length=6, description="Terms the course runs in; two or more for a year-long one"
     )
 
 
@@ -440,7 +448,9 @@ class CourseUpdateInput(BaseModel):
     )
     website_url: WebsiteUrl | None = Field(default=None, description="Website")
     planned_terms: Annotated[int, Field(ge=1, le=6)] | None = Field(
-        default=None, description="Consecutive terms the course spans"
+        default=None,
+        description="Terms the course spans in all, counting ones not added yet (2: year-long); "
+        "not fewer than the terms it is in. Its terms change with academics.course.set_terms",
     )
     sort_order: int | None = Field(default=None, description="Display position (then code, title)")
 
@@ -455,5 +465,21 @@ class CourseAddTermsInput(BaseModel):
 class CourseSetTermsInput(BaseModel):
     course_id: Id = Field(description="Course id")
     term_ids: list[Id] = Field(
-        max_length=6, description="All terms of the course; must be consecutive"
+        max_length=6, description="All terms of the course, any of its Program's"
     )
+    planned_terms: Annotated[int, Field(ge=1, le=6)] | None = Field(
+        default=None,
+        description="Terms the course spans in all, counting ones not added yet (2 for a "
+        "year-long course whose second term is still to come); not fewer than term_ids. "
+        "Left out: unchanged, or the number of term_ids when that is more",
+    )
+
+
+class YearLongCourseCode(BaseModel):
+    """The full-year course code rule (`rules.year_long`), for a course typed in the web app:
+    upper-cased, without spaces and hyphens, a code matching `code` spans two terms."""
+
+    code: str = Field(pattern=YEAR_LONG_CODE)
+
+
+publish_schema("YearLongCourseCode", YearLongCourseCode)

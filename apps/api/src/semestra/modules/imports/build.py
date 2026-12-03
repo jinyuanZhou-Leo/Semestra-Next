@@ -147,13 +147,6 @@ def type_code(raw: str | None, available: Sequence[str]) -> str:
     return "LEC" if "LEC" in codes or not codes else sorted(codes)[0]
 
 
-def year_long(code: str | None, duration: str | None) -> bool:
-    """`two_terms` from the syllabus, or a UofT-style `Y` course code (MAT137Y1)."""
-    if duration == "two_terms":
-        return True
-    return bool(code and re.fullmatch(r"[A-Z]{2,4}\d{3,4}Y\d?[A-Z]?", normalize_code(code)))
-
-
 @dataclass(frozen=True)
 class ExistingCourse:
     id: str
@@ -371,7 +364,7 @@ def from_ics(
         # Into one course: the file's other courses are shown, switched off.
         decision = "reject" if builder.foreign(course.code, course.title) else "accept"
         ref = builder.course(
-            {"code": course.code, "title": course.title[:200], "planned_terms": 1},
+            {"code": course.code, "title": course.title[:200]},
             patch_existing=False,
         )
         for m in course.meetings:

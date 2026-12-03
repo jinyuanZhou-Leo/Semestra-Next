@@ -23,7 +23,6 @@ from semestra.modules.imports.build import (
     match_category,
     norm_title,
     type_code,
-    year_long,
 )
 from semestra.modules.imports.schemas import Evidence
 
@@ -262,7 +261,8 @@ def from_syllabus(
     """Adds the items of one syllabus to `builder`; returns how many were added."""
     before = len(builder.items)
     course, code = _syllabus_course(ext.course, source)
-    course.data["planned_terms"] = 2 if year_long(code, ext.course.duration.value) else 1
+    year_long = academics_rules.year_long(code, duration=ext.course.duration.value)
+    course.data["planned_terms"] = 2 if year_long else 1
     if not (course.data.get("title") or code) and ctx.target_kind != "course":
         return 0  # nothing identifies a course: the document is not a syllabus
     ref = builder.course(
@@ -607,7 +607,7 @@ def from_timetable(
         if not title:
             continue
         ref = builder.course(
-            {"code": code and code[:32], "title": title[:200], "planned_terms": 1},
+            {"code": code and code[:32], "title": title[:200]},
             patch_existing=False,
         )
         decision = "reject" if builder.foreign(code, _text(cell.title)) else "accept"

@@ -3312,6 +3312,8 @@ export type Course = {
     website_url: string | null;
     /**
      * Planned Terms
+     *
+     * Terms the course spans in all; more than len(term_ids) while terms are still to be added
      */
     planned_terms: number;
     /**
@@ -3483,13 +3485,13 @@ export type CourseCreateInputBody = {
     /**
      * Planned Terms
      *
-     * Consecutive terms the course spans; 2 for a year-long course
+     * Terms the course spans; 2 for a year-long course. Left out: 2 for a full-year course code such as MAT137Y1, else 1
      */
-    planned_terms?: number;
+    planned_terms?: number | null;
     /**
      * Term Ids
      *
-     * Terms the course runs in; consecutive terms for a year-long one
+     * Terms the course runs in; two or more for a year-long one
      */
     term_ids: Array<string>;
 };
@@ -3561,9 +3563,9 @@ export type CourseCreateItem = {
     /**
      * Planned Terms
      *
-     * Consecutive terms the course spans; 2 for a year-long course
+     * Terms the course spans; 2 for a year-long course. Left out: 2 for a full-year course code such as MAT137Y1, else 1
      */
-    planned_terms?: number;
+    planned_terms?: number | null;
     /**
      * Term Ids
      *
@@ -3653,9 +3655,9 @@ export type CourseFields = {
     /**
      * Planned Terms
      *
-     * Consecutive terms the course spans; 2 for a year-long course
+     * Terms the course spans; 2 for a year-long course. Left out: 2 for a full-year course code such as MAT137Y1, else 1
      */
-    planned_terms?: number;
+    planned_terms?: number | null;
 };
 
 /**
@@ -4034,9 +4036,15 @@ export type CourseSetTermsInputBody = {
     /**
      * Term Ids
      *
-     * All terms of the course; must be consecutive
+     * All terms of the course, any of its Program's
      */
     term_ids: Array<string>;
+    /**
+     * Planned Terms
+     *
+     * Terms the course spans in all, counting ones not added yet (2 for a year-long course whose second term is still to come); not fewer than term_ids. Left out: unchanged, or the number of term_ids when that is more
+     */
+    planned_terms?: number | null;
 };
 
 /**
@@ -4158,7 +4166,7 @@ export type CourseUpdateInputBody = {
     /**
      * Planned Terms
      *
-     * Consecutive terms the course spans
+     * Terms the course spans in all, counting ones not added yet (2: year-long); not fewer than the terms it is in. Its terms change with academics.course.set_terms
      */
     planned_terms?: number | null;
     /**
@@ -14350,7 +14358,7 @@ export type TermCreateInputBody = {
     /**
      * Continue Course Ids
      *
-     * Year-long courses of the previous term that continue into the new term (from academics.course.list of that term)
+     * Year-long courses still waiting for a term (planned_terms above their number of terms) that continue into the new term
      */
     continue_course_ids?: Array<string>;
 };
@@ -15854,9 +15862,9 @@ export type ImportCourseFields = {
     /**
      * Planned Terms
      *
-     * How many terms the course runs (2 for a full-year course)
+     * How many terms the course runs (2 for a full-year course). Left out: 2 for a full-year course code such as MAT137Y1, else 1; never fewer than its term_ids
      */
-    planned_terms?: number;
+    planned_terms?: number | null;
     /**
      * Term Ids
      *
@@ -16201,6 +16209,19 @@ export type ImportTaskPatchFields = {
     changes: {
         [key: string]: FieldChange;
     };
+};
+
+/**
+ * YearLongCourseCode
+ *
+ * The full-year course code rule (`rules.year_long`), for a course typed in the web app:
+ * upper-cased, without spaces and hyphens, a code matching `code` spans two terms.
+ */
+export type YearLongCourseCode = {
+    /**
+     * Code
+     */
+    code: string;
 };
 
 /**

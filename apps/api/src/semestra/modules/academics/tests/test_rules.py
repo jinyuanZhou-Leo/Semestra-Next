@@ -62,11 +62,25 @@ def test_current_term(today: date, expected: str):
     assert rules.current_term([], today) is None
 
 
-def test_consecutive_terms():
-    order = ["fall", "winter", "summer"]
-    assert rules.is_consecutive(order, ["winter", "fall"])
-    assert not rules.is_consecutive(order, ["fall", "summer"])
-    assert not rules.is_consecutive(order, [])
+@pytest.mark.parametrize(
+    ("code", "duration", "term_name", "expected"),
+    [
+        ("MAT137Y1", None, None, True),
+        ("mat 137y1", None, None, True),
+        ("CSC148Y5S", None, None, True),
+        ("MAT137H1", None, None, False),
+        ("MAT137H1", "two_terms", None, True),
+        (None, "one_term", None, False),
+        (None, None, "2026 Fall/Winter", True),
+        (None, None, "Fall 2026 - Spring 2027", True),
+        (None, None, "Full Year 2026-27", True),
+        (None, None, "2026-27 全年", True),
+        (None, None, "Fall 2026", False),
+        (None, None, "Spring/Summer 2026", False),
+    ],
+)
+def test_year_long(code: str | None, duration: str | None, term_name: str | None, expected: bool):
+    assert rules.year_long(code, duration=duration, term_name=term_name) is expected
 
 
 READING = BreakSpan("b1", "Reading week", date(2026, 10, 12), date(2026, 10, 16))

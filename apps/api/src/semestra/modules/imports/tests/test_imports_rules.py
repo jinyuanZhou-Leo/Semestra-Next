@@ -7,6 +7,7 @@ import pytest
 
 from semestra.core.config import Settings
 from semestra.core.errors import AppError
+from semestra.modules.academics import rules as academics_rules
 from semestra.modules.academics.rules import BreakSpan, term_weeks
 from semestra.modules.files.tests.conftest import make_pdf
 from semestra.modules.imports import build, dates, deps
@@ -140,7 +141,7 @@ def test_one_event_per_class_is_merged_and_survives_dst():
     assert (item["recurrence"], item["first_date"], item["last_date"]) == (
         "weekly", "2026-03-02", "2026-03-16",
     )  # fmt: skip
-    assert build.year_long(course.code, None)
+    assert academics_rules.year_long(course.code)
 
 
 def test_moved_and_cancelled_dates_of_a_recurring_event():
@@ -398,8 +399,6 @@ def test_category_and_type_mapping():
     assert build.type_code("LAB", ["LEC", "LAB"]) == "LAB"
     assert build.type_code("tutorial", ["LEC", "TUT"]) == "TUT"
     assert build.type_code("weird", ["LEC"]) == "LEC"
-    assert build.year_long("MAT137Y1", None)
-    assert not build.year_long("MAT137H1", "one_term")
 
 
 def test_exdates_and_missing_weeks_become_exceptions():

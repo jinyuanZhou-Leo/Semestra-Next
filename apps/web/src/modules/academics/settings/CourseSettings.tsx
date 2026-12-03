@@ -1,7 +1,6 @@
 import {
   academicsCoursePreviewSetTerms,
   academicsCourseSetTerms,
-  academicsCourseUpdate,
   type Course,
   type CourseTermsPreview,
   type CourseUpdateInputBody,
@@ -32,20 +31,29 @@ import { useExtensions } from '@/app/registry'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
-import { ChoiceControl } from '@/app/settings/choice'
 import { toastError } from '@/lib/errors'
-import { cn } from '@/lib/utils'
 import { subjectColor } from '@/lib/subject-color'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/input'
 import { Empty, EmptyHeader, EmptyTitle } from '@/ui/empty'
+import {
+  Combobox,
+  ComboboxChip,
+  ComboboxChips,
+  ComboboxChipsInput,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxValue,
+  useComboboxAnchor,
+} from '@/ui/combobox'
 import { Switch } from '@/ui/switch'
 import { ColorPicker } from '@/components/ColorPicker'
 import { type ColorRef, fromColorRef, toColorRef } from '../color'
 import { DeleteCourseDialog } from '../components/DeleteCourseDialog'
 import { invalidateAcademics, useCourse, useTerms } from '../queries'
-import { endChoices, NEXT_TERM, rangeOf, rangeTerms, spanFrom } from '../term-range'
 import { listText, termUsageText } from '../term-usage'
 import { COURSE_INFO_FILLS, type CourseInfoFill } from '../types'
 
@@ -169,34 +177,32 @@ export function CourseBasicsSection({ scope }: SettingsSectionProps) {
 function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
   const queryClient = useQueryClient()
   const update = useMutation({ ...academicsCourseUpdateMutation() })
-  // The terms and the planned count are one choice: shown at once (optimistically), saved one
-  // after the other, and put back from the server if either save fails.
+  // Each change of the terms is one request: shown at once (optimistically) and put back from
+  // the server if the save fails. The course then spans exactly the terms picked here.
   const courseKey = academicsCourseGetQueryKey({ path: { course_id: course.id } })
   const setTerms = useMutation({
-    mutationFn: async (next: Saved) => {
-      const path = { course_id: course.id }
-      await academicsCourseSetTerms({ path, body: { term_ids: next.term_ids }, throwOnError: true })
-      await academicsCourseUpdate({
-        path,
-        body: { planned_terms: next.planned_terms },
-        throwOnError: true,
-      })
+    mutationFn: async (termIds: string[]) => {
+      const body = { term_ids: termIds, planned_terms: termIds.length }
+      await academicsCourseSetTerms({ path: { course_id: course.id }, body, throwOnError: true })
     },
-    onMutate: async (next) => {
+    onMutate: async (termIds) => {
       await queryClient.cancelQueries({ queryKey: courseKey })
-      queryClient.setQueryData<Course>(courseKey, (current) => current && { ...current, ...next })
+      queryClient.setQueryData<Course>(
+        courseKey,
+        (current) => current && { ...current, term_ids: termIds, planned_terms: termIds.length },
+      )
     },
     onError: toastError,
     onSettled: () => invalidateAcademics(queryClient),
   })
   // Leaving a term deletes the course's schedule there: asked first when there is any (M02 §3).
-  const leaving = useDialogTarget<{ next: Saved; preview: CourseTermsPreview }>()
-  const changeTerms = async (next: Saved) => {
-    if (course.term_ids.every((id) => next.term_ids.includes(id))) return setTerms.mutate(next)
+  const leaving = useDialogTarget<{ next: string[]; preview: CourseTermsPreview }>()
+  const changeTerms = async (next: string[]) => {
+    if (course.term_ids.every((id) => next.includes(id))) return setTerms.mutate(next)
     try {
       const { data: preview } = await academicsCoursePreviewSetTerms({
         path: { course_id: course.id },
-        body: { term_ids: next.term_ids },
+        body: { term_ids: next },
         throwOnError: true,
       })
       if (preview.deleted.length === 0) setTerms.mutate(next)
@@ -342,8 +348,7 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
         <CourseTerms
           terms={terms}
           termIds={course.term_ids}
-          planned={course.planned_terms}
-          onChange={(next) => void changeTerms(next)}
+          onChange={(termIds) => void changeTerms(termIds)}
         />
       </SettingsBlock>
       <ConfirmDialog
@@ -392,83 +397,65 @@ function CourseDanger({ course }: { course: Course }) {
   )
 }
 
-type Saved = { term_ids: string[]; planned_terms: number }
-
 /**
- * The course's terms (M02 §3): always one run of terms. A course in one term picks it; one that
- * spans terms picks where it starts and ends, the end among the terms after the start, so only
- * a valid run can be picked.
+ * The course's terms (M02 §3): any terms of its Program, picked in one list. A year-long course
+ * is simply in two terms; one still waiting for its next term is continued from that term's
+ * "Add course" menu.
  */
 function CourseTerms({
   terms,
   termIds,
-  planned,
   onChange,
 }: {
   terms: Term[]
   termIds: string[]
-  planned: number
-  onChange: (next: Saved) => void
+  onChange: (termIds: string[]) => void
 }) {
-  const range = rangeOf(terms, termIds, planned)
-  const name = (id: string) =>
-    id === NEXT_TERM ? m.academics_course_term_next() : (terms.find((t) => t.id === id)?.name ?? '')
-  const termOptions = terms.map((t) => ({ value: t.id, label: t.name }))
-  const endOptions = endChoices(terms, range.start).map((id) => ({ value: id, label: name(id) }))
-
-  const choose = (start: string, end: string | null) => onChange(rangeTerms(terms, { start, end }))
-  const span = (on: boolean) => {
-    if (!on) return choose(range.start, null)
-    const next = spanFrom(terms, range.start, range.end)
-    choose(next.start, next.end)
+  const anchor = useComboboxAnchor()
+  const selected = terms.filter((t) => termIds.includes(t.id))
+  const pick = (next: Term[]) => {
+    if (next.length === 0) return // a course is always in a term
+    onChange(terms.filter((t) => next.some((n) => n.id === t.id)).map((t) => t.id))
   }
-  const pickStart = (start: string) =>
-    choose(start, range.spanning ? spanFrom(terms, start, range.end).end : null)
 
   return (
     <SettingsGroup>
-      <SettingRow
-        label={m.academics_course_year_long()}
-        description={m.academics_course_year_long_hint()}
-      >
+      <SettingRow label={m.academics_course_terms_in()}>
         {(labelId) => (
-          <Switch aria-labelledby={labelId} checked={range.spanning} onCheckedChange={span} />
-        )}
-      </SettingRow>
-      <SettingRow label={m.academics_course_terms()}>
-        {() => (
-          <div className="flex items-center">
-            <ChoiceControl
-              select
-              label={range.spanning ? m.academics_course_term_start() : m.academics_course_terms()}
-              options={termOptions}
-              value={range.start}
-              onChange={pickStart}
-              selectClassName="w-44"
-            />
-            {/* The end slides out beside the start, so the one setting reads "from … to …". */}
-            <div
-              className={cn(
-                'grid transition-[grid-template-columns,opacity] duration-200 ease-out motion-reduce:transition-none',
-                range.spanning ? 'grid-cols-[1fr] opacity-100' : 'grid-cols-[0fr] opacity-0',
-              )}
-              inert={!range.spanning}
-            >
-              <div className="flex items-center gap-2 overflow-hidden ps-2">
-                <span className="text-sm text-muted-foreground">
-                  {m.academics_course_term_to()}
-                </span>
-                <ChoiceControl
-                  select
-                  label={m.academics_course_term_end()}
-                  options={endOptions}
-                  value={range.spanning ? range.end : (endOptions[0]?.value ?? NEXT_TERM)}
-                  onChange={(end) => choose(range.start, end)}
-                  selectClassName="w-44"
-                />
-              </div>
-            </div>
-          </div>
+          <Combobox
+            multiple
+            items={terms}
+            value={selected}
+            onValueChange={pick}
+            itemToStringLabel={(t: Term) => t.name}
+            isItemEqualToValue={(a: Term, b: Term) => a.id === b.id}
+          >
+            <ComboboxChips ref={anchor} className="w-72">
+              <ComboboxValue>
+                {(values: Term[]) =>
+                  values.map((t) => (
+                    <ComboboxChip key={t.id} showRemove={values.length > 1}>
+                      {t.name}
+                    </ComboboxChip>
+                  ))
+                }
+              </ComboboxValue>
+              <ComboboxChipsInput
+                aria-labelledby={labelId}
+                placeholder={m.academics_course_terms_add()}
+              />
+            </ComboboxChips>
+            <ComboboxContent anchor={anchor}>
+              <ComboboxEmpty>{m.academics_course_terms_none()}</ComboboxEmpty>
+              <ComboboxList>
+                {(t: Term) => (
+                  <ComboboxItem key={t.id} value={t}>
+                    {t.name}
+                  </ComboboxItem>
+                )}
+              </ComboboxList>
+            </ComboboxContent>
+          </Combobox>
         )}
       </SettingRow>
     </SettingsGroup>

@@ -208,10 +208,9 @@ async def test_course_terms_rules(api: Api):
     url = f"/programs/{program['id']}/courses"
     r = await api.call("POST", url, 422, json={"title": "X", "term_ids": []})
     assert r["error"]["code"] == "academics.course_requires_term"
-    r = await api.call(
-        "POST", url, 422, json={"title": "X", "term_ids": [fall["id"], summer["id"]]}
-    )
-    assert r["error"]["code"] == "academics.course_terms_not_adjacent"
+    # Any terms of the Program, also with a term between them.
+    apart = await api.call("POST", url, json={"title": "X", "term_ids": [summer["id"], fall["id"]]})
+    assert apart["term_ids"] == [fall["id"], summer["id"]]
     other = await api.program(name="Minor")
     other_term = await api.term(other["id"], *FALL)
     r = await api.call("POST", url, 422, json={"title": "X", "term_ids": [other_term["id"]]})
@@ -225,34 +224,65 @@ async def test_course_terms_rules(api: Api):
     assert moved["planned_terms"] == 2
 
 
-async def test_inserting_a_term_between_year_long_terms_is_refused(api: Api):
+async def test_terms_and_planned_terms_are_saved_together(api: Api):
+    program, fall, winter = await setup_year(api)
+    course = await api.course(program["id"], [fall["id"]], code="APS105H1")
+    assert course["planned_terms"] == 1
+    url = f"/courses/{course['id']}/terms"
+    # Year-long, the next term still to come.
+    pending = await api.call("PUT", url, json={"term_ids": [fall["id"]], "planned_terms": 2})
+    assert (pending["term_ids"], pending["planned_terms"]) == ([fall["id"]], 2)
+    # Back to one term: both in one request.
+    single = await api.call("PUT", url, json={"term_ids": [winter["id"]], "planned_terms": 1})
+    assert (single["term_ids"], single["planned_terms"]) == ([winter["id"]], 1)
+    # Never fewer than the terms it is in: refused, not quietly raised.
+    r = await api.call(
+        "PUT", url, 422, json={"term_ids": [fall["id"], winter["id"]], "planned_terms": 1}
+    )
+    assert r["error"]["code"] == "academics.planned_terms_below_terms"
+    # Adding a term without a span: the span grows with the terms.
+    both = await api.call("PUT", url, json={"term_ids": [fall["id"], winter["id"]]})
+    assert both["planned_terms"] == 2
+    r = await api.call("PATCH", f"/courses/{course['id']}", 422, json={"planned_terms": 1})
+    assert r["error"] == {
+        "code": "academics.planned_terms_below_terms",
+        "params": {"terms": 2},
+        "request_id": r["error"]["request_id"],
+    }
+    # Only the span: year-long, waiting for its next term.
+    await api.call("PUT", url, json={"term_ids": [fall["id"]]})
+    waiting = await api.call("PATCH", f"/courses/{course['id']}", json={"planned_terms": 2})
+    assert (waiting["term_ids"], waiting["planned_terms"]) == ([fall["id"]], 2)
+
+
+async def test_course_code_decides_year_long_when_not_given(api: Api):
+    program, fall, _ = await setup_year(api)
+    year = await api.course(program["id"], [fall["id"]], code="mat 137y1")
+    half = await api.course(program["id"], [fall["id"]], code="MAT137H1")
+    said = await api.course(program["id"], [fall["id"]], code="MAT137Y1", planned_terms=1)
+    assert (year["planned_terms"], half["planned_terms"], said["planned_terms"]) == (2, 1, 1)
+
+
+async def test_a_term_can_go_between_the_terms_of_a_year_long_course(api: Api):
     program = await api.program()
     fall = await api.term(program["id"], *FALL)
     summer = await api.term(program["id"], *SUMMER)
     course = await api.course(program["id"], [fall["id"], summer["id"]])
-    r = await api.call(
-        "POST",
-        f"/programs/{program['id']}/terms",
-        422,
-        json={"name": WINTER[0], "start_date": WINTER[1], "end_date": WINTER[2]},
-    )
-    assert r["error"] == {
-        "code": "academics.course_terms_not_adjacent",
-        "params": {"course_ids": [course["id"]]},
-        "request_id": r["error"]["request_id"],
-    }
-    # Nothing was created.
-    assert len((await api.call("GET", f"/programs/{program['id']}/terms"))["items"]) == 2
-
-    # Moving a term's dates in between is refused the same way.
+    winter = await api.term(program["id"], *WINTER)
     third = await api.term(program["id"], "Next", "2026-09-01", "2026-12-20")
-    r = await api.call(
+    await api.call(
         "PATCH",
         f"/terms/{third['id']}",
-        422,
-        json={"start_date": WINTER[1], "end_date": WINTER[2]},
+        json={"start_date": "2026-01-02", "end_date": "2026-02-20"},
     )
-    assert r["error"]["code"] == "academics.course_terms_not_adjacent"
+    # The course keeps its terms; the ones between are without it.
+    kept = await api.call("GET", f"/courses/{course['id']}")
+    assert kept["term_ids"] == [fall["id"], summer["id"]]
+    assert kept["end_term_id"] == summer["id"]
+    listed = await api.call(
+        "GET", f"/programs/{program['id']}/courses", params={"term_id": winter["id"]}
+    )
+    assert listed["items"] == []
 
 
 async def test_deleting_a_term_keeps_year_long_courses(api: Api, app: FastAPI):
@@ -525,21 +555,6 @@ async def test_term_wizard_creates_courses_and_continues_year_long_ones(api: Api
         fall["id"],
         winter["id"],
     ]
-
-    # A course can only be continued from the term right before.
-    fall_only = await api.course(program["id"], [fall["id"]], code="APS105")
-    later = await api.call(
-        "POST",
-        f"/programs/{program['id']}/terms",
-        422,
-        json={
-            "name": "Fall 2026",
-            "start_date": "2026-09-08",
-            "end_date": "2026-12-20",
-            "continue_course_ids": [fall_only["id"]],
-        },
-    )
-    assert later["error"]["code"] == "academics.course_terms_not_adjacent"
 
 
 async def test_names_are_trimmed_and_credit_goals_may_exceed_course_credits(api: Api):
