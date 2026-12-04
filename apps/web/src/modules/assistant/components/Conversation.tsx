@@ -1,3 +1,5 @@
+import { HolidayGlyph } from '@/app/holidays/glyphs'
+import { SAMPLE_TEXT, sampleConcept, sampleHoliday } from '@/app/holidays/sample-state'
 import {
   type AgentAttachmentOut,
   type AgentScope,
@@ -748,14 +750,22 @@ export function Conversation({
                 <Empty className="my-auto border-0">
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
-                      {temporary ? (
+                      {sampleHoliday() && sampleConcept().includes('b') ? (
+                        <span style={{ color: SAMPLE_TEXT[sampleHoliday()!].tone }}>
+                          <HolidayGlyph id={sampleHoliday()!} play={0} className="size-6" />
+                        </span>
+                      ) : temporary ? (
                         <MessageCircleDashed aria-hidden />
                       ) : (
                         <MessageSquareText aria-hidden />
                       )}
                     </EmptyMedia>
                     <EmptyTitle>
-                      {temporary ? m.assistant_temporary_empty_title() : m.assistant_empty_title()}
+                      {sampleHoliday() && sampleConcept().includes('b')
+                        ? `${SAMPLE_TEXT[sampleHoliday()!].greeting}！今天想先做点什么？`
+                        : temporary
+                          ? m.assistant_temporary_empty_title()
+                          : m.assistant_empty_title()}
                     </EmptyTitle>
                     <EmptyDescription>
                       {temporary

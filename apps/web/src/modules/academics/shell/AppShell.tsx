@@ -1,3 +1,4 @@
+import { SampleScene } from '@/app/holidays/Sample'
 import { useLocation } from '@tanstack/react-router'
 import { Fragment, type ReactNode, useEffect, useState } from 'react'
 import { readCollapsedMirror, writeCollapsedMirror } from '@/app/boot'
@@ -18,7 +19,7 @@ function ShellInset({ children }: { children: ReactNode }) {
   return (
     // Pages lay out by this width (`@page-lg/main:`), not the window's: the sidebar and the
     // assistant panel take part of it. On the inset so the top row's page tools follow it too.
-    <SidebarInset className="@container/main h-full min-w-0 overflow-hidden">
+    <SidebarInset className="@container/main relative h-full min-w-0 overflow-hidden">
       <header className="group/shell-header flex h-12 shrink-0 items-center gap-2">
         <div className="flex min-w-0 items-center gap-2 px-4">
           <SidebarTrigger
@@ -37,6 +38,7 @@ function ShellInset({ children }: { children: ReactNode }) {
           className="flex min-w-0 flex-1 items-center gap-1 pr-4"
         />
       </header>
+      <SampleScene />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <ShellToolbarSlot value={toolbar}>{children}</ShellToolbarSlot>
       </div>

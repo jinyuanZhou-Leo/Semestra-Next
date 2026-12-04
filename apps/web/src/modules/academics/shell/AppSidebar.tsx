@@ -61,6 +61,7 @@ import { programPath } from '../paths'
 import { PROGRAM_SETUP_FIELDS } from '../types'
 import { usePrograms } from '../queries'
 import { SidebarPins } from './SidebarPins'
+import { SampleTile } from '@/app/holidays/Sample'
 import { SidebarProgramLinks, SidebarWork } from './SidebarWork'
 
 const ASSISTANT_PAGE = /\/assistant(\/|$)/
@@ -71,9 +72,13 @@ function ProgramHeader({ programs, current }: { programs: Program[]; current: Pr
   const modules = useModules()
   const face = (
     <>
-      <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-        <GraduationCap aria-hidden className="size-4" />
-      </div>
+      <SampleTile
+        fallback={
+          <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+            <GraduationCap aria-hidden className="size-4" />
+          </div>
+        }
+      />
       <div className="grid flex-1 text-left text-sm leading-tight">
         <span className="truncate font-heading font-semibold">{current.name}</span>
         {current.institution ? (
