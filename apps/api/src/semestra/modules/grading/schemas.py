@@ -509,6 +509,7 @@ class Gradebook(BaseModel):
     course_id: str
     program_id: str
     ended: bool = Field(description="Every term of the course is over")
+    include_in_gpa: bool = Field(description="The course counts for GPA (a course setting)")
     scale: GradingScaleInfo
     result: CourseResult
     categories: list[AssessmentCategory]

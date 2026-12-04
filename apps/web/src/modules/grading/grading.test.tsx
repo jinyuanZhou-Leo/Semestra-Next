@@ -289,8 +289,8 @@ test('hide_grades shows a mask until it is hovered', async () => {
   // Its choices are only thresholds then, so the target is a grade, not a GPA.
   expect(screen.getByRole('combobox', { name: 'Target grade' })).toBeInTheDocument()
   for (const mask of masks) await userEvent.hover(mask)
-  expect(await screen.findByText('3.70')).toBeInTheDocument()
-  expect(screen.getByText('A-')).toBeInTheDocument()
+  // Shown, the mask turns into the grade and its letter as one figure.
+  expect(await screen.findByText('3.70 A-')).toBeInTheDocument()
 })
 
 test('plan mode shows no planned grade while some items have no assumption', async () => {
@@ -336,7 +336,7 @@ test('dropped items stay in the table but are crossed out', async () => {
   expect(row).toHaveClass('line-through')
 })
 
-test('a Pass/Fail result can be set back to pending', async () => {
+test('a Pass/Fail course without a gradebook can be set back to pending', async () => {
   const results: unknown[] = []
   server.use(
     http.patch(`${API}/courses/c1/grade`, async ({ request }) => {
@@ -345,7 +345,12 @@ test('a Pass/Fail result can be set back to pending', async () => {
     }),
   )
   book = gradebook({
-    result: { ...gradebook().result, basis: 'pass_fail', pass_fail_result: 'pass' },
+    result: {
+      ...gradebook().result,
+      basis: 'pass_fail',
+      pass_fail_result: 'pass',
+      gradebook_enabled: false,
+    },
   })
   mount()
   const pending = await screen.findByRole('button', { name: 'Pending' })

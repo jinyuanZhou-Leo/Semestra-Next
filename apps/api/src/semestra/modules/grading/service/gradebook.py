@@ -239,6 +239,7 @@ async def get_gradebook(ctx: Ctx, course_id: str) -> Gradebook:
         course_id=state.course.id,
         program_id=state.program.id,
         ended=bool(ends) and max(ends) < today,
+        include_in_gpa=state.course.include_in_gpa,
         scale=GradingScaleInfo(
             max_points=state.scale_row.max_points,
             hide_grades=state.scale_row.hide_grades,

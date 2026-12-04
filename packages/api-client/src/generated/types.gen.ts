@@ -5942,6 +5942,12 @@ export type Gradebook = {
      * Every term of the course is over
      */
     ended: boolean;
+    /**
+     * Include In Gpa
+     *
+     * The course counts for GPA (a course setting)
+     */
+    include_in_gpa: boolean;
     scale: GradingScaleInfo;
     result: CourseResult;
     /**

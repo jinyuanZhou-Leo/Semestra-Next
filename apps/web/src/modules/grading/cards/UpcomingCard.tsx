@@ -19,8 +19,10 @@ const MOST = Math.max(...Object.values(LIMIT))
 export default function UpcomingCard({ scope, size }: CardProps) {
   const termId = scope.kind === 'term' ? scope.termId : undefined
   const courseId = scope.kind === 'course' ? scope.courseId : undefined
-  const termCourses = useCourses(scope.programId, termId).data?.items
-  const thisCourse = useCourse(courseId ?? '').data
+  // Only the read the scope needs: a course read without a course is a 404, which the app takes
+  // as the course being gone.
+  const termCourses = useCourses(scope.programId, termId, { enabled: !courseId }).data?.items
+  const thisCourse = useCourse(courseId ?? '', { enabled: Boolean(courseId) }).data
   const courses = courseId ? (thisCourse ? [thisCourse] : []) : (termCourses ?? [])
   // One request for the whole scope, the same at every size (the server picks and orders them);
   // each size shows as many as fit.

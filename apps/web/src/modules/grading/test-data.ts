@@ -137,6 +137,7 @@ function baseGradebook(overrides: Partial<Gradebook>): Gradebook {
     course_id: 'c1',
     program_id: 'p1',
     ended: false,
+    include_in_gpa: true,
     scale: { max_points: 4, hide_grades: false, round_before_lookup: true },
     result: {
       course_id: 'c1',

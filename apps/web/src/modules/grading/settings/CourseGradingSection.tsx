@@ -7,7 +7,7 @@ import {
   gradingCourseResultUpdateMutation,
   academicsCourseUpdateMutation,
 } from '@semestra/api-client/react-query'
-import { invalidateAcademics, useCourse } from '@/modules/academics/queries'
+import { invalidateAcademics } from '@/modules/academics/queries'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
 import { Plus, Trash2 } from 'lucide-react'
@@ -59,7 +59,6 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
   const forecastId = useId()
   const gpaId = useId()
   const passFail = result.basis === 'pass_fail'
-  const course = useCourse(gradebook.course_id).data
   const updateCourse = useMutation({
     ...academicsCourseUpdateMutation(),
     onError: toastError,
@@ -124,8 +123,7 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
               >
                 <Switch
                   aria-labelledby={gpaId}
-                  checked={course?.include_in_gpa ?? true}
-                  disabled={!course}
+                  checked={gradebook.include_in_gpa}
                   onCheckedChange={(include_in_gpa) =>
                     updateCourse.mutate({
                       path: { course_id: gradebook.course_id },

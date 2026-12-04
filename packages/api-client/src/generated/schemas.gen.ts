@@ -10471,6 +10471,11 @@ export const GradebookSchema = {
             title: 'Ended',
             description: 'Every term of the course is over'
         },
+        include_in_gpa: {
+            type: 'boolean',
+            title: 'Include In Gpa',
+            description: 'The course counts for GPA (a course setting)'
+        },
         scale: {
             $ref: '#/components/schemas/GradingScaleInfo'
         },
@@ -10500,6 +10505,7 @@ export const GradebookSchema = {
         'course_id',
         'program_id',
         'ended',
+        'include_in_gpa',
         'scale',
         'result',
         'categories',

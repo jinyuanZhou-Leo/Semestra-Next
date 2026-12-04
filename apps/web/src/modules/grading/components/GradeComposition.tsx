@@ -5,8 +5,6 @@ import { formatCredits } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
-import { useCourse } from '@/modules/academics/queries'
-import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
@@ -182,7 +180,7 @@ export function GradeComposition({ gradebook }: { gradebook: Gradebook }) {
 
   const shown = headline(s)
   const passFail = gradebook.result.basis === 'pass_fail'
-  const inGpa = useCourse(gradebook.course_id).data?.include_in_gpa ?? true
+  const inGpa = gradebook.include_in_gpa
   const settings = useSettingsDialog()
   const actual = s.weights_ok || s.overridden ? shown.percentage : null
 
