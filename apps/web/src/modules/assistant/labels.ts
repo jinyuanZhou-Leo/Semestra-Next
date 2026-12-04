@@ -3,7 +3,14 @@ import { capabilityMessages } from '@/lib/message-groups/capabilities.gen'
 import { errorMessages } from '@/lib/message-groups/errors.gen'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
-import { formatDate, formatDateTime, formatTime, intl, weekdayName } from '@/lib/format'
+import {
+  formatDate,
+  formatDateTime,
+  formatDateTimeRange,
+  formatTime,
+  intl,
+  weekdayName,
+} from '@/lib/format'
 import { paletteName } from '@/lib/subject-color'
 import { TYPE_LABELS } from '@/modules/imports/labels'
 import type { ItemType } from '@/modules/imports/types'
@@ -112,6 +119,15 @@ function weeklyTime(record: Record<string, unknown>): string | null {
   return day && times ? `${day} ${times}` : (day ?? times)
 }
 
+/** An event's time: one range from its start to its end. */
+function momentRange(record: Record<string, unknown>): string | null {
+  const { start_at: start, end_at: end } = record
+  if (typeof start !== 'string' || !MOMENT.test(start)) return null
+  return typeof end === 'string' && MOMENT.test(end)
+    ? formatDateTimeRange(start, end)
+    : formatDateTime(start)
+}
+
 /** Term weeks: "Weeks 3–12". */
 function weekRange(record: Record<string, unknown>): string | null {
   const { start_week: from, end_week: to } = record
@@ -137,6 +153,8 @@ const SHAPED = new Set([
   'last_date',
   'start_week',
   'end_week',
+  'start_at',
+  'end_at',
 ])
 
 /** Fields whose value says what it is, shown without their name. */
@@ -157,9 +175,12 @@ export function recordName(record: Record<string, unknown>): string {
 /** What a record says besides its name, one part each: a time, then its other fields. Lists
  * of records are left to `recordLists`. */
 export function recordDetails(record: Record<string, unknown>): string[] {
-  const parts = [weeklyTime(record), dateRange(record), weekRange(record)].filter(
-    (part): part is string => part !== null,
-  )
+  const parts = [
+    weeklyTime(record),
+    momentRange(record),
+    dateRange(record),
+    weekRange(record),
+  ].filter((part): part is string => part !== null)
   // A day and its time ("due_date" and "due_time"): one moment, under the moment's name.
   const paired = new Set(
     Object.keys(record)

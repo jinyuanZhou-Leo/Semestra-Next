@@ -148,8 +148,8 @@ def _is_id(key: str) -> bool:
     return key not in _CATALOG and (key in ("id", "fields") or key.endswith(("_id", "_ids")))
 
 
-# Bookkeeping of where a record came from (an importer's name), never shown.
-_BOOKKEEPING = ("source_kind",)
+# Bookkeeping of where a record came from (an importer and its id there), never shown.
+_BOOKKEEPING = ("source_kind", "source_ref")
 
 
 async def _shown(
@@ -205,6 +205,34 @@ async def _shown(
     return value
 
 
+def _resolve(schema: dict[str, Any] | None, root: dict[str, Any]) -> dict[str, Any]:
+    """A JSON schema with its `$ref` followed and the `null` of an optional field dropped."""
+    if not schema:
+        return {}
+    if "$ref" in schema:
+        return _resolve(root.get("$defs", {}).get(schema["$ref"].split("/")[-1]), root)
+    options = [s for s in schema.get("anyOf", []) if s.get("type") != "null"]
+    return _resolve(options[0], root) if len(options) == 1 else schema
+
+
+def _without_defaults(value: Any, schema: dict[str, Any] | None, root: dict[str, Any]) -> Any:
+    """A new record without the fields it would have anyway (a class time shown in the
+    calendar, a section skipping breaks): what is left is what the call decides."""
+    own = _resolve(schema, root)
+    if isinstance(value, list):
+        return [_without_defaults(v, own.get("items"), root) for v in value]  # pyright: ignore[reportUnknownVariableType]
+    if not isinstance(value, dict):
+        return value
+    props: dict[str, Any] = own.get("properties") or {}
+    kept: dict[str, Any] = {}
+    for k, v in value.items():  # pyright: ignore[reportUnknownVariableType]
+        field = _resolve(props.get(k), root)
+        if "default" in field and field["default"] == v:
+            continue
+        kept[str(k)] = _without_defaults(v, props.get(k), root)  # pyright: ignore[reportUnknownArgumentType]
+    return kept
+
+
 async def _name_of(ctx: Ctx, capability: str, field: str, id_: Any, args: dict[str, Any]) -> Any:
     if not isinstance(id_, str):
         return None
@@ -220,9 +248,11 @@ async def preview(ctx: Ctx, capability: str, args: dict[str, Any]) -> dict[str, 
     A reorder shows the new order by name. `target` names the remaining ids."""
     verb = capability.rsplit(".", 1)[-1]
     try:
-        record = registry.get(capability).record
+        cap = registry.get(capability)
     except AppError:
-        record = None
+        cap = None
+    record = cap.record if cap else None
+    schema = cap.input_model.model_json_schema() if cap else {}
     primary, load = record or (None, None)
     row: Any = None
     if verb in _CHANGES_ONE and primary and load and isinstance(args.get(primary), str):
@@ -273,6 +303,8 @@ async def preview(ctx: Ctx, capability: str, args: dict[str, Any]) -> dict[str, 
                 changes.append({"field": key.removesuffix("_ref"), "after": name})
             named.add(key)
             continue
+        if row is None:
+            value = _without_defaults(value, schema.get("properties", {}).get(key), schema)
         shown = await _shown(ctx, capability, value, args, named=on_rows)
         if shown is None:
             continue
@@ -284,9 +316,58 @@ async def preview(ctx: Ctx, capability: str, args: dict[str, Any]) -> dict[str, 
         changes.append(change)
     out: dict[str, Any] = {"changes": changes}
     rest = {k: v for k, v in args.items() if k not in named}
-    # Always said, even when empty: the names a list shows on its records are not repeated.
-    out["target"] = " · ".join(n for n in await labels(ctx, capability, rest) if n not in on_rows)
+    # The names a list shows on its records are not repeated above them.
+    names = [n for n in await labels(ctx, capability, rest) if n not in on_rows]
+    if names:
+        out["target"] = " · ".join(names)
     return out
+
+
+def shown_fields(cap: Capability) -> set[str]:
+    """The field names a card of this write without its own preview can show, each named by
+    `assistant_field_<name>` in the web app: its arguments without ids and bookkeeping, catalog
+    ids by what they are (`card`), refs and per-record ids by their kind (`course`), and a day
+    with its time (`due_date`, `due_time`) also as the moment (`due_at`) the UI reads them as."""
+    root = cap.input_model.model_json_schema()
+    found: set[str] = set()
+
+    def walk(schema: dict[str, Any] | None, nested: bool, seen: frozenset[str]) -> None:
+        if schema and "$ref" in schema:
+            name = schema["$ref"].split("/")[-1]
+            if name in seen:
+                return
+            seen = seen | {name}
+        own = _resolve(schema, root)
+        for option in own.get("anyOf", []):
+            walk(option, nested, seen)
+        if isinstance(own.get("items"), dict):
+            walk(own["items"], nested, seen)
+        props: dict[str, Any] = own.get("properties") or {}
+        for key, inner in props.items():
+            if key in _BOOKKEEPING:
+                continue
+            if key in _CATALOG:
+                found.add(_CATALOG[key])
+            elif key.endswith("_ref") or (nested and key.endswith("_id")):
+                found.add(key.removesuffix("_ref").removesuffix("_id"))
+            elif not _is_id(key):
+                found.add(key)
+                if key.endswith("_date") and f"{key.removesuffix('_date')}_time" in props:
+                    found.add(f"{key.removesuffix('_date')}_at")
+            walk(inner, True, seen)
+
+    walk(root, False, frozenset())
+    return found
+
+
+async def _target(ctx: Ctx, cap: Capability, args: dict[str, Any]) -> dict[str, Any]:
+    """What the card is about, by name: the ids in the arguments are never shown."""
+    try:
+        names = await labels(ctx, cap.name, args)
+    except Exception:
+        log.exception("agent_display_failed", capability=cap.name)
+        names = []
+    return {"target": " · ".join(names)} if names else {}
 
 
 async def _generic_preview(ctx: Ctx, cap: Capability, args: dict[str, Any]) -> dict[str, Any]:
@@ -296,7 +377,7 @@ async def _generic_preview(ctx: Ctx, cap: Capability, args: dict[str, Any]) -> d
         return await preview(ctx, cap.name, args)
     except Exception:
         log.exception("agent_display_failed", capability=cap.name)
-        return {"changes": []}
+        return {"changes": [], **await _target(ctx, cap, args)}
 
 
 async def make_preview(ctx: Ctx, cap: Capability, args: dict[str, Any]) -> dict[str, Any]:
@@ -316,13 +397,8 @@ async def make_preview(ctx: Ctx, cap: Capability, args: dict[str, Any]) -> dict[
     if cap.conflicts is not None:
         # Where it meets what the user has: each one a choice on the card (M12 §3.5).
         out["conflicts"] = [asdict(c) for c in await cap.conflicts(ctx, inp)]
-    if "target" not in out:
-        # What the card is about, by name: the ids in the arguments are never shown.
-        try:
-            names = await labels(ctx, cap.name, args)
-        except Exception:
-            log.exception("agent_display_failed", capability=cap.name)
-            names = []
-        if names:
-            out["target"] = " · ".join(names)
+    if cap.preview is not None and not out.get("target"):
+        # A capability's own preview may leave the names to the arguments; the generic one
+        # decides its own (`preview`).
+        out |= await _target(ctx, cap, args)
     return out

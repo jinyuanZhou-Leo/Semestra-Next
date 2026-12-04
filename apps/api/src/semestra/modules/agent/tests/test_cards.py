@@ -344,7 +344,8 @@ async def test_new_records_name_what_differs_on_each_and_the_rest_once(agent: Ag
         "schedule.section.create_many",
         {"course_id": course["id"], "sections": [
             {"term_id": term, "type_code": "LEC", "section_code": "LEC0101",
-             "meetings": [{"weekday": 2, "start_time": "17:00", "end_time": "18:00"}]},
+             "meetings": [{"weekday": 2, "start_time": "17:00", "end_time": "18:00",
+                           "enabled": True}]},
             {"term_id": term, "type_code": "LEC", "section_code": "LEC0102",
              "meetings": [{"weekday": 3, "start_time": "11:00", "end_time": "12:00"}]},
         ]},
@@ -353,3 +354,7 @@ async def test_new_records_name_what_differs_on_each_and_the_rest_once(agent: Ag
     assert sections["target"] == "APS105H1 · Fall 2026"
     assert [s["section_code"] for s in sections["changes"][0]["after"]] == ["LEC0101", "LEC0102"]
     assert "term" not in sections["changes"][0]["after"][0]
+    # A new class time is shown in the calendar anyway: the card leaves that out.
+    assert sections["changes"][0]["after"][0]["meetings"] == [
+        {"weekday": 2, "start_time": "17:00", "end_time": "18:00"}
+    ]

@@ -9,6 +9,7 @@ import { Input } from '@/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/ui/native-select'
 import { Switch } from '@/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
+import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { termUsageText } from '@/modules/academics/term-usage'
@@ -16,7 +17,6 @@ import { ScrollArea } from '@/ui/scroll-area'
 import {
   fieldLabel,
   formatValue,
-  isRecord,
   isRecordList,
   recordDetails,
   recordLists,
@@ -33,8 +33,6 @@ type Schema = {
   enum?: unknown[]
   anyOf?: Schema[]
   $ref?: string
-  default?: unknown
-  items?: Schema
   properties?: Record<string, Schema>
   $defs?: Record<string, Schema>
 }
@@ -58,23 +56,6 @@ function resolve(schema: Schema | undefined, root: Schema): Schema | undefined {
     return inner ? { ...inner, title: schema.title ?? inner.title } : undefined
   }
   return schema
-}
-
-/** A new record without the fields it would have anyway (a time is shown in the calendar,
- * a section skips breaks): what is left is what this change decides. */
-function withoutDefaults(value: unknown, schema: Schema | undefined, root: Schema): unknown {
-  const own = resolve(schema, root)
-  if (Array.isArray(value)) return value.map((each) => withoutDefaults(each, own?.items, root))
-  if (!isRecord(value)) return value
-  const out: Record<string, unknown> = {}
-  for (const [key, inner] of Object.entries(value)) {
-    const field = resolve(own?.properties?.[key], root)
-    if (field && 'default' in field && JSON.stringify(field.default) === JSON.stringify(inner)) {
-      continue
-    }
-    out[key] = withoutDefaults(inner, own?.properties?.[key], root)
-  }
-  return out
 }
 
 type Editable = { key: string; schema: Schema; kind: 'text' | 'number' | 'boolean' | 'enum' }
@@ -263,7 +244,13 @@ function Parts({ parts }: { parts: readonly string[] }) {
  * fixed height. */
 function RecordRows({ records }: { records: readonly Record<string, unknown>[] }) {
   return (
-    <ScrollArea className="max-h-72 rounded-xl border **:data-[slot=scroll-area-viewport]:max-h-72">
+    // The viewport fills the frame and shrinks with it, as in the LMS sync panel.
+    <ScrollArea
+      className={cn(
+        'flex max-h-72 flex-col rounded-xl border [&>[data-slot=scroll-area-viewport]]:h-auto [&>[data-slot=scroll-area-viewport]]:min-h-0 [&>[data-slot=scroll-area-viewport]]:flex-1',
+        FRAMED_SCROLLBAR,
+      )}
+    >
       <ul className="divide-y">
         {records.map((record, i) => {
           const name = recordName(record)
@@ -313,15 +300,10 @@ export function ChangeList({
   )
   const label = (change: Change) =>
     change.label ?? fieldLabel(change.field, resolve(root.properties?.[change.field], root)?.title)
-  const shown = changes.map((change) =>
-    'before' in change
-      ? change
-      : { ...change, after: withoutDefaults(change.after, root.properties?.[change.field], root) },
-  )
-  const lists = shown.filter(
+  const lists = changes.filter(
     (change) => !('before' in change) && !PHRASED.has(change.field) && isRecordList(change.after),
   )
-  const rows = shown.filter((change) => !lists.includes(change))
+  const rows = changes.filter((change) => !lists.includes(change))
   const arrows = rows.some((change) => 'before' in change)
   // A routine given full access may delete without asking: said as plainly as in its dialog.
   const fullAccess = changes.some((c) => c.field === 'permission' && c.after === 'all')
