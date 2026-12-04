@@ -37,4 +37,6 @@ metadata:
    figures can be shown yet.
 
 An official final grade from the school is not a score on an assessment: use
-`grading.course_result.update` with `final_override_percentage`.
+`grading.course_result.update`. Read `result.basis` in `grading.gradebook.get` first: a
+percentage course takes `final_override_percentage`; a pass/fail course takes
+`pass_fail_result` (`"pass"` or `"fail"`) and refuses a percentage.

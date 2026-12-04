@@ -11,7 +11,7 @@ events read from a text or timetable image get the source kind `syllabus` (`_008
 days in the Program's zone.
 """
 
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -149,16 +149,18 @@ def _zone(name: Any) -> ZoneInfo:
 
 
 def _days(start: Any, end: Any, zone: ZoneInfo) -> tuple[str | None, str | None]:
-    """An all-day event's first and last day, from the midnights it was kept as."""
+    """An all-day event's first and last day, from the moments it was kept as: the day it starts
+    in the Program's zone, and as many days as it lasts (as migration 0095's `_days_long`: whole
+    days from midnight to midnight in the zone it was made in, an older import's ending at noon
+    of its last day)."""
     try:
-        first = datetime.fromisoformat(str(start)).astimezone(zone)
-        after = datetime.fromisoformat(str(end)).astimezone(zone)
+        start_at = datetime.fromisoformat(str(start))
+        end_at = datetime.fromisoformat(str(end))
     except ValueError:
         return None, None
-    last = after.date()
-    if after.time() == time(0, 0) and last > first.date():
-        last -= timedelta(days=1)
-    return first.date().isoformat(), max(last, first.date()).isoformat()
+    first = start_at.astimezone(zone).date()
+    days = max(1, (end_at - start_at + timedelta(hours=13)) // timedelta(days=1))
+    return first.isoformat(), (first + timedelta(days=days - 1)).isoformat()
 
 
 def _0095(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:

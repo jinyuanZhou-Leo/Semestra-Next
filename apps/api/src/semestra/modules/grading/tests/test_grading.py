@@ -318,6 +318,16 @@ async def test_pass_fail_course_forecasts_against_its_pass_line(api: Api):
     terms = await api.call("GET", f"/terms/{course['term_ids'][0]}/grade-summary")
     row = next(c for c in terms["courses"] if c["course_id"] == cid)
     assert (row["status"], row["counts_in_gpa"]) == ("in_progress", False)
+    # Suggestions aim at the same line; it takes no other target.
+    suggested = await api.call("POST", f"/courses/{cid}/gradebook:suggest", json={})
+    assert (suggested["target_percentage"], suggested["reachable"]) == (49.45, True)
+    assert [s["score"] for s in suggested["items"]] == [56]
+    goal = {"target": {"kind": "percentage", "value": 90}}
+    for path in ("suggest", "simulate"):
+        r = await api.call("POST", f"/courses/{cid}/gradebook:{path}", 422, json=goal)
+        assert (r["error"]["code"], r["error"]["params"]["field"]) == (
+            "grading.not_for_basis", "target",
+        )  # fmt: skip
 
 
 async def test_pass_fail_reads_the_pass_line_like_the_scale(api: Api):
@@ -346,17 +356,23 @@ async def test_fields_of_the_other_way_of_grading_are_refused_and_cleared(api: A
     cid = course["id"]
     r = await api.call("PATCH", f"/courses/{cid}/grade", 422, json={"pass_fail_result": "pass"})
     assert r["error"]["code"] == "grading.not_for_basis"
-    await api.call("PATCH", f"/courses/{cid}/grade", json={"final_override_percentage": 88})
+    await api.call(
+        "PATCH", f"/courses/{cid}/grade", json={"final_override_percentage": 88, "target_points": 3}
+    )
     await api.call(
         "PATCH", f"/courses/{cid}/grade", json={"basis": "pass_fail", "pass_threshold": 60}
     )
     result = (await api.gradebook(cid))["result"]
     assert (result["final_override_percentage"], result["pass_threshold"]) == (None, 60)
-    await api.call("PATCH", f"/courses/{cid}/grade", 422, json={"final_override_percentage": 90})
+    for field, value in (("final_override_percentage", 90), ("target_points", 2)):
+        await api.call("PATCH", f"/courses/{cid}/grade", 422, json={field: value})
     await api.call("PATCH", f"/courses/{cid}/grade", json={"pass_fail_result": "fail"})
     await api.call("PATCH", f"/courses/{cid}/grade", json={"basis": "percentage"})
     result = (await api.gradebook(cid))["result"]
-    assert (result["pass_fail_result"], result["pass_threshold"]) == (None, 60)
+    # Settings stay for when the course switches back; a final result does not.
+    assert (result["pass_fail_result"], result["pass_threshold"], result["target_points"]) == (
+        None, 60, 3,
+    )  # fmt: skip
 
 
 async def test_a_known_final_grade_needs_no_assessments(api: Api):

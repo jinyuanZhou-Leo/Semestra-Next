@@ -248,7 +248,8 @@ async def term_update(ctx: Ctx, inp: TermUpdateInput) -> Term:
 
 @capability(
     name="academics.term.preview_delete",
-    summary="What deleting a term would remove: its own courses vs. year-long courses kept.",
+    summary="What deleting a term would remove: its own courses, and what the year-long courses "
+    "it keeps lose in it.",
     description="Use before academics.term.delete to tell the user what will be deleted.",
     effect="read",
     http=Http("GET", "/terms/{term_id}/delete-preview"),
@@ -262,7 +263,7 @@ async def term_delete_preview(ctx: Ctx, inp: TermRef) -> TermDeletePreview:
     name="academics.term.delete",
     summary="Delete a term and the courses that are only in it.",
     description="""Irreversible. Year-long courses that also run in other terms are kept and only
-lose this term. Show academics.term.preview_delete to the user first.""",
+lose this term, with their schedule in it. Show academics.term.preview_delete to the user first.""",
     effect="destructive",
     http=Http("DELETE", "/terms/{term_id}"),
     preview=service.preview_term_delete,

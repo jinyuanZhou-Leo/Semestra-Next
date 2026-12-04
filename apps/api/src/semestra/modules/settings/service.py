@@ -45,6 +45,7 @@ _DEFAULTS: dict[str, Any] = {
     "reduce_motion": "system",
     "start_page": "today",
     "keep_course_tab": True,
+    "holiday_touches": True,
     "active_program_id": None,
 }
 

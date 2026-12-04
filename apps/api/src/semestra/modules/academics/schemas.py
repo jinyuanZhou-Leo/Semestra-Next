@@ -279,6 +279,10 @@ class TermDeletePreview(BaseModel):
     kept_course_count: int = Field(description="Multi-term courses that stay in their other terms")
     deleted_course_ids: list[str]
     kept_course_ids: list[str]
+    deleted: list[TermUsage] = Field(
+        description="What the kept courses have in this term (Sections, class times...), deleted "
+        "with it, as when a course leaves a term"
+    )
 
 
 class TermDeleteResult(BaseModel):

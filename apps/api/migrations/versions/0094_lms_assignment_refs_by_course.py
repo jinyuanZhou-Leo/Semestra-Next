@@ -15,8 +15,11 @@ data, in order:
    is that assessment's to-do): out of its list, in the course term that holds its due date, else
    the course's earliest.
 2. Refs name the course: a to-do's is the course of the record that points at it from its own
-   Program, else its own course; an assessment's is its course. One whose new ref is taken (the
-   course was linked to another connection with the same ids) keeps its old one.
+   Program, else its own course; an assessment's is its course. Where two would get the same ref
+   (the course was linked to another connection and the assignment imported again), one platform
+   assignment stays one object of the course (M09 表 4b): the one a record points at gets it, else
+   the newest; the others keep their old one, so nothing finds them by the assignment any more.
+   An LMS import still waiting for review writes the new refs too.
 3. A record that points at a to-do of another Program goes, with the sync's changes of it (the
    foreign keys are not enforced here): the assignment is new again in its course.
 
@@ -26,7 +29,9 @@ Create Date: 2026-12-03 02:00:00.000000
 
 """
 
-from collections.abc import Sequence
+import re
+from collections.abc import Iterable, Sequence
+from typing import Any
 
 import sqlalchemy as sa
 from alembic import op
@@ -66,23 +71,37 @@ def upgrade() -> None:
         "SELECT c.program_id FROM grading_assessments a "
         "JOIN academics_courses c ON c.id = a.course_id WHERE a.id = tasks_items.assessment_id)"
     )
-    op.execute(
-        "UPDATE OR IGNORE tasks_items SET source_ref = 'lms:' || COALESCE(("
-        "SELECT l.course_id FROM lms_imported_refs r "
-        "JOIN lms_course_links l ON l.id = r.link_id "
-        "WHERE r.target_kind = 'task' AND r.target_id = tasks_items.id "
-        "AND l.program_id = tasks_items.program_id LIMIT 1), course_id) "
-        "|| ':assignment:' || substr(source_ref, instr(source_ref, ':assignment:') + 12) "
-        "WHERE source_kind = 'lms' AND source_ref LIKE 'lms:%:assignment:%' "
-        "AND (course_id IS NOT NULL OR EXISTS ("
-        "SELECT 1 FROM lms_imported_refs r JOIN lms_course_links l ON l.id = r.link_id "
-        "WHERE r.target_kind = 'task' AND r.target_id = tasks_items.id "
-        "AND l.program_id = tasks_items.program_id))"
+    bind = op.get_bind()
+    own_record = (
+        "SELECT l.course_id FROM lms_imported_refs r JOIN lms_course_links l ON l.id = r.link_id "
+        "WHERE r.target_kind = 'task' AND r.target_id = t.id AND l.program_id = t.program_id "
+        "LIMIT 1"
     )
+    tasks = bind.execute(
+        sa.text(
+            f"SELECT t.id, t.program_id, COALESCE(({own_record}), t.course_id), "  # noqa: S608
+            f"({own_record}) IS NOT NULL, t.source_ref FROM tasks_items t "
+            "WHERE t.source_kind = 'lms' AND t.source_ref LIKE 'lms:%:assignment:%'"
+        )
+    )
+    _write("tasks_items", _claimed(tasks))
+    assessments = bind.execute(
+        sa.text(
+            "SELECT a.id, a.course_id, a.course_id, EXISTS (SELECT 1 FROM lms_imported_refs r "
+            "WHERE r.target_kind = 'assessment' AND r.target_id = a.id), a.source_ref "
+            "FROM grading_assessments a "
+            "WHERE a.source_kind = 'lms' AND a.source_ref LIKE 'lms:%:assignment:%'"
+        )
+    )
+    _write("grading_assessments", _claimed(assessments))
     op.execute(
-        "UPDATE OR IGNORE grading_assessments SET source_ref = 'lms:' || course_id "
-        "|| ':assignment:' || substr(source_ref, instr(source_ref, ':assignment:') + 12) "
-        "WHERE source_kind = 'lms' AND source_ref LIKE 'lms:%:assignment:%'"
+        "UPDATE imports_items SET data = json_set(data, '$.source_ref', 'lms:' || "
+        "substr(json_extract(data, '$.course_ref'), 8) || ':assignment:' || substr("
+        "json_extract(data, '$.source_ref'), "
+        "instr(json_extract(data, '$.source_ref'), ':assignment:') + 12)) "
+        "WHERE type IN ('assessment', 'task') "
+        "AND json_extract(data, '$.source_ref') LIKE 'lms:%:assignment:%' "
+        "AND json_extract(data, '$.course_ref') LIKE 'course:%'"
     )
     other_program = (
         "SELECT r.id FROM lms_imported_refs r JOIN lms_course_links l ON l.id = r.link_id "
@@ -95,6 +114,30 @@ def upgrade() -> None:
         batch.drop_index(_INDEX)
         batch.create_index(
             _INDEX, ["program_id", "source_kind", "source_ref"], unique=True, sqlite_where=_WHERE
+        )
+
+
+_ASSIGNMENT = re.compile(r"^lms:[^:]+:assignment:(?P<id>.+)$")
+
+
+def _claimed(rows: Iterable[Sequence[Any]]) -> dict[str, str]:
+    """The new ref of each row (id, scope, course, followed, old ref) that gets one: in a scope
+    (the to-do's Program, the assessment's course), a ref goes to the row a record follows, else
+    to the newest (UUIDv7 ids sort by creation)."""
+    wanted: dict[tuple[str, str], list[tuple[bool, str]]] = {}
+    for id_, scope, course, followed, ref in rows:
+        if course and (m := _ASSIGNMENT.match(ref)):
+            new = f"lms:{course}:assignment:{m['id']}"
+            wanted.setdefault((scope, new), []).append((bool(followed), id_))
+    return {max(found)[1]: ref for (_, ref), found in wanted.items()}
+
+
+def _write(table: str, refs: dict[str, str]) -> None:
+    for id_, ref in refs.items():
+        op.execute(
+            sa.text(f"UPDATE OR IGNORE {table} SET source_ref = :ref WHERE id = :id").bindparams(  # noqa: S608
+                ref=ref, id=id_
+            )
         )
 
 

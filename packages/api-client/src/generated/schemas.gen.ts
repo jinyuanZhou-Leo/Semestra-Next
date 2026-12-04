@@ -7128,7 +7128,7 @@ export const CourseResultUpdateInputBodySchema = {
                 }
             ],
             title: 'Final Override Percentage',
-            description: 'Final grade once known; wins over the calculated one. Null clears'
+            description: 'Final grade of a percentage course once known; wins over the calculated one. Null clears'
         },
         pass_fail_result: {
             anyOf: [
@@ -7172,7 +7172,7 @@ export const CourseResultUpdateInputBodySchema = {
                 }
             ],
             title: 'Target Points',
-            description: 'Goal in grade points, or null for the scale\'s maximum'
+            description: 'Goal of a percentage course in grade points, or null for the scale\'s maximum'
         },
         forecast_model: {
             anyOf: [
@@ -17068,6 +17068,11 @@ export const PreferencesSchema = {
             title: 'Keep Course Tab',
             description: 'Switching courses from a course page opens the same tab of the other course'
         },
+        holiday_touches: {
+            type: 'boolean',
+            title: 'Holiday Touches',
+            description: 'On holidays and the first and last day of a term, the app shows a small greeting and a short animation'
+        },
         active_program_id: {
             anyOf: [
                 {
@@ -17104,6 +17109,7 @@ export const PreferencesSchema = {
         'reduce_motion',
         'start_page',
         'keep_course_tab',
+        'holiday_touches',
         'active_program_id',
         'updated_at'
     ],
@@ -17252,6 +17258,18 @@ export const PreferencesUpdateInputBodySchema = {
             ],
             title: 'Keep Course Tab',
             description: 'Switching courses keeps the open tab'
+        },
+        holiday_touches: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Holiday Touches',
+            description: 'Show holiday greetings and animations'
         },
         active_program_id: {
             anyOf: [
@@ -21452,7 +21470,7 @@ export const SimulateCourseInputBodySchema = {
                     type: 'null'
                 }
             ],
-            description: 'Goal; the course\'s own target when omitted'
+            description: 'Goal; the course\'s own target when omitted. A pass/fail course aims at its pass line and takes none'
         }
     },
     type: 'object',
@@ -22454,7 +22472,7 @@ export const SuggestInputBodySchema = {
                     type: 'null'
                 }
             ],
-            description: 'Goal; the course\'s own target when omitted'
+            description: 'Goal; the course\'s own target when omitted. A pass/fail course aims at its pass line and takes none'
         }
     },
     type: 'object',
@@ -25336,6 +25354,14 @@ export const TermDeletePreviewSchema = {
             },
             type: 'array',
             title: 'Kept Course Ids'
+        },
+        deleted: {
+            items: {
+                $ref: '#/components/schemas/TermUsage'
+            },
+            type: 'array',
+            title: 'Deleted',
+            description: 'What the kept courses have in this term (Sections, class times...), deleted with it, as when a course leaves a term'
         }
     },
     type: 'object',
@@ -25343,7 +25369,8 @@ export const TermDeletePreviewSchema = {
         'deleted_course_count',
         'kept_course_count',
         'deleted_course_ids',
-        'kept_course_ids'
+        'kept_course_ids',
+        'deleted'
     ],
     title: 'TermDeletePreview'
 } as const;
