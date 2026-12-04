@@ -1,0 +1,410 @@
+"""Courses: create, list, find, update, their terms and delete (M02 §2-§3), and what other
+modules register about them (where else their material is, what leaving a term deletes)."""
+
+from collections.abc import Awaitable, Callable, Sequence
+
+from sqlalchemy import delete, select
+
+from semestra.core.context import Ctx
+from semestra.core.db import new_id
+from semestra.core.errors import AppError, not_found
+from semestra.core.events import events
+from semestra.modules.academics import rules
+from semestra.modules.academics.models import (
+    AcademicsCourse,
+    AcademicsCourseTerm,
+    AcademicsProgram,
+    AcademicsTerm,
+)
+from semestra.modules.academics.schemas import (
+    Course,
+    CourseCandidate,
+    CourseCandidates,
+    CourseFields,
+    CourseListInput,
+    CoursePage,
+    CourseUpdateInput,
+    TermUsage,
+)
+from semestra.modules.academics.service.common import (
+    announce_course_deleting,
+    announce_terms_removing,
+    apply_fields,
+    course_links,
+    get_course_row,
+    get_program_row,
+    get_term_row,
+    memoized,
+    program_terms,
+)
+from semestra.modules.academics.service.output import course_out, courses_out
+from semestra.modules.academics.service.programs import ensure_subject_color
+
+
+async def validated_terms(
+    ctx: Ctx, program_id: str, term_ids: Sequence[str], course_id: str | None = None
+) -> list[str]:
+    """The course's terms in chronological order, after checking the rules of M02 §2."""
+    wanted = list(dict.fromkeys(term_ids))
+    if not wanted:
+        raise AppError("academics.course_requires_term", 422)
+    rows = (
+        await ctx.db.scalars(
+            select(AcademicsTerm).where(
+                AcademicsTerm.user_id == ctx.user_id, AcademicsTerm.id.in_(wanted)
+            )
+        )
+    ).all()
+    if len(rows) != len(wanted):
+        raise not_found()
+    if any(r.program_id != program_id for r in rows):
+        raise AppError(
+            "academics.course_terms_cross_program", 422, course_ids=[course_id] if course_id else []
+        )
+    order = [t.id for t in await program_terms(ctx, program_id)]
+    return [t for t in order if t in set(wanted)]
+
+
+def planned_terms(code: str | None, planned: int | None) -> int:
+    """The terms a new course spans: as given, else from its code (M02 §2)."""
+    if planned is not None:
+        return planned
+    return 2 if rules.year_long(code) else 1
+
+
+async def create_course(
+    ctx: Ctx, program: AcademicsProgram, fields: CourseFields, term_ids: Sequence[str]
+) -> AcademicsCourse:
+    ordered = await validated_terms(ctx, program.id, term_ids)
+    if fields.planned_terms is not None:
+        check_planned(fields.planned_terms, len(ordered))
+    subject = (
+        fields.subject_code.strip().upper()
+        if fields.subject_code is not None
+        else rules.parse_subject_code(fields.code)
+    )
+    ensure_subject_color(program, subject)
+    course = AcademicsCourse(
+        id=new_id(),
+        user_id=ctx.user_id,
+        program_id=program.id,
+        code=(fields.code or "").strip() or None,
+        title=fields.title.strip(),
+        alias=(fields.alias or "").strip() or None,
+        subject_code=subject,
+        color=fields.color.model_dump(mode="json") if fields.color else None,
+        credits=fields.credits if fields.credits is not None else program.default_course_credits,
+        include_in_gpa=fields.include_in_gpa,
+        instructors=[i.model_dump(mode="json") for i in fields.instructors],
+        description=fields.description,
+        website_url=fields.website_url,
+        planned_terms=max(planned_terms(fields.code, fields.planned_terms), len(ordered)),
+        sort_order=0,
+        created_at=ctx.now,
+        updated_at=ctx.now,
+    )
+    ctx.db.add(course)
+    await ctx.db.flush()
+    ctx.db.add_all(
+        AcademicsCourseTerm(course_id=course.id, term_id=t, user_id=ctx.user_id) for t in ordered
+    )
+    await ctx.db.flush()
+    await events.publish(
+        ctx,
+        "academics.course.created",
+        {"course_id": course.id, "program_id": program.id, "term_ids": ordered},
+    )
+    return course
+
+
+async def create_courses(
+    ctx: Ctx, program_id: str, items: Sequence[tuple[CourseFields, Sequence[str]]]
+) -> list[Course]:
+    program = await get_program_row(ctx, program_id)
+    rows = [await create_course(ctx, program, fields, term_ids) for fields, term_ids in items]
+    return await courses_out(ctx, program, rows)
+
+
+def _default_key(c: AcademicsCourse) -> tuple[int, str, str, str]:
+    """The one course order everywhere: sort_order, then code, then title."""
+    return (c.sort_order, rules.normalize(c.code) or "~", rules.normalize(c.title), c.id)
+
+
+async def term_course_ids(ctx: Ctx, term_id: str) -> list[str]:
+    """Ids of the term's courses, in no particular order."""
+    return list(
+        await ctx.db.scalars(
+            select(AcademicsCourseTerm.course_id).where(
+                AcademicsCourseTerm.user_id == ctx.user_id, AcademicsCourseTerm.term_id == term_id
+            )
+        )
+    )
+
+
+async def _courses_in_term(ctx: Ctx, term_id: str) -> list[AcademicsCourse]:
+    """The term's courses in the default order (the same everywhere they are listed)."""
+    rows = (
+        await ctx.db.scalars(
+            select(AcademicsCourse)
+            .join(AcademicsCourseTerm, AcademicsCourseTerm.course_id == AcademicsCourse.id)
+            .where(
+                AcademicsCourseTerm.user_id == ctx.user_id, AcademicsCourseTerm.term_id == term_id
+            )
+        )
+    ).all()
+    return sorted(rows, key=_default_key)
+
+
+async def program_courses(ctx: Ctx, program_id: str, term_id: str | None = None) -> list[Course]:
+    """Every course of the Program, or of one of its terms, in the default order and with its
+    terms: the one read other modules use for "all the courses" (`list_courses` is the page)."""
+    return list(
+        await memoized(
+            ("program_courses", ctx.user_id, program_id, term_id),
+            lambda: _program_courses(ctx, program_id, term_id),
+        )
+    )
+
+
+async def _program_courses(ctx: Ctx, program_id: str, term_id: str | None) -> list[Course]:
+    program = await get_program_row(ctx, program_id)
+    if term_id is not None:
+        term = await get_term_row(ctx, term_id)
+        if term.program_id != program.id:
+            raise not_found()
+        rows = await _courses_in_term(ctx, term.id)
+    else:
+        rows = sorted(
+            (
+                await ctx.db.scalars(
+                    select(AcademicsCourse).where(
+                        AcademicsCourse.user_id == ctx.user_id,
+                        AcademicsCourse.program_id == program.id,
+                    )
+                )
+            ).all(),
+            key=_default_key,
+        )
+    return await courses_out(ctx, program, rows)
+
+
+async def list_courses(ctx: Ctx, inp: CourseListInput) -> CoursePage:
+    courses = await program_courses(ctx, inp.program_id, inp.term_id)
+    if inp.subject_code:
+        courses = [c for c in courses if c.subject_code == inp.subject_code.strip().upper()]
+    if inp.search:
+        courses = [c for c in courses if rules.matches(inp.search, c.code, c.title, c.alias)]
+    offset = int(inp.cursor) if inp.cursor and inp.cursor.isdigit() else 0
+    more = offset + inp.limit < len(courses)
+    return CoursePage(
+        items=courses[offset : offset + inp.limit],
+        next_cursor=str(offset + inp.limit) if more else None,
+    )
+
+
+async def find_courses(
+    ctx: Ctx, query: str, program_id: str | None, limit: int
+) -> CourseCandidates:
+    program_id = program_id or (ctx.scope.program_id if ctx.scope else None)
+    stmt = select(AcademicsCourse).where(AcademicsCourse.user_id == ctx.user_id)
+    if program_id is not None:
+        await get_program_row(ctx, program_id)
+        stmt = stmt.where(AcademicsCourse.program_id == program_id)
+    rows = (await ctx.db.scalars(stmt)).all()
+    scored = [(rules.match_score(query, r.code, r.alias, r.title), r) for r in rows]
+    best = sorted(
+        ((s, r) for s, r in scored if s >= 0.35),
+        key=lambda pair: (-pair[0], rules.normalize(pair[1].code), pair[1].id),
+    )[:limit]
+    links = await course_links(ctx, [r.id for _, r in best])
+    sources = await _sources(ctx, [r.id for _, r in best])
+    orders: dict[str, list[str]] = {}
+    for _, r in best:
+        if r.program_id not in orders:
+            orders[r.program_id] = [t.id for t in await program_terms(ctx, r.program_id)]
+    return CourseCandidates(
+        items=[
+            CourseCandidate(
+                course_id=r.id,
+                program_id=r.program_id,
+                code=r.code,
+                title=r.title,
+                alias=r.alias,
+                term_ids=[t for t in orders[r.program_id] if t in links.get(r.id, set())],
+                score=s,
+                sources=sources.get(r.id, []),
+            )
+            for s, r in best
+        ]
+    )
+
+
+# Other modules tell the assistant where else a course's material is (M09: `lms` for a course
+# linked to Canvas): course ids in, a source name per course out. academics knows none of them.
+CourseSources = Callable[[Ctx, list[str]], Awaitable[set[str]]]
+
+
+_course_sources: dict[str, CourseSources] = {}
+
+
+def register_course_source(name: str, linked: CourseSources) -> None:
+    """`linked` returns which of the given courses have material in `name`."""
+    _course_sources[name] = linked
+
+
+# Other modules say what of a course goes when it leaves terms (M04: its sections, class times
+# and class changes there), counted by the same rule their `academics.course.terms_removing`
+# subscriber deletes by: everything of the course outside the terms it keeps. Each kind has the
+# texts `term_usage_<name>_<kind>` and `..._one` in the web app's messages (a test checks).
+TermUsageCount = Callable[[Ctx, str, list[str]], Awaitable[dict[str, int]]]
+
+
+_term_usage: dict[str, tuple[tuple[str, ...], TermUsageCount]] = {}
+
+
+def register_term_usage(name: str, kinds: tuple[str, ...], count: TermUsageCount) -> None:
+    """`count(ctx, course_id, kept_term_ids)` returns how many of each of `kinds` would go."""
+    _term_usage[name] = (kinds, count)
+
+
+def term_usage_kinds() -> list[str]:
+    return [f"{name}.{kind}" for name, (kinds, _) in sorted(_term_usage.items()) for kind in kinds]
+
+
+async def term_usage(ctx: Ctx, course_id: str, kept_term_ids: list[str]) -> list[TermUsage]:
+    out: list[TermUsage] = []
+    for name, (kinds, count) in sorted(_term_usage.items()):
+        counts = await count(ctx, course_id, kept_term_ids)
+        out += [TermUsage(kind=f"{name}.{k}", count=counts[k]) for k in kinds if counts.get(k)]
+    return out
+
+
+async def _sources(ctx: Ctx, course_ids: list[str]) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for name in sorted(_course_sources):
+        for course_id in await _course_sources[name](ctx, course_ids):
+            out.setdefault(course_id, []).append(name)
+    return out
+
+
+_NULLABLE_COURSE = {"code", "alias", "color", "description", "website_url"}
+
+
+async def update_course(ctx: Ctx, inp: CourseUpdateInput) -> Course:
+    course = await get_course_row(ctx, inp.course_id)
+    program = await get_program_row(ctx, course.program_id)
+    old_code = course.code
+    sent = inp.model_fields_set
+    if "code" in sent:
+        inp.code = (inp.code or "").strip() or None
+    if "title" in sent and inp.title is not None:
+        inp.title = inp.title.strip()
+    if "subject_code" in sent and inp.subject_code is not None:
+        inp.subject_code = inp.subject_code.strip().upper()
+    if inp.planned_terms is not None:
+        count = len((await course_links(ctx, [course.id])).get(course.id, set()))
+        check_planned(inp.planned_terms, count)
+    changed = apply_fields(course, inp, _NULLABLE_COURSE, exclude={"course_id"})
+    # A subject that was parsed from the old code follows the new code.
+    if (
+        "code" in changed
+        and "subject_code" not in sent
+        and course.subject_code == rules.parse_subject_code(old_code)
+    ):
+        subject = rules.parse_subject_code(course.code)
+        if subject != course.subject_code:
+            course.subject_code = subject
+            changed.append("subject_code")
+    if changed:
+        ensure_subject_color(program, course.subject_code)
+        course.updated_at = ctx.now
+        await ctx.db.flush()
+        await events.publish(
+            ctx,
+            "academics.course.updated",
+            {"course_id": course.id, "program_id": course.program_id, "fields": sorted(changed)},
+        )
+    return (await courses_out(ctx, program, [course]))[0]
+
+
+async def link_terms(ctx: Ctx, course: AcademicsCourse, added: set[str], removed: set[str]) -> None:
+    if removed:
+        await ctx.db.execute(
+            delete(AcademicsCourseTerm).where(
+                AcademicsCourseTerm.course_id == course.id,
+                AcademicsCourseTerm.term_id.in_(removed),
+            )
+        )
+    ctx.db.add_all(
+        AcademicsCourseTerm(course_id=course.id, term_id=t, user_id=ctx.user_id) for t in added
+    )
+    await ctx.db.flush()
+    order = [t.id for t in await program_terms(ctx, course.program_id)]
+    linked = (await course_links(ctx, [course.id])).get(course.id, set())
+    course.planned_terms = max(course.planned_terms, len(linked))
+    course.updated_at = ctx.now
+    term_ids = [t for t in order if t in linked]
+    if removed:
+        await announce_terms_removing(ctx, course.id, course.program_id, term_ids, removed)
+    await events.publish(
+        ctx,
+        "academics.course.terms_changed",
+        {
+            "course_id": course.id,
+            "program_id": course.program_id,
+            "term_ids": term_ids,
+            "added": [t for t in order if t in added],
+            "removed": sorted(removed),
+        },
+    )
+
+
+def check_planned(planned: int, terms: int) -> None:
+    """A course never spans fewer terms than it is in: refused, not quietly raised."""
+    if planned < terms:
+        raise AppError("academics.planned_terms_below_terms", 422, terms=terms)
+
+
+async def set_course_terms(
+    ctx: Ctx, course_id: str, term_ids: Sequence[str], planned: int | None = None
+) -> Course:
+    """The course's terms, and optionally how many it spans in all, in one save (M02 §3).
+    Without `planned`, the span stays, or grows to the number of terms when they are more."""
+    course = await get_course_row(ctx, course_id)
+    wanted = set(await validated_terms(ctx, course.program_id, term_ids, course.id))
+    current = (await course_links(ctx, [course.id])).get(course.id, set())
+    before = course.planned_terms
+    if planned is not None:
+        check_planned(planned, len(wanted))
+        course.planned_terms = planned
+    if wanted != current:
+        await link_terms(ctx, course, wanted - current, current - wanted)
+    elif course.planned_terms != before:
+        course.updated_at = ctx.now
+        await ctx.db.flush()
+        await events.publish(
+            ctx,
+            "academics.course.updated",
+            {"course_id": course.id, "program_id": course.program_id, "fields": ["planned_terms"]},
+        )
+    return await course_out(ctx, course)
+
+
+async def add_course_terms(ctx: Ctx, course_id: str, term_ids: Sequence[str]) -> Course:
+    """Only adds terms, so it never deletes: the write-only way to extend a course (a year-long
+    course's next term), apart from `set_course_terms`, which may remove."""
+    course = await get_course_row(ctx, course_id)
+    current = (await course_links(ctx, [course.id])).get(course.id, set())
+    wanted = set(await validated_terms(ctx, course.program_id, [*current, *term_ids], course.id))
+    if added := wanted - current:
+        await link_terms(ctx, course, added, set())
+    return await course_out(ctx, course)
+
+
+async def delete_course(ctx: Ctx, course_id: str) -> None:
+    course = await get_course_row(ctx, course_id)
+    order = [t.id for t in await program_terms(ctx, course.program_id)]
+    links = await course_links(ctx, [course.id])
+    await announce_course_deleting(ctx, course.id, course.program_id, links.get(course.id), order)
+    await ctx.db.delete(course)
+    await ctx.db.flush()

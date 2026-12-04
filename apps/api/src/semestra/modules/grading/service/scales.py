@@ -16,7 +16,7 @@ from semestra.modules.grading.schemas import (
     ScalePreset,
     ScaleUpdateInput,
 )
-from semestra.modules.grading.service.common import insert_ignore, program_courses, reject_nulls
+from semestra.modules.grading.service.common import insert_ignore, reject_nulls
 
 
 def _bands(rows: Sequence[Mapping[str, Any]]) -> list[engine.Band]:
@@ -132,7 +132,7 @@ async def update_scale(ctx: Ctx, inp: ScaleUpdateInput) -> GradingScale:
     row.bands = sorted(bands, key=lambda b: -b["min"])
     if max_points < row.max_points:
         # A target above the new maximum could no longer be set; drop the ones that now exceed it.
-        course_ids = [c.id for c in await program_courses(ctx, row.program_id)]
+        course_ids = [c.id for c in await academics.program_courses(ctx, row.program_id)]
         if course_ids:
             await ctx.db.execute(
                 update(models.GradingCourseResult)

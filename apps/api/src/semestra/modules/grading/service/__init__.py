@@ -34,7 +34,6 @@ from semestra.modules.grading.service.categories import (
     reorder_categories,
     update_category,
 )
-from semestra.modules.grading.service.common import program_courses
 from semestra.modules.grading.service.courses import (
     delete_course_data,
     delete_program_data,
@@ -86,7 +85,6 @@ __all__ = [
     "preview_assessments_delete",
     "preview_assessments_update",
     "preview_category_delete",
-    "program_courses",
     "program_grades",
     "reorder_categories",
     "scale_out",

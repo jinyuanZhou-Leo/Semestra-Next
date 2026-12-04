@@ -6,8 +6,6 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
-from semestra.modules.academics import service as academics
-from semestra.modules.academics.schemas import Course, CourseListInput
 
 
 async def insert_ignore(ctx: Ctx, model: type[Any], values: dict[str, Any]) -> bool:
@@ -27,17 +25,3 @@ def reject_nulls(inp: Any, fields: set[str]) -> None:
         raise AppError(
             "common.validation", 422, errors=[{"loc": [f], "code": "none_not_allowed"} for f in bad]
         )
-
-
-async def program_courses(ctx: Ctx, program_id: str, term_id: str | None = None) -> list[Course]:
-    """Every course of the Program, or of one term, through the academics service (500 a page)."""
-    courses: list[Course] = []
-    cursor: str | None = None
-    while True:
-        page = await academics.list_courses(
-            ctx, CourseListInput(program_id=program_id, term_id=term_id, cursor=cursor, limit=500)
-        )
-        courses.extend(page.items)
-        if page.next_cursor is None:
-            return courses
-        cursor = page.next_cursor

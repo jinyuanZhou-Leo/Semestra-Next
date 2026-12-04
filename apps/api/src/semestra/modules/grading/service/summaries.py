@@ -6,8 +6,8 @@ from sqlalchemy import select
 
 from semestra.core.context import Ctx
 from semestra.modules.academics import service as academics
-from semestra.modules.academics.models import AcademicsProgram
-from semestra.modules.academics.schemas import Course, Term
+from semestra.modules.academics.models import AcademicsProgram, AcademicsTerm
+from semestra.modules.academics.schemas import Course
 from semestra.modules.grading import engine, models
 from semestra.modules.grading.schemas import (
     CourseGrade,
@@ -20,7 +20,6 @@ from semestra.modules.grading.schemas import (
     TermSimulateInput,
 )
 from semestra.modules.grading.service.assessments import assessment_rows
-from semestra.modules.grading.service.common import program_courses
 from semestra.modules.grading.service.gradebook import course_input, engine_items
 from semestra.modules.grading.service.scales import get_scale_row, scale_of
 from semestra.modules.settings import service as settings_service
@@ -31,7 +30,7 @@ class _ProgramState:
     program: AcademicsProgram
     scale_row: models.GradingScale
     scale: engine.Scale
-    terms: list[Term]
+    terms: list[AcademicsTerm]
     courses: list[Course]
     results: dict[str, models.GradingCourseResult]
     items: dict[str, tuple[engine.Item, ...]]
@@ -48,7 +47,7 @@ class _ProgramState:
 async def _load_program(ctx: Ctx, program_id: str) -> _ProgramState:
     program = await academics.get_program_row(ctx, program_id)
     scale_row = await get_scale_row(ctx, program_id)
-    courses = await program_courses(ctx, program_id)
+    courses = await academics.program_courses(ctx, program_id)
     ids = [c.id for c in courses]
     results: dict[str, models.GradingCourseResult] = {}
     if ids:
@@ -66,7 +65,7 @@ async def _load_program(ctx: Ctx, program_id: str) -> _ProgramState:
         program=program,
         scale_row=scale_row,
         scale=scale_of(scale_row),
-        terms=await academics.list_terms(ctx, program_id),
+        terms=await academics.program_terms(ctx, program_id),
         courses=courses,
         results=results,
         items={cid: engine_items(rows) for cid, rows in assessments.items()},
@@ -129,7 +128,7 @@ async def term_grades(ctx: Ctx, term_id: str, include_in_progress: bool | None) 
     graded = _grade_all(state, await _counts_in_progress(ctx, term.program_id, include_in_progress))
     rule = state.attribution
     aggregate = engine.term_aggregate(graded, term_id, rule)
-    order = [c.id for c in await program_courses(ctx, term.program_id, term_id)]
+    order = [c.id for c in await academics.program_courses(ctx, term.program_id, term_id)]
     by_course = {g.course.course_id: g for g in graded}
     courses = {c.id: c for c in state.courses}
     rows = [

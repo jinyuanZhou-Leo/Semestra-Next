@@ -39,7 +39,7 @@ from semestra.modules.grading.schemas import (
     UpcomingInput,
 )
 from semestra.modules.grading.service.categories import get_category
-from semestra.modules.grading.service.common import program_courses, reject_nulls
+from semestra.modules.grading.service.common import reject_nulls
 from semestra.modules.grading.service.courses import course_and_program, ensure_course_setup
 
 END_OF_DAY = time(23, 59)
@@ -658,7 +658,7 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
         )
         for pid in program_ids:
             program = await academics.get_program_row(ctx, pid)
-            all_courses = await program_courses(ctx, program.id)
+            all_courses = await academics.program_courses(ctx, program.id)
             names |= {c.id: (c.code, c.title) for c in all_courses}
             zones |= dict.fromkeys((c.id for c in all_courses), program.timezone)
             term_id = await _current_term_id(ctx, program)
@@ -732,7 +732,7 @@ async def upcoming_assessments(ctx: Ctx, inp: UpcomingInput) -> UpcomingAssessme
     is not upcoming (and whether it was handed in is its to-do's business)."""
     program = await academics.get_program_row(ctx, inp.program_id)
     tz = ZoneInfo(program.timezone)
-    allowed = {c.id for c in await program_courses(ctx, program.id, inp.term_id)}
+    allowed = {c.id for c in await academics.program_courses(ctx, program.id, inp.term_id)}
     wanted = [inp.course_id] if inp.course_id is not None else sorted(allowed)
     wanted = [c for c in wanted if c in allowed]
     if not wanted:

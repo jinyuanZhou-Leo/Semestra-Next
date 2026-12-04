@@ -592,24 +592,18 @@ def _cumulative_parts(
     graded: Sequence[GradedCourse],
     terms_so_far: Sequence[str],
     rule: YearAttribution,
-    *,
-    last: bool = False,
 ) -> list[tuple[GradedCourse, float]]:
     """Each course once, with the credits that landed in the terms so far.
 
     A course whose credits have all landed counts with exactly its own credits, and courses keep
     the order of `program_aggregate`, so the last cumulative GPA is the Program GPA to the last
     decimal (summing split credits term by term drifts in float and can flip the rounding).
-    A course without terms belongs to no term, so it joins at the `last` one only.
+    Every course has at least one term (M02 §2: `academics.course_requires_term`).
     """
     done = set(terms_so_far)
     parts: list[tuple[GradedCourse, float]] = []
     for g in graded:
         landed = attribute_credits(g.course.credits, g.course.term_ids, rule)
-        if not landed:
-            if last:
-                parts.append((g, g.course.credits))
-            continue
         if done.issuperset(landed):
             parts.append((g, g.course.credits))
         else:
@@ -634,9 +628,7 @@ def program_series(
     points: list[TermPoint] = []
     for k, term_id in enumerate(term_order):
         term_parts = _term_parts(graded, term_id, rule)
-        cumulative = _aggregate(
-            _cumulative_parts(graded, term_order[: k + 1], rule, last=k == len(term_order) - 1)
-        )
+        cumulative = _aggregate(_cumulative_parts(graded, term_order[: k + 1], rule))
         points.append(
             TermPoint(term_id, _aggregate(term_parts), cumulative.gpa, cumulative.credits_counted)
         )

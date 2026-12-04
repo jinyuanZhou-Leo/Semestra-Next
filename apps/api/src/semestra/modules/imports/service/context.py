@@ -7,7 +7,6 @@ from typing import Any
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
 from semestra.modules.academics import service as academics
-from semestra.modules.academics.schemas import CourseListInput
 from semestra.modules.grading import service as grading
 from semestra.modules.imports import build, dates, deps
 from semestra.modules.imports.models import ImportsItem, ImportsSession
@@ -58,11 +57,6 @@ async def term_dates_of(ctx: Ctx, term: Any) -> dates.TermDates:
     )
 
 
-async def _program_courses(ctx: Ctx, program_id: str) -> list[Any]:
-    page = await academics.list_courses(ctx, CourseListInput(program_id=program_id, limit=500))
-    return page.items
-
-
 async def _existing_assessments(
     ctx: Ctx, course_ids: Sequence[str]
 ) -> dict[str, dict[str, ExistingAssessment]]:
@@ -91,7 +85,7 @@ async def _existing_assessments(
 
 async def build_context(ctx: Ctx, row: ImportsSession) -> build.BuildContext:
     target = target_of(row)
-    courses = await _program_courses(ctx, row.program_id)
+    courses = await academics.program_courses(ctx, row.program_id)
     existing = [
         build.ExistingCourse(
             id=c.id,

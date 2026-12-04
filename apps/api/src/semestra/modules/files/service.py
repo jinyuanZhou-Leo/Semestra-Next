@@ -16,7 +16,6 @@ from semestra.core.events import events
 from semestra.core.jobs import CoreJob, enqueue, withdraw
 from semestra.core.storage import delete_after_commit
 from semestra.modules import ai
-from semestra.modules.academics import service as academics
 from semestra.modules.files import content, indexing
 from semestra.modules.files.models import (
     FilesChunk,
@@ -394,20 +393,3 @@ async def purge_course(ctx: Ctx, course_id: str) -> None:
             FilesFolder.user_id == ctx.user_id, FilesFolder.course_id == course_id
         )
     )
-
-
-async def program_course_ids(ctx: Ctx, program_id: str, term_id: str | None = None) -> list[str]:
-    """Ids of the Program's courses (of one term if given), through M02's list."""
-    from semestra.modules.academics.schemas import CourseListInput
-
-    ids: list[str] = []
-    cursor: str | None = None
-    while True:
-        page = await academics.list_courses(
-            ctx,
-            CourseListInput(program_id=program_id, term_id=term_id, cursor=cursor, limit=500),
-        )
-        ids += [c.id for c in page.items]
-        cursor = page.next_cursor
-        if cursor is None:
-            return ids
