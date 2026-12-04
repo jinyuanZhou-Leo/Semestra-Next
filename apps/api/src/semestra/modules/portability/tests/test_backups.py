@@ -485,7 +485,8 @@ async def test_a_hand_entered_grade_of_an_older_backup_becomes_the_final_grade(
                 )
             )
         ).all()
-    assert finals and set(finals) == {88.0}
+    assert finals
+    assert set(finals) == {88.0}
 
 
 async def test_merge_into_the_same_account_renames_and_selects_programs(

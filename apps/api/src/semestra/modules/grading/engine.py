@@ -136,7 +136,7 @@ def scale_pass_line(scale: Scale) -> float:
     return min((b.min for b in passing), default=50.0)
 
 
-def pass_line(course: "CourseInput", scale: Scale) -> float:
+def pass_line(course: CourseInput, scale: Scale) -> float:
     """The lowest percentage that passes the course: its own line, else the scale's."""
     return course.pass_threshold if course.pass_threshold is not None else scale_pass_line(scale)
 
