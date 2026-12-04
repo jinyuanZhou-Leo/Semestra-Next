@@ -195,7 +195,9 @@ async def _shown(
         records = [v for v in value if isinstance(v, dict)]  # pyright: ignore[reportUnknownVariableType]
         keys = {str(k) for r in records for k in r if str(k).endswith("_id")}  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
         differ = frozenset(
-            k for k in keys if len({repr(r.get(k)) for r in records}) > 1  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+            k
+            for k in keys
+            if len({repr(r.get(k)) for r in records}) > 1  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
         )
         items = [await _shown(ctx, capability, v, args, differ, named) for v in value]  # pyright: ignore[reportUnknownVariableType]
         kept_items = [v for v in items if v is not None]

@@ -319,8 +319,7 @@ export function ChangeList({
       : { ...change, after: withoutDefaults(change.after, root.properties?.[change.field], root) },
   )
   const lists = shown.filter(
-    (change) =>
-      !('before' in change) && !PHRASED.has(change.field) && isRecordList(change.after),
+    (change) => !('before' in change) && !PHRASED.has(change.field) && isRecordList(change.after),
   )
   const rows = shown.filter((change) => !lists.includes(change))
   const arrows = rows.some((change) => 'before' in change)

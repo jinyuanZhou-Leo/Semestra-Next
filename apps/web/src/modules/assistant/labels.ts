@@ -149,7 +149,9 @@ export function recordName(record: Record<string, unknown>): string {
     .filter(([key, value]) => isName(key) && typeof value === 'string' && value.trim())
     .map(([key, value]) => stringText(value as string, key))
   const distinct = [...new Set(names)]
-  return distinct.filter((name) => !distinct.some((other) => other !== name && other.includes(name))).join(' · ')
+  return distinct
+    .filter((name) => !distinct.some((other) => other !== name && other.includes(name)))
+    .join(' · ')
 }
 
 /** What a record says besides its name, one part each: a time, then its other fields. Lists
@@ -186,7 +188,9 @@ export function recordDetails(record: Record<string, unknown>): string[] {
 }
 
 /** A record's lists of records (a section's times): field, then the records. */
-export function recordLists(record: Record<string, unknown>): [string, Record<string, unknown>[]][] {
+export function recordLists(
+  record: Record<string, unknown>,
+): [string, Record<string, unknown>[]][] {
   return Object.entries(record).filter((entry): entry is [string, Record<string, unknown>[]] =>
     isRecordList(entry[1]),
   )

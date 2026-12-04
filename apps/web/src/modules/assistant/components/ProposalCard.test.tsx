@@ -133,3 +133,91 @@ test('a routine given full access says so in red, with what it means', () => {
   expect(screen.getByText('Full access')).toHaveClass('text-destructive')
   expect(screen.getByText(/can change and delete your data without asking/)).toBeInTheDocument()
 })
+
+test('new records are rows: name, then what each says, its times one per line', () => {
+  const sections = {
+    properties: { sections: { type: 'array', items: { $ref: '#/$defs/NewSection' } } },
+    $defs: {
+      NewSection: {
+        properties: {
+          meetings: { type: 'array', items: { $ref: '#/$defs/NewMeeting' } },
+        },
+      },
+      NewMeeting: { properties: { enabled: { type: 'boolean', default: true } } },
+    },
+  }
+  render(
+    <ProposalChanges
+      proposal={{
+        ...proposal({
+          changes: [
+            {
+              field: 'sections',
+              after: [
+                {
+                  type_code: 'LEC',
+                  section_code: 'LEC0101',
+                  instructor: 'B. Wang',
+                  meetings: [
+                    {
+                      weekday: 2,
+                      start_time: '17:00',
+                      end_time: '18:00',
+                      location: 'SF 1101',
+                      enabled: true,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+        input_schema: sections,
+      }}
+    />,
+  )
+  const row = screen.getByRole('listitem')
+  expect(row).toHaveTextContent('LEC0101')
+  expect(row).not.toHaveTextContent('LEC ')
+  expect(row).toHaveTextContent('Instructor B. Wang')
+  // The default ("shown in the calendar") says nothing and is left out.
+  expect(row).toHaveTextContent(/^LEC0101Instructor B\. WangTue 5:00\sPM–6:00\sPM\s·\sSF 1101$/u)
+})
+
+test('a task to create shows its priority as marks and its due moment as one', () => {
+  render(
+    <ProposalChanges
+      proposal={proposal({
+        changes: [
+          {
+            field: 'items',
+            after: [
+              { title: 'Lab report', due_date: '2026-12-09', due_time: '23:59', priority: 'high' },
+            ],
+          },
+        ],
+      })}
+    />,
+  )
+  const row = screen.getByRole('listitem')
+  expect(row).toHaveTextContent('Lab report')
+  expect(row).toHaveTextContent('!!!')
+  expect(row).not.toHaveTextContent('high')
+  expect(row).toHaveTextContent(/Due Dec 9, 2026 11:59\s?PM/u)
+})
+
+test('before → after rows keep their arrows in one column', () => {
+  render(
+    <ProposalChanges
+      proposal={proposal({
+        changes: [
+          { field: 'title', before: 'Lab', after: 'Lab report' },
+          { field: 'note', after: 'Bring a calculator' },
+        ],
+      })}
+    />,
+  )
+  expect(screen.getAllByLabelText('becomes')).toHaveLength(1)
+  // A row without a before value spans the before and arrow columns.
+  expect(screen.getByText('Bring a calculator')).toHaveClass('col-span-3')
+})

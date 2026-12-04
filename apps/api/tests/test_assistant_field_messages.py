@@ -39,6 +39,8 @@ def test_every_shown_argument_has_a_name() -> None:
     for cap in registry.list():
         if cap.effect == "read" or "agent" not in cap.expose or cap.preview is not None:
             continue
+        if "._template" in cap.handler.__module__:
+            continue  # the module templates, registered by their own tests
         schema = cap.input_model.model_json_schema()
         names |= _names(schema, schema, frozenset())
     assert "meetings" in names
