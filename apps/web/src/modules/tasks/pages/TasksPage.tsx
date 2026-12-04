@@ -356,8 +356,14 @@ export default function TasksPage({ scope }: PageProps) {
           actions={actions}
         />
       )}
-      <section ref={listRef} className="flex min-w-0 flex-1 flex-col gap-3" aria-label={title}>
-        <div className={cn(PAGE_TOOLBAR, 'justify-between')}>
+      {/* Rows pad their text by 8px for their hover, so the column reaches 8px past the content
+          edge on both sides and the toolbar pads by the same: text lines up with other pages. */}
+      <section
+        ref={listRef}
+        className="-mx-2 flex min-w-0 flex-1 flex-col gap-3"
+        aria-label={title}
+      >
+        <div className={cn(PAGE_TOOLBAR, 'justify-between px-2')}>
           {courseId ? (
             <ToggleGroup
               size="sm"
