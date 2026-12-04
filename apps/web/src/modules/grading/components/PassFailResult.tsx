@@ -29,7 +29,7 @@ export function PassFailResult({
         ? [CircleX, m.grading_fail(), 'text-destructive']
         : [CircleDashed, m.grading_pass_fail_pending(), 'text-muted-foreground']
   return (
-    <span className={cn('inline-flex items-center gap-1.5', tone, className)}>
+    <span className={cn('inline-flex items-center', tone, className)}>
       <Concealed before={<Icon aria-hidden className="mr-1.5 inline size-[0.9em]" />}>
         {label}
       </Concealed>

@@ -111,15 +111,21 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
                         basis: result.basis,
                         final_override_percentage: result.final_override_percentage,
                       }
-              patch({ basis })
-              if (before) {
-                toast(
-                  result.basis === 'pass_fail'
-                    ? m.grading_official_result_removed()
-                    : m.grading_official_removed(),
-                  { action: { label: m.common_undo(), onClick: () => patch(before) } },
-                )
-              }
+              update.mutate(
+                { path: { course_id: gradebook.course_id }, body: { basis } },
+                {
+                  // Only once it is done: a failed switch removed nothing.
+                  onSuccess: () => {
+                    if (!before) return
+                    toast(
+                      result.basis === 'pass_fail'
+                        ? m.grading_official_result_removed()
+                        : m.grading_official_removed(),
+                      { action: { label: m.common_undo(), onClick: () => patch(before) } },
+                    )
+                  },
+                },
+              )
             }}
           />
         </SettingRow>
