@@ -27,20 +27,31 @@ def test_deadlines_and_all_day_events_keep_the_days_they_read_as(tmp_path: Path)
     db.execute(
         "INSERT INTO academics_courses (id, program_id, title, subject_code, credits, "
         "include_in_gpa, instructors, planned_terms, sort_order, user_id, created_at, updated_at) "
-        "VALUES ('c', 'p', 'C', 'MAT', 0.5, 1, '[]', 1, 0, 'u', '2026-01-01', '2026-01-01')"
+        "VALUES ('c', 'p', 'C', 'MAT', 0.5, 1, '[]', 1, 0, 'u', '2026-01-01', '2026-01-01'), "
+        "('cq', 'q', 'C', 'MAT', 0.5, 1, '[]', 1, 0, 'u', '2026-01-01', '2026-01-01')"
     )
     # Nov 20 by the end of the day (23:59 Toronto), and Nov 20 at 10:00 Toronto.
-    for aid, due, has_time in (
-        ("day", "2026-11-21 04:59:00.000000", 0),
-        ("timed", "2026-11-20 15:00:00.000000", 1),
-        ("none", None, 0),
+    # In Shanghai since, the same Nov 20 by the end of the day reads as Nov 21; its to-do kept
+    # Nov 20, the day shown there, and the deadline takes it.
+    for aid, course, due, has_time in (
+        ("day", "c", "2026-11-21 04:59:00.000000", 0),
+        ("timed", "c", "2026-11-20 15:00:00.000000", 1),
+        ("none", "c", None, 0),
+        ("east", "cq", "2026-11-21 04:59:00.000000", 0),
+        ("east_alone", "cq", "2026-11-21 04:59:00.000000", 0),
     ):
         db.execute(
             "INSERT INTO grading_assessments (id, course_id, title, due_at, due_has_time, weight, "
             "dropped, position, user_id, created_at, updated_at) VALUES "
-            "(?, 'c', 'A', ?, ?, 0, 0, 0, 'u', '2026-01-01', '2026-01-01')",
-            (aid, due, has_time),
+            "(?, ?, 'A', ?, ?, 0, 0, 0, 'u', '2026-01-01', '2026-01-01')",
+            (aid, course, due, has_time),
         )
+    db.execute(
+        "INSERT INTO tasks_items (id, program_id, course_id, title, notes, priority, flagged, "
+        "position, assessment_id, due_date, user_id, created_at, updated_at) VALUES "
+        "('t', 'q', 'cq', 'A', '', 'none', 0, 0, 'east', '2026-11-20', 'u', '2026-01-01', "
+        "'2026-01-01')"
+    )
     # Reading week, Feb 16 to 20: from midnight Toronto to the midnight after the 20th. Each
     # all-day event keeps the days it showed: as many as it lasts, from the day it starts in the
     # Program's zone of now, whether it was made in that zone or another.
@@ -90,6 +101,7 @@ def test_deadlines_and_all_day_events_keep_the_days_they_read_as(tmp_path: Path)
     assert dues["timed"][0] == "2026-11-20"
     assert dues["timed"][1].startswith("10:00:00")
     assert dues["none"] == (None, None)
+    assert (dues["east"], dues["east_alone"]) == (("2026-11-20", None), ("2026-11-21", None))
     spans = {
         r[0]: r[1:]
         for r in db.execute(
@@ -152,3 +164,30 @@ def test_older_backups_read_all_day_events_as_the_migration():
         "east": ("2026-02-16", "2026-02-20"),
         "west": ("2026-02-15", "2026-02-19"),
     }
+
+
+def test_older_backups_read_date_only_deadlines_as_the_migration():
+    from dataclasses import dataclass
+    from typing import Any
+
+    from semestra.modules.grading import portability
+
+    @dataclass
+    class Archive:
+        payloads: dict[str, Any]
+
+        def payload(self, module: str) -> Any:
+            return self.payloads.get(module)
+
+    academics = {
+        "programs": [{"id": "q", "timezone": "Asia/Shanghai"}],
+        "courses": [{"id": "cq", "program_id": "q"}],
+    }
+    tasks = {"items": [{"id": "t", "assessment_id": "east", "due_date": "2026-11-20"}]}
+    due = {"course_id": "cq", "due_at": "2026-11-21T04:59:00+00:00", "due_has_time": False}
+    grading = {"assessments": [{"id": "east", **due}, {"id": "east_alone", **due}]}
+    read = portability._0095(grading, Archive({"academics": academics, "tasks": tasks}))  # pyright: ignore[reportPrivateUsage, reportArgumentType]
+    assert [(a["due_date"], a["due_time"]) for a in read["assessments"]] == [
+        ("2026-11-20", None),
+        ("2026-11-21", None),
+    ]

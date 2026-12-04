@@ -4,7 +4,9 @@ An assessment's deadline was a moment (`due_at`, with `due_has_time` false for a
 stored as 23:59 of that day); it is now a date and an optional time in its Program's zone
 (`due_date`, `due_time`), like a to-do's. An all-day event spanned the moments of its local
 midnights; it now keeps its first and last day (`start_date`, `end_date`), and its moments are
-null. Both are read once in each Program's zone of now.
+null. Both are read once in each Program's zone of now, except a date-only deadline that has a
+to-do: the to-do kept the day it was made with, which is the day the user saw there before a
+change of the Program's zone moved the deadline's moment, so the deadline takes that day.
 
 The import record of an assessment taken from a learning platform notes the zone its due date
 was read in (`snapshot.zone`), as a to-do's does, so a later change of the Program's zone is
@@ -58,6 +60,11 @@ events = sa.table(
     sa.column("end_at", DT),
     sa.column("start_date", sa.Date),
     sa.column("end_date", sa.Date),
+)
+tasks = sa.table(
+    "tasks_items",
+    sa.column("assessment_id", sa.String),
+    sa.column("due_date", sa.Date),
 )
 links = sa.table(
     "lms_course_links", sa.column("id", sa.String), sa.column("program_id", sa.String)
@@ -120,13 +127,19 @@ def upgrade() -> None:
             assessments.c.id, assessments.c.course_id, assessments.c.due_at, assessments.c.due_has_time
         ).where(assessments.c.due_at.is_not(None))
     ).all()
+    todo_day = dict(
+        conn.execute(
+            sa.select(tasks.c.assessment_id, sa.func.min(tasks.c.due_date))
+            .where(tasks.c.assessment_id.is_not(None), tasks.c.due_date.is_not(None))
+            .group_by(tasks.c.assessment_id)
+        ).all()
+    )
     for aid, course_id, due_at, has_time in dated:
         local = due_at.astimezone(course_zone.get(course_id, ZoneInfo("UTC")))
         clock = local.time().replace(second=0, microsecond=0, tzinfo=None) if has_time else None
+        day = local.date() if has_time else todo_day.get(aid, local.date())
         conn.execute(
-            assessments.update()
-            .where(assessments.c.id == aid)
-            .values(due_date=local.date(), due_time=clock)
+            assessments.update().where(assessments.c.id == aid).values(due_date=day, due_time=clock)
         )
     with op.batch_alter_table("grading_assessments") as batch:
         batch.drop_index("ix_grading_assessments_user_due")
