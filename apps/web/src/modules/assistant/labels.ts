@@ -140,7 +140,7 @@ const SHAPED = new Set([
 ])
 
 /** Fields whose value says what it is, shown without their name. */
-const SELF_EVIDENT = new Set(['location', 'recurrence', 'color', 'repeat'])
+const SELF_EVIDENT = new Set(['location', 'recurrence', 'color', 'repeat', 'weeks'])
 
 /** A record's name: its name fields, without one that another already contains ("LEC" in
  * "LEC0101"). */
