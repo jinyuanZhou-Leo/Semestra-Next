@@ -6,7 +6,7 @@ import { m } from '@/paraglide/messages'
 import { categoryColor, percentText } from '../display'
 import type { WhatIf } from '../whatif'
 import { ConcealedChart, GpaValue, PercentValue, useHideGrades } from './GradeValue'
-import { passOutlook } from './PassFailResult'
+import { PassOutlook } from './PassFailResult'
 
 type Row = {
   id: string
@@ -151,7 +151,9 @@ export function ForecastCard({
       <div className="mt-1 flex items-baseline gap-2">
         <PercentValue value={value} animated className="text-2xl font-semibold tabular-nums" />
         {passFail ? (
-          <span className="text-sm text-muted-foreground">{passOutlook(s.forecast_passes)}</span>
+          <span className="text-sm text-muted-foreground">
+            <PassOutlook passes={s.forecast_passes} />
+          </span>
         ) : (
           <span className="flex items-baseline gap-1 text-sm font-semibold tabular-nums">
             {hideGrades ? (

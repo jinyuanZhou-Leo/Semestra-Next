@@ -13,7 +13,6 @@ import { omitKey } from '@/lib/omit'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
@@ -26,7 +25,8 @@ import { useCourses } from '@/modules/academics/queries'
 import { GpaValue, HideGrades, PercentValue, useHideGrades } from '../components/GradeValue'
 import { GradeTableCard, PlanBar } from '../components/GradeTableCard'
 import { InlineInput } from '../components/InlineInput'
-import { TermComposition, courseStatusLabel } from '../components/TermComposition'
+import { CourseStatusBadge } from '../components/PassFailResult'
+import { TermComposition } from '../components/TermComposition'
 import { TermTargetCard } from '../components/TermTargetCard'
 import { parseScore } from '../score'
 import { useTermGrades } from '../queries'
@@ -173,11 +173,7 @@ const courseColumns = column.columns([
   column.accessor((c) => c.status, {
     id: 'status',
     header: () => m.grading_status(),
-    cell: ({ row }) => (
-      <Badge variant={row.original.status === 'failed' ? 'destructive' : 'secondary'}>
-        {courseStatusLabel(row.original.status)}
-      </Badge>
-    ),
+    cell: ({ row }) => <CourseStatusBadge status={row.original.status} />,
   }),
   column.accessor((c) => c.percentage ?? c.current_percentage ?? -1, {
     id: 'percentage',
