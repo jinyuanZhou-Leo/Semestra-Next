@@ -133,7 +133,9 @@ export function CompositionRing<T extends RingSlice>({
           />
         </PieChart>
       </ChartContainer>
-      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+      {/* Only the figures take the pointer, so the ring around them keeps its tooltips and a
+          hidden grade in the middle can still be revealed. */}
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center *:pointer-events-auto">
         {children}
       </div>
     </div>

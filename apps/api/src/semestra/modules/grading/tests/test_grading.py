@@ -283,16 +283,46 @@ async def test_final_grade_override_and_pass_fail(api: Api):
     await api.call("PATCH", f"/courses/{cid}/grade", json={"final_override_percentage": None})
     assert (await api.gradebook(cid))["summary"]["final_percentage"] == 79.5
 
+    # Pass/fail keeps the gradebook: its percentage against the pass line (the scale's, 50).
     await api.call("PATCH", f"/courses/{cid}/grade", json={"basis": "pass_fail"})
     summary = (await api.gradebook(cid))["summary"]
-    assert (summary["status"], summary["final_percentage"]) == ("in_progress", None)
+    assert (summary["status"], summary["final_percentage"], summary["final_points"]) == (
+        "passed", 79.5, None
+    )  # fmt: skip
+    assert summary["pass_threshold"] == 50
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"pass_threshold": 85})
+    assert (await api.gradebook(cid))["summary"]["status"] == "failed"
+    # The official result wins over the gradebook.
     await api.call("PATCH", f"/courses/{cid}/grade", json={"pass_fail_result": "pass"})
     assert (await api.gradebook(cid))["summary"]["status"] == "passed"
+    await api.call(
+        "PATCH",
+        f"/courses/{cid}/grade",
+        json={"pass_fail_result": None, "gradebook_enabled": False},
+    )
+    summary = (await api.gradebook(cid))["summary"]
+    assert (summary["status"], summary["final_percentage"]) == ("in_progress", None)
 
     r = await api.call("PATCH", f"/courses/{cid}/grade", 422, json={"target_points": 4.5})
     assert r["error"]["code"] == "grading.points_invalid"
     await api.call("PATCH", f"/courses/{cid}/grade", 422, json={"basis": None})
     await api.call("PATCH", f"/courses/{cid}/grade", 422, json={"pass_fail_result": "maybe"})
+
+
+async def test_pass_fail_course_forecasts_against_its_pass_line(api: Api):
+    _, course = await one_course(api)
+    cid = course["id"]
+    await api.assessment(cid, "Midterm", 40, score_percentage=40)
+    await api.assessment(cid, "Final", 60)
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"basis": "pass_fail"})
+    summary = (await api.gradebook(cid))["summary"]
+    # 50 needs 16 more points from the final's 60: an average of 56.7.
+    assert (summary["status"], summary["target_percentage"]) == ("in_progress", 50)
+    assert (summary["required_average"], summary["reachable"]) == (56.667, True)
+    assert (summary["current_percentage"], summary["current_points"]) == (40, None)
+    terms = await api.call("GET", f"/terms/{course['term_ids'][0]}/grade-summary")
+    row = next(c for c in terms["courses"] if c["course_id"] == cid)
+    assert (row["status"], row["counts_in_gpa"]) == ("in_progress", False)
 
 
 async def test_course_without_a_gradebook_takes_a_final_grade_directly(api: Api):

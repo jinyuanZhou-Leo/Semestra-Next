@@ -16,6 +16,9 @@ import {
 } from '@/ui/dialog'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
+import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
+import { SEGMENT, SEGMENTED } from '@/lib/segmented'
+import { cn } from '@/lib/utils'
 import { invalidateGrading } from '../queries'
 import { parseDecimal } from '../score'
 
@@ -33,14 +36,30 @@ export function OfficialGradeDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>{m.grading_official_grade()}</DialogTitle>
-          <DialogDescription>{m.grading_official_hint()}</DialogDescription>
+          <DialogTitle>
+            {result.basis === 'pass_fail'
+              ? m.grading_official_result()
+              : m.grading_official_grade()}
+          </DialogTitle>
+          <DialogDescription>
+            {result.basis === 'pass_fail'
+              ? m.grading_official_result_hint()
+              : m.grading_official_hint()}
+          </DialogDescription>
         </DialogHeader>
-        <OfficialGradeForm
-          key={`${result.final_override_percentage ?? ''}-${String(open)}`}
-          result={result}
-          onDone={() => onOpenChange(false)}
-        />
+        {result.basis === 'pass_fail' ? (
+          <OfficialResultForm
+            key={`${result.pass_fail_result ?? ''}-${String(open)}`}
+            result={result}
+            onDone={() => onOpenChange(false)}
+          />
+        ) : (
+          <OfficialGradeForm
+            key={`${result.final_override_percentage ?? ''}-${String(open)}`}
+            result={result}
+            onDone={() => onOpenChange(false)}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )
@@ -90,6 +109,53 @@ function OfficialGradeForm({ result, onDone }: { result: CourseResult; onDone: (
             <FieldError id={`${id}-official-error`}>{m.grading_official_invalid()}</FieldError>
           ) : null}
         </Field>
+        <DialogFooter>
+          <DialogClose
+            render={<Button type="button" variant="outline" disabled={update.isPending} />}
+          >
+            {m.common_cancel()}
+          </DialogClose>
+          <Button type="submit" disabled={update.isPending}>
+            {update.isPending ? m.common_saving() : m.common_save()}
+          </Button>
+        </DialogFooter>
+      </FieldGroup>
+    </form>
+  )
+}
+
+/** A pass/fail course's official result, which replaces what its gradebook adds up to. */
+function OfficialResultForm({ result, onDone }: { result: CourseResult; onDone: () => void }) {
+  const queryClient = useQueryClient()
+  const [value, setValue] = useState<'pass' | 'fail'>(result.pass_fail_result ?? 'pass')
+  const update = useMutation({
+    ...gradingCourseResultUpdateMutation(),
+    onError: toastError,
+    onSuccess: async () => {
+      await invalidateGrading(queryClient)
+      onDone()
+    },
+  })
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    update.mutate({ path: { course_id: result.course_id }, body: { pass_fail_result: value } })
+  }
+  return (
+    <form onSubmit={submit}>
+      <FieldGroup>
+        <ToggleGroup
+          aria-label={m.grading_official_result()}
+          className={cn(SEGMENTED, 'w-full')}
+          value={[value]}
+          onValueChange={([next]) => next && setValue(next as 'pass' | 'fail')}
+        >
+          <ToggleGroupItem value="pass" className={cn(SEGMENT, 'flex-1')}>
+            {m.grading_pass()}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="fail" className={cn(SEGMENT, 'flex-1')}>
+            {m.grading_fail()}
+          </ToggleGroupItem>
+        </ToggleGroup>
         <DialogFooter>
           <DialogClose
             render={<Button type="button" variant="outline" disabled={update.isPending} />}

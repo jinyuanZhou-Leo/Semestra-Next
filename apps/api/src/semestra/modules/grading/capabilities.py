@@ -60,14 +60,14 @@ _ASSESSMENT_FIELDS = (
 )  # fmt: skip
 _RESULT_FIELDS = (
     "basis", "manual_percentage", "final_override_percentage", "pass_fail_result",
-    "target_points", "forecast_model", "gradebook_enabled",
+    "pass_threshold", "target_points", "forecast_model", "gradebook_enabled",
 )  # fmt: skip
 _SUMMARY_FIELDS = (
     "status", "weight_total", "weight_gap", "weights_ok", "graded_count", "remaining_count",
     "graded_weight", "remaining_weight", "locked_contribution", "current_percentage",
     "current_points", "current_letter", "final_percentage", "final_points", "final_letter",
     "final_source", "overridden", "forecast_percentage", "forecast_points", "forecast_letter",
-    "target_points", "target_percentage", "required_average", "reachable",
+    "target_points", "target_percentage", "required_average", "reachable", "pass_threshold",
 )  # fmt: skip
 
 # --- scale ----------------------------------------------------------------------------------
@@ -172,7 +172,8 @@ async def gradebook_get(ctx: Ctx, inp: CourseRef) -> Gradebook:
     summary="Change how a course is graded: official final grade, target, pass/fail, forecast.",
     description="""Use to enter the official final grade (`final_override_percentage`, which wins
 over the calculated one; null clears it), set the target in grade points, switch a course to
-pass/fail, or enter a final grade for a course without a gradebook (`manual_percentage` with
+pass/fail (with the percentage that passes it, `pass_threshold`; its official result is
+`pass_fail_result`), or enter a final grade for a course without a gradebook (`manual_percentage` with
 `gradebook_enabled: false`). To record the score of one assessment use
 grading.assessment.update.""",
     effect="write",

@@ -172,6 +172,7 @@ export function TermTargetCard({
                 type="category"
                 dataKey="name"
                 width={84}
+                interval={0}
                 tickLine={false}
                 axisLine={false}
                 tick={{ fontSize: 12 }}

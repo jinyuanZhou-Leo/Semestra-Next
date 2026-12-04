@@ -129,6 +129,23 @@ def letter_for(scale: Scale, percentage: float) -> str | None:
     return band_for(scale, percentage).letter
 
 
+def scale_pass_line(scale: Scale) -> float:
+    """Where the scale starts giving grade points: the lowest percentage of its lowest band worth
+    more than 0 (50 on most scales), as the scale is read."""
+    passing = [b for b in scale.bands if b.points > _EPS]
+    return min((b.min for b in passing), default=50.0)
+
+
+def pass_line(course: "CourseInput", scale: Scale) -> float:
+    """The lowest percentage that passes the course: its own line, else the scale's."""
+    return course.pass_threshold if course.pass_threshold is not None else scale_pass_line(scale)
+
+
+def passes(scale: Scale, percentage: float, line: float) -> bool:
+    """Whether a percentage reaches the pass line, read the way the scale reads percentages."""
+    return lookup_percentage(scale, percentage) >= line - _EPS
+
+
 def min_percentage_for(scale: Scale, target_points: float) -> float | None:
     """The lowest percentage worth at least `target_points`; None if the scale never gets there."""
     qualifying = [band_threshold(scale, b) for b in scale.bands if b.points >= target_points - _EPS]
@@ -448,6 +465,8 @@ class CourseInput:
     manual_percentage: float | None = None
     final_override: float | None = None
     pass_fail_result: Literal["pass", "fail"] | None = None
+    # The lowest percentage that passes a pass/fail course; None follows the scale.
+    pass_threshold: float | None = None
     items: tuple[Item, ...] = ()
 
 
@@ -472,11 +491,7 @@ def course_grade(
 ) -> CourseGrade:
     """The grade a course contributes to term and Program summaries (M03 §3.9)."""
     if course.basis == "pass_fail":
-        result = course.pass_fail_result
-        status: Status = (
-            "in_progress" if result is None else ("passed" if result == "pass" else "failed")
-        )
-        return CourseGrade(status, None, None, None, False, status == "passed")
+        return _pass_fail_grade(course, scale, calc)
 
     current: float | None = None
     if course.gradebook_enabled:
@@ -506,6 +521,25 @@ def course_grade(
         counts,
         completed and points > 0,
         _round(current),
+    )
+
+
+def _pass_fail_grade(course: CourseInput, scale: Scale, calc: CourseCalc | None) -> CourseGrade:
+    """A pass/fail course: the official result when there is one, otherwise the gradebook's final
+    percentage against the pass line. It never counts for GPA; a pass earns its credits."""
+    current: float | None = None
+    final: float | None = None
+    if course.gradebook_enabled:
+        calc = calc or compute_course(course.items, forecast_model="simple_minimum_needed")
+        final, current = calc.final_percentage, calc.current_percentage
+    result = course.pass_fail_result
+    if result is None and final is not None:
+        result = "pass" if passes(scale, final, pass_line(course, scale)) else "fail"
+    status: Status = (
+        "in_progress" if result is None else ("passed" if result == "pass" else "failed")
+    )
+    return CourseGrade(
+        status, _round(final), None, None, False, status == "passed", _round(current)
     )
 
 

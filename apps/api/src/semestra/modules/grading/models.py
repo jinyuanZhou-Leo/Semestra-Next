@@ -48,6 +48,8 @@ class GradingCourseResult(Base, OwnedMixin, TimestampMixin):
     manual_percentage: Mapped[float | None] = mapped_column(Float, default=None)
     final_override_percentage: Mapped[float | None] = mapped_column(Float, default=None)
     pass_fail_result: Mapped[str | None] = mapped_column(String, default=None)
+    # Lowest percentage that passes a pass/fail course; None follows the scale.
+    pass_threshold: Mapped[float | None] = mapped_column(Float, default=None)
     target_points: Mapped[float | None] = mapped_column(Float, default=None)
     forecast_model: Mapped[str] = mapped_column(String, default="auto")
     gradebook_enabled: Mapped[bool] = mapped_column(Boolean, default=True)

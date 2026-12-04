@@ -3962,6 +3962,12 @@ export type CourseResult = {
      */
     pass_fail_result: 'pass' | 'fail' | null;
     /**
+     * Pass Threshold
+     *
+     * Pass/fail: lowest percentage that passes; null follows the scale
+     */
+    pass_threshold: number | null;
+    /**
      * Target Points
      *
      * Chosen goal; the scale's top points if null
@@ -4006,9 +4012,15 @@ export type CourseResultUpdateInputBody = {
     /**
      * Pass Fail Result
      *
-     * Result of a pass/fail course, or null while unknown
+     * Official result of a pass/fail course; null follows its gradebook
      */
     pass_fail_result?: 'pass' | 'fail' | null;
+    /**
+     * Pass Threshold
+     *
+     * Lowest percentage that passes a pass/fail course; null follows the scale
+     */
+    pass_threshold?: number | null;
     /**
      * Target Points
      *
@@ -5924,6 +5936,12 @@ export type Gradebook = {
      * Program Id
      */
     program_id: string;
+    /**
+     * Ended
+     *
+     * Every term of the course is over
+     */
+    ended: boolean;
     scale: GradingScaleInfo;
     result: CourseResult;
     /**
@@ -6071,6 +6089,12 @@ export type GradebookSummary = {
      * False when the target needs more than 100%
      */
     reachable: boolean | null;
+    /**
+     * Pass Threshold
+     *
+     * Pass/fail course: lowest percentage that passes (its target); else null
+     */
+    pass_threshold: number | null;
     /**
      * Categories
      *
@@ -12277,6 +12301,12 @@ export type SimulatedGradebook = {
      */
     reachable: boolean | null;
     /**
+     * Pass Threshold
+     *
+     * Pass/fail course: lowest percentage that passes (its target); else null
+     */
+    pass_threshold: number | null;
+    /**
      * Categories
      *
      * Per category; in a simulation assumed scores count as scores
@@ -14514,6 +14544,12 @@ export type TermGrades = {
      * Term Id
      */
     term_id: string;
+    /**
+     * Ended
+     *
+     * The term is over
+     */
+    ended: boolean;
     /**
      * Max Points
      */

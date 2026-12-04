@@ -407,6 +407,9 @@ class CourseResult(BaseModel):
     manual_percentage: float | None
     final_override_percentage: float | None
     pass_fail_result: Literal["pass", "fail"] | None
+    pass_threshold: float | None = Field(
+        description="Pass/fail: lowest percentage that passes; null follows the scale"
+    )
     target_points: float | None = Field(description="Chosen goal; the scale's top points if null")
     forecast_model: ForecastModel
     gradebook_enabled: bool
@@ -425,7 +428,12 @@ class CourseResultUpdateInput(BaseModel):
         default=None, description="Official final grade; wins over the calculated one. Null clears"
     )
     pass_fail_result: Literal["pass", "fail"] | None = Field(
-        default=None, description="Result of a pass/fail course, or null while unknown"
+        default=None,
+        description="Official result of a pass/fail course; null follows its gradebook",
+    )
+    pass_threshold: Percent | None = Field(
+        default=None,
+        description="Lowest percentage that passes a pass/fail course; null follows the scale",
     )
     target_points: Points | None = Field(
         default=None, description="Goal in grade points, or null for the scale's maximum"
@@ -483,6 +491,9 @@ class GradebookSummary(BaseModel):
         description="Average the remaining items need to reach the target"
     )
     reachable: bool | None = Field(description="False when the target needs more than 100%")
+    pass_threshold: float | None = Field(
+        description="Pass/fail course: lowest percentage that passes (its target); else null"
+    )
     categories: list[CategorySummary] = Field(
         description="Per category; in a simulation assumed scores count as scores"
     )
@@ -497,6 +508,7 @@ class GradingScaleInfo(BaseModel):
 class Gradebook(BaseModel):
     course_id: str
     program_id: str
+    ended: bool = Field(description="Every term of the course is over")
     scale: GradingScaleInfo
     result: CourseResult
     categories: list[AssessmentCategory]
@@ -593,6 +605,7 @@ class ProgramSummaryInput(BaseModel):
 
 class TermGrades(BaseModel):
     term_id: str
+    ended: bool = Field(description="The term is over")
     max_points: float
     hide_grades: bool
     gpa: float | None

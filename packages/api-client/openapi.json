@@ -10073,7 +10073,7 @@
           "grading"
         ],
         "summary": "Change how a course is graded: official final grade, target, pass/fail, forecast.",
-        "description": "Use to enter the official final grade (`final_override_percentage`, which wins\nover the calculated one; null clears it), set the target in grade points, switch a course to\npass/fail, or enter a final grade for a course without a gradebook (`manual_percentage` with\n`gradebook_enabled: false`). To record the score of one assessment use\ngrading.assessment.update.",
+        "description": "Use to enter the official final grade (`final_override_percentage`, which wins\nover the calculated one; null clears it), set the target in grade points, switch a course to\npass/fail (with the percentage that passes it, `pass_threshold`; its official result is\n`pass_fail_result`), or enter a final grade for a course without a gradebook (`manual_percentage` with\n`gradebook_enabled: false`). To record the score of one assessment use\ngrading.assessment.update.",
         "operationId": "gradingCourseResultUpdate",
         "security": [
           {
@@ -28450,6 +28450,18 @@
             ],
             "title": "Pass Fail Result"
           },
+          "pass_threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Threshold",
+            "description": "Pass/fail: lowest percentage that passes; null follows the scale"
+          },
           "target_points": {
             "anyOf": [
               {
@@ -28487,6 +28499,7 @@
           "manual_percentage",
           "final_override_percentage",
           "pass_fail_result",
+          "pass_threshold",
           "target_points",
           "forecast_model",
           "gradebook_enabled",
@@ -28554,7 +28567,21 @@
               }
             ],
             "title": "Pass Fail Result",
-            "description": "Result of a pass/fail course, or null while unknown"
+            "description": "Official result of a pass/fail course; null follows its gradebook"
+          },
+          "pass_threshold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Threshold",
+            "description": "Lowest percentage that passes a pass/fail course; null follows the scale"
           },
           "target_points": {
             "anyOf": [
@@ -31755,6 +31782,11 @@
             "type": "string",
             "title": "Program Id"
           },
+          "ended": {
+            "type": "boolean",
+            "title": "Ended",
+            "description": "Every term of the course is over"
+          },
           "scale": {
             "$ref": "#/components/schemas/GradingScaleInfo"
           },
@@ -31783,6 +31815,7 @@
         "required": [
           "course_id",
           "program_id",
+          "ended",
           "scale",
           "result",
           "categories",
@@ -32030,6 +32063,18 @@
             "title": "Reachable",
             "description": "False when the target needs more than 100%"
           },
+          "pass_threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Threshold",
+            "description": "Pass/fail course: lowest percentage that passes (its target); else null"
+          },
           "categories": {
             "items": {
               "$ref": "#/components/schemas/CategorySummary"
@@ -32067,6 +32112,7 @@
           "target_percentage",
           "required_average",
           "reachable",
+          "pass_threshold",
           "categories"
         ],
         "title": "GradebookSummary",
@@ -42789,6 +42835,18 @@
             "title": "Reachable",
             "description": "False when the target needs more than 100%"
           },
+          "pass_threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Threshold",
+            "description": "Pass/fail course: lowest percentage that passes (its target); else null"
+          },
           "categories": {
             "items": {
               "$ref": "#/components/schemas/CategorySummary"
@@ -42834,6 +42892,7 @@
           "target_percentage",
           "required_average",
           "reachable",
+          "pass_threshold",
           "categories",
           "ignored"
         ],
@@ -46546,6 +46605,11 @@
             "type": "string",
             "title": "Term Id"
           },
+          "ended": {
+            "type": "boolean",
+            "title": "Ended",
+            "description": "The term is over"
+          },
           "max_points": {
             "type": "number",
             "title": "Max Points"
@@ -46611,6 +46675,7 @@
         "type": "object",
         "required": [
           "term_id",
+          "ended",
           "max_points",
           "hide_grades",
           "gpa",

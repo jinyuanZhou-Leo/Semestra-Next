@@ -7057,6 +7057,18 @@ export const CourseResultSchema = {
             ],
             title: 'Pass Fail Result'
         },
+        pass_threshold: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Pass Threshold',
+            description: 'Pass/fail: lowest percentage that passes; null follows the scale'
+        },
         target_points: {
             anyOf: [
                 {
@@ -7094,6 +7106,7 @@ export const CourseResultSchema = {
         'manual_percentage',
         'final_override_percentage',
         'pass_fail_result',
+        'pass_threshold',
         'target_points',
         'forecast_model',
         'gradebook_enabled',
@@ -7162,7 +7175,21 @@ export const CourseResultUpdateInputBodySchema = {
                 }
             ],
             title: 'Pass Fail Result',
-            description: 'Result of a pass/fail course, or null while unknown'
+            description: 'Official result of a pass/fail course; null follows its gradebook'
+        },
+        pass_threshold: {
+            anyOf: [
+                {
+                    type: 'number',
+                    maximum: 1000,
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Pass Threshold',
+            description: 'Lowest percentage that passes a pass/fail course; null follows the scale'
         },
         target_points: {
             anyOf: [
@@ -10439,6 +10466,11 @@ export const GradebookSchema = {
             type: 'string',
             title: 'Program Id'
         },
+        ended: {
+            type: 'boolean',
+            title: 'Ended',
+            description: 'Every term of the course is over'
+        },
         scale: {
             $ref: '#/components/schemas/GradingScaleInfo'
         },
@@ -10467,6 +10499,7 @@ export const GradebookSchema = {
     required: [
         'course_id',
         'program_id',
+        'ended',
         'scale',
         'result',
         'categories',
@@ -10715,6 +10748,18 @@ export const GradebookSummarySchema = {
             title: 'Reachable',
             description: 'False when the target needs more than 100%'
         },
+        pass_threshold: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Pass Threshold',
+            description: 'Pass/fail course: lowest percentage that passes (its target); else null'
+        },
         categories: {
             items: {
                 $ref: '#/components/schemas/CategorySummary'
@@ -10752,6 +10797,7 @@ export const GradebookSummarySchema = {
         'target_percentage',
         'required_average',
         'reachable',
+        'pass_threshold',
         'categories'
     ],
     title: 'GradebookSummary',
@@ -21671,6 +21717,18 @@ export const SimulatedGradebookSchema = {
             title: 'Reachable',
             description: 'False when the target needs more than 100%'
         },
+        pass_threshold: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Pass Threshold',
+            description: 'Pass/fail course: lowest percentage that passes (its target); else null'
+        },
         categories: {
             items: {
                 $ref: '#/components/schemas/CategorySummary'
@@ -21716,6 +21774,7 @@ export const SimulatedGradebookSchema = {
         'target_percentage',
         'required_average',
         'reachable',
+        'pass_threshold',
         'categories',
         'ignored'
     ],
@@ -25494,6 +25553,11 @@ export const TermGradesSchema = {
             type: 'string',
             title: 'Term Id'
         },
+        ended: {
+            type: 'boolean',
+            title: 'Ended',
+            description: 'The term is over'
+        },
         max_points: {
             type: 'number',
             title: 'Max Points'
@@ -25559,6 +25623,7 @@ export const TermGradesSchema = {
     type: 'object',
     required: [
         'term_id',
+        'ended',
         'max_points',
         'hide_grades',
         'gpa',

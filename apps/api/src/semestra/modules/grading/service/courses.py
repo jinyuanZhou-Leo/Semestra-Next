@@ -28,6 +28,7 @@ def _result_out(row: models.GradingCourseResult) -> CourseResult:
             "manual_percentage": row.manual_percentage,
             "final_override_percentage": row.final_override_percentage,
             "pass_fail_result": row.pass_fail_result,
+            "pass_threshold": row.pass_threshold,
             "target_points": row.target_points,
             "forecast_model": row.forecast_model,
             "gradebook_enabled": row.gradebook_enabled,

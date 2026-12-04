@@ -72,6 +72,7 @@ def course_input(
         manual_percentage=result.manual_percentage if result else None,
         final_override=result.final_override_percentage if result else None,
         pass_fail_result=_PASS_FAIL.get(result.pass_fail_result or "") if result else None,
+        pass_threshold=result.pass_threshold if result else None,
         items=items,
     )
 
@@ -97,28 +98,38 @@ def build_summary(
     target_points: float,
     target_percentage: float | None,
 ) -> tuple[GradebookSummary, engine.CourseCalc]:
+    pass_fail = course.basis == "pass_fail"
+    # A pass/fail course aims at its pass line, and its official result is the pass or fail
+    # itself, not a percentage.
+    line = engine.pass_line(course, scale) if pass_fail else None
+    if line is not None:
+        target_percentage = line
     calc = engine.compute_course(
         course.items,
-        target_percentage=target_percentage if course.basis == "percentage" else None,
+        target_percentage=target_percentage,
         forecast_model=forecast_model,
-        override=course.final_override,
+        override=None if pass_fail else course.final_override,
     )
     grade = engine.course_grade(course, scale, calc=calc)
-    use_gradebook = course.basis == "percentage" and course.gradebook_enabled
-    final = grade.percentage if grade.status == "completed" else None
-    if final is None or course.basis != "percentage":
+    use_gradebook = course.gradebook_enabled
+    final = calc.final_percentage if pass_fail and use_gradebook else None
+    if not pass_fail and grade.status == "completed":
+        final = grade.percentage
+    if final is None or pass_fail:
         final_points = final_letter = None
     else:
         final_points, final_letter = grade.points, grade.letter
     source: Any = None
     if final is not None:
         source = calc.final_source if use_gradebook else "manual"
+    override = None if pass_fail else course.final_override
 
+    # Grade points mean nothing for a pass/fail course.
     def points(p: float | None) -> float | None:
-        return None if p is None else engine.points_for(scale, p)
+        return None if p is None or pass_fail else engine.points_for(scale, p)
 
     def letter(p: float | None) -> str | None:
-        return None if p is None else engine.letter_for(scale, p)
+        return None if p is None or pass_fail else engine.letter_for(scale, p)
 
     current = calc.current_percentage if use_gradebook else None
     forecast = calc.forecast_percentage if use_gradebook else None
@@ -140,7 +151,7 @@ def build_summary(
             "final_points": final_points,
             "final_letter": final_letter,
             "final_source": source,
-            "overridden": use_gradebook and course.final_override is not None,
+            "overridden": use_gradebook and override is not None,
             "forecast_percentage": forecast,
             "forecast_points": points(forecast),
             "forecast_letter": letter(forecast),
@@ -149,7 +160,8 @@ def build_summary(
             "target_points": target_points,
             "target_percentage": target_percentage,
             "required_average": calc.required_average if use_gradebook else None,
-            "reachable": _reachable(calc, use_gradebook, target_percentage, course.final_override),
+            "reachable": _reachable(calc, use_gradebook, target_percentage, override),
+            "pass_threshold": line,
             "categories": [
                 {
                     "category_id": c.category,
@@ -217,9 +229,16 @@ async def get_gradebook(ctx: Ctx, course_id: str) -> Gradebook:
     state = await _load_course(ctx, course_id)
     summary, _ = _summary_for(state, engine_items(state.rows))
     tz = state.program.timezone
+    today = academics.program_today(ctx, state.program)
+    ends = [
+        t.end_date
+        for t in await academics.program_terms(ctx, state.program.id)
+        if t.id in state.course.term_ids
+    ]
     return Gradebook(
         course_id=state.course.id,
         program_id=state.program.id,
+        ended=bool(ends) and max(ends) < today,
         scale=GradingScaleInfo(
             max_points=state.scale_row.max_points,
             hide_grades=state.scale_row.hide_grades,

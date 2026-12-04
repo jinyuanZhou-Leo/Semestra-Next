@@ -3796,7 +3796,8 @@ export const gradingCategoryReorderMutation = (options?: Partial<Options<Grading
  *
  * Use to enter the official final grade (`final_override_percentage`, which wins
  * over the calculated one; null clears it), set the target in grade points, switch a course to
- * pass/fail, or enter a final grade for a course without a gradebook (`manual_percentage` with
+ * pass/fail (with the percentage that passes it, `pass_threshold`; its official result is
+ * `pass_fail_result`), or enter a final grade for a course without a gradebook (`manual_percentage` with
  * `gradebook_enabled: false`). To record the score of one assessment use
  * grading.assessment.update.
  */

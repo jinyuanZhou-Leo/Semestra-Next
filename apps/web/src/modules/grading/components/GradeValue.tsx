@@ -1,5 +1,5 @@
 import { type ReactNode, createContext, useContext, useState } from 'react'
-import { AnimatedNumber } from '@/components/AnimatedNumber'
+import { AnimatedNumber, AnimatedText } from '@/components/AnimatedNumber'
 import { formatGpa } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
@@ -38,7 +38,16 @@ function useReveal() {
  * the pointer is over it or it has focus (so a touch screen can tap it). Without hiding it is
  * just `children`.
  */
-export function Concealed({ children, className }: { children: ReactNode; className?: string }) {
+export function Concealed({
+  children,
+  text,
+  className,
+}: {
+  children: ReactNode
+  /** The grade as plain text: given, the mask turns into it with moving characters. */
+  text?: string
+  className?: string
+}) {
   const hidden = useHideGrades()
   const { shown, handlers } = useReveal()
   if (!hidden) return children
@@ -51,7 +60,16 @@ export function Concealed({ children, className }: { children: ReactNode; classN
       className={cn('rounded-sm outline-offset-2', className)}
       {...handlers}
     >
-      {shown ? children : GRADE_MASK}
+      {text === undefined ? (
+        shown ? (
+          children
+        ) : (
+          GRADE_MASK
+        )
+      ) : (
+        // Read out only once shown; the mask has the label above instead.
+        <AnimatedText text={shown ? text : GRADE_MASK} />
+      )}
     </span>
   )
 }
@@ -112,7 +130,7 @@ export function PercentValue({
 }) {
   if (value == null) return <span className={className}>—</span>
   return (
-    <Concealed className={className}>
+    <Concealed className={className} text={percentText(value)}>
       {animated ? (
         <AnimatedNumber value={value} format={percentText} className={className} />
       ) : (
@@ -148,7 +166,10 @@ export function GpaValue({
     <span className={className}>{formatGpa(value)}</span>
   )
   return (
-    <Concealed className={className}>
+    <Concealed
+      className={className}
+      text={letter ? `${formatGpa(value)} ${letter}` : formatGpa(value)}
+    >
       {number}
       {letter ? <span className={letterClassName}>{letter}</span> : null}
     </Concealed>
