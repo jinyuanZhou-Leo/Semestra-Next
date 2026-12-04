@@ -790,7 +790,21 @@ export type AssessmentCandidate = {
      */
     category_name: string | null;
     /**
+     * Due Date
+     *
+     * Deadline date in the Program's time zone
+     */
+    due_date: string | null;
+    /**
+     * Due Time
+     *
+     * Deadline time; null when only the date is set
+     */
+    due_time: string | null;
+    /**
      * Due At
+     *
+     * The deadline's moment (the end of due_date without a time), for sorting
      */
     due_at: string | null;
     /**
@@ -871,12 +885,6 @@ export type AssessmentCreateInputBody = {
      * Category id
      */
     category_id?: string | null;
-    /**
-     * Due At
-     *
-     * Exact deadline with time zone, read as a date and time in the Program's time zone; wins over due_date/due_time
-     */
-    due_at?: string | null;
     /**
      * Due Date
      *
@@ -998,12 +1006,6 @@ export type AssessmentFields = {
      */
     category_id?: string | null;
     /**
-     * Due At
-     *
-     * Exact deadline with time zone, read as a date and time in the Program's time zone; wins over due_date/due_time
-     */
-    due_at?: string | null;
-    /**
      * Due Date
      *
      * Deadline date in the Program's time zone
@@ -1095,12 +1097,6 @@ export type AssessmentUpdateInputBody = {
      * Category id, or null for none
      */
     category_id?: string | null;
-    /**
-     * Due At
-     *
-     * Exact deadline, or null to clear
-     */
-    due_at?: string | null;
     /**
      * Due Date
      *

@@ -1398,6 +1398,32 @@ export const AssessmentCandidateSchema = {
             ],
             title: 'Category Name'
         },
+        due_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Date',
+            description: 'Deadline date in the Program\'s time zone'
+        },
+        due_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Time',
+            description: 'Deadline time; null when only the date is set'
+        },
         due_at: {
             anyOf: [
                 {
@@ -1408,7 +1434,8 @@ export const AssessmentCandidateSchema = {
                     type: 'null'
                 }
             ],
-            title: 'Due At'
+            title: 'Due At',
+            description: 'The deadline\'s moment (the end of due_date without a time), for sorting'
         },
         weight: {
             type: 'number',
@@ -1441,6 +1468,8 @@ export const AssessmentCandidateSchema = {
         'title',
         'category_id',
         'category_name',
+        'due_date',
+        'due_time',
         'due_at',
         'weight',
         'score_percentage',
@@ -1533,19 +1562,6 @@ export const AssessmentCreateInputBodySchema = {
             ],
             title: 'Category Id',
             description: 'Category id'
-        },
-        due_at: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'date-time'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Due At',
-            description: 'Exact deadline with time zone, read as a date and time in the Program\'s time zone; wins over due_date/due_time'
         },
         due_date: {
             anyOf: [
@@ -1771,19 +1787,6 @@ export const AssessmentFieldsSchema = {
             title: 'Category Id',
             description: 'Category id'
         },
-        due_at: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'date-time'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Due At',
-            description: 'Exact deadline with time zone, read as a date and time in the Program\'s time zone; wins over due_date/due_time'
-        },
         due_date: {
             anyOf: [
                 {
@@ -1976,19 +1979,6 @@ export const AssessmentUpdateInputBodySchema = {
             ],
             title: 'Category Id',
             description: 'Category id, or null for none'
-        },
-        due_at: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'date-time'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Due At',
-            description: 'Exact deadline, or null to clear'
         },
         due_date: {
             anyOf: [

@@ -127,15 +127,8 @@ async def _get_assessment(ctx: Ctx, assessment_id: str) -> models.GradingAssessm
     return row
 
 
-def _resolve_due(
-    tz: str, due_at: datetime | None, due_date: date | None, due_time: time | None
-) -> tuple[date | None, time | None]:
-    """The stored deadline: a date and an optional time in the Program's zone (M03 §2). An exact
-    moment (`due_at`, an import's) is read in the Program's zone once, here."""
-    if due_at is not None:
-        aware = due_at if due_at.tzinfo is not None else due_at.replace(tzinfo=ZoneInfo(tz))
-        local = aware.astimezone(ZoneInfo(tz))
-        return local.date(), local.time().replace(second=0, microsecond=0, tzinfo=None)
+def _resolve_due(due_date: date | None, due_time: time | None) -> tuple[date | None, time | None]:
+    """The stored deadline: a date and an optional time in the Program's zone (M03 §2)."""
     if due_date is None:
         return None, None
     return due_date, due_time.replace(second=0, microsecond=0) if due_time else None
@@ -174,9 +167,9 @@ async def _next_position(ctx: Ctx, course_id: str) -> int:
 
 
 def _new_assessment(
-    ctx: Ctx, course_id: str, tz: str, fields: AssessmentFields, position: int
+    ctx: Ctx, course_id: str, fields: AssessmentFields, position: int
 ) -> models.GradingAssessment:
-    due_date, due_time = _resolve_due(tz, fields.due_at, fields.due_date, fields.due_time)
+    due_date, due_time = _resolve_due(fields.due_date, fields.due_time)
     percentage, earned, possible = _score_fields(
         fields.points_earned, fields.points_possible, fields.score_percentage
     )
@@ -266,7 +259,7 @@ async def create_assessments(
                 )
             )
             continue
-        row = _new_assessment(ctx, course.id, program.timezone, item, position)
+        row = _new_assessment(ctx, course.id, item, position)
         position += 1
         ctx.db.add(row)
         created.append(row)
@@ -368,8 +361,8 @@ async def update_assessment(ctx: Ctx, inp: AssessmentUpdateInput) -> Assessment:
     if "note" in sent:
         row.note = inp.note
 
-    if sent & {"due_at", "due_date", "due_time"}:
-        row.due_date, row.due_time = _updated_due(row, inp, sent, tz)
+    if sent & {"due_date", "due_time"}:
+        row.due_date, row.due_time = _updated_due(row, inp, sent)
 
     if sent & {"score_percentage", "points_earned", "points_possible"}:
         row.score_percentage, row.points_earned, row.points_possible = _updated_score(
@@ -411,15 +404,11 @@ def _updated_score(
 
 
 def _updated_due(
-    row: models.GradingAssessment, inp: AssessmentUpdateInput, sent: set[str], tz: str
+    row: models.GradingAssessment, inp: AssessmentUpdateInput, sent: set[str]
 ) -> tuple[date | None, time | None]:
-    if "due_at" in sent and inp.due_at is not None:
-        return _resolve_due(tz, inp.due_at, None, None)
-    if "due_at" in sent and not sent & {"due_date", "due_time"}:
-        return None, None  # due_at: null on its own clears the deadline
     day = inp.due_date if "due_date" in sent else row.due_date
     clock = inp.due_time if "due_time" in sent else row.due_time
-    return _resolve_due(tz, None, day, clock)
+    return _resolve_due(day, clock)
 
 
 async def set_source(
@@ -705,6 +694,8 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
                 title=r.title,
                 category_id=r.category_id,
                 category_name=categories.get(r.category_id) if r.category_id else None,
+                due_date=r.due_date,
+                due_time=r.due_time,
                 due_at=due_instant(r.due_date, r.due_time, zones[r.course_id]),
                 weight=r.weight,
                 score_percentage=r.score_percentage,

@@ -211,11 +211,6 @@ class AssessmentFields(BaseModel):
 
     title: Name = Field(description="Assessment title, e.g. 'Midterm 1'")
     category_id: Id | None = Field(default=None, description="Category id")
-    due_at: datetime | None = Field(
-        default=None,
-        description="Exact deadline with time zone, read as a date and time in the Program's "
-        "time zone; wins over due_date/due_time",
-    )
     due_date: date | None = Field(
         default=None, description="Deadline date in the Program's time zone"
     )
@@ -283,7 +278,6 @@ class AssessmentUpdateInput(BaseModel):
     assessment_id: Id = Field(description="Assessment id")
     title: Name | None = Field(default=None, description="Title")
     category_id: Id | None = Field(default=None, description="Category id, or null for none")
-    due_at: datetime | None = Field(default=None, description="Exact deadline, or null to clear")
     due_date: date | None = Field(default=None, description="Deadline date, or null to clear")
     due_time: time | None = Field(default=None, description="Deadline time, or null for date only")
     weight: Weight | None = Field(default=None, description="Share of the course in percent")
@@ -388,7 +382,11 @@ class AssessmentCandidate(BaseModel):
     title: str
     category_id: str | None
     category_name: str | None
-    due_at: datetime | None
+    due_date: date | None = Field(description="Deadline date in the Program's time zone")
+    due_time: time | None = Field(description="Deadline time; null when only the date is set")
+    due_at: datetime | None = Field(
+        description="The deadline's moment (the end of due_date without a time), for sorting"
+    )
     weight: float
     score_percentage: float | None
     score: float = Field(description="Match quality from 0 to 1")
