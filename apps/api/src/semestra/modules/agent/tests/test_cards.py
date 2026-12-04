@@ -234,7 +234,7 @@ async def test_a_folder_with_files_is_refused_without_its_contents(agent: Agent)
 async def test_an_update_is_about_its_own_record_not_a_parent(agent: Agent):
     program = await agent.program()
     card = await _card(
-        agent, "grading.scale.update", {"program_id": program["id"], "name": "Custom"}
+        agent, "grading.scale.update", {"program_id": program["id"], "hide_grades": True}
     )
     assert card["target"] == program["name"]
     # The Program's own fields are not read as the scale's "before".

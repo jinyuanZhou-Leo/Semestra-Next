@@ -4,7 +4,7 @@ import type { Scope, SearchResult } from '@/app/extensions'
 import { coursePath } from '@/modules/academics/paths'
 import { courseLabel } from '@/modules/academics/color'
 import { courseListOptions } from '@/modules/academics/queries'
-import { formatDate } from '@/lib/format'
+import { dueText } from './display'
 
 const MAX_RESULTS = 5
 
@@ -35,7 +35,7 @@ export async function searchAssessments(
     subtitle: [
       labels.get(a.course_id) ?? a.course_code ?? a.course_title,
       a.category_name,
-      a.due_at ? formatDate(a.due_at, { short: true }) : null,
+      a.due_date ? dueText(a) : null,
     ]
       .filter(Boolean)
       .join(' · '),
