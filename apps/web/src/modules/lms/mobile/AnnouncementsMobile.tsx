@@ -6,7 +6,7 @@ import { useId, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { MobileList, MobileSection } from '@/app/mobile/MobilePage'
 import { useNow } from '@/hooks/use-now'
-import { formatDateTime } from '@/lib/format'
+import { formatDateTime, formatStamp } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Alert, AlertTitle } from '@/ui/alert'
@@ -23,7 +23,7 @@ import {
 } from '@/ui/empty'
 import { Skeleton } from '@/ui/skeleton'
 import { Switch } from '@/ui/switch'
-import { postedLabel, postKey } from '../announcements'
+import { postKey } from '../announcements'
 import { AnnouncementFlag } from '../content/AnnouncementActions'
 import { Attachments } from '../content/Attachments'
 import { type LmsContent, LmsContentContext } from '../content/context'
@@ -161,7 +161,7 @@ export default function AnnouncementsMobile({ scope }: PageProps) {
                       ) : null}
                       {p.item.posted_at ? (
                         <span className="shrink-0 text-xs text-muted-foreground">
-                          {postedLabel(p.item.posted_at, now)}
+                          {formatStamp(p.item.posted_at, now)}
                         </span>
                       ) : null}
                     </span>

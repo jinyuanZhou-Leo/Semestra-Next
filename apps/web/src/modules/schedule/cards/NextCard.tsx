@@ -1,9 +1,9 @@
 import { CalendarCheck, MapPin } from 'lucide-react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
+import { CardStat } from '@/app/board/CardStat'
 import type { CardProps } from '@/app/extensions'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Badge } from '@/ui/badge'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { countdown } from '../countdown'
 import { useNow } from '@/hooks/use-now'
@@ -56,36 +56,56 @@ export default function NextCard({ scope }: CardProps) {
   const [from, to] = timeParts(next, tz)
   const open = openOccurrence(next)
   return (
-    <button
-      type="button"
-      onClick={open}
-      disabled={!open}
-      className="-mx-2 -my-1 flex h-full min-w-0 flex-col rounded-xl px-2 py-1 text-left transition-colors enabled:hover:bg-muted/50"
-    >
-      <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span className="truncate">{m.schedule_card_next()}</span>
-        {until <= 0 ? (
-          <Badge className="shrink-0">{m.schedule_now()}</Badge>
-        ) : (
-          <span className={cn('shrink-0', until < SOON && 'font-medium text-primary')}>
-            {countdown(next.start_at, now)}
+    // The whole card opens the class: a button laid over the stat, since a button can't hold its
+    // blocks.
+    <div className="relative -mx-2 -my-1 h-full min-w-0 rounded-lg px-2 py-1 transition-colors has-[button:enabled:hover]:bg-muted/50">
+      <CardStat
+        label={
+          <span className="flex justify-between gap-2">
+            <span className="truncate">
+              {until <= 0 ? m.schedule_next_in_progress() : m.schedule_card_next()}
+            </span>
+            {until <= 0 ? null : (
+              <span className={cn('shrink-0', until < SOON && 'font-medium text-primary')}>
+                {countdown(next.start_at, now)}
+              </span>
+            )}
           </span>
-        )}
-      </span>
-      <span className="mt-1 flex items-baseline gap-1.5 whitespace-nowrap">
-        <span className="font-heading text-2xl font-semibold tabular-nums">{from}</span>
-        {to ? <span className="truncate text-xs text-muted-foreground">– {to}</span> : null}
-      </span>
-      <span className="truncate text-sm">
-        {day === todayIn(tz) ? m.schedule_today() : dayLabel(day)}
-        {next.type_code ? <span className="text-muted-foreground"> · {next.type_code}</span> : null}
-      </span>
-      {next.location ? (
-        <span className="mt-auto flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <MapPin aria-hidden className="size-3 shrink-0" />
-          <span className="truncate">{next.location}</span>
-        </span>
-      ) : null}
-    </button>
+        }
+        value={
+          <span className="flex items-baseline gap-1.5 whitespace-nowrap">
+            {from}
+            {to ? (
+              <span className="truncate font-sans text-xs font-normal text-muted-foreground">
+                – {to}
+              </span>
+            ) : null}
+          </span>
+        }
+        detail={
+          <>
+            {day === todayIn(tz) ? m.schedule_today() : dayLabel(day)}
+            {next.type_code ? (
+              <span className="text-muted-foreground"> · {next.type_code}</span>
+            ) : null}
+          </>
+        }
+        footer={
+          next.location ? (
+            <span className="flex min-w-0 items-center gap-1">
+              <MapPin aria-hidden className="size-3 shrink-0" />
+              <span className="truncate">{next.location}</span>
+            </span>
+          ) : null
+        }
+      />
+      <button
+        type="button"
+        onClick={open}
+        disabled={!open}
+        aria-label={next.title}
+        className="absolute inset-0 rounded-lg focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
+      />
+    </div>
   )
 }

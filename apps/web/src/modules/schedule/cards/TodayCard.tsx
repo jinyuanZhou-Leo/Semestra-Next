@@ -38,7 +38,8 @@ export default function TodayCard({ scope, size }: CardProps) {
     (o) => o.kind === 'class' && o.status !== 'cancelled' && new Date(o.start_at).getTime() > now,
   )
   const lines = nowLine(items, now)
-  const compact = size !== 'xl'
+  // Only M is too short for a second line; L and XL show where each class is.
+  const compact = size === 'm'
   return (
     <div className="flex h-full flex-col gap-2">
       {next ? (
@@ -48,7 +49,7 @@ export default function TodayCard({ scope, size }: CardProps) {
           <span className="shrink-0 text-muted-foreground">{countdown(next.start_at, now)}</span>
         </p>
       ) : null}
-      <ScrollArea className="scroll-area-fade min-h-0 flex-1">
+      <ScrollArea className="scroll-area-fade -mx-2 min-h-0 flex-1">
         <ol className="py-2">
           {items.map((o, i) => (
             <li key={o.id} className="relative">

@@ -122,6 +122,17 @@ export function formatDate(value: string | Date, opts: { short?: boolean } = {})
   }).format(new Date(value))
 }
 
+/**
+ * When something happened, as lists show it (a file added, an announcement posted): the time if
+ * today, the day without the year if this year, else the full date.
+ */
+export function formatStamp(value: string | Date, now: number = Date.now()): string {
+  const date = new Date(value)
+  const today = new Date(now)
+  if (date.toDateString() === today.toDateString()) return formatTime(date)
+  return formatDate(date, { short: date.getFullYear() === today.getFullYear() })
+}
+
 /** A time of day: a Date, an ISO timestamp, or a local `HH:MM[:SS]` from the API. */
 export function formatTime(value: string | Date, opts: { hour12?: boolean } = {}): string {
   const date =

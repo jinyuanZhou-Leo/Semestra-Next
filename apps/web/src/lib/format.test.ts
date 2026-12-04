@@ -5,6 +5,7 @@ import {
   formatDate,
   formatGpa,
   formatPercent,
+  formatStamp,
   formatTime,
   formatTimeAgo,
   formatTokens,
@@ -37,4 +38,13 @@ test('token counts are short in k and M whatever the language', () => {
   expect(formatTokens(5266)).toBe('5.3k')
   expect(formatTokens(999_960)).toBe('1M')
   expect(formatTokens(1_000_000)).toBe('1M')
+})
+
+test('a past moment in a list shows the time today, the short date this year, the full date before', () => {
+  const now = new Date(2026, 11, 4, 15, 0).getTime()
+  expect(formatStamp(new Date(2026, 11, 4, 6, 48), now)).toBe(
+    formatTime(new Date(2026, 11, 4, 6, 48)),
+  )
+  expect(formatStamp(new Date(2026, 11, 1, 9, 0), now)).toBe('Dec 1')
+  expect(formatStamp(new Date(2025, 11, 1, 9, 0), now)).toBe('Dec 1, 2025')
 })

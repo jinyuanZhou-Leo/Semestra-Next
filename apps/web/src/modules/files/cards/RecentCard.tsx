@@ -1,12 +1,15 @@
 import type { ItemOut } from '@semestra/api-client'
 import { FileClock } from 'lucide-react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
+import { CARD_LIST, CARD_META, CARD_ROW } from '@/app/board/card-ui'
+import { Item, ItemGroup } from '@/ui/item'
 import type { CardProps } from '@/app/extensions'
 import { useDialogTarget } from '@/lib/dialog-target'
-import { formatDate } from '@/lib/format'
+import { formatStamp } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { useNow } from '@/hooks/use-now'
 import { m } from '@/paraglide/messages'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '@/ui/item'
 import { useExternalLink } from '@/components/ExternalLink'
 import { PreviewDialog, type PreviewTarget } from '../components/PreviewDialog'
 import { useCourseFiles } from '../queries'
@@ -20,6 +23,7 @@ export default function RecentCard({ scope }: CardProps) {
   const list = useCourseFiles(courseId)
   const preview = useDialogTarget<PreviewTarget>()
   const link = useExternalLink()
+  const now = useNow()
 
   if (!list.data) return <CardSkeleton />
   const recent = list.data.items
@@ -43,24 +47,17 @@ export default function RecentCard({ scope }: CardProps) {
   }
   return (
     <>
-      <ItemGroup className="gap-1">
+      <ItemGroup className={cn(CARD_LIST, 'w-auto gap-0')}>
         {recent.map((item) => (
           <Item
             key={item.id}
-            size="xs"
-            className="gap-2 rounded-lg px-1 py-1 text-left hover:bg-muted/50"
+            className={CARD_ROW}
             // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the children label it
             render={<button type="button" onClick={() => open(item)} />}
           >
-            <ItemMedia className="text-muted-foreground">
-              <FileIcon item={item} aria-hidden className="size-4" />
-            </ItemMedia>
-            <ItemContent className="min-w-0">
-              <ItemTitle className="w-full truncate font-normal">{item.display_name}</ItemTitle>
-            </ItemContent>
-            <ItemActions className="text-xs text-muted-foreground">
-              {formatDate(item.created_at)}
-            </ItemActions>
+            <FileIcon item={item} aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate">{item.display_name}</span>
+            <span className={CARD_META}>{formatStamp(item.created_at, now)}</span>
           </Item>
         ))}
       </ItemGroup>

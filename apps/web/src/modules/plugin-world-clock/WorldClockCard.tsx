@@ -1,3 +1,4 @@
+import { CardStat } from '@/app/board/CardStat'
 import type { CardProps } from '@/app/extensions'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
@@ -20,11 +21,32 @@ export default function WorldClockCard({ size, settings }: CardProps<WorldClockS
   const local = localZone()
   const chosen = settings.zones.length > 0 ? settings.zones : [local]
   const zones = size === 's' ? chosen.slice(0, 1) : chosen
+  const detail = (tz: string) =>
+    `${formatZoneDate(now, tz, locale)}${
+      settings.show_offset && tz !== local ? ` · ${offsetText(offsetFrom(now, tz, local))}` : ''
+    }`
+  const time = (tz: string) => (
+    <time dateTime={now.toISOString()}>
+      {formatZoneTime(now, tz, locale, { seconds: settings.show_seconds })}
+    </time>
+  )
+
+  // Small: one zone laid out as every small card is, its name above the time, the date below.
+  if (size === 's') {
+    const tz = zones[0] ?? local
+    return (
+      <CardStat
+        label={settings.label || zoneLabel(tz, locale)}
+        value={time(tz)}
+        footer={<p className="truncate">{detail(tz)}</p>}
+      />
+    )
+  }
 
   return (
     <div className="flex h-full flex-col gap-2">
       {settings.label ? (
-        <p className="truncate text-sm text-muted-foreground">{settings.label}</p>
+        <p className="truncate text-xs text-muted-foreground">{settings.label}</p>
       ) : null}
       <ul
         className={cn(
@@ -36,21 +58,15 @@ export default function WorldClockCard({ size, settings }: CardProps<WorldClockS
         {zones.map((tz) => (
           <li key={tz} className="min-w-0 text-center">
             <p className="truncate text-xs text-muted-foreground">{zoneLabel(tz, locale)}</p>
-            <time
-              dateTime={now.toISOString()}
+            <span
               className={cn(
                 'block font-heading font-semibold tabular-nums',
-                size === 's' || zones.length > 1 ? 'text-2xl' : 'text-4xl',
+                zones.length > 1 ? 'text-2xl' : 'text-4xl',
               )}
             >
-              {formatZoneTime(now, tz, locale, { seconds: settings.show_seconds })}
-            </time>
-            <p className="truncate text-xs text-muted-foreground">
-              {formatZoneDate(now, tz, locale)}
-              {settings.show_offset && tz !== local
-                ? ` · ${offsetText(offsetFrom(now, tz, local))}`
-                : ''}
-            </p>
+              {time(tz)}
+            </span>
+            <p className="truncate text-xs text-muted-foreground">{detail(tz)}</p>
           </li>
         ))}
       </ul>
