@@ -3950,10 +3950,6 @@ export type CourseResult = {
      */
     basis: 'percentage' | 'pass_fail';
     /**
-     * Manual Percentage
-     */
-    manual_percentage: number | null;
-    /**
      * Final Override Percentage
      */
     final_override_percentage: number | null;
@@ -3961,6 +3957,12 @@ export type CourseResult = {
      * Pass Fail Result
      */
     pass_fail_result: 'pass' | 'fail' | null;
+    /**
+     * Pass Threshold
+     *
+     * Pass/fail: lowest percentage that passes; null follows the scale
+     */
+    pass_threshold: number | null;
     /**
      * Target Points
      *
@@ -3971,10 +3973,6 @@ export type CourseResult = {
      * Forecast Model
      */
     forecast_model: 'auto' | 'simple_minimum_needed';
-    /**
-     * Gradebook Enabled
-     */
-    gradebook_enabled: boolean;
     /**
      * Updated At
      */
@@ -3992,23 +3990,23 @@ export type CourseResultUpdateInputBody = {
      */
     basis?: 'percentage' | 'pass_fail' | null;
     /**
-     * Manual Percentage
-     *
-     * Final grade of a course without a gradebook, or null
-     */
-    manual_percentage?: number | null;
-    /**
      * Final Override Percentage
      *
-     * Official final grade; wins over the calculated one. Null clears
+     * Final grade once known; wins over the calculated one. Null clears
      */
     final_override_percentage?: number | null;
     /**
      * Pass Fail Result
      *
-     * Result of a pass/fail course, or null while unknown
+     * Final result of a pass/fail course once known; null follows its gradebook
      */
     pass_fail_result?: 'pass' | 'fail' | null;
+    /**
+     * Pass Threshold
+     *
+     * Lowest percentage that passes a pass/fail course; null follows the scale
+     */
+    pass_threshold?: number | null;
     /**
      * Target Points
      *
@@ -4021,12 +4019,6 @@ export type CourseResultUpdateInputBody = {
      * Forecast model
      */
     forecast_model?: 'auto' | 'simple_minimum_needed' | null;
-    /**
-     * Gradebook Enabled
-     *
-     * False when only a final grade is entered for the course
-     */
-    gradebook_enabled?: boolean | null;
 };
 
 /**
@@ -5924,6 +5916,18 @@ export type Gradebook = {
      * Program Id
      */
     program_id: string;
+    /**
+     * Finished
+     *
+     * The final grade or result is known, or every term of the course is over: nothing is left to forecast or plan
+     */
+    finished: boolean;
+    /**
+     * Include In Gpa
+     *
+     * The course counts for GPA (a course setting)
+     */
+    include_in_gpa: boolean;
     scale: GradingScaleInfo;
     result: CourseResult;
     /**
@@ -6016,7 +6020,7 @@ export type GradebookSummary = {
     /**
      * Final Source
      */
-    final_source: 'override' | 'computed' | 'manual' | null;
+    final_source: 'override' | 'computed' | null;
     /**
      * Overridden
      */
@@ -6071,6 +6075,18 @@ export type GradebookSummary = {
      * False when the target needs more than 100%
      */
     reachable: boolean | null;
+    /**
+     * Pass Threshold
+     *
+     * Pass/fail course: lowest percentage that passes; else null
+     */
+    pass_threshold: number | null;
+    /**
+     * Forecast Passes
+     *
+     * Pass/fail course: whether the final, else forecast, percentage passes
+     */
+    forecast_passes: boolean | null;
     /**
      * Categories
      *
@@ -6147,6 +6163,12 @@ export type GradingScaleInfo = {
      * Round Before Lookup
      */
     round_before_lookup: boolean;
+    /**
+     * Pass Line
+     *
+     * Where the scale starts giving grade points: a pass/fail course's pass line while it has none of its own
+     */
+    pass_line: number;
 };
 
 /**
@@ -12221,7 +12243,7 @@ export type SimulatedGradebook = {
     /**
      * Final Source
      */
-    final_source: 'override' | 'computed' | 'manual' | null;
+    final_source: 'override' | 'computed' | null;
     /**
      * Overridden
      */
@@ -12276,6 +12298,18 @@ export type SimulatedGradebook = {
      * False when the target needs more than 100%
      */
     reachable: boolean | null;
+    /**
+     * Pass Threshold
+     *
+     * Pass/fail course: lowest percentage that passes; else null
+     */
+    pass_threshold: number | null;
+    /**
+     * Forecast Passes
+     *
+     * Pass/fail course: whether the final, else forecast, percentage passes
+     */
+    forecast_passes: boolean | null;
     /**
      * Categories
      *
@@ -14514,6 +14548,12 @@ export type TermGrades = {
      * Term Id
      */
     term_id: string;
+    /**
+     * Ended
+     *
+     * The term is over
+     */
+    ended: boolean;
     /**
      * Max Points
      */

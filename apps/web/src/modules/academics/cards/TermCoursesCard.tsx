@@ -69,7 +69,8 @@ const TitleCell = ({ row }: CellProps) => (row.original.code ? row.original.titl
 function ExtensionCell({ row, column: col }: CellProps) {
   const { extensions, columnData } = useCardState()
   const extensionId = col.id.slice('ext:'.length)
-  return extensions.get(extensionId)?.cell(row.original, columnData.get(extensionId))
+  const ext = extensions.get(extensionId)
+  return (ext?.cardCell ?? ext?.cell)?.(row.original, columnData.get(extensionId))
 }
 
 const CreditsCell = ({ row }: CellProps) => formatCredits(row.original.credits)

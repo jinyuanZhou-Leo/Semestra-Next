@@ -215,7 +215,7 @@ test('undoing a clear brings back only the assumptions, not plan mode', async ()
   )
 })
 
-test('the official grade is entered from the more menu', async () => {
+test('a known final grade is entered from the more menu', async () => {
   const results: unknown[] = []
   server.use(
     http.patch(`${API}/courses/c1/grade`, async ({ request }) => {
@@ -225,14 +225,14 @@ test('the official grade is entered from the more menu', async () => {
   )
   mount()
   await userEvent.click(await screen.findByRole('button', { name: 'More actions' }))
-  await userEvent.click(await screen.findByRole('menuitem', { name: 'Enter official grade…' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Enter final grade…' }))
   const dialog = await screen.findByRole('dialog')
   await userEvent.type(within(dialog).getByRole('textbox', { name: 'Percentage' }), '86.5')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(results).toEqual([{ final_override_percentage: 86.5 }]))
 })
 
-test('clearing the official grade can be undone', async () => {
+test('clearing the final grade can be undone', async () => {
   const results: unknown[] = []
   book = gradebook()
   book.result.final_override_percentage = 91
@@ -244,8 +244,8 @@ test('clearing the official grade can be undone', async () => {
   )
   mount()
   await userEvent.click(await screen.findByRole('button', { name: 'More actions' }))
-  await userEvent.click(await screen.findByRole('menuitem', { name: 'Clear official grade' }))
-  fireEvent.click(await undoOf('Official grade cleared'))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Clear final grade' }))
+  fireEvent.click(await undoOf('Final grade cleared'))
   await waitFor(() =>
     expect(results).toEqual([
       { final_override_percentage: null },
@@ -277,7 +277,9 @@ test('grouped view heads each category with its weight and average', async () =>
 })
 
 test('hide_grades shows a mask until it is hovered', async () => {
-  book = gradebook({ scale: { max_points: 4, hide_grades: true, round_before_lookup: true } })
+  book = gradebook({
+    scale: { max_points: 4, hide_grades: true, round_before_lookup: true, pass_line: 50 },
+  })
   mount()
   const masks = await screen.findAllByLabelText('Show grade')
   for (const mask of masks) expect(mask).toHaveTextContent('•••')
@@ -289,6 +291,7 @@ test('hide_grades shows a mask until it is hovered', async () => {
   // Its choices are only thresholds then, so the target is a grade, not a GPA.
   expect(screen.getByRole('combobox', { name: 'Target grade' })).toBeInTheDocument()
   for (const mask of masks) await userEvent.hover(mask)
+  // Shown, the mask turns into the grade, and the letter keeps its own style beside it.
   expect(await screen.findByText('3.70')).toBeInTheDocument()
   expect(screen.getByText('A-')).toBeInTheDocument()
 })
@@ -336,7 +339,7 @@ test('dropped items stay in the table but are crossed out', async () => {
   expect(row).toHaveClass('line-through')
 })
 
-test('a Pass/Fail result can be set back to pending', async () => {
+test('a Pass/Fail course takes its final result from the more menu', async () => {
   const results: unknown[] = []
   server.use(
     http.patch(`${API}/courses/c1/grade`, async ({ request }) => {
@@ -344,13 +347,14 @@ test('a Pass/Fail result can be set back to pending', async () => {
       return HttpResponse.json(book.result)
     }),
   )
-  book = gradebook({
-    result: { ...gradebook().result, basis: 'pass_fail', pass_fail_result: 'pass' },
-  })
+  book = gradebook({ result: { ...gradebook().result, basis: 'pass_fail' } })
   mount()
-  const pending = await screen.findByRole('button', { name: 'Pending' })
-  await userEvent.click(pending)
-  await waitFor(() => expect(results).toEqual([{ pass_fail_result: null }]))
+  await userEvent.click(await screen.findByRole('button', { name: 'More actions' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Enter final result…' }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Pass' }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(results).toEqual([{ pass_fail_result: 'pass' }]))
 })
 
 test('deadlines show the Program-local date, not the browser-zone conversion', async () => {
@@ -668,20 +672,27 @@ test('an assessment from the LMS opens its assignment on the platform from the r
   open.mockRestore()
 })
 
-test('on a phone a Pass/Fail course and one graded by hand show that grade, as on a computer', async () => {
+test('on a phone a Pass/Fail course and a known final grade show that grade, as on a computer', async () => {
   book = gradebook({
     result: { ...gradebook().result, basis: 'pass_fail', pass_fail_result: 'pass' },
+    summary: summary({ status: 'passed' }),
     assessments: [assessment({ id: 'a1', title: 'Quiz 1' })],
   })
   const { unmount } = renderWithRouter(<CourseGradesMobile scope={scope} />)
   expect(await screen.findByText('Pass')).toBeInTheDocument()
-  // The gradebook does not count, so it is not listed.
-  expect(screen.queryByText('Quiz 1')).not.toBeInTheDocument()
+  expect(screen.getByText('Quiz 1')).toBeInTheDocument()
   unmount()
 
   book = gradebook({
-    result: { ...gradebook().result, gradebook_enabled: false, manual_percentage: 91 },
-    summary: summary({ final_percentage: 91, final_letter: 'A+', final_points: 4 }),
+    result: { ...gradebook().result, final_override_percentage: 91 },
+    summary: summary({
+      final_percentage: 91,
+      final_letter: 'A+',
+      final_points: 4,
+      final_source: 'override',
+      overridden: true,
+    }),
+    assessments: [],
   })
   renderWithRouter(<CourseGradesMobile scope={scope} />)
   expect(await screen.findByText('Final grade')).toBeInTheDocument()

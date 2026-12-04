@@ -7,6 +7,8 @@ import type { CardProps } from '@/app/extensions'
 import { API, renderWithRouter, server } from '@/test-utils'
 import ProgramChartsCard from './cards/ProgramChartsCard'
 import CourseSummaryCard from './cards/CourseSummaryCard'
+import UpcomingCard from './cards/UpcomingCard'
+import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { gradebook, summary } from './test-data'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -73,9 +75,9 @@ test('the Program chart is drawn straight away when GPA is not hidden', async ()
   ).toBeInTheDocument()
 })
 
-test('a course without a gradebook shows its typed-in final grade on the card', async () => {
+test('a final grade entered without any assessments shows on the card', async () => {
   const book = gradebook({
-    result: { ...gradebook().result, gradebook_enabled: false, manual_percentage: 91 },
+    result: { ...gradebook().result, final_override_percentage: 91 },
     summary: summary({
       weights_ok: false,
       weight_total: 0,
@@ -85,12 +87,32 @@ test('a course without a gradebook shows its typed-in final grade on the card', 
       final_percentage: 91,
       final_points: 4,
       final_letter: 'A+',
-      final_source: 'manual',
+      final_source: 'override',
+      overridden: true,
     }),
+    assessments: [],
   })
   server.use(http.get(`${API}/courses/c1/gradebook`, () => HttpResponse.json(book)))
   renderWithRouter(
     <CourseSummaryCard {...cardProps({ kind: 'course', programId: 'p1', courseId: 'c1' }, 'm')} />,
   )
   expect(await screen.findByText('91%')).toBeInTheDocument()
+})
+
+test('the upcoming card on a term board asks only for that term, not for a course', async () => {
+  // A course read with no course would 404, and a missing course sends the page elsewhere.
+  server.use(
+    http.get(`${API}/programs/p1/upcoming-assessments`, () =>
+      HttpResponse.json({
+        items: [
+          { id: 'a1', course_id: 'c1', title: 'Midterm', due_date: '2099-01-10', due_time: null },
+        ],
+      }),
+    ),
+    ...academicsHandlers(defaultWorld()),
+  )
+  renderWithRouter(
+    <UpcomingCard {...cardProps({ kind: 'term', programId: 'p1', termId: 't2' }, 'm')} />,
+  )
+  expect(await screen.findByText('Midterm')).toBeInTheDocument()
 })

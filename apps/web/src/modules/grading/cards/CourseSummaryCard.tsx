@@ -6,27 +6,24 @@ import { coursePath } from '@/modules/academics/paths'
 import { m } from '@/paraglide/messages'
 import { Concealed, GpaValue, HideGrades, PercentValue } from '../components/GradeValue'
 import { requiredText } from '../components/Stat'
-import { dueText, headline } from '../display'
+import { headline, percentText } from '../display'
 import { useGradebook } from '../queries'
 
-/** Current or final grade, GPA, the average still needed and the next deadline (M03 §5.3). */
+/** Current or final grade, GPA and the average still needed (M03 §5.3); deadlines are the
+ * upcoming card's. */
 export default function CourseSummaryCard({ scope, size }: CardProps) {
   const courseId = scope.kind === 'course' ? scope.courseId : ''
   const { data } = useGradebook(courseId)
   if (!data) return <CardSkeleton />
   const { summary: s, scale, result } = data
+  const passFail = result.basis === 'pass_fail'
   const { final, percentage: grade, letter, points } = headline(s)
-  const next = data.assessments
-    .filter((a) => a.status !== 'graded' && !a.dropped && a.due_at !== null)
-    .toSorted((a, b) => Date.parse(a.due_at ?? '') - Date.parse(b.due_at ?? ''))[0]
   const value =
-    s.status === 'passed' || s.status === 'failed' ? (
-      result.pass_fail_result === 'pass' ? (
-        m.grading_pass()
-      ) : (
-        m.grading_fail()
-      )
-    ) : s.weights_ok || s.overridden || !result.gradebook_enabled ? (
+    s.status === 'passed' ? (
+      m.grading_pass()
+    ) : s.status === 'failed' ? (
+      m.grading_fail()
+    ) : s.weights_ok || s.overridden ? (
       <PercentValue value={grade} animated />
     ) : (
       '—'
@@ -51,29 +48,41 @@ export default function CourseSummaryCard({ scope, size }: CardProps) {
           value={value}
           footer={
             <>
-              <p>
-                {m.grading_gpa()}{' '}
-                <GpaValue
-                  value={points}
-
-                  letter={letter}
-                  letterClassName="ml-1.5"
-                  className="text-foreground"
-                  animated
-                />
-              </p>
-              {size === 'm' && result.basis === 'percentage' ? (
+              {/* A pass/fail course has no GPA: its pass line instead. */}
+              {passFail ? (
+                <p>
+                  {m.grading_pass_line()}{' '}
+                  <span className="text-foreground tabular-nums">
+                    {percentText(s.pass_threshold)}
+                  </span>
+                </p>
+              ) : (
+                <p>
+                  {m.grading_gpa()}{' '}
+                  {data.include_in_gpa ? (
+                    <GpaValue
+                      value={points}
+                      letter={letter}
+                      letterClassName="ml-1.5"
+                      className="text-foreground"
+                      animated
+                    />
+                  ) : (
+                    <span className="text-foreground">{m.grading_not_in_gpa()}</span>
+                  )}
+                </p>
+              )}
+              {size === 'm' ? (
                 <dl className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-0.5">
-                  <dt>{m.grading_target_needed()}</dt>
-                  <dd className="font-medium text-foreground">
-                    <Concealed>{requiredText(s)}</Concealed>
-                  </dd>
-                  {next?.due_at ? (
+                  {/* Nothing is left to aim for once the course is finished. */}
+                  {data.finished ? null : (
                     <>
-                      <dt className="truncate">{next.title}</dt>
-                      <dd>{dueText(next)}</dd>
+                      <dt>{m.grading_target_needed()}</dt>
+                      <dd className="font-medium text-foreground">
+                        <Concealed>{requiredText(s)}</Concealed>
+                      </dd>
                     </>
-                  ) : null}
+                  )}
                 </dl>
               ) : null}
             </>

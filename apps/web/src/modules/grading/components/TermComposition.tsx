@@ -122,17 +122,22 @@ export function TermComposition({
           </div>
         </dl>
       </div>
-      <div className="mt-3 grid gap-1 border-t border-border pt-3 text-xs">
-        <dl className="flex justify-between gap-4">
-          <dt className="text-muted-foreground">{m.grading_excluded()}</dt>
-          <dd className="font-medium tabular-nums">{term.excluded_count}</dd>
-        </dl>
-        {term.in_progress_count > 0 ? (
-          <p className="text-muted-foreground">
-            {m.grading_excluded_in_progress({ count: term.in_progress_count })}
-          </p>
-        ) : null}
-      </div>
+      {term.excluded_count > 0 || term.in_progress_count > 0 ? (
+        <div className="mt-3 grid gap-1 border-t border-border pt-3 text-xs">
+          {term.excluded_count > 0 ? (
+            <dl className="flex justify-between gap-4">
+              <dt className="text-muted-foreground">{m.grading_excluded()}</dt>
+              <dd className="font-medium tabular-nums">{term.excluded_count}</dd>
+            </dl>
+          ) : null}
+          {term.in_progress_count > 0 ? (
+            <dl className="flex justify-between gap-4">
+              <dt className="text-muted-foreground">{m.grading_waiting()}</dt>
+              <dd className="font-medium tabular-nums">{term.in_progress_count}</dd>
+            </dl>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   )
 }

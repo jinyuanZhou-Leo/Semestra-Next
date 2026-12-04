@@ -49,7 +49,6 @@ import {
   ComboboxValue,
   useComboboxAnchor,
 } from '@/ui/combobox'
-import { Switch } from '@/ui/switch'
 import { ColorPicker } from '@/components/ColorPicker'
 import { type ColorRef, fromColorRef, toColorRef } from '../color'
 import { DeleteCourseDialog } from '../components/DeleteCourseDialog'
@@ -228,7 +227,6 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
     },
   })
   const [color, setColor] = useState<ColorRef | null>(course.color)
-  const [includeInGpa, setIncludeInGpa] = useState(course.include_in_gpa)
   const [instructors, setInstructors] = useState<Instructor[]>(course.instructors)
   const changeInstructors = (next: Instructor[]) => {
     setInstructors(next)
@@ -268,21 +266,6 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
           max={100}
           onChange={(value) => value !== null && queue({ credits: value })}
         />
-        <SettingRow
-          label={m.academics_course_in_gpa()}
-          description={m.academics_course_in_gpa_hint()}
-        >
-          {(labelId) => (
-            <Switch
-              aria-labelledby={labelId}
-              checked={includeInGpa}
-              onCheckedChange={(on) => {
-                setIncludeInGpa(on)
-                queue({ include_in_gpa: on })
-              }}
-            />
-          )}
-        </SettingRow>
         <SettingRow label={m.academics_course_color()}>
           {() => (
             <ColorPicker

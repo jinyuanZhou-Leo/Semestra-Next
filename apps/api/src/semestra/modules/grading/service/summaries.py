@@ -134,8 +134,10 @@ async def term_grades(ctx: Ctx, term_id: str, include_in_progress: bool | None) 
     rows = [
         _course_grade_out(by_course[i], courses[i], term_id, rule) for i in order if i in courses
     ]
+    program = await academics.get_program_row(ctx, term.program_id)
     return TermGrades(
         term_id=term_id,
+        ended=term.end_date < academics.program_today(ctx, program),
         max_points=state.scale_row.max_points,
         hide_grades=state.scale_row.hide_grades,
         gpa=aggregate.gpa,

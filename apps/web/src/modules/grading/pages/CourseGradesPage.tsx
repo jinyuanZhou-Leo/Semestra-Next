@@ -17,7 +17,6 @@ import { GradebookToolbar } from '../components/GradebookToolbar'
 import { useHighlightedAssessment } from '../components/use-highlight'
 import { ForecastCard } from '../components/ForecastCard'
 import { GradeComposition } from '../components/GradeComposition'
-import { ManualGrade } from '../components/ManualGrade'
 import { CourseTarget } from '../components/CourseTarget'
 import { type AssessmentFilter, matchesSearch, progressOf } from '../filter'
 import { useContributedColumns } from '../components/contributed'
@@ -60,8 +59,8 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
   const highlighted = useHighlightedAssessment()
   const batch = useDialogTarget<BatchTarget>()
   const queryClient = useQueryClient()
-  const { result, summary } = gradebook
-  const canPlan = summary.weights_ok
+  const { result, summary, finished } = gradebook
+  const canPlan = summary.weights_ok && !finished
   const planning = whatIf.plan && canPlan
   const state = { scores: whatIf.scores, plan: planning }
   const planned = usePlanSimulation(gradebook, state)
@@ -88,10 +87,6 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
           .flatMap((g) => g.items)
       : matching
   const selection = useRowSelection(shown.map((a) => a.id))
-
-  if (result.basis === 'pass_fail' || !result.gradebook_enabled) {
-    return <ManualGrade gradebook={gradebook} />
-  }
 
   const selected = shown.filter((a) => selection.has(a.id))
 
@@ -153,6 +148,7 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
               onSearchChange={setSearch}
               planning={planning}
               canPlan={canPlan}
+              finished={finished}
               hasAssumptions={Object.keys(assumed).length > 0}
               onPlanningChange={(plan) => {
                 selection.clear()
@@ -173,21 +169,23 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
         {/* Until the table has room for its titles beside it, the summary comes first. */}
         <aside className="-order-1 grid gap-4 @page-sm/main:grid-cols-2 @page-gradebook/main:sticky @page-gradebook/main:top-4 @page-gradebook/main:order-none @page-gradebook/main:grid-cols-1">
           <GradeComposition gradebook={gradebook} />
-          <ForecastCard
-            gradebook={gradebook}
-            planning={planning}
-            planned={planned}
-            whatIf={state}
-            footer={
-              <CourseTarget
-                gradebook={gradebook}
-                planning={planning}
-                planned={planned}
-                whatIf={state}
-                onChange={setWhatIf}
-              />
-            }
-          />
+          {finished ? null : (
+            <ForecastCard
+              gradebook={gradebook}
+              planning={planning}
+              planned={planned}
+              whatIf={state}
+              footer={
+                <CourseTarget
+                  gradebook={gradebook}
+                  planning={planning}
+                  planned={planned}
+                  whatIf={state}
+                  onChange={setWhatIf}
+                />
+              }
+            />
+          )}
         </aside>
       </div>
       <AssessmentDialog

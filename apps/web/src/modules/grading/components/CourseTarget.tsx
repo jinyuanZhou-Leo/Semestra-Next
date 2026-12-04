@@ -20,6 +20,8 @@ import {
   SelectValue,
 } from '@/ui/select'
 import { GRADE_MASK, percentText } from '../display'
+import { parseDecimal } from '../score'
+import { InlineInput } from './InlineInput'
 import { invalidateGrading, useGradingScale } from '../queries'
 import type { WhatIf } from '../whatif'
 import { Concealed, useHideGrades } from './GradeValue'
@@ -110,6 +112,16 @@ export function CourseTarget({
     )
   const figures = planning ? planned : s
   const selectId = useId()
+  if (gradebook.result.basis === 'pass_fail')
+    return (
+      <PassLine
+        gradebook={gradebook}
+        figures={figures}
+        onChange={(pass_threshold) =>
+          update.mutate({ path: { course_id: courseId }, body: { pass_threshold } })
+        }
+      />
+    )
   // With GPA hidden the choices are only thresholds, so the picker is named after the grade.
   const label = hideGrades ? m.grading_target_grade() : m.grading_target_gpa()
   return (
@@ -131,24 +143,7 @@ export function CourseTarget({
           </SelectContent>
         </Select>
       </Field>
-      <p className="text-sm">
-        {figures && figures.remaining_weight === 0 ? (
-          <span className="font-medium">
-            <Concealed>{requiredText(figures)}</Concealed>
-          </span>
-        ) : (
-          <>
-            <span className="text-muted-foreground">
-              {m.grading_target_needed_rest({
-                remaining: formatCredits((figures ?? s).remaining_weight),
-              })}
-            </span>{' '}
-            <span className="font-medium tabular-nums">
-              {figures ? <Concealed>{requiredText(figures)}</Concealed> : '—'}
-            </span>
-          </>
-        )}
-      </p>
+      <Needed figures={figures} fallback={s} />
       {planning ? (
         <Button
           variant="secondary"
@@ -170,6 +165,87 @@ export function CourseTarget({
           </Concealed>
         </output>
       ) : null}
+    </section>
+  )
+}
+
+/** What the remaining work has to average to reach the goal, or that it is settled. */
+function Needed({
+  figures,
+  fallback,
+}: {
+  figures: GradebookSummary | null
+  fallback: GradebookSummary
+}) {
+  return (
+    <p className="text-sm">
+      {figures && figures.remaining_weight === 0 ? (
+        <span className="font-medium">
+          <Concealed>{requiredText(figures)}</Concealed>
+        </span>
+      ) : (
+        <>
+          <span className="text-muted-foreground">
+            {m.grading_target_needed_rest({
+              remaining: formatCredits((figures ?? fallback).remaining_weight),
+            })}
+          </span>{' '}
+          <span className="font-medium tabular-nums">
+            {figures ? <Concealed>{requiredText(figures)}</Concealed> : '—'}
+          </span>
+        </>
+      )}
+    </p>
+  )
+}
+
+/**
+ * A pass/fail course's goal is its pass line: the scale's (where it starts giving grade points)
+ * until the course sets its own.
+ */
+function PassLine({
+  gradebook,
+  figures,
+  onChange,
+}: {
+  gradebook: Gradebook
+  figures: GradebookSummary | null
+  onChange: (value: number | null) => void
+}) {
+  const { summary: s, result, scale } = gradebook
+  // Empty while the course follows the scale, whose line is the placeholder.
+  const shown = result.pass_threshold === null ? '' : formatCredits(result.pass_threshold)
+  return (
+    <section
+      aria-label={m.grading_pass_line()}
+      className="mt-3 space-y-2 border-t border-border pt-3"
+    >
+      <div className="flex items-center gap-3">
+        <span aria-hidden className="flex-1 text-sm font-medium">
+          {m.grading_pass_line()}
+        </span>
+        <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <InlineInput
+            key={shown}
+            label={m.grading_pass_line()}
+            value={shown}
+            placeholder={formatCredits(scale.pass_line)}
+            className="w-16 border-input"
+            onCommit={(text) => {
+              if (text.trim() === '') {
+                onChange(null)
+                return true
+              }
+              const value = parseDecimal(text)
+              if (value === null || value > 100) return false
+              onChange(value)
+              return true
+            }}
+          />
+          %
+        </span>
+      </div>
+      <Needed figures={figures} fallback={s} />
     </section>
   )
 }

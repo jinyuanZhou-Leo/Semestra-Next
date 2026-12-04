@@ -35,6 +35,11 @@ export type CourseColumn = {
   }[]
   /** Also shown in the `academics.termCourses` card. */
   showInTermCard?: boolean
+  /**
+   * The cell in that card, which has no column headers: a placeholder such as "—" means nothing
+   * there, so leave it empty. Defaults to `cell`.
+   */
+  cardCell?: (course: Course, data?: unknown) => ReactNode
   /** Also shown at the end of each row of the phone's course list (M17 §4.1). */
   showOnPhone?: boolean
 }

@@ -41,6 +41,7 @@ export function GradebookToolbar({
   onSearchChange,
   planning,
   canPlan,
+  finished,
   hasAssumptions,
   onPlanningChange,
   onClearAssumptions,
@@ -62,6 +63,8 @@ export function GradebookToolbar({
   planning: boolean
   /** Plan mode needs weights that add up to 100%. */
   canPlan: boolean
+  /** The course is settled or over: nothing is left to plan, so the button is not offered. */
+  finished: boolean
   hasAssumptions: boolean
   onPlanningChange: (planning: boolean) => void
   onClearAssumptions: () => void
@@ -139,7 +142,7 @@ export function GradebookToolbar({
           </InputGroupAddon>
         </InputGroup>
       </SelectionToolbar>
-      {canPlan ? (
+      {finished ? null : canPlan ? (
         plan
       ) : (
         <Tooltip>
@@ -171,17 +174,24 @@ function MoreMenu({
     onError: toastError,
     onSuccess: () => invalidateGrading(queryClient),
   })
-  const hasOfficial = result.final_override_percentage !== null
-  const setOfficialValue = (value: number | null) =>
-    update.mutateAsync({
-      path: { course_id: result.course_id },
-      body: { final_override_percentage: value },
-    })
+  // A pass/fail course's official result is the pass or fail itself.
+  const passFail = result.basis === 'pass_fail'
+  const hasOfficial = passFail
+    ? result.pass_fail_result !== null
+    : result.final_override_percentage !== null
+  const setOfficialValue = (body: {
+    final_override_percentage?: number | null
+    pass_fail_result?: 'pass' | 'fail' | null
+  }) => update.mutateAsync({ path: { course_id: result.course_id }, body })
   const removeOfficial = () => {
-    const before = result.final_override_percentage
-    void setOfficialValue(null).then(
+    const before = passFail
+      ? { pass_fail_result: result.pass_fail_result }
+      : { final_override_percentage: result.final_override_percentage }
+    void setOfficialValue(
+      passFail ? { pass_fail_result: null } : { final_override_percentage: null },
+    ).then(
       () =>
-        toast(m.grading_official_removed(), {
+        toast(passFail ? m.grading_official_result_removed() : m.grading_official_removed(), {
           action: { label: m.common_undo(), onClick: () => void setOfficialValue(before) },
         }),
       () => undefined,
@@ -213,14 +223,20 @@ function MoreMenu({
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => setOfficial(true)}>
             <Flag aria-hidden />
-            {hasOfficial ? m.grading_official_edit() : m.grading_official_set()}
+            {passFail
+              ? hasOfficial
+                ? m.grading_official_result_edit()
+                : m.grading_official_result_set()
+              : hasOfficial
+                ? m.grading_official_edit()
+                : m.grading_official_set()}
           </DropdownMenuItem>
           {hasOfficial ? (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onClick={removeOfficial}>
                 <X aria-hidden />
-                {m.grading_official_remove()}
+                {passFail ? m.grading_official_result_remove() : m.grading_official_remove()}
               </DropdownMenuItem>
             </>
           ) : null}

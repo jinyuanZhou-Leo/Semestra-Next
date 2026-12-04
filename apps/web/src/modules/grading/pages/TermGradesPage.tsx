@@ -11,6 +11,7 @@ import { HistoryLink } from '@/components/HistoryLink'
 import { formatCredits } from '@/lib/format'
 import { omitKey } from '@/lib/omit'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
@@ -88,16 +89,16 @@ function canAssume(c: CourseGrade): boolean {
 }
 
 /**
- * The final percentage, or in plan mode the assumed one of an unfinished course. Like a course's
- * score column, every row keeps a slot after it, here for an unfinished course's current average.
+ * The final percentage; before it, the current average in muted text; in plan mode an input for
+ * the assumed final percentage of an unfinished course.
  */
 function PercentageCell({ c }: { c: CourseGrade }) {
   const { planning, scores, assume } = useCells()
   const hidden = useHideGrades()
   const assumed = scores[c.course_id]
-  return (
-    <div className="flex items-center justify-end gap-1">
-      {planning && canAssume(c) ? (
+  if (planning && canAssume(c))
+    return (
+      <div className="flex justify-end">
         <InlineInput
           key={`${c.course_id}-${assumed ?? ''}`}
           label={`${m.grading_assumed_score()}: ${c.title}`}
@@ -110,27 +111,34 @@ function PercentageCell({ c }: { c: CourseGrade }) {
           value={assumed === undefined ? '' : String(Math.round(assumed * 100) / 100)}
           onCommit={(text) => assume(c.course_id, text)}
         />
-      ) : (
-        <span className="w-24 px-3 text-right tabular-nums">
-          <PercentValue value={c.percentage} />
-        </span>
-      )}
-      <span className="w-12 text-left text-xs text-muted-foreground tabular-nums">
-        {/* In plan mode the assumption's hint already shows the average so far. */}
-        {c.status === 'in_progress' &&
-        c.current_percentage !== null &&
-        !(planning && canAssume(c)) ? (
-          <>
-            <span className="sr-only">{m.grading_current()}: </span>
-            <PercentValue value={c.current_percentage} />
-          </>
-        ) : null}
-      </span>
-    </div>
+      </div>
+    )
+  const current = c.status === 'in_progress' && c.percentage === null
+  return (
+    <span
+      className={cn('block text-right tabular-nums', current ? 'text-muted-foreground' : undefined)}
+    >
+      {current && c.current_percentage !== null ? (
+        <span className="sr-only">{m.grading_current()}: </span>
+      ) : null}
+      <PercentValue value={current ? c.current_percentage : c.percentage} />
+    </span>
   )
 }
 
 function PointsCell({ c }: { c: CourseGrade }) {
+  if (c.basis === 'pass_fail')
+    return (
+      <span className="block text-right text-xs text-muted-foreground">
+        {m.grading_basis_pass_fail()}
+      </span>
+    )
+  if (!c.include_in_gpa)
+    return (
+      <span className="block text-right text-xs text-muted-foreground">
+        {m.grading_not_in_gpa()}
+      </span>
+    )
   return (
     <span className="block text-right tabular-nums">
       <GpaValue
@@ -162,11 +170,6 @@ const courseColumns = column.columns([
       </span>
     ),
   }),
-  column.accessor((c) => c.counts_in_gpa, {
-    id: 'in_gpa',
-    header: () => m.grading_in_gpa(),
-    cell: ({ row }) => (row.original.include_in_gpa ? m.grading_yes() : m.grading_no()),
-  }),
   column.accessor((c) => c.status, {
     id: 'status',
     header: () => m.grading_status(),
@@ -178,7 +181,7 @@ const courseColumns = column.columns([
   }),
   column.accessor((c) => c.percentage ?? c.current_percentage ?? -1, {
     id: 'percentage',
-    header: () => <span className="block pr-16 text-right">{m.grading_percentage()}</span>,
+    header: () => <span className="block text-right">{m.grading_percentage()}</span>,
     cell: ({ row }) => <PercentageCell c={row.original} />,
   }),
   column.accessor((c) => c.points ?? -1, {
@@ -220,7 +223,8 @@ function TermGradesView({ term, programId }: { term: TermGrades; programId: stri
 
   const open = new Set(term.courses.filter(canAssume).map((c) => c.course_id))
   const scores = Object.fromEntries(Object.entries(whatIf.scores).filter(([id]) => open.has(id)))
-  const canPlan = open.size > 0
+  // A term that is over has nothing left to plan or aim for.
+  const canPlan = open.size > 0 && !term.ended
   const planning = whatIf.plan && canPlan
   const planned = useTermPlanSimulation(
     term,
@@ -296,6 +300,7 @@ function TermGradesView({ term, programId }: { term: TermGrades; programId: stri
                 search={search}
                 onSearchChange={setSearch}
                 canPlan={canPlan}
+                finished={term.ended}
                 onPlan={() => setWhatIf({ ...whatIf, plan: true })}
               />
             )
@@ -372,17 +377,19 @@ function TermGradesView({ term, programId }: { term: TermGrades; programId: stri
         {/* On narrow screens the summary comes first. */}
         <aside className="-order-1 grid gap-4 @page-sm/main:grid-cols-2 @page-lg/main:sticky @page-lg/main:top-4 @page-lg/main:order-none @page-lg/main:grid-cols-1">
           <TermComposition term={term} colors={colors} label={courseLabel} />
-          <TermTargetCard
-            term={term}
-            planning={planning}
-            planned={planned}
-            scores={scores}
-            targetGpa={whatIf.targetGpa}
-            colors={colors}
-            label={courseLabel}
-            canAssume={canAssume}
-            onTargetChange={(targetGpa) => setWhatIf({ ...whatIf, targetGpa })}
-          />
+          {canPlan ? (
+            <TermTargetCard
+              term={term}
+              planning={planning}
+              planned={planned}
+              scores={scores}
+              targetGpa={whatIf.targetGpa}
+              colors={colors}
+              label={courseLabel}
+              canAssume={canAssume}
+              onTargetChange={(targetGpa) => setWhatIf({ ...whatIf, targetGpa })}
+            />
+          ) : null}
         </aside>
       </div>
     </TermCellsContext>
@@ -405,6 +412,7 @@ function TermToolbar({
   search,
   onSearchChange,
   canPlan,
+  finished,
   onPlan,
 }: {
   filter: TermFilter
@@ -413,6 +421,8 @@ function TermToolbar({
   onSearchChange: (search: string) => void
   /** Plan mode needs an unfinished course to assume a grade for. */
   canPlan: boolean
+  /** The term is over: planning is not offered at all. */
+  finished: boolean
   onPlan: () => void
 }) {
   const plan = (
@@ -447,7 +457,7 @@ function TermToolbar({
           <Search aria-hidden />
         </InputGroupAddon>
       </InputGroup>
-      {canPlan ? (
+      {finished ? null : canPlan ? (
         plan
       ) : (
         <Tooltip>

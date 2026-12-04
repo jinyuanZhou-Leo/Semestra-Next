@@ -1,3 +1,4 @@
+import { GraduationCap } from 'lucide-react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
 import { CardStat } from '@/app/board/CardStat'
 import type { CardProps } from '@/app/extensions'
@@ -6,6 +7,7 @@ import { HistoryLink } from '@/components/HistoryLink'
 import { formatCredits } from '@/lib/format'
 import { termPath } from '@/modules/academics/paths'
 import { m } from '@/paraglide/messages'
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { GpaValue, HideGrades, PercentValue } from '../components/GradeValue'
 import { useTermGrades } from '../queries'
 
@@ -14,6 +16,18 @@ export default function TermSummaryCard({ scope, size }: CardProps) {
   const termId = scope.kind === 'term' ? scope.termId : ''
   const { data } = useTermGrades(termId)
   if (!data) return <CardSkeleton />
+  if (data.gpa === null && data.average_percentage === null) {
+    return (
+      <Empty className="border-0 p-0">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <GraduationCap aria-hidden />
+          </EmptyMedia>
+          <EmptyTitle>{m.grading_term_no_grades()}</EmptyTitle>
+        </EmptyHeader>
+      </Empty>
+    )
+  }
   return (
     <HideGrades hidden={data.hide_grades}>
       <HistoryLink

@@ -404,12 +404,13 @@ class AssessmentCandidates(BaseModel):
 class CourseResult(BaseModel):
     course_id: str
     basis: Basis
-    manual_percentage: float | None
     final_override_percentage: float | None
     pass_fail_result: Literal["pass", "fail"] | None
+    pass_threshold: float | None = Field(
+        description="Pass/fail: lowest percentage that passes; null follows the scale"
+    )
     target_points: float | None = Field(description="Chosen goal; the scale's top points if null")
     forecast_model: ForecastModel
-    gradebook_enabled: bool
     updated_at: datetime
 
 
@@ -418,22 +419,22 @@ class CourseResultUpdateInput(BaseModel):
 
     course_id: Id = Field(description="Course id")
     basis: Basis | None = Field(default=None, description="'pass_fail' courses have no GPA")
-    manual_percentage: Percent | None = Field(
-        default=None, description="Final grade of a course without a gradebook, or null"
-    )
     final_override_percentage: Percent | None = Field(
-        default=None, description="Official final grade; wins over the calculated one. Null clears"
+        default=None,
+        description="Final grade once known; wins over the calculated one. Null clears",
     )
     pass_fail_result: Literal["pass", "fail"] | None = Field(
-        default=None, description="Result of a pass/fail course, or null while unknown"
+        default=None,
+        description="Final result of a pass/fail course once known; null follows its gradebook",
+    )
+    pass_threshold: Percent | None = Field(
+        default=None,
+        description="Lowest percentage that passes a pass/fail course; null follows the scale",
     )
     target_points: Points | None = Field(
         default=None, description="Goal in grade points, or null for the scale's maximum"
     )
     forecast_model: ForecastModel | None = Field(default=None, description="Forecast model")
-    gradebook_enabled: bool | None = Field(
-        default=None, description="False when only a final grade is entered for the course"
-    )
 
 
 class CategorySummary(BaseModel):
@@ -468,7 +469,7 @@ class GradebookSummary(BaseModel):
     )
     final_points: float | None
     final_letter: str | None
-    final_source: Literal["override", "computed", "manual"] | None
+    final_source: Literal["override", "computed"] | None
     overridden: bool
     forecast_percentage: float | None = Field(description="Predicted final grade ('auto' model)")
     forecast_points: float | None
@@ -483,6 +484,12 @@ class GradebookSummary(BaseModel):
         description="Average the remaining items need to reach the target"
     )
     reachable: bool | None = Field(description="False when the target needs more than 100%")
+    pass_threshold: float | None = Field(
+        description="Pass/fail course: lowest percentage that passes; else null"
+    )
+    forecast_passes: bool | None = Field(
+        description="Pass/fail course: whether the final, else forecast, percentage passes"
+    )
     categories: list[CategorySummary] = Field(
         description="Per category; in a simulation assumed scores count as scores"
     )
@@ -492,11 +499,20 @@ class GradingScaleInfo(BaseModel):
     max_points: float
     hide_grades: bool
     round_before_lookup: bool
+    pass_line: float = Field(
+        description="Where the scale starts giving grade points: a pass/fail course's pass line "
+        "while it has none of its own"
+    )
 
 
 class Gradebook(BaseModel):
     course_id: str
     program_id: str
+    finished: bool = Field(
+        description="The final grade or result is known, or every term of the course is over: "
+        "nothing is left to forecast or plan"
+    )
+    include_in_gpa: bool = Field(description="The course counts for GPA (a course setting)")
     scale: GradingScaleInfo
     result: CourseResult
     categories: list[AssessmentCategory]
@@ -593,6 +609,7 @@ class ProgramSummaryInput(BaseModel):
 
 class TermGrades(BaseModel):
     term_id: str
+    ended: bool = Field(description="The term is over")
     max_points: float
     hide_grades: bool
     gpa: float | None

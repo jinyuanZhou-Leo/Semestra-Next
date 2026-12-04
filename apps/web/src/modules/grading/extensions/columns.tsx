@@ -76,6 +76,12 @@ export const courseColumns: CourseColumn[] = [
         <GpaValue value={gradeOf(course, data)?.points} className="tabular-nums" />
       </HideGrades>
     ),
+    cardCell: (course, data) =>
+      gradeOf(course, data)?.points == null ? null : (
+        <HideGrades hidden={gpaHidden(data)}>
+          <GpaValue value={gradeOf(course, data)?.points} className="tabular-nums" />
+        </HideGrades>
+      ),
     sortValue: (course, data) => (gpaHidden(data) ? null : (gradeOf(course, data)?.points ?? null)),
     filter: [
       {

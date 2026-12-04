@@ -49,7 +49,7 @@ test('a cleared value says so, and an empty list or folder by its own name', () 
     '85Cleared',
     'CancelledAs scheduled',
   ])
-  expect(screen.getByText('Official final grade (%)')).toBeInTheDocument()
+  expect(screen.getByText('Final grade (%)')).toBeInTheDocument()
 })
 
 test('a shortened list says how many more there are; a card kind reads as its title', () => {

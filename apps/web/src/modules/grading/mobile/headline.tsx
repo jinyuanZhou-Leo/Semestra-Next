@@ -6,36 +6,28 @@ import { headline } from '../display'
 
 /**
  * A course's grade as the phone shows it (M17 §9), the same one the desktop's grades page shows:
- * the pass/fail result for a pass/fail course, the grade entered by hand when the gradebook is
- * off, else the gradebook's grade so far (or final). `gradebook` is false when there is no
- * gradebook to list under it.
+ * the pass/fail result for a pass/fail course, else the gradebook's grade so far (or final).
+ * `settled` is true once the final grade or result is known.
  */
 export function phoneGrade(data: Gradebook): {
   label: string
   value: ReactNode
   gpa: ReactNode | null
-  gradebook: boolean
+  settled: boolean
 } {
   const { summary: s, result } = data
   if (result.basis === 'pass_fail') {
+    const settled = s.status === 'passed' || s.status === 'failed'
     return {
-      label: m.grading_final_grade(),
+      label: settled ? m.grading_official_result() : m.grading_pass_fail_result(),
       value:
-        result.pass_fail_result === 'pass'
+        s.status === 'passed'
           ? m.grading_pass()
-          : result.pass_fail_result === 'fail'
+          : s.status === 'failed'
             ? m.grading_fail()
             : m.grading_pass_fail_pending(),
       gpa: null,
-      gradebook: false,
-    }
-  }
-  if (!result.gradebook_enabled) {
-    return {
-      label: m.grading_final_grade(),
-      value: s.final_percentage === null ? '—' : <PercentValue value={s.final_percentage} />,
-      gpa: <GpaValue value={s.final_points} letter={s.final_letter} letterClassName="ml-1.5" />,
-      gradebook: false,
+      settled,
     }
   }
   const { final, percentage, letter, points } = headline(s)
@@ -43,6 +35,6 @@ export function phoneGrade(data: Gradebook): {
     label: final ? m.grading_final_grade() : m.grading_current_grade(),
     value: s.weights_ok || s.overridden ? <PercentValue value={percentage} /> : '—',
     gpa: <GpaValue value={points} letter={letter} letterClassName="ml-1.5" />,
-    gradebook: true,
+    settled: final,
   }
 }

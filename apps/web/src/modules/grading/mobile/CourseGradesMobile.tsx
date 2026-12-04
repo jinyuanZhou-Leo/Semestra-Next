@@ -33,7 +33,7 @@ export default function CourseGradesMobile({ scope }: PageProps) {
   }
   const { summary: s, scale, categories, assessments } = data
   const grade = phoneGrade(data)
-  if (grade.gradebook && assessments.length === 0) {
+  if (!grade.settled && assessments.length === 0) {
     return (
       <Empty>
         <EmptyHeader>
@@ -74,7 +74,7 @@ export default function CourseGradesMobile({ scope }: PageProps) {
               </div>
             ) : null}
           </div>
-          {grade.gradebook ? (
+          {assessments.length > 0 ? (
             <div className="text-right text-xs text-muted-foreground tabular-nums">
               {m.mobile_grades_graded_weight({
                 graded: formatCredits(s.graded_weight),
@@ -84,7 +84,7 @@ export default function CourseGradesMobile({ scope }: PageProps) {
           ) : null}
         </div>
       </MobileSection>
-      {(grade.gradebook ? groups : []).map((group) => (
+      {groups.map((group) => (
         <MobileSection key={group.id} title={group.title}>
           <MobileList label={group.title}>
             {group.items.map((a) => (
@@ -162,7 +162,7 @@ function AssessmentRow({ assessment: a, chevron }: { assessment: Assessment; che
             {a.points_earned != null && a.points_possible ? (
               <div className="text-xs text-muted-foreground">
                 <Concealed>
-                  {formatCredits(a.points_earned)} / {formatCredits(a.points_possible)}
+                  {`${formatCredits(a.points_earned)} / ${formatCredits(a.points_possible)}`}
                 </Concealed>
               </div>
             ) : null}

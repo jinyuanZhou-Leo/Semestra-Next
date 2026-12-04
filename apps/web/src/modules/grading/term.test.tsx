@@ -40,6 +40,7 @@ function courseGrade(overrides: Partial<CourseGrade> & { course_id: string }): C
 function termGrades(courses: CourseGrade[], hide: boolean): TermGrades {
   return {
     term_id: 't1',
+    ended: false,
     max_points: 4,
     hide_grades: hide,
     in_progress_count: 0,

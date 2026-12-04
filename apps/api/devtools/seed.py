@@ -143,7 +143,7 @@ def seed_academics(s: Session) -> dict[str, Any]:
         slot += 1
         s.patch(
             f"/courses/{made['id']}/grade",
-            {"basis": "percentage", "gradebook_enabled": False, "manual_percentage": mark},
+            {"basis": "percentage", "final_override_percentage": mark},
         )
     for code, title in catalog.NEXT_COURSES:
         _course(s, pid, following, code, title, slot)

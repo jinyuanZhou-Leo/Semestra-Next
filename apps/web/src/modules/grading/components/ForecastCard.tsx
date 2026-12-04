@@ -1,106 +1,97 @@
 import type { Gradebook, GradebookSummary } from '@semestra/api-client'
 import type { ReactNode } from 'react'
-import { Bar, BarChart, Cell, LabelList, usePlotArea, XAxis, YAxis } from 'recharts'
+import { formatCredits } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { type ChartConfig, ChartContainer, ChartTooltip } from '@/ui/chart'
-import { categoryColor, categoryName, percentText } from '../display'
+import { categoryColor, percentText } from '../display'
 import type { WhatIf } from '../whatif'
 import { ConcealedChart, GpaValue, PercentValue, useHideGrades } from './GradeValue'
+import { passOutlook } from './PassFailResult'
 
-/** A row: the name and value on one line, the bar under them. */
-const ROW = 34
-const BAR = 8
-const LINE = 16
-
-type Datum = {
+type Row = {
   id: string
   title: string
+  weight: number
   value: number
   color: string
-  category: string
-  /** assumed: typed in plan mode; average: the category has no score yet, so the course average. */
-  source: 'assumed' | 'category' | 'average'
+  /** Typed in plan mode rather than predicted. */
+  assumed: boolean
 }
 
-const config = { value: { label: '' } } satisfies ChartConfig
+/** A share of the 0–100 track, kept inside it. */
+const share = (value: number) => `${Math.min(Math.max(value, 0), 100)}%`
 
-function ForecastTooltip({
-  active,
-  payload,
+/**
+ * Where the course is heading on one 0–100% track: the part already earned (solid), what the
+ * remaining work is predicted to add (light), and the target as a mark with its own label, so no
+ * number on the card reads as the value at the mark.
+ */
+function Track({
+  earned,
+  predicted,
+  target,
+  targetLabel,
 }: {
-  active?: boolean
-  payload?: ReadonlyArray<{ payload?: unknown }>
+  earned: number
+  predicted: number | null
+  target: number | null
+  targetLabel: string
 }) {
-  const d = active ? (payload?.[0]?.payload as Datum | undefined) : undefined
-  if (!d) return null
   return (
-    <div className="grid min-w-36 gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-xs shadow-xl">
-      <div className="flex items-center gap-1.5 font-medium">
-        <span aria-hidden className="size-2.5 rounded-full" style={{ backgroundColor: d.color }} />
-        {d.title}
+    <div className="grid gap-1.5">
+      {/* The label sits over the mark; a mark near an end keeps its label inside the card. */}
+      <div className="relative h-4 text-xs text-muted-foreground">
+        {target === null ? null : (
+          <span
+            className="absolute top-0 whitespace-nowrap tabular-nums"
+            style={{
+              left: share(target),
+              transform: `translateX(-${Math.min(Math.max(target, 15), 85)}%)`,
+            }}
+          >
+            {targetLabel}
+          </span>
+        )}
       </div>
-      <div className="flex justify-between gap-4">
-        <span className="text-muted-foreground">
-          {d.source === 'assumed'
-            ? m.grading_assumed_score()
-            : d.source === 'average'
-              ? m.grading_forecast_from_course()
-              : m.grading_forecast_from_category({ category: d.category })}
+      <div className="relative h-2.5 rounded-full bg-muted">
+        {predicted === null ? null : (
+          <div
+            className="absolute inset-y-0 left-0 rounded-full bg-primary/35 transition-[width] duration-500 dark:bg-primary/70 ease-out"
+            style={{ width: share(predicted) }}
+          />
+        )}
+        <div
+          className="absolute inset-y-0 left-0 rounded-full bg-primary transition-[width] duration-500 ease-out"
+          style={{ width: share(earned) }}
+        />
+        {target === null ? null : (
+          <span
+            aria-hidden
+            className="absolute -top-1 -bottom-1 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+            style={{ left: share(target) }}
+          />
+        )}
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden className="size-2 rounded-full bg-primary" />
+          {m.grading_track_earned({ value: percentText(earned) })}
         </span>
-        <span className="font-medium tabular-nums">{percentText(d.value)}</span>
+        {predicted === null ? null : (
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden className="size-2 rounded-full bg-primary/35 dark:bg-primary/70" />
+            {m.grading_track_predicted({ value: percentText(Math.max(predicted - earned, 0)) })}
+          </span>
+        )}
       </div>
     </div>
   )
 }
 
 /**
- * A row's name (cut to one line) and predicted value just above its bar, and where the bar has to
- * reach for the target. Recharts clones this element with the bar's geometry.
- */
-function RowLabel({
-  y,
-  index,
-  data,
-  required,
-}: {
-  y?: number | string
-  index?: number
-  data: Datum[]
-  required: number | null
-}) {
-  const area = usePlotArea()
-  const d = index === undefined ? undefined : data[index]
-  if (!area || !d || y === undefined) return null
-  const top = Number(y)
-  const mark = required === null ? null : area.x + (area.width * Math.min(required, 100)) / 100
-  return (
-    <g>
-      <foreignObject x={area.x} y={top - LINE - 2} width={area.width} height={LINE}>
-        <div className="flex items-center justify-between gap-3 text-xs leading-4">
-          <span className="truncate text-muted-foreground">{d.title}</span>
-          <span className="shrink-0 font-medium tabular-nums">{percentText(d.value)}</span>
-        </div>
-      </foreignObject>
-      {mark === null ? null : (
-        <line
-          x1={mark}
-          x2={mark}
-          y1={top - 2}
-          y2={top + BAR + 2}
-          className="stroke-foreground"
-          strokeWidth={2}
-          strokeLinecap="round"
-        />
-      )}
-    </g>
-  )
-}
-
-/**
- * The predicted final grade and what each remaining assessment is predicted to score, against
- * the average the target needs. In plan mode the same card shows the plan: assumed scores
- * replace the predictions they cover.
+ * The predicted final grade, how it is made up on one track against the target, and each
+ * remaining assessment's predicted score. In plan mode the same card shows the plan: assumed
+ * scores replace the predictions they cover. A pass/fail course aims at its pass line.
  */
 export function ForecastCard({
   gradebook,
@@ -113,16 +104,15 @@ export function ForecastCard({
   planning: boolean
   planned: GradebookSummary | null
   whatIf: WhatIf
-  /** The target picker below the chart. */
+  /** The target below the list. */
   footer?: ReactNode
 }) {
   const { summary: real } = gradebook
   const hideGrades = useHideGrades()
   const s = planning ? (planned ?? real) : real
+  const passFail = gradebook.result.basis === 'pass_fail'
   const categories = new Map(gradebook.categories.map((c) => [c.id, c]))
-  // In plan mode assumed scores count as a category's history, so the plan's own list applies.
-  const fromAverage = new Set(s.missing_history_category_ids)
-  const data: Datum[] = gradebook.assessments
+  const rows: Row[] = gradebook.assessments
     .filter((a) => a.score_percentage === null && !a.dropped && a.weight > 0)
     .toSorted((a, b) => a.position - b.position)
     .flatMap((a) => {
@@ -134,86 +124,99 @@ export function ForecastCard({
         {
           id: a.id,
           title: a.title,
+          weight: a.weight,
           value: Math.round(value * 10) / 10,
           color: categoryColor(category?.color ?? 'subject-12'),
-          category: category ? categoryName(category) : m.grading_category_none(),
-          source:
-            assumed !== undefined
-              ? 'assumed'
-              : fromAverage.has(a.category_id ?? null)
-                ? 'average'
-                : 'category',
+          assumed: assumed !== undefined,
         },
       ]
     })
-  const final = s.final_percentage !== null
-  const value = final ? s.final_percentage : s.forecast_percentage
-  const letter = final ? s.final_letter : s.forecast_letter
-  const points = final ? s.final_points : s.forecast_points
-  const required = s.reachable === false ? null : s.required_average
-  const target = required !== null && required > 0 ? required : null
+  const value = s.final_percentage ?? s.forecast_percentage
+  // The target as the track shows it: the pass line, or the chosen grade's threshold.
+  // With rounding a band's threshold sits just under its whole number (79.45 for 80%), which is
+  // shown as the whole number it stands for.
+  const threshold = passFail ? s.pass_threshold : s.target_percentage
+  const target =
+    threshold !== null && gradebook.scale.round_before_lookup && !passFail
+      ? Math.ceil(threshold)
+      : threshold
+  const targetLabel = passFail
+    ? m.grading_track_pass_line({ value: percentText(target) })
+    : m.grading_track_target({ value: percentText(target) })
+  const title = planning ? m.grading_planned_grade() : m.grading_forecast()
 
   return (
-    <section
-      aria-label={planning ? m.grading_planned_grade() : m.grading_forecast()}
-      className="rounded-2xl border border-border p-4"
-    >
-      <p className="text-xs text-muted-foreground">
-        {planning ? m.grading_planned_grade() : m.grading_forecast()}
-      </p>
+    <section aria-label={title} className="rounded-2xl border border-border p-4">
+      <p className="text-xs text-muted-foreground">{title}</p>
       <div className="mt-1 flex items-baseline gap-2">
-        <PercentValue value={value} className="text-2xl font-semibold tabular-nums" />
-        <span className="flex items-baseline gap-1 text-sm font-semibold tabular-nums">
-          {hideGrades ? (
-            <span className="text-xs font-normal text-muted-foreground">{m.grading_gpa()}</span>
-          ) : null}
-          <GpaValue value={points} letter={letter} letterClassName="text-sm font-semibold" />
-        </span>
+        <PercentValue value={value} animated className="text-2xl font-semibold tabular-nums" />
+        {passFail ? (
+          <span className="text-sm text-muted-foreground">{passOutlook(s.forecast_passes)}</span>
+        ) : (
+          <span className="flex items-baseline gap-1 text-sm font-semibold tabular-nums">
+            {hideGrades ? (
+              <span className="text-xs font-normal text-muted-foreground">{m.grading_gpa()}</span>
+            ) : null}
+            <GpaValue
+              value={s.final_points ?? s.forecast_points}
+              letter={s.final_letter ?? s.forecast_letter}
+              letterClassName="text-sm font-semibold"
+              animated
+            />
+          </span>
+        )}
       </div>
-      {data.length > 0 ? (
-        <ConcealedChart className="mt-3">
-          <ChartContainer
-            config={config}
-            className="aspect-auto w-full"
-            style={{ height: data.length * ROW }}
-            initialDimension={{ width: 280, height: data.length * ROW }}
-          >
-            <BarChart
-              accessibilityLayer
-              data={data}
-              layout="vertical"
-              margin={{ top: LINE - (ROW - BAR) / 2 + 2, right: 0, bottom: 0, left: 0 }}
-              barSize={BAR}
-            >
-              <XAxis type="number" domain={[0, 100]} hide />
-              <YAxis type="category" dataKey="title" hide />
-              <ChartTooltip cursor={false} content={ForecastTooltip} />
-              <Bar
-                dataKey="value"
-                radius={4}
-                background={{ className: 'fill-muted', radius: 4 }}
-                isAnimationActive={false}
-              >
-                {data.map((d) => (
-                  <Cell key={d.id} fill={d.color} fillOpacity={d.source === 'assumed' ? 1 : 0.45} />
-                ))}
-                <LabelList dataKey="value" content={<RowLabel data={data} required={target} />} />
-              </Bar>
-            </BarChart>
-          </ChartContainer>
-          {/* Kept in place without a target (met or out of reach), so the card keeps its height. */}
-          <p
-            aria-hidden={target === null}
-            className={cn(
-              'mt-1 flex items-center gap-1.5 text-xs text-muted-foreground',
-              target === null && 'invisible',
-            )}
-          >
-            <span aria-hidden className="h-3 w-0.5 rounded-full bg-foreground" />
-            {m.grading_forecast_needed({ value: percentText(target ?? 0) })}
-          </p>
-        </ConcealedChart>
-      ) : null}
+      <ConcealedChart className="mt-3">
+        <Track
+          earned={s.locked_contribution ?? 0}
+          predicted={value}
+          target={target}
+          targetLabel={targetLabel}
+        />
+        {rows.length > 0 ? (
+          <table className="mt-3 w-full text-sm">
+            <caption className="sr-only">{m.grading_forecast_rows()}</caption>
+            <thead>
+              <tr className="text-xs text-muted-foreground">
+                <th scope="col" className="pb-1 text-left font-normal">
+                  {m.grading_forecast_rows()}
+                </th>
+                <th scope="col" className="pb-1 text-right font-normal">
+                  {m.grading_weight_short()}
+                </th>
+                <th scope="col" className="w-16 pb-1 text-right font-normal">
+                  {planning ? m.grading_assumed_short() : m.grading_forecast()}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} className="h-7">
+                  <th scope="row" className="max-w-0 truncate pr-2 text-left font-normal">
+                    <span
+                      aria-hidden
+                      className="mr-2 inline-block size-2 rounded-full align-[0.0625rem]"
+                      style={{ backgroundColor: r.color }}
+                    />
+                    {r.title}
+                  </th>
+                  <td className="text-right text-xs text-muted-foreground tabular-nums">
+                    {formatCredits(r.weight)}%
+                  </td>
+                  <td
+                    className={cn(
+                      'text-right font-medium tabular-nums',
+                      r.assumed ? 'text-primary' : undefined,
+                    )}
+                  >
+                    {percentText(r.value)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : null}
+      </ConcealedChart>
       {footer}
     </section>
   )

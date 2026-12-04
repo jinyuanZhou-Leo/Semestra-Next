@@ -95,14 +95,18 @@ export function AssignmentStatus({
     <div className="min-w-0">
       {state === 'graded' && s?.score != null ? (
         <p className="font-heading text-2xl font-semibold tabular-nums">
-          <Concealed>
+          <Concealed
+            text={points(s.score)}
+            after={
+              a.points != null ? (
+                <span className="text-base font-normal text-muted-foreground">
+                  {' '}
+                  / {points(a.points)}
+                </span>
+              ) : null
+            }
+          >
             {points(s.score)}
-            {a.points != null ? (
-              <span className="text-base font-normal text-muted-foreground">
-                {' '}
-                / {points(a.points)}
-              </span>
-            ) : null}
           </Concealed>
         </p>
       ) : (
@@ -191,8 +195,8 @@ export function AssignmentFacts({
       ) : null}
       {graded && stats?.mean != null ? (
         <Fact label={m.lms_assignment_class()}>
-          <Concealed>
-            <span className="tabular-nums">
+          <span className="tabular-nums">
+            <Concealed>
               {[
                 m.lms_assignment_class_mean({ value: points(stats.mean) }),
                 stats.max != null ? m.lms_assignment_class_max({ value: points(stats.max) }) : null,
@@ -200,8 +204,8 @@ export function AssignmentFacts({
               ]
                 .filter(Boolean)
                 .join(' · ')}
-            </span>
-          </Concealed>
+            </Concealed>
+          </span>
         </Fact>
       ) : null}
       {a.group_name ? (

@@ -283,11 +283,20 @@ async def test_final_grade_override_and_pass_fail(api: Api):
     await api.call("PATCH", f"/courses/{cid}/grade", json={"final_override_percentage": None})
     assert (await api.gradebook(cid))["summary"]["final_percentage"] == 79.5
 
+    # Pass/fail keeps the gradebook: its percentage against the pass line (the scale's, 50).
     await api.call("PATCH", f"/courses/{cid}/grade", json={"basis": "pass_fail"})
     summary = (await api.gradebook(cid))["summary"]
-    assert (summary["status"], summary["final_percentage"]) == ("in_progress", None)
+    assert (summary["status"], summary["final_percentage"], summary["final_points"]) == (
+        "passed", 79.5, None
+    )  # fmt: skip
+    assert summary["pass_threshold"] == 50
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"pass_threshold": 85})
+    assert (await api.gradebook(cid))["summary"]["status"] == "failed"
+    # The official result wins over the gradebook.
     await api.call("PATCH", f"/courses/{cid}/grade", json={"pass_fail_result": "pass"})
     assert (await api.gradebook(cid))["summary"]["status"] == "passed"
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"pass_fail_result": None})
+    assert (await api.gradebook(cid))["summary"]["status"] == "failed"
 
     r = await api.call("PATCH", f"/courses/{cid}/grade", 422, json={"target_points": 4.5})
     assert r["error"]["code"] == "grading.points_invalid"
@@ -295,17 +304,70 @@ async def test_final_grade_override_and_pass_fail(api: Api):
     await api.call("PATCH", f"/courses/{cid}/grade", 422, json={"pass_fail_result": "maybe"})
 
 
-async def test_course_without_a_gradebook_takes_a_final_grade_directly(api: Api):
+async def test_pass_fail_course_forecasts_against_its_pass_line(api: Api):
     _, course = await one_course(api)
     cid = course["id"]
-    await api.call(
-        "PATCH", f"/courses/{cid}/grade", json={"gradebook_enabled": False, "manual_percentage": 81}
-    )
+    await api.assessment(cid, "Midterm", 40, score_percentage=40)
+    await api.assessment(cid, "Final", 60)
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"basis": "pass_fail"})
     summary = (await api.gradebook(cid))["summary"]
-    assert (summary["final_percentage"], summary["final_source"], summary["final_points"]) == (
-        81, "manual", 3.7
+    # 50 needs 16 more points from the final's 60: an average of 56.7.
+    assert (summary["status"], summary["target_percentage"]) == ("in_progress", 49.45)
+    assert (summary["required_average"], summary["reachable"]) == (55.75, True)
+    assert (summary["current_percentage"], summary["current_points"]) == (40, None)
+    terms = await api.call("GET", f"/terms/{course['term_ids'][0]}/grade-summary")
+    row = next(c for c in terms["courses"] if c["course_id"] == cid)
+    assert (row["status"], row["counts_in_gpa"]) == ("in_progress", False)
+
+
+async def test_pass_fail_reads_the_pass_line_like_the_scale(api: Api):
+    _, course = await one_course(api)
+    cid = course["id"]
+    await api.assessment(cid, "Midterm", 50, score_percentage=49)
+    await api.assessment(cid, "Final", 50)
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"basis": "pass_fail"})
+    book = await api.gradebook(cid)
+    summary = book["summary"]
+    # With rounding 49.5 shows as 50: the target is the point that rounds up to the line.
+    assert (summary["pass_threshold"], summary["target_percentage"]) == (50, 49.45)
+    assert (summary["required_average"], book["scale"]["pass_line"]) == (49.9, 50)
+    final = next(a for a in book["assessments"] if a["title"] == "Final")
+    for score, passing in ((50, True), (49, False)):
+        simulated = await api.call(
+            "POST", f"/courses/{cid}/gradebook:simulate", json={"scores": {final["id"]: score}}
+        )
+        assert simulated["forecast_passes"] is passing  # 49.5 shows as 50 and passes
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"pass_fail_result": "pass"})
+    assert (await api.gradebook(cid))["finished"] is True
+
+
+async def test_fields_of_the_other_way_of_grading_are_refused_and_cleared(api: Api):
+    _, course = await one_course(api)
+    cid = course["id"]
+    r = await api.call("PATCH", f"/courses/{cid}/grade", 422, json={"pass_fail_result": "pass"})
+    assert r["error"]["code"] == "grading.not_for_basis"
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"final_override_percentage": 88})
+    await api.call(
+        "PATCH", f"/courses/{cid}/grade", json={"basis": "pass_fail", "pass_threshold": 60}
+    )
+    result = (await api.gradebook(cid))["result"]
+    assert (result["final_override_percentage"], result["pass_threshold"]) == (None, 60)
+    await api.call("PATCH", f"/courses/{cid}/grade", 422, json={"final_override_percentage": 90})
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"pass_fail_result": "fail"})
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"basis": "percentage"})
+    result = (await api.gradebook(cid))["result"]
+    assert (result["pass_fail_result"], result["pass_threshold"]) == (None, 60)
+
+
+async def test_a_known_final_grade_needs_no_assessments(api: Api):
+    _, course = await one_course(api)
+    cid = course["id"]
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"final_override_percentage": 81})
+    summary = (await api.gradebook(cid))["summary"]
+    assert (summary["status"], summary["final_percentage"], summary["final_points"]) == (
+        "completed", 81, 3.7
     )  # fmt: skip
-    assert summary["forecast_percentage"] is None
+    assert summary["final_source"] == "override"
 
 
 async def test_what_if_and_suggestions_need_complete_weights(api: Api):
@@ -616,7 +678,7 @@ async def build_program(api: Api) -> dict[str, Any]:
         if final == "pass":
             body: dict[str, Any] = {"basis": "pass_fail", "pass_fail_result": "pass"}
         else:
-            body = {"gradebook_enabled": False, "manual_percentage": final}
+            body = {"final_override_percentage": final}
         await api.call("PATCH", f"/courses/{course['id']}/grade", json=body)
     return {"program": pid, "terms": terms, "courses": courses}
 

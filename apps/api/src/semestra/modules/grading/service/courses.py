@@ -25,12 +25,11 @@ def _result_out(row: models.GradingCourseResult) -> CourseResult:
         {
             "course_id": row.course_id,
             "basis": row.basis,
-            "manual_percentage": row.manual_percentage,
             "final_override_percentage": row.final_override_percentage,
             "pass_fail_result": row.pass_fail_result,
+            "pass_threshold": row.pass_threshold,
             "target_points": row.target_points,
             "forecast_model": row.forecast_model,
-            "gradebook_enabled": row.gradebook_enabled,
             "updated_at": row.updated_at,
         }
     )
@@ -54,7 +53,6 @@ async def ensure_course_setup(
             "user_id": ctx.user_id,
             "basis": "percentage",
             "forecast_model": scale.default_forecast_model,
-            "gradebook_enabled": True,
             "created_at": ctx.now,
             "updated_at": ctx.now,
         },

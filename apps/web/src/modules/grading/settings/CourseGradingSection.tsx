@@ -5,7 +5,9 @@ import {
   gradingCategoryReorderMutation,
   gradingCategoryUpdateMutation,
   gradingCourseResultUpdateMutation,
+  academicsCourseUpdateMutation,
 } from '@semestra/api-client/react-query'
+import { invalidateAcademics } from '@/modules/academics/queries'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
 import { Plus, Trash2 } from 'lucide-react'
@@ -14,6 +16,7 @@ import type { SettingsSectionProps } from '@/app/extensions'
 import {
   ChoiceControl,
   MoveMenuItems,
+  NumberRow,
   RowMenu,
   SettingRow,
   SettingsBlock,
@@ -26,6 +29,8 @@ import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
+import { formatCredits } from '@/lib/format'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { NewCategoryDialog } from './NewCategoryDialog'
@@ -52,8 +57,15 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
   const queryClient = useQueryClient()
   const { result } = gradebook
   const basisId = useId()
-  const enabledId = useId()
   const forecastId = useId()
+  const gpaId = useId()
+  const passFail = result.basis === 'pass_fail'
+  const updateCourse = useMutation({
+    ...academicsCourseUpdateMutation(),
+    onError: toastError,
+    onSuccess: () =>
+      Promise.all([invalidateAcademics(queryClient), invalidateGrading(queryClient)]),
+  })
   const update = useMutation({
     ...gradingCourseResultUpdateMutation(),
     onError: toastError,
@@ -86,39 +98,88 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
             labelId={basisId}
             options={basisItems}
             value={result.basis}
-            onChange={(basis) => patch({ basis })}
+            onChange={(basis) => {
+              // Switching clears the other way's final grade or result; say so, with undo.
+              const before =
+                result.basis === 'pass_fail'
+                  ? result.pass_fail_result === null
+                    ? null
+                    : { basis: result.basis, pass_fail_result: result.pass_fail_result }
+                  : result.final_override_percentage === null
+                    ? null
+                    : {
+                        basis: result.basis,
+                        final_override_percentage: result.final_override_percentage,
+                      }
+              update.mutate(
+                { path: { course_id: gradebook.course_id }, body: { basis } },
+                {
+                  // Only once it is done: a failed switch removed nothing.
+                  onSuccess: () => {
+                    if (!before) return
+                    toast(
+                      result.basis === 'pass_fail'
+                        ? m.grading_official_result_removed()
+                        : m.grading_official_removed(),
+                      { action: { label: m.common_undo(), onClick: () => patch(before) } },
+                    )
+                  },
+                },
+              )
+            }}
           />
         </SettingRow>
-        {result.basis === 'percentage'
-          ? // An array, not a fragment, so the group still puts a hairline between the rows.
-            [
+        {
+          // An array, not a fragment, so the group still puts a hairline between the rows.
+          [
+            passFail ? (
+              <NumberRow
+                key="pass"
+                label={m.grading_pass_line()}
+                description={m.grading_pass_line_hint({
+                  value: formatCredits(gradebook.scale.pass_line),
+                })}
+                // Empty while the course follows the scale, which the placeholder shows.
+                value={result.pass_threshold}
+                placeholder={formatCredits(gradebook.scale.pass_line)}
+                max={100}
+                nullable
+                onChange={(pass_threshold) => patch({ pass_threshold })}
+              />
+            ) : (
               <SettingRow
-                key="enabled"
-                label={m.grading_gradebook_enabled()}
-                labelId={enabledId}
-                description={m.grading_gradebook_enabled_hint()}
+                key="gpa"
+                label={m.grading_in_gpa()}
+                labelId={gpaId}
+                description={m.grading_in_gpa_hint()}
               >
                 <Switch
-                  aria-labelledby={enabledId}
-                  checked={result.gradebook_enabled}
-                  onCheckedChange={(on) => patch({ gradebook_enabled: on })}
+                  aria-labelledby={gpaId}
+                  checked={gradebook.include_in_gpa}
+                  onCheckedChange={(include_in_gpa) =>
+                    updateCourse.mutate({
+                      path: { course_id: gradebook.course_id },
+                      body: { include_in_gpa },
+                    })
+                  }
                 />
-              </SettingRow>,
-              <SettingRow
-                key="forecast"
-                label={m.grading_forecast_model()}
+              </SettingRow>
+            ),
+            <SettingRow
+              key="forecast"
+              label={m.grading_forecast_model()}
+              labelId={forecastId}
+              description={m.grading_forecast_model_hint()}
+            >
+              <ChoiceControl
                 labelId={forecastId}
-                description={m.grading_forecast_model_hint()}
-              >
-                <ChoiceControl
-                  labelId={forecastId}
-                  options={forecastItems}
-                  value={result.forecast_model}
-                  onChange={(forecast_model) => patch({ forecast_model })}
-                />
-              </SettingRow>,
-            ]
-          : null}
+                options={forecastItems}
+                value={result.forecast_model}
+                onChange={(forecast_model) => patch({ forecast_model })}
+              />
+            </SettingRow>,
+          ]
+        }
       </SettingsGroup>
       <Categories gradebook={gradebook} />
     </div>

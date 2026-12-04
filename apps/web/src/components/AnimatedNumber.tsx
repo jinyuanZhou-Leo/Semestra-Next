@@ -35,3 +35,18 @@ export function AnimatedNumber({
     </Suspense>
   )
 }
+
+/**
+ * Text whose characters move into place when it changes, such as a hidden grade ("•••") turning
+ * into the grade when revealed. Same loading and reduced-motion rules as `AnimatedNumber`.
+ */
+export function AnimatedText({ text, className }: { text: string; className?: string }) {
+  const reduces = useReducedMotion()
+  const plain = <span className={className}>{text}</span>
+  if (reduces) return plain
+  return (
+    <Suspense fallback={plain}>
+      <RollingNumber text={text} className={className} initial={false} variant="text" />
+    </Suspense>
+  )
+}

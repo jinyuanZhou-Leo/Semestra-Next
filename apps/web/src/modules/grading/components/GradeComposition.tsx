@@ -4,13 +4,15 @@ import { type ReactNode, createContext, useContext, useId, useState } from 'reac
 import { formatCredits } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Badge } from '@/ui/badge'
+import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
+import { Button } from '@/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { type CompositionSlice, composition } from '../composition'
 import { GRADE_MASK, categoryColor, categoryName, headline, percentText } from '../display'
 import { CompositionRing, type RingSlice } from './CompositionRing'
 import { Concealed, GpaValue, PercentValue, useHideGrades } from './GradeValue'
+import { PassFailResult } from './PassFailResult'
 
 type Datum = CompositionSlice & RingSlice & { name: string }
 
@@ -177,6 +179,9 @@ export function GradeComposition({ gradebook }: { gradebook: Gradebook }) {
   })
 
   const shown = headline(s)
+  const passFail = gradebook.result.basis === 'pass_fail'
+  const inGpa = gradebook.include_in_gpa
+  const settings = useSettingsDialog()
   const actual = s.weights_ok || s.overridden ? shown.percentage : null
 
   return (
@@ -194,28 +199,47 @@ export function GradeComposition({ gradebook }: { gradebook: Gradebook }) {
             <PercentValue value={actual} animated />
           </span>
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            {s.overridden ? (
-              <Badge variant="secondary">{m.grading_overridden()}</Badge>
-            ) : shown.final ? (
-              m.grading_final()
-            ) : (
-              m.grading_current()
-            )}
+            {shown.final ? m.grading_final() : m.grading_current()}
           </span>
         </CompositionRing>
         <dl className="grid min-w-0 gap-3">
-          <div>
-            <dt className="text-xs text-muted-foreground">{m.grading_gpa()}</dt>
-            <dd className="flex items-baseline gap-1.5 text-2xl font-semibold tabular-nums">
-              <GpaValue
-                value={shown.points}
-
-                letter={shown.letter}
-                letterClassName="text-sm font-semibold"
-                animated
-              />
-            </dd>
-          </div>
+          {passFail ? (
+            <div>
+              <dt className="text-xs text-muted-foreground">{m.grading_pass_fail_result()}</dt>
+              <dd className="mt-1 text-xl font-semibold">
+                <PassFailResult status={s.status} />
+              </dd>
+            </div>
+          ) : (
+            <div>
+              <dt className="text-xs text-muted-foreground">{m.grading_gpa()}</dt>
+              <dd className="flex items-baseline gap-1.5 text-2xl font-semibold tabular-nums">
+                {inGpa ? (
+                  <GpaValue
+                    value={shown.points}
+                    letter={shown.letter}
+                    letterClassName="text-sm font-semibold"
+                    animated
+                  />
+                ) : (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto px-0 text-sm font-normal text-muted-foreground"
+                    onClick={() =>
+                      settings.open({
+                        level: 'course',
+                        scope: gradebook.course_id,
+                        group: 'grades',
+                      })
+                    }
+                  >
+                    {m.grading_not_in_gpa()}
+                  </Button>
+                )}
+              </dd>
+            </div>
+          )}
         </dl>
       </div>
       {data.length > 0 ? (

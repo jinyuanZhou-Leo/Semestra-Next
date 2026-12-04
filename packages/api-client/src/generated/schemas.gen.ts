@@ -7020,17 +7020,6 @@ export const CourseResultSchema = {
             ],
             title: 'Basis'
         },
-        manual_percentage: {
-            anyOf: [
-                {
-                    type: 'number'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Manual Percentage'
-        },
         final_override_percentage: {
             anyOf: [
                 {
@@ -7057,6 +7046,18 @@ export const CourseResultSchema = {
             ],
             title: 'Pass Fail Result'
         },
+        pass_threshold: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Pass Threshold',
+            description: 'Pass/fail: lowest percentage that passes; null follows the scale'
+        },
         target_points: {
             anyOf: [
                 {
@@ -7077,10 +7078,6 @@ export const CourseResultSchema = {
             ],
             title: 'Forecast Model'
         },
-        gradebook_enabled: {
-            type: 'boolean',
-            title: 'Gradebook Enabled'
-        },
         updated_at: {
             type: 'string',
             format: 'date-time',
@@ -7091,12 +7088,11 @@ export const CourseResultSchema = {
     required: [
         'course_id',
         'basis',
-        'manual_percentage',
         'final_override_percentage',
         'pass_fail_result',
+        'pass_threshold',
         'target_points',
         'forecast_model',
-        'gradebook_enabled',
         'updated_at'
     ],
     title: 'CourseResult'
@@ -7120,20 +7116,6 @@ export const CourseResultUpdateInputBodySchema = {
             title: 'Basis',
             description: '\'pass_fail\' courses have no GPA'
         },
-        manual_percentage: {
-            anyOf: [
-                {
-                    type: 'number',
-                    maximum: 1000,
-                    minimum: 0
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Manual Percentage',
-            description: 'Final grade of a course without a gradebook, or null'
-        },
         final_override_percentage: {
             anyOf: [
                 {
@@ -7146,7 +7128,7 @@ export const CourseResultUpdateInputBodySchema = {
                 }
             ],
             title: 'Final Override Percentage',
-            description: 'Official final grade; wins over the calculated one. Null clears'
+            description: 'Final grade once known; wins over the calculated one. Null clears'
         },
         pass_fail_result: {
             anyOf: [
@@ -7162,7 +7144,21 @@ export const CourseResultUpdateInputBodySchema = {
                 }
             ],
             title: 'Pass Fail Result',
-            description: 'Result of a pass/fail course, or null while unknown'
+            description: 'Final result of a pass/fail course once known; null follows its gradebook'
+        },
+        pass_threshold: {
+            anyOf: [
+                {
+                    type: 'number',
+                    maximum: 1000,
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Pass Threshold',
+            description: 'Lowest percentage that passes a pass/fail course; null follows the scale'
         },
         target_points: {
             anyOf: [
@@ -7193,18 +7189,6 @@ export const CourseResultUpdateInputBodySchema = {
             ],
             title: 'Forecast Model',
             description: 'Forecast model'
-        },
-        gradebook_enabled: {
-            anyOf: [
-                {
-                    type: 'boolean'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Gradebook Enabled',
-            description: 'False when only a final grade is entered for the course'
         }
     },
     type: 'object',
@@ -10439,6 +10423,16 @@ export const GradebookSchema = {
             type: 'string',
             title: 'Program Id'
         },
+        finished: {
+            type: 'boolean',
+            title: 'Finished',
+            description: 'The final grade or result is known, or every term of the course is over: nothing is left to forecast or plan'
+        },
+        include_in_gpa: {
+            type: 'boolean',
+            title: 'Include In Gpa',
+            description: 'The course counts for GPA (a course setting)'
+        },
         scale: {
             $ref: '#/components/schemas/GradingScaleInfo'
         },
@@ -10467,6 +10461,8 @@ export const GradebookSchema = {
     required: [
         'course_id',
         'program_id',
+        'finished',
+        'include_in_gpa',
         'scale',
         'result',
         'categories',
@@ -10604,8 +10600,7 @@ export const GradebookSummarySchema = {
                     type: 'string',
                     enum: [
                         'override',
-                        'computed',
-                        'manual'
+                        'computed'
                     ]
                 },
                 {
@@ -10715,6 +10710,30 @@ export const GradebookSummarySchema = {
             title: 'Reachable',
             description: 'False when the target needs more than 100%'
         },
+        pass_threshold: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Pass Threshold',
+            description: 'Pass/fail course: lowest percentage that passes; else null'
+        },
+        forecast_passes: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Forecast Passes',
+            description: 'Pass/fail course: whether the final, else forecast, percentage passes'
+        },
         categories: {
             items: {
                 $ref: '#/components/schemas/CategorySummary'
@@ -10752,6 +10771,8 @@ export const GradebookSummarySchema = {
         'target_percentage',
         'required_average',
         'reachable',
+        'pass_threshold',
+        'forecast_passes',
         'categories'
     ],
     title: 'GradebookSummary',
@@ -10845,13 +10866,19 @@ export const GradingScaleInfoSchema = {
         round_before_lookup: {
             type: 'boolean',
             title: 'Round Before Lookup'
+        },
+        pass_line: {
+            type: 'number',
+            title: 'Pass Line',
+            description: 'Where the scale starts giving grade points: a pass/fail course\'s pass line while it has none of its own'
         }
     },
     type: 'object',
     required: [
         'max_points',
         'hide_grades',
-        'round_before_lookup'
+        'round_before_lookup',
+        'pass_line'
     ],
     title: 'GradingScaleInfo'
 } as const;
@@ -21560,8 +21587,7 @@ export const SimulatedGradebookSchema = {
                     type: 'string',
                     enum: [
                         'override',
-                        'computed',
-                        'manual'
+                        'computed'
                     ]
                 },
                 {
@@ -21671,6 +21697,30 @@ export const SimulatedGradebookSchema = {
             title: 'Reachable',
             description: 'False when the target needs more than 100%'
         },
+        pass_threshold: {
+            anyOf: [
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Pass Threshold',
+            description: 'Pass/fail course: lowest percentage that passes; else null'
+        },
+        forecast_passes: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Forecast Passes',
+            description: 'Pass/fail course: whether the final, else forecast, percentage passes'
+        },
         categories: {
             items: {
                 $ref: '#/components/schemas/CategorySummary'
@@ -21716,6 +21766,8 @@ export const SimulatedGradebookSchema = {
         'target_percentage',
         'required_average',
         'reachable',
+        'pass_threshold',
+        'forecast_passes',
         'categories',
         'ignored'
     ],
@@ -25494,6 +25546,11 @@ export const TermGradesSchema = {
             type: 'string',
             title: 'Term Id'
         },
+        ended: {
+            type: 'boolean',
+            title: 'Ended',
+            description: 'The term is over'
+        },
         max_points: {
             type: 'number',
             title: 'Max Points'
@@ -25559,6 +25616,7 @@ export const TermGradesSchema = {
     type: 'object',
     required: [
         'term_id',
+        'ended',
         'max_points',
         'hide_grades',
         'gpa',

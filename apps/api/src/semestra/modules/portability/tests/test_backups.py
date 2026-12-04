@@ -28,7 +28,7 @@ from semestra.modules.auth.mailer import MemoryMailer
 from semestra.modules.auth.models import AuthUser
 from semestra.modules.files import service as files_service
 from semestra.modules.files.models import FilesItem
-from semestra.modules.grading.models import GradingAssessment
+from semestra.modules.grading.models import GradingAssessment, GradingCourseResult
 from semestra.modules.lms.models import LmsConnection, LmsCourseLink, LmsImportedRef
 from semestra.modules.portability import registry, service
 from semestra.modules.portability.registry import Adapter, ImportReport
@@ -442,6 +442,51 @@ async def test_deadlines_of_an_older_backup_keep_the_days_they_read_as(
     assert [tuple(r) for r in dues] == [(date(2025, 10, 20), time(10, 0))]
     assert [tuple(r) for r in days] == [(date(2025, 11, 3), date(2025, 11, 7))]
     assert [s["zone"] for s in snaps] == ["America/Toronto"]
+
+
+async def test_a_hand_entered_grade_of_an_older_backup_becomes_the_final_grade(
+    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs, run_jobs: RunJobs
+) -> None:
+    """Backups made before migration 0097 could turn a course's gradebook off and keep a grade
+    entered by hand; it comes back as the course's final grade (as the migration does)."""
+    alice = await make_user(email="alice@example.com")
+    await _seed(app, alice)
+    await login_as(client, alice)
+    source = zipfile.ZipFile(io.BytesIO(await _export(client, run_jobs)))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name in source.namelist():
+            data = source.read(name)
+            if name == "manifest.json":
+                data = json.dumps({**json.loads(data), "db_revision": "0096"}).encode()
+            elif name == "data/grading.json":
+                payload = json.loads(data)
+                for r in payload["course_results"]:
+                    r |= {"gradebook_enabled": False, "manual_percentage": 88.0}
+                data = json.dumps(payload).encode()
+            z.writestr(name, data)
+
+    bob = await make_user(email="bob@example.com")
+    async with _client(app) as bob_client:
+        await login_as(bob_client, bob)
+        upload_id = (await _upload(bob_client, out.getvalue())).json()["id"]
+        started = await bob_client.post(
+            f"/me/imports/{upload_id}:start", json={"mode": "merge", "include_preferences": True}
+        )
+        assert started.status_code == 200, started.text
+        await run_jobs()
+        done = (await bob_client.get(f"/me/imports/{upload_id}")).json()
+        assert done["status"] == "imported", done
+    async with app.state.session_factory() as db:
+        finals = (
+            await db.scalars(
+                select(GradingCourseResult.final_override_percentage).where(
+                    GradingCourseResult.user_id == bob.id
+                )
+            )
+        ).all()
+    assert finals
+    assert set(finals) == {88.0}
 
 
 async def test_merge_into_the_same_account_renames_and_selects_programs(
