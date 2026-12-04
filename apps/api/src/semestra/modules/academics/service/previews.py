@@ -27,7 +27,7 @@ from semestra.modules.academics.service.common import (
     program_terms,
 )
 from semestra.modules.academics.service.courses import term_usage
-from semestra.modules.academics.service.terms import term_course_split
+from semestra.modules.academics.service.terms import kept_courses_usage, term_course_split
 
 # Lists on a card show this many names; `count` says how many there are in all.
 _SHOWN = 10
@@ -59,8 +59,8 @@ async def preview_program_delete(ctx: Ctx, inp: ProgramRef) -> dict[str, Any]:
 
 
 async def preview_term_delete(ctx: Ctx, inp: TermRef) -> dict[str, Any]:
-    """Which courses go with the term, and which stay because they have other terms (the same
-    split as `academics.term.preview_delete` and the delete itself)."""
+    """Which courses go with the term, which stay because they have other terms (the same split
+    as `academics.term.preview_delete` and the delete itself), and what those lose with it."""
     term = await get_term_row(ctx, inp.term_id)
     program = await get_program_row(ctx, term.program_id)
     only, kept = await term_course_split(ctx, term)
@@ -71,6 +71,8 @@ async def preview_term_delete(ctx: Ctx, inp: TermRef) -> dict[str, Any]:
         )
     if staying := _course_names(await courses_by_id(ctx, kept)):
         changes.append({"field": "kept_courses", "after": staying[:_SHOWN], "count": len(staying)})
+    if usage := await kept_courses_usage(ctx, term, kept):
+        changes.append({"field": "term_usage", "after": [u.model_dump() for u in usage]})
     return {"target": f"{term.name} · {program.name}", "changes": changes}
 
 

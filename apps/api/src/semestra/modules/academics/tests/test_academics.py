@@ -295,6 +295,7 @@ async def test_deleting_a_term_keeps_year_long_courses(api: Api, app: FastAPI):
         "kept_course_count": 1,
         "deleted_course_ids": [only["id"]],
         "kept_course_ids": [year["id"]],
+        "deleted": [],
     }
     deleting: list[str] = []
 

@@ -3988,7 +3988,7 @@ export type CourseResultUpdateInputBody = {
     /**
      * Final Override Percentage
      *
-     * Final grade once known; wins over the calculated one. Null clears
+     * Final grade of a percentage course once known; wins over the calculated one. Null clears
      */
     final_override_percentage?: number | null;
     /**
@@ -4006,7 +4006,7 @@ export type CourseResultUpdateInputBody = {
     /**
      * Target Points
      *
-     * Goal in grade points, or null for the scale's maximum
+     * Goal of a percentage course in grade points, or null for the scale's maximum
      */
     target_points?: number | null;
     /**
@@ -9716,6 +9716,12 @@ export type Preferences = {
      */
     keep_course_tab: boolean;
     /**
+     * Holiday Touches
+     *
+     * On holidays and the first and last day of a term, the app shows a small greeting and a short animation
+     */
+    holiday_touches: boolean;
+    /**
      * Active Program Id
      *
      * The Program currently being viewed
@@ -9781,6 +9787,12 @@ export type PreferencesUpdateInputBody = {
      * Switching courses keeps the open tab
      */
     keep_course_tab?: boolean | null;
+    /**
+     * Holiday Touches
+     *
+     * Show holiday greetings and animations
+     */
+    holiday_touches?: boolean | null;
     /**
      * Active Program Id
      *
@@ -12157,7 +12169,7 @@ export type SimulateCourseInputBody = {
         [key: string]: number;
     };
     /**
-     * Goal; the course's own target when omitted
+     * Goal; the course's own target when omitted. A pass/fail course aims at its pass line and takes none
      */
     target?: GradeTarget | null;
 };
@@ -12687,7 +12699,7 @@ export type SubmittedFile = {
  */
 export type SuggestInputBody = {
     /**
-     * Goal; the course's own target when omitted
+     * Goal; the course's own target when omitted. A pass/fail course aims at its pass line and takes none
      */
     target?: GradeTarget | null;
 };
@@ -14434,6 +14446,12 @@ export type TermDeletePreview = {
      * Kept Course Ids
      */
     kept_course_ids: Array<string>;
+    /**
+     * Deleted
+     *
+     * What the kept courses have in this term (Sections, class times...), deleted with it, as when a course leaves a term
+     */
+    deleted: Array<TermUsage>;
 };
 
 /**

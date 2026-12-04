@@ -70,8 +70,22 @@ def local_due(raw: Any, has_time: bool, zone: ZoneInfo) -> tuple[str | None, str
     return local.date().isoformat(), clock.isoformat() if has_time else None
 
 
+def _todo_days(archive: OlderArchive) -> dict[Any, str]:
+    """The day each assessment's to-do is due (the earliest, ISO), by assessment id."""
+    days: dict[Any, str] = {}
+    for t in (archive.payload("tasks") or {}).get("items") or []:
+        day = t.get("due_date") if isinstance(t, dict) else None
+        if isinstance(day, str) and t.get("assessment_id"):
+            key = t["assessment_id"]
+            days[key] = min(day, days.get(key, day))
+    return days
+
+
 def _0095(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    """As migration 0095: a deadline reads in its Program's zone, except a date-only one that has
+    a to-do, which takes the to-do's day (the one shown before the zone changed)."""
     zones = course_zones(archive)
+    todo_days = _todo_days(archive)
     assessments: list[Any] = []
     for a in payload.get("assessments") or []:
         if isinstance(a, dict) and "due_at" in a:
@@ -81,7 +95,10 @@ def _0095(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
                 if k not in ("due_at", "due_has_time")
             }
             zone = zones.get(str(rest.get("course_id")), ZoneInfo("UTC"))
-            day, clock = local_due(a.get("due_at"), bool(a.get("due_has_time")), zone)  # pyright: ignore[reportUnknownArgumentType, reportUnknownMemberType]
+            has_time = bool(a.get("due_has_time"))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+            day, clock = local_due(a.get("due_at"), has_time, zone)  # pyright: ignore[reportUnknownArgumentType, reportUnknownMemberType]
+            if day is not None and not has_time:
+                day = todo_days.get(rest.get("id"), day)
             a = {**rest, "due_date": day, "due_time": clock}
         assessments.append(a)
     return {**payload, "assessments": assessments}

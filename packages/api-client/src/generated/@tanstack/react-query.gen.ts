@@ -1041,7 +1041,7 @@ export const academicsTermCreateMutation = (options?: Partial<Options<AcademicsT
  * Delete a term and the courses that are only in it.
  *
  * Irreversible. Year-long courses that also run in other terms are kept and only
- * lose this term. Show academics.term.preview_delete to the user first.
+ * lose this term, with their schedule in it. Show academics.term.preview_delete to the user first.
  */
 export const academicsTermDeleteMutation = (options?: Partial<Options<AcademicsTermDeleteData>>): UseMutationOptions<AcademicsTermDeleteResponse, AcademicsTermDeleteError, Options<AcademicsTermDeleteData>> => {
     const mutationOptions: UseMutationOptions<AcademicsTermDeleteResponse, AcademicsTermDeleteError, Options<AcademicsTermDeleteData>> = {
@@ -1123,7 +1123,7 @@ export const academicsTermGetWeeksOptions = (options: Options<AcademicsTermGetWe
 export const academicsTermPreviewDeleteQueryKey = (options: Options<AcademicsTermPreviewDeleteData>) => createQueryKey('academicsTermPreviewDelete', options);
 
 /**
- * What deleting a term would remove: its own courses vs. year-long courses kept.
+ * What deleting a term would remove: its own courses, and what the year-long courses it keeps lose in it.
  *
  * Use before academics.term.delete to tell the user what will be deleted.
  */

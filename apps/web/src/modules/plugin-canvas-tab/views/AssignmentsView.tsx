@@ -36,6 +36,7 @@ import {
 import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { errorCode, toastError } from '@/lib/errors'
 import { formatDateTime, formatPercent } from '@/lib/format'
+import { PAGE_SEARCH } from '@/lib/page'
 import { coursePath } from '@/modules/academics/paths'
 import { quizRef } from '@/modules/lms/assignment/queries'
 import { progressOf } from '@/modules/lms/assignment/status'
@@ -574,7 +575,7 @@ function AssignmentTable({ rows: data }: { rows: Row[] }) {
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            <InputGroup className="h-8 w-56">
+            <InputGroup className={PAGE_SEARCH}>
               <InputGroupInput
                 aria-label={m.canvas_tab_search_assignments()}
                 placeholder={m.canvas_tab_search_assignments()}

@@ -2,7 +2,6 @@ import type { Program } from '@semestra/api-client'
 import { useLocation } from '@tanstack/react-router'
 import {
   ChevronsUpDown,
-  GraduationCap,
   Library,
   LogOut,
   Plus,
@@ -60,6 +59,8 @@ import { CreateProgramDialog } from '../components/CreateProgramDialog'
 import { programPath } from '../paths'
 import { PROGRAM_SETUP_FIELDS } from '../types'
 import { usePrograms } from '../queries'
+import { HolidayTile } from '../holidays/HolidayTile'
+import { useHoliday } from '../holidays/use-holiday'
 import { SidebarPins } from './SidebarPins'
 import { SidebarProgramLinks, SidebarWork } from './SidebarWork'
 
@@ -69,11 +70,10 @@ const ASSISTANT_PAGE = /\/assistant(\/|$)/
 function ProgramHeader({ programs, current }: { programs: Program[]; current: Program }) {
   const [creating, setCreating] = useState(false)
   const modules = useModules()
+  const holiday = useHoliday(current.id)
   const face = (
     <>
-      <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-        <GraduationCap aria-hidden className="size-4" />
-      </div>
+      <HolidayTile holiday={holiday} />
       <div className="grid flex-1 text-left text-sm leading-tight">
         <span className="truncate font-heading font-semibold">{current.name}</span>
         {current.institution ? (

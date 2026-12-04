@@ -8,17 +8,18 @@ import { useUiPref } from '@/app/ui-pref'
 import { m } from '@/paraglide/messages'
 import { Separator } from '@/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/ui/sidebar'
+import { HolidayMoment } from '../holidays/HolidayMoment'
 import { isLastPageCandidate, LAST_PAGE_KEY } from '../start-page'
 import { AppSidebar } from './AppSidebar'
 import { Tour } from './Tour'
 
-function ShellInset({ children }: { children: ReactNode }) {
+function ShellInset({ programId, children }: { programId: string; children: ReactNode }) {
   const { open } = useSidebar()
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null)
   return (
     // Pages lay out by this width (`@page-lg/main:`), not the window's: the sidebar and the
     // assistant panel take part of it. On the inset so the top row's page tools follow it too.
-    <SidebarInset className="@container/main h-full min-w-0 overflow-hidden">
+    <SidebarInset className="@container/main relative h-full min-w-0 overflow-hidden">
       <header className="group/shell-header flex h-12 shrink-0 items-center gap-2">
         <div className="flex min-w-0 items-center gap-2 px-4">
           <SidebarTrigger
@@ -37,6 +38,7 @@ function ShellInset({ children }: { children: ReactNode }) {
           className="flex min-w-0 flex-1 items-center gap-1 pr-4"
         />
       </header>
+      <HolidayMoment programId={programId} />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <ShellToolbarSlot value={toolbar}>{children}</ShellToolbarSlot>
       </div>
@@ -80,7 +82,7 @@ export function AppShell({ programId, children }: { programId: string; children:
     >
       <AppSidebar programId={programId} />
       <Dock>
-        <ShellInset>{children}</ShellInset>
+        <ShellInset programId={programId}>{children}</ShellInset>
       </Dock>
       <Tour />
     </SidebarProvider>

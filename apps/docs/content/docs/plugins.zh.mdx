@@ -78,7 +78,7 @@ export default defineModule({
   - 数字或时间做主角时用 `CardStat`：左上标签，中间大号数字（`CARD_VALUE`），细节或按钮在底部。
   - 列表的容器用 `CARD_LIST`（已含 `scroll-fade`，放不下时还有内容的一侧会渐隐），每行用 `CARD_ROW`（32px，无分隔线），行尾的日期或数量用 `CARD_META`。
   - 进度环用 `CARD_RING[size]` 和 `CARD_RING_STROKE`，同尺寸的卡片环一样大。
-  - 不用状态徽章；新建按钮放进 `headerActions`。
+  - 不用状态徽章；新建按钮放进 `headerActions`，空状态里就只有图标和标题，不再放第二个按钮。
 - 修改设置用 `useCardSettings(instanceId, settings, delayMs)`：本地立即生效，延迟后保存，失败回滚并给出 `status`。计数器 300ms，便签 800ms。
 - 不要自绘卡片外框，也不要自己加内边距；外框之内的留白由宿主决定。
 - 主数据还是 `undefined` 时返回 `<CardSkeleton />`（`@/app/board`），不要返回 `null`、自己画转圈或先显示空状态。它是一个填满正文的圆角矩形，不改变卡片高度，150 ms 后才淡入；卡片代码加载时宿主也显示同一个骨架。

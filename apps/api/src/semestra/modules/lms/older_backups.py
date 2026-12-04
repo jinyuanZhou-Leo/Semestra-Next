@@ -579,13 +579,27 @@ def _record(ref: Row) -> tuple[Any, Any]:
     return (ref.get("link_id"), ref.get("external_id"))
 
 
-def _course_ref(row: Row, course_id: object) -> Row:
-    ref = row.get("source_ref")
-    if row.get("source_kind") != "lms" or not isinstance(ref, str) or not course_id:
-        return row
-    if (m := _ASSIGNMENT_REF.match(ref)) is None:
-        return row
-    return {**row, "source_ref": f"lms:{course_id}:assignment:{m.group('id')}"}
+def _course_refs(
+    rows: list[Row], scope: str, course_of: Mapping[Any, Any], followed: set[Any]
+) -> list[Row]:
+    """Assignment refs name the course (`course_of` by id): where two rows of a `scope` (a to-do's
+    Program, an assessment's course) would get the same one, the row a record follows gets it,
+    else the newest (UUIDv7 ids sort by creation); the others keep their old one (as 0094)."""
+    wanted: dict[tuple[Any, str], list[tuple[bool, str]]] = {}
+    for row in rows:
+        ref, course = row.get("source_ref"), course_of.get(row.get("id"))
+        if row.get("source_kind") != "lms" or not isinstance(ref, str) or not course:
+            continue
+        if (m := _ASSIGNMENT_REF.match(ref)) is not None:
+            new = f"lms:{course}:assignment:{m.group('id')}"
+            wanted.setdefault((row.get(scope), new), []).append(
+                (row.get("id") in followed, str(row.get("id")))
+            )
+    claimed = {max(found)[1]: ref for (_, ref), found in wanted.items()}
+    return [
+        {**row, "source_ref": claimed[str(row.get("id"))]} if str(row.get("id")) in claimed else row
+        for row in rows
+    ]
 
 
 def _0094(lms: Row, archive: OlderArchive) -> Row:
@@ -627,15 +641,21 @@ def _tasks_0094(tasks: Row, archive: OlderArchive) -> Row:
             course = assessment_course.get(i.get("assessment_id"))
             term = _term_0094(course, i.get("due_date"), archive.payload("academics"))
             i = {**i, "program_id": program, "course_id": course, "list_id": None, "term_id": term}
-        items.append(_course_ref(i, course_of.get(i.get("id")) or i.get("course_id")))
-    return {**tasks, "items": items}
+        items.append(i)
+    ref_course = {i.get("id"): course_of.get(i.get("id")) or i.get("course_id") for i in items}
+    return {**tasks, "items": _course_refs(items, "program_id", ref_course, set(course_of))}
 
 
 def _grading_0094(grading: Row, archive: OlderArchive) -> Row:
     """An assessment's ref names its course."""
-    del archive
-    assessments = [_course_ref(a, a.get("course_id")) for a in _rows(grading, "assessments")]
-    return {**grading, "assessments": assessments}
+    assessments = _rows(grading, "assessments")
+    followed = {
+        r.get("target_id")
+        for r in _rows(archive.payload("lms"), "refs")
+        if r.get("target_kind") == "assessment"
+    }
+    own = {a.get("id"): a.get("course_id") for a in assessments}
+    return {**grading, "assessments": _course_refs(assessments, "course_id", own, followed)}
 
 
 def _0095(lms: Row, archive: OlderArchive) -> Row:

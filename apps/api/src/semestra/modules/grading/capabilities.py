@@ -78,7 +78,8 @@ agent_hints(
     {
         "grading.points_invalid": "Fix what `reason` names, then send it again.",
         "grading.not_for_basis": "`field` does not apply to a course graded this way (`basis`): "
-        "a final grade is for percentage courses, a pass line and final result for pass/fail.",
+        "a final grade and a target are for percentage courses, a pass line and final result "
+        "for pass/fail (a pass/fail course always aims at its pass line).",
         "grading.category_key_conflict": "That key is taken in this course; choose another or "
         "update the existing category.",
         "grading.scale_invalid": "The grading scale breaks the rule named in reason; fix that "

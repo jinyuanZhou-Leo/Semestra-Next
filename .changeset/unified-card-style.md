@@ -3,6 +3,7 @@
 ---
 
 <!-- area: overview -->
+<!-- improved -->
 <!-- en -->
 Cards share one look: list rows, rings and headline numbers line up across cards, larger sizes show more (such as class locations), the habit tracker puts your streak first, and adding courses to a term card moves to its header.
 <!-- zh -->

@@ -157,7 +157,7 @@
       "capability": "academics.term.preview_delete",
       "module": "academics",
       "effect": "read",
-      "summary": "What deleting a term would remove: its own courses vs. year-long courses kept.",
+      "summary": "What deleting a term would remove: its own courses, and what the year-long courses it keeps lose in it.",
       "plugin_id": null
     },
     {

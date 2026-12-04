@@ -29,15 +29,22 @@ summary:
   few scores pulled toward the course average.
 - `weights_ok: false`: the weights do not add up to 100, so there are no figures. Report
   `weight_gap` and offer to fix the weights.
+- `finished: true`: the final grade or result is known, or the course's terms are over. There is
+  nothing left to plan; report the result instead.
 
-**Another target.** For "what do I need for an A-?", look the letter up in `grading.scale.get`
-(the `min` of its band) and pass it to `grading.simulate.course` as
+**Pass/fail courses** (`result.basis: "pass_fail"`) have no GPA, letter or grade points. Their
+target is always the pass line (`summary.pass_threshold`), so `required_average` is what the rest
+needs to pass, and `forecast_passes` says whether the forecast passes. They take no other target:
+answer "what do I need to pass", not "for an A-".
+
+**Another target.** For "what do I need for an A-?" in a percentage course, look the letter up in
+`grading.scale.get` (the `min` of its band) and pass it to `grading.simulate.course` as
 `target: {kind: "percentage", value: <min>}`.
 
 **What if.** `grading.simulate.course` with `scores` (assessment id → assumed percentage)
 answers "what if I get 80 on the final"; ids it could not use come back in `ignored`. Nothing is
 saved: never change real scores to simulate. `grading.score.suggest` proposes a realistic score
-for every ungraded assessment that reaches the target.
+for every ungraded assessment that reaches the target (the pass line of a pass/fail course).
 
 **Terms and the whole Program.** `grading.summary.term` and `grading.summary.program` give GPA,
 credits and progress; unfinished courses are left out unless `include_in_progress` is true.
