@@ -14,7 +14,7 @@ from semestra.core.capability import Capability, registry
 from semestra.core.context import Ctx, ScopeRef
 from semestra.core.errors import AppError, not_found
 from semestra.core.storage import delete_after_commit, get_storage, storage_usage_provider
-from semestra.modules.agent import history, skills
+from semestra.modules.agent import history, shown, skills
 from semestra.modules.agent.models import (
     AgentAttachment,
     AgentAttachmentPage,
@@ -553,10 +553,10 @@ def proposal_out(row: AgentProposal) -> AgentProposalOut:
         effect=cap.effect if cap else "write",
         args=row.args,
         input_schema=_json_schema(cap.input_model) if cap and row.status == "pending" else None,
-        preview=row.preview,
+        preview=shown.present(row.preview),
         status=row.status,  # pyright: ignore[reportArgumentType]
         result=row.result,
-        display=row.display,
+        display=shown.present(row.display),
         error_code=row.error_code,
         created_at=row.created_at,
         decided_at=row.decided_at,

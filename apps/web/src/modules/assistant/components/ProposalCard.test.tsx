@@ -1,7 +1,7 @@
 import type { AgentProposalOut } from '@semestra/api-client'
 import { render, screen } from '@testing-library/react'
 import { expect, test } from 'vitest'
-import { ProposalChanges } from './ProposalCard'
+import { EditForm, ProposalChanges } from './ProposalCard'
 
 function proposal(
   preview: Record<string, unknown>,
@@ -35,10 +35,42 @@ test('a cleared value says so, and an empty list or folder by its own name', () 
     <ProposalChanges
       proposal={proposal({
         changes: [
-          { field: 'list', before: 'Errands', after: null },
-          { field: 'folder', before: 'Slides', after: null },
-          { field: 'final_override_percentage', before: 85, after: null },
-          { field: 'exception', before: 'cancelled', after: null },
+          {
+            field: 'list',
+            before: 'Errands',
+            after: null,
+            shown: {
+              before: { k: 'text', v: 'Errands' },
+              after: { k: 'word', key: 'assistant_value_inbox' },
+            },
+          },
+          {
+            field: 'folder',
+            before: 'Slides',
+            after: null,
+            shown: {
+              before: { k: 'text', v: 'Slides' },
+              after: { k: 'word', key: 'assistant_value_root_folder' },
+            },
+          },
+          {
+            field: 'final_override_percentage',
+            before: 85,
+            after: null,
+            shown: {
+              before: { k: 'text', v: '85' },
+              after: { k: 'word', key: 'assistant_value_cleared' },
+            },
+          },
+          {
+            field: 'exception',
+            before: 'cancelled',
+            after: null,
+            shown: {
+              before: { k: 'word', key: 'assistant_value_exception_cancelled', v: 'cancelled' },
+              after: { k: 'word', key: 'assistant_value_as_scheduled' },
+            },
+          },
         ],
       })}
     />,
@@ -57,9 +89,31 @@ test('a shortened list says how many more there are; a card kind reads as its ti
     <ProposalChanges
       proposal={proposal({
         changes: [
-          { field: 'lms_assignments', after: ['Lab 1', 'Lab 2'], count: 12 },
-          { field: 'card', after: 'sticky.note' },
-          { field: 'type', after: 'task' },
+          {
+            field: 'lms_assignments',
+            after: ['Lab 1', 'Lab 2'],
+            count: 12,
+            shown: {
+              after: {
+                k: 'list',
+                items: [
+                  { k: 'text', v: 'Lab 1' },
+                  { k: 'text', v: 'Lab 2' },
+                ],
+                more: 10,
+              },
+            },
+          },
+          {
+            field: 'card',
+            after: 'sticky.note',
+            shown: { after: { k: 'error', code: 'sticky.note' } },
+          },
+          {
+            field: 'type',
+            after: 'task',
+            shown: { after: { k: 'word', key: 'assistant_value_type_task', v: 'task' } },
+          },
         ],
       })}
     />,
@@ -81,6 +135,15 @@ test('a course leaving a term says what of its schedule goes with it', () => {
               { kind: 'schedule.sections', count: 2 },
               { kind: 'schedule.meetings', count: 1 },
             ],
+            shown: {
+              after: {
+                k: 'usage',
+                items: [
+                  { kind: 'schedule.sections', count: 2 },
+                  { kind: 'schedule.meetings', count: 1 },
+                ],
+              },
+            },
           },
         ],
       })}
@@ -93,7 +156,20 @@ test('what a delete removes is struck through, without "cleared" after it', () =
   render(
     <ProposalChanges
       proposal={proposal(
-        { changes: [{ field: 'courses', before: ['APS105H1'], after: null, count: 1 }] },
+        {
+          changes: [
+            {
+              field: 'courses',
+              before: ['APS105H1'],
+              after: null,
+              count: 1,
+              shown: {
+                before: { k: 'list', items: [{ k: 'text', v: 'APS105H1' }] },
+                after: { k: 'word', key: 'assistant_value_cleared' },
+              },
+            },
+          ],
+        },
         'destructive',
       )}
     />,
@@ -112,8 +188,23 @@ test('rows named by their data (a folder) show that name, one row each', () => {
             label: 'Lectures',
             after: ['Lecture 3.pdf', 'Lecture 4.pdf'],
             count: 2,
+            shown: {
+              after: {
+                k: 'list',
+                items: [
+                  { k: 'text', v: 'Lecture 3.pdf' },
+                  { k: 'text', v: 'Lecture 4.pdf' },
+                ],
+              },
+            },
           },
-          { field: 'folder', label: 'Past exams', after: ['Midterm 2023.pdf'], count: 1 },
+          {
+            field: 'folder',
+            label: 'Past exams',
+            after: ['Midterm 2023.pdf'],
+            count: 1,
+            shown: { after: { k: 'list', items: [{ k: 'text', v: 'Midterm 2023.pdf' }] } },
+          },
         ],
       })}
     />,
@@ -126,7 +217,16 @@ test('rows named by their data (a folder) show that name, one row each', () => {
 test('a routine given full access says so in red, with what it means', () => {
   render(
     <ProposalChanges
-      proposal={proposal({ changes: [{ field: 'permission', before: 'read', after: 'all' }] })}
+      proposal={proposal({
+        changes: [
+          {
+            field: 'permission',
+            before: 'read',
+            after: 'all',
+            shown: { before: { k: 'text', v: 'read' }, after: { k: 'text', v: 'all' } },
+          },
+        ],
+      })}
     />,
   )
   expect(rows()).toEqual(['Read onlyFull access'])
@@ -151,6 +251,35 @@ test('new records are rows: name, then what each says, its times one per line', 
                 ],
               },
             ],
+            shown: {
+              after: {
+                k: 'records',
+                records: [
+                  {
+                    k: 'record',
+                    name: 'LEC0101',
+                    parts: [{ label: 'instructor', v: { k: 'text', v: 'B. Wang' } }],
+                    lists: [
+                      {
+                        field: 'meetings',
+                        records: [
+                          {
+                            k: 'record',
+                            name: '',
+                            parts: [
+                              { v: { k: 'weekly', weekday: 2, from: '17:00', to: '18:00' } },
+                              { v: { k: 'text', v: 'SF 1101' } },
+                            ],
+                            lists: [],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+                count: 1,
+              },
+            },
           },
         ],
       })}
@@ -172,6 +301,26 @@ test('a task to create shows its priority as marks and its due moment as one', (
             after: [
               { title: 'Lab report', due_date: '2026-12-09', due_time: '23:59', priority: 'high' },
             ],
+            shown: {
+              after: {
+                k: 'records',
+                records: [
+                  {
+                    k: 'record',
+                    name: 'Lab report',
+                    parts: [
+                      { label: 'due_at', v: { k: 'day_time', date: '2026-12-09', time: '23:59' } },
+                      {
+                        label: 'priority',
+                        v: { k: 'word', key: 'assistant_value_priority_high', v: 'high' },
+                      },
+                    ],
+                    lists: [],
+                  },
+                ],
+                count: 1,
+              },
+            },
           },
         ],
       })}
@@ -198,6 +347,24 @@ test('an event to create reads its start and end as one range', () => {
                 end_at: '2026-12-05T18:00:00',
               },
             ],
+            shown: {
+              after: {
+                k: 'records',
+                records: [
+                  {
+                    k: 'record',
+                    name: 'Review session',
+                    parts: [
+                      {
+                        v: { k: 'moments', from: '2026-12-05T17:00:00', to: '2026-12-05T18:00:00' },
+                      },
+                    ],
+                    lists: [],
+                  },
+                ],
+                count: 1,
+              },
+            },
           },
         ],
       })}
@@ -205,4 +372,25 @@ test('an event to create reads its start and end as one range', () => {
   )
   const row = screen.getByRole('listitem')
   expect(row).toHaveTextContent(/Review sessionDec 5, 2026, 5:00\s–\s6:00\sPM$/u)
+})
+
+test('the edit form words fixed choices as the card does', () => {
+  render(
+    <EditForm
+      proposal={{
+        ...proposal({}),
+        args: { priority: 'high' },
+        input_schema: {
+          properties: {
+            priority: { enum: ['none', 'low', 'medium', 'high', 'urgent'], type: 'string' },
+          },
+        },
+      }}
+      onSubmit={() => {}}
+      onCancel={() => {}}
+      disabled={false}
+    />,
+  )
+  const options = screen.getAllByRole('option').map((option) => option.textContent)
+  expect(options).toEqual(['None', '!', '!!', '!!!', '!!!'])
 })

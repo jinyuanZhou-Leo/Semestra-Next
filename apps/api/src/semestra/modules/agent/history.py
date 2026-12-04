@@ -38,7 +38,7 @@ from pydantic_ai.toolsets._tool_search import (  # pyright: ignore[reportPrivate
 
 from semestra.core.context import Ctx
 from semestra.modules import ai
-from semestra.modules.agent import tools
+from semestra.modules.agent import shown, tools
 from semestra.modules.agent.models import AgentAttachment, AgentMessage, AgentProposal
 
 PENDING = "Waiting for the user's decision on the confirmation card; not executed yet."
@@ -342,7 +342,7 @@ def result_block(part: ToolReturnPart) -> dict[str, Any]:
     if meta.get("memory"):
         block["memory"] = meta["memory"]
     if meta.get("display"):
-        block["display"] = meta["display"]
+        block["display"] = shown.present(meta["display"])
     return block
 
 

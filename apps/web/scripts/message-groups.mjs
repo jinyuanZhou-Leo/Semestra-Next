@@ -4,6 +4,7 @@ export const GROUPS = [
   { file: 'settings', name: 'settingsMessages', prefix: 'settings_' },
   { file: 'capabilities', name: 'capabilityMessages', prefix: 'capability_' },
   { file: 'assistant-fields', name: 'assistantFieldMessages', prefix: 'assistant_field_' },
+  { file: 'assistant-values', name: 'assistantValueMessages', prefix: 'assistant_value_' },
   { file: 'job-steps', name: 'jobStepMessages', prefix: 'job_step_' },
   { file: 'term-usage', name: 'termUsageMessages', prefix: 'term_usage_' },
   {

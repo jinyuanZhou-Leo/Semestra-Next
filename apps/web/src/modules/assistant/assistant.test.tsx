@@ -81,7 +81,14 @@ function proposal(overrides: Partial<AgentProposalOut> = {}): AgentProposalOut {
     },
     preview: {
       target: 'Lab 3 · APS105H1 Computer Fundamentals',
-      changes: [{ field: 'score_percentage', before: null, after: 90 }],
+      changes: [
+        {
+          field: 'score_percentage',
+          before: null,
+          after: 90,
+          shown: { before: { k: 'none' }, after: { k: 'text', v: '90' } },
+        },
+      ],
       link: { to: '/p/p1/c/c1/grades', page: 'grades' },
     },
     status: 'pending',
@@ -751,7 +758,9 @@ test('a commit lists what differs from what is there, and sends each choice', as
     proposal({
       capability: 'imports.session.commit',
       preview: {
-        changes: [{ field: 'import_assessment', after: 2 }],
+        changes: [
+          { field: 'import_assessment', after: 2, shown: { after: { k: 'text', v: '2' } } },
+        ],
         conflicts: [
           {
             key: 'i1:title',
@@ -760,9 +769,19 @@ test('a commit lists what differs from what is there, and sends each choice', as
             field: 'title',
             before: 'APS 105',
             after: 'Computer Fundamentals',
+            shown: {
+              before: { k: 'text', v: 'APS 105' },
+              after: { k: 'text', v: 'Computer Fundamentals' },
+            },
             keep: false,
           },
-          { key: 'i2', subject: 'Lab 3', kind: 'duplicate', keep: true },
+          {
+            key: 'i2',
+            subject: 'Lab 3',
+            kind: 'duplicate',
+            shown: { before: { k: 'none' }, after: { k: 'none' } },
+            keep: true,
+          },
         ],
       },
     }),

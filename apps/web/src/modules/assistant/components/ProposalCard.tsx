@@ -1,4 +1,4 @@
-import type { AgentProposalOut, EventTrigger, Schedule, TermUsage } from '@semestra/api-client'
+import type { AgentProposalOut, EventTrigger, Schedule } from '@semestra/api-client'
 import { ArrowRight } from 'lucide-react'
 import { Fragment, useId, useState } from 'react'
 import { useAllModules } from '@/app/registry'
@@ -12,15 +12,14 @@ import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
-import { termUsageText } from '@/modules/academics/term-usage'
 import { ScrollArea } from '@/ui/scroll-area'
 import {
   fieldLabel,
-  formatValue,
-  isRecordList,
-  recordDetails,
-  recordLists,
-  recordName,
+  fieldValueText,
+  recordParts,
+  type Shown,
+  type ShownRecord,
+  shownText,
 } from '../labels'
 import { scheduleText } from '../routines/schedule'
 import { type Permission, permissionLabel } from '../routines/permission'
@@ -134,7 +133,7 @@ export function EditForm({
                 >
                   {(schema.enum ?? []).map((option) => (
                     <NativeSelectOption key={String(option)} value={String(option)}>
-                      {String(option)}
+                      {fieldValueText(key, String(option))}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>
@@ -167,18 +166,9 @@ export function EditForm({
   )
 }
 
-/** What an empty value means for a field: a task without a list is in the inbox, a file
- * without a folder at the course's root, a class without a change as scheduled. */
-function emptyText(field: string, after: boolean): string {
-  if (field === 'list') return m.tasks_view_inbox()
-  if (field === 'folder') return m.assistant_value_root_folder()
-  if (field === 'exception') return m.assistant_value_as_scheduled()
-  return after ? m.assistant_value_cleared() : formatValue(null)
-}
-
-/** Fields whose whole value reads as one phrase (`changeText`), even when it is a list of
- * records. */
-const PHRASED = new Set(['card', 'schedule', 'term_usage', 'permission', 'event'])
+/** Fields whose whole value reads as one phrase the app words from its own catalog (a card's
+ * title, a routine's schedule, trigger and permission); the server's tokens word the rest. */
+const PHRASED = new Set(['card', 'schedule', 'permission', 'event'])
 
 function changeText(
   change: Change,
@@ -186,29 +176,23 @@ function changeText(
   cardTitles: ReadonlyMap<string, string>,
 ): string {
   const value = change[side]
-  if (value === null || value === undefined) return emptyText(change.field, side === 'after')
-  if (change.field === 'card' && typeof value === 'string') return cardTitles.get(value) ?? value
-  if (change.field === 'schedule' && typeof value === 'object') {
-    return scheduleText(value as unknown as Schedule)
+  const shown = change.shown?.[side]
+  if (PHRASED.has(change.field) && value !== null && value !== undefined) {
+    if (change.field === 'card' && typeof value === 'string') return cardTitles.get(value) ?? value
+    if (change.field === 'schedule' && typeof value === 'object') {
+      return scheduleText(value as unknown as Schedule)
+    }
+    if (change.field === 'permission' && typeof value === 'string') {
+      return permissionLabel(value as Permission)
+    }
+    if (change.field === 'event' && typeof value === 'object') {
+      // The card has the courses' names next to their ids.
+      const event = value as unknown as EventTrigger & { courses?: string[] }
+      const names = new Map((event.course_ids ?? []).map((id, i) => [id, event.courses?.[i] ?? id]))
+      return eventText(event, names)
+    }
   }
-  if (change.field === 'term_usage' && Array.isArray(value)) {
-    return termUsageText(value as unknown as TermUsage[])
-  }
-  if (change.field === 'permission' && typeof value === 'string') {
-    return permissionLabel(value as Permission)
-  }
-  if (change.field === 'event' && typeof value === 'object') {
-    // The card has the courses' names next to their ids.
-    const event = value as unknown as EventTrigger & { courses?: string[] }
-    const names = new Map((event.course_ids ?? []).map((id, i) => [id, event.courses?.[i] ?? id]))
-    return eventText(event, names)
-  }
-  const text = formatValue(value, change.field)
-  const count = change.count
-  if (Array.isArray(value) && count !== undefined && count > value.length) {
-    return m.assistant_value_more({ items: text, more: count - value.length })
-  }
-  return text
+  return shown ? shownText(shown) : '—'
 }
 
 /** Longer text (a note) is cut on a row; the whole of it shows on hover. */
@@ -242,7 +226,7 @@ function Parts({ parts }: { parts: readonly string[] }) {
 /** New records (sections, tasks): a row each, its name first (two lines at most), then what it
  * says; its own lists of records (a section's times) a line each. The list scrolls within a
  * fixed height. */
-function RecordRows({ records }: { records: readonly Record<string, unknown>[] }) {
+function RecordRows({ records }: { records: readonly ShownRecord[] }) {
   return (
     // The viewport fills the frame and shrinks with it, as in the LMS sync panel.
     <ScrollArea
@@ -253,20 +237,19 @@ function RecordRows({ records }: { records: readonly Record<string, unknown>[] }
     >
       <ul className="divide-y">
         {records.map((record, i) => {
-          const name = recordName(record)
-          const details = recordDetails(record)
-          const heading = name || details.shift() || ''
+          const details = recordParts(record)
+          const heading = record.name || details.shift() || ''
           return (
             <li key={i} className="space-y-0.5 px-3 py-2">
               <p title={heading} className="line-clamp-2 font-medium wrap-anywhere">
                 {heading}
               </p>
               {details.length > 0 ? <Parts parts={details} /> : null}
-              {recordLists(record).flatMap(([field, inner]) =>
+              {record.lists.flatMap(({ field, records: inner }) =>
                 inner.map((each, j) => (
                   <Parts
                     key={`${field}:${j}`}
-                    parts={[recordName(each), ...recordDetails(each)].filter(Boolean)}
+                    parts={[each.name, ...recordParts(each)].filter(Boolean)}
                   />
                 )),
               )}
@@ -300,9 +283,7 @@ export function ChangeList({
   )
   const label = (change: Change) =>
     change.label ?? fieldLabel(change.field, resolve(root.properties?.[change.field], root)?.title)
-  const lists = changes.filter(
-    (change) => !('before' in change) && !PHRASED.has(change.field) && isRecordList(change.after),
-  )
+  const lists = changes.filter((change) => change.shown?.after?.k === 'records')
   const rows = changes.filter((change) => !lists.includes(change))
   const arrows = rows.some((change) => 'before' in change)
   // A routine given full access may delete without asking: said as plainly as in its dialog.
@@ -370,16 +351,16 @@ export function ChangeList({
         </dl>
       ) : null}
       {lists.map((change) => {
-        const records = change.after as Record<string, unknown>[]
+        const shown = change.shown?.after as Extract<Shown, { k: 'records' }>
         return (
           <section key={change.field} className="space-y-1.5">
             <h3 className="text-xs text-muted-foreground">
               {m.assistant_proposal_records({
                 label: label(change),
-                count: change.count ?? records.length,
+                count: shown.count,
               })}
             </h3>
-            <RecordRows records={records} />
+            <RecordRows records={shown.records} />
           </section>
         )
       })}
@@ -419,6 +400,8 @@ export type Conflict = {
   field?: string | null
   before?: unknown
   after?: unknown
+  /** `before` and `after` in words' tokens (`agent/shown.py`). */
+  shown: { before: Shown; after: Shown }
   keep: boolean
 }
 
@@ -455,14 +438,14 @@ export function ConflictList({
                   {overwrite ? (
                     <>
                       <span className="max-w-1/2 shrink-0 truncate line-through">
-                        {formatValue(conflict.before, conflict.field ?? undefined)}
+                        {shownText(conflict.shown.before)}
                       </span>
                       <ArrowRight
                         aria-label={m.assistant_proposal_becomes()}
                         className="size-3 shrink-0 self-center"
                       />
                       <span className="truncate text-foreground">
-                        {formatValue(conflict.after, conflict.field ?? undefined)}
+                        {shownText(conflict.shown.after)}
                       </span>
                     </>
                   ) : (
