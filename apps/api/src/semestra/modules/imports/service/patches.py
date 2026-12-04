@@ -1,7 +1,7 @@
 """Read again (M08 §3.4): a to-do or event an earlier import made becomes an update of it."""
 
 from collections.abc import Iterable
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -75,12 +75,14 @@ def _local(value: Any, tz: ZoneInfo) -> datetime:
 
 
 def event_fields(event: dict[str, Any], tz: ZoneInfo) -> dict[str, Any]:
-    """An event as an import names it: the Program's local day and times."""
+    """An event as an import names it: the Program's local day and times, as ISO strings
+    whether `event` was dumped as JSON or as Python values."""
     start, end = _local(event["start_at"], tz), _local(event["end_at"], tz)
     timed = not event.get("all_day")
+    day = start.date() if timed else event["start_date"]
     return {
         "title": event["title"],
-        "date": start.date().isoformat() if timed else event["start_date"],
+        "date": day.isoformat() if isinstance(day, date) else str(day),
         "start_time": start.time().isoformat() if timed else None,
         "end_time": end.time().isoformat() if timed else None,
         "location": event.get("location"),

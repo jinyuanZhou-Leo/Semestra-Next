@@ -199,6 +199,38 @@ async def test_changes_are_offered_for_review_and_written_on_commit(
     assert (after["n1"]["status"], after["n1"]["review_url"]) == ("read_before", None)
 
 
+async def test_an_all_day_event_is_moved_by_its_days(
+    api: Api, fake: FakeProvider, clock: Clock, model: Model
+):
+    board = Board(fake)
+    program_id, _, course = await _course(api)
+    week = await api.call(
+        "POST", f"/programs/{program_id}/events",
+        json={"title": "Field trip", "course_id": course, "all_day": True,
+              "start_date": "2026-02-16", "end_date": "2026-02-17"},
+    )  # fmt: skip
+    await api.sync(program_id)
+
+    clock.advance(hours=1)
+    board.post("n1", "Trip", clock.now, html="<p>The field trip moves to Feb 23.</p>")
+    board.post("n2", "Lab", clock.now, html="<p>Nothing else.</p>")
+    model.answers = {
+        "Trip": [{"kind": _leaf("event_changed"), "item": _leaf("E1"), "day": _leaf("2026-02-23")}]
+    }
+    await api.sync(program_id)
+    found = await _find(api, course, "n1", "n2")
+    assert (found["n1"]["status"], found["n2"]["status"]) == ("changes", "nothing")
+    session = await api.call("GET", f"/imports/{found['n1']['import_id']}")
+    [item] = session["items"]
+    assert item["data"]["changes"] == {
+        "date": {"old": "2026-02-16", "new": "2026-02-23", "apply": True}
+    }
+
+    await api.commit(session["id"])
+    event = await api.call("GET", f"/events/{week['id']}")
+    assert (event["start_date"], event["end_date"]) == ("2026-02-23", "2026-02-24")
+
+
 async def test_one_announcement_not_read_or_not_saved_leaves_the_others(
     api: Api, fake: FakeProvider, clock: Clock, model: Model, monkeypatch: pytest.MonkeyPatch
 ):
