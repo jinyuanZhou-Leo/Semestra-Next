@@ -244,7 +244,7 @@ const task = (title, code, due, time, priority, extra = {}) =>
       ...extra,
     }),
   )
-await task('Lab 5: Linked lists', 'ECE244H1', '2026-10-24', '23:59', 'urgent', {
+await task('Lab 5: Linked lists', 'ECE244H1', '2026-10-24', '23:59', 'high', {
   source_kind: 'lms',
   source_ref: 'canvas:' + Math.random().toString(36).slice(2),
 })
