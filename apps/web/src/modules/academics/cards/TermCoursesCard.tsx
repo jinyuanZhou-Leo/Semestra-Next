@@ -15,11 +15,9 @@ import { useExtensions } from '@/app/registry'
 import { HistoryLink } from '@/components/HistoryLink'
 import { formatCredits } from '@/lib/format'
 import { m } from '@/paraglide/messages'
-import { Button } from '@/ui/button'
-import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
 import { courseColor } from '../color'
-import { AddCoursesMenu } from '../components/AddCoursesMenu'
 import { coursePath } from '../paths'
 import { useColumnData, useCourses } from '../queries'
 import { COURSE_COLUMNS, type CourseColumn } from '../types'
@@ -121,14 +119,6 @@ export default function TermCoursesCard({ scope }: CardProps) {
             </EmptyMedia>
             <EmptyTitle>{m.academics_term_no_courses()}</EmptyTitle>
           </EmptyHeader>
-          <EmptyContent>
-            <AddCoursesMenu
-              programId={programId}
-              termId={termId}
-              align="center"
-              trigger={<Button size="sm">{m.academics_course_add()}</Button>}
-            />
-          </EmptyContent>
         </Empty>
       ) : (
         <CardContext value={state}>

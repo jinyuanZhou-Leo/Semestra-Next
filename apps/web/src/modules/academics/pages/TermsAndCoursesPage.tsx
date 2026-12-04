@@ -19,6 +19,8 @@ import { PageHeader } from '@/app/host/PageHeader'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { HistoryLink } from '@/components/HistoryLink'
 import { formatDate } from '@/lib/format'
+import { PAGE_HEADING } from '@/lib/page'
+import { cn } from '@/lib/utils'
 
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
@@ -355,7 +357,7 @@ function TermPane({
     <section aria-label={term.name} className="min-w-0 space-y-4">
       <div className="flex min-h-9 flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 shrink-0 @page-sm/main:shrink">
-          <h2 className="flex items-center gap-2 font-heading text-lg font-semibold">
+          <h2 className={cn(PAGE_HEADING, 'flex items-center gap-2')}>
             <span className="truncate">{term.name}</span>
             {isCurrent ? <Badge>{m.academics_term_current_badge()}</Badge> : null}
           </h2>

@@ -123,7 +123,8 @@ export default defineModule({
     trailing date or count.
   - A progress ring uses `CARD_RING[size]` and `CARD_RING_STROKE`, so rings match across cards of
     the same size.
-  - No status badges; put a "new" button in `headerActions`.
+  - No status badges; put a "new" button in `headerActions`. The empty state then shows only an
+    icon and a title, without a second button.
 - Change settings with `useCardSettings(instanceId, settings, delayMs)`: it applies locally at
   once, saves after the delay, rolls back on failure and reports a `status`. The counter uses
   300 ms, the sticky note 800 ms.

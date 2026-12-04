@@ -2,6 +2,7 @@ import type { Gradebook } from '@semestra/api-client'
 import type { ReactNode } from 'react'
 import { m } from '@/paraglide/messages'
 import { GpaValue, PercentValue } from '../components/GradeValue'
+import { ResultText } from '../components/PassFailResult'
 import { headline } from '../display'
 
 /**
@@ -21,11 +22,11 @@ export function phoneGrade(data: Gradebook): {
     return {
       label: settled ? m.grading_official_result() : m.grading_pass_fail_result(),
       value:
-        s.status === 'passed'
-          ? m.grading_pass()
-          : s.status === 'failed'
-            ? m.grading_fail()
-            : m.grading_pass_fail_pending(),
+        s.status === 'passed' || s.status === 'failed' ? (
+          <ResultText status={s.status} />
+        ) : (
+          m.grading_pass_fail_pending()
+        ),
       gpa: null,
       settled,
     }

@@ -96,6 +96,8 @@ export const settingsMessages = {
   settings_group_plugins: m.settings_group_plugins,
   settings_group_preferences: m.settings_group_preferences,
   settings_group_tasks: m.settings_group_tasks,
+  settings_holiday_touches_description: m.settings_holiday_touches_description,
+  settings_holiday_touches_label: m.settings_holiday_touches_label,
   settings_keep_course_tab_label: m.settings_keep_course_tab_label,
   settings_language_browser: m.settings_language_browser,
   settings_language_label: m.settings_language_label,

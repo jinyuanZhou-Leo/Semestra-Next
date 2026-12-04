@@ -5,6 +5,7 @@ import { Calculator, Flag, MoreHorizontal, Search, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { toastError } from '@/lib/errors'
+import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import {
@@ -100,7 +101,7 @@ export function GradebookToolbar({
     </Button>
   )
   return (
-    <div className="flex min-h-8 flex-wrap items-center gap-2">
+    <div className={PAGE_TOOLBAR}>
       <SelectionToolbar
         className="mr-auto"
         count={selected.length}
@@ -130,7 +131,7 @@ export function GradebookToolbar({
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <InputGroup className="h-8 w-56">
+        <InputGroup className={PAGE_SEARCH}>
           <InputGroupInput
             aria-label={m.grading_search_assessments()}
             placeholder={m.grading_search_assessments()}

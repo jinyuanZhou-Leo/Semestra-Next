@@ -37,6 +37,10 @@ class Preferences(BaseModel):
     keep_course_tab: bool = Field(
         description="Switching courses from a course page opens the same tab of the other course"
     )
+    holiday_touches: bool = Field(
+        description="On holidays and the first and last day of a term, the app shows a small "
+        "greeting and a short animation"
+    )
     active_program_id: str | None = Field(description="The Program currently being viewed")
     updated_at: datetime | None = Field(description="Null until the first change")
 
@@ -53,6 +57,9 @@ class PreferencesUpdateInput(BaseModel):
     start_page: StartPage | None = Field(default=None, description="The page the app opens on")
     keep_course_tab: bool | None = Field(
         default=None, description="Switching courses keeps the open tab"
+    )
+    holiday_touches: bool | None = Field(
+        default=None, description="Show holiday greetings and animations"
     )
     active_program_id: Annotated[str, Field(min_length=1, max_length=64)] | None = Field(
         default=None, description="The Program currently being viewed, or null"

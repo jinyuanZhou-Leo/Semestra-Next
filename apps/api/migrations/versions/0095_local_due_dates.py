@@ -4,7 +4,9 @@ An assessment's deadline was a moment (`due_at`, with `due_has_time` false for a
 stored as 23:59 of that day); it is now a date and an optional time in its Program's zone
 (`due_date`, `due_time`), like a to-do's. An all-day event spanned the moments of its local
 midnights; it now keeps its first and last day (`start_date`, `end_date`), and its moments are
-null. Both are read once in each Program's zone of now.
+null. Both are read once in each Program's zone of now, except a date-only deadline that has a
+to-do: the to-do kept the day it was made with, which is the day the user saw there before a
+change of the Program's zone moved the deadline's moment, so the deadline takes that day.
 
 The import record of an assessment taken from a learning platform notes the zone its due date
 was read in (`snapshot.zone`), as a to-do's does, so a later change of the Program's zone is
@@ -59,6 +61,11 @@ events = sa.table(
     sa.column("start_date", sa.Date),
     sa.column("end_date", sa.Date),
 )
+tasks = sa.table(
+    "tasks_items",
+    sa.column("assessment_id", sa.String),
+    sa.column("due_date", sa.Date),
+)
 links = sa.table(
     "lms_course_links", sa.column("id", sa.String), sa.column("program_id", sa.String)
 )
@@ -95,6 +102,15 @@ def _midnight(day: date, zone: ZoneInfo) -> datetime:
     return datetime.combine(day, time(0, 0), tzinfo=zone).astimezone(UTC)
 
 
+def _days_long(start_at: datetime, end_at: datetime) -> int:
+    """How many days an all-day event lasts. It started at a midnight of the zone it was made in
+    and ended at the midnight after its last day (an older import's at noon of that day), so its
+    length is whole days, give or take an hour of daylight saving, or half a day short. Counted
+    from its length, not from where its end falls in the Program's zone of now: once the zone
+    has changed, those midnights are other hours, and the end would read as one more day."""
+    return max(1, (end_at - start_at + timedelta(hours=13)) // timedelta(days=1))
+
+
 def upgrade() -> None:
     conn = op.get_bind()
     zones = _zones(conn)
@@ -111,13 +127,19 @@ def upgrade() -> None:
             assessments.c.id, assessments.c.course_id, assessments.c.due_at, assessments.c.due_has_time
         ).where(assessments.c.due_at.is_not(None))
     ).all()
+    todo_day = dict(
+        conn.execute(
+            sa.select(tasks.c.assessment_id, sa.func.min(tasks.c.due_date))
+            .where(tasks.c.assessment_id.is_not(None), tasks.c.due_date.is_not(None))
+            .group_by(tasks.c.assessment_id)
+        ).all()
+    )
     for aid, course_id, due_at, has_time in dated:
         local = due_at.astimezone(course_zone.get(course_id, ZoneInfo("UTC")))
         clock = local.time().replace(second=0, microsecond=0, tzinfo=None) if has_time else None
+        day = local.date() if has_time else todo_day.get(aid, local.date())
         conn.execute(
-            assessments.update()
-            .where(assessments.c.id == aid)
-            .values(due_date=local.date(), due_time=clock)
+            assessments.update().where(assessments.c.id == aid).values(due_date=day, due_time=clock)
         )
     with op.batch_alter_table("grading_assessments") as batch:
         batch.drop_index("ix_grading_assessments_user_due")
@@ -137,18 +159,13 @@ def upgrade() -> None:
         )
     ).all()
     for eid, program_id, start_at, end_at in all_day:
-        zone = zones.get(program_id, ZoneInfo("UTC"))
-        first = start_at.astimezone(zone)
-        after = end_at.astimezone(zone)
-        last = after.date()
-        if after.time() == time(0, 0) and last > first.date():
-            last -= timedelta(days=1)
+        first = start_at.astimezone(zones.get(program_id, ZoneInfo("UTC"))).date()
         conn.execute(
             events.update()
             .where(events.c.id == eid)
             .values(
-                start_date=first.date(),
-                end_date=max(last, first.date()),
+                start_date=first,
+                end_date=first + timedelta(days=_days_long(start_at, end_at) - 1),
                 start_at=None,
                 end_at=None,
             )

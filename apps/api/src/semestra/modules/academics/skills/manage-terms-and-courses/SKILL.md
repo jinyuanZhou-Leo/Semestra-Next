@@ -64,5 +64,6 @@ returns every term with its dates and breaks and marks the current one (`is_curr
   `planned_terms: 2`; the next term can then continue it.
 
 **Deleting** (cannot be undone). Tell the user in one sentence what goes with it. For a term,
-get the counts from `academics.term.preview_delete` first (courses deleted, year-long courses kept). Deleting a
+get the counts from `academics.term.preview_delete` first: courses deleted, year-long courses kept,
+and what those lose in this term (`deleted`: their sections, class times and so on there). Deleting a
 course or Program also deletes its grades, files and schedule.

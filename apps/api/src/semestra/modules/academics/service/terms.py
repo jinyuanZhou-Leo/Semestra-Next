@@ -25,6 +25,7 @@ from semestra.modules.academics.schemas import (
     TermDeletePreview,
     TermDeleteResult,
     TermUpdateInput,
+    TermUsage,
 )
 from semestra.modules.academics.service.common import (
     announce_course_deleting,
@@ -35,7 +36,7 @@ from semestra.modules.academics.service.common import (
     get_term_row,
     program_terms,
 )
-from semestra.modules.academics.service.courses import create_course, link_terms
+from semestra.modules.academics.service.courses import create_course, link_terms, term_usage
 from semestra.modules.academics.service.output import term_out, terms_out
 
 
@@ -153,6 +154,19 @@ async def term_course_split(ctx: Ctx, term: AcademicsTerm) -> tuple[list[str], l
     return only, kept
 
 
+async def kept_courses_usage(ctx: Ctx, term: AcademicsTerm, kept: list[str]) -> list[TermUsage]:
+    """What the courses that stay in their other terms lose with this one, summed over them: the
+    same counts as a course leaving the term (`term_usage`), as the delete removes it the same
+    way (`academics.course.terms_removing`)."""
+    links = await course_links(ctx, kept)
+    totals: dict[str, int] = {}
+    for course_id in kept:
+        remaining = sorted(links.get(course_id, set()) - {term.id})
+        for usage in await term_usage(ctx, course_id, remaining):
+            totals[usage.kind] = totals.get(usage.kind, 0) + usage.count
+    return [TermUsage(kind=kind, count=count) for kind, count in totals.items()]
+
+
 async def delete_preview(ctx: Ctx, term_id: str) -> TermDeletePreview:
     term = await get_term_row(ctx, term_id)
     only, kept = await term_course_split(ctx, term)
@@ -161,6 +175,7 @@ async def delete_preview(ctx: Ctx, term_id: str) -> TermDeletePreview:
         kept_course_count=len(kept),
         deleted_course_ids=only,
         kept_course_ids=kept,
+        deleted=await kept_courses_usage(ctx, term, kept),
     )
 
 

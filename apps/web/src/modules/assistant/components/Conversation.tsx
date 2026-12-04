@@ -40,6 +40,9 @@ import { errorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { useProgram } from '@/modules/academics/queries'
 import { whenSettled } from '@/lib/when-settled'
+import { HOLIDAY_DISPLAY } from '@/modules/academics/holidays/display'
+import { HolidayGlyph } from '@/modules/academics/holidays/HolidayGlyph'
+import { useHoliday } from '@/modules/academics/holidays/use-holiday'
 import { m } from '@/paraglide/messages'
 import { Alert, AlertAction, AlertDescription } from '@/ui/alert'
 import {
@@ -547,6 +550,9 @@ export function Conversation({
   const temporary = sessionId ? (detail?.session.temporary ?? false) : temporaryChoice
   const programId = scope?.program_id ?? pageScope?.program_id
   const { courses } = useProgramEntities(programId)
+  // A new (not temporary) conversation greets on holidays (M02 §5.8).
+  const holiday = useHoliday(programId ?? '')
+  const greeting = holiday && !temporary ? holiday : null
   // Answers need the Markdown renderer. An open conversation loads it at once, alongside its
   // messages. Evaluating it is a long task, so a new conversation waits until the panel has
   // settled, or until the first message is sent (`useChat`).
@@ -748,14 +754,22 @@ export function Conversation({
                 <Empty className="my-auto border-0">
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
-                      {temporary ? (
+                      {greeting ? (
+                        <span style={{ color: HOLIDAY_DISPLAY[greeting.id].ink }}>
+                          <HolidayGlyph id={greeting.id} play={0} className="size-6" />
+                        </span>
+                      ) : temporary ? (
                         <MessageCircleDashed aria-hidden />
                       ) : (
                         <MessageSquareText aria-hidden />
                       )}
                     </EmptyMedia>
                     <EmptyTitle>
-                      {temporary ? m.assistant_temporary_empty_title() : m.assistant_empty_title()}
+                      {greeting
+                        ? HOLIDAY_DISPLAY[greeting.id].greeting()
+                        : temporary
+                          ? m.assistant_temporary_empty_title()
+                          : m.assistant_empty_title()}
                     </EmptyTitle>
                     <EmptyDescription>
                       {temporary
