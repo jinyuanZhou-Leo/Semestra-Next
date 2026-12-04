@@ -10,6 +10,7 @@ import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { HistoryLink } from '@/components/HistoryLink'
 import { formatCredits } from '@/lib/format'
 import { omitKey } from '@/lib/omit'
+import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
@@ -428,7 +429,7 @@ function TermToolbar({
     </Button>
   )
   return (
-    <div className="flex min-h-8 flex-wrap items-center gap-2">
+    <div className={PAGE_TOOLBAR}>
       <ToggleGroup
         aria-label={m.grading_filter()}
         size="sm"
@@ -442,7 +443,7 @@ function TermToolbar({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <InputGroup className="mr-auto h-8 w-56">
+      <InputGroup className={cn(PAGE_SEARCH, 'mr-auto')}>
         <InputGroupInput
           aria-label={m.grading_search_courses()}
           placeholder={m.grading_search_courses()}

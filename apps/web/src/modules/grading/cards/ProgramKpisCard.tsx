@@ -1,8 +1,10 @@
 import { CardSkeleton } from '@/app/board/CardSkeleton'
+import { CARD_LIST, CARD_ROW_HOVER } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { AnimatedNumber } from '@/components/AnimatedNumber'
 import { HistoryLink } from '@/components/HistoryLink'
 import { formatCredits, formatGpa } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { termPath } from '@/modules/academics/paths'
 import { m } from '@/paraglide/messages'
 import { Progress } from '@/ui/progress'
@@ -58,12 +60,15 @@ export default function ProgramKpisCard({ scope }: CardProps) {
           </div>
           <section className="flex min-h-0 min-w-0 flex-col gap-1.5">
             <h4 className="text-xs text-muted-foreground">{m.grading_kpis_by_term()}</h4>
-            <ol className="min-h-0 flex-1 scroll-fade space-y-0.5 overflow-y-auto">
+            <ol className={cn(CARD_LIST, 'gap-0.5')}>
               {terms.map((term) => (
                 <li key={term.term_id}>
                   <HistoryLink
                     href={termPath(scope.programId, term.term_id, 'grades')}
-                    className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)_3rem] items-center gap-3 rounded-lg px-2 py-1 text-sm transition-colors hover:bg-muted/50"
+                    className={cn(
+                      'grid h-8 grid-cols-[minmax(0,7rem)_minmax(0,1fr)_3rem] items-center gap-3 px-2 text-sm',
+                      CARD_ROW_HOVER,
+                    )}
                   >
                     <span className="truncate">{term.name}</span>
                     <Progress

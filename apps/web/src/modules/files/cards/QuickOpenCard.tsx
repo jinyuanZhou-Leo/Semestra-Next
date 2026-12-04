@@ -2,11 +2,13 @@ import type { ItemOut } from '@semestra/api-client'
 import { filesItemGetOptions } from '@semestra/api-client/react-query'
 import { useQueries } from '@tanstack/react-query'
 import { FileX, Star } from 'lucide-react'
+import { CARD_LIST, CARD_ROW } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { useDialogTarget } from '@/lib/dialog-target'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '@/ui/item'
+import { Item, ItemGroup } from '@/ui/item'
 import { Skeleton } from '@/ui/skeleton'
 import { useExternalLink } from '@/components/ExternalLink'
 import { PreviewDialog, type PreviewTarget } from '../components/PreviewDialog'
@@ -61,27 +63,22 @@ export default function QuickOpenCard({ size, settings }: CardProps<QuickOpenSet
 
   return (
     <>
-      <ItemGroup className="gap-1">
+      <ItemGroup className={cn(CARD_LIST, 'w-auto gap-0')}>
         {items.map((query, index) => {
           const item = query.data
           if (query.isError) return null
           return item ? (
             <Item
               key={ids[index]}
-              size="xs"
-              className="gap-2 rounded-lg px-1 py-1 text-left hover:bg-muted/50"
+              className={CARD_ROW}
               // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the children label it
               render={<button type="button" onClick={() => open(item)} />}
             >
-              <ItemMedia className="text-muted-foreground">
-                <FileIcon item={item} aria-hidden className="size-4" />
-              </ItemMedia>
-              <ItemContent className="min-w-0">
-                <ItemTitle className="w-full truncate font-normal">{item.display_name}</ItemTitle>
-              </ItemContent>
+              <FileIcon item={item} aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">{item.display_name}</span>
             </Item>
           ) : (
-            <Skeleton key={ids[index]} className="h-7 w-full" />
+            <Skeleton key={ids[index]} className="h-8 w-full shrink-0" />
           )
         })}
       </ItemGroup>
