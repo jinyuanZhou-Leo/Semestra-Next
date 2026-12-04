@@ -12,7 +12,8 @@ from zoneinfo import ZoneInfo
 
 from semestra.core.db import new_id
 from semestra.modules.portability import Table, table_adapter
-from semestra.modules.portability.registry import OlderArchive
+from semestra.modules.portability.registry import OlderArchive, register_reshape
+from semestra.modules.settings.portability import move_rows
 from semestra.modules.tasks import rules
 from semestra.modules.tasks.models import TasksItem, TasksList
 
@@ -160,3 +161,28 @@ ADAPTER = table_adapter(
         ),
     ),
 )
+
+
+# --- 0099: three priority levels, `urgent` reads as `high` ----------------------------------
+
+
+def _high(row: dict[str, Any], key: str) -> dict[str, Any]:
+    return {**row, key: "high"} if row.get(key) == "urgent" else row
+
+
+def _0099(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    del archive
+    return {**payload, "items": [_high(i, "priority") for i in _rows(payload, "items")]}
+
+
+def _settings_0099(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    del archive
+    return move_rows(
+        payload,
+        "tasks",
+        lambda rows: [{**r, "data": _high(r.get("data") or {}, "default_priority")} for r in rows],
+    )
+
+
+register_reshape("0099", "tasks", _0099)
+register_reshape("0099", "settings", _settings_0099)

@@ -224,7 +224,7 @@ async def test_tasks_reach_the_device(
         client,
         "POST",
         f"/programs/{pid}/tasks",
-        json={"title": "Buy milk", "due_date": "2026-01-20", "priority": "urgent"},
+        json={"title": "Buy milk", "due_date": "2026-01-20", "priority": "high"},
     )
     await call(
         client,
@@ -460,17 +460,16 @@ async def test_semestra_tasks_edited_on_the_device(
         client,
         "POST",
         f"/programs/{pid}/tasks",
-        json={"title": "Read", "priority": "urgent", "course_id": s["course"]},
+        json={"title": "Read", "priority": "low", "course_id": s["course"]},
     )
     device = await connect(app, client, pid)
     inbox = (await device.lists())["Inbox"]["href"]
     href, _ = (await device.todos(inbox))["Read"]
     assert href == f"{inbox}{task['id']}.ics"
-    # The device knows only "high": urgent stays urgent while it says high.
     r = await device.request("PUT", href, vtodo(task["id"], "Read ch. 3", "PRIORITY:1"))
     assert r.status_code == 204
     after = (await tasks(client, pid))["Read ch. 3"]
-    assert (after["priority"], after["course_id"]) == ("urgent", s["course"])
+    assert (after["priority"], after["course_id"]) == ("high", s["course"])
 
 
 async def test_assessment_tasks(

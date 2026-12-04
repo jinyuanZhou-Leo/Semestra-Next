@@ -732,12 +732,6 @@ test('Enter opens the selected task, but a focused button keeps Enter for itself
   expect(await screen.findByRole('dialog', { name: 'Details' })).toBeTruthy()
 })
 
-test('an urgent task shows as high and stays urgent unless changed', async () => {
-  items = [task({ id: 't1', title: 'Exam prep', priority: 'urgent' })]
-  renderTasksPage()
-  expect(await screen.findByLabelText('Priority: High')).toBeTruthy()
-})
-
 test('a dated task repeats from its chip, and its row is marked', async () => {
   items = [task({ id: 't1', title: 'Weekly reading', due_date: '2026-01-16' })]
   renderTasksPage()

@@ -73,7 +73,6 @@ const VALUE_TEXT: Record<string, Record<string, () => string>> = {
     low: () => '!',
     medium: () => '!!',
     high: () => '!!!',
-    urgent: () => '!!!',
   },
   recurrence: { weekly: m.schedule_recurrence_weekly, biweekly: m.schedule_recurrence_biweekly },
 }

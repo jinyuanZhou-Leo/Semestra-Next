@@ -19,7 +19,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import type { TaskActions } from '../actions'
 import { PRIORITY_NAMES } from '../components/priority'
 import { TaskLinks } from '../components/TaskLinks'
-import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
+import { PRIORITIES, type Priority } from '../types'
 import { LOCATION_MAX, NOTES_MAX, TITLE_MAX } from '../limits'
 import { RepeatSelect } from './RepeatSelect'
 
@@ -158,10 +158,8 @@ export function TaskSheet({
                 <FieldLabel>{m.tasks_priority_field()}</FieldLabel>
                 <ToggleGroup
                   className={`${SEGMENTED} w-full`}
-                  value={[shownPriority(draft.priority)]}
-                  onValueChange={(value) =>
-                    value[0] && save({ priority: value[0] as ShownPriority })
-                  }
+                  value={[draft.priority]}
+                  onValueChange={(value) => value[0] && save({ priority: value[0] as Priority })}
                 >
                   {PRIORITIES.map((level) => (
                     <ToggleGroupItem key={level} value={level} className={`${SEGMENT} flex-1`}>

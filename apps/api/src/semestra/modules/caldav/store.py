@@ -268,9 +268,8 @@ class Store:
             changes["notes"] = fields.notes
         if fields.location != task.location:
             changes["location"] = fields.location
-        priority = vtodo.priority_in(fields.priority, task.priority)
-        if priority != task.priority:
-            changes["priority"] = priority
+        if fields.priority != task.priority:
+            changes["priority"] = fields.priority
         if task.list_id != collection.list_id:
             changes["list_id"] = collection.list_id
         due = (fields.due_date, fields.due_time)
