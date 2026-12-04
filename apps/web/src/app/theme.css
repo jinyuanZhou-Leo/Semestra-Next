@@ -773,8 +773,10 @@
  * shadcn gives the box a margin on three sides and none below, leaving the gap to the list's own
  * top padding, which scrolls away with the items: a scrolled list then ran right up to the box and
  * under its focus ring. The gap is a margin of the box instead and the list starts flush below
- * it. The list's height allows for the box (6 + 32 + 6 px) so the popup stays 18rem tall at most
- * and never taller than the room it has. Unlayered so it wins over the utilities on the content.
+ * it. The list's height allows for the box: 2.75rem is the margin above (`m-1.5`), the box's own
+ * height (`h-8`) and the margin below set here; if shadcn changes the first two, change this too.
+ * The popup stays 18rem tall at most and never taller than the room it has. Unlayered so it wins
+ * over the utilities on the content.
  */
 [data-slot='combobox-content'] > [data-slot='input-group'] {
   margin-bottom: 0.375rem;
