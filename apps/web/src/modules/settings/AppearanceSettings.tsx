@@ -10,6 +10,7 @@ import { m } from '@/paraglide/messages'
 import { Field, FieldContent, FieldLabel, FieldTitle } from '@/ui/field'
 import { ChoiceControl, SettingRow, SettingsGroup } from '@/app/settings'
 import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
+import { Switch } from '@/ui/switch'
 
 export const ACCENT_LABELS: Record<Accent, () => string> = {
   neutral: m.settings_accent_neutral,
@@ -100,7 +101,12 @@ export default function AppearanceSettings() {
   return (
     <AsyncBoundary query={usePreferences()}>
       {(prefs) => (
-        <AppearanceForm theme={prefs.theme} accent={prefs.accent} motion={prefs.reduce_motion} />
+        <AppearanceForm
+          theme={prefs.theme}
+          accent={prefs.accent}
+          motion={prefs.reduce_motion}
+          holidays={prefs.holiday_touches}
+        />
       )}
     </AsyncBoundary>
   )
@@ -110,10 +116,12 @@ function AppearanceForm({
   theme,
   accent,
   motion,
+  holidays,
 }: {
   theme: Theme
   accent: Accent
   motion: ReduceMotion
+  holidays: boolean
 }) {
   const id = useId()
   const update = useUpdatePreferences()
@@ -186,6 +194,18 @@ function AppearanceForm({
             update({ reduce_motion: value })
           }}
         />
+      </SettingRow>
+      <SettingRow
+        label={m.settings_holiday_touches_label()}
+        description={m.settings_holiday_touches_description()}
+      >
+        {(labelId) => (
+          <Switch
+            aria-labelledby={labelId}
+            checked={holidays}
+            onCheckedChange={(holiday_touches) => update({ holiday_touches })}
+          />
+        )}
       </SettingRow>
     </SettingsGroup>
   )

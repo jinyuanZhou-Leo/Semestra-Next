@@ -71,6 +71,8 @@ export type World = {
   startPage: string
   /** M11 `keep_course_tab`. */
   keepCourseTab: boolean
+  /** M11 `holiday_touches`; off by default so that no test depends on the day it runs. */
+  holidayTouches: boolean
   /** Bodies of `POST /programs/{id}/terms`. */
   termCreates: unknown[]
   /** Saved UI state by full key (`academics.pinned.p1` …); written values stay in the page's cache. */
@@ -92,6 +94,7 @@ export function defaultWorld(): World {
     activeProgramId: null,
     startPage: 'today',
     keepCourseTab: true,
+    holidayTouches: false,
     termCreates: [],
     uiState: {},
   }
@@ -107,6 +110,7 @@ const preferences = (world: World) => ({
   active_program_id: world.activeProgramId,
   start_page: world.startPage,
   keep_course_tab: world.keepCourseTab,
+  holiday_touches: world.holidayTouches,
   updated_at: null,
 })
 

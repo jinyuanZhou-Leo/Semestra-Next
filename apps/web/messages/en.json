@@ -4099,5 +4099,20 @@
   "grading_official_result_remove": "Clear final result",
   "grading_official_result_removed": "Final result cleared",
   "grading_in_gpa_hint": "Turn off for audited courses.",
-  "grading_waiting": "Waiting for a final grade"
+  "grading_waiting": "Waiting for a final grade",
+  "settings_holiday_touches_label": "Holiday touches",
+  "settings_holiday_touches_description": "On holidays and the first and last day of a term, shows a greeting and a short animation.",
+  "academics_holiday_new_year": "Happy New Year",
+  "academics_holiday_new_year_eve": "See you next year",
+  "academics_holiday_spring_eve": "Happy Lunar New Year's Eve",
+  "academics_holiday_spring": "Happy Lunar New Year",
+  "academics_holiday_lantern": "Happy Lantern Festival",
+  "academics_holiday_valentine": "Happy Valentine's Day",
+  "academics_holiday_mid_autumn": "Happy Mid-Autumn Festival",
+  "academics_holiday_thanksgiving": "Happy Thanksgiving",
+  "academics_holiday_halloween": "Happy Halloween",
+  "academics_holiday_christmas_eve": "Happy Christmas Eve",
+  "academics_holiday_christmas": "Merry Christmas",
+  "academics_holiday_term_start": "Have a great term",
+  "academics_holiday_term_end": "Well done this term"
 }

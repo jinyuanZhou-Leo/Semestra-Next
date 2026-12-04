@@ -17,6 +17,7 @@ import tasks from '@/modules/tasks/manifest'
 import { routeTree } from '@/routeTree.gen'
 import { API, newQueryClient, renderWithRouter, server, user } from '@/test-utils'
 import TodayCard from './cards/TodayCard'
+import { TodaySubtitle } from './components/TodaySubtitle'
 import { EventDialog } from './components/EventDialog'
 import schedule from './manifest'
 
@@ -604,6 +605,34 @@ test('hiding a class type hides its classes and leaves them out of the .ics expo
   await userEvent.click(within(dialog).getByRole('button', { name: 'Download .ics' }))
   await waitFor(() => expect(urls).toHaveLength(1))
   expect(urls[0]?.searchParams.getAll('exclude_type_codes')).toEqual(['LEC'])
+})
+
+test('on a holiday the Today subtitle greets first, unless holiday touches are off', async () => {
+  // Lunar New Year 2027 in the Program's time zone (Toronto); in UTC it is already the next day.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2027-02-07T03:00:00Z'))
+  server.use(
+    http.get(`${API}/programs/:id/today`, () =>
+      HttpResponse.json({
+        day: '2027-02-06',
+        timezone: 'America/Toronto',
+        week: null,
+        items: [],
+        upcoming: [],
+        tasks: [],
+      }),
+    ),
+  )
+  const scope = { kind: 'program', programId: 'p1' } as const
+  world.holidayTouches = true
+  const first = renderWithRouter(<TodaySubtitle scope={scope} />)
+  expect(await screen.findByText('Happy Lunar New Year')).toBeInTheDocument()
+  first.unmount()
+  world.holidayTouches = false
+  renderWithRouter(<TodaySubtitle scope={scope} />)
+  expect(await screen.findByText(/February 6, 2027/)).toBeInTheDocument()
+  expect(screen.queryByText('Happy Lunar New Year')).not.toBeInTheDocument()
+  vi.useRealTimers()
 })
 
 test("the today card shows the now line after the day's last class", async () => {
