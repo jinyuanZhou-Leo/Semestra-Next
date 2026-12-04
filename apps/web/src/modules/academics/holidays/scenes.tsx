@@ -1,12 +1,6 @@
-import { SCENE_SECONDS } from './display'
 import { motion } from 'motion/react'
+import { SCENE_SECONDS } from './display'
 import type { HolidayId } from './holidays'
-
-/**
- * The few seconds of animation across the top of the content area the first time the app is opened
- * on a holiday (M02 §5.8). Nothing here takes clicks, and everything is gone by `SCENE_SECONDS`.
- * Colors are the subject palette's tokens, so they follow light and dark.
- */
 
 // Fixed pseudo-random numbers so every run looks the same (and the samples are repeatable).
 function rand(i: number, salt = 1) {
@@ -340,6 +334,11 @@ function Confetti() {
   })
 }
 
+/**
+ * The few seconds of animation across the top of the content area the first time the app is opened
+ * on a holiday (M02 §5.8). Nothing here takes clicks, and everything is gone by `SCENE_SECONDS`.
+ * Colors are the subject palette's tokens, so they follow light and dark.
+ */
 export function HolidayScene({ id }: { id: HolidayId }) {
   switch (id) {
     case 'spring_eve':
