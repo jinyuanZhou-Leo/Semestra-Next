@@ -296,6 +296,24 @@ test('hide_grades shows a mask until it is hovered', async () => {
   expect(screen.getByText('A-')).toBeInTheDocument()
 })
 
+test('hide_grades hides a Pass/Fail result like a grade, on a computer and on a phone', async () => {
+  book = gradebook({
+    scale: { max_points: 4, hide_grades: true, round_before_lookup: true, pass_line: 50 },
+    result: { ...gradebook().result, basis: 'pass_fail', pass_fail_result: 'pass' },
+    summary: summary({ status: 'passed' }),
+  })
+  const { unmount } = mount()
+  await screen.findAllByLabelText('Show grade')
+  expect(screen.queryByText('Pass')).not.toBeInTheDocument()
+  unmount()
+
+  renderWithRouter(<CourseGradesMobile scope={scope} />)
+  const masks = await screen.findAllByLabelText('Show grade')
+  expect(screen.queryByText('Pass')).not.toBeInTheDocument()
+  for (const mask of masks) await userEvent.hover(mask)
+  expect(await screen.findByText('Pass')).toBeInTheDocument()
+})
+
 test('plan mode shows no planned grade while some items have no assumption', async () => {
   server.use(
     http.post(`${API}/courses/c1/gradebook\\:simulate`, () =>

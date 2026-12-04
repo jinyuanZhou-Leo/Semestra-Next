@@ -2,9 +2,10 @@ import type { CourseGrade, TermGrades } from '@semestra/api-client'
 import { useState } from 'react'
 import { formatCredits, formatGpa } from '@/lib/format'
 import { m } from '@/paraglide/messages'
-import { percentText } from '../display'
+import { GRADE_MASK, percentText } from '../display'
 import { CompositionRing, type RingSlice } from './CompositionRing'
-import { GpaValue, PercentValue } from './GradeValue'
+import { GpaValue, PercentValue, useHideGrades } from './GradeValue'
+import { courseStatusText } from './PassFailResult'
 
 type Slice = RingSlice & { name: string; course: CourseGrade }
 
@@ -14,17 +15,10 @@ const countsTowardGpa = (c: CourseGrade) =>
 
 const FALLBACK_COLOR = 'var(--muted-foreground)'
 
-const STATUS_LABEL = {
-  completed: () => m.grading_status_completed(),
-  in_progress: () => m.grading_status_in_progress(),
-  passed: () => m.grading_status_passed(),
-  failed: () => m.grading_status_failed(),
-} as const
-
-export const courseStatusLabel = (status: CourseGrade['status']) => STATUS_LABEL[status]()
-
 function SliceDetails({ slice }: { slice: Slice }) {
   const c = slice.course
+  // A tooltip cannot be hovered on its own: while grades are hidden it shows the mask.
+  const hidden = useHideGrades()
   const rows: [string, string][] = [
     // A year-long course puts part of its credits in this term, like the table's credits column.
     [
@@ -33,12 +27,12 @@ function SliceDetails({ slice }: { slice: Slice }) {
         ? `${formatCredits(slice.weight)} / ${formatCredits(c.credits)}`
         : formatCredits(c.credits),
     ],
-    [m.grading_status(), courseStatusLabel(c.status)],
+    [m.grading_status(), courseStatusText(c.status, hidden)],
     // An unfinished course has a current average, not a final percentage.
     c.status === 'in_progress'
-      ? [m.grading_current(), percentText(c.current_percentage)]
-      : [m.grading_percentage(), percentText(c.percentage)],
-    [m.grading_gpa(), c.points === null ? '—' : formatGpa(c.points)],
+      ? [m.grading_current(), hidden ? GRADE_MASK : percentText(c.current_percentage)]
+      : [m.grading_percentage(), hidden ? GRADE_MASK : percentText(c.percentage)],
+    [m.grading_gpa(), hidden ? GRADE_MASK : c.points === null ? '—' : formatGpa(c.points)],
   ]
   return (
     <div className="grid min-w-40 gap-1.5">

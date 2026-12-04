@@ -5,6 +5,7 @@ import { HistoryLink } from '@/components/HistoryLink'
 import { coursePath } from '@/modules/academics/paths'
 import { m } from '@/paraglide/messages'
 import { Concealed, GpaValue, HideGrades, PercentValue } from '../components/GradeValue'
+import { ResultText } from '../components/PassFailResult'
 import { requiredText } from '../components/Stat'
 import { headline, percentText } from '../display'
 import { useGradebook } from '../queries'
@@ -19,10 +20,8 @@ export default function CourseSummaryCard({ scope, size }: CardProps) {
   const passFail = result.basis === 'pass_fail'
   const { final, percentage: grade, letter, points } = headline(s)
   const value =
-    s.status === 'passed' ? (
-      m.grading_pass()
-    ) : s.status === 'failed' ? (
-      m.grading_fail()
+    s.status === 'passed' || s.status === 'failed' ? (
+      <ResultText status={s.status} />
     ) : s.weights_ok || s.overridden ? (
       <PercentValue value={grade} animated />
     ) : (
