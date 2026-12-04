@@ -56,12 +56,9 @@ export default function NextCard({ scope }: CardProps) {
   const [from, to] = timeParts(next, tz)
   const open = openOccurrence(next)
   return (
-    <button
-      type="button"
-      onClick={open}
-      disabled={!open}
-      className="-mx-2 -my-1 h-full min-w-0 rounded-lg px-2 py-1 text-left transition-colors enabled:hover:bg-muted/50"
-    >
+    // The whole card opens the class: a button laid over the stat, since a button can't hold its
+    // blocks.
+    <div className="relative -mx-2 -my-1 h-full min-w-0 rounded-lg px-2 py-1 transition-colors has-[button:enabled:hover]:bg-muted/50">
       <CardStat
         label={
           <span className="flex justify-between gap-2">
@@ -85,23 +82,30 @@ export default function NextCard({ scope }: CardProps) {
             ) : null}
           </span>
         }
-        footer={
+        detail={
           <>
-            <p className="truncate text-foreground">
-              {day === todayIn(tz) ? m.schedule_today() : dayLabel(day)}
-              {next.type_code ? (
-                <span className="text-muted-foreground"> · {next.type_code}</span>
-              ) : null}
-            </p>
-            {next.location ? (
-              <p className="flex min-w-0 items-center gap-1">
-                <MapPin aria-hidden className="size-3 shrink-0" />
-                <span className="truncate">{next.location}</span>
-              </p>
+            {day === todayIn(tz) ? m.schedule_today() : dayLabel(day)}
+            {next.type_code ? (
+              <span className="text-muted-foreground"> · {next.type_code}</span>
             ) : null}
           </>
         }
+        footer={
+          next.location ? (
+            <span className="flex min-w-0 items-center gap-1">
+              <MapPin aria-hidden className="size-3 shrink-0" />
+              <span className="truncate">{next.location}</span>
+            </span>
+          ) : null
+        }
       />
-    </button>
+      <button
+        type="button"
+        onClick={open}
+        disabled={!open}
+        aria-label={next.title}
+        className="absolute inset-0 rounded-lg focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
+      />
+    </div>
   )
 }

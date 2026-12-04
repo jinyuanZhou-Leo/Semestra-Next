@@ -8,7 +8,7 @@ import {
 import { BookOpen, Repeat } from 'lucide-react'
 import { createContext, use } from 'react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
-import { CARD_DOT } from '@/app/board/card-ui'
+import { CARD_DOT, CARD_LIST } from '@/app/board/card-ui'
 import { cn } from '@/lib/utils'
 import type { CardProps } from '@/app/extensions'
 import { useExtensions } from '@/app/registry'
@@ -111,7 +111,7 @@ export default function TermCoursesCard({ scope }: CardProps) {
     columnData,
   }
   return (
-    <div className="flex h-full scroll-fade flex-col overflow-y-auto">
+    <div className={CARD_LIST}>
       {courses && courses.length === 0 ? (
         <Empty className="border-0 p-0">
           <EmptyHeader>
@@ -131,39 +131,37 @@ export default function TermCoursesCard({ scope }: CardProps) {
         </Empty>
       ) : (
         <CardContext value={state}>
-          <div className="-mx-2">
-            <Table>
-              <TableHeader className="sr-only">
-                {table.getHeaderGroups().map((group) => (
-                  <TableRow key={group.id}>
-                    {group.headers.map((h) => (
-                      <TableHead key={h.id}>
-                        <table.FlexRender header={h} />
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableHeader>
-              <TableBody>
-                {table.getRowModel().rows.map((row) => (
-                  // The hover is on the cells so the row keeps the card's rounded row look.
-                  <TableRow key={row.id} className="group/row border-0 hover:bg-transparent">
-                    {row.getAllCells().map((cell) => (
-                      <TableCell
-                        key={cell.id}
-                        className={cn(
-                          'transition-colors group-hover/row:bg-muted/50',
-                          CELL_CLASS[cell.column.id] ?? EXTENSION_CELL_CLASS,
-                        )}
-                      >
-                        <table.FlexRender cell={cell} />
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <Table>
+            <TableHeader className="sr-only">
+              {table.getHeaderGroups().map((group) => (
+                <TableRow key={group.id}>
+                  {group.headers.map((h) => (
+                    <TableHead key={h.id}>
+                      <table.FlexRender header={h} />
+                    </TableHead>
+                  ))}
+                </TableRow>
+              ))}
+            </TableHeader>
+            <TableBody>
+              {table.getRowModel().rows.map((row) => (
+                // The hover is on the cells so the row keeps the card's rounded row look.
+                <TableRow key={row.id} className="group/row border-0 hover:bg-transparent">
+                  {row.getAllCells().map((cell) => (
+                    <TableCell
+                      key={cell.id}
+                      className={cn(
+                        'transition-colors group-hover/row:bg-muted/50',
+                        CELL_CLASS[cell.column.id] ?? EXTENSION_CELL_CLASS,
+                      )}
+                    >
+                      <table.FlexRender cell={cell} />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </CardContext>
       )}
     </div>

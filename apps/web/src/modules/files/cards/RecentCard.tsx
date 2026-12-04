@@ -47,11 +47,10 @@ export default function RecentCard({ scope }: CardProps) {
   }
   return (
     <>
-      <ItemGroup className={cn(CARD_LIST, 'gap-0')}>
+      <ItemGroup className={cn(CARD_LIST, 'w-auto gap-0')}>
         {recent.map((item) => (
           <Item
             key={item.id}
-            size="xs"
             className={CARD_ROW}
             // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the children label it
             render={<button type="button" onClick={() => open(item)} />}
