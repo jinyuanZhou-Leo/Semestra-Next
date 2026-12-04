@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from semestra.modules.academics.schemas import Id, Name
 
@@ -31,6 +31,14 @@ GradeStatus = Literal["completed", "in_progress", "passed", "failed"]
 # Whether a deadline was missed is the to-do's to say (M05): past due and ungraded is pending.
 AssessmentStatus = Literal["graded", "pending"]
 SourceKind = Literal["lms", "syllabus", "manual"]
+
+
+class _Input(BaseModel):
+    """What a call sends: a field this module does not take (one it has dropped, `due_at`, or
+    a misspelt one) is refused (`common.validation`) rather than silently left out, so a
+    client that still sends it learns why its value did not stick."""
+
+    model_config = ConfigDict(extra="forbid")
 
 
 # --- grading scale --------------------------------------------------------------------------
@@ -69,7 +77,7 @@ class GradingScale(BaseModel):
     updated_at: datetime
 
 
-class ScaleUpdateInput(BaseModel):
+class ScaleUpdateInput(_Input):
     """Only the fields that are sent change; `bands` replaces the whole table."""
 
     program_id: Id = Field(description="Program id")
@@ -134,7 +142,7 @@ class CategoryRef(BaseModel):
     category_id: Id = Field(description="Category id")
 
 
-class CategoryCreateInput(BaseModel):
+class CategoryCreateInput(_Input):
     course_id: Id = Field(description="Course id")
     name: Name = Field(description="Category name, e.g. 'Midterm'")
     color: CategoryColor = Field(default="subject-12", description="'subject-<1..12>' or '#rrggbb'")
@@ -143,7 +151,7 @@ class CategoryCreateInput(BaseModel):
     )
 
 
-class CategoryUpdateInput(BaseModel):
+class CategoryUpdateInput(_Input):
     category_id: Id = Field(description="Category id")
     name: Name | None = Field(default=None, description="New name")
     color: CategoryColor | None = Field(default=None, description="New color")
@@ -152,7 +160,7 @@ class CategoryUpdateInput(BaseModel):
     )
 
 
-class CategoryOrderInput(BaseModel):
+class CategoryOrderInput(_Input):
     course_id: Id = Field(description="Course id")
     category_ids: list[Id] = Field(max_length=50, description="Category ids in display order")
 
@@ -206,7 +214,7 @@ AssessmentField = Literal[
 ]
 
 
-class AssessmentFields(BaseModel):
+class AssessmentFields(_Input):
     """Fields shared by the creation inputs."""
 
     title: Name = Field(description="Assessment title, e.g. 'Midterm 1'")
@@ -251,7 +259,7 @@ class AssessmentCreateInput(AssessmentFields):
     course_id: Id = Field(description="Course id")
 
 
-class AssessmentCreateManyInput(BaseModel):
+class AssessmentCreateManyInput(_Input):
     course_id: Id = Field(description="Course id")
     assessments: list[AssessmentFields] = Field(
         min_length=1, max_length=200, description="Assessments to add"
@@ -271,7 +279,7 @@ class AssessmentCreateManyResult(BaseModel):
     )
 
 
-class AssessmentUpdateInput(BaseModel):
+class AssessmentUpdateInput(_Input):
     """Only the fields that are sent change. To record a score send `score_percentage`, or
     `points_earned` with `points_possible`; send null to clear it again."""
 
@@ -295,7 +303,7 @@ class AssessmentUpdateInput(BaseModel):
 AssessmentIds = Annotated[list[Id], Field(min_length=1, max_length=200)]
 
 
-class AssessmentUpdateManyInput(BaseModel):
+class AssessmentUpdateManyInput(_Input):
     """The same change for several assessments of one course; only the fields sent change."""
 
     course_id: Id = Field(description="Course id")
@@ -320,12 +328,12 @@ class AssessmentUpdateManyResult(BaseModel):
     updated: list[Assessment]
 
 
-class AssessmentDeleteManyInput(BaseModel):
+class AssessmentDeleteManyInput(_Input):
     course_id: Id = Field(description="Course id")
     assessment_ids: AssessmentIds = Field(description="Assessments of this course to delete")
 
 
-class AssessmentListInput(BaseModel):
+class AssessmentListInput(_Input):
     course_id: Id = Field(description="Course id")
     status: AssessmentStatus | None = Field(
         default=None, description="graded, or pending (no score yet)"
@@ -343,7 +351,7 @@ class AssessmentPage(BaseModel):
     next_cursor: str | None
 
 
-class UpcomingInput(BaseModel):
+class UpcomingInput(_Input):
     program_id: Id = Field(description="Program id")
     term_id: Id | None = Field(default=None, description="Only the courses of this term")
     course_id: Id | None = Field(default=None, description="Only this course")
@@ -358,7 +366,7 @@ class AssessmentRef(BaseModel):
     assessment_id: Id = Field(description="Assessment id")
 
 
-class AssessmentFindInput(BaseModel):
+class AssessmentFindInput(_Input):
     query: Annotated[str, Field(min_length=1, max_length=100)] = Field(
         description="How the user named it: 'Lab 3', 'midterm', 'assignment 2'"
     )
@@ -412,7 +420,7 @@ class CourseResult(BaseModel):
     updated_at: datetime
 
 
-class CourseResultUpdateInput(BaseModel):
+class CourseResultUpdateInput(_Input):
     """Only the fields that are sent change; nullable fields accept null."""
 
     course_id: Id = Field(description="Course id")
@@ -534,7 +542,7 @@ class SimulatedGradebook(GradebookSummary):
     ignored: list[IgnoredScore] = Field(description="Assumed scores that were not used")
 
 
-class SimulateCourseInput(BaseModel):
+class SimulateCourseInput(_Input):
     course_id: Id = Field(description="Course id")
     scores: dict[str, Percent] = Field(
         default_factory=dict,
@@ -545,7 +553,7 @@ class SimulateCourseInput(BaseModel):
     )
 
 
-class SuggestInput(BaseModel):
+class SuggestInput(_Input):
     course_id: Id = Field(description="Course id")
     target: GradeTarget | None = Field(
         default=None, description="Goal; the course's own target when omitted"
@@ -589,7 +597,7 @@ class CourseGrade(BaseModel):
     )
 
 
-class TermSummaryInput(BaseModel):
+class TermSummaryInput(_Input):
     term_id: Id = Field(description="Term id")
     include_in_progress: bool | None = Field(
         default=None,
@@ -598,7 +606,7 @@ class TermSummaryInput(BaseModel):
     )
 
 
-class ProgramSummaryInput(BaseModel):
+class ProgramSummaryInput(_Input):
     program_id: Id = Field(description="Program id")
     include_in_progress: bool = Field(
         default=False, description="Count the current average of unfinished courses"
@@ -622,7 +630,7 @@ class TermGrades(BaseModel):
     courses: list[CourseGrade]
 
 
-class TermSimulateInput(BaseModel):
+class TermSimulateInput(_Input):
     term_id: Id = Field(description="Term id")
     scores: dict[str, Percent] = Field(
         default_factory=dict,

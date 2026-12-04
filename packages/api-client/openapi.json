@@ -23143,6 +23143,7 @@
             "description": "Id of the item in its source, used with source_kind"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "title"
@@ -23162,6 +23163,7 @@
             "description": "Assessments to add"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "assessments"
@@ -23208,6 +23210,7 @@
             "description": "Assessments of this course to delete"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "assessment_ids"
@@ -23363,6 +23366,7 @@
             "description": "Id of the item in its source, used with source_kind"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "title"
@@ -23536,6 +23540,7 @@
             "description": "Note, or null to clear"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "AssessmentUpdateInputBody"
       },
@@ -23609,6 +23614,7 @@
             "description": "Ignored in every calculation"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "assessment_ids"
@@ -26017,6 +26023,7 @@
             "description": "Stable key; derived from the name when omitted"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name"
@@ -26053,6 +26060,7 @@
             "description": "Category ids in display order"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "category_ids"
@@ -26183,6 +26191,7 @@
             "description": "Archived categories are hidden from pickers"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "CategoryUpdateInputBody"
       },
@@ -28573,6 +28582,7 @@
             "description": "Forecast model"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "CourseResultUpdateInputBody"
       },
@@ -41140,6 +41150,7 @@
             "description": "Round percentages to whole numbers before reading the scale (84.6 → 85)"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "ScaleUpdateInputBody"
       },
@@ -42564,6 +42575,7 @@
             "description": "Goal; the course's own target when omitted"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "SimulateCourseInputBody"
       },
@@ -43554,6 +43566,7 @@
             "description": "Goal; the course's own target when omitted"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "SuggestInputBody"
       },
@@ -46728,6 +46741,7 @@
             "description": "Count the current average of unfinished courses; omitted follows the Program setting (grading.count_in_progress)"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "TermSimulateInputBody"
       },
