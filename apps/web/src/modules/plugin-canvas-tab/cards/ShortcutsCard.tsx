@@ -187,7 +187,6 @@ function RowPlaces({
                   size="icon-sm"
                   className="relative text-muted-foreground"
                   aria-label={`${label} · ${entry.label}`}
-                  nativeButton={false}
                   render={<Link to={path(key)} />}
                 />
               }
