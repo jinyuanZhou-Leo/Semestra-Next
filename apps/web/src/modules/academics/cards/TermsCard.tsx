@@ -19,7 +19,7 @@ export default function TermsCard({ scope }: CardProps) {
   if (!terms) return <CardSkeleton />
   return (
     <div className="flex h-full flex-col">
-      <ol className="flex min-h-0 flex-1 scroll-fade flex-col gap-0.5 overflow-y-auto">
+      <ol className="-mx-2 flex min-h-0 flex-1 scroll-fade flex-col gap-0.5 overflow-y-auto px-2">
         {terms.length === 0 ? (
           <li className="flex flex-1 flex-col">
             <Empty className="border-0 p-0">

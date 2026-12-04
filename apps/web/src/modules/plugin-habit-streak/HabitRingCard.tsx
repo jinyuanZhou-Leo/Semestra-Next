@@ -2,7 +2,7 @@ import { Check } from 'lucide-react'
 import type { HabitStreakGet } from '@semestra/api-client'
 import { useState } from 'react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
-import { CARD_RING, CARD_RING_STROKE } from '@/app/board/card-ui'
+import { CARD_LABEL, CARD_RING, CARD_RING_STROKE, CARD_VALUE } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
@@ -120,10 +120,17 @@ export default function HabitRingCard({
     )
   }
 
+  // The streak is what the card is about: a large number under the habit's name (the S card rule).
   const summary = (
     <div className="min-w-0">
-      <p className="truncate text-sm font-medium">{name}</p>
-      <p className="truncate text-xs text-muted-foreground">{streak}</p>
+      <p className={CARD_LABEL}>{name}</p>
+      <p className="mt-1 flex items-baseline gap-1 text-sm text-muted-foreground">
+        <span className="shrink-0">{m.habit_streak_prefix()}</span>
+        <span className={cn('text-foreground', CARD_VALUE)}>{stats.current_streak}</span>
+        <span className="truncate">
+          {weekly ? m.habit_streak_unit_weeks() : m.habit_streak_unit_days()}
+        </span>
+      </p>
       <p className="truncate text-xs text-muted-foreground">{detail}</p>
       {fit === 'l' ? (
         <p className="truncate text-xs text-muted-foreground">

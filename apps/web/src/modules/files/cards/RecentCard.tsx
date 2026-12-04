@@ -46,7 +46,7 @@ export default function RecentCard({ scope }: CardProps) {
   }
   return (
     <>
-      <ul className="flex h-full scroll-fade flex-col overflow-y-auto">
+      <ul className="-mx-2 flex h-full scroll-fade flex-col overflow-y-auto px-2">
         {recent.map((item) => (
           <li key={item.id}>
             <button type="button" onClick={() => open(item)} className={cn('w-full', CARD_ROW)}>

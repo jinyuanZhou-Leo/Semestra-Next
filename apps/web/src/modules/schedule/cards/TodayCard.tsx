@@ -38,7 +38,8 @@ export default function TodayCard({ scope, size }: CardProps) {
     (o) => o.kind === 'class' && o.status !== 'cancelled' && new Date(o.start_at).getTime() > now,
   )
   const lines = nowLine(items, now)
-  const compact = size !== 'xl'
+  // Only M is too short for a second line; L and XL show where each class is.
+  const compact = size === 'm'
   return (
     <div className="flex h-full flex-col gap-2">
       {next ? (
@@ -70,24 +71,10 @@ export default function TodayCard({ scope, size }: CardProps) {
   )
 }
 
-/**
- * The "now" mark. Between items (before the next class, after the last) a red line across the
- * gap; inside a class in progress a red dot on its color bar, so the mark never crosses the time
- * or the title (the row is `px-2`, the time column `w-16`, then `gap-3`, the bar `w-1`).
- */
 function NowLine({ at }: { at: number }) {
-  if (at > 0 && at < 1) {
-    return (
-      <hr
-        aria-label={m.schedule_now()}
-        className="pointer-events-none absolute left-[5.125rem] m-0 size-2.5 -translate-y-1/2 rounded-full border-0 bg-destructive ring-2 ring-card transition-[top] duration-500"
-        style={{ top: `${at * 100}%` }}
-      />
-    )
-  }
   return (
     <div
-      className="pointer-events-none absolute inset-x-1 flex -translate-y-1/2 items-center"
+      className="pointer-events-none absolute inset-x-1 flex -translate-y-1/2 items-center transition-[top] duration-500"
       style={{ top: `${at * 100}%` }}
     >
       <span aria-hidden className="size-2 rounded-full bg-destructive" />

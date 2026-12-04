@@ -50,7 +50,7 @@ export default function AnnouncementsCard({ scope, size }: CardProps) {
     )
   }
   return (
-    <ul className="flex h-full scroll-fade flex-col overflow-y-auto">
+    <ul className="-mx-2 flex h-full scroll-fade flex-col overflow-y-auto px-2">
       {rows.map(({ item, course }) => (
         <li key={`${course.id}:${item.external_id}`}>
           <Link to={announcementPath(scope, course.id, item.external_id)} className={CARD_ROW}>
