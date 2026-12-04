@@ -133,3 +133,76 @@ test('a routine given full access says so in red, with what it means', () => {
   expect(screen.getByText('Full access')).toHaveClass('text-destructive')
   expect(screen.getByText(/can change and delete your data without asking/)).toBeInTheDocument()
 })
+
+test('new records are rows: name, then what each says, its times one per line', () => {
+  render(
+    <ProposalChanges
+      proposal={proposal({
+        changes: [
+          {
+            field: 'sections',
+            after: [
+              {
+                type_code: 'LEC',
+                section_code: 'LEC0101',
+                instructor: 'B. Wang',
+                meetings: [
+                  { weekday: 2, start_time: '17:00', end_time: '18:00', location: 'SF 1101' },
+                ],
+              },
+            ],
+          },
+        ],
+      })}
+    />,
+  )
+  // "LEC" is part of "LEC0101": the row is named once.
+  expect(screen.getByRole('listitem')).toHaveTextContent(
+    /^LEC0101Instructor B\. WangTue 5:00\sPM–6:00\sPM\s·\sSF 1101$/u,
+  )
+})
+
+test('a task to create shows its priority as marks and its due moment as one', () => {
+  render(
+    <ProposalChanges
+      proposal={proposal({
+        changes: [
+          {
+            field: 'items',
+            after: [
+              { title: 'Lab report', due_date: '2026-12-09', due_time: '23:59', priority: 'high' },
+            ],
+          },
+        ],
+      })}
+    />,
+  )
+  const row = screen.getByRole('listitem')
+  expect(row).toHaveTextContent('Lab report')
+  expect(row).toHaveTextContent('!!!')
+  expect(row).not.toHaveTextContent('high')
+  expect(row).toHaveTextContent(/Due Dec 9, 2026 11:59\s?PM/u)
+})
+
+test('an event to create reads its start and end as one range', () => {
+  render(
+    <ProposalChanges
+      proposal={proposal({
+        changes: [
+          {
+            field: 'events',
+            after: [
+              {
+                title: 'Review session',
+                start_at: '2026-12-05T17:00:00',
+                end_at: '2026-12-05T18:00:00',
+              },
+            ],
+          },
+        ],
+      })}
+    />,
+  )
+  const row = screen.getByRole('listitem')
+  expect(row).toHaveTextContent(/Review sessionDec 5, 2026, 5:00\s–\s6:00\sPM$/u)
+})

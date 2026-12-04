@@ -11,7 +11,7 @@ test('dates read in the UI format, ranges as one range', () => {
   // Intl puts thin spaces around the dash.
   expect(
     formatValue({ name: 'Fall 2026', start_date: '2026-09-07', end_date: '2026-12-31' }),
-  ).toMatch(/^Fall 2026 \(Sep 7\s–\sDec 31, 2026\)$/u)
+  ).toMatch(/^Fall 2026 · Sep 7\s–\sDec 31, 2026$/u)
 })
 
 test('common arguments have names', () => {
