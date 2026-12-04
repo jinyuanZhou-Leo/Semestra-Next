@@ -1,0 +1,137 @@
+[
+  {
+    "repeat": {
+      "interval": 1,
+      "weekdays": [],
+      "until": null,
+      "frequency": "daily"
+    },
+    "wording": {
+      "key": "tasks_repeat_daily",
+      "count": null,
+      "on": null,
+      "weekdays": [],
+      "until": null
+    }
+  },
+  {
+    "repeat": {
+      "interval": 1,
+      "weekdays": [],
+      "until": null,
+      "frequency": "weekly"
+    },
+    "wording": {
+      "key": "tasks_repeat_weekly",
+      "count": null,
+      "on": null,
+      "weekdays": [],
+      "until": null
+    }
+  },
+  {
+    "repeat": {
+      "interval": 1,
+      "weekdays": ["fr", "mo", "tu", "we", "th"],
+      "until": null,
+      "frequency": "weekly"
+    },
+    "wording": {
+      "key": "tasks_repeat_weekdays",
+      "count": null,
+      "on": null,
+      "weekdays": [],
+      "until": null
+    }
+  },
+  {
+    "repeat": {
+      "interval": 2,
+      "weekdays": [],
+      "until": null,
+      "frequency": "weekly"
+    },
+    "wording": {
+      "key": "tasks_repeat_biweekly",
+      "count": null,
+      "on": null,
+      "weekdays": [],
+      "until": null
+    }
+  },
+  {
+    "repeat": {
+      "interval": 2,
+      "weekdays": ["tu"],
+      "until": null,
+      "frequency": "weekly"
+    },
+    "wording": {
+      "key": "tasks_repeat_every_weeks",
+      "count": 2,
+      "on": "tasks_repeat_on",
+      "weekdays": [2],
+      "until": null
+    }
+  },
+  {
+    "repeat": {
+      "interval": 1,
+      "weekdays": ["we", "mo"],
+      "until": null,
+      "frequency": "weekly"
+    },
+    "wording": {
+      "key": "tasks_repeat_weekly",
+      "count": null,
+      "on": "tasks_repeat_weekly_on",
+      "weekdays": [1, 3],
+      "until": null
+    }
+  },
+  {
+    "repeat": {
+      "interval": 3,
+      "weekdays": ["sa"],
+      "until": null,
+      "frequency": "monthly"
+    },
+    "wording": {
+      "key": "tasks_repeat_every_months",
+      "count": 3,
+      "on": "tasks_repeat_on",
+      "weekdays": [6],
+      "until": null
+    }
+  },
+  {
+    "repeat": {
+      "interval": 4,
+      "weekdays": [],
+      "until": "2026-12-31",
+      "frequency": "daily"
+    },
+    "wording": {
+      "key": "tasks_repeat_every_days",
+      "count": 4,
+      "on": null,
+      "weekdays": [],
+      "until": "2026-12-31"
+    }
+  },
+  {
+    "repeat": {
+      "interval": 1,
+      "weekdays": [],
+      "until": "2027-04-30",
+      "frequency": "yearly"
+    },
+    "wording": {
+      "key": "tasks_repeat_yearly",
+      "count": null,
+      "on": null,
+      "weekdays": [],
+      "until": "2027-04-30"
+    }
+  }
+]

@@ -1,4 +1,4 @@
-import type { ShownRecord, ShownRepeat, ShownValue } from '@semestra/api-client'
+import type { ShownRecord, ShownValue } from '@semestra/api-client'
 import { assistantFieldMessages } from '@/lib/message-groups/assistant-fields.gen'
 import { capabilityMessages } from '@/lib/message-groups/capabilities.gen'
 import { errorMessages } from '@/lib/message-groups/errors.gen'
@@ -17,6 +17,7 @@ import { paletteName } from '@/lib/subject-color'
 import { TYPE_LABELS } from '@/modules/imports/labels'
 import type { ItemType } from '@/modules/imports/types'
 import { termUsageText } from '@/modules/academics/term-usage'
+import { repeatWords } from '@/modules/tasks/repeat'
 import type { Step } from './transcript'
 
 /** Pydantic AI's built-in tools and the loop's own (not capabilities). */
@@ -84,18 +85,6 @@ function word(key: string, params?: Record<string, unknown>): string | undefined
   return shownWordMessages[key]?.(params)
 }
 
-/** A repeat as the tasks page words it ("Every 2 weeks on Mon, Wed, until Dec 31, 2026"). */
-function repeatText(value: ShownRepeat): string {
-  let text = word(value.key, { count: value.count }) ?? value.key
-  if (value.on) {
-    const weekdays = intl(Intl.ListFormat, { type: 'conjunction', style: 'narrow' }).format(
-      value.weekdays.map((day) => weekdayName(day, 'short')),
-    )
-    text = word(value.on, { repeat: text, weekdays }) ?? text
-  }
-  return value.until ? m.tasks_repeat_until({ repeat: text, date: formatDate(value.until) }) : text
-}
-
 /** A record's details, one part each ("Tue 17:00–18:00", "Location SF 2001"). */
 export function recordParts(record: ShownRecord): string[] {
   return record.parts.map((part) =>
@@ -145,7 +134,7 @@ export function shownText(value: Shown): string {
         ? m.assistant_value_weeks({ from: value.from, to: value.to })
         : m.assistant_value_from_week({ week: value.from })
     case 'repeat':
-      return repeatText(value)
+      return repeatWords(value)
     case 'error':
       return errorMessages[`error_${value.code.replaceAll('.', '_')}`]?.() ?? value.code
     case 'usage':

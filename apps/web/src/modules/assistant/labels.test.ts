@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { fieldLabel, shownText } from './labels'
 
 test('a fixed value reads in the words the server names, one without words as is', () => {
-  expect(shownText({ k: 'word', key: 'tasks_priority_high', v: 'high' })).toBe('High')
+  expect(shownText({ k: 'word', key: 'tasks_priority_mark_high', v: 'high' })).toBe('!!!')
   expect(shownText({ k: 'word', key: 'imports_type_unknown', v: 'unknown' })).toBe('unknown')
 })
 

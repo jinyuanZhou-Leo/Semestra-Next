@@ -6,17 +6,20 @@ import typing
 from pathlib import Path
 from typing import Any
 
+import pytest
 from pydantic import BaseModel, Field
 
 from semestra.modules.agent import mcp_elicit
 from semestra.modules.agent.shown import (
     _EMPTY,  # pyright: ignore[reportPrivateUsage]
+    _OWN,  # pyright: ignore[reportPrivateUsage]
     _WORDS,  # pyright: ignore[reportPrivateUsage]
     ShownValue,
     edit_schema,
     present,
     shape,
 )
+from semestra.testing import API_DIR
 
 
 def _after(change: dict[str, Any]) -> Any:
@@ -85,53 +88,39 @@ def test_new_records_are_rows_and_a_shortened_list_says_how_many_more() -> None:
     assert listed["more"] == 10
 
 
-def test_a_value_that_reads_as_another_is_worded_and_offered_as_that_one() -> None:
-    assert shape("urgent", "priority") == {"k": "word", "key": "tasks_priority_high", "v": "urgent"}
+def test_a_priority_reads_as_its_marks_and_is_offered_so() -> None:
+    assert shape("high", "priority") == {
+        "k": "word",
+        "key": "tasks_priority_mark_high",
+        "v": "high",
+    }
 
     class Update(BaseModel):
-        priority: typing.Literal["none", "low", "medium", "high", "urgent"] | None = None
+        priority: typing.Literal["none", "low", "medium", "high"] | None = None
         title: str | None = Field(default=None)
 
     options = edit_schema(Update)["properties"]["priority"]["x-options"]
-    assert [(o["v"], o["shown"]["key"], o["same"]) for o in options] == [
-        ("none", "tasks_priority_none", []),
-        ("low", "tasks_priority_low", []),
-        ("medium", "tasks_priority_medium", []),
-        ("high", "tasks_priority_high", ["urgent"]),
+    assert [(o["v"], o["shown"]["key"]) for o in options] == [
+        ("none", "tasks_priority_none_short"),
+        ("low", "tasks_priority_mark_low"),
+        ("medium", "tasks_priority_mark_medium"),
+        ("high", "tasks_priority_mark_high"),
     ]
 
 
-def test_a_repeat_reads_as_the_tasks_page_words_it() -> None:
-    def key(rule: dict[str, Any]) -> tuple[Any, ...]:
-        tok = shape({"interval": 1, "weekdays": [], "until": None} | rule, "repeat")
-        return tok["key"], tok["count"], tok["on"], tok["weekdays"]
+# The tasks page words its repeats from the same cases (`tasks/repeat.test.ts`).
+_REPEAT_CASES = API_DIR.parent / "web/src/modules/tasks/repeat-wording.cases.json"
 
-    assert key({"frequency": "weekly"}) == ("tasks_repeat_weekly", None, None, [])
-    assert key({"frequency": "weekly", "weekdays": ["fr", "mo", "tu", "we", "th"]}) == (
-        "tasks_repeat_weekdays",
-        None,
-        None,
-        [],
-    )
-    assert key({"frequency": "weekly", "interval": 2}) == ("tasks_repeat_biweekly", None, None, [])
-    assert key({"frequency": "weekly", "weekdays": ["we", "mo"]}) == (
-        "tasks_repeat_weekly",
-        None,
-        "tasks_repeat_weekly_on",
-        [1, 3],
-    )
-    assert key({"frequency": "monthly", "interval": 3, "weekdays": ["sa"]}) == (
-        "tasks_repeat_every_months",
-        3,
-        "tasks_repeat_on",
-        [6],
-    )
+
+@pytest.mark.parametrize("case", json.loads(_REPEAT_CASES.read_text()))
+def test_a_repeat_is_worded_as_the_tasks_page_words_it(case: dict[str, Any]) -> None:
+    assert shape(case["repeat"], "repeat") == {"k": "repeat", **case["wording"]}
 
 
 # One of each kind of token, as `present` makes them.
 _SAMPLES: list[dict[str, Any]] = [
     {"k": "text", "v": "Lab"},
-    {"k": "word", "key": "tasks_priority_high", "v": "high"},
+    {"k": "word", "key": "tasks_priority_mark_high", "v": "high"},
     {"k": "none"},
     {"k": "date", "v": "2026-12-09"},
     {"k": "time", "v": "23:59"},
@@ -188,7 +177,14 @@ def test_the_words_it_names_are_the_web_app_s() -> None:
     labels = json.loads(
         (Path(mcp_elicit.__file__).parent / "mcp_texts" / "labels.json").read_text("utf-8")
     )
-    named = _keys(_SAMPLES) | set(_EMPTY.values()) | {"assistant_value_cleared"}
+    repeats = [c["wording"] for c in json.loads(_REPEAT_CASES.read_text())]
+    named = (
+        _keys(_SAMPLES)
+        | set(_EMPTY.values())
+        | {key for own in _OWN.values() for key in own.values()}
+        | {w[k] for w in repeats for k in ("key", "on") if w[k]}
+        | {"assistant_value_cleared"}
+    )
     for locale in ("en", "zh-CN"):
         assert named <= set(labels[locale]), named - set(labels[locale])
         for prefix in _WORDS.values():

@@ -50,13 +50,12 @@ from semestra.core.openapi_models import publish_schema
 _WORDS = {
     "decision": "assistant_value_decision_",  # an import item's decision
     "exception": "schedule_exception_",  # a class cancelled or moved
-    "priority": "tasks_priority_",
+    "priority": "tasks_priority_mark_",  # `!` low, `!!` medium, `!!!` high, as on the to-do page
     "recurrence": "schedule_recurrence_",
     "type": "imports_type_",  # an import item's type
 }
-# Values that read as another one of the same field: the app offers four priorities; an
-# `urgent` task, which only the API can make, reads as and is offered as high (M05 §5.1).
-_SAME = {"priority": {"urgent": "high"}}
+# Values worded by a message of their own: no priority has no marks.
+_OWN = {"priority": {"none": "tasks_priority_none_short"}}
 # What an empty value means for a field: a task without a list is unsorted, a file without a
 # folder at the course's root, a class without a change as scheduled.
 _EMPTY = {
@@ -64,8 +63,9 @@ _EMPTY = {
     "folder": "assistant_value_root_folder",
     "exception": "assistant_value_as_scheduled",
 }
-# A repeat as the tasks page words it (`tasks/repeat.ts`): its presets by name, else every
-# `interval` units, then its weekdays.
+# A repeat as the tasks page words it (`repeatWording` in `tasks/repeat.ts`): its presets by
+# name, else every `interval` units, then its weekdays. Both are tested against the same cases
+# (`tasks/repeat-wording.cases.json`).
 _WEEKDAYS = ("mo", "tu", "we", "th", "fr", "sa", "su")
 _WORKDAYS = {"mo", "tu", "we", "th", "fr"}
 _EVERY = {
@@ -112,8 +112,8 @@ def _is_record_list(value: Any) -> bool:
 
 
 def _word(field: str, value: str) -> dict[str, Any]:
-    same = _SAME.get(field, {}).get(value, value)
-    return {"k": "word", "key": f"{_WORDS[field]}{same}", "v": value}
+    key = _OWN.get(field, {}).get(value) or f"{_WORDS[field]}{value}"
+    return {"k": "word", "key": key, "v": value}
 
 
 def _repeat(rule: dict[str, Any]) -> dict[str, Any]:
@@ -319,22 +319,18 @@ def present(preview: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def edit_schema(model: type[BaseModel]) -> dict[str, Any]:
     """A write's input schema for the card's edit form: each field with fixed values gets its
-    choices (`x-options`: `v`, `shown`, and `same`, the values that read as that choice), worded
-    like the card words them; a value that reads as another is not offered on its own."""
+    choices (`x-options`: `v` and `shown`), worded like the card words them."""
     schema = model.model_json_schema()
     for name, prop in schema.get("properties", {}).items():
         values = _enum(prop, schema)
         if not values:
             continue
-        same = _SAME.get(name, {})
         prop["x-options"] = [
             {
                 "v": value,
                 "shown": _word(name, value) if name in _WORDS else {"k": "text", "v": value},
-                "same": [v for v, as_ in same.items() if as_ == value],
             }
             for value in values
-            if value not in same
         ]
     return schema
 

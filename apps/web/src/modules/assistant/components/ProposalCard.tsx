@@ -19,9 +19,8 @@ import { type Permission, permissionLabel } from '../routines/permission'
 import { eventText } from '../routines/trigger'
 import type { Change } from '../stream'
 
-/** A choice of a field with fixed values, as the server words it (`shown.edit_schema`): `same`
- * are the values that read as this choice (an `urgent` task's priority reads as high). */
-type Option = { v: string; shown: Shown; same: string[] }
+/** A choice of a field with fixed values, as the server words it (`shown.edit_schema`). */
+type Option = { v: string; shown: Shown }
 
 type Schema = {
   type?: string
@@ -132,14 +131,8 @@ export function EditForm({
               {kind === 'enum' ? (
                 <NativeSelect
                   id={inputId}
-                  value={
-                    options.find((o) => o.same.includes(String(value)))?.v ?? String(value ?? '')
-                  }
-                  // Picking the choice a value already reads as keeps the value.
-                  onChange={(event) => {
-                    const picked = options.find((o) => o.v === event.target.value)
-                    if (!picked?.same.includes(String(value))) set(key, event.target.value)
-                  }}
+                  value={String(value ?? '')}
+                  onChange={(event) => set(key, event.target.value)}
                 >
                   {options.map((option) => (
                     <NativeSelectOption key={option.v} value={option.v}>

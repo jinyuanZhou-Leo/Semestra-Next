@@ -313,7 +313,7 @@ test('a task to create shows its priority as marks and its due moment as one', (
                       { label: 'due_at', v: { k: 'day_time', date: '2026-12-09', time: '23:59' } },
                       {
                         label: 'priority',
-                        v: { k: 'word', key: 'tasks_priority_high', v: 'high' },
+                        v: { k: 'word', key: 'tasks_priority_mark_high', v: 'high' },
                       },
                     ],
                     lists: [],
@@ -329,7 +329,7 @@ test('a task to create shows its priority as marks and its due moment as one', (
   )
   const row = screen.getByRole('listitem')
   expect(row).toHaveTextContent('Lab report')
-  expect(row).toHaveTextContent('Priority High')
+  expect(row).toHaveTextContent('Priority !!!')
   expect(row).toHaveTextContent(/Due Dec 9, 2026 11:59\s?PM/u)
 })
 
@@ -374,24 +374,25 @@ test('an event to create reads its start and end as one range', () => {
   expect(row).toHaveTextContent(/Review sessionDec 5, 2026, 5:00\s–\s6:00\sPM$/u)
 })
 
-test('the edit form offers the choices the server words, and keeps a value that reads as one', async () => {
+test('the edit form offers the choices the server words', async () => {
   const submitted: Record<string, unknown>[] = []
-  const high = { k: 'word', key: 'tasks_priority_high', v: 'high' } as const
+  const mark = (level: string) =>
+    ({ k: 'word', key: `tasks_priority_mark_${level}`, v: level }) as const
   render(
     <EditForm
       proposal={{
         ...proposal({}),
-        args: { priority: 'urgent' },
+        args: { priority: 'high' },
         input_schema: {
           properties: {
             priority: {
-              enum: ['none', 'low', 'medium', 'high', 'urgent'],
+              enum: ['none', 'low', 'medium', 'high'],
               type: 'string',
               'x-options': [
-                { v: 'none', shown: { k: 'word', key: 'tasks_priority_none' }, same: [] },
-                { v: 'low', shown: { k: 'word', key: 'tasks_priority_low' }, same: [] },
-                { v: 'medium', shown: { k: 'word', key: 'tasks_priority_medium' }, same: [] },
-                { v: 'high', shown: high, same: ['urgent'] },
+                { v: 'none', shown: { k: 'word', key: 'tasks_priority_none_short', v: 'none' } },
+                { v: 'low', shown: mark('low') },
+                { v: 'medium', shown: mark('medium') },
+                { v: 'high', shown: mark('high') },
               ],
             },
           },
@@ -404,16 +405,13 @@ test('the edit form offers the choices the server words, and keeps a value that 
   )
   const select = screen.getByRole('combobox', { name: 'Priority' })
   expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
-    'No priority',
-    'Low',
-    'Medium',
-    'High',
+    'None',
+    '!',
+    '!!',
+    '!!!',
   ])
-  // An urgent task reads as high, and stays urgent unless another level is picked.
   expect(select).toHaveValue('high')
-  await userEvent.selectOptions(select, 'high')
-  await userEvent.click(screen.getByRole('button', { name: 'Approve with changes' }))
   await userEvent.selectOptions(select, 'low')
   await userEvent.click(screen.getByRole('button', { name: 'Approve with changes' }))
-  expect(submitted).toEqual([{ priority: 'urgent' }, { priority: 'low' }])
+  expect(submitted).toEqual([{ priority: 'low' }])
 })
