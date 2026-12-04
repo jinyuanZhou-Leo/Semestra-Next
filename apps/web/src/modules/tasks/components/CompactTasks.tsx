@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Task } from '@semestra/api-client'
 import { CircleCheck } from 'lucide-react'
+import { CARD_ROW_HOVER } from '@/app/board/card-ui'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Checkbox } from '@/ui/checkbox'
@@ -73,7 +74,7 @@ function CompactTask({
       {...presence}
       data-completing={completing ?? undefined}
       data-just-added={justAdded || undefined}
-      className="flex items-center gap-2 rounded-lg px-2 py-1.5"
+      className={cn('flex items-center gap-2 px-2 py-1.5', CARD_ROW_HOVER)}
     >
       <Checkbox
         checked={done}

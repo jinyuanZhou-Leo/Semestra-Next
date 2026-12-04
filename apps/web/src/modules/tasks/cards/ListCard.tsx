@@ -1,4 +1,5 @@
 import { CardSkeleton } from '@/app/board/CardSkeleton'
+import { CARD_LIST } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { useCourses } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
@@ -30,7 +31,7 @@ export default function ListCard({ scope, instanceId, settings }: CardProps<List
   }).data?.items
   if (!tasks.data) return <CardSkeleton />
   return (
-    <div className="flex h-full scroll-fade flex-col overflow-y-auto">
+    <div className={CARD_LIST}>
       <CompactTasks
         programId={scope.programId}
         tasks={tasks.data.items}
