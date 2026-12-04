@@ -1,8 +1,8 @@
-import type { TermUsage } from '@semestra/api-client'
+import type { ShownRecord, ShownRepeat, ShownValue } from '@semestra/api-client'
 import { assistantFieldMessages } from '@/lib/message-groups/assistant-fields.gen'
-import { assistantValueMessages } from '@/lib/message-groups/assistant-values.gen'
 import { capabilityMessages } from '@/lib/message-groups/capabilities.gen'
 import { errorMessages } from '@/lib/message-groups/errors.gen'
+import { shownWordMessages } from '@/lib/message-groups/shown-words.gen'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 import {
@@ -16,7 +16,6 @@ import {
 import { paletteName } from '@/lib/subject-color'
 import { TYPE_LABELS } from '@/modules/imports/labels'
 import type { ItemType } from '@/modules/imports/types'
-import { fullRepeat, repeatText } from '@/modules/tasks/repeat'
 import { termUsageText } from '@/modules/academics/term-usage'
 import type { Step } from './transcript'
 
@@ -59,34 +58,12 @@ export function fieldLabel(field: string, schemaTitle?: string): string {
 
 /**
  * A value of a write's confirmation as the server gives it (`agent/shown.py`, M12 §3.5): the
- * server decides what a value is and which values read together, the same for Sem's card and the
- * MCP form; the card only words it in the UI's language.
+ * server decides what a value is, which values read together and which message words a fixed
+ * one, the same for Sem's card and the MCP form; the card only words it in the UI's language.
+ * The type is the server's (`ShownValue`), so a kind it adds fails the switch below.
  */
-export type Shown =
-  | { k: 'text'; v: string }
-  | { k: 'word'; key: string; v?: string }
-  | { k: 'none' }
-  | { k: 'date' | 'time' | 'moment' | 'color'; v: string }
-  | { k: 'day_time'; date: string; time: string }
-  | { k: 'dates' | 'moments'; from: string; to: string | null }
-  | { k: 'weekday'; v: number }
-  | { k: 'weekly'; weekday: number | null; from: string | null; to: string | null }
-  | { k: 'weeks'; from: number; to: number | null }
-  | { k: 'repeat'; v: Parameters<typeof fullRepeat>[0] }
-  | { k: 'error'; code: string }
-  | { k: 'usage'; items: TermUsage[] }
-  | { k: 'list'; items: Shown[]; more?: number }
-  | ShownRecord
-  | { k: 'records'; records: ShownRecord[]; count: number }
-
-/** A record: its name, then its details (a field's name and value, or either alone), then its
- * own lists of records (a section's times). */
-export type ShownRecord = {
-  k: 'record'
-  name: string
-  parts: { label?: string; v?: Shown }[]
-  lists: { field: string; records: ShownRecord[] }[]
-}
+export type Shown = ShownValue
+export type { ShownRecord }
 
 function clock(value: string): string {
   const [h, min] = value.split(':').map(Number)
@@ -102,14 +79,21 @@ function days(from: string, to: string | null): string {
   )
 }
 
-/** A message the server names by its key (`assistant_value_<field>_<value>`), else the value. */
-function valueWord(key: string, value?: string): string {
-  return assistantValueMessages[key]?.() ?? value ?? key
+/** A message the server names by its key, else the value it words. */
+function word(key: string, params?: Record<string, unknown>): string | undefined {
+  return shownWordMessages[key]?.(params)
 }
 
-/** A fixed value of a field (a priority in the edit form's choices) in the UI's words. */
-export function fieldValueText(field: string, value: string): string {
-  return valueWord(`assistant_value_${field}_${value}`, value)
+/** A repeat as the tasks page words it ("Every 2 weeks on Mon, Wed, until Dec 31, 2026"). */
+function repeatText(value: ShownRepeat): string {
+  let text = word(value.key, { count: value.count }) ?? value.key
+  if (value.on) {
+    const weekdays = intl(Intl.ListFormat, { type: 'conjunction', style: 'narrow' }).format(
+      value.weekdays.map((day) => weekdayName(day, 'short')),
+    )
+    text = word(value.on, { repeat: text, weekdays }) ?? text
+  }
+  return value.until ? m.tasks_repeat_until({ repeat: text, date: formatDate(value.until) }) : text
 }
 
 /** A record's details, one part each ("Tue 17:00–18:00", "Location SF 2001"). */
@@ -127,7 +111,7 @@ export function shownText(value: Shown): string {
     case 'text':
       return value.v
     case 'word':
-      return valueWord(value.key, value.v)
+      return word(value.key) ?? value.v ?? value.key
     case 'none':
       return '—'
     case 'date':
@@ -161,7 +145,7 @@ export function shownText(value: Shown): string {
         ? m.assistant_value_weeks({ from: value.from, to: value.to })
         : m.assistant_value_from_week({ week: value.from })
     case 'repeat':
-      return repeatText(fullRepeat(value.v))
+      return repeatText(value)
     case 'error':
       return errorMessages[`error_${value.code.replaceAll('.', '_')}`]?.() ?? value.code
     case 'usage':

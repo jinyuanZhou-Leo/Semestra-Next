@@ -1,5 +1,6 @@
 import type { AgentProposalOut } from '@semestra/api-client'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 import { EditForm, ProposalChanges } from './ProposalCard'
 
@@ -41,7 +42,7 @@ test('a cleared value says so, and an empty list or folder by its own name', () 
             after: null,
             shown: {
               before: { k: 'text', v: 'Errands' },
-              after: { k: 'word', key: 'assistant_value_inbox' },
+              after: { k: 'word', key: 'tasks_view_inbox' },
             },
           },
           {
@@ -67,7 +68,7 @@ test('a cleared value says so, and an empty list or folder by its own name', () 
             before: 'cancelled',
             after: null,
             shown: {
-              before: { k: 'word', key: 'assistant_value_exception_cancelled', v: 'cancelled' },
+              before: { k: 'word', key: 'schedule_exception_cancelled', v: 'cancelled' },
               after: { k: 'word', key: 'assistant_value_as_scheduled' },
             },
           },
@@ -112,7 +113,7 @@ test('a shortened list says how many more there are; a card kind reads as its ti
           {
             field: 'type',
             after: 'task',
-            shown: { after: { k: 'word', key: 'assistant_value_type_task', v: 'task' } },
+            shown: { after: { k: 'word', key: 'imports_type_task', v: 'task' } },
           },
         ],
       })}
@@ -312,7 +313,7 @@ test('a task to create shows its priority as marks and its due moment as one', (
                       { label: 'due_at', v: { k: 'day_time', date: '2026-12-09', time: '23:59' } },
                       {
                         label: 'priority',
-                        v: { k: 'word', key: 'assistant_value_priority_high', v: 'high' },
+                        v: { k: 'word', key: 'tasks_priority_high', v: 'high' },
                       },
                     ],
                     lists: [],
@@ -328,8 +329,7 @@ test('a task to create shows its priority as marks and its due moment as one', (
   )
   const row = screen.getByRole('listitem')
   expect(row).toHaveTextContent('Lab report')
-  expect(row).toHaveTextContent('!!!')
-  expect(row).not.toHaveTextContent('high')
+  expect(row).toHaveTextContent('Priority High')
   expect(row).toHaveTextContent(/Due Dec 9, 2026 11:59\s?PM/u)
 })
 
@@ -374,23 +374,46 @@ test('an event to create reads its start and end as one range', () => {
   expect(row).toHaveTextContent(/Review sessionDec 5, 2026, 5:00\s–\s6:00\sPM$/u)
 })
 
-test('the edit form words fixed choices as the card does', () => {
+test('the edit form offers the choices the server words, and keeps a value that reads as one', async () => {
+  const submitted: Record<string, unknown>[] = []
+  const high = { k: 'word', key: 'tasks_priority_high', v: 'high' } as const
   render(
     <EditForm
       proposal={{
         ...proposal({}),
-        args: { priority: 'high' },
+        args: { priority: 'urgent' },
         input_schema: {
           properties: {
-            priority: { enum: ['none', 'low', 'medium', 'high', 'urgent'], type: 'string' },
+            priority: {
+              enum: ['none', 'low', 'medium', 'high', 'urgent'],
+              type: 'string',
+              'x-options': [
+                { v: 'none', shown: { k: 'word', key: 'tasks_priority_none' }, same: [] },
+                { v: 'low', shown: { k: 'word', key: 'tasks_priority_low' }, same: [] },
+                { v: 'medium', shown: { k: 'word', key: 'tasks_priority_medium' }, same: [] },
+                { v: 'high', shown: high, same: ['urgent'] },
+              ],
+            },
           },
         },
       }}
-      onSubmit={() => {}}
+      onSubmit={(args) => submitted.push(args)}
       onCancel={() => {}}
       disabled={false}
     />,
   )
-  const options = screen.getAllByRole('option').map((option) => option.textContent)
-  expect(options).toEqual(['None', '!', '!!', '!!!', '!!!'])
+  const select = screen.getByRole('combobox', { name: 'Priority' })
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'No priority',
+    'Low',
+    'Medium',
+    'High',
+  ])
+  // An urgent task reads as high, and stays urgent unless another level is picked.
+  expect(select).toHaveValue('high')
+  await userEvent.selectOptions(select, 'high')
+  await userEvent.click(screen.getByRole('button', { name: 'Approve with changes' }))
+  await userEvent.selectOptions(select, 'low')
+  await userEvent.click(screen.getByRole('button', { name: 'Approve with changes' }))
+  expect(submitted).toEqual([{ priority: 'urgent' }, { priority: 'low' }])
 })

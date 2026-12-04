@@ -1,12 +1,22 @@
 import { expect, test } from 'vitest'
-import { fieldLabel, fieldValueText, shownText } from './labels'
+import { fieldLabel, shownText } from './labels'
 
-test('a fixed value reads in its words, one without words as is', () => {
-  expect(fieldValueText('decision', 'accept')).toBe('Keep')
-  expect(fieldValueText('priority', 'high')).toBe('!!!')
-  expect(shownText({ k: 'word', key: 'assistant_value_type_unknown', v: 'unknown' })).toBe(
-    'unknown',
-  )
+test('a fixed value reads in the words the server names, one without words as is', () => {
+  expect(shownText({ k: 'word', key: 'tasks_priority_high', v: 'high' })).toBe('High')
+  expect(shownText({ k: 'word', key: 'imports_type_unknown', v: 'unknown' })).toBe('unknown')
+})
+
+test('a repeat reads as the tasks page words it', () => {
+  expect(
+    shownText({
+      k: 'repeat',
+      key: 'tasks_repeat_every_weeks',
+      count: 2,
+      on: 'tasks_repeat_on',
+      weekdays: [1, 3],
+      until: '2026-12-31',
+    }),
+  ).toBe('Every 2 weeks on Mon, Wed, until Dec 31, 2026')
 })
 
 test('dates read in the UI format, ranges as one range', () => {

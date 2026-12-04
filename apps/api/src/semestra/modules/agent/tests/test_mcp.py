@@ -484,6 +484,6 @@ def test_new_records_read_as_on_sem_s_card() -> None:
     assert preview is not None
     text = mcp_elicit.token_text("en", preview["changes"][0]["shown"]["after"])
     assert text == (
-        "\n  - Lab report · Due 2026-12-09 23:59 · Priority !!!"
+        "\n  - Lab report · Due 2026-12-09 23:59 · Priority High"
         "\n  - Quiz · Tue 17:00\N{EN DASH}18:00"
     )

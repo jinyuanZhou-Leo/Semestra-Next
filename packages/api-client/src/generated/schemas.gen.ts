@@ -28511,6 +28511,755 @@ export const ImportTaskPatchFieldsSchema = {
     type: 'object'
 } as const;
 
+export const ShownDayTimeSchema = {
+    properties: {
+        k: {
+            const: 'day_time',
+            title: 'K',
+            type: 'string'
+        },
+        date: {
+            title: 'Date',
+            type: 'string'
+        },
+        time: {
+            title: 'Time',
+            type: 'string'
+        }
+    },
+    required: [
+        'k',
+        'date',
+        'time'
+    ],
+    title: 'ShownDayTime',
+    type: 'object'
+} as const;
+
+export const ShownErrorSchema = {
+    properties: {
+        k: {
+            const: 'error',
+            title: 'K',
+            type: 'string'
+        },
+        code: {
+            title: 'Code',
+            type: 'string'
+        }
+    },
+    required: [
+        'k',
+        'code'
+    ],
+    title: 'ShownError',
+    type: 'object'
+} as const;
+
+export const ShownListSchema = {
+    properties: {
+        k: {
+            const: 'list',
+            title: 'K',
+            type: 'string'
+        },
+        items: {
+            items: {
+                discriminator: {
+                    mapping: {
+                        color: '#/components/schemas/ShownPoint',
+                        date: '#/components/schemas/ShownPoint',
+                        dates: '#/components/schemas/ShownRange',
+                        day_time: '#/components/schemas/ShownDayTime',
+                        error: '#/components/schemas/ShownError',
+                        list: '#/components/schemas/ShownList',
+                        moment: '#/components/schemas/ShownPoint',
+                        moments: '#/components/schemas/ShownRange',
+                        none: '#/components/schemas/ShownNone',
+                        record: '#/components/schemas/ShownRecord',
+                        records: '#/components/schemas/ShownRecords',
+                        repeat: '#/components/schemas/ShownRepeat',
+                        text: '#/components/schemas/ShownText',
+                        time: '#/components/schemas/ShownPoint',
+                        usage: '#/components/schemas/ShownUsage',
+                        weekday: '#/components/schemas/ShownWeekday',
+                        weekly: '#/components/schemas/ShownWeekly',
+                        weeks: '#/components/schemas/ShownWeeks',
+                        word: '#/components/schemas/ShownWord'
+                    },
+                    propertyName: 'k'
+                },
+                oneOf: [
+                    {
+                        $ref: '#/components/schemas/ShownText'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownWord'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownNone'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownPoint'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownDayTime'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownRange'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownWeekday'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownWeekly'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownWeeks'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownRepeat'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownError'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownUsage'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownList'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownRecord'
+                    },
+                    {
+                        $ref: '#/components/schemas/ShownRecords'
+                    }
+                ]
+            },
+            title: 'Items',
+            type: 'array'
+        },
+        more: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            title: 'More'
+        }
+    },
+    required: [
+        'k',
+        'items'
+    ],
+    title: 'ShownList',
+    type: 'object'
+} as const;
+
+export const ShownNoneSchema = {
+    properties: {
+        k: {
+            const: 'none',
+            title: 'K',
+            type: 'string'
+        }
+    },
+    required: [
+        'k'
+    ],
+    title: 'ShownNone',
+    type: 'object'
+} as const;
+
+export const ShownPartSchema = {
+    properties: {
+        label: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            title: 'Label'
+        },
+        v: {
+            anyOf: [
+                {
+                    discriminator: {
+                        mapping: {
+                            color: '#/components/schemas/ShownPoint',
+                            date: '#/components/schemas/ShownPoint',
+                            dates: '#/components/schemas/ShownRange',
+                            day_time: '#/components/schemas/ShownDayTime',
+                            error: '#/components/schemas/ShownError',
+                            list: '#/components/schemas/ShownList',
+                            moment: '#/components/schemas/ShownPoint',
+                            moments: '#/components/schemas/ShownRange',
+                            none: '#/components/schemas/ShownNone',
+                            record: '#/components/schemas/ShownRecord',
+                            records: '#/components/schemas/ShownRecords',
+                            repeat: '#/components/schemas/ShownRepeat',
+                            text: '#/components/schemas/ShownText',
+                            time: '#/components/schemas/ShownPoint',
+                            usage: '#/components/schemas/ShownUsage',
+                            weekday: '#/components/schemas/ShownWeekday',
+                            weekly: '#/components/schemas/ShownWeekly',
+                            weeks: '#/components/schemas/ShownWeeks',
+                            word: '#/components/schemas/ShownWord'
+                        },
+                        propertyName: 'k'
+                    },
+                    oneOf: [
+                        {
+                            $ref: '#/components/schemas/ShownText'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownWord'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownNone'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownPoint'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownDayTime'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownRange'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownWeekday'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownWeekly'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownWeeks'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownRepeat'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownError'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownUsage'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownList'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownRecord'
+                        },
+                        {
+                            $ref: '#/components/schemas/ShownRecords'
+                        }
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            title: 'V'
+        }
+    },
+    title: 'ShownPart',
+    type: 'object'
+} as const;
+
+export const ShownPointSchema = {
+    properties: {
+        k: {
+            enum: [
+                'date',
+                'time',
+                'moment',
+                'color'
+            ],
+            title: 'K',
+            type: 'string'
+        },
+        v: {
+            title: 'V',
+            type: 'string'
+        }
+    },
+    required: [
+        'k',
+        'v'
+    ],
+    title: 'ShownPoint',
+    type: 'object'
+} as const;
+
+export const ShownRangeSchema = {
+    properties: {
+        k: {
+            enum: [
+                'dates',
+                'moments'
+            ],
+            title: 'K',
+            type: 'string'
+        },
+        from: {
+            title: 'From',
+            type: 'string'
+        },
+        to: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'To'
+        }
+    },
+    required: [
+        'k',
+        'from',
+        'to'
+    ],
+    title: 'ShownRange',
+    type: 'object'
+} as const;
+
+export const ShownRecordSchema = {
+    properties: {
+        k: {
+            const: 'record',
+            title: 'K',
+            type: 'string'
+        },
+        name: {
+            title: 'Name',
+            type: 'string'
+        },
+        parts: {
+            items: {
+                $ref: '#/components/schemas/ShownPart'
+            },
+            title: 'Parts',
+            type: 'array'
+        },
+        lists: {
+            items: {
+                $ref: '#/components/schemas/ShownRecordList'
+            },
+            title: 'Lists',
+            type: 'array'
+        }
+    },
+    required: [
+        'k',
+        'name',
+        'parts',
+        'lists'
+    ],
+    title: 'ShownRecord',
+    type: 'object'
+} as const;
+
+export const ShownRecordListSchema = {
+    properties: {
+        field: {
+            title: 'Field',
+            type: 'string'
+        },
+        records: {
+            items: {
+                $ref: '#/components/schemas/ShownRecord'
+            },
+            title: 'Records',
+            type: 'array'
+        }
+    },
+    required: [
+        'field',
+        'records'
+    ],
+    title: 'ShownRecordList',
+    type: 'object'
+} as const;
+
+export const ShownRecordsSchema = {
+    properties: {
+        k: {
+            const: 'records',
+            title: 'K',
+            type: 'string'
+        },
+        records: {
+            items: {
+                $ref: '#/components/schemas/ShownRecord'
+            },
+            title: 'Records',
+            type: 'array'
+        },
+        count: {
+            title: 'Count',
+            type: 'integer'
+        }
+    },
+    required: [
+        'k',
+        'records',
+        'count'
+    ],
+    title: 'ShownRecords',
+    type: 'object'
+} as const;
+
+export const ShownRepeatSchema = {
+    properties: {
+        k: {
+            const: 'repeat',
+            title: 'K',
+            type: 'string'
+        },
+        key: {
+            title: 'Key',
+            type: 'string'
+        },
+        count: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Count'
+        },
+        on: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'On'
+        },
+        weekdays: {
+            items: {
+                type: 'integer'
+            },
+            title: 'Weekdays',
+            type: 'array'
+        },
+        until: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Until'
+        }
+    },
+    required: [
+        'k',
+        'key',
+        'count',
+        'on',
+        'weekdays',
+        'until'
+    ],
+    title: 'ShownRepeat',
+    type: 'object'
+} as const;
+
+export const ShownTextSchema = {
+    properties: {
+        k: {
+            const: 'text',
+            title: 'K',
+            type: 'string'
+        },
+        v: {
+            title: 'V',
+            type: 'string'
+        }
+    },
+    required: [
+        'k',
+        'v'
+    ],
+    title: 'ShownText',
+    type: 'object'
+} as const;
+
+export const ShownUsageSchema = {
+    properties: {
+        k: {
+            const: 'usage',
+            title: 'K',
+            type: 'string'
+        },
+        items: {
+            items: {
+                $ref: '#/components/schemas/ShownUsageItem'
+            },
+            title: 'Items',
+            type: 'array'
+        }
+    },
+    required: [
+        'k',
+        'items'
+    ],
+    title: 'ShownUsage',
+    type: 'object'
+} as const;
+
+export const ShownUsageItemSchema = {
+    properties: {
+        kind: {
+            title: 'Kind',
+            type: 'string'
+        },
+        count: {
+            title: 'Count',
+            type: 'integer'
+        }
+    },
+    required: [
+        'kind',
+        'count'
+    ],
+    title: 'ShownUsageItem',
+    type: 'object'
+} as const;
+
+export const ShownWeekdaySchema = {
+    properties: {
+        k: {
+            const: 'weekday',
+            title: 'K',
+            type: 'string'
+        },
+        v: {
+            title: 'V',
+            type: 'integer'
+        }
+    },
+    required: [
+        'k',
+        'v'
+    ],
+    title: 'ShownWeekday',
+    type: 'object'
+} as const;
+
+export const ShownWeeklySchema = {
+    properties: {
+        k: {
+            const: 'weekly',
+            title: 'K',
+            type: 'string'
+        },
+        weekday: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Weekday'
+        },
+        from: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'From'
+        },
+        to: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'To'
+        }
+    },
+    required: [
+        'k',
+        'weekday',
+        'from',
+        'to'
+    ],
+    title: 'ShownWeekly',
+    type: 'object'
+} as const;
+
+export const ShownWeeksSchema = {
+    properties: {
+        k: {
+            const: 'weeks',
+            title: 'K',
+            type: 'string'
+        },
+        from: {
+            title: 'From',
+            type: 'integer'
+        },
+        to: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'To'
+        }
+    },
+    required: [
+        'k',
+        'from',
+        'to'
+    ],
+    title: 'ShownWeeks',
+    type: 'object'
+} as const;
+
+export const ShownWordSchema = {
+    properties: {
+        k: {
+            const: 'word',
+            title: 'K',
+            type: 'string'
+        },
+        key: {
+            title: 'Key',
+            type: 'string'
+        },
+        v: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            title: 'V'
+        }
+    },
+    required: [
+        'k',
+        'key'
+    ],
+    title: 'ShownWord',
+    type: 'object'
+} as const;
+
+export const ShownValueSchema = {
+    description: 'A value of a write\'s confirmation, as `present` gives it.',
+    discriminator: {
+        mapping: {
+            color: '#/components/schemas/ShownPoint',
+            date: '#/components/schemas/ShownPoint',
+            dates: '#/components/schemas/ShownRange',
+            day_time: '#/components/schemas/ShownDayTime',
+            error: '#/components/schemas/ShownError',
+            list: '#/components/schemas/ShownList',
+            moment: '#/components/schemas/ShownPoint',
+            moments: '#/components/schemas/ShownRange',
+            none: '#/components/schemas/ShownNone',
+            record: '#/components/schemas/ShownRecord',
+            records: '#/components/schemas/ShownRecords',
+            repeat: '#/components/schemas/ShownRepeat',
+            text: '#/components/schemas/ShownText',
+            time: '#/components/schemas/ShownPoint',
+            usage: '#/components/schemas/ShownUsage',
+            weekday: '#/components/schemas/ShownWeekday',
+            weekly: '#/components/schemas/ShownWeekly',
+            weeks: '#/components/schemas/ShownWeeks',
+            word: '#/components/schemas/ShownWord'
+        },
+        propertyName: 'k'
+    },
+    oneOf: [
+        {
+            $ref: '#/components/schemas/ShownText'
+        },
+        {
+            $ref: '#/components/schemas/ShownWord'
+        },
+        {
+            $ref: '#/components/schemas/ShownNone'
+        },
+        {
+            $ref: '#/components/schemas/ShownPoint'
+        },
+        {
+            $ref: '#/components/schemas/ShownDayTime'
+        },
+        {
+            $ref: '#/components/schemas/ShownRange'
+        },
+        {
+            $ref: '#/components/schemas/ShownWeekday'
+        },
+        {
+            $ref: '#/components/schemas/ShownWeekly'
+        },
+        {
+            $ref: '#/components/schemas/ShownWeeks'
+        },
+        {
+            $ref: '#/components/schemas/ShownRepeat'
+        },
+        {
+            $ref: '#/components/schemas/ShownError'
+        },
+        {
+            $ref: '#/components/schemas/ShownUsage'
+        },
+        {
+            $ref: '#/components/schemas/ShownList'
+        },
+        {
+            $ref: '#/components/schemas/ShownRecord'
+        },
+        {
+            $ref: '#/components/schemas/ShownRecords'
+        }
+    ],
+    title: 'ShownValue'
+} as const;
+
 export const YearLongCourseCodeSchema = {
     description: 'The full-year course code rule (`rules.year_long`), for a course typed in the web app:\nupper-cased, without spaces and hyphens, a code matching `code` spans two terms.',
     properties: {

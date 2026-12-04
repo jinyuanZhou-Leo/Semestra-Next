@@ -9,9 +9,6 @@
   "skip": "跳过",
   "add": "添加",
   "pick": "$action：请选择",
-  "yes": "是",
-  "no": "否",
-  "empty": "（空）",
   "list": "、",
   "weekday_1": "周一",
   "weekday_2": "周二",
@@ -19,12 +16,5 @@
   "weekday_4": "周四",
   "weekday_5": "周五",
   "weekday_6": "周六",
-  "weekday_7": "周日",
-  "weeks": "第 $start–$end 周",
-  "from_week": "第 $week 周起",
-  "more": "$items 及另外 $more 项",
-  "repeat_daily": "每天",
-  "repeat_weekly": "每周",
-  "repeat_monthly": "每月",
-  "repeat_yearly": "每年"
+  "weekday_7": "周日"
 }

@@ -13,23 +13,21 @@ import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { ScrollArea } from '@/ui/scroll-area'
-import {
-  fieldLabel,
-  fieldValueText,
-  recordParts,
-  type Shown,
-  type ShownRecord,
-  shownText,
-} from '../labels'
+import { fieldLabel, recordParts, type Shown, type ShownRecord, shownText } from '../labels'
 import { scheduleText } from '../routines/schedule'
 import { type Permission, permissionLabel } from '../routines/permission'
 import { eventText } from '../routines/trigger'
 import type { Change } from '../stream'
 
+/** A choice of a field with fixed values, as the server words it (`shown.edit_schema`): `same`
+ * are the values that read as this choice (an `urgent` task's priority reads as high). */
+type Option = { v: string; shown: Shown; same: string[] }
+
 type Schema = {
   type?: string
   title?: string
   enum?: unknown[]
+  'x-options'?: Option[]
   anyOf?: Schema[]
   $ref?: string
   properties?: Record<string, Schema>
@@ -57,7 +55,12 @@ function resolve(schema: Schema | undefined, root: Schema): Schema | undefined {
   return schema
 }
 
-type Editable = { key: string; schema: Schema; kind: 'text' | 'number' | 'boolean' | 'enum' }
+type Editable = {
+  key: string
+  schema: Schema
+  kind: 'text' | 'number' | 'boolean' | 'enum'
+  options: Option[]
+}
 
 /** The arguments a person can change: plain values, not ids. */
 export function editableFields(proposal: AgentProposalOut): Editable[] {
@@ -76,7 +79,8 @@ export function editableFields(proposal: AgentProposalOut): Editable[] {
           : schema.type === 'string'
             ? 'text'
             : null
-    if (kind && key in proposal.args) out.push({ key, schema, kind })
+    if (kind && key in proposal.args)
+      out.push({ key, schema, kind, options: raw['x-options'] ?? [] })
   }
   return out
 }
@@ -106,7 +110,7 @@ export function EditForm({
       }}
     >
       <FieldGroup className="gap-3">
-        {fields.map(({ key, schema, kind }) => {
+        {fields.map(({ key, schema, kind, options }) => {
           const label = fieldLabel(key, schema.title)
           const value = values[key]
           const inputId = `${id}-${key}`
@@ -128,12 +132,18 @@ export function EditForm({
               {kind === 'enum' ? (
                 <NativeSelect
                   id={inputId}
-                  value={String(value ?? '')}
-                  onChange={(event) => set(key, event.target.value)}
+                  value={
+                    options.find((o) => o.same.includes(String(value)))?.v ?? String(value ?? '')
+                  }
+                  // Picking the choice a value already reads as keeps the value.
+                  onChange={(event) => {
+                    const picked = options.find((o) => o.v === event.target.value)
+                    if (!picked?.same.includes(String(value))) set(key, event.target.value)
+                  }}
                 >
-                  {(schema.enum ?? []).map((option) => (
-                    <NativeSelectOption key={String(option)} value={String(option)}>
-                      {fieldValueText(key, String(option))}
+                  {options.map((option) => (
+                    <NativeSelectOption key={option.v} value={option.v}>
+                      {shownText(option.shown)}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>

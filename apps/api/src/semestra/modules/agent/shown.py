@@ -11,8 +11,9 @@ word the tokens in the user's language; neither decides what a value is.
 Tokens (`k`):
 
 - `text` (`v`): the user's own text, or a number, as is.
-- `word` (`key`, `v`): a message of the web app (`assistant_value_<field>_<value>`, ...); `v`,
-  when there is one, is the value it words, shown as is where no message words it.
+- `word` (`key`, `v`): a message of the web app, the one its own pages use for that value
+  (`tasks_priority_high`, `schedule_recurrence_weekly`, `assistant_value_yes`, ...); `v`, when
+  there is one, is the value it words, shown as is where no message words it.
 - `none`: no value.
 - `date`, `time`, `moment` (`v`): a calendar day, a clock time, an instant (ISO).
 - `day_time` (`date`, `time`): a day and its local time, read as one moment.
@@ -21,7 +22,9 @@ Tokens (`k`):
   ("Tue 17:00 to 18:00").
 - `weeks` (`from`, `to`): term weeks.
 - `color` (`v`): a palette slot (`subject-3`) or `#rrggbb`.
-- `repeat` (`v`): a task's repeat rule, as stored.
+- `repeat` (`key`, `count`, `on`, `weekdays`, `until`): a task's repeat rule as the tasks page
+  words it: `key` its frequency (`tasks_repeat_weekly`, or `tasks_repeat_every_weeks` with
+  `count`), `on` the message that adds its weekdays (1 to 7) to it, `until` its last day.
 - `error` (`code`): an error or issue code.
 - `usage` (`items`: `[{kind, count}]`): what leaving a term deletes.
 - `list` (`items`, `more`): values; `more` when the preview lists only the first ones.
@@ -29,20 +32,47 @@ Tokens (`k`):
   `label` a field name to word, `v` a token; either may be missing), then its own lists of
   records (`{field, records}`).
 - `records` (`records`, `count`): new records, a row each.
+
+The tokens are typed (`Shown`) and published in the OpenAPI schema (`ShownValue`): the web app
+words exactly the kinds this module produces, and `mcp_elicit.token_text` is tested on each.
 """
 
 import re
-from typing import Any
+from typing import Annotated, Any, Literal
 
-# Fields with fixed values, each worded by a message of the web app,
-# `assistant_value_<field>_<value>` (`mcp_texts/labels.json` is the backend's copy of them).
-_WORDS = {"decision", "exception", "priority", "recurrence", "type"}
+from pydantic import BaseModel, ConfigDict, Field, RootModel
+
+from semestra.core.openapi_models import publish_schema
+
+# Fields with fixed values: the prefix of the web app's messages that word them, the ones its
+# own pages use (`mcp_texts/labels.json` is the backend's copy; `WORD_PREFIXES` in the web
+# app's `scripts/message-groups.mjs` exports them, a test checks the two agree).
+_WORDS = {
+    "decision": "assistant_value_decision_",  # an import item's decision
+    "exception": "schedule_exception_",  # a class cancelled or moved
+    "priority": "tasks_priority_",
+    "recurrence": "schedule_recurrence_",
+    "type": "imports_type_",  # an import item's type
+}
+# Values that read as another one of the same field: the app offers four priorities; an
+# `urgent` task, which only the API can make, reads as and is offered as high (M05 §5.1).
+_SAME = {"priority": {"urgent": "high"}}
 # What an empty value means for a field: a task without a list is unsorted, a file without a
 # folder at the course's root, a class without a change as scheduled.
 _EMPTY = {
-    "list": "assistant_value_inbox",
+    "list": "tasks_view_inbox",
     "folder": "assistant_value_root_folder",
     "exception": "assistant_value_as_scheduled",
+}
+# A repeat as the tasks page words it (`tasks/repeat.ts`): its presets by name, else every
+# `interval` units, then its weekdays.
+_WEEKDAYS = ("mo", "tu", "we", "th", "fr", "sa", "su")
+_WORKDAYS = {"mo", "tu", "we", "th", "fr"}
+_EVERY = {
+    "daily": "tasks_repeat_every_days",
+    "weekly": "tasks_repeat_every_weeks",
+    "monthly": "tasks_repeat_every_months",
+    "yearly": "tasks_repeat_every_years",
 }
 
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -81,9 +111,37 @@ def _is_record_list(value: Any) -> bool:
     return isinstance(value, list) and bool(value) and all(_is_record(v) for v in value)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
 
 
+def _word(field: str, value: str) -> dict[str, Any]:
+    same = _SAME.get(field, {}).get(value, value)
+    return {"k": "word", "key": f"{_WORDS[field]}{same}", "v": value}
+
+
+def _repeat(rule: dict[str, Any]) -> dict[str, Any]:
+    frequency: str = rule["frequency"]
+    interval = rule.get("interval") or 1
+    days = [d for d in _WEEKDAYS if d in (rule.get("weekdays") or [])]
+    until = rule.get("until")
+    out: dict[str, Any] = {"k": "repeat", "count": None, "on": None, "weekdays": [], "until": until}
+    if frequency == "weekly" and interval == 1 and set(days) == _WORKDAYS:
+        return out | {"key": "tasks_repeat_weekdays"}
+    if not days and frequency == "weekly" and interval == 2:
+        return out | {"key": "tasks_repeat_biweekly"}
+    if interval == 1:
+        out["key"] = f"tasks_repeat_{frequency}"
+    else:
+        out |= {"key": _EVERY[frequency], "count": interval}
+    if days:
+        weekly = frequency == "weekly" and interval == 1
+        out |= {
+            "on": "tasks_repeat_weekly_on" if weekly else "tasks_repeat_on",
+            "weekdays": [_WEEKDAYS.index(d) + 1 for d in days],
+        }
+    return out
+
+
 def _string(value: str, field: str | None) -> dict[str, Any]:
     if field in _WORDS:
-        return {"k": "word", "key": f"assistant_value_{field}_{value}", "v": value}
+        return _word(field, value)
     if field == "color" and value.startswith("subject-"):
         return {"k": "color", "v": value}
     if _DAY.match(value):
@@ -198,8 +256,8 @@ def shape(value: Any, field: str | None = None) -> dict[str, Any]:
             return {"k": "color", "v": f"subject-{value['palette']}"}
         if isinstance(value.get("hex"), str):
             return {"k": "color", "v": value["hex"]}
-        if field == "repeat" and isinstance(value.get("frequency"), str):
-            return {"k": "repeat", "v": value}
+        if field == "repeat" and value.get("frequency") in _EVERY:
+            return _repeat(value)  # pyright: ignore[reportUnknownArgumentType]
         if set(value) == {"kind", "count"}:  # pyright: ignore[reportUnknownArgumentType]
             return {"k": "usage", "items": [value]}
         return _record(value)  # pyright: ignore[reportUnknownArgumentType]
@@ -257,3 +315,173 @@ def present(preview: dict[str, Any] | None) -> dict[str, Any] | None:
     if isinstance(out.get("conflicts"), list):
         out["conflicts"] = [_conflict(c) for c in out["conflicts"]]
     return out
+
+
+def edit_schema(model: type[BaseModel]) -> dict[str, Any]:
+    """A write's input schema for the card's edit form: each field with fixed values gets its
+    choices (`x-options`: `v`, `shown`, and `same`, the values that read as that choice), worded
+    like the card words them; a value that reads as another is not offered on its own."""
+    schema = model.model_json_schema()
+    for name, prop in schema.get("properties", {}).items():
+        values = _enum(prop, schema)
+        if not values:
+            continue
+        same = _SAME.get(name, {})
+        prop["x-options"] = [
+            {
+                "v": value,
+                "shown": _word(name, value) if name in _WORDS else {"k": "text", "v": value},
+                "same": [v for v, as_ in same.items() if as_ == value],
+            }
+            for value in values
+            if value not in same
+        ]
+    return schema
+
+
+def _enum(prop: dict[str, Any], root: dict[str, Any]) -> list[str]:
+    if "$ref" in prop:
+        return _enum(root.get("$defs", {}).get(prop["$ref"].rsplit("/", 1)[-1], {}), root)
+    for option in prop.get("anyOf", []):
+        if found := _enum(option, root):
+            return found
+    return [v for v in prop.get("enum", []) if isinstance(v, str)]
+
+
+# --- the tokens' types, published for the web app --------------------------------------------
+
+
+class _Token(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class ShownText(_Token):
+    k: Literal["text"]
+    v: str
+
+
+class ShownWord(_Token):
+    k: Literal["word"]
+    key: str
+    v: str | None = None
+
+
+class ShownNone(_Token):
+    k: Literal["none"]
+
+
+class ShownPoint(_Token):
+    k: Literal["date", "time", "moment", "color"]
+    v: str
+
+
+class ShownDayTime(_Token):
+    k: Literal["day_time"]
+    date: str
+    time: str
+
+
+class ShownRange(_Token):
+    k: Literal["dates", "moments"]
+    from_: str = Field(alias="from")
+    to: str | None
+
+
+class ShownWeekday(_Token):
+    k: Literal["weekday"]
+    v: int
+
+
+class ShownWeekly(_Token):
+    k: Literal["weekly"]
+    weekday: int | None
+    from_: str | None = Field(alias="from")
+    to: str | None
+
+
+class ShownWeeks(_Token):
+    k: Literal["weeks"]
+    from_: int = Field(alias="from")
+    to: int | None
+
+
+class ShownRepeat(_Token):
+    k: Literal["repeat"]
+    key: str
+    count: int | None
+    on: str | None
+    weekdays: list[int]
+    until: str | None
+
+
+class ShownError(_Token):
+    k: Literal["error"]
+    code: str
+
+
+class ShownUsageItem(_Token):
+    kind: str
+    count: int
+
+
+class ShownUsage(_Token):
+    k: Literal["usage"]
+    items: list[ShownUsageItem]
+
+
+class ShownList(_Token):
+    k: Literal["list"]
+    items: list[Shown]
+    more: int | None = None
+
+
+class ShownPart(_Token):
+    label: str | None = None
+    v: Shown | None = None
+
+
+class ShownRecordList(_Token):
+    field: str
+    records: list[ShownRecord]
+
+
+class ShownRecord(_Token):
+    k: Literal["record"]
+    name: str
+    parts: list[ShownPart]
+    lists: list[ShownRecordList]
+
+
+class ShownRecords(_Token):
+    k: Literal["records"]
+    records: list[ShownRecord]
+    count: int
+
+
+Shown = Annotated[
+    ShownText
+    | ShownWord
+    | ShownNone
+    | ShownPoint
+    | ShownDayTime
+    | ShownRange
+    | ShownWeekday
+    | ShownWeekly
+    | ShownWeeks
+    | ShownRepeat
+    | ShownError
+    | ShownUsage
+    | ShownList
+    | ShownRecord
+    | ShownRecords,
+    Field(discriminator="k"),
+]
+
+
+class ShownValue(RootModel[Shown]):
+    """A value of a write's confirmation, as `present` gives it."""
+
+
+for _model in (ShownList, ShownPart, ShownRecordList, ShownRecord, ShownRecords, ShownValue):
+    _model.model_rebuild()
+publish_schema("ShownValue", ShownValue)

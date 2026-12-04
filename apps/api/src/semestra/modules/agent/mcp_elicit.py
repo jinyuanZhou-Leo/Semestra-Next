@@ -232,9 +232,15 @@ def word(locale: str, key: str, **params: object) -> str:
     return Template(catalog(locale)[key]).safe_substitute(params)
 
 
-def _label(locale: str, key: str) -> str | None:
+def _label(locale: str, key: str, params: dict[str, object] | None = None) -> str | None:
+    """A message of the web app, its `{name}` placeholders filled from `params`."""
     found = _labels().get(locale if locale in SUPPORTED_LOCALES else DEFAULT_LOCALE, {})
-    return found.get(key)
+    text = found.get(key)
+    if text is None:
+        return None
+    for name, value in (params or {}).items():
+        text = text.replace(f"{{{name}}}", str(value))
+    return text
 
 
 def action(locale: str, cap: Capability) -> str:
@@ -280,15 +286,30 @@ def _record(locale: str, tok: dict[str, Any]) -> str:
     return text
 
 
+def _text(locale: str, key: str, params: dict[str, object] | None = None) -> str:
+    return _label(locale, key, params) or key
+
+
+def _repeat(locale: str, tok: dict[str, Any]) -> str:
+    """A repeat as `shown` words it ("Every 2 weeks on Mon, Wed, until 2026-12-31")."""
+    text = _text(locale, tok["key"], {"count": tok.get("count")})
+    if tok.get("on"):
+        days = word(locale, "list").join(word(locale, f"weekday_{d}") for d in tok["weekdays"])
+        text = _text(locale, tok["on"], {"repeat": text, "weekdays": days})
+    if tok.get("until"):
+        text = _text(locale, "tasks_repeat_until", {"repeat": text, "date": tok["until"]})
+    return text
+
+
 def token_text(locale: str, tok: dict[str, Any]) -> str:
     """A value as `shown` gives it (the same tokens Sem's card words), in plain text."""
     kind = tok.get("k")
     if kind == "text":
         return str(tok["v"])
     if kind == "word":
-        return _label(locale, tok["key"]) or str(tok.get("v", tok["key"]))
+        return _label(locale, tok["key"]) or str(tok.get("v") or tok["key"])
     if kind == "none":
-        return word(locale, "empty")
+        return "\N{EM DASH}"
     if kind in ("date", "time", "color"):
         return str(tok["v"])
     if kind == "moment":
@@ -307,10 +328,10 @@ def token_text(locale: str, tok: dict[str, Any]) -> str:
         return " ".join(p for p in (day, times) if p)
     if kind == "weeks":
         if tok.get("to") is not None and tok["to"] != tok["from"]:
-            return word(locale, "weeks", start=tok["from"], end=tok["to"])
-        return word(locale, "from_week", week=tok["from"])
+            return _text(locale, "assistant_value_weeks", {"from": tok["from"], "to": tok["to"]})
+        return _text(locale, "assistant_value_from_week", {"week": tok["from"]})
     if kind == "repeat":
-        return word(locale, f"repeat_{tok['v'].get('frequency')}")
+        return _repeat(locale, tok)
     if kind == "error":
         return str(tok["code"])
     if kind == "usage":
@@ -319,7 +340,9 @@ def token_text(locale: str, tok: dict[str, Any]) -> str:
         )
     if kind == "list":
         text = word(locale, "list").join(token_text(locale, t) for t in tok["items"])
-        return word(locale, "more", items=text, more=tok["more"]) if tok.get("more") else text
+        if not tok.get("more"):
+            return text
+        return _text(locale, "assistant_value_more", {"items": text, "more": tok["more"]})
     if kind == "record":
         return _record(locale, tok)
     if kind == "records":

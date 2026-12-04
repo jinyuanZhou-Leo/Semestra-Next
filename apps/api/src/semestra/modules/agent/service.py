@@ -6,7 +6,6 @@ from datetime import timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
@@ -538,10 +537,6 @@ def capability(name: str) -> Capability | None:
 
 
 @functools.cache
-def _json_schema(model: type[BaseModel]) -> dict[str, Any]:
-    return model.model_json_schema()
-
-
 def proposal_out(row: AgentProposal) -> AgentProposalOut:
     cap = capability(row.capability)
     return AgentProposalOut(
@@ -552,7 +547,9 @@ def proposal_out(row: AgentProposal) -> AgentProposalOut:
         capability=row.capability,
         effect=cap.effect if cap else "write",
         args=row.args,
-        input_schema=_json_schema(cap.input_model) if cap and row.status == "pending" else None,
+        input_schema=(
+            shown.edit_schema(cap.input_model) if cap and row.status == "pending" else None
+        ),
         preview=shown.present(row.preview),
         status=row.status,  # pyright: ignore[reportArgumentType]
         result=row.result,

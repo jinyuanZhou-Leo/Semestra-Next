@@ -9,9 +9,6 @@
   "skip": "Skip",
   "add": "Add",
   "pick": "$action: choose",
-  "yes": "Yes",
-  "no": "No",
-  "empty": "(empty)",
   "list": ", ",
   "weekday_1": "Mon",
   "weekday_2": "Tue",
@@ -19,12 +16,5 @@
   "weekday_4": "Thu",
   "weekday_5": "Fri",
   "weekday_6": "Sat",
-  "weekday_7": "Sun",
-  "weeks": "Weeks $start–$end",
-  "from_week": "From week $week",
-  "more": "$items and $more more",
-  "repeat_daily": "Daily",
-  "repeat_weekly": "Weekly",
-  "repeat_monthly": "Monthly",
-  "repeat_yearly": "Yearly"
+  "weekday_7": "Sun"
 }
