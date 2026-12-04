@@ -162,7 +162,7 @@ function AssessmentRow({ assessment: a, chevron }: { assessment: Assessment; che
             {a.points_earned != null && a.points_possible ? (
               <div className="text-xs text-muted-foreground">
                 <Concealed>
-                  {formatCredits(a.points_earned)} / {formatCredits(a.points_possible)}
+                  {`${formatCredits(a.points_earned)} / ${formatCredits(a.points_possible)}`}
                 </Concealed>
               </div>
             ) : null}

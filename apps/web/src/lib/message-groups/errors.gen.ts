@@ -122,6 +122,7 @@ export const errorMessages = {
   error_files_too_many_pages: m.error_files_too_many_pages,
   error_files_unsupported_type: m.error_files_unsupported_type,
   error_grading_category_key_conflict: m.error_grading_category_key_conflict,
+  error_grading_not_for_basis: m.error_grading_not_for_basis,
   error_grading_points_invalid: m.error_grading_points_invalid,
   error_grading_scale_invalid: m.error_grading_scale_invalid,
   error_grading_source_conflict: m.error_grading_source_conflict,

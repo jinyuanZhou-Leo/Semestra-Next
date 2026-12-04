@@ -40,6 +40,7 @@ export function summary(overrides: Partial<GradebookSummary> = {}): GradebookSum
     required_average: 88.33,
     reachable: true,
     pass_threshold: null,
+    forecast_passes: null,
     categories: [],
     ...overrides,
   }
@@ -136,9 +137,9 @@ function baseGradebook(overrides: Partial<Gradebook>): Gradebook {
   return {
     course_id: 'c1',
     program_id: 'p1',
-    ended: false,
+    finished: false,
     include_in_gpa: true,
-    scale: { max_points: 4, hide_grades: false, round_before_lookup: true },
+    scale: { max_points: 4, hide_grades: false, round_before_lookup: true, pass_line: 50 },
     result: {
       course_id: 'c1',
       basis: 'percentage',

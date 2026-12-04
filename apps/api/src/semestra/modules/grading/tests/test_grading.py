@@ -312,12 +312,51 @@ async def test_pass_fail_course_forecasts_against_its_pass_line(api: Api):
     await api.call("PATCH", f"/courses/{cid}/grade", json={"basis": "pass_fail"})
     summary = (await api.gradebook(cid))["summary"]
     # 50 needs 16 more points from the final's 60: an average of 56.7.
-    assert (summary["status"], summary["target_percentage"]) == ("in_progress", 50)
-    assert (summary["required_average"], summary["reachable"]) == (56.667, True)
+    assert (summary["status"], summary["target_percentage"]) == ("in_progress", 49.45)
+    assert (summary["required_average"], summary["reachable"]) == (55.75, True)
     assert (summary["current_percentage"], summary["current_points"]) == (40, None)
     terms = await api.call("GET", f"/terms/{course['term_ids'][0]}/grade-summary")
     row = next(c for c in terms["courses"] if c["course_id"] == cid)
     assert (row["status"], row["counts_in_gpa"]) == ("in_progress", False)
+
+
+async def test_pass_fail_reads_the_pass_line_like_the_scale(api: Api):
+    _, course = await one_course(api)
+    cid = course["id"]
+    await api.assessment(cid, "Midterm", 50, score_percentage=49)
+    await api.assessment(cid, "Final", 50)
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"basis": "pass_fail"})
+    book = await api.gradebook(cid)
+    summary = book["summary"]
+    # With rounding 49.5 shows as 50: the target is the point that rounds up to the line.
+    assert (summary["pass_threshold"], summary["target_percentage"]) == (50, 49.45)
+    assert (summary["required_average"], book["scale"]["pass_line"]) == (49.9, 50)
+    final = next(a for a in book["assessments"] if a["title"] == "Final")
+    for score, passing in ((50, True), (49, False)):
+        simulated = await api.call(
+            "POST", f"/courses/{cid}/gradebook:simulate", json={"scores": {final["id"]: score}}
+        )
+        assert simulated["forecast_passes"] is passing  # 49.5 shows as 50 and passes
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"pass_fail_result": "pass"})
+    assert (await api.gradebook(cid))["finished"] is True
+
+
+async def test_fields_of_the_other_way_of_grading_are_refused_and_cleared(api: Api):
+    _, course = await one_course(api)
+    cid = course["id"]
+    r = await api.call("PATCH", f"/courses/{cid}/grade", 422, json={"pass_fail_result": "pass"})
+    assert r["error"]["code"] == "grading.not_for_basis"
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"final_override_percentage": 88})
+    await api.call(
+        "PATCH", f"/courses/{cid}/grade", json={"basis": "pass_fail", "pass_threshold": 60}
+    )
+    result = (await api.gradebook(cid))["result"]
+    assert (result["final_override_percentage"], result["pass_threshold"]) == (None, 60)
+    await api.call("PATCH", f"/courses/{cid}/grade", 422, json={"final_override_percentage": 90})
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"pass_fail_result": "fail"})
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"basis": "percentage"})
+    result = (await api.gradebook(cid))["result"]
+    assert (result["pass_fail_result"], result["pass_threshold"]) == (None, 60)
 
 
 async def test_a_known_final_grade_needs_no_assessments(api: Api):

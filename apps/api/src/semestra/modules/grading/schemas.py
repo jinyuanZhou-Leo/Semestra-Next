@@ -485,7 +485,10 @@ class GradebookSummary(BaseModel):
     )
     reachable: bool | None = Field(description="False when the target needs more than 100%")
     pass_threshold: float | None = Field(
-        description="Pass/fail course: lowest percentage that passes (its target); else null"
+        description="Pass/fail course: lowest percentage that passes; else null"
+    )
+    forecast_passes: bool | None = Field(
+        description="Pass/fail course: whether the final, else forecast, percentage passes"
     )
     categories: list[CategorySummary] = Field(
         description="Per category; in a simulation assumed scores count as scores"
@@ -496,12 +499,19 @@ class GradingScaleInfo(BaseModel):
     max_points: float
     hide_grades: bool
     round_before_lookup: bool
+    pass_line: float = Field(
+        description="Where the scale starts giving grade points: a pass/fail course's pass line "
+        "while it has none of its own"
+    )
 
 
 class Gradebook(BaseModel):
     course_id: str
     program_id: str
-    ended: bool = Field(description="Every term of the course is over")
+    finished: bool = Field(
+        description="The final grade or result is known, or every term of the course is over: "
+        "nothing is left to forecast or plan"
+    )
     include_in_gpa: bool = Field(description="The course counts for GPA (a course setting)")
     scale: GradingScaleInfo
     result: CourseResult

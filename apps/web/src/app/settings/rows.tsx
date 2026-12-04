@@ -227,6 +227,7 @@ export function NumberRow({
   min = 0,
   max = 1000,
   nullable,
+  placeholder,
 }: {
   label: string
   description?: string
@@ -235,6 +236,8 @@ export function NumberRow({
   min?: number
   max?: number
   nullable?: boolean
+  /** What an empty value stands for (a nullable value that follows something else). */
+  placeholder?: string
 }) {
   const id = useId()
   const [text, setText] = useState(value == null ? '' : String(value))
@@ -255,6 +258,7 @@ export function NumberRow({
         min={min}
         max={max}
         className="w-28"
+        placeholder={placeholder}
         aria-labelledby={`${id}-label`}
         aria-invalid={valid(text) ? undefined : true}
         value={text}

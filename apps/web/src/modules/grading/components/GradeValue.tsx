@@ -41,16 +41,34 @@ function useReveal() {
 export function Concealed({
   children,
   text,
+  before,
+  after,
   className,
 }: {
   children: ReactNode
-  /** The grade as plain text: given, the mask turns into it with moving characters. */
+  /**
+   * The grade as plain text, which the mask turns into with moving characters; text children
+   * are used when it is left out. Every grade should have one, so grades show the same way.
+   */
   text?: string
+  /** Around the grade, in their own style (an icon, a letter, "/ 20"); hidden with it. */
+  before?: ReactNode
+  after?: ReactNode
   className?: string
 }) {
   const hidden = useHideGrades()
   const { shown, handlers } = useReveal()
-  if (!hidden) return children
+  if (!hidden) {
+    return (
+      <>
+        {before}
+        {children}
+        {after}
+      </>
+    )
+  }
+  const plain =
+    text ?? (typeof children === 'string' || typeof children === 'number' ? String(children) : null)
   return (
     <span
       // Focusable so the keyboard and touch can show it too (it is not a control).
@@ -60,7 +78,7 @@ export function Concealed({
       className={cn('rounded-sm outline-offset-2', className)}
       {...handlers}
     >
-      {text === undefined ? (
+      {plain === null ? (
         shown ? (
           children
         ) : (
@@ -68,7 +86,11 @@ export function Concealed({
         )
       ) : (
         // Read out only once shown; the mask has the label above instead.
-        <AnimatedText text={shown ? text : GRADE_MASK} />
+        <>
+          {shown ? before : null}
+          <AnimatedText text={shown ? plain : GRADE_MASK} />
+          {shown ? after : null}
+        </>
       )}
     </span>
   )
@@ -142,7 +164,7 @@ export function PercentValue({
 
 /**
  * A GPA number and its letter grade; while the Program hides grades both show as one
- * "•••" until hovered (M03 §5.3).
+ * "•••" until hovered, and the letter keeps its own style once shown (M03 §5.3).
  */
 export function GpaValue({
   value,
@@ -168,10 +190,10 @@ export function GpaValue({
   return (
     <Concealed
       className={className}
-      text={letter ? `${formatGpa(value)} ${letter}` : formatGpa(value)}
+      text={formatGpa(value)}
+      after={letter ? <span className={letterClassName}>{letter}</span> : null}
     >
       {number}
-      {letter ? <span className={letterClassName}>{letter}</span> : null}
     </Concealed>
   )
 }

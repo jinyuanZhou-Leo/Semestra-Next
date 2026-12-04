@@ -5917,11 +5917,11 @@ export type Gradebook = {
      */
     program_id: string;
     /**
-     * Ended
+     * Finished
      *
-     * Every term of the course is over
+     * The final grade or result is known, or every term of the course is over: nothing is left to forecast or plan
      */
-    ended: boolean;
+    finished: boolean;
     /**
      * Include In Gpa
      *
@@ -6078,9 +6078,15 @@ export type GradebookSummary = {
     /**
      * Pass Threshold
      *
-     * Pass/fail course: lowest percentage that passes (its target); else null
+     * Pass/fail course: lowest percentage that passes; else null
      */
     pass_threshold: number | null;
+    /**
+     * Forecast Passes
+     *
+     * Pass/fail course: whether the final, else forecast, percentage passes
+     */
+    forecast_passes: boolean | null;
     /**
      * Categories
      *
@@ -6157,6 +6163,12 @@ export type GradingScaleInfo = {
      * Round Before Lookup
      */
     round_before_lookup: boolean;
+    /**
+     * Pass Line
+     *
+     * Where the scale starts giving grade points: a pass/fail course's pass line while it has none of its own
+     */
+    pass_line: number;
 };
 
 /**
@@ -12289,9 +12301,15 @@ export type SimulatedGradebook = {
     /**
      * Pass Threshold
      *
-     * Pass/fail course: lowest percentage that passes (its target); else null
+     * Pass/fail course: lowest percentage that passes; else null
      */
     pass_threshold: number | null;
+    /**
+     * Forecast Passes
+     *
+     * Pass/fail course: whether the final, else forecast, percentage passes
+     */
+    forecast_passes: boolean | null;
     /**
      * Categories
      *

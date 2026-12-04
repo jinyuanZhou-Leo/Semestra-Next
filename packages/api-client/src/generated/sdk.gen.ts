@@ -4041,8 +4041,9 @@ export const gradingCategoryReorder = <ThrowOnError extends boolean = false>(opt
  * Use to enter the final grade once it is known (`final_override_percentage`,
  * which wins over the calculated one, even without any assessments; null clears it), set the target
  * in grade points, or switch a course to pass/fail (with the percentage that passes it,
- * `pass_threshold`; its final result once known is `pass_fail_result`). To record the score of one
- * assessment use grading.assessment.update.
+ * `pass_threshold`; its final result once known is `pass_fail_result`). A field of the other way of
+ * grading is refused, and switching `basis` clears the other way's final grade or result. To record
+ * the score of one assessment use grading.assessment.update.
  */
 export const gradingCourseResultUpdate = <ThrowOnError extends boolean = false>(options: Options<GradingCourseResultUpdateData, ThrowOnError>): RequestResult<GradingCourseResultUpdateResponses, GradingCourseResultUpdateErrors, ThrowOnError> => (options.client ?? client).patch<GradingCourseResultUpdateResponses, GradingCourseResultUpdateErrors, ThrowOnError>({
     security: [

@@ -10073,7 +10073,7 @@
           "grading"
         ],
         "summary": "Change how a course is graded: final grade, target, pass/fail, forecast.",
-        "description": "Use to enter the final grade once it is known (`final_override_percentage`,\nwhich wins over the calculated one, even without any assessments; null clears it), set the target\nin grade points, or switch a course to pass/fail (with the percentage that passes it,\n`pass_threshold`; its final result once known is `pass_fail_result`). To record the score of one\nassessment use grading.assessment.update.",
+        "description": "Use to enter the final grade once it is known (`final_override_percentage`,\nwhich wins over the calculated one, even without any assessments; null clears it), set the target\nin grade points, or switch a course to pass/fail (with the percentage that passes it,\n`pass_threshold`; its final result once known is `pass_fail_result`). A field of the other way of\ngrading is refused, and switching `basis` clears the other way's final grade or result. To record\nthe score of one assessment use grading.assessment.update.",
         "operationId": "gradingCourseResultUpdate",
         "security": [
           {
@@ -31739,10 +31739,10 @@
             "type": "string",
             "title": "Program Id"
           },
-          "ended": {
+          "finished": {
             "type": "boolean",
-            "title": "Ended",
-            "description": "Every term of the course is over"
+            "title": "Finished",
+            "description": "The final grade or result is known, or every term of the course is over: nothing is left to forecast or plan"
           },
           "include_in_gpa": {
             "type": "boolean",
@@ -31777,7 +31777,7 @@
         "required": [
           "course_id",
           "program_id",
-          "ended",
+          "finished",
           "include_in_gpa",
           "scale",
           "result",
@@ -32035,7 +32035,19 @@
               }
             ],
             "title": "Pass Threshold",
-            "description": "Pass/fail course: lowest percentage that passes (its target); else null"
+            "description": "Pass/fail course: lowest percentage that passes; else null"
+          },
+          "forecast_passes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Passes",
+            "description": "Pass/fail course: whether the final, else forecast, percentage passes"
           },
           "categories": {
             "items": {
@@ -32075,6 +32087,7 @@
           "required_average",
           "reachable",
           "pass_threshold",
+          "forecast_passes",
           "categories"
         ],
         "title": "GradebookSummary",
@@ -32166,13 +32179,19 @@
           "round_before_lookup": {
             "type": "boolean",
             "title": "Round Before Lookup"
+          },
+          "pass_line": {
+            "type": "number",
+            "title": "Pass Line",
+            "description": "Where the scale starts giving grade points: a pass/fail course's pass line while it has none of its own"
           }
         },
         "type": "object",
         "required": [
           "max_points",
           "hide_grades",
-          "round_before_lookup"
+          "round_before_lookup",
+          "pass_line"
         ],
         "title": "GradingScaleInfo"
       },
@@ -42806,7 +42825,19 @@
               }
             ],
             "title": "Pass Threshold",
-            "description": "Pass/fail course: lowest percentage that passes (its target); else null"
+            "description": "Pass/fail course: lowest percentage that passes; else null"
+          },
+          "forecast_passes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Passes",
+            "description": "Pass/fail course: whether the final, else forecast, percentage passes"
           },
           "categories": {
             "items": {
@@ -42854,6 +42885,7 @@
           "required_average",
           "reachable",
           "pass_threshold",
+          "forecast_passes",
           "categories",
           "ignored"
         ],

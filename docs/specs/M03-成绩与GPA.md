@@ -136,7 +136,7 @@ grading_assessments
 - 学期 What If：对进行中课程填假设百分比，可设学期目标 GPA（不进规划也能设），显示是否可达与差额。
 
 ### 5.3 Cards
-- `grading.courseSummary`（course，s/m）：当前/最终成绩、GPA、所需平均分、下一个截止考核。
+- `grading.courseSummary`（course，s/m）：当前/最终成绩、GPA（不计入时写“不计入”，Pass/Fail 显示及格线）、所需平均分（课程结束后不显示）；截止日期交给 `grading.upcoming`。
 - `grading.termSummary`（term，s/m）：学期 GPA、学分、课程数。
 - `grading.programKpis`（program，xl）：左边累计 GPA（主数字）、平均分、已获学分/要求学分进度条、已计分课程数；右边按学期（新的在上）的 GPA 条，点一行进入该学期。按卡片宽度（容器查询）而不是窗口宽度排版。
 - `grading.programCharts`（program，l/xl）：按学期的 GPA 折线（含累计 GPA 线，虚线；没有成绩的学期不画点，线也不延伸过去）与带标题的学分柱状图，两图的 Y 轴占位相同，柱子对齐上方的点。图表配色使用 `--chart-*` token，提示框带颜色标记。
@@ -189,7 +189,7 @@ grading_assessments
 - 错误码 `grading.scale_invalid` 的 `reason` 为 `empty`、`range_invalid`、`overlap`、`not_monotonic`、`not_from_zero`、`not_to_hundred`、`points_out_of_range`、`max_points_invalid`、`category_key_duplicate`；`grading.points_invalid` 的 `reason` 为 `points_possible_missing`、`above_scale_maximum`、`conflicting_score`。前端对每个码只给一条文案，不按 reason 细分。
 
 **前端**（`apps/web/src/modules/grading/`）
-- 页面 `grades`（`pages/GradesPage.tsx` 按作用域分发到课程页 / 学期页）；卡片 `grading.courseSummary`、`termSummary`、`programKpis`、`programCharts`（shadcn Chart（Recharts）折线 + 柱状，颜色用 `--chart-*`，每张图带读屏用的逐学期数值）、`upcoming`；设置分区 `program-grading`（换算表编辑器、预设重置、年课规则、默认预测模型、隐藏 GPA、默认分类）与 `course-grading`（计分方式、是否用成绩簿、预测模型、分类管理）。
+- 页面 `grades`（`pages/GradesPage.tsx` 按作用域分发到课程页 / 学期页）；卡片 `grading.courseSummary`、`termSummary`、`programKpis`、`programCharts`（shadcn Chart（Recharts）折线 + 柱状，颜色用 `--chart-*`，每张图带读屏用的逐学期数值）、`upcoming`；设置分区 `program-grading`（换算表编辑器、预设重置、年课规则、默认预测模型、隐藏 GPA、默认分类）与 `course-grading`（计分方式、计入 GPA 或及格线、预测模型、分类管理）。
 - 考核表与学期课程表都用 TanStack Table v9。**列定义必须放在组件外**（单元格里是会输入的 `InlineInput`，列在渲染时重新创建会让单元格每次渲染都被重新挂载、丢掉正在输入的内容），单元格需要的回调通过 context 传入。
 - 分数单元格输入 `82` / `82%` 为百分比，`18/20` 为分数制（`score.ts` 的 `parseScore`），空为清除，无法识别时标红不发送。
 - 计划模式：假设分数存 `useUiPref('grading.whatif', …, { scope: courseId })`，只保留仍未出分的考核；200ms 防抖调用 `grading.simulate.course`，结果只显示不保存；目标就是课程保存的目标绩点（`target: null`）；"自动填充"调用 `grading.score.suggest` 并把结果写进假设分数。权重不足 100 时计划模式不可用（服务端也会拒绝）。学期 What If 同理（`grading.term.whatif`，按学期保存）。
@@ -206,9 +206,9 @@ grading_assessments
 - 前端测试：`score.test.ts`（输入解析）、`sort.test.ts`、`grading.test.tsx`（摘要、权重警告、`18/20` 保存为分数制、非法输入不发送、计划模式摘要更新且不保存、`hide_grades` 遮罩）。
 - 批量管理（2026-11-13）：成绩册首列复选框（分组视图的分类行勾整组，规划模式不显示），勾选后工具栏左侧换成 `SelectionToolbar`：分类▾、权重（对话框：每项 / 平分总权重）、不计入↔计入成绩、删除（确认），走 `update_many` / `delete_many`。只对当前显示的行生效（筛选掉的、折叠分组里的都不算）；进入规划时清空选择。Esc 清空选择，但有对话框、菜单或弹层打开时 Esc 只关闭它。平分总权重只分给计入成绩的项（都不计入时分给全部），不计入的保持原权重，总权重最多两位小数；所选权重不同时输入框留空。
 - 成绩页打磨（2026-12-04）：
-  - **每门课都有成绩册**：去掉“使用成绩册”开关与手填成绩（`gradebook_enabled`、`manual_percentage`，迁移 0097 把关掉成绩册的课程的手填成绩转成 `final_override_percentage`，旧备份同样转换）。已经知道最终成绩时在 ⋯ 菜单里“填写最终成绩”，不需要任何考核；环中心的标签是“最终”。
-  - **Pass/Fail 也记录考核**：结果 = 最终结果（`pass_fail_result`）或成绩册的最终百分比对及格线（`pass_threshold`，迁移 0096）；没出结果前预测卡与目标都按及格线算，显示“预计通过 / 低于及格线”，不显示 GPA。及格线在课程设置“成绩”分组里改，课程页目标处也能直接改。
-  - **结课后不再预测**：最终成绩或最终结果已知、或课程的学期都已结束（`Gradebook.ended`）时，课程页不显示预测卡、目标与“规划”；学期结束（`TermGrades.ended`）时学期页不显示学期目标与“规划”。
+  - **每门课都有成绩册**：去掉“使用成绩册”开关与手填成绩（`gradebook_enabled`、`manual_percentage`，迁移 0097 把关掉成绩册的课程的手填成绩转成 `final_override_percentage`，旧备份同样转换；关掉成绩册但没有手填成绩的课程改为按已有考核计算，owner 2026-12-04 接受）。已经知道最终成绩时在 ⋯ 菜单里“填写最终成绩”，不需要任何考核；环中心的标签是“最终”。
+  - **Pass/Fail 也记录考核**：结果 = 最终结果（`pass_fail_result`）或成绩册的最终百分比对及格线（`pass_threshold`，迁移 0096；空 = 换算表的线 `scale.pass_line`，界面上留空并以它为占位）；按第 8 条的取整读法判定，目标是取整后刚好到线的值（如 49.45），预测是否通过由后端给出（`summary.forecast_passes`）；只属于另一种计分方式的字段写入会 422（`grading.not_for_basis`），切换计分方式时清除另一种的最终成绩或结果（界面给撤销）；没出结果前预测卡与目标都按及格线算，显示“预计通过 / 低于及格线”，不显示 GPA。及格线在课程设置“成绩”分组里改，课程页目标处也能直接改。
+  - **结课后不再预测**：最终成绩或最终结果已知、或课程的学期都已结束时（后端给出 `Gradebook.finished`，页面、卡片、Sem/MCP 共用这一条），课程页不显示预测卡、目标与“规划”；学期结束（`TermGrades.ended`）时学期页不显示学期目标与“规划”。
   - **预测卡**：取代每行一条的条形图，改为一条 0–100% 的轨道（已得实色、预计再得浅色、目标刻度自带标签），下面是剩余考核的文字列表（权重、预测或规划中的假设）；避免百分比被读成刻度处的数值。
   - **计分设置集中**：“计入 GPA”从课程“常规”移到课程设置“成绩”分组，与“计分方式”相邻（Pass/Fail 时换成“及格线”）；`Gradebook.include_in_gpa` 随成绩册返回，成绩构成卡在不计入时显示“不计入”并可直接打开该设置。
   - 隐藏的成绩悬停时用滚动数字动画显示（`Concealed` 的 `text` → `AnimatedText`）；成绩构成环中心的数字可以悬停。

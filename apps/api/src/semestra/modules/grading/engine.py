@@ -146,6 +146,14 @@ def passes(scale: Scale, percentage: float, line: float) -> bool:
     return lookup_percentage(scale, percentage) >= line - _EPS
 
 
+def pass_target(scale: Scale, line: float) -> float:
+    """The lowest percentage that passes, as a target: with rounding the point that rounds up to
+    the line (49.45 for 50), like a band's threshold."""
+    if not scale.round_to_whole:
+        return line
+    return max(0.0, ceil(line - _EPS) - 0.55)
+
+
 def min_percentage_for(scale: Scale, target_points: float) -> float | None:
     """The lowest percentage worth at least `target_points`; None if the scale never gets there."""
     qualifying = [band_threshold(scale, b) for b in scale.bands if b.points >= target_points - _EPS]

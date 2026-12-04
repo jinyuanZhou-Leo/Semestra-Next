@@ -277,7 +277,9 @@ test('grouped view heads each category with its weight and average', async () =>
 })
 
 test('hide_grades shows a mask until it is hovered', async () => {
-  book = gradebook({ scale: { max_points: 4, hide_grades: true, round_before_lookup: true } })
+  book = gradebook({
+    scale: { max_points: 4, hide_grades: true, round_before_lookup: true, pass_line: 50 },
+  })
   mount()
   const masks = await screen.findAllByLabelText('Show grade')
   for (const mask of masks) expect(mask).toHaveTextContent('•••')
@@ -289,8 +291,9 @@ test('hide_grades shows a mask until it is hovered', async () => {
   // Its choices are only thresholds then, so the target is a grade, not a GPA.
   expect(screen.getByRole('combobox', { name: 'Target grade' })).toBeInTheDocument()
   for (const mask of masks) await userEvent.hover(mask)
-  // Shown, the mask turns into the grade and its letter as one figure.
-  expect(await screen.findByText('3.70 A-')).toBeInTheDocument()
+  // Shown, the mask turns into the grade, and the letter keeps its own style beside it.
+  expect(await screen.findByText('3.70')).toBeInTheDocument()
+  expect(screen.getByText('A-')).toBeInTheDocument()
 })
 
 test('plan mode shows no planned grade while some items have no assumption', async () => {

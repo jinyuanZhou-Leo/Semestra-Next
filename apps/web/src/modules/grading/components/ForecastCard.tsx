@@ -151,7 +151,7 @@ export function ForecastCard({
       <div className="mt-1 flex items-baseline gap-2">
         <PercentValue value={value} animated className="text-2xl font-semibold tabular-nums" />
         {passFail ? (
-          <span className="text-sm text-muted-foreground">{passOutlook(s, value)}</span>
+          <span className="text-sm text-muted-foreground">{passOutlook(s.forecast_passes)}</span>
         ) : (
           <span className="flex items-baseline gap-1 text-sm font-semibold tabular-nums">
             {hideGrades ? (

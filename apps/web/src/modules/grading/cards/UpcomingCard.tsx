@@ -2,6 +2,7 @@ import { gradingAssessmentUpcomingOptions } from '@semestra/api-client/react-que
 import { useQuery } from '@tanstack/react-query'
 import { CalendarClock } from 'lucide-react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
+import { CARD_DOT, CARD_LIST, CARD_META, CARD_ROW } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { HistoryLink } from '@/components/HistoryLink'
 import { courseColor, courseLabel } from '@/modules/academics/color'
@@ -12,7 +13,8 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { dueLabel } from '@/modules/tasks/due'
 import { useProgramToday } from '@/modules/tasks/queries'
 
-const LIMIT: Record<string, number> = { m: 4, l: 8 }
+// As many as fit whole: a medium card holds three rows, a large one eight.
+const LIMIT: Record<string, number> = { m: 3, l: 8 }
 const MOST = Math.max(...Object.values(LIMIT))
 
 /** Ungraded assessments still to come, soonest first (M03 §5.3). */
@@ -56,25 +58,27 @@ export default function UpcomingCard({ scope, size }: CardProps) {
     )
   }
   return (
-    <ul className="space-y-0.5 text-sm">
+    <ul className={CARD_LIST}>
       {rows.map(({ assessment: a, course }) => (
         <li key={a.id}>
           <HistoryLink
             href={coursePath(scope.programId, course.id, 'grades', termId)}
-            className="-mx-2 flex items-center gap-2 rounded-lg px-2 py-0.5 transition-colors hover:bg-muted/50"
+            className={CARD_ROW}
           >
-            <span
-              aria-hidden
-              className="size-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: courseColor(course) }}
-            />
+            {courseId ? null : (
+              <span
+                aria-hidden
+                className={CARD_DOT}
+                style={{ backgroundColor: courseColor(course) }}
+              />
+            )}
             <span className="min-w-0 flex-1 truncate">
               {a.title}
               {courseId ? null : (
                 <span className="ml-1.5 text-xs text-muted-foreground">{courseLabel(course)}</span>
               )}
             </span>
-            <span className="shrink-0 text-xs text-muted-foreground">{dueLabel(a, today)}</span>
+            <span className={CARD_META}>{dueLabel(a, today)}</span>
           </HistoryLink>
         </li>
       ))}

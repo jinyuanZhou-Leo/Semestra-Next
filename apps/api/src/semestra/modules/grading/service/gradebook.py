@@ -100,7 +100,7 @@ def build_summary(
     # itself, not a percentage.
     line = engine.pass_line(course, scale) if pass_fail else None
     if line is not None:
-        target_percentage = line
+        target_percentage = engine.pass_target(scale, line)
     calc = engine.compute_course(
         course.items,
         target_percentage=target_percentage,
@@ -129,6 +129,9 @@ def build_summary(
 
     current = calc.current_percentage
     forecast = calc.forecast_percentage
+    # Whether the final (else forecast) percentage would pass, read the way the scale reads it.
+    outlook = final if final is not None else forecast
+    passing = None if line is None or outlook is None else engine.passes(scale, outlook, line)
     summary = GradebookSummary.model_validate(
         {
             "status": grade.status,
@@ -158,6 +161,7 @@ def build_summary(
             "required_average": calc.required_average,
             "reachable": _reachable(calc, target_percentage, override),
             "pass_threshold": line,
+            "forecast_passes": passing,
             "categories": [
                 {
                     "category_id": c.category,
@@ -232,18 +236,29 @@ async def get_gradebook(ctx: Ctx, course_id: str) -> Gradebook:
     return Gradebook(
         course_id=state.course.id,
         program_id=state.program.id,
-        ended=bool(ends) and max(ends) < today,
+        # Nothing is left to forecast once the grade is settled or the course is over.
+        finished=(bool(ends) and max(ends) < today)
+        or summary.status in ("completed", "passed", "failed"),
         include_in_gpa=state.course.include_in_gpa,
         scale=GradingScaleInfo(
             max_points=state.scale_row.max_points,
             hide_grades=state.scale_row.hide_grades,
             round_before_lookup=state.scale_row.round_before_lookup,
+            pass_line=engine.scale_pass_line(state.scale),
         ),
         result=_result_out(state.result),
         categories=[category_out(c) for c in state.categories],
         assessments=[assessment_out(r, tz) for r in state.rows],
         summary=summary,
     )
+
+
+# The fields that only one way of grading uses, by the other way. A pass/fail course's own pass
+# line stays when it switches to percentages: it is a setting, shown again if it switches back.
+_OTHER_BASIS_FIELDS: dict[str, tuple[str, ...]] = {
+    "percentage": ("pass_fail_result", "pass_threshold"),
+    "pass_fail": ("final_override_percentage",),
+}
 
 
 async def update_result(ctx: Ctx, inp: CourseResultUpdateInput) -> CourseResult:
@@ -255,6 +270,17 @@ async def update_result(ctx: Ctx, inp: CourseResultUpdateInput) -> CourseResult:
         scale = await get_scale_row(ctx, program.id)
         if inp.target_points > scale.max_points:
             raise AppError("grading.points_invalid", 422, reason="above_scale_maximum")
+    basis = inp.basis if "basis" in sent and inp.basis is not None else row.basis
+    # A field of the other way of grading would be kept without effect: refuse it.
+    for field in _OTHER_BASIS_FIELDS[basis]:
+        if field in sent and getattr(inp, field) is not None:
+            raise AppError("grading.not_for_basis", 422, field=field, basis=basis)
+    if basis != row.basis:
+        # A final grade or result of the other way means nothing now; it must not come back
+        # when the course switches back.
+        for field in _OTHER_BASIS_FIELDS[basis]:
+            if field != "pass_threshold":
+                setattr(row, field, None)
     for field in sorted(sent):
         setattr(row, field, getattr(inp, field))
     row.updated_at = ctx.now

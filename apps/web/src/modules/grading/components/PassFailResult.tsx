@@ -4,13 +4,11 @@ import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Concealed } from './GradeValue'
 
-/** Whether a predicted or planned percentage would pass, in words; empty without one. */
-export function passOutlook(
-  s: Pick<GradebookSummary, 'pass_threshold'>,
-  value: number | null,
-): string {
-  if (value === null || s.pass_threshold === null) return ''
-  return value >= s.pass_threshold ? m.grading_pass_likely() : m.grading_fail_likely()
+/** Whether the final or forecast percentage passes, in words (the server reads it as the scale
+ * does); empty without one. */
+export function passOutlook(passes: boolean | null): string {
+  if (passes === null) return ''
+  return passes ? m.grading_pass_likely() : m.grading_fail_likely()
 }
 
 /**
@@ -31,11 +29,10 @@ export function PassFailResult({
         ? [CircleX, m.grading_fail(), 'text-destructive']
         : [CircleDashed, m.grading_pass_fail_pending(), 'text-muted-foreground']
   return (
-    <Concealed className={className}>
-      <span className={cn('inline-flex items-center gap-1.5', tone, className)}>
-        <Icon aria-hidden className="size-[0.9em]" />
+    <span className={cn('inline-flex items-center gap-1.5', tone, className)}>
+      <Concealed before={<Icon aria-hidden className="mr-1.5 inline size-[0.9em]" />}>
         {label}
-      </span>
-    </Concealed>
+      </Concealed>
+    </span>
   )
 }

@@ -10423,10 +10423,10 @@ export const GradebookSchema = {
             type: 'string',
             title: 'Program Id'
         },
-        ended: {
+        finished: {
             type: 'boolean',
-            title: 'Ended',
-            description: 'Every term of the course is over'
+            title: 'Finished',
+            description: 'The final grade or result is known, or every term of the course is over: nothing is left to forecast or plan'
         },
         include_in_gpa: {
             type: 'boolean',
@@ -10461,7 +10461,7 @@ export const GradebookSchema = {
     required: [
         'course_id',
         'program_id',
-        'ended',
+        'finished',
         'include_in_gpa',
         'scale',
         'result',
@@ -10720,7 +10720,19 @@ export const GradebookSummarySchema = {
                 }
             ],
             title: 'Pass Threshold',
-            description: 'Pass/fail course: lowest percentage that passes (its target); else null'
+            description: 'Pass/fail course: lowest percentage that passes; else null'
+        },
+        forecast_passes: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Forecast Passes',
+            description: 'Pass/fail course: whether the final, else forecast, percentage passes'
         },
         categories: {
             items: {
@@ -10760,6 +10772,7 @@ export const GradebookSummarySchema = {
         'required_average',
         'reachable',
         'pass_threshold',
+        'forecast_passes',
         'categories'
     ],
     title: 'GradebookSummary',
@@ -10853,13 +10866,19 @@ export const GradingScaleInfoSchema = {
         round_before_lookup: {
             type: 'boolean',
             title: 'Round Before Lookup'
+        },
+        pass_line: {
+            type: 'number',
+            title: 'Pass Line',
+            description: 'Where the scale starts giving grade points: a pass/fail course\'s pass line while it has none of its own'
         }
     },
     type: 'object',
     required: [
         'max_points',
         'hide_grades',
-        'round_before_lookup'
+        'round_before_lookup',
+        'pass_line'
     ],
     title: 'GradingScaleInfo'
 } as const;
@@ -21688,7 +21707,19 @@ export const SimulatedGradebookSchema = {
                 }
             ],
             title: 'Pass Threshold',
-            description: 'Pass/fail course: lowest percentage that passes (its target); else null'
+            description: 'Pass/fail course: lowest percentage that passes; else null'
+        },
+        forecast_passes: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Forecast Passes',
+            description: 'Pass/fail course: whether the final, else forecast, percentage passes'
         },
         categories: {
             items: {
@@ -21736,6 +21767,7 @@ export const SimulatedGradebookSchema = {
         'required_average',
         'reachable',
         'pass_threshold',
+        'forecast_passes',
         'categories',
         'ignored'
     ],

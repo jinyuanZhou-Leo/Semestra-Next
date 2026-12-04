@@ -29,6 +29,8 @@ import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
+import { formatCredits } from '@/lib/format'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { NewCategoryDialog } from './NewCategoryDialog'
@@ -96,7 +98,29 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
             labelId={basisId}
             options={basisItems}
             value={result.basis}
-            onChange={(basis) => patch({ basis })}
+            onChange={(basis) => {
+              // Switching clears the other way's final grade or result; say so, with undo.
+              const before =
+                result.basis === 'pass_fail'
+                  ? result.pass_fail_result === null
+                    ? null
+                    : { basis: result.basis, pass_fail_result: result.pass_fail_result }
+                  : result.final_override_percentage === null
+                    ? null
+                    : {
+                        basis: result.basis,
+                        final_override_percentage: result.final_override_percentage,
+                      }
+              patch({ basis })
+              if (before) {
+                toast(
+                  result.basis === 'pass_fail'
+                    ? m.grading_official_result_removed()
+                    : m.grading_official_removed(),
+                  { action: { label: m.common_undo(), onClick: () => patch(before) } },
+                )
+              }
+            }}
           />
         </SettingRow>
         {
@@ -106,9 +130,12 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
               <NumberRow
                 key="pass"
                 label={m.grading_pass_line()}
-                description={m.grading_pass_line_hint()}
-                // Shows the line in force, the scale's until the course sets its own.
-                value={result.pass_threshold ?? gradebook.summary.pass_threshold}
+                description={m.grading_pass_line_hint({
+                  value: formatCredits(gradebook.scale.pass_line),
+                })}
+                // Empty while the course follows the scale, which the placeholder shows.
+                value={result.pass_threshold}
+                placeholder={formatCredits(gradebook.scale.pass_line)}
                 max={100}
                 nullable
                 onChange={(pass_threshold) => patch({ pass_threshold })}

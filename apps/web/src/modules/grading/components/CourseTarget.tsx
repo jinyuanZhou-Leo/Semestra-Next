@@ -212,8 +212,9 @@ function PassLine({
   figures: GradebookSummary | null
   onChange: (value: number | null) => void
 }) {
-  const { summary: s, result } = gradebook
-  const shown = s.pass_threshold === null ? '' : formatCredits(s.pass_threshold)
+  const { summary: s, result, scale } = gradebook
+  // Empty while the course follows the scale, whose line is the placeholder.
+  const shown = result.pass_threshold === null ? '' : formatCredits(result.pass_threshold)
   return (
     <section
       aria-label={m.grading_pass_line()}
@@ -225,10 +226,10 @@ function PassLine({
         </span>
         <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <InlineInput
-            key={`${result.pass_threshold ?? ''}-${shown}`}
+            key={shown}
             label={m.grading_pass_line()}
             value={shown}
-            placeholder="50"
+            placeholder={formatCredits(scale.pass_line)}
             className="w-16 border-input"
             onCommit={(text) => {
               if (text.trim() === '') {

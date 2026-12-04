@@ -68,6 +68,7 @@ _SUMMARY_FIELDS = (
     "current_points", "current_letter", "final_percentage", "final_points", "final_letter",
     "final_source", "overridden", "forecast_percentage", "forecast_points", "forecast_letter",
     "target_points", "target_percentage", "required_average", "reachable", "pass_threshold",
+    "forecast_passes",
 )  # fmt: skip
 
 # --- scale ----------------------------------------------------------------------------------
@@ -76,6 +77,8 @@ _SUMMARY_FIELDS = (
 agent_hints(
     {
         "grading.points_invalid": "Fix what `reason` names, then send it again.",
+        "grading.not_for_basis": "`field` does not apply to a course graded this way (`basis`): "
+        "a final grade is for percentage courses, a pass line and final result for pass/fail.",
         "grading.category_key_conflict": "That key is taken in this course; choose another or "
         "update the existing category.",
         "grading.scale_invalid": "The grading scale breaks the rule named in reason; fix that "
@@ -152,6 +155,8 @@ grade, the forecast, or what the remaining assessments must average to reach a t
     tags=TAGS,
     agent_output_fields=(
         "course_id",
+        "finished",
+        "include_in_gpa",
         "scale",
         *(f"result.{f}" for f in _RESULT_FIELDS),
         "categories.id",
@@ -173,8 +178,9 @@ async def gradebook_get(ctx: Ctx, inp: CourseRef) -> Gradebook:
     description="""Use to enter the final grade once it is known (`final_override_percentage`,
 which wins over the calculated one, even without any assessments; null clears it), set the target
 in grade points, or switch a course to pass/fail (with the percentage that passes it,
-`pass_threshold`; its final result once known is `pass_fail_result`). To record the score of one
-assessment use grading.assessment.update.""",
+`pass_threshold`; its final result once known is `pass_fail_result`). A field of the other way of
+grading is refused, and switching `basis` clears the other way's final grade or result. To record
+the score of one assessment use grading.assessment.update.""",
     effect="write",
     http=Http("PATCH", "/courses/{course_id}/grade"),
     tags=TAGS,

@@ -59,12 +59,7 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
   const highlighted = useHighlightedAssessment()
   const batch = useDialogTarget<BatchTarget>()
   const queryClient = useQueryClient()
-  const { result, summary } = gradebook
-  // Once the grade is settled or the course is over, nothing is left to forecast or plan.
-  const finished =
-    gradebook.ended ||
-    summary.final_percentage !== null ||
-    (result.basis === 'pass_fail' && result.pass_fail_result !== null)
+  const { result, summary, finished } = gradebook
   const canPlan = summary.weights_ok && !finished
   const planning = whatIf.plan && canPlan
   const state = { scores: whatIf.scores, plan: planning }

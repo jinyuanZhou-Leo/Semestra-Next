@@ -111,6 +111,7 @@ export const assistantFieldMessages = {
   assistant_field_page: m.assistant_field_page,
   assistant_field_palette: m.assistant_field_palette,
   assistant_field_pass_fail_result: m.assistant_field_pass_fail_result,
+  assistant_field_pass_threshold: m.assistant_field_pass_threshold,
   assistant_field_pasted: m.assistant_field_pasted,
   assistant_field_pending_plan: m.assistant_field_pending_plan,
   assistant_field_permission: m.assistant_field_permission,

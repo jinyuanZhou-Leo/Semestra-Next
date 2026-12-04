@@ -145,9 +145,9 @@ function RubricPointsCell({ row }: RubricCell) {
   const earned = score?.points == null ? null : String(score.points)
   const text = c.points == null ? (earned ?? '—') : `${earned ?? '–'} / ${c.points}`
   return (
-    <Concealed>
-      <span className="tabular-nums">{text}</span>
-    </Concealed>
+    <span className="tabular-nums">
+      <Concealed>{text}</Concealed>
+    </span>
   )
 }
 
