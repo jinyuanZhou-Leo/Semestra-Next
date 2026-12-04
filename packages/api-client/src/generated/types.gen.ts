@@ -14438,6 +14438,12 @@ export type TermDeletePreview = {
      * Kept Course Ids
      */
     kept_course_ids: Array<string>;
+    /**
+     * Deleted
+     *
+     * What the kept courses have in this term (Sections, class times...), deleted with it, as when a course leaves a term
+     */
+    deleted: Array<TermUsage>;
 };
 
 /**

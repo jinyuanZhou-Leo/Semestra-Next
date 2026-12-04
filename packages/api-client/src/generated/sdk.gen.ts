@@ -953,7 +953,7 @@ export const academicsTermCreate = <ThrowOnError extends boolean = false>(option
  * Delete a term and the courses that are only in it.
  *
  * Irreversible. Year-long courses that also run in other terms are kept and only
- * lose this term. Show academics.term.preview_delete to the user first.
+ * lose this term, with their schedule in it. Show academics.term.preview_delete to the user first.
  */
 export const academicsTermDelete = <ThrowOnError extends boolean = false>(options: Options<AcademicsTermDeleteData, ThrowOnError>): RequestResult<AcademicsTermDeleteResponses, AcademicsTermDeleteErrors, ThrowOnError> => (options.client ?? client).delete<AcademicsTermDeleteResponses, AcademicsTermDeleteErrors, ThrowOnError>({
     security: [
@@ -1067,7 +1067,7 @@ export const academicsTermGetWeeks = <ThrowOnError extends boolean = false>(opti
 });
 
 /**
- * What deleting a term would remove: its own courses vs. year-long courses kept.
+ * What deleting a term would remove: its own courses, and what the year-long courses it keeps lose in it.
  *
  * Use before academics.term.delete to tell the user what will be deleted.
  */

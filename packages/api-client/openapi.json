@@ -2701,7 +2701,7 @@
           "academics"
         ],
         "summary": "Delete a term and the courses that are only in it.",
-        "description": "Irreversible. Year-long courses that also run in other terms are kept and only\nlose this term. Show academics.term.preview_delete to the user first.",
+        "description": "Irreversible. Year-long courses that also run in other terms are kept and only\nlose this term, with their schedule in it. Show academics.term.preview_delete to the user first.",
         "operationId": "academicsTermDelete",
         "security": [
           {
@@ -2930,7 +2930,7 @@
         "tags": [
           "academics"
         ],
-        "summary": "What deleting a term would remove: its own courses vs. year-long courses kept.",
+        "summary": "What deleting a term would remove: its own courses, and what the year-long courses it keeps lose in it.",
         "description": "Use before academics.term.delete to tell the user what will be deleted.",
         "operationId": "academicsTermPreviewDelete",
         "security": [
@@ -46392,6 +46392,14 @@
             },
             "type": "array",
             "title": "Kept Course Ids"
+          },
+          "deleted": {
+            "items": {
+              "$ref": "#/components/schemas/TermUsage"
+            },
+            "type": "array",
+            "title": "Deleted",
+            "description": "What the kept courses have in this term (Sections, class times...), deleted with it, as when a course leaves a term"
           }
         },
         "type": "object",
@@ -46399,7 +46407,8 @@
           "deleted_course_count",
           "kept_course_count",
           "deleted_course_ids",
-          "kept_course_ids"
+          "kept_course_ids",
+          "deleted"
         ],
         "title": "TermDeletePreview"
       },
