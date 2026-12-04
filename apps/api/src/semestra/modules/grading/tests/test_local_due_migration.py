@@ -21,7 +21,8 @@ def test_deadlines_and_all_day_events_keep_the_days_they_read_as(tmp_path: Path)
     db.execute(
         "INSERT INTO academics_programs (id, name, timezone, default_course_credits, "
         "subject_colors, sort_order, user_id, created_at, updated_at) VALUES "
-        "('p', 'P', 'America/Toronto', 0.5, '{}', 0, 'u', '2026-01-01', '2026-01-01')"
+        "('p', 'P', 'America/Toronto', 0.5, '{}', 0, 'u', '2026-01-01', '2026-01-01'), "
+        "('q', 'Q', 'Asia/Shanghai', 0.5, '{}', 0, 'u', '2026-01-01', '2026-01-01')"
     )
     db.execute(
         "INSERT INTO academics_courses (id, program_id, title, subject_code, credits, "
@@ -40,16 +41,24 @@ def test_deadlines_and_all_day_events_keep_the_days_they_read_as(tmp_path: Path)
             "(?, 'c', 'A', ?, ?, 0, 0, 0, 'u', '2026-01-01', '2026-01-01')",
             (aid, due, has_time),
         )
-    # Reading week, Feb 16 to 20: from midnight Toronto to the midnight after the 20th.
-    for eid, start, end, all_day in (
-        ("week", "2026-02-16 05:00:00.000000", "2026-02-21 05:00:00.000000", 1),
-        ("exam", "2026-02-10 14:00:00.000000", "2026-02-10 16:00:00.000000", 0),
+    # Reading week, Feb 16 to 20: from midnight Toronto to the midnight after the 20th. Each
+    # all-day event keeps the days it showed: as many as it lasts, from the day it starts in the
+    # Program's zone of now, whether it was made in that zone or another.
+    for eid, program, start, end, all_day in (
+        ("week", "p", "2026-02-16 05:00:00.000000", "2026-02-21 05:00:00.000000", 1),
+        ("exam", "p", "2026-02-10 14:00:00.000000", "2026-02-10 16:00:00.000000", 0),
+        # An older import's: to noon of its last day (Feb 16 to 20, Toronto).
+        ("read", "p", "2026-02-16 05:00:00.000000", "2026-02-20 17:00:00.000000", 1),
+        # Made in Toronto, the Program in Shanghai since: showed Feb 16 to 20.
+        ("east", "q", "2026-02-16 05:00:00.000000", "2026-02-21 05:00:00.000000", 1),
+        # Made in Shanghai (Feb 16 to 20), the Program in Toronto since: showed Feb 15 to 19.
+        ("west", "p", "2026-02-15 16:00:00.000000", "2026-02-20 16:00:00.000000", 1),
     ):
         db.execute(
             "INSERT INTO schedule_events (id, program_id, title, start_at, end_at, all_day, "
             "user_id, created_at, updated_at) "
-            "VALUES (?, 'p', 'E', ?, ?, ?, 'u', '2026-01-01', '2026-01-01')",
-            (eid, start, end, all_day),
+            "VALUES (?, ?, 'E', ?, ?, ?, 'u', '2026-01-01', '2026-01-01')",
+            (eid, program, start, end, all_day),
         )
     db.execute(
         "INSERT INTO lms_course_links (id, course_id, program_id, connection_id, "
@@ -88,6 +97,9 @@ def test_deadlines_and_all_day_events_keep_the_days_they_read_as(tmp_path: Path)
         )
     }
     assert spans["week"] == (None, None, "2026-02-16", "2026-02-20")
+    assert spans["read"][2:] == ("2026-02-16", "2026-02-20")
+    assert spans["east"][2:] == ("2026-02-16", "2026-02-20")
+    assert spans["west"][2:] == ("2026-02-15", "2026-02-19")
     assert spans["exam"][2:] == (None, None)
     assert spans["exam"][0] is not None
     snaps = {
@@ -105,3 +117,38 @@ def test_deadlines_and_all_day_events_keep_the_days_they_read_as(tmp_path: Path)
     assert dict(db.execute("SELECT id, start_at FROM schedule_events"))["week"].startswith(
         "2026-02-16 05:00"
     )
+
+
+def test_older_backups_read_all_day_events_as_the_migration():
+    from dataclasses import dataclass
+    from typing import Any
+
+    from semestra.modules.schedule import portability
+
+    @dataclass
+    class Archive:
+        academics: dict[str, Any]
+
+        def payload(self, module: str) -> Any:
+            return self.academics
+
+    programs = [
+        {"id": "p", "timezone": "America/Toronto"},
+        {"id": "q", "timezone": "Asia/Shanghai"},
+    ]
+    events = [
+        {"id": i, "program_id": p, "all_day": True, "start_at": s, "end_at": e}
+        for i, p, s, e in (
+            ("week", "p", "2026-02-16T05:00:00+00:00", "2026-02-21T05:00:00+00:00"),
+            ("read", "p", "2026-02-16T05:00:00+00:00", "2026-02-20T17:00:00+00:00"),
+            ("east", "q", "2026-02-16T05:00:00+00:00", "2026-02-21T05:00:00+00:00"),
+            ("west", "p", "2026-02-15T16:00:00+00:00", "2026-02-20T16:00:00+00:00"),
+        )
+    ]
+    read = portability._0095({"events": events}, Archive({"programs": programs}))  # pyright: ignore[reportPrivateUsage, reportArgumentType]
+    assert {e["id"]: (e["start_date"], e["end_date"]) for e in read["events"]} == {
+        "week": ("2026-02-16", "2026-02-20"),
+        "read": ("2026-02-16", "2026-02-20"),
+        "east": ("2026-02-16", "2026-02-20"),
+        "west": ("2026-02-15", "2026-02-19"),
+    }

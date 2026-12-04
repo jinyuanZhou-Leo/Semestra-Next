@@ -95,6 +95,15 @@ def _midnight(day: date, zone: ZoneInfo) -> datetime:
     return datetime.combine(day, time(0, 0), tzinfo=zone).astimezone(UTC)
 
 
+def _days_long(start_at: datetime, end_at: datetime) -> int:
+    """How many days an all-day event lasts. It started at a midnight of the zone it was made in
+    and ended at the midnight after its last day (an older import's at noon of that day), so its
+    length is whole days, give or take an hour of daylight saving, or half a day short. Counted
+    from its length, not from where its end falls in the Program's zone of now: once the zone
+    has changed, those midnights are other hours, and the end would read as one more day."""
+    return max(1, (end_at - start_at + timedelta(hours=13)) // timedelta(days=1))
+
+
 def upgrade() -> None:
     conn = op.get_bind()
     zones = _zones(conn)
@@ -137,18 +146,13 @@ def upgrade() -> None:
         )
     ).all()
     for eid, program_id, start_at, end_at in all_day:
-        zone = zones.get(program_id, ZoneInfo("UTC"))
-        first = start_at.astimezone(zone)
-        after = end_at.astimezone(zone)
-        last = after.date()
-        if after.time() == time(0, 0) and last > first.date():
-            last -= timedelta(days=1)
+        first = start_at.astimezone(zones.get(program_id, ZoneInfo("UTC"))).date()
         conn.execute(
             events.update()
             .where(events.c.id == eid)
             .values(
-                start_date=first.date(),
-                end_date=max(last, first.date()),
+                start_date=first,
+                end_date=first + timedelta(days=_days_long(start_at, end_at) - 1),
                 start_at=None,
                 end_at=None,
             )
