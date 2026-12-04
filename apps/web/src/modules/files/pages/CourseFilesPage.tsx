@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
+import { PAGE_SEARCH } from '@/lib/page'
 import type { FilesItemList, ItemOut } from '@semestra/api-client'
 import {
   Download,
@@ -291,7 +292,7 @@ export function CourseFiles({
               }
             >
               <div className="flex min-w-0 items-center gap-2">
-                <InputGroup className="w-64">
+                <InputGroup className={PAGE_SEARCH}>
                   <InputGroupInput
                     type="search"
                     aria-label={m.files_search()}

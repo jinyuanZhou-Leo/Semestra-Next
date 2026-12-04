@@ -40,6 +40,7 @@ import { type CalendarSourceContribution, type PageProps, preload } from '@/app/
 import { useCalendarSources } from '@/app/registry'
 import { useUiPref } from '@/app/ui-pref'
 import { useDialogTarget } from '@/lib/dialog-target'
+import { PAGE_HEADING, PAGE_SIDE } from '@/lib/page'
 import { toastError } from '@/lib/errors'
 import { firstDayOfWeek, getFormatPreferences, intl } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -544,7 +545,7 @@ function TermCalendar({
 
   return (
     <div className="flex gap-6">
-      <aside className="hidden w-52 shrink-0 @page-lg/main:block">{filterPanel}</aside>
+      <aside className={cn(PAGE_SIDE, 'hidden @page-lg/main:block')}>{filterPanel}</aside>
       <div className="min-w-0 flex-1 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <Sheet>
@@ -596,7 +597,7 @@ function TermCalendar({
               >
                 <ChevronRight aria-hidden />
               </Button>
-              <h2 className="font-heading text-base font-medium">
+              <h2 className={PAGE_HEADING}>
                 {title}
                 {/* Its room is kept while the weeks load, so the toolbar does not widen and wrap. */}
                 {view !== 'month' ? (
@@ -609,7 +610,7 @@ function TermCalendar({
               </h2>
             </>
           ) : (
-            <h2 className="font-heading text-base font-medium">{term.name}</h2>
+            <h2 className={PAGE_HEADING}>{term.name}</h2>
           )}
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <ToggleGroup
