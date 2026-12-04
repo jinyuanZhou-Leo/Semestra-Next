@@ -20,16 +20,8 @@ export type Selection =
   | { kind: 'course'; courseId: string }
 export type SortKey = 'manual' | 'due' | 'priority' | 'created' | 'title'
 
-/**
- * The four levels the UI offers (M05 §5.1). The API also has `urgent`; the UI shows it as high
- * (`shownPriority`) and leaves it as it is unless the user picks another level.
- */
-export const PRIORITIES = ['none', 'low', 'medium', 'high'] as const
-export type ShownPriority = (typeof PRIORITIES)[number]
-
-export function shownPriority(priority: Priority): ShownPriority {
-  return priority === 'urgent' ? 'high' : priority
-}
+/** The priority levels, lowest first (M05 §5.1). */
+export const PRIORITIES = ['none', 'low', 'medium', 'high'] as const satisfies readonly Priority[]
 export const SORT_KEYS: readonly SortKey[] = ['manual', 'due', 'priority', 'created', 'title']
 
 export const SMART_VIEWS: readonly {

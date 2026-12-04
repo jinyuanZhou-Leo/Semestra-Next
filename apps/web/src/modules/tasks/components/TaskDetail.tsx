@@ -34,14 +34,7 @@ import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import type { TaskActions } from '../actions'
-import {
-  PRIORITIES,
-  type Priority,
-  type ShownPriority,
-  shownPriority,
-  TASK_DETAIL_SECTIONS,
-  type TaskDetailSection,
-} from '../types'
+import { PRIORITIES, type Priority, TASK_DETAIL_SECTIONS, type TaskDetailSection } from '../types'
 import { PRIORITY_NAMES, PriorityMarks } from './priority'
 import { EndRepeatPicker, RepeatMenu } from './RepeatMenu'
 import { fullRepeat, type Repeat, repeatLabel } from '../repeat'
@@ -331,11 +324,10 @@ export function TaskDetail({
               size="sm"
               className={`${SEGMENTED} w-full`}
               aria-label={m.tasks_priority_field()}
-              value={[shownPriority(draft.priority)]}
+              value={[draft.priority]}
               onValueChange={(value) => {
-                const next = value[0] as ShownPriority | undefined
-                // Picking the level already shown keeps an `urgent` task as it is.
-                if (next && next !== shownPriority(draft.priority)) set('priority', next)
+                const next = value[0] as Priority | undefined
+                if (next && next !== draft.priority) set('priority', next)
               }}
             >
               {PRIORITIES.map((p) => (

@@ -1,21 +1,20 @@
-import type { Task } from '@semestra/api-client'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { type ShownPriority, shownPriority } from '../types'
+import type { Priority } from '../types'
 
 /**
  * Color of each level's marks (M05 §5.1). None of them follows the accent color, so the levels
  * stay apart under any accent and apart from the flag (primary).
  */
-export const PRIORITY_COLORS: Record<ShownPriority, string> = {
+export const PRIORITY_COLORS: Record<Priority, string> = {
   none: 'text-muted-foreground',
   low: 'text-muted-foreground',
   medium: 'text-warning',
   high: 'text-destructive',
 }
 
-export const PRIORITY_NAMES: Record<ShownPriority, () => string> = {
+export const PRIORITY_NAMES: Record<Priority, () => string> = {
   none: m.tasks_priority_none,
   low: m.tasks_priority_low,
   medium: m.tasks_priority_medium,
@@ -23,7 +22,7 @@ export const PRIORITY_NAMES: Record<ShownPriority, () => string> = {
 }
 
 /** Like Reminders and quick add: `!` low, `!!` medium, `!!!` high. */
-const MARKS: Record<ShownPriority, string> = { none: '', low: '!', medium: '!!', high: '!!!' }
+const MARKS: Record<Priority, string> = { none: '', low: '!', medium: '!!', high: '!!!' }
 
 /**
  * A level's exclamation marks, in the space of an icon so menu items line up. `none` keeps the
@@ -34,7 +33,7 @@ export function PriorityMarks({
   placeholder,
   className,
 }: {
-  level: ShownPriority
+  level: Priority
   placeholder?: boolean
   className?: string
 }) {
@@ -55,14 +54,13 @@ export function PriorityMarks({
 }
 
 /** A task's priority marks before its title, with the level as a tooltip; nothing for none. */
-export function TaskPriority({ priority }: { priority: Task['priority'] }) {
-  const shown = shownPriority(priority)
-  if (shown === 'none') return null
-  const label = m.tasks_priority_label({ priority: PRIORITY_NAMES[shown]() })
+export function TaskPriority({ priority }: { priority: Priority }) {
+  if (priority === 'none') return null
+  const label = m.tasks_priority_label({ priority: PRIORITY_NAMES[priority]() })
   return (
     <Tooltip>
       <TooltipTrigger render={<span aria-label={label} className="inline-flex shrink-0" />}>
-        <PriorityMarks level={shown} className="min-w-0 text-base" />
+        <PriorityMarks level={priority} className="min-w-0 text-base" />
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>

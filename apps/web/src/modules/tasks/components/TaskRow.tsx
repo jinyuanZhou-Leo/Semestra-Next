@@ -30,7 +30,7 @@ import { editorRowProps, focusAt, useEditorExit } from './editor-exit'
 import { MotionLi, useRowPresence } from './presence'
 import { RepeatMark } from './RepeatMark'
 import { dueLabel } from '../due'
-import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
+import { PRIORITIES, type Priority } from '../types'
 import { ScrollArea } from '@/ui/scroll-area'
 import { TaskLinks } from './TaskLinks'
 import { PRIORITY_NAMES, PriorityMarks, TaskPriority } from './priority'
@@ -481,15 +481,15 @@ function RowMenu({
           <TaskLinks task={task} shape="item" />
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
-              <PriorityMarks level={shownPriority(task.priority)} placeholder />
+              <PriorityMarks level={task.priority} placeholder />
               {m.tasks_priority_field()}
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
               <DropdownMenuRadioGroup
-                value={shownPriority(task.priority)}
+                value={task.priority}
                 onValueChange={(value) => {
-                  const next = value as ShownPriority
-                  if (next !== shownPriority(task.priority)) {
+                  const next = value as Priority
+                  if (next !== task.priority) {
                     void actions.update(task.id, { priority: next })
                   }
                 }}

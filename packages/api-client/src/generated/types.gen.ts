@@ -605,7 +605,7 @@ export type AnnouncementTaskInputBody = {
      *
      * Omit for the Program's default
      */
-    priority?: 'none' | 'low' | 'medium' | 'high' | 'urgent' | null;
+    priority?: 'none' | 'low' | 'medium' | 'high' | null;
     /**
      * Flagged
      *
@@ -13574,7 +13574,7 @@ export type Task = {
     /**
      * Priority
      */
-    priority: 'none' | 'low' | 'medium' | 'high' | 'urgent';
+    priority: 'none' | 'low' | 'medium' | 'high';
     /**
      * Flagged
      */
@@ -13808,7 +13808,7 @@ export type TaskCreateInputBody = {
      *
      * Priority; omit for the Program's default
      */
-    priority?: 'none' | 'low' | 'medium' | 'high' | 'urgent' | null;
+    priority?: 'none' | 'low' | 'medium' | 'high' | null;
     /**
      * Flagged
      *
@@ -13926,7 +13926,7 @@ export type TaskFields = {
      *
      * Priority; omit for the Program's default
      */
-    priority?: 'none' | 'low' | 'medium' | 'high' | 'urgent' | null;
+    priority?: 'none' | 'low' | 'medium' | 'high' | null;
     /**
      * Flagged
      *
@@ -14196,7 +14196,7 @@ export type TaskUpdateInputBody = {
      *
      * Priority
      */
-    priority?: 'none' | 'low' | 'medium' | 'high' | 'urgent' | null;
+    priority?: 'none' | 'low' | 'medium' | 'high' | null;
     /**
      * Flagged
      *

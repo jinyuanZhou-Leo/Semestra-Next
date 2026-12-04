@@ -239,7 +239,7 @@ def seed_academics(s: Session) -> dict[str, Any]:
             {
                 "course_id": first,
                 "due_date": due(5),
-                "priority": "urgent",
+                "priority": "high",
                 "flagged": True,
                 "list_id": prep["id"],
             },

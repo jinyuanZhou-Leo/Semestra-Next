@@ -24,7 +24,7 @@ from dateutil.rrule import (
 
 from semestra.modules.academics.rules import normalize
 
-PRIORITY_RANK = {"urgent": 0, "high": 1, "medium": 2, "low": 3, "none": 4}
+PRIORITY_RANK = {"high": 0, "medium": 1, "low": 2, "none": 3}
 POSITION_STEP = 1024.0
 
 

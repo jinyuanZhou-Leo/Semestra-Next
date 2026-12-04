@@ -26,7 +26,7 @@ import { dueLabel } from '../due'
 import { fullRepeat, repeatLabel, repeatText } from '../repeat'
 import { LOCATION_MAX } from '../limits'
 import { RepeatMenu } from './RepeatMenu'
-import { PRIORITIES, type ShownPriority, shownPriority } from '../types'
+import { PRIORITIES, type Priority } from '../types'
 import { PRIORITY_NAMES, PriorityMarks } from './priority'
 
 /** A chip: outlined and muted while unset, filled once it has a value. */
@@ -81,7 +81,6 @@ export function TaskChips({
   onChange: (body: TaskUpdateInputBody) => void
 }) {
   const [dateOpen, setDateOpen] = useState(false)
-  const shown = shownPriority(task.priority)
   const course = courses.find((c) => c.id === task.course_id)
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -164,22 +163,21 @@ export function TaskChips({
           render={
             <Button
               type="button"
-              variant={shown === 'none' ? 'outline' : 'secondary'}
+              variant={task.priority === 'none' ? 'outline' : 'secondary'}
               size="xs"
-              className={cn(chipClass(shown !== 'none'), fromTitle?.priority && TITLE_TINT)}
+              className={cn(chipClass(task.priority !== 'none'), fromTitle?.priority && TITLE_TINT)}
             />
           }
         >
-          <PriorityMarks level={shown} placeholder />
-          {shown === 'none' ? m.tasks_priority_field() : PRIORITY_NAMES[shown]()}
+          <PriorityMarks level={task.priority} placeholder />
+          {task.priority === 'none' ? m.tasks_priority_field() : PRIORITY_NAMES[task.priority]()}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-40">
           <DropdownMenuRadioGroup
-            value={shown}
+            value={task.priority}
             onValueChange={(value) => {
-              const next = value as ShownPriority
-              // Picking the level already shown keeps an `urgent` task as it is.
-              if (next !== shown) onChange({ priority: next })
+              const next = value as Priority
+              if (next !== task.priority) onChange({ priority: next })
             }}
           >
             {PRIORITIES.map((p) => (
