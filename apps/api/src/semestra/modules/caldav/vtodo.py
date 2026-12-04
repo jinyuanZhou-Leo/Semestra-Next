@@ -42,7 +42,7 @@ LOCATION_MAX = 200
 
 # iCalendar priority: 1-4 high, 5 medium, 6-9 low, 0 or missing none (RFC 5545 §3.8.1.9).
 # Apple Reminders writes 1, 5 and 9.
-_OUT = {"urgent": 1, "high": 1, "medium": 5, "low": 9, "none": 0}
+_OUT = {"high": 1, "medium": 5, "low": 9, "none": 0}
 
 
 class InvalidTodo(ValueError):
@@ -74,7 +74,7 @@ class TodoFields:
     location: str | None
     due_date: date | None
     due_time: time | None
-    # One of high/medium/low/none: the client cannot tell high from urgent (`priority_in`).
+    # One of high/medium/low/none.
     priority: str
     repeat: RepeatRule | None
     completed: bool
@@ -88,11 +88,6 @@ def priority_class(value: int) -> str:
     if 6 <= value <= 9:
         return "low"
     return "none"
-
-
-def priority_in(incoming: str, current: str) -> str:
-    """Keeps `urgent` while the client still shows it as high (it has no fourth level)."""
-    return current if priority_class(_OUT.get(current, 0)) == incoming else incoming
 
 
 def _due_moment(due_date: date, due_time: time, zone: ZoneInfo) -> datetime:

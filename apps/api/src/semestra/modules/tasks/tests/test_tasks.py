@@ -18,7 +18,6 @@ from semestra.modules.schedule.calendar import Occurrence, OccurrenceQuery, coll
 from semestra.modules.tasks import service
 from semestra.modules.tasks.calendar import due_source
 from semestra.modules.tasks.schemas import Task, TaskFindInput
-from semestra.modules.tasks.settings import TasksSettings
 from semestra.testing import Clock, MakeUser, UserHandle, collect_events
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
@@ -233,21 +232,6 @@ async def test_default_priority_comes_from_the_program_settings(api: Api):
     assert (await api.task(pid, priority="low"))["priority"] == "low"
 
 
-async def test_default_priority_offers_four_levels_and_reads_urgent_as_high(api: Api):
-    # A default saved as `urgent` before the app offered four levels keeps working, as high.
-    assert TasksSettings.model_validate({"default_priority": "urgent"}).default_priority == "high"
-    s = await api.setup()
-    pid = s["program"]
-    await api.call(
-        "PATCH",
-        "/me/settings/tasks",
-        json={"scope_type": "program", "scope_id": pid, "values": {"default_priority": "urgent"}},
-    )
-    assert (await api.task(pid))["priority"] == "high"
-    schema = TasksSettings.model_json_schema()["properties"]["default_priority"]
-    assert schema["enum"] == ["none", "low", "medium", "high"]
-
-
 async def test_create_many_skips_known_sources(api: Api):
     s = await api.setup()
     pid = s["program"]
@@ -354,8 +338,8 @@ async def test_sorting_search_and_paging(api: Api):
     s = await api.setup()
     pid = s["program"]
     await api.task(pid, "banana", priority="low", due_date="2026-03-02")
-    await api.task(pid, "Apple", priority="urgent")
-    await api.task(pid, "cherry lab report", priority="high", due_date="2026-03-01")
+    await api.task(pid, "Apple", priority="high")
+    await api.task(pid, "cherry lab report", priority="medium", due_date="2026-03-01")
     assert await api.titles(pid, sort="manual") == ["banana", "Apple", "cherry lab report"]
     assert await api.titles(pid, sort="title") == ["Apple", "banana", "cherry lab report"]
     assert await api.titles(pid, sort="due") == ["cherry lab report", "banana", "Apple"]
@@ -881,7 +865,7 @@ async def test_assessment_changes_follow_through(app: FastAPI, api: Api, user: U
     a = await assessment(api, aps, "Essay", due_date="2026-02-10")
     [task] = (await api.call("GET", f"/programs/{pid}/tasks"))["items"]
     assert (task["due_date"], task["due_time"]) == ("2026-02-10", None)
-    await api.call("PATCH", f"/tasks/{task['id']}", json={"priority": "urgent"})
+    await api.call("PATCH", f"/tasks/{task['id']}", json={"priority": "high"})
     # Title, date and course follow the assessment: changing them on the task is refused,
     # sending them unchanged (a whole form) is fine.
     err = await api.call(
@@ -914,7 +898,7 @@ async def test_assessment_changes_follow_through(app: FastAPI, api: Api, user: U
     )
     moved = await api.call("GET", f"/tasks/{task['id']}")
     assert (moved["due_date"], moved["due_time"]) == ("2026-02-14", "23:00:00")
-    assert moved["priority"] == "urgent"  # the user's edit survives
+    assert moved["priority"] == "high"  # the user's edit survives
 
     await api.call("PATCH", f"/assessments/{a['id']}", json={"score_percentage": 88})
     assert (await api.call("GET", f"/tasks/{task['id']}"))["completed_at"] is not None

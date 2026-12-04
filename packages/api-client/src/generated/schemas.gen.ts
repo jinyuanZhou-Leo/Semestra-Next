@@ -1042,8 +1042,7 @@ export const AnnouncementTaskInputBodySchema = {
                         'none',
                         'low',
                         'medium',
-                        'high',
-                        'urgent'
+                        'high'
                     ]
                 },
                 {
@@ -23779,8 +23778,7 @@ export const TaskSchema = {
                 'none',
                 'low',
                 'medium',
-                'high',
-                'urgent'
+                'high'
             ],
             title: 'Priority'
         },
@@ -24204,8 +24202,7 @@ export const TaskCreateInputBodySchema = {
                         'none',
                         'low',
                         'medium',
-                        'high',
-                        'urgent'
+                        'high'
                     ]
                 },
                 {
@@ -24428,8 +24425,7 @@ export const TaskFieldsSchema = {
                         'none',
                         'low',
                         'medium',
-                        'high',
-                        'urgent'
+                        'high'
                     ]
                 },
                 {
@@ -24937,8 +24933,7 @@ export const TaskUpdateInputBodySchema = {
                         'none',
                         'low',
                         'medium',
-                        'high',
-                        'urgent'
+                        'high'
                     ]
                 },
                 {

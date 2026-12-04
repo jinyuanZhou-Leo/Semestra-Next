@@ -11,7 +11,6 @@ import { PRIORITY_NAMES, PriorityMarks } from '../components/priority'
 import { dueLabel } from '../due'
 import { fullRepeat, repeatText } from '../repeat'
 import { TaskLinks } from '../components/TaskLinks'
-import { shownPriority } from '../types'
 
 /**
  * A task on a phone (M17): the circle checks it off (it waits in place, as on the desktop), the
@@ -33,7 +32,6 @@ export function TaskItem({
   const completing = useCompleting(task.id)
   const done = task.completed_at !== null || completing !== null
   const due = dueLabel(task, today)
-  const priority = shownPriority(task.priority)
   const presence = useRowPresence(task.id, { minHeight: 56 })
   return (
     <MotionLi
@@ -99,11 +97,11 @@ export function TaskItem({
             <TaskLinks task={task} shape="pill" className="relative z-10 h-7 px-2.5" />
           </div>
         </div>
-        {priority === 'none' ? null : (
+        {task.priority === 'none' ? null : (
           <>
-            <PriorityMarks level={priority} className="min-w-0 text-base" />
+            <PriorityMarks level={task.priority} className="min-w-0 text-base" />
             <span className="sr-only">
-              {m.tasks_priority_label({ priority: PRIORITY_NAMES[priority]() })}
+              {m.tasks_priority_label({ priority: PRIORITY_NAMES[task.priority]() })}
             </span>
           </>
         )}

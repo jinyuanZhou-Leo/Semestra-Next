@@ -8,7 +8,7 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 # Empty means none.
 Location = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
-Priority = Literal["none", "low", "medium", "high", "urgent"]
+Priority = Literal["none", "low", "medium", "high"]
 SourceKind = Literal["lms", "lms_announcement", "syllabus", "agent", "manual"]
 Frequency = Literal["daily", "weekly", "monthly", "yearly"]
 Weekday = Literal["mo", "tu", "we", "th", "fr", "sa", "su"]
