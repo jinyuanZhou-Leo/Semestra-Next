@@ -135,8 +135,8 @@ type ActionProps = {
 }
 
 /**
- * "Install" for a plugin that is not installed; the "⋯" menu with "Uninstall" for one that is
- * (on a card: the details put "Uninstall" at the bottom instead).
+ * A card's action: "Install" for a plugin that is not installed, the "⋯" menu with "Uninstall"
+ * for one that is. The details dialog has its own footer button for both (`PluginDetails`).
  * While a change runs, a spinner takes the place of the icon so the control keeps its width.
  */
 function PluginAction({ entry, pending, onInstall, onUninstall }: ActionProps) {
@@ -162,6 +162,30 @@ function PluginAction({ entry, pending, onInstall, onUninstall }: ActionProps) {
         {m.plugins_uninstall()}
       </DropdownMenuItem>
     </RowMenu>
+  )
+}
+
+/**
+ * The details dialog's one action, in its footer whatever the state, so installing or uninstalling
+ * never changes the dialog's height: "Install", or "Uninstall" once installed.
+ */
+function PluginFooterAction({ entry, pending, onInstall, onUninstall }: ActionProps) {
+  const installed = entry.plugin.installed
+  return (
+    <Button
+      variant={installed ? 'destructive' : 'default'}
+      disabled={pending}
+      onClick={installed ? onUninstall : onInstall}
+    >
+      {pending ? (
+        <Spinner aria-label={m.common_loading()} />
+      ) : installed ? (
+        <Trash2 aria-hidden />
+      ) : (
+        <Download aria-hidden />
+      )}
+      {installed ? m.plugins_uninstall() : m.plugins_install()}
+    </Button>
   )
 }
 
@@ -269,7 +293,6 @@ function PluginDetails(props: ActionProps) {
               {m.plugins_version({ version: plugin.version })}
             </DialogDescription>
           </div>
-          {plugin.installed ? null : <PluginAction {...props} />}
         </div>
       </DialogHeader>
       <ScrollArea>
@@ -291,14 +314,9 @@ function PluginDetails(props: ActionProps) {
           ) : null}
         </div>
       </ScrollArea>
-      {plugin.installed ? (
-        <DialogFooter className="sm:justify-start">
-          <Button variant="destructive" disabled={props.pending} onClick={props.onUninstall}>
-            {props.pending ? <Spinner aria-hidden /> : <Trash2 aria-hidden />}
-            {m.plugins_uninstall()}
-          </Button>
-        </DialogFooter>
-      ) : null}
+      <DialogFooter className="sm:justify-start">
+        <PluginFooterAction {...props} />
+      </DialogFooter>
     </>
   )
 }
