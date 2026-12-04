@@ -114,8 +114,16 @@ export default defineModule({
 - `headerActions` and the settings button sit together at the top right and appear when the
   pointer is over the card or focus is inside it (always on touch screens); do not hide or
   show them yourself.
-- A list that may not fit uses `overflow-y-auto scroll-fade`: the edge that has more content
-  fades out, so it is clear the list scrolls.
+- Keep the content in line with other cards: use the class names in `@/app/board/card-ui` and
+  `@/app/board/CardStat` instead of choosing your own type sizes and dimensions:
+  - When a number or time is the point of the card, use `CardStat`: a label at the top left, the
+    large number (`CARD_VALUE`), details or buttons at the bottom.
+  - A list uses `CARD_LIST` for its container (it includes `scroll-fade`, so the edge with more
+    content fades out) and `CARD_ROW` for each row (32px, no dividers), with `CARD_META` for a
+    trailing date or count.
+  - A progress ring uses `CARD_RING[size]` and `CARD_RING_STROKE`, so rings match across cards of
+    the same size.
+  - No status badges; put a "new" button in `headerActions`.
 - Change settings with `useCardSettings(instanceId, settings, delayMs)`: it applies locally at
   once, saves after the delay, rolls back on failure and reports a `status`. The counter uses
   300 ms, the sticky note 800 ms.

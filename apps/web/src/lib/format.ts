@@ -74,6 +74,15 @@ export function formatDateTime(value: string | Date, opts: { hour12?: boolean } 
   }).format(new Date(value))
 }
 
+/** Two moments as one range: "Dec 5, 2026, 5:00 – 6:00 PM" on one day. */
+export function formatDateTimeRange(start: string | Date, end: string | Date): string {
+  return intl(Intl.DateTimeFormat, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    ...hourCycle({}),
+  }).formatRange(new Date(start), new Date(end))
+}
+
 const AGO_UNITS: ReadonlyArray<[Intl.RelativeTimeFormatUnit, number]> = [
   ['year', 365 * 86_400],
   ['month', 30 * 86_400],
@@ -111,6 +120,17 @@ export function formatDate(value: string | Date, opts: { short?: boolean } = {})
     ...(opts.short ? { month: 'short', day: 'numeric' } : { dateStyle: 'medium' }),
     ...(calendarDay ? { timeZone: 'UTC' } : {}),
   }).format(new Date(value))
+}
+
+/**
+ * When something happened, as lists show it (a file added, an announcement posted): the time if
+ * today, the day without the year if this year, else the full date.
+ */
+export function formatStamp(value: string | Date, now: number = Date.now()): string {
+  const date = new Date(value)
+  const today = new Date(now)
+  if (date.toDateString() === today.toDateString()) return formatTime(date)
+  return formatDate(date, { short: date.getFullYear() === today.getFullYear() })
 }
 
 /** A time of day: a Date, an ISO timestamp, or a local `HH:MM[:SS]` from the API. */

@@ -1,6 +1,8 @@
+import { formatStamp } from '@/lib/format'
 import { Link } from '@tanstack/react-router'
 import { CircleAlert, Flag, Megaphone } from 'lucide-react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
+import { CARD_DOT, CARD_LIST, CARD_META, CARD_ROW } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { useNow } from '@/hooks/use-now'
 import { courseColor, courseLabel } from '@/modules/academics/color'
@@ -8,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Alert, AlertTitle } from '@/ui/alert'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { announcementPath, postedLabel } from '../announcements'
+import { announcementPath } from '../announcements'
 import { useAnnouncements } from '../posts'
 
 const LIMIT: Record<string, number> = { m: 4, l: 8 }
@@ -16,8 +18,7 @@ const LIMIT: Record<string, number> = { m: 4, l: 8 }
 /**
  * Latest announcements from the LMS (M09 §6): the course's own, or on a term every linked
  * course's together, as the 公告 page lists them (unread ones with a dot and in bold, flagged
- * ones with a flag). Titles open the
- * announcement on the 公告 page.
+ * ones with a flag). Titles open the announcement on the 公告 page.
  */
 export default function AnnouncementsCard({ scope, size }: CardProps) {
   const courseId = scope.kind === 'course' ? scope.courseId : undefined
@@ -49,24 +50,14 @@ export default function AnnouncementsCard({ scope, size }: CardProps) {
     )
   }
   return (
-    <ul className="space-y-1.5 text-sm">
+    <ul className={CARD_LIST}>
       {rows.map(({ item, course }) => (
         <li key={`${course.id}:${item.external_id}`}>
-          <Link
-            to={announcementPath(scope, course.id, item.external_id)}
-            className="flex items-center gap-2 rounded-lg hover:bg-muted/50"
-          >
-            <span className="flex w-2 shrink-0 justify-center">
-              {item.unread ? (
-                <span className="size-2 rounded-full bg-primary">
-                  <span className="sr-only">{m.lms_announcements_unread()}</span>
-                </span>
-              ) : null}
-            </span>
+          <Link to={announcementPath(scope, course.id, item.external_id)} className={CARD_ROW}>
             {courseId ? null : (
               <span
                 aria-hidden
-                className="size-2.5 shrink-0 rounded-full"
+                className={CARD_DOT}
                 style={{ backgroundColor: courseColor(course) }}
               />
             )}
@@ -84,10 +75,13 @@ export default function AnnouncementsCard({ scope, size }: CardProps) {
                 className="size-3.5 shrink-0 fill-current text-primary"
               />
             ) : null}
-            {item.posted_at ? (
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {postedLabel(item.posted_at, now)}
+            {item.unread ? (
+              <span className="size-2 shrink-0 rounded-full bg-primary">
+                <span className="sr-only">{m.lms_announcements_unread()}</span>
               </span>
+            ) : null}
+            {item.posted_at ? (
+              <span className={CARD_META}>{formatStamp(item.posted_at, now)}</span>
             ) : null}
           </Link>
         </li>

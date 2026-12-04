@@ -2,6 +2,7 @@ import { Check } from 'lucide-react'
 import type { HabitStreakGet } from '@semestra/api-client'
 import { useState } from 'react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
+import { CARD_LABEL, CARD_RING, CARD_RING_STROKE, CARD_VALUE } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
@@ -15,8 +16,6 @@ import { HabitIcon } from './icons'
 import { useHabitCheckins, useHabitStats, useProgramHabitDay } from './queries'
 import type { HabitSettings } from './schema'
 import { useCheckinFlow } from './useCheckinFlow'
-
-const RING = { s: 'size-20', m: 'size-20', l: 'size-24' } as const
 
 /**
  * A habit just added, nothing checked in yet: what "Add card" shows (`CardProps.preview`). The
@@ -92,7 +91,12 @@ export default function HabitRingCard({
       onPressedChange={() => press(stats.today, checkedToday)}
       className="h-auto min-w-0 shrink-0 rounded-full bg-transparent p-0 hover:bg-transparent aria-pressed:bg-transparent"
     >
-      <Ring ratio={stats.period_done / stats.period_target} color={ink} className={RING[fit]}>
+      <Ring
+        ratio={stats.period_done / stats.period_target}
+        color={ink}
+        className={CARD_RING[fit]}
+        strokeWidth={CARD_RING_STROKE}
+      >
         {checkedToday ? (
           <Check aria-hidden className="size-7" style={{ color: ink }} />
         ) : (
@@ -116,10 +120,14 @@ export default function HabitRingCard({
     )
   }
 
+  // The streak is what the card is about: a large number under the habit's name, as on number cards.
   const summary = (
     <div className="min-w-0">
-      <p className="truncate text-sm font-medium">{name}</p>
-      <p className="truncate text-xs text-muted-foreground">{streak}</p>
+      <p className={CARD_LABEL}>{name}</p>
+      <p className={cn('mt-1', CARD_VALUE)}>{stats.current_streak}</p>
+      <p className="truncate text-xs text-muted-foreground">
+        {weekly ? m.habit_streak_caption_weeks() : m.habit_streak_caption_days()}
+      </p>
       <p className="truncate text-xs text-muted-foreground">{detail}</p>
       {fit === 'l' ? (
         <p className="truncate text-xs text-muted-foreground">

@@ -1,6 +1,6 @@
 import type { AgentProposalOut, EventTrigger, Schedule, TermUsage } from '@semestra/api-client'
 import { ArrowRight } from 'lucide-react'
-import { useId, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import { useAllModules } from '@/app/registry'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -9,10 +9,19 @@ import { Input } from '@/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/ui/native-select'
 import { Switch } from '@/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
+import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { termUsageText } from '@/modules/academics/term-usage'
-import { fieldLabel, formatValue } from '../labels'
+import { ScrollArea } from '@/ui/scroll-area'
+import {
+  fieldLabel,
+  formatValue,
+  isRecordList,
+  recordDetails,
+  recordLists,
+  recordName,
+} from '../labels'
 import { scheduleText } from '../routines/schedule'
 import { type Permission, permissionLabel } from '../routines/permission'
 import { eventText } from '../routines/trigger'
@@ -167,6 +176,10 @@ function emptyText(field: string, after: boolean): string {
   return after ? m.assistant_value_cleared() : formatValue(null)
 }
 
+/** Fields whose whole value reads as one phrase (`changeText`), even when it is a list of
+ * records. */
+const PHRASED = new Set(['card', 'schedule', 'term_usage', 'permission', 'event'])
+
 function changeText(
   change: Change,
   side: 'before' | 'after',
@@ -198,9 +211,78 @@ function changeText(
   return text
 }
 
+/** Longer text (a note) is cut on a row; the whole of it shows on hover. */
+const ROW_TEXT = 120
+
+/** One part of a row ("Tue 17:00–18:00", "SF 2001"): kept on one line unless it is longer
+ * than the row, cut when very long; the " ·" after it stays with it. */
+function Part({ text, last }: { text: string; last: boolean }) {
+  const cut = text.length > ROW_TEXT ? `${text.slice(0, ROW_TEXT).trimEnd()}…` : text
+  return (
+    <span title={cut === text ? undefined : text} className="inline-block max-w-full wrap-anywhere">
+      {last ? cut : `${cut}\u00a0·`}
+    </span>
+  )
+}
+
+/** A row's parts, " · " between them. */
+function Parts({ parts }: { parts: readonly string[] }) {
+  return (
+    <p className="text-muted-foreground">
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 ? ' ' : null}
+          <Part text={part} last={i === parts.length - 1} />
+        </Fragment>
+      ))}
+    </p>
+  )
+}
+
+/** New records (sections, tasks): a row each, its name first (two lines at most), then what it
+ * says; its own lists of records (a section's times) a line each. The list scrolls within a
+ * fixed height. */
+function RecordRows({ records }: { records: readonly Record<string, unknown>[] }) {
+  return (
+    // The viewport fills the frame and shrinks with it, as in the LMS sync panel.
+    <ScrollArea
+      className={cn(
+        'flex max-h-72 flex-col rounded-xl border [&>[data-slot=scroll-area-viewport]]:h-auto [&>[data-slot=scroll-area-viewport]]:min-h-0 [&>[data-slot=scroll-area-viewport]]:flex-1',
+        FRAMED_SCROLLBAR,
+      )}
+    >
+      <ul className="divide-y">
+        {records.map((record, i) => {
+          const name = recordName(record)
+          const details = recordDetails(record)
+          const heading = name || details.shift() || ''
+          return (
+            <li key={i} className="space-y-0.5 px-3 py-2">
+              <p title={heading} className="line-clamp-2 font-medium wrap-anywhere">
+                {heading}
+              </p>
+              {details.length > 0 ? <Parts parts={details} /> : null}
+              {recordLists(record).flatMap(([field, inner]) =>
+                inner.map((each, j) => (
+                  <Parts
+                    key={`${field}:${j}`}
+                    parts={[recordName(each), ...recordDetails(each)].filter(Boolean)}
+                  />
+                )),
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </ScrollArea>
+  )
+}
+
 /** A write's before → after list (M12 §3.5), on its card and later in its step. A value a
- * delete removes is struck through, without a "cleared" after it. `schema` (the card's input
- * schema, only while it waits) names fields the shared labels do not. */
+ * delete removes is struck through, without a "cleared" after it. New records (a list of
+ * sections) are rows of their own under the field's name and count. `schema` (the card's
+ * input schema, only while it waits) names fields the shared labels do not and leaves out
+ * what a new record gets anyway. */
 export function ChangeList({
   changes,
   destructive = false,
@@ -216,59 +298,97 @@ export function ChangeList({
   const cardTitles = new Map(
     modules.flatMap((module) => (module.cards ?? []).map((card) => [card.id, card.title()])),
   )
+  const label = (change: Change) =>
+    change.label ?? fieldLabel(change.field, resolve(root.properties?.[change.field], root)?.title)
+  const lists = changes.filter(
+    (change) => !('before' in change) && !PHRASED.has(change.field) && isRecordList(change.after),
+  )
+  const rows = changes.filter((change) => !lists.includes(change))
+  const arrows = rows.some((change) => 'before' in change)
   // A routine given full access may delete without asking: said as plainly as in its dialog.
   const fullAccess = changes.some((c) => c.field === 'permission' && c.after === 'all')
   return (
-    <>
-      <dl className="space-y-1 text-sm">
-        {changes.map((change) => {
-          const removed = destructive && change.after === null && 'before' in change
-          return (
-            <div
-              key={`${change.field}:${change.label ?? ''}`}
-              className="flex flex-wrap items-baseline gap-x-2"
-            >
-              <dt className="text-muted-foreground">
-                {change.label ??
-                  fieldLabel(change.field, resolve(root.properties?.[change.field], root)?.title)}
-              </dt>
-              <dd className="flex min-w-0 items-baseline gap-1.5">
-                {'before' in change ? (
-                  <>
-                    <span className="text-muted-foreground line-through wrap-anywhere">
-                      {changeText(change, 'before', cardTitles)}
+    <div className="space-y-3 text-sm">
+      {rows.length > 0 ? (
+        // Label | before | → | after: arrows in one column, each side at most a share of the
+        // width and long values wrapped (three lines at most, the rest on hover).
+        <dl
+          className={cn(
+            'grid items-baseline gap-x-3 gap-y-1',
+            arrows
+              ? 'grid-cols-[fit-content(30%)_fit-content(35%)_auto_minmax(0,1fr)]'
+              : 'grid-cols-[fit-content(30%)_minmax(0,1fr)]',
+          )}
+        >
+          {rows.map((change) => {
+            const removed = destructive && change.after === null && 'before' in change
+            const before = 'before' in change ? changeText(change, 'before', cardTitles) : null
+            const after = removed ? null : changeText(change, 'after', cardTitles)
+            return (
+              <div key={`${change.field}:${change.label ?? ''}`} className="contents">
+                <dt className="line-clamp-2 text-muted-foreground wrap-anywhere">
+                  {label(change)}
+                </dt>
+                <dd className="contents">
+                  {before !== null ? (
+                    <>
+                      <span
+                        title={before}
+                        className={cn(
+                          'line-clamp-3 text-muted-foreground line-through wrap-anywhere',
+                          removed && 'col-span-3',
+                        )}
+                      >
+                        {before}
+                      </span>
+                      {removed ? null : (
+                        <ArrowRight
+                          aria-label={m.assistant_proposal_becomes()}
+                          className="mt-1 size-3 self-start"
+                        />
+                      )}
+                    </>
+                  ) : null}
+                  {after !== null ? (
+                    <span
+                      title={after}
+                      className={cn(
+                        'line-clamp-3 font-medium wrap-anywhere',
+                        arrows && before === null && 'col-span-3',
+                        ((change.field === 'permission' && change.after === 'all') ||
+                          change.field === 'term_usage') &&
+                          'text-destructive',
+                      )}
+                    >
+                      {after}
                     </span>
-                    {removed ? null : (
-                      <ArrowRight
-                        aria-label={m.assistant_proposal_becomes()}
-                        className="size-3 self-center"
-                      />
-                    )}
-                  </>
-                ) : null}
-                {removed ? null : (
-                  <span
-                    className={cn(
-                      'font-medium wrap-anywhere',
-                      ((change.field === 'permission' && change.after === 'all') ||
-                        change.field === 'term_usage') &&
-                        'text-destructive',
-                    )}
-                  >
-                    {changeText(change, 'after', cardTitles)}
-                  </span>
-                )}
-              </dd>
-            </div>
-          )
-        })}
-      </dl>
+                  ) : null}
+                </dd>
+              </div>
+            )
+          })}
+        </dl>
+      ) : null}
+      {lists.map((change) => {
+        const records = change.after as Record<string, unknown>[]
+        return (
+          <section key={change.field} className="space-y-1.5">
+            <h3 className="text-xs text-muted-foreground">
+              {m.assistant_proposal_records({
+                label: label(change),
+                count: change.count ?? records.length,
+              })}
+            </h3>
+            <RecordRows records={records} />
+          </section>
+        )
+      })}
       {fullAccess ? (
         <p className="text-sm text-destructive">
           {m.routines_permission_all_confirm_description()}
         </p>
       ) : null}
-    </>
+    </div>
   )
 }
 

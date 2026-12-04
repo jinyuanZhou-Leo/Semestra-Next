@@ -4,10 +4,12 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { CircleAlert } from 'lucide-react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
+import { CARD_DOT, CARD_LIST, CARD_ROW } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { coursesOfTerm } from '@/modules/academics/queries'
 import { courseOverviewOptions } from '@/modules/lms/course-info'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Skeleton } from '@/ui/skeleton'
@@ -47,24 +49,27 @@ export default function ShortcutsCard(props: CardProps) {
   return props.scope.kind === 'term' ? <TermShortcuts {...props} /> : <CourseShortcuts {...props} />
 }
 
-function CourseShortcuts({ scope }: CardProps) {
+function CourseShortcuts({ scope, size }: CardProps) {
   const courseId = scope.kind === 'course' ? scope.courseId : ''
   const canvas = useCourseCanvas(scope.programId, courseId)
   if (canvas.state === 'loading') return <CardSkeleton />
   if (canvas.state !== 'ready') return canvas.state === 'error' ? <LoadFailed /> : <Unlinked />
   const { overview, unread } = canvas
   return (
-    <ul className="grid flex-1 scroll-fade grid-cols-4 content-center gap-1 overflow-y-auto">
+    <ul className="grid min-h-0 flex-1 scroll-fade auto-rows-fr grid-cols-4 gap-1.5 pt-0.5 overflow-y-auto">
       {natives(overview).map((entry) => {
         const Icon = NAV_ICONS[entry.key]
         return (
           <li key={entry.key} className="min-w-0">
             <Link
               to={placePath(scope.programId, courseId, entry.key)}
-              className="flex h-14 flex-col items-center justify-center gap-1.5 rounded-lg px-1 text-xs transition-colors hover:bg-muted/50"
+              className="flex h-full min-h-12 flex-col items-center justify-center gap-1.5 rounded-xl bg-muted/50 px-1 text-xs transition-colors hover:bg-muted"
             >
               <span className="relative">
-                <Icon aria-hidden className="size-5 text-muted-foreground" />
+                <Icon
+                  aria-hidden
+                  className={cn('text-muted-foreground', size === 'l' ? 'size-6' : 'size-5')}
+                />
                 {entry.key === 'announcements' ? (
                   <UnreadBadge count={unread} className="-top-1.5 -right-2.5" />
                 ) : null}
@@ -101,20 +106,17 @@ function TermShortcuts({ scope }: CardProps) {
   if (!links.data || !courses.data) return <LoadFailed />
   if (rows.length === 0) return <Unlinked term />
   return (
-    <ul className="flex min-h-0 flex-1 scroll-fade flex-col gap-0.5 overflow-y-auto">
+    <ul className={cn(CARD_LIST, 'gap-0.5')}>
       {rows.map((course, index) => {
         const menu = overviews[index]
         const entries = menu?.data ? natives(menu.data) : null
         const unread = unreadOf(unreadCounts, course.id) > 0
         return (
-          <li key={course.id} className="flex h-9 shrink-0 items-center gap-2">
-            <Link
-              to={placePath(programId, course.id)}
-              className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 text-sm transition-colors hover:bg-muted/50"
-            >
+          <li key={course.id} className="flex shrink-0 items-center gap-2 pr-2">
+            <Link to={placePath(programId, course.id)} className={cn(CARD_ROW, 'flex-1')}>
               <span
                 aria-hidden
-                className="size-2.5 shrink-0 rounded-full"
+                className={CARD_DOT}
                 style={{ backgroundColor: courseColor(course) }}
               />
               <span className="min-w-0 truncate">{courseLabel(course)}</span>

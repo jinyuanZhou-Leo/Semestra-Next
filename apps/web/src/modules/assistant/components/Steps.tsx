@@ -151,7 +151,13 @@ function summary(thinkingMs: number | null, steps: number, changes: number): str
       steps === 1 ? m.assistant_thought_one_step() : m.assistant_thought_steps({ count: steps }),
     )
   }
-  if (changes > 0) parts.push(m.assistant_thought_changes({ count: changes }))
+  if (changes > 0) {
+    parts.push(
+      changes === 1
+        ? m.assistant_thought_one_change()
+        : m.assistant_thought_changes({ count: changes }),
+    )
+  }
   return parts.length > 0 ? parts.join(' · ') : m.assistant_thought()
 }
 

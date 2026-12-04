@@ -313,3 +313,48 @@ async def test_adding_a_term_keeps_the_others_and_shows_them_on_its_card(agent: 
         await registry.invoke(ctx, "academics.course.add_terms", args, surface="agent")
         await ctx.db.commit()
     assert (await agent.call("GET", f"/courses/{course['id']}"))["term_ids"] == [fall, winter]
+
+
+async def test_new_records_name_what_differs_on_each_and_the_rest_once(agent: Agent):
+    program, course, _ = await agent.course_with_lab()
+    other = await agent.call(
+        "POST",
+        f"/programs/{program['id']}/courses",
+        json={"title": "Calculus", "code": "MAT188H1", "term_ids": course["term_ids"]},
+    )
+    tasks = await _card(
+        agent,
+        "tasks.item.create_many",
+        {"program_id": program["id"], "items": [
+            {"title": "Lab report", "course_id": course["id"], "source_kind": "syllabus"},
+            {"title": "Problem set", "course_id": other["id"]},
+        ]},
+    )  # fmt: skip
+    # Each task's course is on its row, not repeated above them; no importer's name.
+    assert tasks["changes"] == [
+        {"field": "items", "after": [
+            {"title": "Lab report", "course": "APS105H1"},
+            {"title": "Problem set", "course": "MAT188H1"},
+        ]},
+    ]  # fmt: skip
+    assert tasks["target"] == "BASc"
+    term = course["term_ids"][0]
+    sections = await _card(
+        agent,
+        "schedule.section.create_many",
+        {"course_id": course["id"], "sections": [
+            {"term_id": term, "type_code": "LEC", "section_code": "LEC0101",
+             "meetings": [{"weekday": 2, "start_time": "17:00", "end_time": "18:00",
+                           "enabled": True}]},
+            {"term_id": term, "type_code": "LEC", "section_code": "LEC0102",
+             "meetings": [{"weekday": 3, "start_time": "11:00", "end_time": "12:00"}]},
+        ]},
+    )  # fmt: skip
+    # The term all of them are in is said once, with the course.
+    assert sections["target"] == "APS105H1 · Fall 2026"
+    assert [s["section_code"] for s in sections["changes"][0]["after"]] == ["LEC0101", "LEC0102"]
+    assert "term" not in sections["changes"][0]["after"][0]
+    # A new class time is shown in the calendar anyway: the card leaves that out.
+    assert sections["changes"][0]["after"][0]["meetings"] == [
+        {"weekday": 2, "start_time": "17:00", "end_time": "18:00"}
+    ]

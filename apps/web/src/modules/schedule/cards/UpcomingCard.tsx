@@ -1,4 +1,6 @@
 import type { Occurrence } from '@semestra/api-client'
+import { CARD_LIST } from '@/app/board/card-ui'
+import { cn } from '@/lib/utils'
 import { CalendarClock } from 'lucide-react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
 import type { CardProps } from '@/app/extensions'
@@ -27,15 +29,13 @@ export default function UpcomingCard({ scope }: CardProps) {
       </Empty>
     )
   }
-  // Deadlines are mostly whole days: the time column is there only when some item has a time.
-  const timed = today.upcoming.some((o) => !o.all_day)
   const groups = new Map<string, Occurrence[]>()
   for (const o of today.upcoming) {
     const day = wallDate(o.start_at, today.timezone)
     groups.set(day, [...(groups.get(day) ?? []), o])
   }
   return (
-    <div className="h-full scroll-fade space-y-3 overflow-y-auto">
+    <div className={cn(CARD_LIST, 'gap-3')}>
       {[...groups].map(([day, items]) => (
         <section key={day}>
           <h3 className="px-2 text-xs font-medium text-muted-foreground">
@@ -48,8 +48,7 @@ export default function UpcomingCard({ scope }: CardProps) {
                   occurrence={o}
                   timezone={today.timezone}
                   compact
-                  time={timed}
-                  allDayLabel={false}
+                  time="end"
                   onClick={openOccurrence(o)}
                 />
               </li>

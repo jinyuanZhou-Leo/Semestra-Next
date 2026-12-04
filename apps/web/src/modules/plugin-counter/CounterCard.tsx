@@ -1,7 +1,8 @@
 import { Minus, Plus } from 'lucide-react'
 import { useEffect } from 'react'
+import { CARD_RING, CARD_RING_STROKE } from '@/app/board/card-ui'
+import { CardStat } from '@/app/board/CardStat'
 import type { CardProps } from '@/app/extensions'
-import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Ring } from '@/components/Ring'
@@ -52,35 +53,26 @@ export default function CounterCard({ instanceId, size, settings }: CardProps<Co
     <output
       aria-live="polite"
       aria-label={m.counter_value({ label, value: count })}
-      className={cn(
-        'font-heading font-semibold tabular-nums',
-        size === 's' ? 'text-4xl' : 'text-3xl',
-      )}
+      className={showRing ? 'font-heading text-2xl font-semibold tabular-nums' : undefined}
     >
       {count}
     </output>
   )
 
-  return (
-    <div className="relative flex h-full flex-col justify-between gap-2">
-      {showLabel ? (
-        <p className="min-w-0 truncate text-sm text-muted-foreground" title={label}>
-          {label}
-        </p>
-      ) : null}
-      {showRing ? (
-        <div className="flex min-h-0 flex-1 items-center justify-between gap-3">
-          <Ring ratio={ratio(current)} className="h-full max-h-24" strokeWidth={9}>
-            {number}
-          </Ring>
-          {controls}
-        </div>
-      ) : (
-        <div className="flex flex-1 items-center justify-between gap-2">
+  if (showRing) {
+    // m: the ring, the user's own name for the count if any, the buttons; the card's title row
+    // already says "Counter".
+    return (
+      <div className="flex h-full items-center gap-4">
+        <Ring ratio={ratio(current)} className={CARD_RING[size]} strokeWidth={CARD_RING_STROKE}>
           {number}
-          {controls}
-        </div>
-      )}
-    </div>
-  )
+        </Ring>
+        <p className="min-w-0 flex-1 truncate text-sm font-medium" title={label}>
+          {current.label}
+        </p>
+        {controls}
+      </div>
+    )
+  }
+  return <CardStat label={showLabel ? label : undefined} value={number} footer={controls} />
 }

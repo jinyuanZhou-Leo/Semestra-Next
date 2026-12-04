@@ -111,6 +111,7 @@ export default defineModule({
       sizes: ['l', 'xl'],
       defaultSize: 'xl',
       component: preloadable(() => import('./cards/TermCoursesCard')),
+      headerActions: preloadable(() => import('./cards/TermCoursesActions')),
       prefetch: prefetchTermCourses,
       multiple: false,
     },

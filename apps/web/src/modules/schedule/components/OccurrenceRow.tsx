@@ -1,5 +1,6 @@
 import type { Occurrence } from '@semestra/api-client'
 import { TriangleAlert } from 'lucide-react'
+import { CARD_META, CARD_ROW_HOVER } from '@/app/board/card-ui'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
@@ -8,26 +9,24 @@ import { timeParts } from '../labels'
 import { occurrenceColor } from '../occurrence'
 
 /**
- * One line of a timeline or list: time, color bar, type code, title, location and marks. The time
- * column puts start and end on two lines so neither wraps; all-day items leave it empty, and lists
- * of only all-day items drop it (`time={false}`).
+ * One line of a timeline or list: time, color bar, type code, title, location and marks. In a
+ * timeline (`time="column"`) the time column puts start and end on two lines so neither wraps, and
+ * all-day items say so there; in a list grouped by day (`time="end"`) the start time, if any, is
+ * the row's trailing detail.
  */
 export function OccurrenceRow({
   occurrence: o,
   timezone,
   compact = false,
   past = false,
-  time = true,
-  allDayLabel = true,
+  time = 'column',
   onClick,
 }: {
   occurrence: Occurrence
   timezone: string
   compact?: boolean
   past?: boolean
-  time?: boolean
-  /** "All day" in the time column; lists grouped by day leave it out. */
-  allDayLabel?: boolean
+  time?: 'column' | 'end'
   onClick?: () => void
 }) {
   const cancelled = o.status === 'cancelled'
@@ -39,18 +38,16 @@ export function OccurrenceRow({
       type={onClick ? 'button' : undefined}
       onClick={onClick}
       className={cn(
-        'flex w-full items-stretch gap-3 rounded-xl px-2 py-1.5 text-left text-sm',
-        onClick && 'transition-colors hover:bg-muted/60',
+        'flex w-full items-stretch gap-3 rounded-lg px-2 py-1.5 text-left text-sm',
+        onClick && CARD_ROW_HOVER,
         past && 'opacity-60',
       )}
     >
-      {time ? (
+      {time === 'column' ? (
         <span className="flex w-16 shrink-0 flex-col text-xs whitespace-nowrap tabular-nums">
           {start ? <span className="font-medium">{start}</span> : null}
           {end ? <span className="text-muted-foreground">{end}</span> : null}
-          {o.all_day && allDayLabel ? (
-            <span className="text-muted-foreground">{m.schedule_all_day()}</span>
-          ) : null}
+          {o.all_day ? <span className="text-muted-foreground">{m.schedule_all_day()}</span> : null}
         </span>
       ) : null}
       <span
@@ -92,6 +89,9 @@ export function OccurrenceRow({
         <Badge variant="destructive" className="self-center">
           {m.schedule_status_overdue()}
         </Badge>
+      ) : null}
+      {time === 'end' && start ? (
+        <span className={cn('self-center', CARD_META)}>{start}</span>
       ) : null}
     </Tag>
   )
