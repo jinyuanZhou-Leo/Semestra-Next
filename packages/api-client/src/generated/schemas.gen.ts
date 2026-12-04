@@ -7128,7 +7128,7 @@ export const CourseResultUpdateInputBodySchema = {
                 }
             ],
             title: 'Final Override Percentage',
-            description: 'Final grade once known; wins over the calculated one. Null clears'
+            description: 'Final grade of a percentage course once known; wins over the calculated one. Null clears'
         },
         pass_fail_result: {
             anyOf: [
@@ -7172,7 +7172,7 @@ export const CourseResultUpdateInputBodySchema = {
                 }
             ],
             title: 'Target Points',
-            description: 'Goal in grade points, or null for the scale\'s maximum'
+            description: 'Goal of a percentage course in grade points, or null for the scale\'s maximum'
         },
         forecast_model: {
             anyOf: [
@@ -21452,7 +21452,7 @@ export const SimulateCourseInputBodySchema = {
                     type: 'null'
                 }
             ],
-            description: 'Goal; the course\'s own target when omitted'
+            description: 'Goal; the course\'s own target when omitted. A pass/fail course aims at its pass line and takes none'
         }
     },
     type: 'object',
@@ -22454,7 +22454,7 @@ export const SuggestInputBodySchema = {
                     type: 'null'
                 }
             ],
-            description: 'Goal; the course\'s own target when omitted'
+            description: 'Goal; the course\'s own target when omitted. A pass/fail course aims at its pass line and takes none'
         }
     },
     type: 'object',

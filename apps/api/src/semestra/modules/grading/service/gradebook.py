@@ -96,11 +96,9 @@ def build_summary(
     target_percentage: float | None,
 ) -> tuple[GradebookSummary, engine.CourseCalc]:
     pass_fail = course.basis == "pass_fail"
-    # A pass/fail course aims at its pass line, and its official result is the pass or fail
-    # itself, not a percentage.
+    # A pass/fail course's official result is the pass or fail itself, not a percentage; its
+    # target is its pass line (`course_target`).
     line = engine.pass_line(course, scale) if pass_fail else None
-    if line is not None:
-        target_percentage = engine.pass_target(scale, line)
     calc = engine.compute_course(
         course.items,
         target_percentage=target_percentage,
@@ -209,11 +207,25 @@ async def _load_course(ctx: Ctx, course_id: str) -> _CourseState:
     )
 
 
+def course_target(
+    state: _CourseState, course: engine.CourseInput, requested: GradeTarget | None
+) -> tuple[float, float | None]:
+    """(grade points, lowest percentage reaching them) a course aims at: the target asked for,
+    else the course's own. A pass/fail course aims at its pass line (M03 §3.9) and takes no
+    other: a target asked of it is refused, not left without effect."""
+    if course.basis != "pass_fail":
+        return _resolve_target(state.scale, state.default_target, requested)
+    if requested is not None:
+        raise AppError("grading.not_for_basis", 422, field="target", basis="pass_fail")
+    line = engine.pass_line(course, state.scale)
+    return state.default_target, engine.pass_target(state.scale, line)
+
+
 def _summary_for(
     state: _CourseState, items: tuple[engine.Item, ...], target: GradeTarget | None = None
 ) -> tuple[GradebookSummary, engine.CourseCalc]:
-    target_points, target_percentage = _resolve_target(state.scale, state.default_target, target)
     course = course_input(state.course, state.result, items)
+    target_points, target_percentage = course_target(state, course, target)
     return build_summary(
         course,
         state.scale,
@@ -253,12 +265,14 @@ async def get_gradebook(ctx: Ctx, course_id: str) -> Gradebook:
     )
 
 
-# The fields that only one way of grading uses, by the other way. A pass/fail course's own pass
-# line stays when it switches to percentages: it is a setting, shown again if it switches back.
+# The fields that only one way of grading uses, by the other way. Settings (a pass/fail course's
+# own pass line, a percentage course's target) stay when the course switches: shown again if it
+# switches back.
 _OTHER_BASIS_FIELDS: dict[str, tuple[str, ...]] = {
     "percentage": ("pass_fail_result", "pass_threshold"),
-    "pass_fail": ("final_override_percentage",),
+    "pass_fail": ("final_override_percentage", "target_points"),
 }
+_SETTINGS = frozenset({"pass_threshold", "target_points"})
 
 
 async def update_result(ctx: Ctx, inp: CourseResultUpdateInput) -> CourseResult:
@@ -279,7 +293,7 @@ async def update_result(ctx: Ctx, inp: CourseResultUpdateInput) -> CourseResult:
         # A final grade or result of the other way means nothing now; it must not come back
         # when the course switches back.
         for field in _OTHER_BASIS_FIELDS[basis]:
-            if field != "pass_threshold":
+            if field not in _SETTINGS:
                 setattr(row, field, None)
     for field in sorted(sent):
         setattr(row, field, getattr(inp, field))
@@ -323,9 +337,7 @@ async def simulate_course(ctx: Ctx, inp: SimulateCourseInput) -> SimulatedGradeb
     # What-if ignores the official grade: the question is what the marks would add up to.
     course = course_input(state.course, state.result, items)
     course = replace(course, final_override=None)
-    target_points, target_percentage = _resolve_target(
-        state.scale, state.default_target, inp.target
-    )
+    target_points, target_percentage = course_target(state, course, inp.target)
     summary, calc = build_summary(
         course,
         state.scale,
@@ -342,7 +354,8 @@ async def suggest_scores(ctx: Ctx, inp: SuggestInput) -> ScoreSuggestion:
     items = engine_items(state.rows)
     calc = engine.compute_course(items)
     _require_complete_weights(calc)
-    _, target_percentage = _resolve_target(state.scale, state.default_target, inp.target)
+    course = course_input(state.course, state.result, items)
+    _, target_percentage = course_target(state, course, inp.target)
     goal = 100.0 if target_percentage is None else target_percentage
     suggestion = engine.suggest_scores(items, goal)
     return ScoreSuggestion(
