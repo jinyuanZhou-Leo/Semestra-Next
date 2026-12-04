@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
+import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
 import type { FilesItemList, ItemOut } from '@semestra/api-client'
 import {
   Download,
@@ -243,7 +244,7 @@ export function CourseFiles({
         onMoved={clearSelection}
       >
         <div className="relative flex flex-col gap-3">
-          <div className="flex min-h-9 flex-wrap items-center gap-2">
+          <div className={PAGE_TOOLBAR}>
             <SelectionToolbar
               count={selecting ? selected.length : 0}
               countLabel={m.common_selected_count({ count: selected.length })}
@@ -291,7 +292,7 @@ export function CourseFiles({
               }
             >
               <div className="flex min-w-0 items-center gap-2">
-                <InputGroup className="w-64">
+                <InputGroup className={PAGE_SEARCH}>
                   <InputGroupInput
                     type="search"
                     aria-label={m.files_search()}
@@ -343,6 +344,7 @@ export function CourseFiles({
                   render={
                     <Button
                       variant="outline"
+                      size="sm"
                       disabled={organize.starting}
                       onClick={() => {
                         // What is under way (or waits for review) opens; otherwise it starts.
@@ -358,7 +360,7 @@ export function CourseFiles({
                 <TooltipContent>{m.files_organize_tooltip()}</TooltipContent>
               </Tooltip>
               <DropdownMenu>
-                <DropdownMenuTrigger render={<Button variant="outline" />}>
+                <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
                   <Plus aria-hidden />
                   {m.files_new()}
                 </DropdownMenuTrigger>
@@ -377,7 +379,7 @@ export function CourseFiles({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <Button onClick={pickFiles}>
+              <Button size="sm" onClick={pickFiles}>
                 <Upload aria-hidden />
                 {m.files_upload()}
               </Button>

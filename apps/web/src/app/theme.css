@@ -23,6 +23,8 @@
   /* A course's gradebook beside its summary: the table's fixed columns (~41rem), a title of at
      least 10rem, the 20rem summary with its gap and the page padding; narrower, the summary goes above the table. */
   --container-page-gradebook: 76rem;
+  /* A page's side column (lib/page.ts PAGE_SIDE; the tasks page's list sidebar). */
+  --spacing-page-side: 14rem;
 }
 
 @theme inline {

@@ -1,5 +1,6 @@
 import type { Course, FilesItemList, ItemOut } from '@semestra/api-client'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
+import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
 import type { UseQueryResult } from '@tanstack/react-query'
 import {
   type CellContext,
@@ -354,12 +355,12 @@ function CourseFolders({
 
   return (
     <div className="relative flex flex-col gap-3">
-      <div className="flex min-h-9 flex-wrap items-center gap-2">
-        <InputGroup className="w-64">
+      <div className={PAGE_TOOLBAR}>
+        <InputGroup className={PAGE_SEARCH}>
           <InputGroupInput
             type="search"
-            aria-label={m.files_search_term()}
-            placeholder={m.files_search_term()}
+            aria-label={m.files_search()}
+            placeholder={m.files_search()}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={clearOnEscape(search, () => setSearch(''))}
@@ -386,7 +387,12 @@ function CourseFolders({
             {/* Focusable while disabled, so the reason can be read from the keyboard too. */}
             <TooltipTrigger
               render={
-                <Button disabled focusableWhenDisabled className="aria-disabled:opacity-50" />
+                <Button
+                  size="sm"
+                  disabled
+                  focusableWhenDisabled
+                  className="aria-disabled:opacity-50"
+                />
               }
             >
               <Upload aria-hidden />

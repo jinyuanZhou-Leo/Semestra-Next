@@ -26,6 +26,7 @@ import { useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
+import { PAGE_HEADING, PAGE_TOOLBAR } from '@/lib/page'
 import { cn } from '@/lib/utils'
 import { useCourses } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
@@ -355,8 +356,14 @@ export default function TasksPage({ scope }: PageProps) {
           actions={actions}
         />
       )}
-      <section ref={listRef} className="flex min-w-0 flex-1 flex-col gap-3" aria-label={title}>
-        <div className="flex flex-wrap items-center justify-between gap-2 px-2">
+      {/* Rows pad their text by 8px for their hover, so the column reaches 8px past the content
+          edge on both sides and the toolbar pads by the same: text lines up with other pages. */}
+      <section
+        ref={listRef}
+        className="-mx-2 flex min-w-0 flex-1 flex-col gap-3"
+        aria-label={title}
+      >
+        <div className={cn(PAGE_TOOLBAR, 'justify-between px-2')}>
           {courseId ? (
             <ToggleGroup
               size="sm"
@@ -372,9 +379,7 @@ export default function TasksPage({ scope }: PageProps) {
             </ToggleGroup>
           ) : (
             <>
-              <h2 className="hidden truncate font-heading text-xl font-semibold tracking-tight @page-lg/main:block">
-                {title}
-              </h2>
+              <h2 className={cn(PAGE_HEADING, 'hidden truncate @page-lg/main:block')}>{title}</h2>
               <div className="min-w-0 @page-lg/main:hidden">
                 <TasksViewMenu
                   programId={programId}

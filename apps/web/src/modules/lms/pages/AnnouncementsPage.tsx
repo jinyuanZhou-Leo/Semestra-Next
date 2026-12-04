@@ -19,6 +19,7 @@ import { formatDateTime, formatStamp } from '@/lib/format'
 import { toastError } from '@/lib/errors'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
+import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
 import { cn } from '@/lib/utils'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { m } from '@/paraglide/messages'
@@ -156,45 +157,32 @@ export default function AnnouncementsPage({ scope }: PageProps) {
     )
   }
   return (
-    <div className={SPLIT}>
-      <div
-        className={cn(
-          'flex min-h-0 min-w-0 flex-col gap-3',
-          (open || gone) && 'hidden @page-lg/main:flex',
-        )}
-      >
-        <div className="flex items-center gap-2">
-          <InputGroup className="flex-1">
-            <InputGroupInput
-              type="search"
-              placeholder={m.lms_announcements_search()}
-              aria-label={m.lms_announcements_search()}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={clearOnEscape(query, () => setQuery(''))}
-            />
-            <InputGroupAddon>
-              <Search aria-hidden />
-            </InputGroupAddon>
-            <InputGroupAddon align="inline-end">
-              {query ? (
-                <InputGroupButton
-                  size="icon-xs"
-                  aria-label={m.common_search_clear()}
-                  onClick={(event) => clearSearch(event, () => setQuery(''))}
-                >
-                  <X aria-hidden />
-                </InputGroupButton>
-              ) : null}
-            </InputGroupAddon>
-          </InputGroup>
-          <div className="flex shrink-0 items-center gap-2">
-            <Switch id={flaggedId} checked={onlyFlagged} onCheckedChange={setOnlyFlagged} />
-            <Label htmlFor={flaggedId} className="font-normal whitespace-nowrap">
-              {m.lms_announcements_only_flagged()}
-            </Label>
-          </div>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className={cn(PAGE_TOOLBAR, (open || gone) && 'hidden @page-lg/main:flex')}>
+        <InputGroup className={PAGE_SEARCH}>
+          <InputGroupInput
+            type="search"
+            placeholder={m.lms_announcements_search()}
+            aria-label={m.lms_announcements_search()}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={clearOnEscape(query, () => setQuery(''))}
+          />
+          <InputGroupAddon>
+            <Search aria-hidden />
+          </InputGroupAddon>
+          <InputGroupAddon align="inline-end">
+            {query ? (
+              <InputGroupButton
+                size="icon-xs"
+                aria-label={m.common_search_clear()}
+                onClick={(event) => clearSearch(event, () => setQuery(''))}
+              >
+                <X aria-hidden />
+              </InputGroupButton>
+            ) : null}
+          </InputGroupAddon>
+        </InputGroup>
         {term ? (
           <CourseFilter
             courses={posts.courses}
@@ -202,85 +190,102 @@ export default function AnnouncementsPage({ scope }: PageProps) {
             onChange={(course) => go({ course: course === ALL ? undefined : course }, true)}
           />
         ) : null}
-        {shown.length === 0 ? (
-          <Empty className="rounded-2xl border border-solid border-border p-6">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <Switch id={flaggedId} checked={onlyFlagged} onCheckedChange={setOnlyFlagged} />
+          <Label htmlFor={flaggedId} className="font-normal whitespace-nowrap">
+            {m.lms_announcements_only_flagged()}
+          </Label>
+        </div>
+      </div>
+      <div className={SPLIT}>
+        <div
+          className={cn(
+            'flex min-h-0 min-w-0 flex-col gap-3',
+            (open || gone) && 'hidden @page-lg/main:flex',
+          )}
+        >
+          {shown.length === 0 ? (
+            <Empty className="rounded-2xl border border-solid border-border p-6">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <SearchX aria-hidden />
+                </EmptyMedia>
+                <EmptyTitle>{m.lms_announcements_no_match()}</EmptyTitle>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setQuery('')
+                    setOnlyFlagged(false)
+                    go({ course: undefined }, true)
+                  }}
+                >
+                  {m.common_clear_filters()}
+                </Button>
+              </EmptyContent>
+            </Empty>
+          ) : (
+            // The rounded frame clips the rows; the scrollbar floats inside it, off the corners.
+            <ScrollArea
+              className={cn('min-h-0 rounded-2xl border border-border', FRAMED_SCROLLBAR)}
+            >
+              <ItemGroup className="gap-0 has-data-[size=sm]:gap-0">
+                {shown.map((p) => (
+                  <PostRow
+                    key={keyOf(p)}
+                    post={p}
+                    withCourse={term}
+                    unread={p.item.unread}
+                    flagged={p.item.flagged ?? false}
+                    selected={p === open}
+                    now={now}
+                    onOpen={() => go({ post: keyOf(p) })}
+                  />
+                ))}
+              </ItemGroup>
+            </ScrollArea>
+          )}
+        </div>
+        {open ? (
+          <Reading
+            key={keyOf(open)}
+            post={open}
+            withCourse={term}
+            onBack={back}
+            onOpenPost={(key) => go({ post: key })}
+            display={display}
+            setDisplay={setDisplay}
+          />
+        ) : gone ? (
+          <div className="flex min-h-0 flex-col gap-4">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-ml-2 self-start @page-lg/main:hidden"
+              onClick={back}
+            >
+              <ArrowLeft aria-hidden />
+              {m.lms_announcements_back()}
+            </Button>
+            <Deleted
+              courseId={search.post?.split(':')[0] ?? ''}
+              className="rounded-2xl border border-solid border-border"
+            />
+          </div>
+        ) : (
+          <Empty className="hidden rounded-2xl border border-solid border-border @page-lg/main:flex">
             <EmptyHeader>
               <EmptyMedia variant="icon">
-                <SearchX aria-hidden />
+                <Megaphone aria-hidden />
               </EmptyMedia>
-              <EmptyTitle>{m.lms_announcements_no_match()}</EmptyTitle>
+              <EmptyTitle>{m.lms_announcements_pick()}</EmptyTitle>
+              <EmptyDescription>{m.lms_announcements_pick_description()}</EmptyDescription>
             </EmptyHeader>
-            <EmptyContent>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setQuery('')
-                  setOnlyFlagged(false)
-                  go({ course: undefined }, true)
-                }}
-              >
-                {m.common_clear_filters()}
-              </Button>
-            </EmptyContent>
           </Empty>
-        ) : (
-          // The rounded frame clips the rows; the scrollbar floats inside it, off the corners.
-          <ScrollArea className={cn('min-h-0 rounded-2xl border border-border', FRAMED_SCROLLBAR)}>
-            <ItemGroup className="gap-0 has-data-[size=sm]:gap-0">
-              {shown.map((p) => (
-                <PostRow
-                  key={keyOf(p)}
-                  post={p}
-                  withCourse={term}
-                  unread={p.item.unread}
-                  flagged={p.item.flagged ?? false}
-                  selected={p === open}
-                  now={now}
-                  onOpen={() => go({ post: keyOf(p) })}
-                />
-              ))}
-            </ItemGroup>
-          </ScrollArea>
         )}
       </div>
-      {open ? (
-        <Reading
-          key={keyOf(open)}
-          post={open}
-          withCourse={term}
-          onBack={back}
-          onOpenPost={(key) => go({ post: key })}
-          display={display}
-          setDisplay={setDisplay}
-        />
-      ) : gone ? (
-        <div className="flex min-h-0 flex-col gap-4">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-ml-2 self-start @page-lg/main:hidden"
-            onClick={back}
-          >
-            <ArrowLeft aria-hidden />
-            {m.lms_announcements_back()}
-          </Button>
-          <Deleted
-            courseId={search.post?.split(':')[0] ?? ''}
-            className="rounded-2xl border border-solid border-border"
-          />
-        </div>
-      ) : (
-        <Empty className="hidden rounded-2xl border border-solid border-border @page-lg/main:flex">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Megaphone aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle>{m.lms_announcements_pick()}</EmptyTitle>
-            <EmptyDescription>{m.lms_announcements_pick_description()}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      )}
     </div>
   )
 }
@@ -301,7 +306,7 @@ function CourseFilter({
   const picked = courses.find((c) => c.id === value)
   return (
     <Select items={items} value={value} onValueChange={(v) => onChange(v ?? ALL)}>
-      <SelectTrigger className="w-full" aria-label={m.lms_announcements_course_filter()}>
+      <SelectTrigger size="sm" className="w-44" aria-label={m.lms_announcements_course_filter()}>
         <SelectValue>
           {picked ? <CourseName course={picked} /> : m.lms_announcements_all_courses()}
         </SelectValue>
@@ -507,13 +512,19 @@ function Deleted({ courseId, className }: { courseId: string; className?: string
   )
 }
 
+/** The page's shape while it loads: the toolbar row, then the list, so neither moves after. */
 function ListSkeleton() {
   return (
-    <div className={SPLIT}>
-      <div className="space-y-2">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <Skeleton key={i} className="h-16 w-full" />
-        ))}
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className={PAGE_TOOLBAR}>
+        <Skeleton className={PAGE_SEARCH} />
+      </div>
+      <div className={SPLIT}>
+        <div className="space-y-2">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-16 w-full" />
+          ))}
+        </div>
       </div>
     </div>
   )

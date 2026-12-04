@@ -20,6 +20,7 @@ import { useExtensions } from '@/app/registry'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ImportSourceItems } from '@/components/ImportSourceItems'
 import { useDialogTarget } from '@/lib/dialog-target'
+import { PAGE_HEADING } from '@/lib/page'
 import { toastError } from '@/lib/errors'
 import { useCourse, useTerms } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
@@ -434,7 +435,7 @@ function SectionHeader({
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
       <div className="min-w-0">
-        <h3 id={id} className="font-heading text-base font-medium">
+        <h3 id={id} className={PAGE_HEADING}>
           {title}
         </h3>
         <p className="text-sm text-muted-foreground">{description}</p>

@@ -85,7 +85,18 @@ export default defineModule({
 - 业务数据（不属于设置的行，如打卡记录）走自己的 capability，用生成的 `@semestra/api-client`，不要手写 `fetch`。查询 key 由生成客户端决定，失效时用对象子集匹配。
 - 记忆性界面状态（折叠、上次选择、计时状态）用 `useUiPref('<前缀>.<名称>', 默认值)`，不要放设置里，也不要直接用 `localStorage`。
 
-### 3.3 样式与可访问性
+### 3.3 页面组件
+
+- Page 收到 `{ scope }`。页头（标题和标签）和页面四周的留白由宿主画，组件直接从内容开始：不要再写自己的标题，也不要加外层内边距。
+- 正文的样式和其他页面保持一致，用 `@/lib/page` 的类常量，不要自己挑尺寸：
+  - `PAGE_TOOLBAR`：页头下方的工具栏。左边是视图和搜索，右边（`ml-auto`）是本页的按钮，最多一个主按钮；控件都用 `size="sm"`（32px）。
+  - `PAGE_SEARCH`：工具栏里的搜索框。
+  - `PAGE_SIDE`：内容旁边放导航或筛选的侧栏。列表加阅读区的分栏不算侧栏，列表是内容的一半。
+  - `PAGE_HEADING`：内容里的标题（选中的列表、分区）。
+- 带悬停背景的行会给文字留 8px 内边距，列表要向外伸出同样的距离（`-mx-2`），文字才和工具栏、标题对齐。
+- 按内容区宽度排版，不按窗口宽度：用 `@page-lg/main:` 这类容器断点，因为侧边栏和 Sem 面板会挤占页面。
+
+### 3.4 样式与可访问性
 
 - 只用令牌：`bg-primary`、`text-muted-foreground`；课程/学科色用 `subjectColor`。不要写 `oklch(...)` 或 `sky-500`。
 - 控件用 `@/ui/` 里的 shadcn 组件（Button、Input、Textarea、Checkbox、Switch、RadioGroup、Select…），不要手写 `<input>`、`<button>` 样式；新组件用 shadcn CLI 安装，不要手改 `src/ui/`。表格用 TanStack Table。

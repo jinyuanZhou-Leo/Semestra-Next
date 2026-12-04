@@ -31,6 +31,7 @@ import { type CSSProperties, type ReactNode, useState } from 'react'
 import { useUiPref } from '@/app/ui-pref'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
+import { PAGE_HEADING } from '@/lib/page'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { useTerms } from '@/modules/academics/queries'
 import { cn } from '@/lib/utils'
@@ -384,7 +385,8 @@ export function TaskListsColumn({
           'h-auto max-h-[calc(100dvh-8rem)] flex-none bg-transparent text-foreground',
           className,
         )}
-        style={{ '--sidebar-width': '14rem' } as CSSProperties}
+        // As wide as a page's side column (PAGE_SIDE).
+        style={{ '--sidebar-width': 'var(--spacing-page-side)' } as CSSProperties}
       >
         <nav aria-label={m.tasks_lists()} className="flex min-h-0 flex-1 flex-col">
           <SidebarContent className="gap-0">
@@ -555,7 +557,7 @@ export function TasksViewMenu({
         <DropdownMenuTrigger
           render={<Button variant="ghost" className="-ml-2 h-auto min-w-0 gap-1 px-2 py-1" />}
         >
-          <h2 className="truncate font-heading text-xl font-semibold tracking-tight">{title}</h2>
+          <h2 className={cn(PAGE_HEADING, 'truncate')}>{title}</h2>
           <ChevronDown aria-hidden className="text-muted-foreground" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-60">
