@@ -136,9 +136,11 @@ test('a card opens a details dialog that lists what the plugin adds and installs
   expect(within(dialog).getByText('Cards')).toBeInTheDocument()
   await user.click(within(dialog).getByRole('button', { name: 'Install' }))
   await waitFor(() => expect(calls).toEqual(['install template']))
+  // Installed, the dialog offers "Uninstall" at its bottom, not a menu beside the close button.
+  expect(await within(dialog).findByRole('button', { name: 'Uninstall' })).toBeInTheDocument()
   expect(
-    await within(dialog).findByRole('button', { name: 'More actions for Module template' }),
-  ).toBeInTheDocument()
+    within(dialog).queryByRole('button', { name: 'More actions for Module template' }),
+  ).not.toBeInTheDocument()
 })
 
 test('uninstalling from a card asks first and can delete the data', async () => {
@@ -196,8 +198,7 @@ test('uninstalling from the details dialog keeps it open and drops the plugin se
   await user.click(await screen.findByRole('button', { name: 'Module template' }))
   const dialog = await screen.findByRole('dialog')
   expect(await within(dialog).findByText('Compact task list')).toBeInTheDocument()
-  await user.click(within(dialog).getByRole('button', { name: 'More actions for Module template' }))
-  await user.click(await screen.findByRole('menuitem', { name: 'Uninstall' }))
+  await user.click(within(dialog).getByRole('button', { name: 'Uninstall' }))
   const confirm = await screen.findByRole('alertdialog')
   await user.click(within(confirm).getByRole('button', { name: 'Uninstall' }))
   await waitFor(() => expect(calls).toEqual(['uninstall template purge=false']))
@@ -227,19 +228,10 @@ test('Esc on the uninstall confirmation closes only the confirmation', async () 
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: 'abacus' }))
   const dialog = await screen.findByRole('dialog')
-  await user.click(within(dialog).getByRole('button', { name: 'More actions for abacus' }))
-  await user.click(await screen.findByRole('menuitem', { name: 'Uninstall' }))
+  await user.click(within(dialog).getByRole('button', { name: 'Uninstall' }))
   await screen.findByRole('alertdialog')
   // Esc before focus has moved into the confirmation (it moves a frame later; CI is often slower).
-  // Focus on the menu button shows its tooltip, which the first Esc closes; the second closes the
-  // confirmation. Neither closes the details dialog.
-  within(dialog).getByRole('button', { name: 'More actions for abacus', hidden: true }).focus()
-  // The tooltip opens a moment after the focus: Esc before it shows would close the confirmation
-  // first and the details dialog second, so wait for it, and for the first Esc to close it.
-  const tooltip = () => document.querySelector('[data-slot="tooltip-content"]')
-  await waitFor(() => expect(tooltip()).not.toBeNull())
-  await user.keyboard('{Escape}')
-  await waitFor(() => expect(tooltip()).toBeNull())
+  within(dialog).getByRole('button', { name: 'Uninstall', hidden: true }).focus()
   await user.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   expect(screen.getByRole('dialog')).toBe(dialog)
