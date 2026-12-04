@@ -2,7 +2,7 @@ import { formatStamp } from '@/lib/format'
 import { Link } from '@tanstack/react-router'
 import { CircleAlert, Flag, Megaphone } from 'lucide-react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
-import { CARD_DOT, CARD_META, CARD_ROW } from '@/app/board/card-ui'
+import { CARD_DOT, CARD_LIST, CARD_META, CARD_ROW } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { useNow } from '@/hooks/use-now'
 import { courseColor, courseLabel } from '@/modules/academics/color'
@@ -50,7 +50,7 @@ export default function AnnouncementsCard({ scope, size }: CardProps) {
     )
   }
   return (
-    <ul className="-mx-2 flex h-full scroll-fade flex-col overflow-y-auto px-2">
+    <ul className={CARD_LIST}>
       {rows.map(({ item, course }) => (
         <li key={`${course.id}:${item.external_id}`}>
           <Link to={announcementPath(scope, course.id, item.external_id)} className={CARD_ROW}>

@@ -1,6 +1,6 @@
 import { CalendarCheck, MapPin } from 'lucide-react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
-import { CARD_VALUE } from '@/app/board/card-ui'
+import { CardStat } from '@/app/board/CardStat'
 import type { CardProps } from '@/app/extensions'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
@@ -60,32 +60,48 @@ export default function NextCard({ scope }: CardProps) {
       type="button"
       onClick={open}
       disabled={!open}
-      className="-mx-2 -my-1 flex h-full min-w-0 flex-col rounded-xl px-2 py-1 text-left transition-colors enabled:hover:bg-muted/50"
+      className="-mx-2 -my-1 h-full min-w-0 rounded-lg px-2 py-1 text-left transition-colors enabled:hover:bg-muted/50"
     >
-      <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span className="truncate">
-          {until <= 0 ? m.schedule_next_in_progress() : m.schedule_card_next()}
-        </span>
-        {until <= 0 ? null : (
-          <span className={cn('shrink-0', until < SOON && 'font-medium text-primary')}>
-            {countdown(next.start_at, now)}
+      <CardStat
+        label={
+          <span className="flex justify-between gap-2">
+            <span className="truncate">
+              {until <= 0 ? m.schedule_next_in_progress() : m.schedule_card_next()}
+            </span>
+            {until <= 0 ? null : (
+              <span className={cn('shrink-0', until < SOON && 'font-medium text-primary')}>
+                {countdown(next.start_at, now)}
+              </span>
+            )}
           </span>
-        )}
-      </span>
-      <span className="mt-1 flex items-baseline gap-1.5 whitespace-nowrap">
-        <span className={CARD_VALUE}>{from}</span>
-        {to ? <span className="truncate text-xs text-muted-foreground">– {to}</span> : null}
-      </span>
-      <span className="truncate text-sm">
-        {day === todayIn(tz) ? m.schedule_today() : dayLabel(day)}
-        {next.type_code ? <span className="text-muted-foreground"> · {next.type_code}</span> : null}
-      </span>
-      {next.location ? (
-        <span className="mt-auto flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <MapPin aria-hidden className="size-3 shrink-0" />
-          <span className="truncate">{next.location}</span>
-        </span>
-      ) : null}
+        }
+        value={
+          <span className="flex items-baseline gap-1.5 whitespace-nowrap">
+            {from}
+            {to ? (
+              <span className="truncate font-sans text-xs font-normal text-muted-foreground">
+                – {to}
+              </span>
+            ) : null}
+          </span>
+        }
+        footer={
+          <>
+            <p className="truncate text-foreground">
+              {day === todayIn(tz) ? m.schedule_today() : dayLabel(day)}
+              {next.type_code ? (
+                <span className="text-muted-foreground"> · {next.type_code}</span>
+              ) : null}
+            </p>
+            {next.location ? (
+              <p className="flex min-w-0 items-center gap-1">
+                <MapPin aria-hidden className="size-3 shrink-0" />
+                <span className="truncate">{next.location}</span>
+              </p>
+            ) : null}
+          </>
+        }
+      />
     </button>
   )
 }

@@ -74,7 +74,11 @@ export default defineModule({
 - s 尺寸下宿主会隐藏标题行，把整张卡片留给内容（编辑 Board 时标题会回来），所以内容的第一行要能说明这是什么：计数器的名称、时钟的城市、"专注"。只有内容做不到时才设 `keepTitleWhenSmall`。
 - 本身就是一块表面的卡片（便签）设 `bleed`：宿主去掉内边距和所有尺寸的标题行，背景由卡片自己画。
 - `headerActions` 和设置按钮一起放在右上角，指针移到卡片上或焦点在卡片内时出现（触屏上一直显示），插件不要自己控制显隐。
-- 可能放不下的列表用 `overflow-y-auto scroll-fade`：还有内容的那一侧会渐隐，用户能看出可以滚动。
+- 内容的样式和其他卡片保持一致，用 `@/app/board/card-ui` 的类常量和 `@/app/board/CardStat`，不要自己挑字号和尺寸：
+  - 数字或时间做主角时用 `CardStat`：左上标签，中间大号数字（`CARD_VALUE`），细节或按钮在底部。
+  - 列表的容器用 `CARD_LIST`（已含 `scroll-fade`，放不下时还有内容的一侧会渐隐），每行用 `CARD_ROW`（32px，无分隔线），行尾的日期或数量用 `CARD_META`。
+  - 进度环用 `CARD_RING[size]` 和 `CARD_RING_STROKE`，同尺寸的卡片环一样大。
+  - 不用状态徽章；新建按钮放进 `headerActions`。
 - 修改设置用 `useCardSettings(instanceId, settings, delayMs)`：本地立即生效，延迟后保存，失败回滚并给出 `status`。计数器 300ms，便签 800ms。
 - 不要自绘卡片外框，也不要自己加内边距；外框之内的留白由宿主决定。
 - 主数据还是 `undefined` 时返回 `<CardSkeleton />`（`@/app/board`），不要返回 `null`、自己画转圈或先显示空状态。它是一个填满正文的圆角矩形，不改变卡片高度，150 ms 后才淡入；卡片代码加载时宿主也显示同一个骨架。

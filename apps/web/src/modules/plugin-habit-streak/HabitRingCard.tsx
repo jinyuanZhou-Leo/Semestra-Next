@@ -120,16 +120,13 @@ export default function HabitRingCard({
     )
   }
 
-  // The streak is what the card is about: a large number under the habit's name (the S card rule).
+  // The streak is what the card is about: a large number under the habit's name, as on number cards.
   const summary = (
     <div className="min-w-0">
       <p className={CARD_LABEL}>{name}</p>
-      <p className="mt-1 flex items-baseline gap-1 text-sm text-muted-foreground">
-        <span className="shrink-0">{m.habit_streak_prefix()}</span>
-        <span className={cn('text-foreground', CARD_VALUE)}>{stats.current_streak}</span>
-        <span className="truncate">
-          {weekly ? m.habit_streak_unit_weeks() : m.habit_streak_unit_days()}
-        </span>
+      <p className={cn('mt-1', CARD_VALUE)}>{stats.current_streak}</p>
+      <p className="truncate text-xs text-muted-foreground">
+        {weekly ? m.habit_streak_caption_weeks() : m.habit_streak_caption_days()}
       </p>
       <p className="truncate text-xs text-muted-foreground">{detail}</p>
       {fit === 'l' ? (

@@ -1,5 +1,6 @@
 import { Pause, Play, RotateCcw, SkipForward } from 'lucide-react'
-import { CARD_LABEL, CARD_RING, CARD_RING_STROKE, CARD_VALUE } from '@/app/board/card-ui'
+import { CARD_RING, CARD_RING_STROKE } from '@/app/board/card-ui'
+import { CardStat } from '@/app/board/CardStat'
 import type { CardProps } from '@/app/extensions'
 import { courseLabel } from '@/modules/academics/color'
 import { useCourses } from '@/modules/academics/queries'
@@ -97,19 +98,15 @@ export default function PomodoroCard({
 
   if (size === 's') {
     return (
-      <div className="flex h-full flex-col justify-between gap-1">
-        <div>
-          <p className={CARD_LABEL}>{modeLabel(state.mode)}</p>
-          <span
-            role="timer"
-            aria-label={`${modeLabel(state.mode)} ${clock}`}
-            className={cn('mt-1 block', CARD_VALUE)}
-          >
+      <CardStat
+        label={modeLabel(state.mode)}
+        value={
+          <span role="timer" aria-label={`${modeLabel(state.mode)} ${clock}`}>
             {clock}
           </span>
-        </div>
-        {controls}
-      </div>
+        }
+        footer={controls}
+      />
     )
   }
 

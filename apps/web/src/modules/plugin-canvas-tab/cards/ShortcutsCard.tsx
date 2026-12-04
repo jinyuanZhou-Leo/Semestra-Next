@@ -4,7 +4,7 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { CircleAlert } from 'lucide-react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
-import { CARD_DOT } from '@/app/board/card-ui'
+import { CARD_DOT, CARD_LIST, CARD_ROW } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { coursesOfTerm } from '@/modules/academics/queries'
@@ -106,17 +106,14 @@ function TermShortcuts({ scope }: CardProps) {
   if (!links.data || !courses.data) return <LoadFailed />
   if (rows.length === 0) return <Unlinked term />
   return (
-    <ul className="flex min-h-0 flex-1 scroll-fade flex-col gap-0.5 overflow-y-auto">
+    <ul className={cn(CARD_LIST, 'gap-0.5')}>
       {rows.map((course, index) => {
         const menu = overviews[index]
         const entries = menu?.data ? natives(menu.data) : null
         const unread = unreadOf(unreadCounts, course.id) > 0
         return (
-          <li key={course.id} className="flex h-9 shrink-0 items-center gap-2">
-            <Link
-              to={placePath(programId, course.id)}
-              className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 text-sm transition-colors hover:bg-muted/50"
-            >
+          <li key={course.id} className="flex shrink-0 items-center gap-2 pr-2">
+            <Link to={placePath(programId, course.id)} className={cn(CARD_ROW, 'flex-1')}>
               <span
                 aria-hidden
                 className={CARD_DOT}

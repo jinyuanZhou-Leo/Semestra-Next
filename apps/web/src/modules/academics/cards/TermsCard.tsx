@@ -5,7 +5,7 @@ import { HistoryLink } from '@/components/HistoryLink'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { CARD_META } from '@/app/board/card-ui'
+import { CARD_LIST, CARD_META, CARD_ROW_HOVER } from '@/app/board/card-ui'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { termPath } from '../paths'
 import { useTerms } from '../queries'
@@ -19,7 +19,7 @@ export default function TermsCard({ scope }: CardProps) {
   if (!terms) return <CardSkeleton />
   return (
     <div className="flex h-full flex-col">
-      <ol className="-mx-2 flex min-h-0 flex-1 scroll-fade flex-col gap-0.5 overflow-y-auto px-2">
+      <ol className={cn(CARD_LIST, 'gap-0.5')}>
         {terms.length === 0 ? (
           <li className="flex flex-1 flex-col">
             <Empty className="border-0 p-0">
@@ -37,8 +37,9 @@ export default function TermsCard({ scope }: CardProps) {
             <HistoryLink
               href={termPath(programId, term.id)}
               className={cn(
-                '-mx-2 flex items-stretch gap-3 rounded-lg px-2 transition-colors',
-                term.is_current ? 'bg-primary/10 hover:bg-primary/15' : 'hover:bg-muted/50',
+                'flex items-stretch gap-3 px-2',
+                CARD_ROW_HOVER,
+                term.is_current && 'bg-primary/10 hover:bg-primary/15',
               )}
             >
               <span

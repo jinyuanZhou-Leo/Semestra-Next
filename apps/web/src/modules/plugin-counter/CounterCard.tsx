@@ -1,6 +1,7 @@
 import { Minus, Plus } from 'lucide-react'
 import { useEffect } from 'react'
-import { CARD_LABEL, CARD_RING, CARD_RING_STROKE, CARD_VALUE } from '@/app/board/card-ui'
+import { CARD_RING, CARD_RING_STROKE } from '@/app/board/card-ui'
+import { CardStat } from '@/app/board/CardStat'
 import type { CardProps } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -52,7 +53,7 @@ export default function CounterCard({ instanceId, size, settings }: CardProps<Co
     <output
       aria-live="polite"
       aria-label={m.counter_value({ label, value: count })}
-      className={showRing ? 'font-heading text-2xl font-semibold tabular-nums' : CARD_VALUE}
+      className={showRing ? 'font-heading text-2xl font-semibold tabular-nums' : undefined}
     >
       {count}
     </output>
@@ -73,17 +74,5 @@ export default function CounterCard({ instanceId, size, settings }: CardProps<Co
       </div>
     )
   }
-  return (
-    <div className="flex h-full flex-col justify-between gap-1">
-      <div className="flex min-w-0 flex-col gap-1">
-        {showLabel ? (
-          <p className={CARD_LABEL} title={label}>
-            {label}
-          </p>
-        ) : null}
-        {number}
-      </div>
-      {controls}
-    </div>
-  )
+  return <CardStat label={showLabel ? label : undefined} value={number} footer={controls} />
 }

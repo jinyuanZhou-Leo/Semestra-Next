@@ -49,7 +49,7 @@ export default function TodayCard({ scope, size }: CardProps) {
           <span className="shrink-0 text-muted-foreground">{countdown(next.start_at, now)}</span>
         </p>
       ) : null}
-      <ScrollArea className="scroll-area-fade min-h-0 flex-1">
+      <ScrollArea className="scroll-area-fade -mx-2 min-h-0 flex-1">
         <ol className="py-2">
           {items.map((o, i) => (
             <li key={o.id} className="relative">

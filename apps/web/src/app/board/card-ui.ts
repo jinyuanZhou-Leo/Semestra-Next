@@ -6,9 +6,18 @@ import type { CardSize } from '../extensions'
  * size, so cards side by side line up and read the same way.
  */
 
-/** One row of a list in a card: 32px high, the hover reaching the card's padding. */
+/**
+ * A list in a card. It reaches into the card's padding so its rows' hover and highlight do too,
+ * while the rows' own `px-2` keeps their text on the card's content edge.
+ */
+export const CARD_LIST = '-mx-2 flex min-h-0 flex-1 scroll-fade flex-col overflow-y-auto'
+
+/** One row of a `CARD_LIST`: 32px high, no dividers. Rows of two lines keep the padding and hover. */
 export const CARD_ROW =
-  '-mx-2 flex h-8 min-w-0 shrink-0 items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors hover:bg-muted/50'
+  'flex h-8 w-full min-w-0 shrink-0 items-center gap-2 rounded-lg px-2 py-0 text-left text-sm transition-colors hover:bg-muted/50'
+
+/** The hover and corners of a card row, for rows that set their own height (two lines, tables). */
+export const CARD_ROW_HOVER = 'rounded-lg transition-colors hover:bg-muted/50'
 
 /** A row's trailing detail (a date, a count): small, muted, never wrapping. */
 export const CARD_META =
