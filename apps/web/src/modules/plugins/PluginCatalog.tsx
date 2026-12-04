@@ -29,7 +29,14 @@ import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/ui/dialog'
 import { DropdownMenuItem } from '@/ui/dropdown-menu'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Field, FieldContent, FieldDescription, FieldLabel } from '@/ui/field'
@@ -128,7 +135,8 @@ type ActionProps = {
 }
 
 /**
- * "Install" for a plugin that is not installed; the "⋯" menu with "Uninstall" for one that is.
+ * "Install" for a plugin that is not installed; the "⋯" menu with "Uninstall" for one that is
+ * (on a card: the details put "Uninstall" at the bottom instead).
  * While a change runs, a spinner takes the place of the icon so the control keeps its width.
  */
 function PluginAction({ entry, pending, onInstall, onUninstall }: ActionProps) {
@@ -261,7 +269,7 @@ function PluginDetails(props: ActionProps) {
               {m.plugins_version({ version: plugin.version })}
             </DialogDescription>
           </div>
-          <PluginAction {...props} />
+          {plugin.installed ? null : <PluginAction {...props} />}
         </div>
       </DialogHeader>
       <ScrollArea>
@@ -283,6 +291,14 @@ function PluginDetails(props: ActionProps) {
           ) : null}
         </div>
       </ScrollArea>
+      {plugin.installed ? (
+        <DialogFooter className="sm:justify-start">
+          <Button variant="destructive" disabled={props.pending} onClick={props.onUninstall}>
+            {props.pending ? <Spinner aria-hidden /> : <Trash2 aria-hidden />}
+            {m.plugins_uninstall()}
+          </Button>
+        </DialogFooter>
+      ) : null}
     </>
   )
 }
