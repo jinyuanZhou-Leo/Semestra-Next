@@ -512,13 +512,19 @@ function Deleted({ courseId, className }: { courseId: string; className?: string
   )
 }
 
+/** The page's shape while it loads: the toolbar row, then the list, so neither moves after. */
 function ListSkeleton() {
   return (
-    <div className={SPLIT}>
-      <div className="space-y-2">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <Skeleton key={i} className="h-16 w-full" />
-        ))}
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className={PAGE_TOOLBAR}>
+        <Skeleton className={PAGE_SEARCH} />
+      </div>
+      <div className={SPLIT}>
+        <div className="space-y-2">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-16 w-full" />
+          ))}
+        </div>
       </div>
     </div>
   )

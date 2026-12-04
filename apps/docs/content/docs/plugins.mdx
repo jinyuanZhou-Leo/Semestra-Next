@@ -139,7 +139,25 @@ export default defineModule({
 - Remembered UI state (collapsed, last choice, timer state) uses
   `useUiPref('<prefix>.<name>', default)`, not settings and not `localStorage` directly.
 
-### 3.3 Styling and accessibility
+### 3.3 Page components
+
+- A Page gets `{ scope }`. The host draws the page header (title and tabs) and the padding around
+  the page, so the component starts with its content: no title of its own, no outer padding.
+- Keep the body in line with other pages: use the class names in `@/lib/page` instead of
+  choosing your own sizes:
+  - `PAGE_TOOLBAR` for the row under the header: views and search on the left, the page's
+    buttons on the right (`ml-auto`), at most one of them primary. Its controls are
+    `size="sm"` (32px).
+  - `PAGE_SEARCH` for the search field in that row.
+  - `PAGE_SIDE` for a column beside the content that holds navigation or filters. A list beside a
+    reader is not a side column; it is half of the content.
+  - `PAGE_HEADING` for a heading inside the content (the selected list, a section).
+- Rows with a hover background pad their text by 8px; pull the list out by the same amount
+  (`-mx-2`) so the text lines up with the toolbar and headings.
+- Lay out by the width of the content area, not the window: use container breakpoints such as
+  `@page-lg/main:`, because the sidebar and Sem panel take room from the page.
+
+### 3.4 Styling and accessibility
 
 - Use tokens only: `bg-primary`, `text-muted-foreground`; course and subject colors through
   `subjectColor`. No `oklch(...)` or `sky-500`.

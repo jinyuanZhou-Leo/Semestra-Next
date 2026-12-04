@@ -12,8 +12,12 @@ export const PAGE_TOOLBAR = 'flex min-h-8 flex-wrap items-center gap-2'
 /** The search field in a page toolbar, as tall as the toolbar's buttons. */
 export const PAGE_SEARCH = 'h-8 w-64'
 
-/** A column beside the page's content for navigation or filters (lists, calendars to show). */
-export const PAGE_SIDE = 'w-56 shrink-0'
+/**
+ * A column beside the page's content for navigation or filters (lists, calendars to show). Its
+ * width is the theme's `--spacing-page-side`, which a sidebar inside it can take as its own width.
+ * A list beside a reader (announcements) is not a side column: it is half of the content.
+ */
+export const PAGE_SIDE = 'w-page-side shrink-0'
 
 /** A heading inside the page's content (the selected list, the week shown, a section). */
 export const PAGE_HEADING = 'font-heading text-base font-medium'

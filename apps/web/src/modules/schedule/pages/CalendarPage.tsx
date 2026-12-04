@@ -40,7 +40,7 @@ import { type CalendarSourceContribution, type PageProps, preload } from '@/app/
 import { useCalendarSources } from '@/app/registry'
 import { useUiPref } from '@/app/ui-pref'
 import { useDialogTarget } from '@/lib/dialog-target'
-import { PAGE_HEADING, PAGE_SIDE } from '@/lib/page'
+import { PAGE_HEADING, PAGE_SIDE, PAGE_TOOLBAR } from '@/lib/page'
 import { toastError } from '@/lib/errors'
 import { firstDayOfWeek, getFormatPreferences, intl } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -547,7 +547,7 @@ function TermCalendar({
     <div className="flex gap-6">
       <aside className={cn(PAGE_SIDE, 'hidden @page-lg/main:block')}>{filterPanel}</aside>
       <div className="min-w-0 flex-1 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={PAGE_TOOLBAR}>
           <Sheet>
             <SheetTrigger
               render={

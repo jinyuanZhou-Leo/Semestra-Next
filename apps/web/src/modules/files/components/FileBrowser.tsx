@@ -44,7 +44,7 @@ export function SortMenu() {
   const label = SORT_FIELDS.find(([id]) => id === current?.id)?.[1]() ?? m.files_name()
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="outline" />}>
+      <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
         {current?.desc ? <ArrowDown aria-hidden /> : <ArrowUp aria-hidden />}
         {label}
       </DropdownMenuTrigger>

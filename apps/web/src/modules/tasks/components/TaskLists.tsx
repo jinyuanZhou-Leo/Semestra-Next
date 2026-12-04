@@ -385,8 +385,8 @@ export function TaskListsColumn({
           'h-auto max-h-[calc(100dvh-8rem)] flex-none bg-transparent text-foreground',
           className,
         )}
-        // The width of a page's side column (PAGE_SIDE, 14rem).
-        style={{ '--sidebar-width': '14rem' } as CSSProperties}
+        // As wide as a page's side column (PAGE_SIDE).
+        style={{ '--sidebar-width': 'var(--spacing-page-side)' } as CSSProperties}
       >
         <nav aria-label={m.tasks_lists()} className="flex min-h-0 flex-1 flex-col">
           <SidebarContent className="gap-0">
