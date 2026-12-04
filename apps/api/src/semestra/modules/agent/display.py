@@ -148,15 +148,37 @@ def _is_id(key: str) -> bool:
     return key not in _CATALOG and (key in ("id", "fields") or key.endswith(("_id", "_ids")))
 
 
-async def _shown(ctx: Ctx, capability: str, value: Any, args: dict[str, Any]) -> Any:
+# Bookkeeping of where a record came from (an importer's name), never shown.
+_BOOKKEEPING = ("source_kind",)
+
+
+async def _shown(
+    ctx: Ctx,
+    capability: str,
+    value: Any,
+    args: dict[str, Any],
+    per_row: frozenset[str] = frozenset(),
+    named: set[str] | None = None,
+) -> Any:
     """An argument's value as people read it: without ids (the card names them in `target`),
     `*_ref` values by name (`course: APS105`) and internal refs left out; None when nothing is
-    left (an object that only held ids and its `kind`)."""
+    left (an object that only held ids and its `kind`).
+
+    In a list of records, an id that differs between them (each task's course) is named on its
+    own record instead (`course: APS105`); the names shown that way go into `named`."""
     if isinstance(value, dict):
         kept: dict[str, Any] = {}
         for k, v in value.items():  # pyright: ignore[reportUnknownVariableType]
             key = str(k)  # pyright: ignore[reportUnknownArgumentType]
-            if _is_id(key):
+            if key in per_row and isinstance(v, str):
+                field = key.removesuffix("_id")
+                found = await _name_of(ctx, capability, field, v, args)
+                if found:
+                    kept[field] = found
+                    if named is not None:
+                        named.add(found)
+                continue
+            if _is_id(key) or key in _BOOKKEEPING:
                 continue
             if key.endswith("_ref"):
                 ref = _ref(v)
@@ -165,12 +187,17 @@ async def _shown(ctx: Ctx, capability: str, value: Any, args: dict[str, Any]) ->
                 if found:
                     kept[key.removesuffix("_ref")] = found
                 continue
-            shown = await _shown(ctx, capability, v, args)
+            shown = await _shown(ctx, capability, v, args, named=named)
             if shown is not None:
                 kept[key] = shown
         return kept if set(kept) - {"kind"} else None
     if isinstance(value, list):
-        items = [await _shown(ctx, capability, v, args) for v in value]  # pyright: ignore[reportUnknownVariableType]
+        records = [v for v in value if isinstance(v, dict)]  # pyright: ignore[reportUnknownVariableType]
+        keys = {str(k) for r in records for k in r if str(k).endswith("_id")}  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+        differ = frozenset(
+            k for k in keys if len({repr(r.get(k)) for r in records}) > 1  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+        )
+        items = [await _shown(ctx, capability, v, args, differ, named) for v in value]  # pyright: ignore[reportUnknownVariableType]
         kept_items = [v for v in items if v is not None]
         return kept_items if kept_items or not value else None
     return value
@@ -200,8 +227,11 @@ async def preview(ctx: Ctx, capability: str, args: dict[str, Any]) -> dict[str, 
         row = await load(ctx, args[primary])
     changes: list[dict[str, Any]] = []
     named: set[str] = set()  # id arguments shown as changes, so not in `target`
+    on_rows: set[str] = set()  # names shown on the records of a list, so not in `target`
     for key, value in args.items():
-        if key == primary or key == "fields" or (key == "scope_type" and "scope_id" in args):
+        if key == primary or key == "fields" or key in _BOOKKEEPING:
+            continue
+        if key == "scope_type" and "scope_id" in args:
             continue  # the scope's kind only says how `target` names it
         if key in _CATALOG:
             changes.append({"field": _CATALOG[key], "after": value})
@@ -241,7 +271,7 @@ async def preview(ctx: Ctx, capability: str, args: dict[str, Any]) -> dict[str, 
                 changes.append({"field": key.removesuffix("_ref"), "after": name})
             named.add(key)
             continue
-        shown = await _shown(ctx, capability, value, args)
+        shown = await _shown(ctx, capability, value, args, named=on_rows)
         if shown is None:
             continue
         change = {"field": key, "after": shown}
@@ -252,9 +282,8 @@ async def preview(ctx: Ctx, capability: str, args: dict[str, Any]) -> dict[str, 
         changes.append(change)
     out: dict[str, Any] = {"changes": changes}
     rest = {k: v for k, v in args.items() if k not in named}
-    names = await labels(ctx, capability, rest)
-    if names:
-        out["target"] = " · ".join(names)
+    # Always said, even when empty: the names a list shows on its records are not repeated.
+    out["target"] = " · ".join(n for n in await labels(ctx, capability, rest) if n not in on_rows)
     return out
 
 
@@ -285,7 +314,7 @@ async def make_preview(ctx: Ctx, cap: Capability, args: dict[str, Any]) -> dict[
     if cap.conflicts is not None:
         # Where it meets what the user has: each one a choice on the card (M12 §3.5).
         out["conflicts"] = [asdict(c) for c in await cap.conflicts(ctx, inp)]
-    if not out.get("target"):
+    if "target" not in out:
         # What the card is about, by name: the ids in the arguments are never shown.
         try:
             names = await labels(ctx, cap.name, args)

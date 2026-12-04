@@ -12,7 +12,16 @@ import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { termUsageText } from '@/modules/academics/term-usage'
-import { fieldLabel, formatValue } from '../labels'
+import { ScrollArea } from '@/ui/scroll-area'
+import {
+  fieldLabel,
+  formatValue,
+  isRecord,
+  isRecordList,
+  recordDetails,
+  recordLists,
+  recordName,
+} from '../labels'
 import { scheduleText } from '../routines/schedule'
 import { type Permission, permissionLabel } from '../routines/permission'
 import { eventText } from '../routines/trigger'
@@ -24,6 +33,8 @@ type Schema = {
   enum?: unknown[]
   anyOf?: Schema[]
   $ref?: string
+  default?: unknown
+  items?: Schema
   properties?: Record<string, Schema>
   $defs?: Record<string, Schema>
 }
@@ -47,6 +58,23 @@ function resolve(schema: Schema | undefined, root: Schema): Schema | undefined {
     return inner ? { ...inner, title: schema.title ?? inner.title } : undefined
   }
   return schema
+}
+
+/** A new record without the fields it would have anyway (a time is shown in the calendar,
+ * a section skips breaks): what is left is what this change decides. */
+function withoutDefaults(value: unknown, schema: Schema | undefined, root: Schema): unknown {
+  const own = resolve(schema, root)
+  if (Array.isArray(value)) return value.map((each) => withoutDefaults(each, own?.items, root))
+  if (!isRecord(value)) return value
+  const out: Record<string, unknown> = {}
+  for (const [key, inner] of Object.entries(value)) {
+    const field = resolve(own?.properties?.[key], root)
+    if (field && 'default' in field && JSON.stringify(field.default) === JSON.stringify(inner)) {
+      continue
+    }
+    out[key] = withoutDefaults(inner, own?.properties?.[key], root)
+  }
+  return out
 }
 
 type Editable = { key: string; schema: Schema; kind: 'text' | 'number' | 'boolean' | 'enum' }
@@ -167,6 +195,10 @@ function emptyText(field: string, after: boolean): string {
   return after ? m.assistant_value_cleared() : formatValue(null)
 }
 
+/** Fields whose whole value reads as one phrase (`changeText`), even when it is a list of
+ * records. */
+const PHRASED = new Set(['card', 'schedule', 'term_usage', 'permission', 'event'])
+
 function changeText(
   change: Change,
   side: 'before' | 'after',
@@ -198,9 +230,42 @@ function changeText(
   return text
 }
 
+/** New records (sections, tasks): a row each, its name first, then what it says; its own
+ * lists of records (a section's times) a line each. */
+function RecordRows({ records }: { records: readonly Record<string, unknown>[] }) {
+  return (
+    <ScrollArea className="max-h-72 rounded-xl border **:data-[slot=scroll-area-viewport]:max-h-72">
+      <ul className="divide-y">
+        {records.map((record, i) => {
+          const name = recordName(record)
+          const details = recordDetails(record)
+          const heading = name || details.shift() || ''
+          return (
+            <li key={i} className="space-y-0.5 px-3 py-2">
+              <p className="font-medium wrap-anywhere">{heading}</p>
+              {details.length > 0 ? (
+                <p className="text-muted-foreground wrap-anywhere">{details.join(' · ')}</p>
+              ) : null}
+              {recordLists(record).flatMap(([field, inner]) =>
+                inner.map((each, j) => (
+                  <p key={`${field}:${j}`} className="text-muted-foreground wrap-anywhere">
+                    {formatValue(each, field)}
+                  </p>
+                )),
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </ScrollArea>
+  )
+}
+
 /** A write's before → after list (M12 §3.5), on its card and later in its step. A value a
- * delete removes is struck through, without a "cleared" after it. `schema` (the card's input
- * schema, only while it waits) names fields the shared labels do not. */
+ * delete removes is struck through, without a "cleared" after it. New records (a list of
+ * sections) are rows of their own under the field's name and count. `schema` (the card's
+ * input schema, only while it waits) names fields the shared labels do not and leaves out
+ * what a new record gets anyway. */
 export function ChangeList({
   changes,
   destructive = false,
@@ -216,59 +281,81 @@ export function ChangeList({
   const cardTitles = new Map(
     modules.flatMap((module) => (module.cards ?? []).map((card) => [card.id, card.title()])),
   )
+  const label = (change: Change) =>
+    change.label ?? fieldLabel(change.field, resolve(root.properties?.[change.field], root)?.title)
+  const shown = changes.map((change) =>
+    'before' in change
+      ? change
+      : { ...change, after: withoutDefaults(change.after, root.properties?.[change.field], root) },
+  )
+  const lists = shown.filter(
+    (change) =>
+      !('before' in change) && !PHRASED.has(change.field) && isRecordList(change.after),
+  )
+  const rows = shown.filter((change) => !lists.includes(change))
   // A routine given full access may delete without asking: said as plainly as in its dialog.
   const fullAccess = changes.some((c) => c.field === 'permission' && c.after === 'all')
   return (
-    <>
-      <dl className="space-y-1 text-sm">
-        {changes.map((change) => {
-          const removed = destructive && change.after === null && 'before' in change
-          return (
-            <div
-              key={`${change.field}:${change.label ?? ''}`}
-              className="flex flex-wrap items-baseline gap-x-2"
-            >
-              <dt className="text-muted-foreground">
-                {change.label ??
-                  fieldLabel(change.field, resolve(root.properties?.[change.field], root)?.title)}
-              </dt>
-              <dd className="flex min-w-0 items-baseline gap-1.5">
-                {'before' in change ? (
-                  <>
-                    <span className="text-muted-foreground line-through wrap-anywhere">
-                      {changeText(change, 'before', cardTitles)}
+    <div className="space-y-3 text-sm">
+      {rows.length > 0 ? (
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+          {rows.map((change) => {
+            const removed = destructive && change.after === null && 'before' in change
+            return (
+              <div key={`${change.field}:${change.label ?? ''}`} className="contents">
+                <dt className="text-muted-foreground">{label(change)}</dt>
+                <dd className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                  {'before' in change ? (
+                    <>
+                      <span className="text-muted-foreground line-through wrap-anywhere">
+                        {changeText(change, 'before', cardTitles)}
+                      </span>
+                      {removed ? null : (
+                        <ArrowRight
+                          aria-label={m.assistant_proposal_becomes()}
+                          className="size-3 self-center"
+                        />
+                      )}
+                    </>
+                  ) : null}
+                  {removed ? null : (
+                    <span
+                      className={cn(
+                        'font-medium wrap-anywhere',
+                        ((change.field === 'permission' && change.after === 'all') ||
+                          change.field === 'term_usage') &&
+                          'text-destructive',
+                      )}
+                    >
+                      {changeText(change, 'after', cardTitles)}
                     </span>
-                    {removed ? null : (
-                      <ArrowRight
-                        aria-label={m.assistant_proposal_becomes()}
-                        className="size-3 self-center"
-                      />
-                    )}
-                  </>
-                ) : null}
-                {removed ? null : (
-                  <span
-                    className={cn(
-                      'font-medium wrap-anywhere',
-                      ((change.field === 'permission' && change.after === 'all') ||
-                        change.field === 'term_usage') &&
-                        'text-destructive',
-                    )}
-                  >
-                    {changeText(change, 'after', cardTitles)}
-                  </span>
-                )}
-              </dd>
-            </div>
-          )
-        })}
-      </dl>
+                  )}
+                </dd>
+              </div>
+            )
+          })}
+        </dl>
+      ) : null}
+      {lists.map((change) => {
+        const records = change.after as Record<string, unknown>[]
+        return (
+          <section key={change.field} className="space-y-1.5">
+            <h3 className="text-xs text-muted-foreground">
+              {m.assistant_proposal_records({
+                label: label(change),
+                count: change.count ?? records.length,
+              })}
+            </h3>
+            <RecordRows records={records} />
+          </section>
+        )
+      })}
       {fullAccess ? (
         <p className="text-sm text-destructive">
           {m.routines_permission_all_confirm_description()}
         </p>
       ) : null}
-    </>
+    </div>
   )
 }
 
