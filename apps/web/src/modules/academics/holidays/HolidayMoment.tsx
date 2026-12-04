@@ -1,12 +1,15 @@
-import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
+import { preload, preloadable } from '@/app/extensions'
 import { useReducedMotion } from '@/app/theme'
 import { useUiPref } from '@/app/ui-pref'
-import { HolidayScene, SCENE_SECONDS } from './scenes'
+import { SCENE_SECONDS } from './display'
 import { useHoliday } from './use-holiday'
 
 /** Lets the page under it render first, so the animation isn't spent on a loading screen. */
 const START_DELAY_MS = 600
+
+/** The scenes and motion load only once an animation is due. */
+const Layer = preloadable(() => import('./moment-layer'))
 
 /**
  * The short animation over the top of the content area the first time the app is opened on a
@@ -20,14 +23,24 @@ export function HolidayMoment({ programId }: { programId: string }) {
   const [seen, setSeen, loaded] = useUiPref('academics.holiday_seen', '', { scope: programId })
   const due = holiday !== null && !skip && loaded && seen !== key
   const [playing, setPlaying] = useState<string | null>(null)
+  const [started, setStarted] = useState(false)
 
   useEffect(() => {
     if (!due) return
+    let cancelled = false
     const start = setTimeout(() => {
-      setPlaying(key)
-      setSeen(key)
+      // Wait for the layer's code, so the animation starts from its first frame.
+      void preload(Layer).then(() => {
+        if (cancelled) return
+        setStarted(true)
+        setPlaying(key)
+        setSeen(key)
+      })
     }, START_DELAY_MS)
-    return () => clearTimeout(start)
+    return () => {
+      cancelled = true
+      clearTimeout(start)
+    }
   }, [due, key, setSeen])
 
   useEffect(() => {
@@ -36,19 +49,10 @@ export function HolidayMoment({ programId }: { programId: string }) {
     return () => clearTimeout(stop)
   }, [playing])
 
+  if (!started || !holiday) return null
   return (
-    <AnimatePresence>
-      {playing && holiday ? (
-        <motion.div
-          key={playing}
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-72 overflow-hidden"
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.4 }}
-        >
-          <HolidayScene id={holiday.id} />
-        </motion.div>
-      ) : null}
-    </AnimatePresence>
+    <Suspense fallback={null}>
+      <Layer playing={playing} id={holiday.id} />
+    </Suspense>
   )
 }

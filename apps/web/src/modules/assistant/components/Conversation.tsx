@@ -755,7 +755,7 @@ export function Conversation({
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
                       {greeting ? (
-                        <span style={{ color: HOLIDAY_DISPLAY[greeting.id].tone }}>
+                        <span style={{ color: HOLIDAY_DISPLAY[greeting.id].ink }}>
                           <HolidayGlyph id={greeting.id} play={0} className="size-6" />
                         </span>
                       ) : temporary ? (

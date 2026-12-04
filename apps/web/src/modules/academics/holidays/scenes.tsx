@@ -1,3 +1,4 @@
+import { SCENE_SECONDS } from './display'
 import { motion } from 'motion/react'
 import type { HolidayId } from './holidays'
 
@@ -6,7 +7,6 @@ import type { HolidayId } from './holidays'
  * on a holiday (M02 §5.8). Nothing here takes clicks, and everything is gone by `SCENE_SECONDS`.
  * Colors are the subject palette's tokens, so they follow light and dark.
  */
-export const SCENE_SECONDS = 6.5
 
 // Fixed pseudo-random numbers so every run looks the same (and the samples are repeatable).
 function rand(i: number, salt = 1) {

@@ -1,15 +1,15 @@
 import { GraduationCap } from 'lucide-react'
-import { motion } from 'motion/react'
-import { type CSSProperties, useState } from 'react'
-import { HOLIDAY_DISPLAY } from './display'
-import { HolidayGlyph } from './HolidayGlyph'
+import { type CSSProperties, Suspense, useState } from 'react'
+import { preloadable } from '@/app/extensions'
+import { HOLIDAY_DISPLAY, TILE } from './display'
 import type { Holiday } from './use-holiday'
 
-const TILE = 'flex aspect-square size-8 items-center justify-center rounded-lg'
+/** The holiday face turns in with motion, which loads only when there is a holiday. */
+const Face = preloadable(() => import('./tile-face'))
 
 /**
  * The square at the top of the sidebar (M02 §5.8): the graduation cap, or on a holiday that day's
- * drawing in its color, turning in once. Pointing at it plays the drawing's animation again.
+ * drawing in its color on a tint of it, turning in once. Pointing at it plays the drawing again.
  */
 export function HolidayTile({ holiday }: { holiday: Holiday | null }) {
   const [play, setPlay] = useState(0)
@@ -20,18 +20,17 @@ export function HolidayTile({ holiday }: { holiday: Holiday | null }) {
       </div>
     )
   }
-  const tone = HOLIDAY_DISPLAY[holiday.id].tone
+  const { ink, tint } = HOLIDAY_DISPLAY[holiday.id]
+  const style = { backgroundColor: tint, color: ink, '--tile': tint } as CSSProperties
   return (
-    <motion.div
-      key={holiday.id}
-      className={`${TILE} text-white`}
-      style={{ backgroundColor: tone, '--tile': tone } as CSSProperties}
-      initial={{ rotateY: 90 }}
-      animate={{ rotateY: 0 }}
-      transition={{ duration: 0.5, ease: 'easeOut', delay: 0.3 }}
-      onPointerEnter={() => setPlay((n) => n + 1)}
-    >
-      <HolidayGlyph id={holiday.id} play={play} className="size-5" />
-    </motion.div>
+    <Suspense fallback={<div className={TILE} style={style} />}>
+      <Face
+        key={holiday.id}
+        id={holiday.id}
+        play={play}
+        style={style}
+        onPointerEnter={() => setPlay((n) => n + 1)}
+      />
+    </Suspense>
   )
 }
