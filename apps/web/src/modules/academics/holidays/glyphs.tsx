@@ -1,4 +1,6 @@
-import { motion } from 'motion/react'
+import { MotionConfig, motion } from 'motion/react'
+import type { ReactNode } from 'react'
+import { useReducedMotion } from '@/app/theme'
 import type { HolidayId } from './holidays'
 
 /**
@@ -81,7 +83,10 @@ function Pumpkin({ play }: { play: number }) {
       animate={{ rotate: [0, -8, 6, -3, 0], scaleY: [1, 0.92, 1.04, 1] }}
       transition={{ duration: 1.4, ease: 'easeInOut' }}
     >
-      <path {...S} d="M12 7c-2-1.2-5-1.1-7 .6C3.4 9 2.6 11 2.6 13.4c0 4.2 3.6 7.1 9.4 7.1s9.4-2.9 9.4-7.1c0-2.4-.8-4.4-2.4-5.8-2-1.7-5-1.8-7-.6Z" />
+      <path
+        {...S}
+        d="M12 7c-2-1.2-5-1.1-7 .6C3.4 9 2.6 11 2.6 13.4c0 4.2 3.6 7.1 9.4 7.1s9.4-2.9 9.4-7.1c0-2.4-.8-4.4-2.4-5.8-2-1.7-5-1.8-7-.6Z"
+      />
       <path {...S} d="M7.6 7.6c-1 1.2-1.4 2.4-1.5 3.4M16.4 7.6c1 1.2 1.4 2.4 1.5 3.4" />
       <path {...S} d="M12 7c0-1.8.6-3.2 2-4.2" />
       <motion.g
@@ -215,13 +220,16 @@ function CapToss({ play }: { play: number }) {
       animate={{ y: [0, -7, 0], rotate: [0, -200, -360] }}
       transition={{ duration: 1.1, ease: 'easeInOut' }}
     >
-      <path {...S} d="M21.4 10.4a1 1 0 0 0 0-1.8L12.8 4.7a2 2 0 0 0-1.6 0L2.6 8.6a1 1 0 0 0 0 1.8l8.6 3.9a2 2 0 0 0 1.6 0Z" />
+      <path
+        {...S}
+        d="M21.4 10.4a1 1 0 0 0 0-1.8L12.8 4.7a2 2 0 0 0-1.6 0L2.6 8.6a1 1 0 0 0 0 1.8l8.6 3.9a2 2 0 0 0 1.6 0Z"
+      />
       <path {...S} d="M22 9.5v6M6 12.5V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-3.5" />
     </motion.g>
   )
 }
 
-const GLYPHS: Record<HolidayId, (props: { play: number }) => React.ReactNode> = {
+const GLYPHS: Record<HolidayId, (props: { play: number }) => ReactNode> = {
   new_year: Fireworks,
   spring_eve: Lantern,
   spring: Lantern,
@@ -237,7 +245,11 @@ const GLYPHS: Record<HolidayId, (props: { play: number }) => React.ReactNode> = 
   term_end: CapToss,
 }
 
-export function HolidayGlyph({
+/**
+ * The drawing of a holiday in `currentColor`. Changing `play` replays its animation; with reduced
+ * motion it is drawn still. Parts drawn in the color behind it read `--tile` (default the page).
+ */
+export default function HolidayGlyph({
   id,
   play,
   className,
@@ -246,10 +258,13 @@ export function HolidayGlyph({
   play: number
   className?: string
 }) {
+  const still = useReducedMotion()
   const Glyph = GLYPHS[id]
   return (
-    <svg viewBox="0 0 24 24" aria-hidden className={className} overflow="visible">
-      <Glyph play={play} />
-    </svg>
+    <MotionConfig reducedMotion={still ? 'always' : 'never'}>
+      <svg viewBox="0 0 24 24" aria-hidden className={className} overflow="visible">
+        <Glyph play={play} />
+      </svg>
+    </MotionConfig>
   )
 }

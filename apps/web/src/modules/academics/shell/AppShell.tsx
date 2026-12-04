@@ -1,4 +1,3 @@
-import { SampleScene } from '@/app/holidays/Sample'
 import { useLocation } from '@tanstack/react-router'
 import { Fragment, type ReactNode, useEffect, useState } from 'react'
 import { readCollapsedMirror, writeCollapsedMirror } from '@/app/boot'
@@ -9,11 +8,12 @@ import { useUiPref } from '@/app/ui-pref'
 import { m } from '@/paraglide/messages'
 import { Separator } from '@/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/ui/sidebar'
+import { HolidayMoment } from '../holidays/HolidayMoment'
 import { isLastPageCandidate, LAST_PAGE_KEY } from '../start-page'
 import { AppSidebar } from './AppSidebar'
 import { Tour } from './Tour'
 
-function ShellInset({ children }: { children: ReactNode }) {
+function ShellInset({ programId, children }: { programId: string; children: ReactNode }) {
   const { open } = useSidebar()
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null)
   return (
@@ -38,7 +38,7 @@ function ShellInset({ children }: { children: ReactNode }) {
           className="flex min-w-0 flex-1 items-center gap-1 pr-4"
         />
       </header>
-      <SampleScene />
+      <HolidayMoment programId={programId} />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <ShellToolbarSlot value={toolbar}>{children}</ShellToolbarSlot>
       </div>
@@ -82,7 +82,7 @@ export function AppShell({ programId, children }: { programId: string; children:
     >
       <AppSidebar programId={programId} />
       <Dock>
-        <ShellInset>{children}</ShellInset>
+        <ShellInset programId={programId}>{children}</ShellInset>
       </Dock>
       <Tour />
     </SidebarProvider>

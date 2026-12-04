@@ -26,6 +26,8 @@ class SettingsPreferences(Base):
     start_page: Mapped[str] = mapped_column(String, default="today", server_default="today")
     # Switching to another course from a course page opens the same tab there (M11 §2).
     keep_course_tab: Mapped[bool] = mapped_column(default=True, server_default=sa_true())
+    # Holidays and the first and last day of a term dress up the app a little (M11 §2).
+    holiday_touches: Mapped[bool] = mapped_column(default=True, server_default=sa_true())
     # The Program the user is looking at; owned by M02, deliberately not a foreign key.
     active_program_id: Mapped[str | None] = mapped_column(String, default=None)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)

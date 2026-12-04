@@ -17068,6 +17068,11 @@ export const PreferencesSchema = {
             title: 'Keep Course Tab',
             description: 'Switching courses from a course page opens the same tab of the other course'
         },
+        holiday_touches: {
+            type: 'boolean',
+            title: 'Holiday Touches',
+            description: 'On holidays and the first and last day of a term, the app shows a small greeting and a short animation'
+        },
         active_program_id: {
             anyOf: [
                 {
@@ -17104,6 +17109,7 @@ export const PreferencesSchema = {
         'reduce_motion',
         'start_page',
         'keep_course_tab',
+        'holiday_touches',
         'active_program_id',
         'updated_at'
     ],
@@ -17252,6 +17258,18 @@ export const PreferencesUpdateInputBodySchema = {
             ],
             title: 'Keep Course Tab',
             description: 'Switching courses keeps the open tab'
+        },
+        holiday_touches: {
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Holiday Touches',
+            description: 'Show holiday greetings and animations'
         },
         active_program_id: {
             anyOf: [

@@ -9720,6 +9720,12 @@ export type Preferences = {
      */
     keep_course_tab: boolean;
     /**
+     * Holiday Touches
+     *
+     * On holidays and the first and last day of a term, the app shows a small greeting and a short animation
+     */
+    holiday_touches: boolean;
+    /**
      * Active Program Id
      *
      * The Program currently being viewed
@@ -9785,6 +9791,12 @@ export type PreferencesUpdateInputBody = {
      * Switching courses keeps the open tab
      */
     keep_course_tab?: boolean | null;
+    /**
+     * Holiday Touches
+     *
+     * Show holiday greetings and animations
+     */
+    holiday_touches?: boolean | null;
     /**
      * Active Program Id
      *

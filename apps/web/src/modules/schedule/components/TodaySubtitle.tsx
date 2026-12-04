@@ -1,23 +1,30 @@
+import type { Today } from '@semestra/api-client'
 import type { PageProps } from '@/app/extensions'
+import { HolidayGreeting } from '@/modules/academics/holidays/HolidayGreeting'
+import { useHoliday } from '@/modules/academics/holidays/use-holiday'
 import { m } from '@/paraglide/messages'
-import { SAMPLE_TEXT, sampleConcept, sampleHoliday } from '@/app/holidays/sample-state'
-import { SampleSubtitle } from '@/app/holidays/Sample'
 import { longDayLabel, weekLabel } from '../labels'
 import { useToday } from '../queries'
 
-/** The date and the term week, under the title of the Today page. */
+/**
+ * The date and the term week, under the title of the Today page; on a holiday the greeting comes
+ * first (M02 §5.8).
+ */
 export function TodaySubtitle({ scope }: PageProps) {
   const today = useToday(scope.programId).data
-  const week = today?.week
+  const holiday = useHoliday(scope.programId)
   if (!today) return null
-  const egg = sampleHoliday()
-  if (egg && sampleConcept().includes('b'))
-    return (
-      <>
-        <SampleSubtitle /> · {SAMPLE_TEXT[egg].date}
-        {week ? ` · ${week.term_name} · ${weekLabel(week.number, week.break_name)}` : ''}
-      </>
-    )
+  const line = dayLine(today)
+  if (!holiday) return line
+  return (
+    <>
+      <HolidayGreeting holiday={holiday} /> · {line}
+    </>
+  )
+}
+
+function dayLine(today: Today): string {
+  const week = today.week
   if (!week) return `${longDayLabel(today.day)} · ${m.schedule_no_term_today()}`
   return [
     longDayLabel(today.day),
