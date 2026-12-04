@@ -1,4 +1,5 @@
 import { Pause, Play, RotateCcw, SkipForward } from 'lucide-react'
+import { CARD_LABEL, CARD_RING, CARD_RING_STROKE, CARD_VALUE } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { courseLabel } from '@/modules/academics/color'
 import { useCourses } from '@/modules/academics/queries'
@@ -96,30 +97,37 @@ export default function PomodoroCard({
 
   if (size === 's') {
     return (
-      <div className="flex h-full flex-col items-center justify-between gap-1">
-        <p className="text-xs text-muted-foreground">{modeLabel(state.mode)}</p>
-        <span
-          role="timer"
-          aria-label={`${modeLabel(state.mode)} ${clock}`}
-          className="font-heading text-4xl font-semibold tabular-nums"
-        >
-          {clock}
-        </span>
+      <div className="flex h-full flex-col justify-between gap-1">
+        <div>
+          <p className={CARD_LABEL}>{modeLabel(state.mode)}</p>
+          <span
+            role="timer"
+            aria-label={`${modeLabel(state.mode)} ${clock}`}
+            className={cn('mt-1 block', CARD_VALUE)}
+          >
+            {clock}
+          </span>
+        </div>
         {controls}
       </div>
     )
   }
 
   return (
-    <div className="flex h-full flex-col gap-3">
-      <div className="flex min-h-0 flex-1 items-center gap-4">
-        <Ring ratio={ratio} color={phaseColor} className="h-full max-h-32" strokeWidth={7}>
+    <div className="flex h-full flex-col justify-center gap-4">
+      <div className="flex items-center gap-4">
+        <Ring
+          ratio={ratio}
+          color={phaseColor}
+          className={CARD_RING[size]}
+          strokeWidth={CARD_RING_STROKE}
+        >
           <span
             role="timer"
             aria-label={`${modeLabel(state.mode)} ${clock}`}
             className={cn(
               'font-heading font-semibold tabular-nums',
-              size === 'm' ? 'text-2xl' : 'text-4xl',
+              size === 'm' ? 'text-xl' : 'text-3xl',
             )}
           >
             {clock}
@@ -131,7 +139,7 @@ export default function PomodoroCard({
             {dots.map((filled, i) => (
               <span
                 key={i}
-                className={cn('size-1.5 rounded-full', filled ? 'bg-primary' : 'bg-muted')}
+                className={cn('size-1.5 rounded-full', filled ? 'bg-primary' : 'bg-foreground/15')}
               />
             ))}
           </div>

@@ -27,8 +27,6 @@ export default function UpcomingCard({ scope }: CardProps) {
       </Empty>
     )
   }
-  // Deadlines are mostly whole days: the time column is there only when some item has a time.
-  const timed = today.upcoming.some((o) => !o.all_day)
   const groups = new Map<string, Occurrence[]>()
   for (const o of today.upcoming) {
     const day = wallDate(o.start_at, today.timezone)
@@ -48,8 +46,8 @@ export default function UpcomingCard({ scope }: CardProps) {
                   occurrence={o}
                   timezone={today.timezone}
                   compact
-                  time={timed}
-                  allDayLabel={false}
+                  time={false}
+                  trailingTime
                   onClick={openOccurrence(o)}
                 />
               </li>

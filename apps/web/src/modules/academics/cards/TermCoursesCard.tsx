@@ -5,16 +5,17 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table'
-import { BookOpen, ChevronDown, Plus, Repeat } from 'lucide-react'
+import { BookOpen, Repeat } from 'lucide-react'
 import { createContext, use } from 'react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
+import { CARD_DOT } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { useExtensions } from '@/app/registry'
 import { HistoryLink } from '@/components/HistoryLink'
 import { formatCredits } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
 import { courseColor } from '../color'
 import { AddCoursesMenu } from '../components/AddCoursesMenu'
@@ -50,11 +51,7 @@ function CodeCell({ row }: CellProps) {
       href={coursePath(programId, course.id, undefined, termId)}
       className="flex items-center gap-2 font-medium hover:underline"
     >
-      <span
-        aria-hidden
-        className="size-2.5 shrink-0 rounded-full"
-        style={{ backgroundColor: courseColor(course) }}
-      />
+      <span aria-hidden className={CARD_DOT} style={{ backgroundColor: courseColor(course) }} />
       {course.code || course.alias || course.title}
       {course.term_ids.length > 1 ? (
         <Repeat
@@ -77,11 +74,11 @@ function ExtensionCell({ row, column: col }: CellProps) {
 const CreditsCell = ({ row }: CellProps) => formatCredits(row.original.credits)
 
 const CELL_CLASS: Record<string, string> = {
-  code: 'py-2 pr-3 pl-0',
-  title: 'w-full max-w-0 truncate py-2 pr-3 pl-0 text-muted-foreground',
-  credits: 'px-0 py-2 text-right text-muted-foreground tabular-nums',
+  code: 'h-8 py-0 pr-3 pl-0',
+  title: 'w-full max-w-0 truncate py-0 pr-3 pl-0 text-muted-foreground',
+  credits: 'px-0 py-0 text-right text-xs text-muted-foreground tabular-nums',
 }
-const EXTENSION_CELL_CLASS = 'py-2 pr-3 pl-0 whitespace-nowrap'
+const EXTENSION_CELL_CLASS = 'py-0 pr-3 pl-0 whitespace-nowrap'
 
 /** The term's courses with their credits and any extra columns marked `showInTermCard` (M02 §5.4). */
 export default function TermCoursesCard({ scope }: CardProps) {
@@ -113,62 +110,55 @@ export default function TermCoursesCard({ scope }: CardProps) {
     columnData,
   }
   return (
-    <div className="flex h-full flex-col gap-2">
-      <div className="flex min-h-0 flex-1 scroll-fade flex-col overflow-y-auto">
-        {courses && courses.length === 0 ? (
-          <Empty className="border-0 p-0">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <BookOpen aria-hidden />
-              </EmptyMedia>
-              <EmptyTitle>{m.academics_term_no_courses()}</EmptyTitle>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <CardContext value={state}>
-            <Table>
-              <TableHeader className="sr-only">
-                {table.getHeaderGroups().map((group) => (
-                  <TableRow key={group.id}>
-                    {group.headers.map((h) => (
-                      <TableHead key={h.id}>
-                        <table.FlexRender header={h} />
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableHeader>
-              <TableBody>
-                {table.getRowModel().rows.map((row) => (
-                  <TableRow key={row.id}>
-                    {row.getAllCells().map((cell) => (
-                      <TableCell
-                        key={cell.id}
-                        className={CELL_CLASS[cell.column.id] ?? EXTENSION_CELL_CLASS}
-                      >
-                        <table.FlexRender cell={cell} />
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContext>
-        )}
-      </div>
-      <div>
-        <AddCoursesMenu
-          programId={programId}
-          termId={termId}
-          trigger={
-            <Button variant="outline" size="sm">
-              <Plus aria-hidden />
-              {m.academics_course_add()}
-              <ChevronDown aria-hidden data-icon="inline-end" />
-            </Button>
-          }
-        />
-      </div>
+    <div className="flex h-full scroll-fade flex-col overflow-y-auto">
+      {courses && courses.length === 0 ? (
+        <Empty className="border-0 p-0">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <BookOpen aria-hidden />
+            </EmptyMedia>
+            <EmptyTitle>{m.academics_term_no_courses()}</EmptyTitle>
+          </EmptyHeader>
+          <EmptyContent>
+            <AddCoursesMenu
+              programId={programId}
+              termId={termId}
+              align="center"
+              trigger={<Button size="sm">{m.academics_course_add()}</Button>}
+            />
+          </EmptyContent>
+        </Empty>
+      ) : (
+        <CardContext value={state}>
+          <Table>
+            <TableHeader className="sr-only">
+              {table.getHeaderGroups().map((group) => (
+                <TableRow key={group.id}>
+                  {group.headers.map((h) => (
+                    <TableHead key={h.id}>
+                      <table.FlexRender header={h} />
+                    </TableHead>
+                  ))}
+                </TableRow>
+              ))}
+            </TableHeader>
+            <TableBody>
+              {table.getRowModel().rows.map((row) => (
+                <TableRow key={row.id} className="border-0">
+                  {row.getAllCells().map((cell) => (
+                    <TableCell
+                      key={cell.id}
+                      className={CELL_CLASS[cell.column.id] ?? EXTENSION_CELL_CLASS}
+                    >
+                      <table.FlexRender cell={cell} />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContext>
+      )}
     </div>
   )
 }

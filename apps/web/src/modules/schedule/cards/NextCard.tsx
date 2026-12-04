@@ -1,9 +1,9 @@
 import { CalendarCheck, MapPin } from 'lucide-react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
+import { CARD_VALUE } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Badge } from '@/ui/badge'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { countdown } from '../countdown'
 import { useNow } from '@/hooks/use-now'
@@ -63,17 +63,17 @@ export default function NextCard({ scope }: CardProps) {
       className="-mx-2 -my-1 flex h-full min-w-0 flex-col rounded-xl px-2 py-1 text-left transition-colors enabled:hover:bg-muted/50"
     >
       <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span className="truncate">{m.schedule_card_next()}</span>
-        {until <= 0 ? (
-          <Badge className="shrink-0">{m.schedule_now()}</Badge>
-        ) : (
+        <span className="truncate">
+          {until <= 0 ? m.schedule_next_in_progress() : m.schedule_card_next()}
+        </span>
+        {until <= 0 ? null : (
           <span className={cn('shrink-0', until < SOON && 'font-medium text-primary')}>
             {countdown(next.start_at, now)}
           </span>
         )}
       </span>
       <span className="mt-1 flex items-baseline gap-1.5 whitespace-nowrap">
-        <span className="font-heading text-2xl font-semibold tabular-nums">{from}</span>
+        <span className={CARD_VALUE}>{from}</span>
         {to ? <span className="truncate text-xs text-muted-foreground">– {to}</span> : null}
       </span>
       <span className="truncate text-sm">

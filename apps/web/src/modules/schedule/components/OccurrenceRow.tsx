@@ -1,5 +1,6 @@
 import type { Occurrence } from '@semestra/api-client'
 import { TriangleAlert } from 'lucide-react'
+import { CARD_META } from '@/app/board/card-ui'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
@@ -19,6 +20,7 @@ export function OccurrenceRow({
   past = false,
   time = true,
   allDayLabel = true,
+  trailingTime = false,
   onClick,
 }: {
   occurrence: Occurrence
@@ -28,6 +30,8 @@ export function OccurrenceRow({
   time?: boolean
   /** "All day" in the time column; lists grouped by day leave it out. */
   allDayLabel?: boolean
+  /** The start time at the end of the row instead of a column (lists of mostly all-day items). */
+  trailingTime?: boolean
   onClick?: () => void
 }) {
   const cancelled = o.status === 'cancelled'
@@ -93,6 +97,7 @@ export function OccurrenceRow({
           {m.schedule_status_overdue()}
         </Badge>
       ) : null}
+      {trailingTime && start ? <span className={cn('self-center', CARD_META)}>{start}</span> : null}
     </Tag>
   )
 }

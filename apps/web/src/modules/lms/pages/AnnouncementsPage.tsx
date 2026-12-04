@@ -15,7 +15,7 @@ import {
 import { useId, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { useNow } from '@/hooks/use-now'
-import { formatDateTime } from '@/lib/format'
+import { formatDateTime, formatStamp } from '@/lib/format'
 import { toastError } from '@/lib/errors'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
@@ -48,7 +48,7 @@ import { ScrollArea } from '@/ui/scroll-area'
 import { Skeleton } from '@/ui/skeleton'
 import { Spinner } from '@/ui/spinner'
 import { Switch } from '@/ui/switch'
-import { postedLabel, postKey } from '../announcements'
+import { postKey } from '../announcements'
 import { AnnouncementFlag, AnnouncementTodo } from '../content/AnnouncementActions'
 import { type LmsContent, LmsContentContext, type LmsDisplay } from '../content/context'
 import { useLmsDisplay } from '../content/display'
@@ -390,7 +390,7 @@ function PostRow({
           ) : null}
           {a.posted_at ? (
             <span className="shrink-0 text-xs text-muted-foreground">
-              {postedLabel(a.posted_at, now)}
+              {formatStamp(a.posted_at, now)}
             </span>
           ) : null}
         </div>

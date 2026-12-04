@@ -2,6 +2,7 @@ import { Check } from 'lucide-react'
 import type { HabitStreakGet } from '@semestra/api-client'
 import { useState } from 'react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
+import { CARD_RING, CARD_RING_STROKE } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
@@ -15,8 +16,6 @@ import { HabitIcon } from './icons'
 import { useHabitCheckins, useHabitStats, useProgramHabitDay } from './queries'
 import type { HabitSettings } from './schema'
 import { useCheckinFlow } from './useCheckinFlow'
-
-const RING = { s: 'size-20', m: 'size-20', l: 'size-24' } as const
 
 /**
  * A habit just added, nothing checked in yet: what "Add card" shows (`CardProps.preview`). The
@@ -92,7 +91,12 @@ export default function HabitRingCard({
       onPressedChange={() => press(stats.today, checkedToday)}
       className="h-auto min-w-0 shrink-0 rounded-full bg-transparent p-0 hover:bg-transparent aria-pressed:bg-transparent"
     >
-      <Ring ratio={stats.period_done / stats.period_target} color={ink} className={RING[fit]}>
+      <Ring
+        ratio={stats.period_done / stats.period_target}
+        color={ink}
+        className={CARD_RING[fit]}
+        strokeWidth={CARD_RING_STROKE}
+      >
         {checkedToday ? (
           <Check aria-hidden className="size-7" style={{ color: ink }} />
         ) : (

@@ -1212,6 +1212,7 @@
   "schedule_next_class": "Next:",
   "schedule_next_none": "No class in the next two weeks",
   "schedule_now": "Now",
+  "schedule_next_in_progress": "In class now",
   "schedule_conflict": "Time conflict",
   "schedule_conflict_with": "Time overlap ({count})",
   "schedule_status_cancelled": "Cancelled",

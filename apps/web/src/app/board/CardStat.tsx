@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { CARD_LABEL, CARD_VALUE } from './card-ui'
 
 /**
  * The layout of a number card (term GPA, course grade, open tasks): a label, the number, and
@@ -19,10 +20,8 @@ export function CardStat({
 }) {
   return (
     <div className={cn('flex h-full min-w-0 flex-col', className)}>
-      {label ? <p className="truncate text-xs text-muted-foreground">{label}</p> : null}
-      <div className="mt-1 font-heading text-3xl leading-tight font-semibold tabular-nums">
-        {value}
-      </div>
+      {label ? <p className={CARD_LABEL}>{label}</p> : null}
+      <div className={cn('mt-1', CARD_VALUE)}>{value}</div>
       {footer ? (
         <div className="mt-auto space-y-0.5 pt-2 text-xs text-muted-foreground">{footer}</div>
       ) : null}

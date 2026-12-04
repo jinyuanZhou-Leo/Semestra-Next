@@ -5,7 +5,7 @@ import { HistoryLink } from '@/components/HistoryLink'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Badge } from '@/ui/badge'
+import { CARD_META } from '@/app/board/card-ui'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { termPath } from '../paths'
 import { useTerms } from '../queries'
@@ -19,7 +19,7 @@ export default function TermsCard({ scope }: CardProps) {
   if (!terms) return <CardSkeleton />
   return (
     <div className="flex h-full flex-col">
-      <ol className="flex min-h-0 flex-1 scroll-fade flex-col gap-1 overflow-y-auto">
+      <ol className="flex min-h-0 flex-1 scroll-fade flex-col gap-0.5 overflow-y-auto">
         {terms.length === 0 ? (
           <li className="flex flex-1 flex-col">
             <Empty className="border-0 p-0">
@@ -36,32 +36,25 @@ export default function TermsCard({ scope }: CardProps) {
           <li key={term.id}>
             <HistoryLink
               href={termPath(programId, term.id)}
-              // The status bar is a straight-edged child; the row's rounded corners clip it.
               className={cn(
-                'flex items-stretch gap-3 overflow-hidden rounded-xl transition-colors',
-                term.is_current
-                  ? 'bg-primary/10 hover:bg-primary/15'
-                  : 'bg-muted/60 hover:bg-muted',
+                '-mx-2 flex items-stretch gap-3 rounded-lg px-2 transition-colors',
+                term.is_current ? 'bg-primary/10 hover:bg-primary/15' : 'hover:bg-muted/50',
               )}
             >
               <span
                 aria-hidden
-                className={cn('w-1 shrink-0', term.is_current ? 'bg-primary' : 'bg-border')}
+                className={cn(
+                  'my-2 w-1 shrink-0 rounded-full',
+                  term.is_current ? 'bg-primary' : 'bg-border',
+                )}
               />
               <span className="min-w-0 flex-1 py-2">
-                <span className="flex items-center gap-2 text-sm font-medium">
-                  <span className="truncate">{term.name}</span>
-                  {term.is_current ? (
-                    <Badge className="bg-primary/10 text-primary">
-                      {m.academics_term_current_badge()}
-                    </Badge>
-                  ) : null}
-                </span>
+                <span className="block truncate text-sm font-medium">{term.name}</span>
                 <span className="block text-xs text-muted-foreground">
                   {day(term.start_date)} – {day(term.end_date)}
                 </span>
               </span>
-              <span className="shrink-0 self-center pr-3 text-xs text-muted-foreground">
+              <span className={cn('self-center', CARD_META)}>
                 {m.academics_course_count({ count: term.course_count })}
               </span>
             </HistoryLink>
