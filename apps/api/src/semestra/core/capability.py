@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, Protocol, get_args, get_origin, get_type_hints
 
 from fastapi import APIRouter, Body, Depends, FastAPI, Path, Query
-from pydantic import BaseModel, ValidationError, create_model
+from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
 from semestra.core import agent_output
 from semestra.core.context import (
@@ -457,7 +457,12 @@ def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any
             body_fields[fname] = (finfo.annotation, finfo)
     body_model: type[BaseModel] | None = None
     if body_fields:
-        body_model = create_model(f"{cap.input_model.__name__}Body", **body_fields)
+        # The body refuses unknown fields when the input model does (`extra="forbid"`).
+        extra = cap.input_model.model_config.get("extra")
+        config = ConfigDict(extra=extra) if extra else None
+        body_model = create_model(
+            f"{cap.input_model.__name__}Body", __config__=config, **body_fields
+        )
         params.append(
             inspect.Parameter(
                 "body",

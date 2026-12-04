@@ -69,14 +69,12 @@ def as_patch(item: NewItem, type_: str, data: dict[str, Any]) -> NewItem:
     )
 
 
-def _local(value: Any, tz: ZoneInfo) -> datetime:
-    at = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
-    return at.astimezone(tz)
-
-
 def event_fields(event: dict[str, Any], tz: ZoneInfo) -> dict[str, Any]:
-    """An event as an import names it: the Program's local day and times."""
-    start, end = _local(event["start_at"], tz), _local(event["end_at"], tz)
+    """An event as an import names it: the Program's local day and times. `event` is an event
+    as a capability returns it, in JSON (`model_dump(mode="json")`), so its values are ISO
+    strings."""
+    start = datetime.fromisoformat(event["start_at"]).astimezone(tz)
+    end = datetime.fromisoformat(event["end_at"]).astimezone(tz)
     timed = not event.get("all_day")
     return {
         "title": event["title"],

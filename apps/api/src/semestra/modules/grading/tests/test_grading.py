@@ -459,8 +459,16 @@ async def test_due_dates_use_the_programs_time_zone(api: Api):
     assert (a["due_date"], a["due_time"]) == ("2025-11-10", None)
     b = await api.assessment(cid, "Quiz", 10, due_date="2025-11-10", due_time="10:30:00")
     assert (b["due_at"], b["due_time"]) == ("2025-11-10T15:30:00Z", "10:30:00")
-    c = await api.assessment(cid, "Exam", 10, due_at="2025-12-01T14:00:00Z")
-    assert (c["due_date"], c["due_time"]) == ("2025-12-01", "09:00:00")
+    # The moment it puts out is derived: sent back, it is refused by name, and nothing changes.
+    refused = await api.call(
+        "PATCH",
+        f"/assessments/{a['id']}",
+        status=422,
+        json={"due_at": a["due_at"], "title": "Essay 1"},
+    )
+    assert refused["error"]["params"]["errors"][0]["loc"] == ["body", "due_at"]
+    again = next(x for x in (await api.gradebook(cid))["assessments"] if x["id"] == a["id"])
+    assert (again["title"], again["due_date"], again["due_time"]) == ("Essay", "2025-11-10", None)
     d = await api.assessment(cid, "Daylight", 10, due_date="2026-07-01", due_time="09:00:00")
     assert d["due_at"] == "2026-07-01T13:00:00Z"  # EDT, UTC-4
 
@@ -469,7 +477,7 @@ async def test_due_dates_use_the_programs_time_zone(api: Api):
     assert (moved["due_at"], moved["due_time"]) == ("2025-11-12T15:30:00Z", "10:30:00")
     dated = await api.call("PATCH", f"/assessments/{b['id']}", json={"due_time": None})
     assert (dated["due_time"], dated["due_at"]) == (None, "2025-11-13T04:59:00Z")
-    cleared = await api.call("PATCH", f"/assessments/{b['id']}", json={"due_at": None})
+    cleared = await api.call("PATCH", f"/assessments/{b['id']}", json={"due_date": None})
     assert (cleared["due_at"], cleared["due_date"]) == (None, None)
 
 

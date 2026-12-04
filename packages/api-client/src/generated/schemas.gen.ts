@@ -1397,6 +1397,32 @@ export const AssessmentCandidateSchema = {
             ],
             title: 'Category Name'
         },
+        due_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Date',
+            description: 'Deadline date in the Program\'s time zone'
+        },
+        due_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Time',
+            description: 'Deadline time; null when only the date is set'
+        },
         due_at: {
             anyOf: [
                 {
@@ -1407,7 +1433,8 @@ export const AssessmentCandidateSchema = {
                     type: 'null'
                 }
             ],
-            title: 'Due At'
+            title: 'Due At',
+            description: 'The deadline\'s moment (the end of due_date without a time), for sorting'
         },
         weight: {
             type: 'number',
@@ -1440,6 +1467,8 @@ export const AssessmentCandidateSchema = {
         'title',
         'category_id',
         'category_name',
+        'due_date',
+        'due_time',
         'due_at',
         'weight',
         'score_percentage',
@@ -1533,19 +1562,6 @@ export const AssessmentCreateInputBodySchema = {
             title: 'Category Id',
             description: 'Category id'
         },
-        due_at: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'date-time'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Due At',
-            description: 'Exact deadline with time zone, read as a date and time in the Program\'s time zone; wins over due_date/due_time'
-        },
         due_date: {
             anyOf: [
                 {
@@ -1672,6 +1688,7 @@ export const AssessmentCreateInputBodySchema = {
             description: 'Id of the item in its source, used with source_kind'
         }
     },
+    additionalProperties: false,
     type: 'object',
     required: [
         'title'
@@ -1692,6 +1709,7 @@ export const AssessmentCreateManyInputBodySchema = {
             description: 'Assessments to add'
         }
     },
+    additionalProperties: false,
     type: 'object',
     required: [
         'assessments'
@@ -1740,6 +1758,7 @@ export const AssessmentDeleteManyInputBodySchema = {
             description: 'Assessments of this course to delete'
         }
     },
+    additionalProperties: false,
     type: 'object',
     required: [
         'assessment_ids'
@@ -1769,19 +1788,6 @@ export const AssessmentFieldsSchema = {
             ],
             title: 'Category Id',
             description: 'Category id'
-        },
-        due_at: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'date-time'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Due At',
-            description: 'Exact deadline with time zone, read as a date and time in the Program\'s time zone; wins over due_date/due_time'
         },
         due_date: {
             anyOf: [
@@ -1909,6 +1915,7 @@ export const AssessmentFieldsSchema = {
             description: 'Id of the item in its source, used with source_kind'
         }
     },
+    additionalProperties: false,
     type: 'object',
     required: [
         'title'
@@ -1975,19 +1982,6 @@ export const AssessmentUpdateInputBodySchema = {
             ],
             title: 'Category Id',
             description: 'Category id, or null for none'
-        },
-        due_at: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'date-time'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Due At',
-            description: 'Exact deadline, or null to clear'
         },
         due_date: {
             anyOf: [
@@ -2097,6 +2091,7 @@ export const AssessmentUpdateInputBodySchema = {
             description: 'Note, or null to clear'
         }
     },
+    additionalProperties: false,
     type: 'object',
     title: 'AssessmentUpdateInputBody'
 } as const;
@@ -2171,6 +2166,7 @@ export const AssessmentUpdateManyInputBodySchema = {
             description: 'Ignored in every calculation'
         }
     },
+    additionalProperties: false,
     type: 'object',
     required: [
         'assessment_ids'
@@ -4628,6 +4624,7 @@ export const CategoryCreateInputBodySchema = {
             description: 'Stable key; derived from the name when omitted'
         }
     },
+    additionalProperties: false,
     type: 'object',
     required: [
         'name'
@@ -4666,6 +4663,7 @@ export const CategoryOrderInputBodySchema = {
             description: 'Category ids in display order'
         }
     },
+    additionalProperties: false,
     type: 'object',
     required: [
         'category_ids'
@@ -4799,6 +4797,7 @@ export const CategoryUpdateInputBodySchema = {
             description: 'Archived categories are hidden from pickers'
         }
     },
+    additionalProperties: false,
     type: 'object',
     title: 'CategoryUpdateInputBody'
 } as const;
@@ -7190,6 +7189,7 @@ export const CourseResultUpdateInputBodySchema = {
             description: 'Forecast model'
         }
     },
+    additionalProperties: false,
     type: 'object',
     title: 'CourseResultUpdateInputBody'
 } as const;
@@ -20021,6 +20021,7 @@ export const ScaleUpdateInputBodySchema = {
             description: 'Round percentages to whole numbers before reading the scale (84.6 → 85)'
         }
     },
+    additionalProperties: false,
     type: 'object',
     title: 'ScaleUpdateInputBody'
 } as const;
@@ -21472,6 +21473,7 @@ export const SimulateCourseInputBodySchema = {
             description: 'Goal; the course\'s own target when omitted. A pass/fail course aims at its pass line and takes none'
         }
     },
+    additionalProperties: false,
     type: 'object',
     title: 'SimulateCourseInputBody'
 } as const;
@@ -22474,6 +22476,7 @@ export const SuggestInputBodySchema = {
             description: 'Goal; the course\'s own target when omitted. A pass/fail course aims at its pass line and takes none'
         }
     },
+    additionalProperties: false,
     type: 'object',
     title: 'SuggestInputBody'
 } as const;
@@ -25710,6 +25713,7 @@ export const TermSimulateInputBodySchema = {
             description: 'Count the current average of unfinished courses; omitted follows the Program setting (grading.count_in_progress)'
         }
     },
+    additionalProperties: false,
     type: 'object',
     title: 'TermSimulateInputBody'
 } as const;

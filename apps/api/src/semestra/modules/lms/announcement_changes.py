@@ -250,7 +250,7 @@ async def _candidates(ctx: Ctx, c: Course) -> None:
         c.known.add(_key(e.title, e.start_at.astimezone(c.tz).date()))
         if e.end_at.astimezone(c.tz).date() < since:
             continue
-        now = imports.event_fields(e.model_dump(), c.tz)
+        now = imports.event_fields(e.model_dump(mode="json"), c.tz)
         line = _when(e.title, e.start_at, e.end_at, e.all_day, e.location, c.tz)
         found.append(
             _Found(
