@@ -359,8 +359,8 @@ function CourseFolders({
         <InputGroup className={PAGE_SEARCH}>
           <InputGroupInput
             type="search"
-            aria-label={m.files_search_term()}
-            placeholder={m.files_search_term()}
+            aria-label={m.files_search()}
+            placeholder={m.files_search()}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={clearOnEscape(search, () => setSearch(''))}
