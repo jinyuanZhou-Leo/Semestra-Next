@@ -658,7 +658,11 @@ test('Sem opens beside the file, gives way to search results, and is open for th
   // Search results take the right side while there is a search; Sem stays, only hidden.
   const search = within(dialog).getByRole('searchbox', { name: 'Search this file' })
   await userEvent.type(search, 'midterm')
-  expect(await within(dialog).findByRole('button', { name: /^Grading\s*p\. 3/ })).toBeVisible()
+  // The search waits for typing to stop, then renders beside Sem's conversation: on a busy
+  // runner that takes longer than findBy's default second.
+  expect(
+    await within(dialog).findByRole('button', { name: /^Grading\s*p\. 3/ }, { timeout: 5000 }),
+  ).toBeVisible()
   expect(sem).not.toBeVisible()
   await userEvent.clear(search)
   await waitFor(() => expect(sem).toBeVisible())

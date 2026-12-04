@@ -640,6 +640,7 @@
   "academics_term_delete_courses": "{count} courses of this term are deleted.",
   "academics_term_delete_description": "Deletes the term and the courses that are only in it.",
   "academics_term_delete_kept": "{count} year-long courses stay in their other terms.",
+  "academics_term_delete_kept_usage": "Their schedule in this term will be deleted, including {usage}.",
   "academics_term_delete_title": "Delete {name}?",
   "academics_term_settings": "Term settings",
   "academics_term_menu": "More for {name}",

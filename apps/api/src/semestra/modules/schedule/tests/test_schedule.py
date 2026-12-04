@@ -15,7 +15,7 @@ from semestra.core.errors import AppError
 from semestra.core.events import Event, events
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourseTerm
-from semestra.modules.academics.schemas import CourseSetTermsInput
+from semestra.modules.academics.schemas import CourseSetTermsInput, TermRef
 from semestra.modules.auth.models import AuthRateLimit
 from semestra.testing import Clock, MakeUser, UserHandle, collect_events
 
@@ -619,6 +619,41 @@ async def test_feed_rate_limit(api: Api, client: AsyncClient, app: FastAPI):
     r = await client.get(path)
     assert r.status_code == 429
     assert r.json()["error"]["code"] == "common.rate_limited"
+
+
+async def test_deleting_a_term_says_what_a_kept_course_loses_there(api: Api, app: FastAPI):
+    program_id, term_id, course_id = await api.setup()
+    user_id = (await api.call("GET", "/account/me"))["id"]
+    second = await api.call(
+        "POST",
+        f"/programs/{program_id}/terms",
+        json={"name": "Summer", "start_date": "2026-05-11", "end_date": "2026-08-14"},
+    )
+    summer_id = second["term"]["id"]
+    await api.call("PUT", f"/courses/{course_id}/terms", json={"term_ids": [term_id, summer_id]})
+    await api.meeting(course_id, term_id)
+    await api.meeting(course_id, summer_id)
+    # The course stays in its other term; deleting this one takes its schedule there, as
+    # leaving the term would (the delete dialog, Sem's card and MCP's form say so).
+    preview = await api.call("GET", f"/terms/{summer_id}/delete-preview")
+    leaving = await api.call(
+        "POST", f"/courses/{course_id}/terms:preview", json={"term_ids": [term_id]}
+    )
+    assert preview["kept_course_ids"] == [course_id]
+    assert (
+        preview["deleted"]
+        == leaving["deleted"]
+        == [
+            {"kind": "schedule.sections", "count": 1},
+            {"kind": "schedule.meetings", "count": 1},
+        ]
+    )
+    async with system_ctx(app.state, user_id) as ctx:
+        card = await academics.preview_term_delete(ctx, TermRef(term_id=summer_id))
+    assert card["changes"][-1] == {"field": "term_usage", "after": preview["deleted"]}
+    await api.call("DELETE", f"/terms/{summer_id}")
+    sections = (await api.call("GET", f"/courses/{course_id}/sections"))["items"]
+    assert [s["term_id"] for s in sections] == [term_id]
 
 
 async def test_cleanup_on_course_and_term_changes(api: Api, app: FastAPI):

@@ -1,10 +1,11 @@
 ---
-"@semestra/web": patch
-"@semestra/api": patch
+"@semestra/web": minor
+"@semestra/api": minor
 ---
 
 <!-- area: courses -->
+<!-- improved -->
 <!-- en -->
-Removing a course from a term now asks first when its schedule there would be deleted, and Sem's confirmation shows what will be deleted.
+Before a course leaves a term, whether you remove it or delete the term, you're told which of its classes there will be deleted; Sem's confirmation says the same.
 <!-- zh -->
-将课程移出学期时，若该学期有课表会先请你确认；Sem 的确认卡片也会写明将删除的内容。
+课程离开学期前（移出课程或删除学期），会先写明它在该学期将被删除的课表；Sem 的确认卡片也一样。

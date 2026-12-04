@@ -640,6 +640,7 @@
   "academics_term_delete_courses": "本学期的 {count} 门课程会被删除。",
   "academics_term_delete_description": "删除这个学期以及只属于它的课程。",
   "academics_term_delete_kept": "{count} 门全年课保留在其他学期。",
+  "academics_term_delete_kept_usage": "它们在这个学期的课表会被删除，包括 {usage}。",
   "academics_term_delete_title": "删除 {name}？",
   "academics_term_settings": "学期设置",
   "academics_term_menu": "{name} 的更多操作",

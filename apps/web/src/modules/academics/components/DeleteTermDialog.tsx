@@ -10,8 +10,10 @@ import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { coursePath, programPath, termPath } from '../paths'
 import { invalidateAcademics } from '../queries'
+import { termUsageText } from '../term-usage'
 
-/** Deleting a term says first how many courses go with it and how many year-long ones stay. */
+/** Deleting a term says first how many courses go with it, how many year-long ones stay, and
+ * what of those goes with the term (their schedule there, as leaving the term would). */
 export function DeleteTermDialog({
   term,
   open,
@@ -56,6 +58,9 @@ export function DeleteTermDialog({
             {m.academics_term_delete_courses({ count: counts.deleted_course_count })}
             {counts.kept_course_count > 0
               ? ` ${m.academics_term_delete_kept({ count: counts.kept_course_count })}`
+              : null}
+            {counts.deleted.length > 0
+              ? ` ${m.academics_term_delete_kept_usage({ usage: termUsageText(counts.deleted) })}`
               : null}{' '}
             {m.academics_cannot_undo()}
           </>

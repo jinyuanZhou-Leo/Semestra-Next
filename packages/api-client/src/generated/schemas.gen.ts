@@ -25336,6 +25336,14 @@ export const TermDeletePreviewSchema = {
             },
             type: 'array',
             title: 'Kept Course Ids'
+        },
+        deleted: {
+            items: {
+                $ref: '#/components/schemas/TermUsage'
+            },
+            type: 'array',
+            title: 'Deleted',
+            description: 'What the kept courses have in this term (Sections, class times...), deleted with it, as when a course leaves a term'
         }
     },
     type: 'object',
@@ -25343,7 +25351,8 @@ export const TermDeletePreviewSchema = {
         'deleted_course_count',
         'kept_course_count',
         'deleted_course_ids',
-        'kept_course_ids'
+        'kept_course_ids',
+        'deleted'
     ],
     title: 'TermDeletePreview'
 } as const;
