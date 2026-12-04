@@ -1,7 +1,7 @@
 """Read again (M08 §3.4): a to-do or event an earlier import made becomes an update of it."""
 
 from collections.abc import Iterable
-from datetime import date, datetime, time
+from datetime import datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -69,20 +69,16 @@ def as_patch(item: NewItem, type_: str, data: dict[str, Any]) -> NewItem:
     )
 
 
-def _local(value: Any, tz: ZoneInfo) -> datetime:
-    at = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
-    return at.astimezone(tz)
-
-
 def event_fields(event: dict[str, Any], tz: ZoneInfo) -> dict[str, Any]:
-    """An event as an import names it: the Program's local day and times, as ISO strings
-    whether `event` was dumped as JSON or as Python values."""
-    start, end = _local(event["start_at"], tz), _local(event["end_at"], tz)
+    """An event as an import names it: the Program's local day and times. `event` is an event
+    as a capability returns it, in JSON (`model_dump(mode="json")`), so its values are ISO
+    strings."""
+    start = datetime.fromisoformat(event["start_at"]).astimezone(tz)
+    end = datetime.fromisoformat(event["end_at"]).astimezone(tz)
     timed = not event.get("all_day")
-    day = start.date() if timed else event["start_date"]
     return {
         "title": event["title"],
-        "date": day.isoformat() if isinstance(day, date) else str(day),
+        "date": start.date().isoformat() if timed else event["start_date"],
         "start_time": start.time().isoformat() if timed else None,
         "end_time": end.time().isoformat() if timed else None,
         "location": event.get("location"),
