@@ -1,4 +1,4 @@
-import type { AgentProposalOut, EventTrigger, Schedule } from '@semestra/api-client'
+import type { AgentProposalOut, EventTrigger, Schedule, TermUsage } from '@semestra/api-client'
 import { ArrowRight } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useAllModules } from '@/app/registry'
@@ -11,6 +11,7 @@ import { Switch } from '@/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
+import { termUsageText } from '@/modules/academics/term-usage'
 import { fieldLabel, formatValue } from '../labels'
 import { scheduleText } from '../routines/schedule'
 import { type Permission, permissionLabel } from '../routines/permission'
@@ -177,6 +178,9 @@ function changeText(
   if (change.field === 'schedule' && typeof value === 'object') {
     return scheduleText(value as unknown as Schedule)
   }
+  if (change.field === 'term_usage' && Array.isArray(value)) {
+    return termUsageText(value as unknown as TermUsage[])
+  }
   if (change.field === 'permission' && typeof value === 'string') {
     return permissionLabel(value as Permission)
   }
@@ -246,7 +250,9 @@ export function ChangeList({
                   <span
                     className={cn(
                       'font-medium wrap-anywhere',
-                      change.field === 'permission' && change.after === 'all' && 'text-destructive',
+                      ((change.field === 'permission' && change.after === 'all') ||
+                        change.field === 'term_usage') &&
+                        'text-destructive',
                     )}
                   >
                     {changeText(change, 'after', cardTitles)}

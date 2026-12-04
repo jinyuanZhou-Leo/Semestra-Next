@@ -279,3 +279,37 @@ def test_every_update_card_can_show_before_and_after():
         and name not in _NO_RECORD
     ]
     assert missing == []
+
+
+async def test_adding_a_term_keeps_the_others_and_shows_them_on_its_card(agent: Agent):
+    program = await agent.program()
+    terms = []
+    for name, start, end in (
+        ("Fall 2026", "2026-09-08", "2026-12-18"),
+        ("Winter 2027", "2027-01-06", "2027-04-09"),
+    ):
+        made = await agent.call(
+            "POST",
+            f"/programs/{program['id']}/terms",
+            json={"name": name, "start_date": start, "end_date": end},
+        )
+        terms.append(made["term"]["id"])
+    fall, winter = terms
+    course = await agent.call(
+        "POST",
+        f"/programs/{program['id']}/courses",
+        json={"title": "Calculus", "code": "MAT157Y1", "term_ids": [fall]},
+    )
+    card = await _card(
+        agent, "academics.course.add_terms", {"course_id": course["id"], "term_ids": [winter]}
+    )
+    assert card["changes"] == [
+        {"field": "terms", "before": ["Fall 2026"], "after": ["Fall 2026", "Winter 2027"]}
+    ]
+    me = await agent.call("GET", "/account/me")
+    async with system_ctx(agent.app.state, me["id"]) as ctx:
+        ctx.actor = "agent"
+        args = {"course_id": course["id"], "term_ids": [winter]}
+        await registry.invoke(ctx, "academics.course.add_terms", args, surface="agent")
+        await ctx.db.commit()
+    assert (await agent.call("GET", f"/courses/{course['id']}"))["term_ids"] == [fall, winter]

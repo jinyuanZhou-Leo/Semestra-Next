@@ -14,6 +14,7 @@ from semestra.modules.lms import imports as lms_imports
 from semestra.modules.lms import service
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import LmsAnnouncementFlag, LmsConnection, LmsImportedRef
+from semestra.modules.lms.schemas.dto import LmsCourse
 from semestra.modules.lms.schemas.io import CoursesImportInput
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
 from semestra.testing import collect_events
@@ -274,6 +275,25 @@ async def test_import_courses_creates_links_in_the_commit(api: Api):
     assert err["error"]["code"] == "import.no_content"
 
 
+async def test_import_courses_marks_full_year_courses(api: Api, fake: FakeProvider):
+    fake.courses = [
+        LmsCourse(external_id="201", name="Calculus", code="MAT137Y1 Y LEC0101", term="2026 Fall"),
+        LmsCourse(external_id="202", name="Physics", code="PHY151", term="Fall/Winter 2026-27"),
+        LmsCourse(external_id="203", name="Writing", code="WRI100H1 F", term="Fall 2026"),
+    ]
+    program_id, term_id, _ = await setup_program(api)
+    started = await api.call(
+        "POST", f"/programs/{program_id}/lms/imports:courses",
+        json={"external_course_ids": ["201", "202", "203"], "term_id": term_id},
+    )  # fmt: skip
+    session = await api.call("GET", f"/imports/{started['session_id']}")
+    planned = {c["data"]["title"]: c["data"]["planned_terms"] for c in by_type(session, "course")}
+    assert planned == {"Calculus": 2, "Physics": 2, "Writing": 1}
+    await api.commit(started["session_id"])
+    courses = await api.call("GET", f"/programs/{program_id}/courses")
+    assert {c["title"]: c["planned_terms"] for c in courses["items"]} == planned
+
+
 async def test_agent_cannot_import_courses_for_the_wizard(api: Api, app: FastAPI):
     program_id, _, _ = await setup_program(api)
     me = await api.call("GET", "/account/me")
@@ -345,7 +365,7 @@ async def test_a_link_is_refused_when_the_binding_moved_during_the_lookup(
 
 
 async def test_import_assignments_once(api: Api, app: FastAPI, fake: FakeProvider):
-    program_id, term_id, conn = await setup_program(api)
+    program_id, term_id, _ = await setup_program(api)
     course = await api.course(program_id, term_id)
     await api.link(course, "101")
     me = await api.call("GET", "/account/me")
@@ -374,7 +394,7 @@ async def test_import_assignments_once(api: Api, app: FastAPI, fake: FakeProvide
     lab1 = assessments[0]["data"]
     # Due times are in the Program's time zone.
     assert (lab1["due_date"], lab1["due_time"]) == ("2026-02-06", "23:59:00")
-    assert lab1["source_ref"] == f"lms:{conn}:assignment:a1"
+    assert lab1["source_ref"] == f"lms:{course}:assignment:a1"
     listed = await api.call("GET", f"/courses/{course}/lms/assignments")
     assert all(a["imported_as"]["kind"] == "assessment" for a in listed["items"])
     gradebook = await api.call("GET", f"/courses/{course}/assessments")
@@ -935,6 +955,95 @@ async def held_for_review(
                 "PATCH", f"/imports/{session['id']}/items/{item['id']}", json={"type": "task"}
             )
     return started
+
+
+async def test_each_program_has_its_own_todo_for_an_assignment(
+    api: Api, fake: FakeProvider, clock: Any
+):
+    """The same LMS course linked in two Programs is two courses: importing an assignment as a
+    to-do in each makes one to-do in each, and each course's sync follows only its own."""
+    from semestra.modules.lms.schemas.dto import Assignment
+
+    first, term_a, conn = await setup_program(api)
+    course_a = await api.course(first, term_a)
+    await api.link(course_a, "101")
+    second = await api.program()
+    await api.bind(second, conn)
+    course_b = await api.course(second, await api.term(second))
+    await api.link(course_b, "101")
+    fake.course_assignments["101"].append(
+        Assignment(external_id="a4", name="Reading 9", points=0,
+                   due_at=datetime(2026, 3, 6, 4, 59, tzinfo=UTC))
+    )  # fmt: skip
+
+    made: dict[str, dict[str, Any]] = {}
+    for program, course in ((first, course_a), (second, course_b)):
+        started = await api.call(
+            "POST", f"/courses/{course}/lms/imports:assignments", json={"external_ids": ["a4"]}
+        )
+        await api.commit(started["session_id"])
+        tasks = (await api.call("GET", f"/programs/{program}/tasks"))["items"]
+        (made[program],) = [t for t in tasks if t["title"] == "Reading 9"]
+        listed = await api.call("GET", f"/courses/{course}/lms/assignments")
+        imported = {a["external_id"]: a["imported_as"] for a in listed["items"]}
+        assert imported["a4"] == {"kind": "task", "id": made[program]["id"]}
+    assert made[first]["id"] != made[second]["id"]
+    assert made[second]["course_id"] == course_b
+
+    # The user renames the first Program's to-do; the platform renames the assignment: the
+    # second Program's to-do follows the platform, the first keeps the user's title.
+    await api.call("PATCH", f"/tasks/{made[first]['id']}", json={"title": "Mine"})
+    fake.course_assignments["101"][-1].name = "Reading 10"
+    clock.advance(hours=1)
+    await api.sync(second)
+    await api.sync(first)
+    titles = {
+        p: (await api.call("GET", f"/tasks/{made[p]['id']}"))["title"] for p in (first, second)
+    }
+    assert titles == {first: "Mine", second: "Reading 10"}
+
+
+async def test_an_assessment_takes_over_a_todo_only_in_its_program(api: Api, fake: FakeProvider):
+    """The first Program has the assignment as a to-do; once it is worth points the second
+    imports it into its gradebook: the second's assessment gets a to-do of its own in its
+    Program, and the first Program's to-do stays as it was."""
+    from semestra.modules.lms.schemas.dto import Assignment
+
+    first, term_a, conn = await setup_program(api)
+    course_a = await api.course(first, term_a)
+    await api.link(course_a, "101")
+    second = await api.program()
+    await api.bind(second, conn)
+    course_b = await api.course(second, await api.term(second))
+    await api.link(course_b, "101")
+    fake.course_assignments["101"].append(
+        Assignment(external_id="a4", name="Reading 9", points=0,
+                   due_at=datetime(2026, 3, 6, 4, 59, tzinfo=UTC))
+    )  # fmt: skip
+    started = await api.call(
+        "POST", f"/courses/{course_a}/lms/imports:assignments", json={"external_ids": ["a4"]}
+    )
+    await api.commit(started["session_id"])
+    (mine,) = (await api.call("GET", f"/programs/{first}/tasks"))["items"]
+
+    fake.course_assignments["101"][-1].points = 10
+    started = await api.call(
+        "POST", f"/courses/{course_b}/lms/imports:assignments", json={"external_ids": ["a4"]}
+    )
+    session = await api.call("GET", f"/imports/{started['session_id']}")
+    (item,) = by_type(session, "assessment")
+    await api.call(
+        "PATCH", f"/imports/{session['id']}/items/{item['id']}", json={"data": {"weight": 5}}
+    )
+    await api.commit(started["session_id"])
+
+    (assessment,) = (await api.call("GET", f"/courses/{course_b}/assessments"))["items"]
+    (theirs,) = (await api.call("GET", f"/programs/{second}/tasks"))["items"]
+    assert (theirs["assessment_id"], theirs["course_id"]) == (assessment["id"], course_b)
+    kept = await api.call("GET", f"/tasks/{mine['id']}")
+    assert (kept["assessment_id"], kept["course_id"], kept["program_id"]) == (
+        None, course_a, first,
+    )  # fmt: skip
 
 
 async def test_one_import_puts_each_assignment_in_one_place(api: Api, fake: FakeProvider):

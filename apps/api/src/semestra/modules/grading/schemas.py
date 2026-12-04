@@ -162,10 +162,14 @@ class Assessment(BaseModel):
     course_id: str
     category_id: str | None
     title: str
-    due_at: datetime | None = Field(description="Deadline (UTC)")
-    due_has_time: bool = Field(description="False when only the date is known")
     due_date: date | None = Field(description="Deadline date in the Program's time zone")
-    due_time: time | None = Field(description="Deadline time in the Program's time zone")
+    due_time: time | None = Field(
+        description="Deadline time in the Program's time zone; null when only the date is known"
+    )
+    due_at: datetime | None = Field(
+        description="The moment the deadline falls on (UTC), from due_date and due_time in the "
+        "Program's time zone (the end of the day without a time)"
+    )
     weight: float
     score_percentage: float | None
     points_earned: float | None
@@ -185,7 +189,6 @@ AssessmentField = Literal[
     "category_id",
     "title",
     "due_at",
-    "due_has_time",
     "due_date",
     "due_time",
     "weight",
@@ -209,7 +212,9 @@ class AssessmentFields(BaseModel):
     title: Name = Field(description="Assessment title, e.g. 'Midterm 1'")
     category_id: Id | None = Field(default=None, description="Category id")
     due_at: datetime | None = Field(
-        default=None, description="Exact deadline with time zone; wins over due_date/due_time"
+        default=None,
+        description="Exact deadline with time zone, read as a date and time in the Program's "
+        "time zone; wins over due_date/due_time",
     )
     due_date: date | None = Field(
         default=None, description="Deadline date in the Program's time zone"

@@ -119,7 +119,7 @@ export function TermWizard({
   // A draft saved by the three-step wizard may still be on its last step.
   const step = Math.min(draft.step, STEPS.length - 1)
   const candidates = continuationCandidates(terms, courses, draft.start)
-  const continueIds = candidates.filter((c) => !draft.skipContinue.includes(c.id)).map((c) => c.id)
+  const continueIds = candidates.filter((c) => draft.continueIds.includes(c.id)).map((c) => c.id)
   const filled = filledRows(draft.rows)
   const problems = basicsProblems(draft)
   const defaultCredits = program?.default_course_credits ?? 0.5
@@ -285,10 +285,8 @@ export function TermWizard({
           }
           sources={sources}
           rows={draft.rows}
-          continuing={candidates.map((course) => ({
-            course,
-            kept: !draft.skipContinue.includes(course.id),
-          }))}
+          continuing={candidates.filter((c) => draft.continueIds.includes(c.id))}
+          continuable={candidates.filter((c) => !draft.continueIds.includes(c.id))}
           touched={touched}
           defaultCredits={defaultCredits}
           startDate={draft.start || undefined}
@@ -296,12 +294,9 @@ export function TermWizard({
           onRowsChange={(update) =>
             setDraft((current) => ({ ...current, rows: update(current.rows) }))
           }
-          onContinue={(courseId, kept) =>
-            patch({
-              skipContinue: kept
-                ? draft.skipContinue.filter((cid) => cid !== courseId)
-                : [...draft.skipContinue, courseId],
-            })
+          onContinue={(courseId) => patch({ continueIds: [...draft.continueIds, courseId] })}
+          onUncontinue={(courseId) =>
+            patch({ continueIds: draft.continueIds.filter((cid) => cid !== courseId) })
           }
         />
       ) : null}

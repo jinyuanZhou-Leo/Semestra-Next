@@ -88,6 +88,7 @@
     "assistant_field_pending_plan": "Plan waiting for review",
     "assistant_field_permission": "Permissions",
     "assistant_field_pinned": "Pinned",
+    "assistant_field_planned_terms": "Terms spanned",
     "assistant_field_points_earned": "Points earned",
     "assistant_field_points_possible": "Points possible",
     "assistant_field_priority": "Priority",
@@ -115,6 +116,7 @@
     "assistant_field_target_points": "Target (grade points)",
     "assistant_field_tasks": "Tasks",
     "assistant_field_term": "Term",
+    "assistant_field_term_usage": "Also deleted",
     "assistant_field_terms": "Terms",
     "assistant_field_text": "Text",
     "assistant_field_timezone": "Time zone",
@@ -138,6 +140,7 @@
     "assistant_value_reject": "Leave out",
     "assistant_value_root_folder": "Course files (no folder)",
     "assistant_value_yes": "Yes",
+    "capability_academics_course_add_terms_title": "Add terms to a course",
     "capability_academics_course_create_many_title": "Create courses",
     "capability_academics_course_create_title": "Create a course",
     "capability_academics_course_delete_title": "Delete a course",
@@ -326,7 +329,13 @@
     "capability_tasks_list_delete_title": "Delete a task list",
     "capability_tasks_list_list_title": "List task lists",
     "capability_tasks_list_reorder_title": "Reorder task lists",
-    "capability_tasks_list_update_title": "Update a task list"
+    "capability_tasks_list_update_title": "Update a task list",
+    "term_usage_schedule_exceptions": "{count} cancelled or moved classes",
+    "term_usage_schedule_exceptions_one": "1 cancelled or moved class",
+    "term_usage_schedule_meetings": "{count} class times",
+    "term_usage_schedule_meetings_one": "1 class time",
+    "term_usage_schedule_sections": "{count} sections",
+    "term_usage_schedule_sections_one": "1 section"
   },
   "zh-CN": {
     "assistant_field_alias": "简称",
@@ -417,6 +426,7 @@
     "assistant_field_pending_plan": "待核对的方案",
     "assistant_field_permission": "权限",
     "assistant_field_pinned": "置顶",
+    "assistant_field_planned_terms": "跨学期数",
     "assistant_field_points_earned": "得分",
     "assistant_field_points_possible": "满分",
     "assistant_field_priority": "优先级",
@@ -444,6 +454,7 @@
     "assistant_field_target_points": "目标绩点",
     "assistant_field_tasks": "待办",
     "assistant_field_term": "学期",
+    "assistant_field_term_usage": "一并删除",
     "assistant_field_terms": "学期",
     "assistant_field_text": "文本",
     "assistant_field_timezone": "时区",
@@ -467,6 +478,7 @@
     "assistant_value_reject": "排除",
     "assistant_value_root_folder": "课程文件根目录",
     "assistant_value_yes": "是",
+    "capability_academics_course_add_terms_title": "为课程添加学期",
     "capability_academics_course_create_many_title": "批量创建课程",
     "capability_academics_course_create_title": "创建课程",
     "capability_academics_course_delete_title": "删除课程",
@@ -655,6 +667,12 @@
     "capability_tasks_list_delete_title": "删除待办列表",
     "capability_tasks_list_list_title": "列出待办列表",
     "capability_tasks_list_reorder_title": "调整待办列表顺序",
-    "capability_tasks_list_update_title": "修改待办列表"
+    "capability_tasks_list_update_title": "修改待办列表",
+    "term_usage_schedule_exceptions": "{count} 条停课或调课记录",
+    "term_usage_schedule_exceptions_one": "1 条停课或调课记录",
+    "term_usage_schedule_meetings": "{count} 个上课时间",
+    "term_usage_schedule_meetings_one": "1 个上课时间",
+    "term_usage_schedule_sections": "{count} 个 Section",
+    "term_usage_schedule_sections_one": "1 个 Section"
   }
 }

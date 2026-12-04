@@ -69,7 +69,7 @@ class AcademicsCourse(Base, OwnedMixin, TimestampMixin):
     instructors: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     description: Mapped[str | None] = mapped_column(String, default=None)
     website_url: Mapped[str | None] = mapped_column(String, default=None)
-    # How many consecutive terms the course is expected to span (year-long courses: 2).
+    # How many terms the course is expected to span (year-long courses: 2).
     planned_terms: Mapped[int] = mapped_column(Integer, default=1)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
 

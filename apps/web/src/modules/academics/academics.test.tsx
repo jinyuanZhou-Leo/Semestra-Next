@@ -514,6 +514,36 @@ test('the term wizard survives a reload and creates the term in one request', as
   expect(sessionStorage.getItem('semestra.termWizard.p1')).toBeNull()
 })
 
+test('a year-long course waiting for a term is continued only when chosen', async () => {
+  world.courses.push({
+    ...world.courses[0]!,
+    id: 'c4',
+    code: 'MAT137Y1',
+    title: 'Calculus',
+    term_ids: ['t2'],
+    end_term_id: 't2',
+    planned_terms: 2,
+  })
+  mount('/p/p1/terms/new')
+  await screen.findByRole('button', { name: 'Dates' })
+  await pickDates('Dates', '2026-09-08', '2026-12-20')
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+  // Offered in a menu, not added: a short term in between would be wrong to fill.
+  expect(screen.queryByText('Calculus')).not.toBeInTheDocument()
+  await userEvent.click(await screen.findByRole('button', { name: 'Continue a year-long course' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: /MAT137Y1/ }))
+  expect(screen.getByRole('button', { name: 'Don’t continue MAT137Y1' })).toBeInTheDocument()
+  // Every course that could continue is in; the menu goes away.
+  expect(
+    screen.queryByRole('button', { name: 'Continue a year-long course' }),
+  ).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Create term' }))
+  await waitFor(() =>
+    expect(world.termCreates).toEqual([expect.objectContaining({ continue_course_ids: ['c4'] })]),
+  )
+})
+
 test('on a phone a Program opens in the phone shell, without the desktop sidebar (M17)', async () => {
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query === PHONE_QUERY,
@@ -727,4 +757,76 @@ test("on Sem's page the side panel button continues the conversation there", asy
   const button = await screen.findByRole('button', { name: 'Continue in side panel' })
   await userEvent.click(button)
   expect(openAssistant).toHaveBeenCalledOnce()
+})
+
+test('a course takes any terms, and spans the terms picked', async () => {
+  const saved: unknown[] = []
+  server.use(
+    http.put(`${API}/courses/:id/terms`, async ({ request, params }) => {
+      const body = (await request.json()) as { term_ids: string[]; planned_terms: number }
+      saved.push(body)
+      const course = world.courses.find((c) => c.id === params.id)!
+      Object.assign(course, body, { end_term_id: body.term_ids.at(-1) })
+      return HttpResponse.json(course)
+    }),
+  )
+  mount('/p/p1/c/c1?settings=course/general')
+  const dialog = await screen.findByRole('dialog', { name: /APS105H1/ })
+  await userEvent.click(await within(dialog).findByRole('combobox', { name: 'Runs in' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Fall 2025' }))
+  await waitFor(() => expect(saved).toEqual([{ term_ids: ['t1', 't2'], planned_terms: 2 }]))
+  expect(within(dialog).queryByRole('switch', { name: 'Year-long course' })).not.toBeInTheDocument()
+})
+
+test("leaving a term asks first when the course's schedule there is deleted with it", async () => {
+  const previews: unknown[] = []
+  const saved: unknown[] = []
+  let deleted = [
+    { kind: 'schedule.sections', count: 1 },
+    { kind: 'schedule.meetings', count: 3 },
+  ]
+  server.use(
+    http.post(`${API}/courses/:id/terms\\:preview`, async ({ request }) => {
+      previews.push(await request.json())
+      return HttpResponse.json({ removed_term_ids: ['t2'], deleted })
+    }),
+    http.put(`${API}/courses/:id/terms`, async ({ request }) => {
+      saved.push(await request.json())
+      return HttpResponse.json(world.courses.find((c) => c.id === 'c3'))
+    }),
+  )
+  mount('/p/p1/c/c3?settings=course/general')
+  const dialog = await screen.findByRole('dialog', { name: /ESC180Y1/ })
+  const removeWinter = async () => {
+    await within(dialog).findByRole('combobox', { name: 'Runs in' })
+    const chip = [...dialog.querySelectorAll<HTMLElement>('[data-slot="combobox-chip"]')].find(
+      (c) => c.textContent === 'Winter 2026',
+    )!
+    await userEvent.click(within(chip).getByRole('button'))
+  }
+
+  await removeWinter()
+  const confirm = await screen.findByRole('alertdialog', {
+    name: 'Remove this course from Winter 2026?',
+  })
+  expect(confirm).toHaveTextContent(
+    'Its schedule in Winter 2026 will be deleted, including 1 section and 3 class times.',
+  )
+  expect(previews).toEqual([{ term_ids: ['t1'] }])
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+  expect(saved).toEqual([])
+  expect(dialog.querySelectorAll('[data-slot="combobox-chip"]')).toHaveLength(2)
+
+  await removeWinter()
+  await userEvent.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }),
+  )
+  await waitFor(() => expect(saved).toEqual([{ term_ids: ['t1'], planned_terms: 1 }]))
+
+  // Nothing there to lose: saved at once. (The fake server kept the course in both terms.)
+  saved.length = 0
+  deleted = []
+  await removeWinter()
+  await waitFor(() => expect(saved).toEqual([{ term_ids: ['t1'], planned_terms: 1 }]))
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 })

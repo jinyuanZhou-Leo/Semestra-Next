@@ -64,7 +64,6 @@ export function assessment(overrides: Partial<Assessment> & { id: string }): Ass
     category_id: null,
     title: overrides.id,
     due_at: null,
-    due_has_time: false,
     due_date: null,
     due_time: null,
     weight: 20,

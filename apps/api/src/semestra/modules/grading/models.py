@@ -1,14 +1,16 @@
-from datetime import datetime
+from datetime import date, time
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     Float,
     ForeignKey,
     Index,
     Integer,
     String,
+    Time,
     UniqueConstraint,
     true,
 )
@@ -71,7 +73,7 @@ class GradingAssessment(Base, OwnedMixin, TimestampMixin):
         UniqueConstraint(
             "course_id", "source_kind", "source_ref", name="uq_grading_assessments_source"
         ),
-        Index("ix_grading_assessments_user_due", "user_id", "due_at"),
+        Index("ix_grading_assessments_user_due", "user_id", "due_date"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
@@ -80,8 +82,10 @@ class GradingAssessment(Base, OwnedMixin, TimestampMixin):
         String, ForeignKey("grading_categories.id", ondelete="SET NULL"), default=None, index=True
     )
     title: Mapped[str] = mapped_column(String)
-    due_at: Mapped[datetime | None] = mapped_column(default=None)
-    due_has_time: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The deadline as the user reads it: a date in the Program's time zone and, when known, a
+    # wall-clock time there (like a to-do's, M05). Without a time it is due by the end of the day.
+    due_date: Mapped[date | None] = mapped_column(Date, default=None)
+    due_time: Mapped[time | None] = mapped_column(Time, default=None)
     weight: Mapped[float] = mapped_column(Float, default=0.0)
     score_percentage: Mapped[float | None] = mapped_column(Float, default=None)
     points_earned: Mapped[float | None] = mapped_column(Float, default=None)

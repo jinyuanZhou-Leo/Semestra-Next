@@ -1,10 +1,10 @@
 """The calendar (M04 §3): this module's two sources, the merged range and today."""
 
 from collections.abc import Sequence
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError, not_found
@@ -24,7 +24,6 @@ from semestra.modules.schedule.common import (
     MAX_RANGE_DAYS,
     UPCOMING_DAYS,
     course_label,
-    program_courses,
     program_tz,
     term_info,
 )
@@ -36,6 +35,7 @@ from semestra.modules.schedule.models import (
     ScheduleMeetingException,
     ScheduleSection,
 )
+from semestra.modules.schedule.one_off import event_moments
 from semestra.modules.schedule.schemas import (
     CalendarBreak,
     CalendarWeek,
@@ -82,7 +82,7 @@ async def meetings_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
     terms = await _range_terms(ctx, q, tz)
     if not terms:
         return []
-    courses = await program_courses(ctx, program.id)
+    courses = {c.id: c for c in await academics.program_courses(ctx, program.id)}
     pairs = (
         await ctx.db.execute(
             select(ScheduleMeeting, ScheduleSection)
@@ -152,16 +152,30 @@ async def meetings_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
     return out
 
 
+def _day_after(moment: datetime, tz: ZoneInfo) -> date:
+    """The first local day wholly after `moment` (exclusive end of a range, as days)."""
+    local = moment.astimezone(tz)
+    return local.date() if local.time() == time(0, 0) else local.date() + timedelta(days=1)
+
+
 @calendar_source("schedule.events", kinds=("event",))
 async def events_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
-    await academics.get_program_row(ctx, q.program_id)
+    tz = program_tz(await academics.get_program_row(ctx, q.program_id))
     rows = (
         await ctx.db.scalars(
             select(ScheduleEvent).where(
                 ScheduleEvent.user_id == ctx.user_id,
                 ScheduleEvent.program_id == q.program_id,
-                ScheduleEvent.start_at < q.range_end,
-                ScheduleEvent.end_at >= q.range_start,
+                or_(
+                    and_(
+                        ScheduleEvent.start_at < q.range_end, ScheduleEvent.end_at >= q.range_start
+                    ),
+                    # All-day ones by their days, read in the Program's zone now.
+                    and_(
+                        ScheduleEvent.start_date < _day_after(q.range_end, tz),
+                        ScheduleEvent.end_date >= q.range_start.astimezone(tz).date(),
+                    ),
+                ),
             )
         )
     ).all()
@@ -169,12 +183,20 @@ async def events_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
         rows = [r for r in rows if r.term_id in (None, q.term_id)]
     if q.course_ids is not None:
         rows = [r for r in rows if q.wants_course(r.course_id)]
-    courses = await program_courses(ctx, q.program_id) if any(r.course_id for r in rows) else {}
+    courses = (
+        {c.id: c for c in await academics.program_courses(ctx, q.program_id)}
+        if any(r.course_id for r in rows)
+        else {}
+    )
     type_colors = {t.code: t.color for t in await type_rows(ctx, q.program_id)}
     out: list[Occurrence] = []
     for r in rows:
-        # A point-in-time event that ends exactly at the range start is outside it.
-        if r.end_at == q.range_start and r.start_at < q.range_start:
+        start_at, end_at = event_moments(r, tz)
+        # Outside the range after all (an all-day one whose days only touch it), or a
+        # point-in-time event that ends exactly at the range start.
+        if start_at >= q.range_end or end_at < q.range_start:
+            continue
+        if end_at == q.range_start and start_at < q.range_start:
             continue
         course = courses.get(r.course_id) if r.course_id else None
         color = course.resolved_color if course else type_colors.get(r.type_code or "")
@@ -184,8 +206,8 @@ async def events_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
                 source="schedule.events",
                 kind="event",
                 title=f"{course_label(course)} · {r.title}" if course else r.title,
-                start_at=r.start_at,
-                end_at=r.end_at,
+                start_at=start_at,
+                end_at=end_at,
                 all_day=r.all_day,
                 course_id=r.course_id,
                 type_code=r.type_code,

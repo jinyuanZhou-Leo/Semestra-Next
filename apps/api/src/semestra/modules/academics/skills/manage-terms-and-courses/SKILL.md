@@ -20,6 +20,7 @@ metadata:
     academics.course.list
     academics.course.get
     academics.course.create_many
+    academics.course.add_terms
     academics.course.set_terms
     academics.course.update
     academics.course.delete
@@ -28,7 +29,7 @@ metadata:
 # Managing terms and courses
 
 **Structure.** A Program (degree) has terms (semesters) and courses. A course runs in one term,
-or in two or more consecutive terms (a year-long course, e.g. "MAT137Y1" from fall to winter).
+or in two or more terms (a year-long course, e.g. "MAT137Y1" from fall to winter).
 There are no courses without a term.
 
 **Finding things.** The work context gives the Program and usually the term. `academics.term.list`
@@ -40,7 +41,7 @@ returns every term with its dates and breaks and marks the current one (`is_curr
 - A new semester: check `academics.term.list` first (it may exist), then `academics.term.create`
   with name and dates. Reading weeks and holidays go in `breaks`; they must lie inside the term
   and not overlap. Courses of the new term can be created in the same call (`courses`).
-- Year-long courses that continue from the term before go in `continue_course_ids` (ids from
+- Year-long courses still waiting for a term (`planned_terms` above their terms) go in `continue_course_ids` (ids from
   `academics.course.list` of that term).
 - New courses, one or several: `academics.course.create_many`, each with `term_ids`. If a course
   is year-long but the next term does not exist yet, link only the current term and set
@@ -56,8 +57,11 @@ returns every term with its dates and breaks and marks the current one (`is_curr
 - "Which dates is week 6?" or "the Friday of week 3": `academics.term.get_weeks`.
 - Course fields: `academics.course.update`. A subject's color for all its courses:
   `academics.program.set_subject_color`.
-- Make a course year-long or move it: `academics.course.set_terms` with all its terms, which must
-  be consecutive terms of the Program.
+- Add terms to a course (e.g. the next term of a year-long course): `academics.course.add_terms`.
+  Move it or take it out of a term: `academics.course.set_terms` with all its terms (any terms of
+  the Program). Removing a term deletes the course's schedule in it; say so in one sentence first.
+- Mark a course year-long whose next term does not exist yet: `academics.course.update` with
+  `planned_terms: 2`; the next term can then continue it.
 
 **Deleting** (cannot be undone). Tell the user in one sentence what goes with it. For a term,
 get the counts from `academics.term.preview_delete` first (courses deleted, year-long courses kept). Deleting a

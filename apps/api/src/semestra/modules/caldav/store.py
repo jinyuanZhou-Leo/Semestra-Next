@@ -28,7 +28,7 @@ from semestra.core.errors import AppError
 from semestra.modules.academics import rules as academic_rules
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram
-from semestra.modules.academics.schemas import Course, CourseListInput
+from semestra.modules.academics.schemas import Course
 from semestra.modules.caldav import vtodo
 from semestra.modules.caldav.models import CaldavItem
 from semestra.modules.grading.schemas import AssessmentUpdateInput
@@ -419,10 +419,8 @@ class Store:
         term_id = await self.term_id()
         if not settings.smart_parsing or term_id is None:
             return None
-        page = await academics.list_courses(
-            self.ctx, CourseListInput(program_id=self.program.id, term_id=term_id)
-        )
-        return course_for_title(title, page.items)
+        courses = await academics.program_courses(self.ctx, self.program.id, term_id)
+        return course_for_title(title, courses)
 
 
 # A course code as typed: letters then digits, maybe a space between and a suffix ("APS105H1",

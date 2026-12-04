@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
 
 from semestra.core.openapi_models import publish_schema
+from semestra.modules.academics import rules as academics_rules
 from semestra.modules.academics.schemas import Credits, Id, Instructor
 
 SourceKind = Literal[
@@ -85,8 +86,10 @@ class CourseData(BaseModel):
     website_url: Annotated[str, Field(max_length=500)] | None = Field(
         default=None, description="Course website"
     )
-    planned_terms: Annotated[int, Field(ge=1, le=6)] = Field(
-        default=1, description="How many terms the course runs (2 for a full-year course)"
+    planned_terms: Annotated[int, Field(ge=1, le=6)] | None = Field(
+        default=None,
+        description="How many terms the course runs (2 for a full-year course). Left out: 2 "
+        "for a full-year course code such as MAT137Y1, else 1; never fewer than its term_ids",
     )
     term_ids: list[Id] = Field(
         default_factory=list,
@@ -97,6 +100,21 @@ class CourseData(BaseModel):
     existing_course_id: Id | None = Field(
         default=None, description="An existing course with the same code, if any"
     )
+
+    @model_validator(mode="after")
+    def _planned_terms(self) -> Self:
+        """Every course item says how many terms it spans: by its code when no source said, and
+        never fewer than the terms it is linked to (as `academics.course.create`)."""
+        if self.planned_terms is None:
+            by_code = 2 if academics_rules.year_long(self.code) else 1
+            self.planned_terms = max(by_code, len(self.term_ids))
+        elif self.planned_terms < len(self.term_ids):
+            raise PydanticCustomError(
+                "planned_terms_below_terms",
+                "planned_terms is fewer than the {terms} term_ids",
+                {"terms": len(self.term_ids)},
+            )
+        return self
 
 
 class FieldChange(BaseModel):

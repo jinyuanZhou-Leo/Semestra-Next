@@ -1,11 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { OVERVIEW_PAGE } from '@/app/host/nav'
-import { preloadPage } from '@/app/registry'
+import { OVERVIEW_PAGE } from '@/app/host/nav-options'
+import { loadRegistry } from '@/app/load-registry'
 import { TermView } from '@/modules/academics/shell/ScopeView'
 
 export const Route = createFileRoute('/_authed/p/$programId/t/$termId/')({
-  loader: ({ context, params, preload }) =>
-    preloadPage(
+  loader: async ({ context, params, preload }) =>
+    (await loadRegistry(context.queryClient)).preloadPage(
       { kind: 'term', programId: params.programId, termId: params.termId },
       OVERVIEW_PAGE,
       context.queryClient,

@@ -80,7 +80,7 @@ def event_fields(event: dict[str, Any], tz: ZoneInfo) -> dict[str, Any]:
     timed = not event.get("all_day")
     return {
         "title": event["title"],
-        "date": start.date().isoformat(),
+        "date": start.date().isoformat() if timed else event["start_date"],
         "start_time": start.time().isoformat() if timed else None,
         "end_time": end.time().isoformat() if timed else None,
         "location": event.get("location"),

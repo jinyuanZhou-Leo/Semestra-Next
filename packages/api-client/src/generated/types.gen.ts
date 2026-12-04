@@ -684,18 +684,6 @@ export type Assessment = {
      */
     title: string;
     /**
-     * Due At
-     *
-     * Deadline (UTC)
-     */
-    due_at: string | null;
-    /**
-     * Due Has Time
-     *
-     * False when only the date is known
-     */
-    due_has_time: boolean;
-    /**
      * Due Date
      *
      * Deadline date in the Program's time zone
@@ -704,9 +692,15 @@ export type Assessment = {
     /**
      * Due Time
      *
-     * Deadline time in the Program's time zone
+     * Deadline time in the Program's time zone; null when only the date is known
      */
     due_time: string | null;
+    /**
+     * Due At
+     *
+     * The moment the deadline falls on (UTC), from due_date and due_time in the Program's time zone (the end of the day without a time)
+     */
+    due_at: string | null;
     /**
      * Weight
      */
@@ -880,7 +874,7 @@ export type AssessmentCreateInputBody = {
     /**
      * Due At
      *
-     * Exact deadline with time zone; wins over due_date/due_time
+     * Exact deadline with time zone, read as a date and time in the Program's time zone; wins over due_date/due_time
      */
     due_at?: string | null;
     /**
@@ -1006,7 +1000,7 @@ export type AssessmentFields = {
     /**
      * Due At
      *
-     * Exact deadline with time zone; wins over due_date/due_time
+     * Exact deadline with time zone, read as a date and time in the Program's time zone; wins over due_date/due_time
      */
     due_at?: string | null;
     /**
@@ -3318,6 +3312,8 @@ export type Course = {
     website_url: string | null;
     /**
      * Planned Terms
+     *
+     * Terms the course spans in all; more than len(term_ids) while terms are still to be added
      */
     planned_terms: number;
     /**
@@ -3489,13 +3485,13 @@ export type CourseCreateInputBody = {
     /**
      * Planned Terms
      *
-     * Consecutive terms the course spans; 2 for a year-long course
+     * Terms the course spans; 2 for a year-long course. Left out: 2 for a full-year course code such as MAT137Y1, else 1
      */
-    planned_terms?: number;
+    planned_terms?: number | null;
     /**
      * Term Ids
      *
-     * Terms the course runs in; consecutive terms for a year-long one
+     * Terms the course runs in; two or more for a year-long one
      */
     term_ids: Array<string>;
 };
@@ -3567,9 +3563,9 @@ export type CourseCreateItem = {
     /**
      * Planned Terms
      *
-     * Consecutive terms the course spans; 2 for a year-long course
+     * Terms the course spans; 2 for a year-long course. Left out: 2 for a full-year course code such as MAT137Y1, else 1
      */
-    planned_terms?: number;
+    planned_terms?: number | null;
     /**
      * Term Ids
      *
@@ -3659,9 +3655,9 @@ export type CourseFields = {
     /**
      * Planned Terms
      *
-     * Consecutive terms the course spans; 2 for a year-long course
+     * Terms the course spans; 2 for a year-long course. Left out: 2 for a full-year course code such as MAT137Y1, else 1
      */
-    planned_terms?: number;
+    planned_terms?: number | null;
 };
 
 /**
@@ -4040,9 +4036,33 @@ export type CourseSetTermsInputBody = {
     /**
      * Term Ids
      *
-     * All terms of the course; must be consecutive
+     * All terms of the course, any of its Program's
      */
     term_ids: Array<string>;
+    /**
+     * Planned Terms
+     *
+     * Terms the course spans in all, counting ones not added yet (2 for a year-long course whose second term is still to come); not fewer than term_ids. Left out: unchanged, or the number of term_ids when that is more
+     */
+    planned_terms?: number | null;
+};
+
+/**
+ * CourseTermsPreview
+ */
+export type CourseTermsPreview = {
+    /**
+     * Removed Term Ids
+     *
+     * Terms the course would leave, in order
+     */
+    removed_term_ids: Array<string>;
+    /**
+     * Deleted
+     *
+     * What the course has in those terms, deleted when it leaves them
+     */
+    deleted: Array<TermUsage>;
 };
 
 /**
@@ -4146,7 +4166,7 @@ export type CourseUpdateInputBody = {
     /**
      * Planned Terms
      *
-     * Consecutive terms the course spans
+     * Terms the course spans in all, counting ones not added yet (2: year-long); not fewer than the terms it is in. Its terms change with academics.course.set_terms
      */
     planned_terms?: number | null;
     /**
@@ -4709,21 +4729,33 @@ export type EventCreateInputBody = {
     /**
      * Start At
      *
-     * Start; without an offset it is read in the Program's time zone
+     * Start of a timed event; without an offset it is read in the Program's time zone
      */
-    start_at: string;
+    start_at?: string | null;
     /**
      * End At
      *
-     * End (not before the start)
+     * End of a timed event (not before the start)
      */
-    end_at: string;
+    end_at?: string | null;
     /**
      * All Day
      *
-     * Whole days; times are ignored
+     * Whole days, given as start_date/end_date
      */
     all_day?: boolean;
+    /**
+     * Start Date
+     *
+     * First day of an all-day event, in the Program's time zone
+     */
+    start_date?: string | null;
+    /**
+     * End Date
+     *
+     * Last day of an all-day event (included); default start_date
+     */
+    end_date?: string | null;
     /**
      * Course Id
      *
@@ -4800,6 +4832,9 @@ export type EventCreateManyResult = {
 
 /**
  * EventFields
+ *
+ * A timed event has `start_at` and `end_at`; an all-day one (`all_day`) has `start_date`
+ * and, when it lasts more than a day, `end_date`.
  */
 export type EventFields = {
     /**
@@ -4811,21 +4846,33 @@ export type EventFields = {
     /**
      * Start At
      *
-     * Start; without an offset it is read in the Program's time zone
+     * Start of a timed event; without an offset it is read in the Program's time zone
      */
-    start_at: string;
+    start_at?: string | null;
     /**
      * End At
      *
-     * End (not before the start)
+     * End of a timed event (not before the start)
      */
-    end_at: string;
+    end_at?: string | null;
     /**
      * All Day
      *
-     * Whole days; times are ignored
+     * Whole days, given as start_date/end_date
      */
     all_day?: boolean;
+    /**
+     * Start Date
+     *
+     * First day of an all-day event, in the Program's time zone
+     */
+    start_date?: string | null;
+    /**
+     * End Date
+     *
+     * Last day of an all-day event (included); default start_date
+     */
+    end_date?: string | null;
     /**
      * Course Id
      *
@@ -5035,21 +5082,33 @@ export type EventUpdateInputBody = {
     /**
      * Start At
      *
-     * Start
+     * Start of a timed event
      */
     start_at?: string | null;
     /**
      * End At
      *
-     * End
+     * End of a timed event
      */
     end_at?: string | null;
     /**
      * All Day
      *
-     * Whole days
+     * Whole days; switching needs the other kind's start (start_date or start_at and end_at)
      */
     all_day?: boolean | null;
+    /**
+     * Start Date
+     *
+     * First day of an all-day event
+     */
+    start_date?: string | null;
+    /**
+     * End Date
+     *
+     * Last day of an all-day event (included)
+     */
+    end_date?: string | null;
     /**
      * Course Id
      *
@@ -8869,16 +8928,32 @@ export type OneOffEvent = {
     title: string;
     /**
      * Start At
+     *
+     * Start (UTC); for an all-day event, its first day's midnight in the Program's time zone
      */
     start_at: string;
     /**
      * End At
+     *
+     * End (UTC); for an all-day event, the midnight after its last day
      */
     end_at: string;
     /**
      * All Day
      */
     all_day: boolean;
+    /**
+     * Start Date
+     *
+     * An all-day event's first day in the Program's time zone; null when timed
+     */
+    start_date: string | null;
+    /**
+     * End Date
+     *
+     * An all-day event's last day (included); null when timed
+     */
+    end_date: string | null;
     /**
      * Location
      */
@@ -14283,7 +14358,7 @@ export type TermCreateInputBody = {
     /**
      * Continue Course Ids
      *
-     * Year-long courses of the previous term that continue into the new term (from academics.course.list of that term)
+     * Year-long courses still waiting for a term (planned_terms above their number of terms) that continue into the new term
      */
     continue_course_ids?: Array<string>;
 };
@@ -14561,6 +14636,22 @@ export type TermUpdateInputBody = {
      * Whether break weeks get a week number
      */
     count_break_weeks?: boolean | null;
+};
+
+/**
+ * TermUsage
+ */
+export type TermUsage = {
+    /**
+     * Kind
+     *
+     * What goes, as <module>.<kind>, e.g. schedule.meetings
+     */
+    kind: string;
+    /**
+     * Count
+     */
+    count: number;
 };
 
 /**
@@ -15771,9 +15862,9 @@ export type ImportCourseFields = {
     /**
      * Planned Terms
      *
-     * How many terms the course runs (2 for a full-year course)
+     * How many terms the course runs (2 for a full-year course). Left out: 2 for a full-year course code such as MAT137Y1, else 1; never fewer than its term_ids
      */
-    planned_terms?: number;
+    planned_terms?: number | null;
     /**
      * Term Ids
      *
@@ -16118,6 +16209,19 @@ export type ImportTaskPatchFields = {
     changes: {
         [key: string]: FieldChange;
     };
+};
+
+/**
+ * YearLongCourseCode
+ *
+ * The full-year course code rule (`rules.year_long`), for a course typed in the web app:
+ * upper-cased, without spaces and hyphens, a code matching `code` spans two terms.
+ */
+export type YearLongCourseCode = {
+    /**
+     * Code
+     */
+    code: string;
 };
 
 /**
@@ -18059,6 +18163,38 @@ export type AcademicsCourseUpdateResponses = {
 };
 
 export type AcademicsCourseUpdateResponse = AcademicsCourseUpdateResponses[keyof AcademicsCourseUpdateResponses];
+
+export type AcademicsCoursePreviewSetTermsData = {
+    body: CourseSetTermsInputBody;
+    path: {
+        /**
+         * Course Id
+         *
+         * Course id
+         */
+        course_id: string;
+    };
+    query?: never;
+    url: '/courses/{course_id}/terms:preview';
+};
+
+export type AcademicsCoursePreviewSetTermsErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type AcademicsCoursePreviewSetTermsError = AcademicsCoursePreviewSetTermsErrors[keyof AcademicsCoursePreviewSetTermsErrors];
+
+export type AcademicsCoursePreviewSetTermsResponses = {
+    /**
+     * Successful Response
+     */
+    200: CourseTermsPreview;
+};
+
+export type AcademicsCoursePreviewSetTermsResponse = AcademicsCoursePreviewSetTermsResponses[keyof AcademicsCoursePreviewSetTermsResponses];
 
 export type AcademicsCourseSetTermsData = {
     body: CourseSetTermsInputBody;
@@ -21882,7 +22018,7 @@ export type GradingAssessmentListData = {
          *
          * Agent/MCP only: return just these fields of each assessment (and its id)
          */
-        fields?: Array<'course_id' | 'category_id' | 'title' | 'due_at' | 'due_has_time' | 'due_date' | 'due_time' | 'weight' | 'score_percentage' | 'points_earned' | 'points_possible' | 'dropped' | 'note' | 'source_kind' | 'source_ref' | 'position' | 'status' | 'created_at' | 'updated_at'> | null;
+        fields?: Array<'course_id' | 'category_id' | 'title' | 'due_at' | 'due_date' | 'due_time' | 'weight' | 'score_percentage' | 'points_earned' | 'points_possible' | 'dropped' | 'note' | 'source_kind' | 'source_ref' | 'position' | 'status' | 'created_at' | 'updated_at'> | null;
         /**
          * Cursor
          *

@@ -20,6 +20,7 @@ from sqlalchemy import select
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
+from semestra.modules.academics import rules as academics_rules
 from semestra.modules.academics import service as academics
 from semestra.modules.grading import service as grading
 from semestra.modules.grading.models import GradingAssessment
@@ -31,6 +32,7 @@ from semestra.modules.lms import assignment_refs, html, reads, service
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.fit import OUT, fit, fit_or_default, snapshot_for
 from semestra.modules.lms.models import LmsCourseLink, LmsImportedRef
+from semestra.modules.lms.refs import source as item_source
 from semestra.modules.lms.schemas.io import (
     AssessmentRef,
     AssignmentBinding,
@@ -45,9 +47,10 @@ MAX_TEXT = 100_000
 CODE = re.compile(r"\b([A-Z]{2,5}\s?\d{2,4}[A-Z0-9]{0,3})\b")
 
 
-def source_ref(connection_id: str, assignment_id: str) -> str:
-    """What the gradebook (M03) and tasks (M05) dedupe re-imports by."""
-    return f"lms:{connection_id}:assignment:{assignment_id}"
+def source_ref(course_id: str, assignment_id: str) -> str:
+    """What the gradebook (M03) and tasks (M05) dedupe re-imports by, and what an assessment
+    takes its to-do over by (`refs.source`)."""
+    return item_source(course_id, "assignment", assignment_id)
 
 
 def course_code(raw: str | None) -> str | None:
@@ -167,6 +170,9 @@ async def import_courses(ctx: Ctx, inp: CoursesImportInput) -> ImportStarted:
             data["alias"] = course.code.strip()[:40]
         if course.web_url:
             data["website_url"] = course.web_url[:500]
+        # A full-year course by its code or by the platform's term ("Fall/Winter 2026").
+        year_long = academics_rules.year_long(data.get("code"), term_name=course.term)
+        data["planned_terms"] = 2 if year_long else 1
         new.append(NewItem(key=key, type="course", data=data))
         by_key[key] = {
             "external_id": course.external_id,
@@ -294,7 +300,7 @@ async def _import(
     for a, kind in picked:
         external_id = str(a["external_id"])
         due_date, due_time = _local(a.get("due_at"), tz)
-        ref = source_ref(b.row.id, external_id)
+        ref = source_ref(course_id, external_id)
         note = a.get("web_url")
         key = f"a{len(new)}"
         if kind == "assessment":
@@ -423,25 +429,26 @@ def snapshot(a: dict[str, Any], weight: float | None = None) -> dict[str, Any]:
     }
 
 
-# The zone a to-do's due date was last taken from the platform in (M09 §4.1). A to-do keeps its
-# due as a wall-clock date and time, unlike an assessment (an instant): what the sync wrote is
-# that wall-clock time in the Program's zone of the day, so a later change of zone changes what
-# the platform's due reads as, which the sync then follows like any platform change.
+# The zone an object's due date was last taken from the platform in (M09 §4.1). Assessments and
+# to-dos keep their due as a wall-clock date and time in the Program's zone (M03 §2, M05): what
+# the sync wrote is the platform's moment read in the Program's zone of the day, so a later change
+# of zone changes what the platform's due reads as, which the sync then follows like any platform
+# change.
 ZONE = "zone"
 
 
-def advance(snap: dict[str, Any], kind: str | None, name: str, raw: Any, tz: ZoneInfo) -> None:
-    """Records `raw` as the platform value last taken into the object (and, for a to-do's due,
-    the zone it was read in)."""
+def advance(snap: dict[str, Any], name: str, raw: Any, tz: ZoneInfo) -> None:
+    """Records `raw` as the platform value last taken into the object (and, for a due date, the
+    zone it was read in)."""
     snap[name] = raw
-    if name == "due_at" and kind == "task":
+    if name == "due_at":
         snap[ZONE] = tz.key
 
 
 def taken_in(ref: LmsImportedRef, tz: ZoneInfo) -> ZoneInfo:
-    """The zone to read the snapshot's due in: the one it was taken in for a to-do, the
-    Program's current one for an assessment."""
-    zone = ref.snapshot.get(ZONE) if ref.target_kind == "task" else None
+    """The zone to read the snapshot's due in: the one it was taken in (the Program's current
+    one when it has none: nothing taken yet)."""
+    zone = ref.snapshot.get(ZONE)
     return ZoneInfo(zone) if isinstance(zone, str) else tz
 
 
@@ -514,7 +521,7 @@ async def bind_assignment(ctx: Ctx, inp: AssignmentBindInput) -> AssignmentBindi
         raise lms_error("lms.not_found")
     if inp.assignment_id in await reads.imported_targets(ctx, link.id):
         raise lms_error("lms.assignment_already_imported", title=a["name"])
-    await grading.set_source(ctx, row.id, ("lms", source_ref(b.row.id, inp.assignment_id)))
+    await grading.set_source(ctx, row.id, ("lms", source_ref(row.course_id, inp.assignment_id)))
     snap = bound_snapshot(snapshot(a, weights_of(data).get(inp.assignment_id)))
     await assignment_refs.enter(
         ctx,
@@ -650,8 +657,7 @@ async def on_commit(ctx: Ctx, row: ImportsSession, created: dict[str, str]) -> N
             **info["snapshot"],
             **({} if item.type == "assessment" else {"score": None, "dropped": None}),
         }
-        if item.type == "task":
-            snap[ZONE] = zones[link.program_id].key
+        snap[ZONE] = zones[link.program_id].key
         if str(item.data.get("existing_assessment_id")) in bound:
             snap = bound_snapshot(info["snapshot"])
         # A platform number out of what the object takes went in as the field's default.

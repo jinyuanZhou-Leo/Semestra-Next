@@ -1176,24 +1176,6 @@ export const AssessmentSchema = {
             type: 'string',
             title: 'Title'
         },
-        due_at: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'date-time'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Due At',
-            description: 'Deadline (UTC)'
-        },
-        due_has_time: {
-            type: 'boolean',
-            title: 'Due Has Time',
-            description: 'False when only the date is known'
-        },
         due_date: {
             anyOf: [
                 {
@@ -1218,7 +1200,20 @@ export const AssessmentSchema = {
                 }
             ],
             title: 'Due Time',
-            description: 'Deadline time in the Program\'s time zone'
+            description: 'Deadline time in the Program\'s time zone; null when only the date is known'
+        },
+        due_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due At',
+            description: 'The moment the deadline falls on (UTC), from due_date and due_time in the Program\'s time zone (the end of the day without a time)'
         },
         weight: {
             type: 'number',
@@ -1328,10 +1323,9 @@ export const AssessmentSchema = {
         'course_id',
         'category_id',
         'title',
-        'due_at',
-        'due_has_time',
         'due_date',
         'due_time',
+        'due_at',
         'weight',
         'score_percentage',
         'points_earned',
@@ -1551,7 +1545,7 @@ export const AssessmentCreateInputBodySchema = {
                 }
             ],
             title: 'Due At',
-            description: 'Exact deadline with time zone; wins over due_date/due_time'
+            description: 'Exact deadline with time zone, read as a date and time in the Program\'s time zone; wins over due_date/due_time'
         },
         due_date: {
             anyOf: [
@@ -1788,7 +1782,7 @@ export const AssessmentFieldsSchema = {
                 }
             ],
             title: 'Due At',
-            description: 'Exact deadline with time zone; wins over due_date/due_time'
+            description: 'Exact deadline with time zone, read as a date and time in the Program\'s time zone; wins over due_date/due_time'
         },
         due_date: {
             anyOf: [
@@ -5797,7 +5791,8 @@ export const CourseSchema = {
         },
         planned_terms: {
             type: 'integer',
-            title: 'Planned Terms'
+            title: 'Planned Terms',
+            description: 'Terms the course spans in all; more than len(term_ids) while terms are still to be added'
         },
         sort_order: {
             type: 'integer',
@@ -6103,12 +6098,18 @@ export const CourseCreateInputBodySchema = {
             description: 'Course website'
         },
         planned_terms: {
-            type: 'integer',
-            maximum: 6,
-            minimum: 1,
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 6,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Planned Terms',
-            description: 'Consecutive terms the course spans; 2 for a year-long course',
-            default: 1
+            description: 'Terms the course spans; 2 for a year-long course. Left out: 2 for a full-year course code such as MAT137Y1, else 1'
         },
         term_ids: {
             items: {
@@ -6119,7 +6120,7 @@ export const CourseCreateInputBodySchema = {
             type: 'array',
             maxItems: 6,
             title: 'Term Ids',
-            description: 'Terms the course runs in; consecutive terms for a year-long one'
+            description: 'Terms the course runs in; two or more for a year-long one'
         }
     },
     type: 'object',
@@ -6250,12 +6251,18 @@ export const CourseCreateItemSchema = {
             description: 'Course website'
         },
         planned_terms: {
-            type: 'integer',
-            maximum: 6,
-            minimum: 1,
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 6,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Planned Terms',
-            description: 'Consecutive terms the course spans; 2 for a year-long course',
-            default: 1
+            description: 'Terms the course spans; 2 for a year-long course. Left out: 2 for a full-year course code such as MAT137Y1, else 1'
         },
         term_ids: {
             items: {
@@ -6417,12 +6424,18 @@ export const CourseFieldsSchema = {
             description: 'Course website'
         },
         planned_terms: {
-            type: 'integer',
-            maximum: 6,
-            minimum: 1,
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 6,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Planned Terms',
-            description: 'Consecutive terms the course spans; 2 for a year-long course',
-            default: 1
+            description: 'Terms the course spans; 2 for a year-long course. Left out: 2 for a full-year course code such as MAT137Y1, else 1'
         }
     },
     type: 'object',
@@ -7209,7 +7222,21 @@ export const CourseSetTermsInputBodySchema = {
             type: 'array',
             maxItems: 6,
             title: 'Term Ids',
-            description: 'All terms of the course; must be consecutive'
+            description: 'All terms of the course, any of its Program\'s'
+        },
+        planned_terms: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 6,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Planned Terms',
+            description: 'Terms the course spans in all, counting ones not added yet (2 for a year-long course whose second term is still to come); not fewer than term_ids. Left out: unchanged, or the number of term_ids when that is more'
         }
     },
     type: 'object',
@@ -7217,6 +7244,33 @@ export const CourseSetTermsInputBodySchema = {
         'term_ids'
     ],
     title: 'CourseSetTermsInputBody'
+} as const;
+
+export const CourseTermsPreviewSchema = {
+    properties: {
+        removed_term_ids: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Removed Term Ids',
+            description: 'Terms the course would leave, in order'
+        },
+        deleted: {
+            items: {
+                $ref: '#/components/schemas/TermUsage'
+            },
+            type: 'array',
+            title: 'Deleted',
+            description: 'What the course has in those terms, deleted when it leaves them'
+        }
+    },
+    type: 'object',
+    required: [
+        'removed_term_ids',
+        'deleted'
+    ],
+    title: 'CourseTermsPreview'
 } as const;
 
 export const CourseTotalSchema = {
@@ -7421,7 +7475,7 @@ export const CourseUpdateInputBodySchema = {
                 }
             ],
             title: 'Planned Terms',
-            description: 'Consecutive terms the course spans'
+            description: 'Terms the course spans in all, counting ones not added yet (2: year-long); not fewer than the terms it is in. Its terms change with academics.course.set_terms'
         },
         sort_order: {
             anyOf: [
@@ -8233,22 +8287,62 @@ export const EventCreateInputBodySchema = {
             description: 'E.g. \'Midterm\''
         },
         start_at: {
-            type: 'string',
-            format: 'date-time',
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Start At',
-            description: 'Start; without an offset it is read in the Program\'s time zone'
+            description: 'Start of a timed event; without an offset it is read in the Program\'s time zone'
         },
         end_at: {
-            type: 'string',
-            format: 'date-time',
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'End At',
-            description: 'End (not before the start)'
+            description: 'End of a timed event (not before the start)'
         },
         all_day: {
             type: 'boolean',
             title: 'All Day',
-            description: 'Whole days; times are ignored',
+            description: 'Whole days, given as start_date/end_date',
             default: false
+        },
+        start_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Start Date',
+            description: 'First day of an all-day event, in the Program\'s time zone'
+        },
+        end_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'End Date',
+            description: 'Last day of an all-day event (included); default start_date'
         },
         course_id: {
             anyOf: [
@@ -8346,9 +8440,7 @@ export const EventCreateInputBodySchema = {
     },
     type: 'object',
     required: [
-        'title',
-        'start_at',
-        'end_at'
+        'title'
     ],
     title: 'EventCreateInputBody'
 } as const;
@@ -8416,22 +8508,62 @@ export const EventFieldsSchema = {
             description: 'E.g. \'Midterm\''
         },
         start_at: {
-            type: 'string',
-            format: 'date-time',
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Start At',
-            description: 'Start; without an offset it is read in the Program\'s time zone'
+            description: 'Start of a timed event; without an offset it is read in the Program\'s time zone'
         },
         end_at: {
-            type: 'string',
-            format: 'date-time',
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'End At',
-            description: 'End (not before the start)'
+            description: 'End of a timed event (not before the start)'
         },
         all_day: {
             type: 'boolean',
             title: 'All Day',
-            description: 'Whole days; times are ignored',
+            description: 'Whole days, given as start_date/end_date',
             default: false
+        },
+        start_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Start Date',
+            description: 'First day of an all-day event, in the Program\'s time zone'
+        },
+        end_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'End Date',
+            description: 'Last day of an all-day event (included); default start_date'
         },
         course_id: {
             anyOf: [
@@ -8529,11 +8661,10 @@ export const EventFieldsSchema = {
     },
     type: 'object',
     required: [
-        'title',
-        'start_at',
-        'end_at'
+        'title'
     ],
-    title: 'EventFields'
+    title: 'EventFields',
+    description: 'A timed event has `start_at` and `end_at`; an all-day one (`all_day`) has `start_date`\nand, when it lasts more than a day, `end_date`.'
 } as const;
 
 export const EventTriggerSchema = {
@@ -8829,7 +8960,7 @@ export const EventUpdateInputBodySchema = {
                 }
             ],
             title: 'Start At',
-            description: 'Start'
+            description: 'Start of a timed event'
         },
         end_at: {
             anyOf: [
@@ -8842,7 +8973,7 @@ export const EventUpdateInputBodySchema = {
                 }
             ],
             title: 'End At',
-            description: 'End'
+            description: 'End of a timed event'
         },
         all_day: {
             anyOf: [
@@ -8854,7 +8985,33 @@ export const EventUpdateInputBodySchema = {
                 }
             ],
             title: 'All Day',
-            description: 'Whole days'
+            description: 'Whole days; switching needs the other kind\'s start (start_date or start_at and end_at)'
+        },
+        start_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Start Date',
+            description: 'First day of an all-day event'
+        },
+        end_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'End Date',
+            description: 'Last day of an all-day event (included)'
         },
         course_id: {
             anyOf: [
@@ -15618,16 +15775,44 @@ export const OneOffEventSchema = {
         start_at: {
             type: 'string',
             format: 'date-time',
-            title: 'Start At'
+            title: 'Start At',
+            description: 'Start (UTC); for an all-day event, its first day\'s midnight in the Program\'s time zone'
         },
         end_at: {
             type: 'string',
             format: 'date-time',
-            title: 'End At'
+            title: 'End At',
+            description: 'End (UTC); for an all-day event, the midnight after its last day'
         },
         all_day: {
             type: 'boolean',
             title: 'All Day'
+        },
+        start_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Start Date',
+            description: 'An all-day event\'s first day in the Program\'s time zone; null when timed'
+        },
+        end_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'End Date',
+            description: 'An all-day event\'s last day (included); null when timed'
         },
         location: {
             anyOf: [
@@ -15695,6 +15880,8 @@ export const OneOffEventSchema = {
         'start_at',
         'end_at',
         'all_day',
+        'start_date',
+        'end_date',
         'location',
         'note',
         'source_kind',
@@ -25030,7 +25217,7 @@ export const TermCreateInputBodySchema = {
             type: 'array',
             maxItems: 50,
             title: 'Continue Course Ids',
-            description: 'Year-long courses of the previous term that continue into the new term (from academics.course.list of that term)'
+            description: 'Year-long courses still waiting for a term (planned_terms above their number of terms) that continue into the new term'
         }
     },
     type: 'object',
@@ -25520,6 +25707,26 @@ export const TermUpdateInputBodySchema = {
     },
     type: 'object',
     title: 'TermUpdateInputBody'
+} as const;
+
+export const TermUsageSchema = {
+    properties: {
+        kind: {
+            type: 'string',
+            title: 'Kind',
+            description: 'What goes, as <module>.<kind>, e.g. schedule.meetings'
+        },
+        count: {
+            type: 'integer',
+            title: 'Count'
+        }
+    },
+    type: 'object',
+    required: [
+        'kind',
+        'count'
+    ],
+    title: 'TermUsage'
 } as const;
 
 export const TermWeekSchema = {
@@ -27555,12 +27762,19 @@ export const ImportCourseFieldsSchema = {
             title: 'Website Url'
         },
         planned_terms: {
-            default: 1,
-            description: 'How many terms the course runs (2 for a full-year course)',
-            maximum: 6,
-            minimum: 1,
-            title: 'Planned Terms',
-            type: 'integer'
+            anyOf: [
+                {
+                    maximum: 6,
+                    minimum: 1,
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'How many terms the course runs (2 for a full-year course). Left out: 2 for a full-year course code such as MAT137Y1, else 1; never fewer than its term_ids',
+            title: 'Planned Terms'
         },
         term_ids: {
             description: 'Existing terms to link it to; empty means the import\'s term',
@@ -28236,6 +28450,22 @@ export const ImportTaskPatchFieldsSchema = {
         'changes'
     ],
     title: 'ImportTaskPatchFields',
+    type: 'object'
+} as const;
+
+export const YearLongCourseCodeSchema = {
+    description: 'The full-year course code rule (`rules.year_long`), for a course typed in the web app:\nupper-cased, without spaces and hyphens, a code matching `code` spans two terms.',
+    properties: {
+        code: {
+            pattern: '^[A-Z]{2,4}\\d{3,4}Y\\d?[A-Z]?$',
+            title: 'Code',
+            type: 'string'
+        }
+    },
+    required: [
+        'code'
+    ],
+    title: 'YearLongCourseCode',
     type: 'object'
 } as const;
 

@@ -36,7 +36,7 @@ from semestra.modules.agent.schemas import (
 )
 from semestra.modules.agent.settings import AssistantSettings
 from semestra.modules.ai import Message
-from semestra.modules.grading.service import program_courses, scored_counts
+from semestra.modules.grading.service import scored_counts
 from semestra.modules.schedule import sources as calendar
 from semestra.modules.settings import service as settings_service
 
@@ -108,7 +108,9 @@ async def _scope(ctx: Ctx, program_id: str, term_id: str | None) -> _Scope:
             await academics.program_terms(ctx, program.id), academics.program_today(ctx, program)
         )
         term_id = term.id if term else None
-    courses = await program_courses(ctx, program.id, term_id) if term_id is not None else []
+    courses = (
+        await academics.program_courses(ctx, program.id, term_id) if term_id is not None else []
+    )
     return _Scope(
         program_id=program.id,
         term_id=term_id,

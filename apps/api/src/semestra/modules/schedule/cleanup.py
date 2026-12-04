@@ -5,7 +5,7 @@ app to refetch the calendar."""
 
 from collections.abc import Sequence
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import Select, delete, func, select, update
 
 from semestra.core.context import Ctx
 from semestra.core.events import events
@@ -14,6 +14,8 @@ from semestra.modules.schedule.models import (
     ScheduleEvent,
     ScheduleEventType,
     ScheduleFeed,
+    ScheduleMeeting,
+    ScheduleMeetingException,
     ScheduleSection,
 )
 
@@ -68,21 +70,24 @@ async def delete_for_program(ctx: Ctx, program_id: str) -> None:
         )
 
 
+def _leaving_sections(ctx: Ctx, course_id: str, kept_term_ids: Sequence[str]) -> Select[str]:
+    """The course's sections outside the terms it keeps: what leaving terms deletes, and what the
+    confirmation counts (`term_usage`). One rule for both."""
+    return select(ScheduleSection.id).where(
+        ScheduleSection.user_id == ctx.user_id,
+        ScheduleSection.course_id == course_id,
+        ScheduleSection.term_id.not_in(list(kept_term_ids)),
+    )
+
+
 async def unlink_course_terms(
     ctx: Ctx, course_id: str, program_id: str, term_ids: Sequence[str]
 ) -> None:
-    """A course left some terms: their sections go, and its events there stop naming the term
-    (they stay on the course). This runs after the academics commit, so it announces itself for
-    clients that already refetched."""
-    section_ids = (
-        await ctx.db.scalars(
-            select(ScheduleSection.id).where(
-                ScheduleSection.user_id == ctx.user_id,
-                ScheduleSection.course_id == course_id,
-                ScheduleSection.term_id.not_in(list(term_ids)),
-            )
-        )
-    ).all()
+    """A course leaves some terms: its sections outside the terms it keeps (`term_ids`) go, and
+    its events there stop naming the term (they stay on the course). Runs in the academics
+    transaction, so it happens with the change or not at all; the events it publishes go out
+    after the commit."""
+    section_ids = (await ctx.db.scalars(_leaving_sections(ctx, course_id, term_ids))).all()
     await delete_sections(ctx, list(section_ids))
     event_ids = (
         await ctx.db.scalars(
@@ -114,3 +119,21 @@ async def unlink_course_terms(
         )
     if section_ids or event_ids:
         await events.publish(ctx, "calendar.changed", {"program_id": program_id})
+
+
+TERM_USAGE_KINDS = ("sections", "meetings", "exceptions")
+
+
+async def term_usage(ctx: Ctx, course_id: str, kept_term_ids: list[str]) -> dict[str, int]:
+    """What `unlink_course_terms` deletes when the course keeps only these terms. Events are
+    kept (they stay on the course), so they are not counted."""
+    sections = _leaving_sections(ctx, course_id, kept_term_ids)
+    meetings = select(ScheduleMeeting.id).where(ScheduleMeeting.section_id.in_(sections))
+    exceptions = select(ScheduleMeetingException.id).where(
+        ScheduleMeetingException.meeting_id.in_(meetings)
+    )
+    counts = [
+        await ctx.db.scalar(select(func.count()).select_from(q.subquery()))
+        for q in (sections, meetings, exceptions)
+    ]
+    return dict(zip(TERM_USAGE_KINDS, (c or 0 for c in counts), strict=True))

@@ -59,7 +59,7 @@ async def list_files(ctx: Ctx, inp: FilesItemListInput) -> FilesItemList:
 
 async def pinned(ctx: Ctx, program_id: str) -> list[ItemOut]:
     await academics.get_program_row(ctx, program_id)
-    course_ids = await service.program_course_ids(ctx, program_id)
+    course_ids = [c.id for c in await academics.program_courses(ctx, program_id)]
     if not course_ids:
         return []
     rows = (
@@ -78,7 +78,7 @@ async def pinned(ctx: Ctx, program_id: str) -> list[ItemOut]:
 
 async def search_names(ctx: Ctx, inp: FileSearchInput) -> list[FileMatch]:
     await academics.get_program_row(ctx, inp.program_id)
-    course_ids = await service.program_course_ids(ctx, inp.program_id)
+    course_ids = [c.id for c in await academics.program_courses(ctx, inp.program_id)]
     if not course_ids:
         return []
     stmt = select(

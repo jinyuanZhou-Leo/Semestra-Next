@@ -5,7 +5,7 @@ No database access here, so every rule can be tested directly.
 
 import re
 import zlib
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from difflib import SequenceMatcher
@@ -69,10 +69,30 @@ def term_sort_key(term: Any) -> tuple[date, date, str]:
     return (term.start_date, term.end_date, term.id)
 
 
-def is_consecutive(ordered_ids: Sequence[str], term_ids: Iterable[str]) -> bool:
-    """Whether `term_ids` are neighbours in the Program's chronological order of terms."""
-    positions = sorted(ordered_ids.index(t) for t in set(term_ids))
-    return bool(positions) and positions[-1] - positions[0] == len(positions) - 1
+# A UofT-style full-year course code: MAT137Y1, CSC148Y5S (M02 §2). Published to the web app as
+# `YearLongCourseCode`, so a course typed by hand follows the same rule.
+YEAR_LONG_CODE = r"^[A-Z]{2,4}\d{3,4}Y\d?[A-Z]?$"
+_YEAR_LONG_CODE = re.compile(YEAR_LONG_CODE)
+_CODE_NOISE = re.compile(r"[\s-]")
+_FALL = re.compile(r"fall|autumn|秋")
+_WINTER_OR_SPRING = re.compile(r"winter|spring|冬|春")
+_FULL_YEAR = re.compile(r"full[\s-]*year|year[\s-]*long|全年")
+
+
+def year_long(
+    code: str | None, *, duration: str | None = None, term_name: str | None = None
+) -> bool:
+    """Whether a course spans two terms (M02 §2), however it was added: a syllabus that says
+    `two_terms`, a full-year course code (`YEAR_LONG_CODE`), or a platform term named for
+    fall and the next winter or spring, or for the whole year ("Fall/Winter 2026", "Full Year")."""
+    if duration == "two_terms":
+        return True
+    if code and _YEAR_LONG_CODE.match(_CODE_NOISE.sub("", code.upper())):
+        return True
+    name = (term_name or "").casefold()
+    if _FULL_YEAR.search(name):
+        return True
+    return bool(_FALL.search(name) and _WINTER_OR_SPRING.search(name))
 
 
 def current_term[T](terms: Sequence[T], today: date) -> T | None:

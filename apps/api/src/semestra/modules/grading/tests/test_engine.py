@@ -440,7 +440,7 @@ def test_property_each_course_counts_once_in_the_program(
     assert series[-1].cumulative_gpa == program.gpa
 
 
-# --- rounding before lookup, category breakdown, courses without terms ----------------------
+# --- rounding before lookup, category breakdown -------------------------------------------
 
 
 def rounded_uoft() -> engine.Scale:
@@ -489,18 +489,6 @@ def test_category_breakdown() -> None:
     assert by[None] == engine.CategoryCalc(None, 70, 70, 90, 63)
     # Still there when the weights do not add up, so the table's group rows always have figures.
     assert engine.compute_course(items[:1]).categories[0].average == 80
-
-
-def test_courses_without_terms_join_the_last_cumulative_point() -> None:
-    scale = uoft()
-    courses = [
-        engine.CourseInput("a", 1.0, True, ("t1",), gradebook_enabled=False, manual_percentage=90),
-        engine.CourseInput("b", 1.0, True, (), gradebook_enabled=False, manual_percentage=70),
-    ]
-    graded = [engine.GradedCourse(c, engine.course_grade(c, scale)) for c in courses]
-    series = engine.program_series(graded, ["t1", "t2"], "end_term")
-    assert series[0].cumulative_gpa == 4.0
-    assert series[-1].cumulative_gpa == engine.program_aggregate(graded).gpa
 
 
 @pytest.mark.parametrize(
