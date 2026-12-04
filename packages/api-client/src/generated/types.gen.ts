@@ -3992,7 +3992,7 @@ export type CourseResultUpdateInputBody = {
     /**
      * Final Override Percentage
      *
-     * Final grade once known; wins over the calculated one. Null clears
+     * Final grade of a percentage course once known; wins over the calculated one. Null clears
      */
     final_override_percentage?: number | null;
     /**
@@ -4010,7 +4010,7 @@ export type CourseResultUpdateInputBody = {
     /**
      * Target Points
      *
-     * Goal in grade points, or null for the scale's maximum
+     * Goal of a percentage course in grade points, or null for the scale's maximum
      */
     target_points?: number | null;
     /**
@@ -12161,7 +12161,7 @@ export type SimulateCourseInputBody = {
         [key: string]: number;
     };
     /**
-     * Goal; the course's own target when omitted
+     * Goal; the course's own target when omitted. A pass/fail course aims at its pass line and takes none
      */
     target?: GradeTarget | null;
 };
@@ -12691,7 +12691,7 @@ export type SubmittedFile = {
  */
 export type SuggestInputBody = {
     /**
-     * Goal; the course's own target when omitted
+     * Goal; the course's own target when omitted. A pass/fail course aims at its pass line and takes none
      */
     target?: GradeTarget | null;
 };

@@ -421,7 +421,8 @@ class CourseResultUpdateInput(BaseModel):
     basis: Basis | None = Field(default=None, description="'pass_fail' courses have no GPA")
     final_override_percentage: Percent | None = Field(
         default=None,
-        description="Final grade once known; wins over the calculated one. Null clears",
+        description="Final grade of a percentage course once known; wins over the calculated "
+        "one. Null clears",
     )
     pass_fail_result: Literal["pass", "fail"] | None = Field(
         default=None,
@@ -432,7 +433,8 @@ class CourseResultUpdateInput(BaseModel):
         description="Lowest percentage that passes a pass/fail course; null follows the scale",
     )
     target_points: Points | None = Field(
-        default=None, description="Goal in grade points, or null for the scale's maximum"
+        default=None,
+        description="Goal of a percentage course in grade points, or null for the scale's maximum",
     )
     forecast_model: ForecastModel | None = Field(default=None, description="Forecast model")
 
@@ -543,14 +545,18 @@ class SimulateCourseInput(BaseModel):
         description="Assumed score in percent per ungraded assessment id; nothing is saved",
     )
     target: GradeTarget | None = Field(
-        default=None, description="Goal; the course's own target when omitted"
+        default=None,
+        description="Goal; the course's own target when omitted. A pass/fail course aims at its "
+        "pass line and takes none",
     )
 
 
 class SuggestInput(BaseModel):
     course_id: Id = Field(description="Course id")
     target: GradeTarget | None = Field(
-        default=None, description="Goal; the course's own target when omitted"
+        default=None,
+        description="Goal; the course's own target when omitted. A pass/fail course aims at its "
+        "pass line and takes none",
     )
 
 
