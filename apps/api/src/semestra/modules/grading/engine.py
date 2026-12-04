@@ -461,8 +461,6 @@ class CourseInput:
     include_in_gpa: bool
     term_ids: tuple[str, ...]  # chronological; a year-long course has several
     basis: Basis = "percentage"
-    gradebook_enabled: bool = True
-    manual_percentage: float | None = None
     final_override: float | None = None
     pass_fail_result: Literal["pass", "fail"] | None = None
     # The lowest percentage that passes a pass/fail course; None follows the scale.
@@ -478,7 +476,7 @@ class CourseGrade:
     letter: str | None
     counts_in_gpa: bool
     earns_credits: bool
-    # The course's own current average (None without a gradebook), for display while in progress.
+    # The course's own current average, for display while in progress.
     current_percentage: float | None = None
 
 
@@ -493,18 +491,14 @@ def course_grade(
     if course.basis == "pass_fail":
         return _pass_fail_grade(course, scale, calc)
 
-    current: float | None = None
-    if course.gradebook_enabled:
-        calc = calc or compute_course(
-            # Summaries need the final and current grade only, not a forecast.
-            course.items,
-            override=course.final_override,
-            forecast_model="simple_minimum_needed",
-        )
-        final = calc.final_percentage
-        current = calc.current_percentage
-    else:
-        final = course.manual_percentage
+    calc = calc or compute_course(
+        # Summaries need the final and current grade only, not a forecast.
+        course.items,
+        override=course.final_override,
+        forecast_model="simple_minimum_needed",
+    )
+    final = calc.final_percentage
+    current = calc.current_percentage
     percentage = final
     if final is None and include_in_progress:
         percentage = current
@@ -527,11 +521,8 @@ def course_grade(
 def _pass_fail_grade(course: CourseInput, scale: Scale, calc: CourseCalc | None) -> CourseGrade:
     """A pass/fail course: the official result when there is one, otherwise the gradebook's final
     percentage against the pass line. It never counts for GPA; a pass earns its credits."""
-    current: float | None = None
-    final: float | None = None
-    if course.gradebook_enabled:
-        calc = calc or compute_course(course.items, forecast_model="simple_minimum_needed")
-        final, current = calc.final_percentage, calc.current_percentage
+    calc = calc or compute_course(course.items, forecast_model="simple_minimum_needed")
+    final, current = calc.final_percentage, calc.current_percentage
     result = course.pass_fail_result
     if result is None and final is not None:
         result = "pass" if passes(scale, final, pass_line(course, scale)) else "fail"

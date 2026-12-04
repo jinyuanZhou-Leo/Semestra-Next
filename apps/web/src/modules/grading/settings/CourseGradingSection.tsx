@@ -55,7 +55,6 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
   const queryClient = useQueryClient()
   const { result } = gradebook
   const basisId = useId()
-  const enabledId = useId()
   const forecastId = useId()
   const gpaId = useId()
   const passFail = result.basis === 'pass_fail'
@@ -134,32 +133,18 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
               </SettingRow>
             ),
             <SettingRow
-              key="enabled"
-              label={m.grading_gradebook_enabled()}
-              labelId={enabledId}
-              description={m.grading_gradebook_enabled_hint()}
+              key="forecast"
+              label={m.grading_forecast_model()}
+              labelId={forecastId}
+              description={m.grading_forecast_model_hint()}
             >
-              <Switch
-                aria-labelledby={enabledId}
-                checked={result.gradebook_enabled}
-                onCheckedChange={(on) => patch({ gradebook_enabled: on })}
+              <ChoiceControl
+                labelId={forecastId}
+                options={forecastItems}
+                value={result.forecast_model}
+                onChange={(forecast_model) => patch({ forecast_model })}
               />
             </SettingRow>,
-            result.gradebook_enabled ? (
-              <SettingRow
-                key="forecast"
-                label={m.grading_forecast_model()}
-                labelId={forecastId}
-                description={m.grading_forecast_model_hint()}
-              >
-                <ChoiceControl
-                  labelId={forecastId}
-                  options={forecastItems}
-                  value={result.forecast_model}
-                  onChange={(forecast_model) => patch({ forecast_model })}
-                />
-              </SettingRow>
-            ) : null,
           ]
         }
       </SettingsGroup>

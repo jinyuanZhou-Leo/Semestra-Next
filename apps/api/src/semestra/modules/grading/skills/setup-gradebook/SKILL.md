@@ -35,6 +35,6 @@ through `use-lms`.
    weights.
 5. A drop rule ("lowest quiz dropped") is applied with `dropped: true` on that assessment once
    the scores are in.
-6. A course that is only pass/fail, or where the user wants to enter only the final grade, uses
-   `grading.course_result.update` (`basis: "pass_fail"`, or `gradebook_enabled: false` with
-   `manual_percentage`).
+6. A course that is pass/fail, or whose final grade the user already knows, uses
+   `grading.course_result.update` (`basis: "pass_fail"`, or `final_override_percentage` for the
+   final grade, which needs no assessments).

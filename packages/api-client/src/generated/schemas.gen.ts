@@ -7020,17 +7020,6 @@ export const CourseResultSchema = {
             ],
             title: 'Basis'
         },
-        manual_percentage: {
-            anyOf: [
-                {
-                    type: 'number'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Manual Percentage'
-        },
         final_override_percentage: {
             anyOf: [
                 {
@@ -7089,10 +7078,6 @@ export const CourseResultSchema = {
             ],
             title: 'Forecast Model'
         },
-        gradebook_enabled: {
-            type: 'boolean',
-            title: 'Gradebook Enabled'
-        },
         updated_at: {
             type: 'string',
             format: 'date-time',
@@ -7103,13 +7088,11 @@ export const CourseResultSchema = {
     required: [
         'course_id',
         'basis',
-        'manual_percentage',
         'final_override_percentage',
         'pass_fail_result',
         'pass_threshold',
         'target_points',
         'forecast_model',
-        'gradebook_enabled',
         'updated_at'
     ],
     title: 'CourseResult'
@@ -7133,20 +7116,6 @@ export const CourseResultUpdateInputBodySchema = {
             title: 'Basis',
             description: '\'pass_fail\' courses have no GPA'
         },
-        manual_percentage: {
-            anyOf: [
-                {
-                    type: 'number',
-                    maximum: 1000,
-                    minimum: 0
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Manual Percentage',
-            description: 'Final grade of a course without a gradebook, or null'
-        },
         final_override_percentage: {
             anyOf: [
                 {
@@ -7159,7 +7128,7 @@ export const CourseResultUpdateInputBodySchema = {
                 }
             ],
             title: 'Final Override Percentage',
-            description: 'Official final grade; wins over the calculated one. Null clears'
+            description: 'Final grade once known; wins over the calculated one. Null clears'
         },
         pass_fail_result: {
             anyOf: [
@@ -7175,7 +7144,7 @@ export const CourseResultUpdateInputBodySchema = {
                 }
             ],
             title: 'Pass Fail Result',
-            description: 'Official result of a pass/fail course; null follows its gradebook'
+            description: 'Final result of a pass/fail course once known; null follows its gradebook'
         },
         pass_threshold: {
             anyOf: [
@@ -7220,18 +7189,6 @@ export const CourseResultUpdateInputBodySchema = {
             ],
             title: 'Forecast Model',
             description: 'Forecast model'
-        },
-        gradebook_enabled: {
-            anyOf: [
-                {
-                    type: 'boolean'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Gradebook Enabled',
-            description: 'False when only a final grade is entered for the course'
         }
     },
     type: 'object',
@@ -10643,8 +10600,7 @@ export const GradebookSummarySchema = {
                     type: 'string',
                     enum: [
                         'override',
-                        'computed',
-                        'manual'
+                        'computed'
                     ]
                 },
                 {
@@ -21612,8 +21568,7 @@ export const SimulatedGradebookSchema = {
                     type: 'string',
                     enum: [
                         'override',
-                        'computed',
-                        'manual'
+                        'computed'
                     ]
                 },
                 {

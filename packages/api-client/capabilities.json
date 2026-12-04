@@ -461,7 +461,7 @@
       "capability": "grading.course_result.update",
       "module": "grading",
       "effect": "write",
-      "summary": "Change how a course is graded: official final grade, target, pass/fail, forecast.",
+      "summary": "Change how a course is graded: final grade, target, pass/fail, forecast.",
       "plugin_id": null
     },
     {

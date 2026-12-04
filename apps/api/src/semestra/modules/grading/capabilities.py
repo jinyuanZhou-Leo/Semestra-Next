@@ -59,8 +59,8 @@ _ASSESSMENT_FIELDS = (
     "points_earned", "points_possible", "dropped", "note", "status",
 )  # fmt: skip
 _RESULT_FIELDS = (
-    "basis", "manual_percentage", "final_override_percentage", "pass_fail_result",
-    "pass_threshold", "target_points", "forecast_model", "gradebook_enabled",
+    "basis", "final_override_percentage", "pass_fail_result", "pass_threshold",
+    "target_points", "forecast_model",
 )  # fmt: skip
 _SUMMARY_FIELDS = (
     "status", "weight_total", "weight_gap", "weights_ok", "graded_count", "remaining_count",
@@ -169,13 +169,12 @@ async def gradebook_get(ctx: Ctx, inp: CourseRef) -> Gradebook:
 @capability(
     name="grading.course_result.update",
     record=("course_id", owned_row(GradingCourseResult)),
-    summary="Change how a course is graded: official final grade, target, pass/fail, forecast.",
-    description="""Use to enter the official final grade (`final_override_percentage`, which wins
-over the calculated one; null clears it), set the target in grade points, switch a course to
-pass/fail (with the percentage that passes it, `pass_threshold`; its official result is
-`pass_fail_result`), or enter a final grade for a course without a gradebook (`manual_percentage` with
-`gradebook_enabled: false`). To record the score of one assessment use
-grading.assessment.update.""",
+    summary="Change how a course is graded: final grade, target, pass/fail, forecast.",
+    description="""Use to enter the final grade once it is known (`final_override_percentage`,
+which wins over the calculated one, even without any assessments; null clears it), set the target
+in grade points, or switch a course to pass/fail (with the percentage that passes it,
+`pass_threshold`; its final result once known is `pass_fail_result`). To record the score of one
+assessment use grading.assessment.update.""",
     effect="write",
     http=Http("PATCH", "/courses/{course_id}/grade"),
     tags=TAGS,

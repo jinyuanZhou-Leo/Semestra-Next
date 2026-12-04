@@ -142,13 +142,11 @@ function baseGradebook(overrides: Partial<Gradebook>): Gradebook {
     result: {
       course_id: 'c1',
       basis: 'percentage',
-      manual_percentage: null,
       final_override_percentage: null,
       pass_fail_result: null,
       pass_threshold: null,
       target_points: null,
       forecast_model: 'auto',
-      gradebook_enabled: true,
       updated_at: stamp,
     },
     categories: [category({ id: 'k1' })],

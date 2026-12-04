@@ -3,7 +3,9 @@
 Version 2 names a scale's switch `hide_grades` (it hides every grade figure, migration 0047);
 version 1 (up to 2.0 beta) called it `hide_gpa`, and `_v1_to_v2` renames it. Backups made before
 migration 0095 keep an assessment's deadline as a moment (`due_at`, `due_has_time`); `_0095`
-reads it as a date and time in its Program's zone, as the migration does.
+reads it as a date and time in its Program's zone, as the migration does. Backups made before
+migration 0097 could switch a course's gradebook off and keep a hand-entered `manual_percentage`;
+`_0097` makes it the course's final grade, as the migration does.
 """
 
 from datetime import datetime
@@ -86,6 +88,30 @@ def _0095(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
 
 
 register_reshape("0095", "grading", _0095)
+
+
+def _0097(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    results: list[Any] = []
+    for r in payload.get("course_results") or []:
+        if isinstance(r, dict) and ("manual_percentage" in r or "gradebook_enabled" in r):
+            rest: dict[str, Any] = {
+                k: v
+                for k, v in r.items()  # pyright: ignore[reportUnknownVariableType]
+                if k not in ("manual_percentage", "gradebook_enabled")
+            }
+            manual = r.get("manual_percentage")  # pyright: ignore[reportUnknownMemberType]
+            if (
+                r.get("gradebook_enabled") is False  # pyright: ignore[reportUnknownMemberType]
+                and manual is not None
+                and rest.get("basis", "percentage") == "percentage"
+            ):
+                rest["final_override_percentage"] = manual
+            r = rest
+        results.append(r)
+    return {**payload, "course_results": results}
+
+
+register_reshape("0097", "grading", _0097)
 
 
 ADAPTER = table_adapter(

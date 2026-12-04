@@ -20,13 +20,11 @@ export default function CourseSummaryCard({ scope, size }: CardProps) {
     .filter((a) => a.status !== 'graded' && !a.dropped && a.due_at !== null)
     .toSorted((a, b) => Date.parse(a.due_at ?? '') - Date.parse(b.due_at ?? ''))[0]
   const value =
-    s.status === 'passed' || s.status === 'failed' ? (
-      result.pass_fail_result === 'pass' ? (
-        m.grading_pass()
-      ) : (
-        m.grading_fail()
-      )
-    ) : s.weights_ok || s.overridden || !result.gradebook_enabled ? (
+    s.status === 'passed' ? (
+      m.grading_pass()
+    ) : s.status === 'failed' ? (
+      m.grading_fail()
+    ) : s.weights_ok || s.overridden ? (
       <PercentValue value={grade} animated />
     ) : (
       '—'

@@ -126,16 +126,14 @@ def test_course_cases(case: dict[str, Any]) -> None:
             assert getattr(grade, key) == expected, f"{case['name']}: grade.{key}"
 
 
-def test_override_applies_without_a_gradebook_too() -> None:
-    course = engine.CourseInput(
-        "c", 1.0, True, ("t",), gradebook_enabled=False, manual_percentage=81
-    )
+def test_final_grade_applies_without_any_assessments() -> None:
+    course = engine.CourseInput("c", 1.0, True, ("t",), final_override=81)
     grade = engine.course_grade(course, uoft())
     assert (grade.status, grade.percentage, grade.points) == ("completed", 81, 3.7)
 
 
 def test_course_without_any_grade_is_in_progress() -> None:
-    course = engine.CourseInput("c", 1.0, True, ("t",), gradebook_enabled=False)
+    course = engine.CourseInput("c", 1.0, True, ("t",))
     assert engine.course_grade(course, uoft()).status == "in_progress"
 
 
@@ -229,8 +227,7 @@ def program_graded() -> list[engine.GradedCourse]:
             c["include_in_gpa"],
             tuple(c["terms"]),
             basis="pass_fail" if c.get("pass_fail") else "percentage",
-            gradebook_enabled=False,
-            manual_percentage=c.get("final"),
+            final_override=c.get("final"),
             pass_fail_result=c.get("pass_fail"),
         )
         graded.append(engine.GradedCourse(course, engine.course_grade(course, scale)))
@@ -284,9 +281,7 @@ def open_courses() -> list[engine.GradedCourse]:
     ]
     out: list[engine.GradedCourse] = []
     for course_id, credits, final in rows:
-        course = engine.CourseInput(
-            course_id, credits, True, ("t",), gradebook_enabled=False, manual_percentage=final
-        )
+        course = engine.CourseInput(course_id, credits, True, ("t",), final_override=final)
         out.append(engine.GradedCourse(course, engine.course_grade(course, scale)))
     return out
 
@@ -326,7 +321,7 @@ def test_a_scale_must_not_pay_less_for_a_higher_mark() -> None:
 
 def test_term_what_if_unreachable_target() -> None:
     scale = engine.make_scale([Band(0, 100, 2.0)], 4.0)
-    course = engine.CourseInput("a", 1.0, True, ("t",), gradebook_enabled=False)
+    course = engine.CourseInput("a", 1.0, True, ("t",))
     graded = [engine.GradedCourse(course, engine.course_grade(course, scale))]
     result = engine.simulate_term(graded, "t", "end_term", scale, {}, 3.5)
     assert (result.reachable, result.required_percentage) == (False, None)
@@ -427,8 +422,7 @@ def test_property_each_course_counts_once_in_the_program(
             credits,
             True,
             tuple(terms[start : start + span]),
-            gradebook_enabled=False,
-            manual_percentage=mark,
+            final_override=mark,
         )
         graded.append(engine.GradedCourse(course, engine.course_grade(course, scale)))
         parts = engine.attribute_credits(credits, course.term_ids, rule)  # type: ignore[arg-type]
@@ -470,7 +464,7 @@ def test_rounding_lowers_the_percentage_a_target_needs() -> None:
 
 def test_rounding_in_the_term_what_if() -> None:
     scale = rounded_uoft()
-    course = engine.CourseInput("a", 1.0, True, ("t",), gradebook_enabled=False)
+    course = engine.CourseInput("a", 1.0, True, ("t",))
     graded = [engine.GradedCourse(course, engine.course_grade(course, scale))]
     result = engine.simulate_term(graded, "t", "end_term", scale, {}, 4.0)
     assert (result.reachable, result.required_percentage) == (True, 84.45)

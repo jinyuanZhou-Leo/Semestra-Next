@@ -199,11 +199,7 @@ export function GradeComposition({ gradebook }: { gradebook: Gradebook }) {
             <PercentValue value={actual} animated />
           </span>
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            {s.overridden
-              ? m.grading_official_short()
-              : shown.final
-                ? m.grading_final()
-                : m.grading_current()}
+            {shown.final ? m.grading_final() : m.grading_current()}
           </span>
         </CompositionRing>
         <dl className="grid min-w-0 gap-3">

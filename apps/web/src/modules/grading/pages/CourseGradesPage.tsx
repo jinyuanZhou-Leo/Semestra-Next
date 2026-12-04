@@ -17,7 +17,6 @@ import { GradebookToolbar } from '../components/GradebookToolbar'
 import { useHighlightedAssessment } from '../components/use-highlight'
 import { ForecastCard } from '../components/ForecastCard'
 import { GradeComposition } from '../components/GradeComposition'
-import { ManualGrade } from '../components/ManualGrade'
 import { CourseTarget } from '../components/CourseTarget'
 import { type AssessmentFilter, matchesSearch, progressOf } from '../filter'
 import { useContributedColumns } from '../components/contributed'
@@ -93,10 +92,6 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
           .flatMap((g) => g.items)
       : matching
   const selection = useRowSelection(shown.map((a) => a.id))
-
-  if (!result.gradebook_enabled) {
-    return <ManualGrade gradebook={gradebook} />
-  }
 
   const selected = shown.filter((a) => selection.has(a.id))
 

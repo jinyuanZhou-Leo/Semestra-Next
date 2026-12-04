@@ -7,7 +7,7 @@
 旧版功能（全部保留）：
 - 课程成绩簿：考核分类（内置 Quiz/Exam/Assignment/Project/Lab/Presentation/Participation，可自定义名称和颜色、可归档）、考核项（标题、分类、截止日期、权重、百分比得分或"得分/满分"输入）、排序偏好。
 - 权重合计必须正好 100% 才进行课程计算，否则提示差额。
-- 当前成绩、GPA；**期末成绩覆盖**（官方成绩出来后填写，优先于计算值）。
+- 当前成绩、GPA；**最终成绩**（成绩单出来后填写，优先于计算值；不需要任何考核，只知道最终成绩的课程直接填它）。
 - 目标 GPA → 剩余考核所需平均分（最低需求）。
 - 预测模型：`auto`（按分类历史均值预测剩余考核）与 `simple_minimum_needed`。
 - 计划模式（What If）：给未出分的考核填假设分数，实时看结果；"自动填充建议分数"（按分类均值收缩到总体均值，K=3），目标用课程保存的目标绩点。
@@ -39,12 +39,11 @@ grading_scales                       # 每个 Program 一张换算表
 grading_course_results               # 每门课一行（创建课程时懒创建）
   course_id (PK), user_id,
   basis ('percentage' | 'pass_fail', 默认 'percentage'),
-  manual_percentage? (float, 无成绩簿时使用),
-  final_override_percentage? (float, 有成绩簿时的官方成绩),
-  pass_fail_result? ('pass' | 'fail'),
+  final_override_percentage? (float, 最终成绩；界面叫“最终成绩”),
+  pass_fail_result? ('pass' | 'fail', Pass/Fail 课程的最终结果),
+  pass_threshold? (float, Pass/Fail 课程的及格线；空 = 换算表开始给绩点的那一档的下限，没有则 50),
   target_points? (float, 目标绩点, 默认 = scale.max_points),
   forecast_model ('auto' | 'simple_minimum_needed'),
-  gradebook_enabled (bool, 默认 true),
   updated_at
 
 grading_categories
@@ -86,9 +85,8 @@ grading_assessments
 7. **建议分数（What If 自动填充）**：对每个剩余考核，基准 = 收缩均值 `(n·mean_cat + K·mean_all)/(n+K)`，K=3；然后整体平移使最终成绩恰好达到目标 T（不足时向上取整到 0.5，最高 100）。
 8. **百分比 → 绩点**：找到包含该百分比的区间（区间按 [min, max]，相邻整数区间视为连续：实现为"取 min ≤ p 的最高档"）。Program 设置 `round_before_lookup`（默认开，已有 Program 也是开）先把百分比按界面显示的方式取到 1 位小数，再四舍五入到整数（都是 .5 进位）后查表，所以 84.46（显示 84.5%）→ 85 → A、84.44 → 84；不先取 1 位小数的话 84.46 会显示 84.5% 却得 A-。关掉时按原值查，84.96 仍是 80–84 档。目标所需的最低百分比（第 6 条）与学期 What If 的所需平均分也按同样规则换算（开启时某档的门槛是 `min − 0.55`）。显示的百分比本身不取整。
 9. **课程有效成绩**（供学期/Program 汇总）：
-   - `pass_fail`：不计入 GPA；`pass` 计入已获学分。
-   - 有成绩簿：最终百分比（第 4 条）；未完结时为"进行中"，汇总时可选择包含进行中课程的当前百分比（`include_in_progress` 参数；学期汇总与学期 What If 不传时按 Program 设置 `grading.count_in_progress`，默认不包含；Program 汇总与课程列表不传时不包含）。
-   - 无成绩簿：`manual_percentage`。
+   - `pass_fail`：不计入 GPA；有最终结果时取它，否则成绩册的最终百分比（第 4 条）与及格线比较（按第 8 条的取整规则），还没有最终百分比时为"进行中"；`pass` 计入已获学分。它的目标就是及格线（所需平均分、可达性照第 6 条算），不显示绩点与字母。
+   - 其余课程：最终百分比（第 4 条）；未完结时为"进行中"，汇总时可选择包含进行中课程的当前百分比（`include_in_progress` 参数；学期汇总与学期 What If 不传时按 Program 设置 `grading.count_in_progress`，默认不包含；Program 汇总与课程列表不传时不包含）。
 10. **学期 GPA** = Σ(绩点ᵢ × 学分ᵢ)/Σ学分ᵢ，仅计入 `include_in_gpa=true`、学分>0、有有效成绩的课程；平均百分比同理加权。年课：`end_term` 规则下只计入结束学期；`split_evenly` 规则下学分按关联学期数平分计入每个学期。
 11. **累计 GPA（Program）**：所有课程按第 10 条规则合计，每门课只计一次。已获学分 = 有效成绩对应绩点 > 0 或 pass 的课程学分合计；与 `credit_requirement` 比较得出进度。
 12. **学期 What If**：给未出最终成绩的课程填假设百分比，返回预测学期 GPA、平均分；可设学期目标 GPA，返回是否可达与差额。
@@ -102,7 +100,7 @@ grading_assessments
 | `grading.scale.update` | write | PUT /programs/{program_id}/grading-scale | 校验区间不重叠、覆盖 0-100、points ≤ max_points、分数越高绩点不会更低 |
 | `grading.scale.list_presets` | read | GET /grading/scale-presets | |
 | `grading.gradebook.get` | read | GET /courses/{course_id}/gradebook | 分类、考核、course_result、**计算摘要**（第 3 节全部指标） |
-| `grading.course_result.update` | write | PATCH /courses/{course_id}/grade | basis、manual、override、pass_fail、target、forecast_model、gradebook_enabled |
+| `grading.course_result.update` | write | PATCH /courses/{course_id}/grade | basis、override（最终成绩）、pass_fail_result、pass_threshold、target、forecast_model |
 | `grading.category.create/update/delete/reorder` | write | /courses/{course_id}/grading-categories... | 删除分类时其考核变为未分类 |
 | `grading.assessment.list` | read | GET /courses/{course_id}/assessments | 支持 `fields`、`status=graded|pending` |
 | `grading.assessment.create` | write | POST /courses/{course_id}/assessments | |
@@ -126,7 +124,7 @@ grading_assessments
 ## 5. 前端
 ### 5.1 课程 Page `grades`（课程作用域）
 - 考核表在得分列后、行菜单前显示扩展点 `grading.assessmentColumns`（`AssessmentColumn`：`id`、`header`、`Cell({assessment, programId})`，单元格自己加载数据，同一查询各行共用一个请求）贡献的列。M05 贡献“待办”列：考核的待办用与待办页相同的圆形勾选直接完成，没有截止日期（没有待办）时显示“—”。列可写 `query`（决定列是否出现的数据，进入成绩页时随成绩册预取，表格只读一次）和 `shownFor(assessments, data)`，只在它返回 true 的课程里出现；行菜单扩展点 `grading.assessmentActions` 的 `Dialog` 可省略（只是一个菜单项的操作不需要）。M09 贡献“提交状态”列（只在有考核对应平台作业时出现，见 M09 §4.4；2026-11-26 起与 Canvas 页签的作业列表对齐，M16 §4）：每个对应平台作业的考核先有一个图标按钮，平时是灰色的作业类型图标（作业 / 测验 / 讨论），即“查看作业”（打开 M09 的作业详情，M09 §7.3），老师留了评语或评分细则得分时换成强调色的“查看反馈”（打开详情的“提交与反馈”页签）；入口不放进行菜单（2026-11-20 owner 决定）。按钮后是与 Canvas 页签同一个组件（`lms/components/AssignmentStatus.tsx` 的 `SubmissionStatus`）给出的提交状态徽标、迟交/缺交标记和截止提示，作业被锁定时再加一把锁（悬停显示原因）。列还可以写 `progress(assessment, data)`：返回这一行在筛选里属于哪一类（`todo`/`awaiting`/`graded`，`null` 表示不属于任何一类，`undefined` 表示不知道），见下面的筛选。M09 的行菜单项“在 Canvas 中打开”（`lms.open`）对跟随平台作业的考核打开平台上的作业页。标题列吃掉剩余宽度并截断，但至少 10rem；课程成绩页在内容区宽到 `--container-page-gradebook`（76rem，约 1536 宽的窗口带侧边栏）时才把摘要放到表格右侧，更窄时摘要在表格上方，所以表格与摘要并排时不横向滚动、名称也不会被挤没（2026-11-20：原来 `@page-lg` 就并排，1280 宽时标题列只剩 0 宽）。
-- 摘要：最终/当前百分比与 GPA（字母）、权重合计（不为 100 时计算指标显示"—"、规划不可用，不再单独显示警告条）、目标绩点与所需平均分、预测值（auto 模式）、"录入官方成绩"（覆盖值，显示"已覆盖"标记，可清除）。布局见实现说明（成绩构成卡 + 预测卡）。
+- 摘要：最终/当前百分比与 GPA（字母）、权重合计（不为 100 时计算指标显示"—"、规划不可用，不再单独显示警告条）、目标绩点与所需平均分、预测值（auto 模式）、"填写最终成绩"（覆盖值，可清除）。布局见实现说明（成绩构成卡 + 预测卡）。
 - 考核表格（TanStack Table）：分类徽章、标题、截止（紧凑日期，如“Nov 20, 11:59 PM”，非当年才带年份，有时刻才显示时刻）、权重、得分（单元格内联编辑；输入 `18/20` 自动识别为分数制）、操作菜单。支持按截止/分类/权重/标题排序（偏好存 `useUiPref('grading.sort')`），按分类分组折叠。
 - 添加考核：对话框；"添加"菜单下方的"从已有资料添加"分组（`components/ImportSourceItems.tsx`，每项带一行说明）列出扩展点 **`grading.assessmentImportSources`**（M09 贡献 LMS 作业，M08 贡献 syllabus 成绩构成）。
 - **计划模式**开关：未出分的考核得分列变为假设输入（虚线框，占位显示预测分），预测卡变成"规划成绩"；"自动填充至目标"调用 `grading.score.suggest`；假设分数存 `useUiPref('grading.whatif.<courseId>')`。
@@ -187,7 +185,7 @@ grading_assessments
 - 别的模块读考核的分数与权重走 `grading.service.assessment_snapshots(ids)`（M09 的更新审阅用），不直接查 `grading_assessments`。
 - `GradebookSummary.categories`：每个分类（`category_id` 为空的是未分类）的权重、已出分权重、平均分、贡献，由 engine 计算；成绩构成卡与分组标题行直接用它，前端不再自己算。
 - 考核的截止日期在日历里只经它的待办显示（M05：每个有截止日期的考核恰好有一个任务，`tasks_items.assessment_id`），本模块不注册日历源。课程的 `grades` Page 接受 `?assessment=<id>`：该行滚动到可见处并短暂高亮，随后参数从地址栏移除（日历里点开考核的待办“打开来源”就到这里）。
-- 官方成绩覆盖（`final_override_percentage`）即使权重不足 100 也生效（用户已经知道最终成绩）；此时不给 `required_average` 与 `reachable`。`include_in_gpa=false` 的课程不进 GPA，但已完成的学分仍计入"已获学分"。
+- 最终成绩（`final_override_percentage`）即使权重不足 100、没有任何考核也生效（用户已经知道最终成绩）；此时不给 `required_average` 与 `reachable`。`include_in_gpa=false` 的课程不进 GPA，但已完成的学分仍计入"已获学分"。
 - 错误码 `grading.scale_invalid` 的 `reason` 为 `empty`、`range_invalid`、`overlap`、`not_monotonic`、`not_from_zero`、`not_to_hundred`、`points_out_of_range`、`max_points_invalid`、`category_key_duplicate`；`grading.points_invalid` 的 `reason` 为 `points_possible_missing`、`above_scale_maximum`、`conflicting_score`。前端对每个码只给一条文案，不按 reason 细分。
 
 **前端**（`apps/web/src/modules/grading/`）
@@ -195,15 +193,22 @@ grading_assessments
 - 考核表与学期课程表都用 TanStack Table v9。**列定义必须放在组件外**（单元格里是会输入的 `InlineInput`，列在渲染时重新创建会让单元格每次渲染都被重新挂载、丢掉正在输入的内容），单元格需要的回调通过 context 传入。
 - 分数单元格输入 `82` / `82%` 为百分比，`18/20` 为分数制（`score.ts` 的 `parseScore`），空为清除，无法识别时标红不发送。
 - 计划模式：假设分数存 `useUiPref('grading.whatif', …, { scope: courseId })`，只保留仍未出分的考核；200ms 防抖调用 `grading.simulate.course`，结果只显示不保存；目标就是课程保存的目标绩点（`target: null`）；"自动填充"调用 `grading.score.suggest` 并把结果写进假设分数。权重不足 100 时计划模式不可用（服务端也会拒绝）。学期 What If 同理（`grading.term.whatif`，按学期保存）。
-- 课程成绩页布局（2026-11-07 第六轮重新设计）：表格上方一行工具栏，左边是状态筛选（全部 / 待完成 / 待出分 / 已出分，分段控件，与 Canvas 页签相同的四项；2026-11-26 起，原来是全部/已出分/未出分）和按标题搜索。已出分 = 成绩册里有分数，只此一种；其余按扩展列的 `progress` 判断（M09：未提交、缺交、线下且未到截止为待完成，已提交、线下且已过截止为待出分，平台已评分但分数还没进成绩册（关了跟随成绩、或冲突待回答）也算待出分，免交不属于任何一类，只在“全部”里；同步还没读到提交时返回“不知道”）；扩展列不知道的考核按截止日期：没有截止或还没到为待完成，已过截止为待出分。得分列可排序（按百分比，和其他数字列一样先从高到低），右边是「规划」（secondary）、「添加」（主按钮）和 ⋯ 菜单（「按分类分组」勾选项、录入/清除官方成绩）；表格本身只有表头（TanStack 默认样式，可排序列显示排序图标），筛选无结果时显示 `SearchX` 空状态与「清除筛选」。不再有行内快速添加。右边一列是"成绩构成"卡（环形图按分类权重分段，只显示真实成绩）和"预测"卡（`ForecastCard`：预测/最终百分比与 GPA，下面是每个剩余考核预测分的横向条形图（2026-11-08 起每行是“名称 … 分数”一行加下方的细条，名称单行截断、不再放在 Y 轴上，条有 0–100% 底轨），颜色为分类色，提示里说明来源（分类均值或课程均值），每条上的刻度是目标所需平均分，图下一行图例；卡片底部是目标：shadcn `Select` 选换算表中的某一档（同绩点只保留一档，显示"3.7 · A- (≥ 80%)"），保存为课程目标，下面一行是所需平均分。`hide_grades` 时标题旁的遮罩前加小号“GPA”标签，目标改名“目标成绩”、选项只显示百分比门槛）。
+- 课程成绩页布局（2026-11-07 第六轮重新设计）：表格上方一行工具栏，左边是状态筛选（全部 / 待完成 / 待出分 / 已出分，分段控件，与 Canvas 页签相同的四项；2026-11-26 起，原来是全部/已出分/未出分）和按标题搜索。已出分 = 成绩册里有分数，只此一种；其余按扩展列的 `progress` 判断（M09：未提交、缺交、线下且未到截止为待完成，已提交、线下且已过截止为待出分，平台已评分但分数还没进成绩册（关了跟随成绩、或冲突待回答）也算待出分，免交不属于任何一类，只在“全部”里；同步还没读到提交时返回“不知道”）；扩展列不知道的考核按截止日期：没有截止或还没到为待完成，已过截止为待出分。得分列可排序（按百分比，和其他数字列一样先从高到低），右边是「规划」（secondary）、「添加」（主按钮）和 ⋯ 菜单（「按分类分组」勾选项、填写/清除最终成绩（Pass/Fail 课程是最终结果））；表格本身只有表头（TanStack 默认样式，可排序列显示排序图标），筛选无结果时显示 `SearchX` 空状态与「清除筛选」。不再有行内快速添加。右边一列是"成绩构成"卡（环形图按分类权重分段，只显示真实成绩）和"预测"卡（`ForecastCard`：预测/最终百分比与 GPA，下面是每个剩余考核预测分的横向条形图（2026-11-08 起每行是“名称 … 分数”一行加下方的细条，名称单行截断、不再放在 Y 轴上，条有 0–100% 底轨），颜色为分类色，提示里说明来源（分类均值或课程均值），每条上的刻度是目标所需平均分，图下一行图例；卡片底部是目标：shadcn `Select` 选换算表中的某一档（同绩点只保留一档，显示"3.7 · A- (≥ 80%)"），保存为课程目标，下面一行是所需平均分。`hide_grades` 时标题旁的遮罩前加小号“GPA”标签，目标改名“目标成绩”、选项只显示百分比门槛）。
 - 计划模式原地切换：工具栏整行换成"规划中"+ 说明 +「清空假设」（可撤销的 toast）+「退出规划」（都是 destructive）；撤销清空只恢复假设分数；规划时预测卡变成"规划成绩"（假设的条实心、预测的条半透明），目标下面多一个「自动填充至目标」；成绩构成卡不变。
 - 学期成绩页与课程成绩页同一套布局：工具栏是筛选（全部/进行中/已结课）+ 搜索（代码、名称、别名）+「规划」；右边是"成绩构成"卡和学期目标卡（`TermTargetCard`：目标学期 GPA 输入框（不保存），未结课课程当前平均分或假设分的条形图，以及已达标 / 差多少 / 不可达和其余课程所需平均分；规划时标题变成"规划 GPA"）。未结课课程是否按当前平均分计入学期 GPA 是 Program 级设置（命名空间 `grading`，字段 `count_in_progress`，默认关，设置分区"成绩 → 学期成绩"），不再是页面上的开关；后端在学期汇总与学期 What If 不传 `include_in_progress` 时读取它，所以看板卡片和 Sem/MCP 得到同样的结果，设置变化时（`settings.values.updated`，namespace `grading`）前端刷新学期汇总。表格行高固定，进出规划不跳动。两页的模拟都是按防抖后的参数做 key 的查询（`use-plan.ts`），下一次结果回来前保留上一次的结果，规划数字不会在每次输入后闪成"—"；进入规划时立即模拟一次。
-- `hide_grades`：页面或卡片用 `<HideGrades hidden>` 提供一次（`components/GradeValue.tsx`），GPA 通过 `GpaValue`、汇总百分比通过 `PercentValue`、句子里的数字用 `Concealed` 包起来、预测类图表用 `ConcealedChart`（图表始终渲染，隐藏时 `invisible` + `aria-hidden` 并盖上一层虚线占位，悬停或聚焦时撤掉：占位天然与内容等高，卡片高度不变，图表也不用每次悬停重新挂载），下面各处用 `useHideGrades()`；隐藏时显示“•••”，悬停/聚焦才显示（不做点击揭示）；字母等级作为 `GpaValue` 的 `letter` 一起遮住，只显示字母的地方（课程列、手填成绩提示、预测）在开启时不显示字母。
+- `hide_grades`：页面或卡片用 `<HideGrades hidden>` 提供一次（`components/GradeValue.tsx`），GPA 通过 `GpaValue`、汇总百分比通过 `PercentValue`、句子里的数字用 `Concealed` 包起来、预测类图表用 `ConcealedChart`（图表始终渲染，隐藏时 `invisible` + `aria-hidden` 并盖上一层虚线占位，悬停或聚焦时撤掉：占位天然与内容等高，卡片高度不变，图表也不用每次悬停重新挂载），下面各处用 `useHideGrades()`；隐藏时显示“•••”，悬停/聚焦才显示（不做点击揭示）；字母等级作为 `GpaValue` 的 `letter` 一起遮住，只显示字母的地方（课程列、预测）在开启时不显示字母。
 - 计划模式中间的规划值只取模拟结果的最终成绩或预测；两者都没有时显示"—"和"还有 N 项没有假设分数"，不拿已出分部分的平均冒充规划成绩。
-- 所有数字输入（权重、目标、官方成绩、手填成绩、学期目标 GPA）用 `score.ts` 的 `parseDecimal`：只接受数字、小数点或逗号和可选的 `%`。
+- 所有数字输入（权重、目标、最终成绩、及格线、学期目标 GPA）用 `score.ts` 的 `parseDecimal`：只接受数字、小数点或逗号和可选的 `%`。
 - 内置分类名（Quiz、Exam…）没改过名时按界面语言显示；改过名就显示用户的名字。
 - 新增扩展点 **`grading.assessmentImportSources`**（`types.ts`）：`{ id, title, Title?, query?, icon, description?, launch({programId, courseId}) → AssessmentDraft[] }`，成绩页"添加"菜单的"从已有资料添加"分组列出所有贡献，选择后调用 `create_many`（按 `source_kind` + `source_ref` 去重）。目前没有贡献者，菜单不显示；M09、M08 落地时贡献。
 - 对 M02 契约的补充：`academics.courseColumns` 的 `CourseColumn` 多了可选的 `query(programId)`，列需要别的模块的数据时（成绩、GPA）由全部课程表与学期课程卡片统一用 `useQueries` 加载，结果作为第二个参数 `data` 传给 `cell`、`sortValue` 和筛选器的 `test`。GPA 筛选器（满分、≥3.5、≥3.0）的阈值按 `max_points / 4` 缩放，所以标签写成与满分无关的比例：「≥ 满分的 87.5%」「≥ 满分的 75%」。
 - UI 全部直接用 `@/ui/*` 的 shadcn 官方组件（`Field`、`Item`、`ToggleGroup`、`Progress`、`Table` 等），不再有手写副本；设置分区里的 `SettingRow`（`grading/settings/rows.tsx`）只是 `Item` 的模块内组合。
 - 前端测试：`score.test.ts`（输入解析）、`sort.test.ts`、`grading.test.tsx`（摘要、权重警告、`18/20` 保存为分数制、非法输入不发送、计划模式摘要更新且不保存、`hide_grades` 遮罩）。
 - 批量管理（2026-11-13）：成绩册首列复选框（分组视图的分类行勾整组，规划模式不显示），勾选后工具栏左侧换成 `SelectionToolbar`：分类▾、权重（对话框：每项 / 平分总权重）、不计入↔计入成绩、删除（确认），走 `update_many` / `delete_many`。只对当前显示的行生效（筛选掉的、折叠分组里的都不算）；进入规划时清空选择。Esc 清空选择，但有对话框、菜单或弹层打开时 Esc 只关闭它。平分总权重只分给计入成绩的项（都不计入时分给全部），不计入的保持原权重，总权重最多两位小数；所选权重不同时输入框留空。
+- 成绩页打磨（2026-12-04）：
+  - **每门课都有成绩册**：去掉“使用成绩册”开关与手填成绩（`gradebook_enabled`、`manual_percentage`，迁移 0097 把关掉成绩册的课程的手填成绩转成 `final_override_percentage`，旧备份同样转换）。已经知道最终成绩时在 ⋯ 菜单里“填写最终成绩”，不需要任何考核；环中心的标签是“最终”。
+  - **Pass/Fail 也记录考核**：结果 = 最终结果（`pass_fail_result`）或成绩册的最终百分比对及格线（`pass_threshold`，迁移 0096）；没出结果前预测卡与目标都按及格线算，显示“预计通过 / 低于及格线”，不显示 GPA。及格线在课程设置“成绩”分组里改，课程页目标处也能直接改。
+  - **结课后不再预测**：最终成绩或最终结果已知、或课程的学期都已结束（`Gradebook.ended`）时，课程页不显示预测卡、目标与“规划”；学期结束（`TermGrades.ended`）时学期页不显示学期目标与“规划”。
+  - **预测卡**：取代每行一条的条形图，改为一条 0–100% 的轨道（已得实色、预计再得浅色、目标刻度自带标签），下面是剩余考核的文字列表（权重、预测或规划中的假设）；避免百分比被读成刻度处的数值。
+  - **计分设置集中**：“计入 GPA”从课程“常规”移到课程设置“成绩”分组，与“计分方式”相邻（Pass/Fail 时换成“及格线”）；`Gradebook.include_in_gpa` 随成绩册返回，成绩构成卡在不计入时显示“不计入”并可直接打开该设置。
+  - 隐藏的成绩悬停时用滚动数字动画显示（`Concealed` 的 `text` → `AnimatedText`）；成绩构成环中心的数字可以悬停。

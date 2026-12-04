@@ -3950,10 +3950,6 @@ export type CourseResult = {
      */
     basis: 'percentage' | 'pass_fail';
     /**
-     * Manual Percentage
-     */
-    manual_percentage: number | null;
-    /**
      * Final Override Percentage
      */
     final_override_percentage: number | null;
@@ -3978,10 +3974,6 @@ export type CourseResult = {
      */
     forecast_model: 'auto' | 'simple_minimum_needed';
     /**
-     * Gradebook Enabled
-     */
-    gradebook_enabled: boolean;
-    /**
      * Updated At
      */
     updated_at: string;
@@ -3998,21 +3990,15 @@ export type CourseResultUpdateInputBody = {
      */
     basis?: 'percentage' | 'pass_fail' | null;
     /**
-     * Manual Percentage
-     *
-     * Final grade of a course without a gradebook, or null
-     */
-    manual_percentage?: number | null;
-    /**
      * Final Override Percentage
      *
-     * Official final grade; wins over the calculated one. Null clears
+     * Final grade once known; wins over the calculated one. Null clears
      */
     final_override_percentage?: number | null;
     /**
      * Pass Fail Result
      *
-     * Official result of a pass/fail course; null follows its gradebook
+     * Final result of a pass/fail course once known; null follows its gradebook
      */
     pass_fail_result?: 'pass' | 'fail' | null;
     /**
@@ -4033,12 +4019,6 @@ export type CourseResultUpdateInputBody = {
      * Forecast model
      */
     forecast_model?: 'auto' | 'simple_minimum_needed' | null;
-    /**
-     * Gradebook Enabled
-     *
-     * False when only a final grade is entered for the course
-     */
-    gradebook_enabled?: boolean | null;
 };
 
 /**
@@ -6040,7 +6020,7 @@ export type GradebookSummary = {
     /**
      * Final Source
      */
-    final_source: 'override' | 'computed' | 'manual' | null;
+    final_source: 'override' | 'computed' | null;
     /**
      * Overridden
      */
@@ -12251,7 +12231,7 @@ export type SimulatedGradebook = {
     /**
      * Final Source
      */
-    final_source: 'override' | 'computed' | 'manual' | null;
+    final_source: 'override' | 'computed' | null;
     /**
      * Overridden
      */

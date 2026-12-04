@@ -295,13 +295,8 @@ async def test_final_grade_override_and_pass_fail(api: Api):
     # The official result wins over the gradebook.
     await api.call("PATCH", f"/courses/{cid}/grade", json={"pass_fail_result": "pass"})
     assert (await api.gradebook(cid))["summary"]["status"] == "passed"
-    await api.call(
-        "PATCH",
-        f"/courses/{cid}/grade",
-        json={"pass_fail_result": None, "gradebook_enabled": False},
-    )
-    summary = (await api.gradebook(cid))["summary"]
-    assert (summary["status"], summary["final_percentage"]) == ("in_progress", None)
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"pass_fail_result": None})
+    assert (await api.gradebook(cid))["summary"]["status"] == "failed"
 
     r = await api.call("PATCH", f"/courses/{cid}/grade", 422, json={"target_points": 4.5})
     assert r["error"]["code"] == "grading.points_invalid"
@@ -325,17 +320,15 @@ async def test_pass_fail_course_forecasts_against_its_pass_line(api: Api):
     assert (row["status"], row["counts_in_gpa"]) == ("in_progress", False)
 
 
-async def test_course_without_a_gradebook_takes_a_final_grade_directly(api: Api):
+async def test_a_known_final_grade_needs_no_assessments(api: Api):
     _, course = await one_course(api)
     cid = course["id"]
-    await api.call(
-        "PATCH", f"/courses/{cid}/grade", json={"gradebook_enabled": False, "manual_percentage": 81}
-    )
+    await api.call("PATCH", f"/courses/{cid}/grade", json={"final_override_percentage": 81})
     summary = (await api.gradebook(cid))["summary"]
-    assert (summary["final_percentage"], summary["final_source"], summary["final_points"]) == (
-        81, "manual", 3.7
+    assert (summary["status"], summary["final_percentage"], summary["final_points"]) == (
+        "completed", 81, 3.7
     )  # fmt: skip
-    assert summary["forecast_percentage"] is None
+    assert summary["final_source"] == "override"
 
 
 async def test_what_if_and_suggestions_need_complete_weights(api: Api):
@@ -646,7 +639,7 @@ async def build_program(api: Api) -> dict[str, Any]:
         if final == "pass":
             body: dict[str, Any] = {"basis": "pass_fail", "pass_fail_result": "pass"}
         else:
-            body = {"gradebook_enabled": False, "manual_percentage": final}
+            body = {"final_override_percentage": final}
         await api.call("PATCH", f"/courses/{course['id']}/grade", json=body)
     return {"program": pid, "terms": terms, "courses": courses}
 

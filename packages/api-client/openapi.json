@@ -10072,8 +10072,8 @@
         "tags": [
           "grading"
         ],
-        "summary": "Change how a course is graded: official final grade, target, pass/fail, forecast.",
-        "description": "Use to enter the official final grade (`final_override_percentage`, which wins\nover the calculated one; null clears it), set the target in grade points, switch a course to\npass/fail (with the percentage that passes it, `pass_threshold`; its official result is\n`pass_fail_result`), or enter a final grade for a course without a gradebook (`manual_percentage` with\n`gradebook_enabled: false`). To record the score of one assessment use\ngrading.assessment.update.",
+        "summary": "Change how a course is graded: final grade, target, pass/fail, forecast.",
+        "description": "Use to enter the final grade once it is known (`final_override_percentage`,\nwhich wins over the calculated one, even without any assessments; null clears it), set the target\nin grade points, or switch a course to pass/fail (with the percentage that passes it,\n`pass_threshold`; its final result once known is `pass_fail_result`). To record the score of one\nassessment use grading.assessment.update.",
         "operationId": "gradingCourseResultUpdate",
         "security": [
           {
@@ -28413,17 +28413,6 @@
             ],
             "title": "Basis"
           },
-          "manual_percentage": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Manual Percentage"
-          },
           "final_override_percentage": {
             "anyOf": [
               {
@@ -28482,10 +28471,6 @@
             ],
             "title": "Forecast Model"
           },
-          "gradebook_enabled": {
-            "type": "boolean",
-            "title": "Gradebook Enabled"
-          },
           "updated_at": {
             "type": "string",
             "format": "date-time",
@@ -28496,13 +28481,11 @@
         "required": [
           "course_id",
           "basis",
-          "manual_percentage",
           "final_override_percentage",
           "pass_fail_result",
           "pass_threshold",
           "target_points",
           "forecast_model",
-          "gradebook_enabled",
           "updated_at"
         ],
         "title": "CourseResult"
@@ -28525,20 +28508,6 @@
             "title": "Basis",
             "description": "'pass_fail' courses have no GPA"
           },
-          "manual_percentage": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 1000.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Manual Percentage",
-            "description": "Final grade of a course without a gradebook, or null"
-          },
           "final_override_percentage": {
             "anyOf": [
               {
@@ -28551,7 +28520,7 @@
               }
             ],
             "title": "Final Override Percentage",
-            "description": "Official final grade; wins over the calculated one. Null clears"
+            "description": "Final grade once known; wins over the calculated one. Null clears"
           },
           "pass_fail_result": {
             "anyOf": [
@@ -28567,7 +28536,7 @@
               }
             ],
             "title": "Pass Fail Result",
-            "description": "Official result of a pass/fail course; null follows its gradebook"
+            "description": "Final result of a pass/fail course once known; null follows its gradebook"
           },
           "pass_threshold": {
             "anyOf": [
@@ -28612,18 +28581,6 @@
             ],
             "title": "Forecast Model",
             "description": "Forecast model"
-          },
-          "gradebook_enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gradebook Enabled",
-            "description": "False when only a final grade is entered for the course"
           }
         },
         "type": "object",
@@ -31958,8 +31915,7 @@
                 "type": "string",
                 "enum": [
                   "override",
-                  "computed",
-                  "manual"
+                  "computed"
                 ]
               },
               {
@@ -42730,8 +42686,7 @@
                 "type": "string",
                 "enum": [
                   "override",
-                  "computed",
-                  "manual"
+                  "computed"
                 ]
               },
               {

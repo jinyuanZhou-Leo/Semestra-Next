@@ -75,9 +75,9 @@ test('the Program chart is drawn straight away when GPA is not hidden', async ()
   ).toBeInTheDocument()
 })
 
-test('a course without a gradebook shows its typed-in final grade on the card', async () => {
+test('a final grade entered without any assessments shows on the card', async () => {
   const book = gradebook({
-    result: { ...gradebook().result, gradebook_enabled: false, manual_percentage: 91 },
+    result: { ...gradebook().result, final_override_percentage: 91 },
     summary: summary({
       weights_ok: false,
       weight_total: 0,
@@ -87,8 +87,10 @@ test('a course without a gradebook shows its typed-in final grade on the card', 
       final_percentage: 91,
       final_points: 4,
       final_letter: 'A+',
-      final_source: 'manual',
+      final_source: 'override',
+      overridden: true,
     }),
+    assessments: [],
   })
   server.use(http.get(`${API}/courses/c1/gradebook`, () => HttpResponse.json(book)))
   renderWithRouter(

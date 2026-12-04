@@ -68,8 +68,6 @@ def course_input(
         include_in_gpa=course.include_in_gpa,
         term_ids=tuple(course.term_ids),
         basis="pass_fail" if result and result.basis == "pass_fail" else "percentage",
-        gradebook_enabled=result.gradebook_enabled if result else True,
-        manual_percentage=result.manual_percentage if result else None,
         final_override=result.final_override_percentage if result else None,
         pass_fail_result=_PASS_FAIL.get(result.pass_fail_result or "") if result else None,
         pass_threshold=result.pass_threshold if result else None,
@@ -79,12 +77,11 @@ def course_input(
 
 def _reachable(
     calc: engine.CourseCalc,
-    use_gradebook: bool,
     target_percentage: float | None,
     override: float | None,
 ) -> bool | None:
     """Whether the target can still be met; False when the scale has no band that high."""
-    if not use_gradebook or override is not None:
+    if override is not None:
         return None
     if target_percentage is None and calc.weights_ok:
         return False
@@ -111,8 +108,7 @@ def build_summary(
         override=None if pass_fail else course.final_override,
     )
     grade = engine.course_grade(course, scale, calc=calc)
-    use_gradebook = course.gradebook_enabled
-    final = calc.final_percentage if pass_fail and use_gradebook else None
+    final = calc.final_percentage if pass_fail else None
     if not pass_fail and grade.status == "completed":
         final = grade.percentage
     if final is None or pass_fail:
@@ -121,7 +117,7 @@ def build_summary(
         final_points, final_letter = grade.points, grade.letter
     source: Any = None
     if final is not None:
-        source = calc.final_source if use_gradebook else "manual"
+        source = calc.final_source
     override = None if pass_fail else course.final_override
 
     # Grade points mean nothing for a pass/fail course.
@@ -131,8 +127,8 @@ def build_summary(
     def letter(p: float | None) -> str | None:
         return None if p is None or pass_fail else engine.letter_for(scale, p)
 
-    current = calc.current_percentage if use_gradebook else None
-    forecast = calc.forecast_percentage if use_gradebook else None
+    current = calc.current_percentage
+    forecast = calc.forecast_percentage
     summary = GradebookSummary.model_validate(
         {
             "status": grade.status,
@@ -143,7 +139,7 @@ def build_summary(
             "remaining_count": calc.remaining_count,
             "graded_weight": calc.graded_weight,
             "remaining_weight": calc.remaining_weight,
-            "locked_contribution": calc.locked_contribution if use_gradebook else None,
+            "locked_contribution": calc.locked_contribution,
             "current_percentage": current,
             "current_points": points(current),
             "current_letter": letter(current),
@@ -151,16 +147,16 @@ def build_summary(
             "final_points": final_points,
             "final_letter": final_letter,
             "final_source": source,
-            "overridden": use_gradebook and override is not None,
+            "overridden": override is not None,
             "forecast_percentage": forecast,
             "forecast_points": points(forecast),
             "forecast_letter": letter(forecast),
-            "predictions": calc.predictions if use_gradebook else {},
-            "missing_history_category_ids": list(calc.missing_history) if use_gradebook else [],
+            "predictions": calc.predictions,
+            "missing_history_category_ids": list(calc.missing_history),
             "target_points": target_points,
             "target_percentage": target_percentage,
-            "required_average": calc.required_average if use_gradebook else None,
-            "reachable": _reachable(calc, use_gradebook, target_percentage, override),
+            "required_average": calc.required_average,
+            "reachable": _reachable(calc, target_percentage, override),
             "pass_threshold": line,
             "categories": [
                 {
@@ -171,9 +167,7 @@ def build_summary(
                     "contribution": c.contribution,
                 }
                 for c in calc.categories
-            ]
-            if use_gradebook
-            else [],
+            ],
         }
     )
     return summary, calc
@@ -256,7 +250,7 @@ async def update_result(ctx: Ctx, inp: CourseResultUpdateInput) -> CourseResult:
     course, program = await course_and_program(ctx, inp.course_id)
     row = await ensure_course_setup(ctx, course.id, program.id)
     sent = inp.model_fields_set - {"course_id"}
-    reject_nulls(inp, {"basis", "forecast_model", "gradebook_enabled"})
+    reject_nulls(inp, {"basis", "forecast_model"})
     if inp.target_points is not None:
         scale = await get_scale_row(ctx, program.id)
         if inp.target_points > scale.max_points:
