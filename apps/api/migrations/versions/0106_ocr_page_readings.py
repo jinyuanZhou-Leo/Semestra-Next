@@ -6,8 +6,8 @@ added to a page and `ocr_key` names its input (engine, model, instructions, page
 next version takes the reading over for a page with the same key (`pipeline._earlier_ocr`).
 Pages read before this have neither: the first reading after it reads them as before.
 
-Revision ID: 0104
-Revises: 0103
+Revision ID: 0106
+Revises: 0105
 Create Date: 2026-12-05 19:00:00
 
 """
@@ -18,8 +18,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0104"
-down_revision: str | Sequence[str] | None = "0103"
+revision: str = "0106"
+down_revision: str | Sequence[str] | None = "0105"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
