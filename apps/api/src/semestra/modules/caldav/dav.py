@@ -165,3 +165,73 @@ def reports(*names: tuple[str, str]) -> Callable[[ET.Element], None]:
             ET.SubElement(report, tag(ns, name))
 
     return build
+
+
+# PROPPATCH (RFC 4918 §9.2) and MKCALENDAR (RFC 4791 §5.3.1).
+
+
+@dataclass(frozen=True)
+class PropUpdate:
+    """One property a client sets (`element`, the property as sent) or removes (`None`)."""
+
+    name: str
+    element: ET.Element | None
+
+
+def prop_updates(root: ET.Element | None, *, container: str) -> list[PropUpdate]:
+    """The `set` and `remove` instructions of a `propertyupdate` (or the `set` of an
+    `mkcalendar`), in document order. `container` is the expected root element."""
+    if root is None:
+        return []
+    if root.tag != container:
+        raise BadRequest(f"expected {container}")
+    updates: list[PropUpdate] = []
+    for instruction in root:
+        if instruction.tag not in (tag(DAV, "set"), tag(DAV, "remove")):
+            continue
+        removing = instruction.tag == tag(DAV, "remove")
+        for prop in instruction.findall(tag(DAV, "prop")):
+            for element in prop:
+                updates.append(PropUpdate(element.tag, None if removing else element))
+    return updates
+
+
+def propstat(href: str, statuses: dict[str, int]) -> bytes:
+    """A multistatus for one resource with each property's status (a PROPPATCH answer)."""
+    root = ET.Element(tag(DAV, "multistatus"))
+    response = ET.SubElement(root, tag(DAV, "response"))
+    ET.SubElement(response, tag(DAV, "href")).text = href
+    by_status: dict[int, list[str]] = {}
+    for name, status in statuses.items():
+        by_status.setdefault(status, []).append(name)
+    for status, names in by_status.items():
+        stat = ET.SubElement(response, tag(DAV, "propstat"))
+        prop = ET.SubElement(stat, tag(DAV, "prop"))
+        for name in names:
+            ET.SubElement(prop, name)
+        ET.SubElement(stat, tag(DAV, "status")).text = f"HTTP/1.1 {status} {_REASONS[status]}"
+    return document(root)
+
+
+_REASONS = {200: "OK", 403: "Forbidden", 409: "Conflict", 424: "Failed Dependency"}
+
+
+def text_of(element: ET.Element) -> str:
+    return (element.text or "").strip()
+
+
+def stored(element: ET.Element) -> str:
+    """A property element as kept for a dead property."""
+    return ET.tostring(element, encoding="unicode")
+
+
+def restored(xml: str) -> Callable[[ET.Element], None]:
+    """Fills a property element with the content of a kept one."""
+    kept = cast(ET.Element, SafeET.fromstring(xml))
+
+    def build(element: ET.Element) -> None:
+        element.text = kept.text
+        element.attrib.update(kept.attrib)
+        element.extend(list(kept))
+
+    return build

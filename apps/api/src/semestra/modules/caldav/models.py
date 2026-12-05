@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, String, Text
+from sqlalchemy import JSON, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from semestra.core.db import Base, OwnedMixin, UTCDateTime, new_id
@@ -48,3 +48,27 @@ class CaldavItem(Base, OwnedMixin):
     uid: Mapped[str] = mapped_column(String)
     name: Mapped[str] = mapped_column(String)
     ical: Mapped[str] = mapped_column(Text)
+
+
+class CaldavCollection(Base, OwnedMixin):
+    """What devices know about one of a Program's calendars beyond the list itself: the name a
+    device gave a list it made (`MKCALENDAR` names the path; Semestra lists are otherwise
+    `<list id>/`), and the properties devices set that Semestra has no field for (the inbox's
+    color, `calendar-order`, a default alarm, ...), kept as WebDAV dead properties and sent back
+    unchanged. `list_id` is empty for the inbox."""
+
+    __tablename__ = "caldav_collections"
+    __table_args__ = (
+        Index("uq_caldav_collections_key", "user_id", "program_id", "key", unique=True),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
+    program_id: Mapped[str] = mapped_column(
+        String, ForeignKey("academics_programs.id", ondelete="CASCADE"), index=True
+    )
+    list_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("tasks_lists.id", ondelete="CASCADE"), default=None, unique=True
+    )
+    key: Mapped[str] = mapped_column(String)
+    # Clark name ("{ns}name") → the property element as XML.
+    properties: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
