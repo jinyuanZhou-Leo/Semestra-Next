@@ -37,7 +37,6 @@ import type {
   BoardKind,
   CalendarSourceContribution,
   CardContribution,
-  InvalidationTarget,
   ModuleManifest,
   PageContribution,
   Scope,
@@ -317,25 +316,6 @@ export function useFileDrops(scope: Scope, pageId: string): FileDropContribution
 /** All contributions to an extension point another module defined, e.g. `'academics.courseColumns'`. */
 export function useExtensions<T>(point: string): T[] {
   return useModules().flatMap((m) => (m.extensions?.[point] ?? []) as readonly T[])
-}
-
-/**
- * Every module's `realtimeInvalidations`, merged by event type. With `own`, the result is for
- * events this tab caused: each module's `realtimeSkipOwn` types are left out of its own entries,
- * so one module opting out does not stop another from refetching.
- */
-export function mergeInvalidations(
-  modules: readonly ModuleManifest[],
-  { own = false }: { own?: boolean } = {},
-): Record<string, InvalidationTarget[]> {
-  const merged: Record<string, InvalidationTarget[]> = {}
-  for (const module of modules) {
-    const skipped = new Set(own ? (module.realtimeSkipOwn ?? []) : [])
-    for (const [type, targets] of Object.entries(module.realtimeInvalidations ?? {})) {
-      if (!skipped.has(type)) merged[type] = [...(merged[type] ?? []), ...targets]
-    }
-  }
-  return merged
 }
 
 /** Every module's reads kept in the browser between visits (`app/kept-queries.ts`). */

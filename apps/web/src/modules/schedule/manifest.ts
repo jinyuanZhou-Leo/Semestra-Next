@@ -232,6 +232,17 @@ export default defineModule({
     ['schedule.feed.updated', ['scheduleFeedGet']],
     ['schedule.feed.revoked', ['scheduleFeedGet']],
   ]),
+  // Every schedule write in this tab refetches the schedule and the calendar itself
+  // (`invalidateSchedule`), or writes the feed it got back: its echoes, `calendar.changed`
+  // included, need no second fetch. A to-do checked off on the calendar is a tasks write, whose
+  // `calendar.changed` still refetches.
+  realtimeSkipOwn: [
+    'calendar.changed',
+    ...SCHEDULE_EVENTS,
+    'schedule.feed.created',
+    'schedule.feed.updated',
+    'schedule.feed.revoked',
+  ],
   extensions: {
     [MOBILE_OVERVIEW_SECTIONS]: [
       {

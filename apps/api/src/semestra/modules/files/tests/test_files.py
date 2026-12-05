@@ -18,7 +18,7 @@ from semestra.modules.files.tests.conftest import (
     make_pdf,
     make_png,
 )
-from semestra.testing import MakeUser
+from semestra.testing import MakeUser, collect_events
 
 
 async def storage_keys(fx: Fx) -> list[str]:
@@ -100,6 +100,28 @@ async def test_broken_file_fails_with_a_code_and_can_be_retried(fx: Fx):
     again = await fx.call("POST", f"/files/{item['id']}:reprocess")
     assert again["doc_status"] == "pending"
     assert again["doc_error_code"] is None
+
+
+async def test_reading_a_file_announces_its_row_as_lists_show_it(fx: Fx):
+    """Start and end of reading come as `files.document.status` with the file's row, so a list
+    is updated in place; `files.item.updated` stays for changes to the file itself."""
+    good = await fx.upload("syllabus.pdf", make_pdf(SYLLABUS))
+    broken = await fx.upload("broken.pdf", b"%PDF-1.7 this is not really a pdf")
+    with collect_events(fx.app, fx.user.id) as pushed:
+        await fx.run_jobs()
+    statuses = [e["data"] for e in pushed if e["type"] == "files.document.status"]
+    seen = {(d["item_id"], d["item"]["doc_status"]) for d in statuses}
+    assert seen == {
+        (good["id"], "processing"),
+        (good["id"], "ready"),
+        (broken["id"], "processing"),
+        (broken["id"], "failed"),
+    }
+    for item in (good, broken):
+        last = [d for d in statuses if d["item_id"] == item["id"]][-1]
+        assert last["course_id"] == fx.course_id
+        assert last["item"] == await fx.call("GET", f"/files/{item['id']}")
+    assert not [e for e in pushed if e["type"] == "files.item.updated"]
 
 
 async def test_cancelling_a_queued_file_marks_it_failed(fx: Fx):

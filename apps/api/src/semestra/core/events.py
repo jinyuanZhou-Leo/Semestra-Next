@@ -45,8 +45,11 @@ class Event:
     data: dict[str, Any]
     # The user the event concerns; only then is it pushed over SSE.
     user_id: str | None
-    # The browser tab whose request caused it (`Ctx.client_id`), sent along over SSE.
+    # The browser tab whose request caused it (`Ctx.client_id`), sent along over SSE with the
+    # module whose capability that request called (`origin_module`): a tab skips refetching
+    # what that module's own mutations already updated (`realtimeSkipOwn`).
     origin: str | None = None
+    origin_module: str | None = None
 
 
 Subscriber = Callable[[Ctx, Event], Awaitable[None]]
@@ -88,7 +91,8 @@ class EventBus:
     ) -> None:
         """Queue an event for after commit. `user_id` defaults to the ctx user."""
         target = user_id if user_id is not None else (ctx.user.id if ctx.user else None)
-        event = Event(event_type, data, target, _origin(ctx, event_type))
+        origin = ctx.client_id if ctx.origin_module is not None else None
+        event = Event(event_type, data, target, origin, ctx.origin_module if origin else None)
         # One dispatcher per transaction, so its events reach subscribers and SSE in order.
         for callback in ctx.after_commit:
             if isinstance(callback, _Dispatcher):
@@ -132,14 +136,8 @@ class EventBus:
             message: dict[str, Any] = {"type": event.type, "data": event.data}
             if event.origin is not None:
                 message["origin"] = event.origin
+                message["origin_module"] = event.origin_module
             realtime.send(event.user_id, message)
-
-
-def _origin(ctx: Ctx, event_type: str) -> str | None:
-    """The tab an event is an echo for: only events of the module whose capability it called."""
-    if ctx.origin_module is None or event_type.split(".", 1)[0] != ctx.origin_module:
-        return None
-    return ctx.client_id
 
 
 @dataclass
