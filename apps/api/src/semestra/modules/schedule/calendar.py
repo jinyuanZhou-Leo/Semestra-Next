@@ -187,6 +187,8 @@ async def collect(
     kept = frozenset(kinds) if kinds is not None else None
     if frame is None:
         frame = await academics.load_frame(ctx, q.program_id)
+    elif frame.program.id != q.program_id:
+        raise ValueError("the frame is of another Program than the query")
     items: list[Occurrence] = []
     for name in names:
         fn = sources.get(name)

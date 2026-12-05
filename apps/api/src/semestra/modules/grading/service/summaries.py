@@ -150,7 +150,7 @@ async def term_grades(ctx: Ctx, term_id: str, include_in_progress: bool | None) 
 
 async def simulate_term(ctx: Ctx, inp: TermSimulateInput) -> TermGradeSimulation:
     term = await academics.get_term_row(ctx, inp.term_id)
-    state = await _load_program(ctx, term.program_id)
+    state = await _load_program(ctx, term.program_id, inp.term_id)
     graded = _grade_all(
         state, await _counts_in_progress(ctx, term.program_id, inp.include_in_progress)
     )

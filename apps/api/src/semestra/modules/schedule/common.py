@@ -1,7 +1,6 @@
 """Helpers shared by the schedule services (M04)."""
 
 from dataclasses import dataclass
-from datetime import date
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -46,22 +45,6 @@ class TermInfo:
     breaks: list[BreakSpan]
 
 
-def _breaks(term: AcademicsTerm) -> list[BreakSpan]:
-    return [
-        BreakSpan(
-            b["id"],
-            b["name"],
-            date.fromisoformat(b["start_date"]),
-            date.fromisoformat(b["end_date"]),
-        )
-        for b in term.breaks
-    ]
-
-
-async def term_info(ctx: Ctx, term: AcademicsTerm) -> TermInfo:
-    return TermInfo(term, await academics.weeks_of(ctx, term), _breaks(term))
-
-
-def frame_term_info(frame: academics.ProgramFrame, term: AcademicsTerm) -> TermInfo:
-    """`term_info` from a Program frame (no reads)."""
-    return TermInfo(term, frame.weeks(term), _breaks(term))
+def term_info(term: AcademicsTerm, weeks: list[Week]) -> TermInfo:
+    """`weeks` from `academics.weeks_of` or a frame's `weeks`."""
+    return TermInfo(term, weeks, academics.term_breaks(term))

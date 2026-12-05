@@ -24,8 +24,8 @@ from semestra.modules.schedule.common import (
     MAX_RANGE_DAYS,
     UPCOMING_DAYS,
     course_label,
-    frame_term_info,
     program_tz,
+    term_info,
 )
 from semestra.modules.schedule.event_types import type_rows
 from semestra.modules.schedule.meetings import exceptions_of, meeting_dates
@@ -100,7 +100,7 @@ async def meetings_source(
     ).all()
     rows = [(m, s) for m, s in pairs if s.course_id in courses and q.wants_course(s.course_id)]
     exceptions = await exceptions_of(ctx, [m.id for m, _ in rows])
-    infos = {t.id: frame_term_info(frame, t) for t in terms}
+    infos = {t.id: term_info(t, frame.weeks(t)) for t in terms}
     out: list[Occurrence] = []
     for row, section in rows:
         course = courses[section.course_id]
@@ -229,7 +229,7 @@ def _weeks_and_breaks(
     for term in frame.terms:
         if term.start_date > last or term.end_date < first or term_id not in (None, term.id):
             continue
-        info = frame_term_info(frame, term)
+        info = term_info(term, frame.weeks(term))
         weeks.extend(
             CalendarWeek(
                 term_id=term.id,

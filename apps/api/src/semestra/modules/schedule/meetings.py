@@ -162,7 +162,8 @@ async def meeting_dates(
     ctx: Ctx, section: ScheduleSection, meeting: ScheduleMeeting, info: TermInfo | None = None
 ) -> list[rules.MeetingDate]:
     if info is None:
-        info = await term_info(ctx, await academics.get_term_row(ctx, section.term_id))
+        term = await academics.get_term_row(ctx, section.term_id)
+        info = term_info(term, await academics.weeks_of(ctx, term))
     return rules.meeting_dates(
         recurrence(section, meeting),
         info.term.start_date,
@@ -179,7 +180,8 @@ async def drop_stale_exceptions(
     its list and come back if the edit is undone."""
     if not meetings:
         return
-    info = await term_info(ctx, await academics.get_term_row(ctx, section.term_id))
+    term = await academics.get_term_row(ctx, section.term_id)
+    info = term_info(term, await academics.weeks_of(ctx, term))
     for row in meetings:
         days = [d.day for d in await meeting_dates(ctx, section, row, info)]
         await ctx.db.execute(
@@ -418,7 +420,7 @@ async def _announce_exception(
 async def conflicts(ctx: Ctx, term_id: str) -> list[ConflictPair]:
     """Pairs of enabled meetings of the term that share at least one date and overlap in time."""
     term = await academics.get_term_row(ctx, term_id)
-    info = await term_info(ctx, term)
+    info = term_info(term, await academics.weeks_of(ctx, term))
     pairs = (
         await ctx.db.execute(
             select(ScheduleMeeting, ScheduleSection)

@@ -2,8 +2,10 @@
 
 The calendar, the grade summaries and the today page ask for the same Program, terms, courses
 and week start many times while answering one request. They load a `ProgramFrame` once where the
-request starts and hand it to whatever needs those, instead of each part reading them again. It
-is a snapshot for read-only work: whatever the request writes afterwards is not in it.
+request starts and hand it to whatever needs those, instead of each part reading them again.
+It is for read-only work: `program` and `terms` are the session's rows, but `courses` are built
+when the frame is loaded and do not follow later writes, so load a frame after writing, not
+before.
 """
 
 from dataclasses import dataclass, field
@@ -24,7 +26,7 @@ from semestra.modules.academics.service.common import (
 )
 from semestra.modules.academics.service.courses import default_order
 from semestra.modules.academics.service.output import course_rows_out
-from semestra.modules.academics.service.weeks import term_breaks, week_start
+from semestra.modules.academics.service.weeks import term_weeks, week_in, week_start
 
 
 @dataclass(frozen=True)
@@ -56,16 +58,11 @@ class ProgramFrame:
         return [c for c in self.courses if term_id in c.term_ids]
 
     def weeks(self, term: AcademicsTerm) -> list[rules.Week]:
-        breaks = term_breaks(term)
-        return rules.term_weeks(
-            term.start_date, term.end_date, breaks, term.count_break_weeks, self.week_start
-        )
+        return term_weeks(term, self.week_start)
 
     def week_of(self, term: AcademicsTerm, day: date) -> int | rules.BreakSpan | None:
         """Week number of `day` in the term; None outside the term's own dates."""
-        if not term.start_date <= day <= term.end_date:
-            return None
-        return rules.term_week_of(self.weeks(term), day)
+        return week_in(term, self.weeks(term), day)
 
 
 async def load_frame(ctx: Ctx, program_id: str) -> ProgramFrame:
