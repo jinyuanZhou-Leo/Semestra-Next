@@ -1,5 +1,46 @@
 # @semestra/web
 
+## 2.12.0
+
+### Patch Changes
+
+- b5c26a0: <!-- area: ai -->
+  <!-- en -->
+  AI usage details are kept for this month and the 12 full months before it.
+  <!-- zh -->
+  AI 用量明细保留本月和之前的 12 个完整月。
+- edce5bc: <!-- area: general -->
+  <!-- en -->
+  Fixed screen readers not announcing the custom color button.
+  <!-- zh -->
+  修复了读屏软件读不出自定义颜色按钮的问题。
+- a5e6fe1: <!-- area: general -->
+  <!-- en -->
+  Faster loading of pages and dialogs.
+  <!-- zh -->
+  优化了页面和对话框的加载速度。
+- 7b45663: <!-- area: courses -->
+  <!-- en -->
+  Faster deletion of programs and terms.
+  <!-- zh -->
+  优化了删除 Program 和学期的速度。
+- b0e9827: <!-- area: general -->
+  <!-- en -->
+  Faster loading of Tasks, Terms & courses and dashboard cards.
+  <!-- zh -->
+  优化了待办、学期与课程页和卡片的加载速度。
+- 6fff398: <!-- area: general -->
+  <!-- en -->
+  Smoother pages while files are processed.
+  <!-- zh -->
+  优化了处理文件时的页面流畅度。
+- ecb6626: <!-- area: settings -->
+  <!-- en -->
+  Smoother settings search.
+  <!-- zh -->
+  优化了设置搜索的加载。
+- @semestra/api-client@2.12.0
+
 ## 2.11.0
 
 ### Minor Changes

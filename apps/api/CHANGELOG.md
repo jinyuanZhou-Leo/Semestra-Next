@@ -1,5 +1,119 @@
 # @semestra/api
 
+## 2.12.0
+
+### Minor Changes
+
+- e86b8b2: <!-- area: tasks -->
+  <!-- improved -->
+  <!-- en -->
+  Manage lists from Apple Reminders.
+  <!-- zh -->
+  支持在 Apple 提醒事项中管理列表。
+
+### Patch Changes
+
+- b5c26a0: <!-- area: ai -->
+  <!-- en -->
+  AI usage details are kept for this month and the 12 full months before it.
+  <!-- zh -->
+  AI 用量明细保留本月和之前的 12 个完整月。
+- 1347078: <!-- area: canvas -->
+  <!-- en -->
+  Faster Canvas sync.
+  <!-- zh -->
+  优化了 Canvas 同步速度。
+- 02cab5c: <!-- area: general -->
+  <!-- en -->
+  Faster loading of the calendar, Today and grade summaries.
+  <!-- zh -->
+  优化了日历、今天和成绩汇总的打开速度。
+- f920b1a: <!-- area: general -->
+  <!-- en -->
+  Faster page loading.
+  <!-- zh -->
+  优化了页面打开速度。
+- ad5ac38: <!-- area: imports -->
+  <!-- en -->
+  Faster adding of many events and assessments at once.
+  <!-- zh -->
+  优化了批量添加事件和考核的速度。
+- ea562e9: <!-- area: calendar -->
+  <!-- en -->
+  Faster update checks for calendar subscriptions.
+  <!-- zh -->
+  优化了日历订阅的更新检查速度。
+- 7b45663: <!-- area: courses -->
+  <!-- en -->
+  Faster deletion of programs and terms.
+  <!-- zh -->
+  优化了删除 Program 和学期的速度。
+- fb36158: <!-- area: sem -->
+  <!-- en -->
+  Faster Sem replies in conversations with long attached documents.
+  <!-- zh -->
+  优化了附有长文档时 Sem 的回答速度。
+- a0e899c: <!-- area: files -->
+  <!-- en -->
+  Faster uploads of several files at once.
+  <!-- zh -->
+  优化了多个文件一起上传的速度。
+- d527a91: <!-- area: imports -->
+  <!-- en -->
+  Faster import commits.
+  <!-- zh -->
+  优化了导入提交的速度。
+- 3c1dd37: <!-- area: imports -->
+  <!-- en -->
+  Faster edits while reviewing an import.
+  <!-- zh -->
+  优化了导入审核时修改条目的速度。
+- 53de7cd: <!-- area: self-hosting -->
+  <!-- en -->
+  Lower server CPU usage when idle.
+  <!-- zh -->
+  优化了服务器空闲占用。
+- c5e3ceb: <!-- area: files -->
+  <!-- en -->
+  Faster loading of the “Processing files” status.
+  <!-- zh -->
+  优化了“处理文件”状态的加载速度。
+- ea562e9: <!-- area: tasks -->
+  <!-- en -->
+  Faster syncing with Apple Reminders.
+  <!-- zh -->
+  优化了与 Apple 提醒事项的同步速度。
+- fc12420: <!-- area: files -->
+  <!-- en -->
+  Faster re-reading of updated scanned files, with less AI usage.
+  <!-- zh -->
+  优化扫描文件更新后的重新读取速度与 AI 用量。
+- 3759397: <!-- area: files -->
+  <!-- en -->
+  Faster re-reading of updated course files, with less AI usage.
+  <!-- zh -->
+  优化课程文件更新后的重新读取速度与 AI 用量。
+- 60bb1fb: <!-- area: canvas -->
+  <!-- en -->
+  Faster loading of the LMS sync status.
+  <!-- zh -->
+  优化了 LMS 同步状态的加载速度。
+- cd948e7: <!-- area: files -->
+  <!-- en -->
+  Faster search for short words in course files.
+  <!-- zh -->
+  优化了课程文件短关键词搜索速度。
+- 3f635fb: <!-- area: self-hosting -->
+  <!-- en -->
+  Fixed a memory leak in Sem.
+  <!-- zh -->
+  修复了 Sem 内存泄漏问题。
+- 1b57413: <!-- area: self-hosting -->
+  <!-- en -->
+  Lower disk usage of the database log.
+  <!-- zh -->
+  优化了数据库日志的磁盘占用。
+
 ## 2.11.0
 
 ### Minor Changes
