@@ -40,7 +40,7 @@ def _claude_answers_not_streamed(request: pytest.FixtureRequest) -> Iterator[Non
         yield
         return
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pydantic_ai.models.anthropic._MAX_NON_STREAMING_TOKENS", 10**9)
+        patch.setattr("pydantic_ai.models.anthropic.MAX_NON_STREAMING_TOKENS", 10**9)
         yield
 
 

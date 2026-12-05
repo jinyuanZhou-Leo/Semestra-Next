@@ -92,3 +92,43 @@ async def test_batch_creates_read_once(
 
     assert await events(5) == await events(10)
     assert await assessments(5) == await assessments(10)
+
+
+async def test_import_commit_writes_items_together(
+    app: FastAPI,
+    client: AsyncClient,
+    make_user: MakeUser,
+    login_as: Callable[[AsyncClient, Any], Awaitable[str]],
+    clock: Clock,
+) -> None:
+    """An import's events go in one call (M08 §5): committing twice as many runs as many
+    statements."""
+    await login_as(client, await make_user())
+    today = clock.now.date()
+    program_id, term_id, _ = await _course(client, today)
+    counter = Counter(app)
+
+    async def commit(n: int) -> int:
+        lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN"]
+        for k in range(n):
+            day = (today + timedelta(days=k + 1)).strftime("%Y%m%d")
+            lines += ["BEGIN:VEVENT", f"UID:{n}-{k}", f"SUMMARY:Deadline {n}-{k}",
+                      f"DTSTART;VALUE=DATE:{day}", "END:VEVENT"]  # fmt: skip
+        body = ("\r\n".join([*lines, "END:VCALENDAR"]) + "\r\n").encode()
+        response = await client.post(
+            "/imports/uploads", files={"file": ("dates.ics", body, "text/calendar")}
+        )
+        assert response.is_success, response.text
+        session = await _call(
+            client,
+            "POST",
+            f"/programs/{program_id}/imports",
+            {"source_kind": "ics", "target": {"kind": "term", "term_id": term_id},
+             "upload_ids": [response.json()["id"]]},
+        )  # fmt: skip
+        with counter.counting():
+            done = await _call(client, "POST", f"/imports/{session['id']}:commit", {})
+        assert (done["created"], done["failed"]) == (n, 0)
+        return counter.n
+
+    assert await commit(5) == await commit(10)

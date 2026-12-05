@@ -8,7 +8,7 @@ The monthly limit sums this month only, so clearing never changes it.
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, distinct, select
+from sqlalchemy import delete, select
 
 from semestra.core.context import Ctx, run_as_system
 from semestra.core.jobs import periodic
@@ -42,7 +42,7 @@ async def cleanup(ctx: Ctx) -> None:
     margin = keep_since(ctx.now, ZoneInfo("UTC")) + timedelta(days=1)
     users = list(
         await ctx.db.scalars(
-            select(distinct(AiUsageEvent.user_id)).where(AiUsageEvent.created_at < margin)
+            select(AiUsageEvent.user_id).distinct().where(AiUsageEvent.created_at < margin)
         )
     )
     await ctx.db.rollback()
