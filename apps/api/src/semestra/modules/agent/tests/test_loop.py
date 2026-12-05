@@ -50,6 +50,7 @@ from semestra.modules.agent.tests.conftest import (
     call,
     calls,
     events_named,
+    raw,
     report_input_tokens,
     say,
 )
@@ -246,7 +247,7 @@ async def test_write_tool_waits_for_approval_then_resumes(agent: Agent, model: F
     assert proposal["input_schema"]["properties"]["points_earned"]
     assert proposal["preview"]["target"] == "Lab 3 · APS105H1 Programming"
     assert proposal["preview"]["link"]["to"].endswith(f"/c/{course['id']}/grades")
-    changes = {c["field"]: c for c in proposal["preview"]["changes"]}
+    changes = {c["field"]: c for c in raw(proposal["preview"]["changes"])}
     assert changes["points_earned"] == {"field": "points_earned", "before": None, "after": 18}
     assert len(model.requests) == 1  # paused, nothing executed
     unchanged = await agent.call("GET", f"/courses/{course['id']}/assessments")
@@ -441,9 +442,11 @@ async def test_edit_then_approve_uses_the_edited_arguments(agent: Agent, model: 
     items = (await agent.call("GET", f"/courses/{course['id']}/assessments"))["items"]
     assert items[0]["score_percentage"] == 75
     [card] = (await agent.detail(session["id"]))["proposals"]
-    assert card["preview"]["changes"] == [
+    assert raw(card["preview"]["changes"]) == [
         {"field": "score_percentage", "before": None, "after": 75}
     ]
+    # The card gets the values in tokens it only has to word (`shown.py`).
+    assert card["preview"]["changes"][0]["shown"]["after"] == {"k": "text", "v": "75"}
     # The model's call stays as it was; its result says what actually ran.
     [answer] = model.responses_of(-1)
     [part] = [p for p in answer.parts if isinstance(p, ToolCallPart)]
@@ -786,7 +789,9 @@ async def test_remember_auto_approves_later_calls(agent: Agent, model: FakeModel
     assert events_named(events, "proposal") == []
     # Its step shows what the card would have: the stored value before it ran → the new one.
     [ran] = events_named(events, "tool_result")
-    assert ran["display"]["changes"] == [{"field": "score_percentage", "before": 60.0, "after": 70}]
+    assert raw(ran["display"]["changes"]) == [
+        {"field": "score_percentage", "before": 60.0, "after": 70}
+    ]
     # The write already ran, so answering again could repeat it.
     last = (await agent.detail(session["id"]))["messages"][-1]["id"]
     out = await agent.stream(

@@ -1,4 +1,4 @@
-import type { Repeat as ApiRepeat } from '@semestra/api-client'
+import type { Repeat as ApiRepeat, ShownRepeat } from '@semestra/api-client'
 import { formatDate, intl, weekdayName } from '@/lib/format'
 import { dayDate, isoWeekday, plusDays } from '@/lib/day'
 import { m } from '@/paraglide/messages'
@@ -71,11 +71,66 @@ export function weekdayOfDate(day: string): Weekday {
   return weekdayOfIso(isoWeekday(dayDate(day)))
 }
 
-const EVERY: Record<Frequency, (count: { count: number }) => string> = {
-  daily: m.tasks_repeat_every_days,
-  weekly: m.tasks_repeat_every_weeks,
-  monthly: m.tasks_repeat_every_months,
-  yearly: m.tasks_repeat_every_years,
+const EVERY: Record<Frequency, string> = {
+  daily: 'tasks_repeat_every_days',
+  weekly: 'tasks_repeat_every_weeks',
+  monthly: 'tasks_repeat_every_months',
+  yearly: 'tasks_repeat_every_years',
+}
+
+/**
+ * How a repeat is worded, as message keys: a preset by name, else every `count` units, then its
+ * weekdays (ISO) and end date. The server words the repeats on Sem's confirmation card and the
+ * MCP form with the same parts (`agent/shown.py`); `repeat-wording.cases.json` holds both to it.
+ */
+export type RepeatWording = Omit<ShownRepeat, 'k'>
+
+export function repeatWording(repeat: Repeat): RepeatWording {
+  const preset = presetOf(repeat)
+  const none = { count: null, on: null, weekdays: [], until: repeat.until }
+  if (preset) return { ...none, key: `tasks_repeat_${preset}` }
+  const wording: RepeatWording =
+    repeat.interval === 1
+      ? { ...none, key: `tasks_repeat_${repeat.frequency}` }
+      : { ...none, key: EVERY[repeat.frequency], count: repeat.interval }
+  if (repeat.weekdays.length === 0) return wording
+  const weekly = repeat.frequency === 'weekly' && repeat.interval === 1
+  return {
+    ...wording,
+    on: weekly ? 'tasks_repeat_weekly_on' : 'tasks_repeat_on',
+    weekdays: WEEKDAYS.filter((d) => repeat.weekdays.includes(d)).map(isoOf),
+  }
+}
+
+const UNITS: Record<string, (params: { count: number }) => string> = {
+  tasks_repeat_daily: m.tasks_repeat_daily,
+  tasks_repeat_weekdays: m.tasks_repeat_weekdays,
+  tasks_repeat_weekly: m.tasks_repeat_weekly,
+  tasks_repeat_biweekly: m.tasks_repeat_biweekly,
+  tasks_repeat_monthly: m.tasks_repeat_monthly,
+  tasks_repeat_yearly: m.tasks_repeat_yearly,
+  tasks_repeat_every_days: m.tasks_repeat_every_days,
+  tasks_repeat_every_weeks: m.tasks_repeat_every_weeks,
+  tasks_repeat_every_months: m.tasks_repeat_every_months,
+  tasks_repeat_every_years: m.tasks_repeat_every_years,
+}
+const ON: Record<string, (params: { repeat: string; weekdays: string }) => string> = {
+  tasks_repeat_weekly_on: m.tasks_repeat_weekly_on,
+  tasks_repeat_on: m.tasks_repeat_on,
+}
+
+/** A repeat's wording in words: "Every 2 weeks on Mon, Wed, until Dec 31, 2026". */
+export function repeatWords(wording: RepeatWording): string {
+  let text = UNITS[wording.key]?.({ count: wording.count ?? 1 }) ?? wording.key
+  if (wording.on) {
+    const weekdays = intl(Intl.ListFormat, { type: 'conjunction', style: 'narrow' }).format(
+      wording.weekdays.map((day) => weekdayName(day, 'short')),
+    )
+    text = ON[wording.on]?.({ repeat: text, weekdays }) ?? text
+  }
+  return wording.until
+    ? m.tasks_repeat_until({ repeat: text, date: formatDate(dayDate(wording.until)) })
+    : text
 }
 
 /**
@@ -83,27 +138,12 @@ const EVERY: Record<Frequency, (count: { count: number }) => string> = {
  * to `repeatText`.
  */
 export function repeatLabel(repeat: Repeat): string {
-  const preset = presetOf(repeat)
-  if (preset) return PRESET_NAMES[preset]()
-  const base =
-    repeat.interval === 1
-      ? PRESET_NAMES[repeat.frequency]()
-      : EVERY[repeat.frequency]({ count: repeat.interval })
-  if (repeat.weekdays.length === 0) return base
-  const weekdays = intl(Intl.ListFormat, { type: 'conjunction', style: 'narrow' }).format(
-    WEEKDAYS.filter((d) => repeat.weekdays.includes(d)).map((d) => weekdayName(isoOf(d), 'short')),
-  )
-  if (repeat.frequency === 'weekly' && repeat.interval === 1)
-    return m.tasks_repeat_weekly_on({ weekdays })
-  return m.tasks_repeat_on({ repeat: base, weekdays })
+  return repeatWords({ ...repeatWording(repeat), until: null })
 }
 
 /** The whole repeat in words, with its end date: for tooltips and screen readers. */
 export function repeatText(repeat: Repeat): string {
-  const label = repeatLabel(repeat)
-  return repeat.until
-    ? m.tasks_repeat_until({ repeat: label, date: formatDate(dayDate(repeat.until)) })
-    : label
+  return repeatWords(repeatWording(repeat))
 }
 
 /** The first due date of a repeat typed into a new task's title: today, or the next of its

@@ -348,6 +348,12 @@ async def mcp_session(
         yield session
 
 
+def raw(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A card's changes as the call stored them, without the words' tokens added on the way out
+    (`shown.present`, tested in `test_shown.py`)."""
+    return [{k: v for k, v in c.items() if k != "shown"} for c in changes]
+
+
 def events_named(events: list[tuple[str, Any]], name: str) -> list[Any]:
     return [data for n, data in events if n == name]
 

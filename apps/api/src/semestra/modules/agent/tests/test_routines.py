@@ -15,7 +15,7 @@ from semestra.core.context import Ctx, run_as_system
 from semestra.core.jobs import run_periodic
 from semestra.modules.agent.routines import scheduling
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, allows, next_run
-from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, say
+from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, raw, say
 from semestra.testing import Clock
 
 RunJobs = Callable[[], Awaitable[None]]
@@ -417,7 +417,7 @@ async def test_sem_always_asks_before_setting_up_a_routine(agent: Agent, model: 
     assert proposal["status"] == "pending"
     preview = proposal["preview"]
     assert preview["target"] == "Weekly review"
-    assert preview["changes"] == [
+    assert raw(preview["changes"]) == [
         {"field": "schedule",
          "after": {"kind": "weekly", "time": "18:00", "date": None, "weekdays": ["fr"],
                    "day": None}},
@@ -508,7 +508,7 @@ async def test_a_routine_keeps_its_permission_and_sem_shows_a_change(
     )
     await agent.send(session["id"], "let my morning plan do anything")
     [proposal] = (await agent.detail(session["id"]))["proposals"]
-    assert proposal["preview"]["changes"] == [
+    assert raw(proposal["preview"]["changes"]) == [
         {"field": "permission", "before": "read", "after": "all"}
     ]
 

@@ -38,8 +38,10 @@ jobs:
             api:
               - *ci
               - apps/api/**
-              # tests/test_settings_messages.py and the agent tests read the message files.
+              # tests/test_settings_messages.py and the agent tests read the message files,
+              # and the agent tests the repeat wording cases (API_READS_FROM_WEB).
               - apps/web/messages/**
+              - apps/web/src/modules/tasks/repeat-wording.cases.json
             web:
               - *ci
               - apps/web/**

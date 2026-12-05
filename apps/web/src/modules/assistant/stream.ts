@@ -2,6 +2,7 @@ import type { AgentProposalOut, MemoryOut } from '@semestra/api-client'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { fetchWithReauth, toApiError } from '@/app/api'
 import { apiUrl } from '@/lib/api-extras'
+import type { Shown } from './labels'
 
 /** One value a write changes (M12 §3.5); `count`: how many there are in all when `after` (or
  * `before`) lists only the first ones. */
@@ -13,6 +14,8 @@ export type Change = {
   before?: unknown
   after?: unknown
   count?: number
+  /** `before` and `after` as the server words them (`agent/shown.py`); the card words them. */
+  shown?: { before?: Shown; after?: Shown }
 }
 
 /** What the server tells the chat about one tool call: names behind its ids, and counts. */

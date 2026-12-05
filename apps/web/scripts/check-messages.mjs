@@ -2,7 +2,7 @@
 // used nowhere in `src` outside tests (keys looked up by prefix, see message-groups.mjs, count as
 // used), or when the Chinese text uses a translation the owner replaced with the product's term.
 import { readFileSync, readdirSync } from 'node:fs'
-import { GROUPS } from './message-groups.mjs'
+import { GROUPS, prefixesOf } from './message-groups.mjs'
 
 const dir = new URL('../messages/', import.meta.url)
 const locales = Object.fromEntries(
@@ -27,7 +27,7 @@ for (const file of readdirSync(src, { recursive: true })) {
   if (!/\.tsx?$/.test(file) || skip.test(file)) continue
   for (const word of readFileSync(new URL(file, src), 'utf8').match(/\w+/g) ?? []) words.add(word)
 }
-const prefixes = GROUPS.map((group) => group.prefix)
+const prefixes = GROUPS.flatMap(prefixesOf)
 const unused = [...all].filter(
   (k) => !k.startsWith('$') && !words.has(k) && !prefixes.some((p) => k.startsWith(p)),
 )

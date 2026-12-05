@@ -16266,6 +16266,377 @@ export type ImportTaskPatchFields = {
 };
 
 /**
+ * ShownDayTime
+ */
+export type ShownDayTime = {
+    /**
+     * K
+     */
+    k: 'day_time';
+    /**
+     * Date
+     */
+    date: string;
+    /**
+     * Time
+     */
+    time: string;
+};
+
+/**
+ * ShownError
+ */
+export type ShownError = {
+    /**
+     * K
+     */
+    k: 'error';
+    /**
+     * Code
+     */
+    code: string;
+};
+
+/**
+ * ShownList
+ */
+export type ShownList = {
+    /**
+     * K
+     */
+    k: 'list';
+    /**
+     * Items
+     */
+    items: Array<ShownText | ShownWord | ShownNone | ShownPoint | ShownDayTime | ShownRange | ShownWeekday | ShownWeekly | ShownWeeks | ShownRepeat | ShownError | ShownUsage | ShownList | ShownRecord | ShownRecords>;
+    /**
+     * More
+     */
+    more?: number | null;
+};
+
+/**
+ * ShownNone
+ */
+export type ShownNone = {
+    /**
+     * K
+     */
+    k: 'none';
+};
+
+/**
+ * ShownPart
+ */
+export type ShownPart = {
+    /**
+     * Label
+     */
+    label?: string | null;
+    /**
+     * V
+     */
+    v?: ({
+        k: 'text';
+    } & ShownText) | ({
+        k: 'word';
+    } & ShownWord) | ({
+        k: 'none';
+    } & ShownNone) | ({
+        k: 'color' | 'date' | 'moment' | 'time';
+    } & ShownPoint) | ({
+        k: 'day_time';
+    } & ShownDayTime) | ({
+        k: 'dates' | 'moments';
+    } & ShownRange) | ({
+        k: 'weekday';
+    } & ShownWeekday) | ({
+        k: 'weekly';
+    } & ShownWeekly) | ({
+        k: 'weeks';
+    } & ShownWeeks) | ({
+        k: 'repeat';
+    } & ShownRepeat) | ({
+        k: 'error';
+    } & ShownError) | ({
+        k: 'usage';
+    } & ShownUsage) | ({
+        k: 'list';
+    } & ShownList) | ({
+        k: 'record';
+    } & ShownRecord) | ({
+        k: 'records';
+    } & ShownRecords) | null;
+};
+
+/**
+ * ShownPoint
+ */
+export type ShownPoint = {
+    /**
+     * K
+     */
+    k: 'date' | 'time' | 'moment' | 'color';
+    /**
+     * V
+     */
+    v: string;
+};
+
+/**
+ * ShownRange
+ */
+export type ShownRange = {
+    /**
+     * K
+     */
+    k: 'dates' | 'moments';
+    /**
+     * From
+     */
+    from: string;
+    /**
+     * To
+     */
+    to: string | null;
+};
+
+/**
+ * ShownRecord
+ */
+export type ShownRecord = {
+    /**
+     * K
+     */
+    k: 'record';
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Parts
+     */
+    parts: Array<ShownPart>;
+    /**
+     * Lists
+     */
+    lists: Array<ShownRecordList>;
+};
+
+/**
+ * ShownRecordList
+ */
+export type ShownRecordList = {
+    /**
+     * Field
+     */
+    field: string;
+    /**
+     * Records
+     */
+    records: Array<ShownRecord>;
+};
+
+/**
+ * ShownRecords
+ */
+export type ShownRecords = {
+    /**
+     * K
+     */
+    k: 'records';
+    /**
+     * Records
+     */
+    records: Array<ShownRecord>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * ShownRepeat
+ */
+export type ShownRepeat = {
+    /**
+     * K
+     */
+    k: 'repeat';
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * Count
+     */
+    count: number | null;
+    /**
+     * On
+     */
+    on: string | null;
+    /**
+     * Weekdays
+     */
+    weekdays: Array<number>;
+    /**
+     * Until
+     */
+    until: string | null;
+};
+
+/**
+ * ShownText
+ */
+export type ShownText = {
+    /**
+     * K
+     */
+    k: 'text';
+    /**
+     * V
+     */
+    v: string;
+};
+
+/**
+ * ShownUsage
+ */
+export type ShownUsage = {
+    /**
+     * K
+     */
+    k: 'usage';
+    /**
+     * Items
+     */
+    items: Array<ShownUsageItem>;
+};
+
+/**
+ * ShownUsageItem
+ */
+export type ShownUsageItem = {
+    /**
+     * Kind
+     */
+    kind: string;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * ShownWeekday
+ */
+export type ShownWeekday = {
+    /**
+     * K
+     */
+    k: 'weekday';
+    /**
+     * V
+     */
+    v: number;
+};
+
+/**
+ * ShownWeekly
+ */
+export type ShownWeekly = {
+    /**
+     * K
+     */
+    k: 'weekly';
+    /**
+     * Weekday
+     */
+    weekday: number | null;
+    /**
+     * From
+     */
+    from: string | null;
+    /**
+     * To
+     */
+    to: string | null;
+};
+
+/**
+ * ShownWeeks
+ */
+export type ShownWeeks = {
+    /**
+     * K
+     */
+    k: 'weeks';
+    /**
+     * From
+     */
+    from: number;
+    /**
+     * To
+     */
+    to: number | null;
+};
+
+/**
+ * ShownWord
+ */
+export type ShownWord = {
+    /**
+     * K
+     */
+    k: 'word';
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * V
+     */
+    v?: string | null;
+};
+
+/**
+ * ShownValue
+ *
+ * A value of a write's confirmation, as `present` gives it.
+ */
+export type ShownValue = ({
+    k: 'text';
+} & ShownText) | ({
+    k: 'word';
+} & ShownWord) | ({
+    k: 'none';
+} & ShownNone) | ({
+    k: 'color' | 'date' | 'moment' | 'time';
+} & ShownPoint) | ({
+    k: 'day_time';
+} & ShownDayTime) | ({
+    k: 'dates' | 'moments';
+} & ShownRange) | ({
+    k: 'weekday';
+} & ShownWeekday) | ({
+    k: 'weekly';
+} & ShownWeekly) | ({
+    k: 'weeks';
+} & ShownWeeks) | ({
+    k: 'repeat';
+} & ShownRepeat) | ({
+    k: 'error';
+} & ShownError) | ({
+    k: 'usage';
+} & ShownUsage) | ({
+    k: 'list';
+} & ShownList) | ({
+    k: 'record';
+} & ShownRecord) | ({
+    k: 'records';
+} & ShownRecords);
+
+/**
  * YearLongCourseCode
  *
  * The full-year course code rule (`rules.year_long`), for a course typed in the web app:

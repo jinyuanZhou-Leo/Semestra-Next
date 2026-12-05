@@ -19,7 +19,6 @@ the answers so far travel in the request's sealed `requestState` (`mcp_server.ma
 
 import contextlib
 import json
-import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache
@@ -35,7 +34,8 @@ from semestra.core.capability import Capability, Conflict, registry
 from semestra.core.context import DEFAULT_LOCALE, SUPPORTED_LOCALES, Ctx
 from semestra.core.errors import AppError
 from semestra.core.labels import choices_for
-from semestra.modules.agent import display
+from semestra.modules.agent import display, shown
+from semestra.modules.agent.shown import shape
 
 PROTOCOL = "2026-07-28"  # the first revision that carries forms inside a tool call's result
 PICK = "pick"
@@ -55,7 +55,6 @@ CONFIRM_NOTE = (
 )
 
 _TEXTS = Path(__file__).resolve().parent / "mcp_texts"
-_MOMENT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 
 
 def can_ask(ctx: ServerRequestContext[Any, Any]) -> bool:
@@ -233,9 +232,15 @@ def word(locale: str, key: str, **params: object) -> str:
     return Template(catalog(locale)[key]).safe_substitute(params)
 
 
-def _label(locale: str, key: str) -> str | None:
+def _label(locale: str, key: str, params: dict[str, object] | None = None) -> str | None:
+    """A message of the web app, its `{name}` placeholders filled from `params`."""
     found = _labels().get(locale if locale in SUPPORTED_LOCALES else DEFAULT_LOCALE, {})
-    return found.get(key)
+    text = found.get(key)
+    if text is None:
+        return None
+    for name, value in (params or {}).items():
+        text = text.replace(f"{{{name}}}", str(value))
+    return text
 
 
 def action(locale: str, cap: Capability) -> str:
@@ -254,31 +259,95 @@ def usage_text(locale: str, kind: str, count: int) -> str:
     return text.replace("{count}", str(count)) if text else f"{kind}: {count}"
 
 
-def value_text(locale: str, value: Any) -> str:
-    """A value as people read it: lists as lists, named things by name, moments without
-    seconds."""
-    if value is None or value == "" or value == []:
-        return word(locale, "empty")
-    if isinstance(value, bool):
-        return word(locale, "yes" if value else "no")
-    if isinstance(value, list):
-        return word(locale, "list").join(value_text(locale, v) for v in value)  # pyright: ignore[reportUnknownVariableType]
-    if isinstance(value, dict) and set(value) == {"kind", "count"}:  # pyright: ignore[reportUnknownArgumentType]
-        return usage_text(locale, str(value["kind"]), int(value["count"]))  # pyright: ignore[reportUnknownArgumentType]
-    if isinstance(value, dict):
-        for key in ("name", "title", "code"):
-            if isinstance(value.get(key), str) and value[key]:  # pyright: ignore[reportUnknownMemberType]
-                return str(value[key])  # pyright: ignore[reportUnknownArgumentType]
-        return "; ".join(
-            f"{field_name(locale, str(k))}: {value_text(locale, v)}"  # pyright: ignore[reportUnknownArgumentType]
-            for k, v in value.items()  # pyright: ignore[reportUnknownVariableType]
+def _moment(value: str) -> str:
+    try:
+        return datetime.fromisoformat(value).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return value
+
+
+def _range(start: str, end: str | None) -> str:
+    return f"{start}\N{EN DASH}{end}" if end else start
+
+
+def _part(locale: str, part: dict[str, Any]) -> str:
+    label = part.get("label")
+    name = field_name(locale, label) if isinstance(label, str) else None
+    value = token_text(locale, part["v"]) if isinstance(part.get("v"), dict) else None
+    return " ".join(p for p in (name, value) if p)
+
+
+def _record(locale: str, tok: dict[str, Any]) -> str:
+    parts = [tok.get("name") or "", *(_part(locale, p) for p in tok.get("parts", []))]
+    text = " · ".join(p for p in parts if p)
+    for inner in tok.get("lists", []):
+        rows = "; ".join(_record(locale, r) for r in inner["records"])
+        text = f"{text} ({field_name(locale, inner['field'])}: {rows})"
+    return text
+
+
+def _text(locale: str, key: str, params: dict[str, object] | None = None) -> str:
+    return _label(locale, key, params) or key
+
+
+def _repeat(locale: str, tok: dict[str, Any]) -> str:
+    """A repeat as `shown` words it ("Every 2 weeks on Mon, Wed, until 2026-12-31")."""
+    text = _text(locale, tok["key"], {"count": tok.get("count")})
+    if tok.get("on"):
+        days = word(locale, "list").join(word(locale, f"weekday_{d}") for d in tok["weekdays"])
+        text = _text(locale, tok["on"], {"repeat": text, "weekdays": days})
+    if tok.get("until"):
+        text = _text(locale, "tasks_repeat_until", {"repeat": text, "date": tok["until"]})
+    return text
+
+
+def token_text(locale: str, tok: dict[str, Any]) -> str:
+    """A value as `shown` gives it (the same tokens Sem's card words), in plain text."""
+    kind = tok.get("k")
+    if kind == "text":
+        return str(tok["v"])
+    if kind == "word":
+        return _label(locale, tok["key"]) or str(tok.get("v") or tok["key"])
+    if kind == "none":
+        return "\N{EM DASH}"
+    if kind in ("date", "time", "color"):
+        return str(tok["v"])
+    if kind == "moment":
+        return _moment(tok["v"])
+    if kind == "day_time":
+        return f"{tok['date']} {tok['time']}"
+    if kind == "dates":
+        return _range(tok["from"], tok.get("to"))
+    if kind == "moments":
+        return _range(_moment(tok["from"]), _moment(tok["to"]) if tok.get("to") else None)
+    if kind == "weekday":
+        return word(locale, f"weekday_{tok['v']}")
+    if kind == "weekly":
+        day = word(locale, f"weekday_{tok['weekday']}") if tok.get("weekday") else None
+        times = _range(tok["from"], tok.get("to")) if tok.get("from") else None
+        return " ".join(p for p in (day, times) if p)
+    if kind == "weeks":
+        if tok.get("to") is not None and tok["to"] != tok["from"]:
+            return _text(locale, "assistant_value_weeks", {"from": tok["from"], "to": tok["to"]})
+        return _text(locale, "assistant_value_from_week", {"week": tok["from"]})
+    if kind == "repeat":
+        return _repeat(locale, tok)
+    if kind == "error":
+        return str(tok["code"])
+    if kind == "usage":
+        return word(locale, "list").join(
+            usage_text(locale, str(i["kind"]), int(i["count"])) for i in tok["items"]
         )
-    if isinstance(value, str) and _MOMENT.match(value):
-        try:
-            return datetime.fromisoformat(value).strftime("%Y-%m-%d %H:%M")
-        except ValueError:
-            return value
-    return str(value)
+    if kind == "list":
+        text = word(locale, "list").join(token_text(locale, t) for t in tok["items"])
+        if not tok.get("more"):
+            return text
+        return _text(locale, "assistant_value_more", {"items": text, "more": tok["more"]})
+    if kind == "record":
+        return _record(locale, tok)
+    if kind == "records":
+        return "".join(f"\n  - {_record(locale, r)}" for r in tok["records"])
+    return ""
 
 
 async def _pick_form(
@@ -311,17 +380,17 @@ async def _confirm_form(
     locale = ctx.locale
     preview: dict[str, Any] = {}
     with contextlib.suppress(AppError):  # without it, the form still says what the call is
-        preview = await display.make_preview(ctx, cap, call)
+        preview = shown.present(await display.make_preview(ctx, cap, call)) or {}
     title = action(locale, cap)
     target = preview.get("target")
     lines = [word(locale, "head", action=title, target=target) if target else title]
     for change in preview.get("changes") or []:
-        if not isinstance(change, dict) or not isinstance(change.get("field"), str):
+        if not isinstance(change, dict) or not isinstance(change.get("shown"), dict):
             continue
-        name = field_name(locale, change["field"])
-        after = value_text(locale, change.get("after"))
+        name = change.get("label") or field_name(locale, change["field"])
+        after = token_text(locale, change["shown"]["after"]) if "after" in change else ""
         if "before" in change:
-            before = value_text(locale, change["before"])
+            before = token_text(locale, change["shown"]["before"])
             lines.append(f"· {word(locale, 'change', field=name, before=before, after=after)}")
         else:
             lines.append(f"· {word(locale, 'change_new', field=name, after=after)}")
@@ -342,15 +411,20 @@ _KEEP = {"overwrite": ("keep", "replace"), "duplicate": ("skip", "add")}
 def _conflict_prop(locale: str, conflict: Conflict) -> dict[str, Any]:
     keep, other = _KEEP[conflict.kind]
     if conflict.kind == "overwrite":
+        field = conflict.field
         title = f"{conflict.subject} · {field_name(locale, conflict.field or '')}"
         options = [
             {
                 "const": keep,
-                "title": word(locale, "keep", value=value_text(locale, conflict.before)),
+                "title": word(
+                    locale, "keep", value=token_text(locale, shape(conflict.before, field))
+                ),
             },
             {
                 "const": other,
-                "title": word(locale, "replace", value=value_text(locale, conflict.after)),
+                "title": word(
+                    locale, "replace", value=token_text(locale, shape(conflict.after, field))
+                ),
             },
         ]
     else:

@@ -21,8 +21,16 @@ export const PRIORITY_NAMES: Record<Priority, () => string> = {
   high: m.tasks_priority_high,
 }
 
-/** Like Reminders and quick add: `!` low, `!!` medium, `!!!` high. */
-const MARKS: Record<Priority, string> = { none: '', low: '!', medium: '!!', high: '!!!' }
+/**
+ * Like Reminders and quick add: `!` low, `!!` medium, `!!!` high. The same messages word a
+ * priority on Sem's confirmation card and the MCP form (`agent/shown.py`).
+ */
+const MARKS: Record<Priority, () => string> = {
+  none: () => '',
+  low: m.tasks_priority_mark_low,
+  medium: m.tasks_priority_mark_medium,
+  high: m.tasks_priority_mark_high,
+}
 
 /**
  * A level's exclamation marks, in the space of an icon so menu items line up. `none` keeps the
@@ -48,7 +56,7 @@ export function PriorityMarks({
         className,
       )}
     >
-      {shown ? '!' : MARKS[level]}
+      {shown ? m.tasks_priority_mark_low() : MARKS[level]()}
     </span>
   )
 }

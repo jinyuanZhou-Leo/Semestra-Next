@@ -247,8 +247,8 @@ export function ExceptionDialog({
                       value={kind}
                       onChange={setKind}
                       options={[
-                        { value: 'cancelled', label: m.schedule_exception_cancel() },
-                        { value: 'moved', label: m.schedule_exception_move() },
+                        { value: 'cancelled', label: m.schedule_exception_cancelled() },
+                        { value: 'moved', label: m.schedule_exception_moved() },
                       ]}
                     />
                   )}

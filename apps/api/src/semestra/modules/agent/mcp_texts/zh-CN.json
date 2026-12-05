@@ -9,8 +9,12 @@
   "skip": "跳过",
   "add": "添加",
   "pick": "$action：请选择",
-  "yes": "是",
-  "no": "否",
-  "empty": "（空）",
-  "list": "、"
+  "list": "、",
+  "weekday_1": "周一",
+  "weekday_2": "周二",
+  "weekday_3": "周三",
+  "weekday_4": "周四",
+  "weekday_5": "周五",
+  "weekday_6": "周六",
+  "weekday_7": "周日"
 }

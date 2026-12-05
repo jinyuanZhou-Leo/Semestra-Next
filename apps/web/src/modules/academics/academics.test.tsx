@@ -410,8 +410,13 @@ test('Cmd/Ctrl+↓ opens the next course of the term and keeps the page', async 
 
 test('course links in the sidebar keep the open tab unless the preference is off', async () => {
   mount('/p/p1/c/c3/notes?fromTerm=t2')
-  const aps = await screen.findByRole('link', { name: /APS105H1/ })
-  expect(aps).toHaveAttribute('href', '/p/p1/c/c1/notes?fromTerm=t2')
+  // The link names the tab once each course's pages are known, after the link itself shows.
+  await waitFor(() =>
+    expect(screen.getByRole('link', { name: /APS105H1/ })).toHaveAttribute(
+      'href',
+      '/p/p1/c/c1/notes?fromTerm=t2',
+    ),
+  )
   // c2 has no notes page.
   expect(screen.getByRole('link', { name: /MAT188H1/ })).toHaveAttribute(
     'href',

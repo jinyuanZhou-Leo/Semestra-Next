@@ -48,6 +48,9 @@ WEB_FULL = (
 )
 # Backend tests that read the frontend's message files.
 API_MESSAGE_TESTS = ["src/semestra/modules/agent"]
+# Web app files the backend tests read besides the messages: the repeat wording cases the
+# agent's tests share with the tasks page (`agent/tests/test_shown.py`).
+API_READS_FROM_WEB = ("apps/web/src/modules/tasks/repeat-wording.cases.json",)
 
 
 def git(*args: str) -> str:
@@ -132,7 +135,7 @@ def select_api(files: list[str]) -> str:
     for f in files:
         if f in SHARED:
             return "all"
-        if f.startswith("apps/web/messages/"):
+        if f.startswith("apps/web/messages/") or f in API_READS_FROM_WEB:
             messages = True
         elif f.startswith(modules_dir):
             m = module_of(f)

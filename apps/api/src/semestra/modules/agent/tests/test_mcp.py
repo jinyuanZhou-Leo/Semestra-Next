@@ -453,5 +453,37 @@ def test_what_leaving_a_term_deletes_reads_as_the_app_says_it() -> None:
         {"kind": "schedule.sections", "count": 1},
         {"kind": "schedule.meetings", "count": 3},
     ]
-    assert mcp_elicit.value_text("en", usage) == "1 section, 3 class times"
-    assert mcp_elicit.value_text("zh-CN", usage) == "1 个 Section、3 个上课时间"
+    tok = {"k": "usage", "items": usage}
+    assert mcp_elicit.token_text("en", tok) == "1 section, 3 class times"
+    assert mcp_elicit.token_text("zh-CN", tok) == "1 个 Section、3 个上课时间"
+
+
+def test_new_records_read_as_on_sem_s_card() -> None:
+    """The form words the same tokens as Sem's card: each new task with its due moment and its
+    priority as marks, not just its name."""
+    from semestra.modules.agent import mcp_elicit, shown
+
+    preview = shown.present(
+        {
+            "changes": [
+                {
+                    "field": "items",
+                    "after": [
+                        {
+                            "title": "Lab report",
+                            "due_date": "2026-12-09",
+                            "due_time": "23:59",
+                            "priority": "high",
+                        },
+                        {"title": "Quiz", "weekday": 2, "start_time": "17:00", "end_time": "18:00"},
+                    ],
+                }
+            ]
+        }
+    )
+    assert preview is not None
+    text = mcp_elicit.token_text("en", preview["changes"][0]["shown"]["after"])
+    assert text == (
+        "\n  - Lab report · Due 2026-12-09 23:59 · Priority !!!"
+        "\n  - Quiz · Tue 17:00\N{EN DASH}18:00"
+    )
