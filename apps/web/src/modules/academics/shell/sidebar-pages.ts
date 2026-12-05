@@ -25,7 +25,8 @@ export type SidebarPage = {
  */
 export function useSidebarPages(programId: string, termId: string | undefined) {
   const programScope: Scope = { kind: 'program', programId }
-  const termScope: Scope = { kind: 'term', programId, termId: termId ?? '' }
+  // Until the term is known the sidebar has no term pages (and nothing is asked for one).
+  const termScope: Scope | undefined = termId ? { kind: 'term', programId, termId } : undefined
   const programPages = usePages(programScope).filter((p) => p.id !== SUMMARY_PAGE)
   const termPages = usePages(termScope)
   const { data: programNav } = useQuery(navOptions('program'))
@@ -35,6 +36,16 @@ export function useSidebarPages(programId: string, termId: string | undefined) {
 
   const programIds = new Set(programPages.map((p) => p.id))
   const termOnly = termPages.filter((page) => !programIds.has(page.id)).map((page) => page.id)
+  const termEntries: SidebarPage[] = termScope
+    ? termPages
+        .filter((page) => !programIds.has(page.id))
+        .map((page) => ({
+          id: page.id,
+          page,
+          scope: termScope,
+          href: scopePath(termScope, page.id === OVERVIEW_PAGE ? undefined : page.id),
+        }))
+    : []
   const entries: SidebarPage[] = [
     ...programPages.map((page) => ({
       id: page.id,
@@ -42,14 +53,7 @@ export function useSidebarPages(programId: string, termId: string | undefined) {
       scope: programScope,
       href: scopePath(programScope, page.id),
     })),
-    ...(termId ? termPages : [])
-      .filter((page) => !programIds.has(page.id))
-      .map((page) => ({
-        id: page.id,
-        page,
-        scope: termScope,
-        href: scopePath(termScope, page.id === OVERVIEW_PAGE ? undefined : page.id),
-      })),
+    ...termEntries,
   ].toSorted((a, b) => a.page.order - b.page.order)
   const all = isLegacyOrder(programNav, termOnly)
     ? orderProgramPagesOnly(entries, programNav)

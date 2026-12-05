@@ -10,7 +10,7 @@ import { useEffect } from 'react'
 import { readUiPref, useUiPref } from '@/app/ui-pref'
 import { todayDay } from '@/lib/day'
 import { CURRENT_TERM_KEY, termByDate, useCurrentTerm } from './current-term'
-import { courseTermId, useTerms } from './queries'
+import { courseListOptions, courseTermId, useTerms } from './queries'
 
 /**
  * UI state `academics.viewing_term.<programId>`: the term the sidebar shows when it is not the
@@ -99,4 +99,14 @@ export async function viewedTerm(
     terms.items.find((t) => t.id === chosenId) ??
     termByDate(terms.items, todayDay())
   )
+}
+
+/**
+ * Starts the courses of the term the sidebar lists (the one `viewedTerm` picks) once the terms
+ * and the remembered terms are known, from the Program's route loader instead of after the shell
+ * has rendered.
+ */
+export async function prefetchViewedTermCourses(queryClient: QueryClient, programId: string) {
+  const term = await viewedTerm(queryClient, programId)
+  if (term) await queryClient.ensureQueryData(courseListOptions(programId, term.id))
 }

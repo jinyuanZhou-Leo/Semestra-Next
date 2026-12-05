@@ -21,6 +21,7 @@ export default defineModule({
       defaultSize: 's',
       component: preloadable(() => import('./CounterCard')),
       settings: () => import('./schema'),
+      prefetch: null,
       multiple: true,
       headerActions: CounterHeaderActions,
     },

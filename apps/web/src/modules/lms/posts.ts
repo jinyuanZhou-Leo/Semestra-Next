@@ -1,12 +1,13 @@
 import type { Course, CourseAnnouncement } from '@semestra/api-client'
 import {
+  academicsCourseGetOptions,
   lmsAnnouncementListOptions,
   lmsCourseLinkGetOptions,
   lmsTermAnnouncementListOptions,
 } from '@semestra/api-client/react-query'
-import { useQuery } from '@tanstack/react-query'
+import { type QueryClient, useQuery } from '@tanstack/react-query'
 import type { Scope } from '@/app/extensions'
-import { useCourse, useCourses } from '@/modules/academics/queries'
+import { courseListOptions, useCourse, useCourses } from '@/modules/academics/queries'
 
 /** An announcement with the course it was posted in. */
 export type Post = { item: CourseAnnouncement; course: Course }
@@ -16,6 +17,26 @@ export type Post = { item: CourseAnnouncement; course: Course }
  * stored them (M09 §4.3): the 公告 page and the card read the same queries. The server answers
  * from its own copy, so they keep the app's defaults; the sync's events refresh them.
  */
+/** The announcements card's data (`CardContribution.prefetch`), what `useAnnouncements` reads. */
+export function prefetchAnnouncements(scope: Scope, queryClient: QueryClient) {
+  if (scope.kind === 'course') {
+    const path = { course_id: scope.courseId }
+    void queryClient.prefetchQuery(academicsCourseGetOptions({ path }))
+    // Only a linked course has announcements of its own.
+    void queryClient
+      .fetchQuery({ ...lmsCourseLinkGetOptions({ path }), staleTime: 60_000 })
+      .then((link) =>
+        link.link ? queryClient.prefetchQuery(lmsAnnouncementListOptions({ path })) : undefined,
+      )
+      .catch(() => undefined)
+  } else if (scope.kind === 'term') {
+    void queryClient.prefetchQuery(courseListOptions(scope.programId, scope.termId))
+    void queryClient.prefetchQuery(
+      lmsTermAnnouncementListOptions({ path: { term_id: scope.termId } }),
+    )
+  }
+}
+
 export function useAnnouncements(scope: Scope) {
   const courseId = scope.kind === 'course' ? scope.courseId : ''
   const termId = scope.kind === 'term' ? scope.termId : ''

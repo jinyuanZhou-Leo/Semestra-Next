@@ -10,29 +10,65 @@ import { useProgram } from '@/modules/academics/queries'
 import { todayIn } from '@/modules/schedule/time'
 import { type ModuleManifest, type Scope, preloadExtensions } from '@/app/extensions'
 import { FIELD_ORIGINS } from '@/components/field-origins'
-import { type SortKey, type Selection, TASK_DETAIL_SECTIONS } from './types'
+import { readUiPref } from '@/app/ui-pref'
+import {
+  type SortKey,
+  type Selection,
+  TASK_DETAIL_SECTIONS,
+  parseSelection,
+  selectionKey,
+} from './types'
 
 const STALE = 15_000
+
+/** What the tasks page remembers about a list: its sort, and whether the finished are open. */
+export type ViewPref = { sort: SortKey; doneOpen: boolean | null }
+export const DEFAULT_VIEW_PREF: ViewPref = { sort: 'manual', doneOpen: null }
+/** Tasks loaded at a time; "Show more" loads the next as many. */
+export const TASKS_PAGE = 500
+export const DONE_PAGE = 200
 
 /** What a tasks view is limited to: a Program, plus a term or a course. */
 export type TaskScope = { programId: string; termId?: string; courseId?: string }
 
-export function useTaskLists(programId: string) {
-  return useQuery({
-    ...tasksListListOptions({ path: { program_id: programId } }),
-    staleTime: STALE,
-    enabled: programId !== '',
-  })
+function taskListsOptions(programId: string) {
+  return { ...tasksListListOptions({ path: { program_id: programId } }), staleTime: STALE }
 }
 
-export function useTaskCounts(scope: TaskScope) {
-  return useQuery({
+export function useTaskLists(programId: string) {
+  return useQuery({ ...taskListsOptions(programId), enabled: programId !== '' })
+}
+
+function taskCountsOptions(scope: TaskScope) {
+  return {
     ...tasksItemCountOptions({
       path: { program_id: scope.programId },
       query: { term_id: scope.termId, course_id: scope.courseId },
     }),
     staleTime: STALE,
-  })
+  }
+}
+
+/** The counter card's data (`CardContribution.prefetch`). */
+export function prefetchTaskCounts(scope: Scope, queryClient: QueryClient) {
+  void queryClient.prefetchQuery(
+    taskCountsOptions({
+      programId: scope.programId,
+      termId: scope.kind === 'term' ? scope.termId : undefined,
+    }),
+  )
+}
+
+/**
+ * The list card's data (`CardContribution.prefetch`). Which tasks it shows is the card's own
+ * setting, so only the Program's task settings start ahead.
+ */
+export function prefetchTaskList(scope: Scope, queryClient: QueryClient) {
+  void queryClient.prefetchQuery(taskSettingsOptions(scope.programId))
+}
+
+export function useTaskCounts(scope: TaskScope) {
+  return useQuery(taskCountsOptions(scope))
 }
 
 type TasksQuery = { sort: SortKey; completed: 'hide' | 'only'; limit?: number }
@@ -170,6 +206,16 @@ export const DEFAULT_TASK_SETTINGS: TaskSettings = {
   smart_parsing: true,
 }
 
+function taskSettingsOptions(programId: string) {
+  return {
+    ...settingsValueGetOptions({
+      path: { namespace: 'tasks' },
+      query: { scope_type: 'program', scope_id: programId },
+    }),
+    staleTime: STALE,
+  }
+}
+
 /** The `tasks` namespace (M11), resolved for a Program. */
 export function useTaskSettings(programId: string): TaskSettings {
   return useTaskSettingsState(programId).settings
@@ -180,13 +226,7 @@ export function useTaskSettingsState(programId: string): {
   settings: TaskSettings
   loaded: boolean
 } {
-  const query = useQuery({
-    ...settingsValueGetOptions({
-      path: { namespace: 'tasks' },
-      query: { scope_type: 'program', scope_id: programId },
-    }),
-    staleTime: STALE,
-  })
+  const query = useQuery(taskSettingsOptions(programId))
   const values = query.data?.values as Partial<TaskSettings> | undefined
   return { settings: { ...DEFAULT_TASK_SETTINGS, ...values }, loaded: !query.isPending }
 }
@@ -211,11 +251,41 @@ export function useProgramToday(programId: string): string {
  * hovered link, which may never be followed.
  */
 export function prefetchTasksPage(
-  _scope: Scope,
-  _queryClient: QueryClient,
+  scope: Scope,
+  queryClient: QueryClient,
   { preload, modules }: { preload: boolean; modules: readonly ModuleManifest[] },
 ) {
   if (preload) return
   void preloadExtensions(modules, TASK_DETAIL_SECTIONS)
   void preloadExtensions(modules, FIELD_ORIGINS)
+  const taskScope: TaskScope = {
+    programId: scope.programId,
+    termId: scope.kind === 'term' ? scope.termId : undefined,
+    courseId: scope.kind === 'course' ? scope.courseId : undefined,
+  }
+  void queryClient.prefetchQuery(taskListsOptions(scope.programId))
+  void queryClient.prefetchQuery(taskCountsOptions(taskScope))
+  void queryClient.prefetchQuery(taskSettingsOptions(scope.programId))
+  void prefetchOpenTasks(queryClient, taskScope)
+}
+
+/** The page's main list, for the list and sort it remembers (the keys `TasksPage` reads). */
+async function prefetchOpenTasks(queryClient: QueryClient, scope: TaskScope) {
+  const scopeId = scope.courseId ?? scope.termId ?? scope.programId
+  const selection = parseSelection(
+    (await readUiPref<string>(queryClient, `tasks.selection.${scopeId}`)) ?? 'all',
+  )
+  const view = await readUiPref<ViewPref>(
+    queryClient,
+    `tasks.view.${scopeId}.${selectionKey(selection)}`,
+  )
+  const completedView = selection.kind === 'smart' && selection.view === 'completed'
+  await queryClient.prefetchQuery({
+    ...tasksOptions(scope, selection, {
+      sort: view?.sort ?? DEFAULT_VIEW_PREF.sort,
+      completed: 'hide',
+      limit: completedView ? DONE_PAGE : TASKS_PAGE,
+    }),
+    staleTime: STALE,
+  })
 }

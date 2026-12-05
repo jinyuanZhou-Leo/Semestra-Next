@@ -46,6 +46,11 @@ export function courseFilesOptions(courseId: string) {
   })
 }
 
+/** The recent files card's data (`CardContribution.prefetch`). */
+export function prefetchRecentFiles(scope: Scope, queryClient: QueryClient) {
+  if (scope.kind === 'course') void queryClient.prefetchQuery(courseFilesOptions(scope.courseId))
+}
+
 export function useCourseFiles(courseId: string) {
   return useQuery({ ...courseFilesOptions(courseId), enabled: Boolean(courseId) })
 }

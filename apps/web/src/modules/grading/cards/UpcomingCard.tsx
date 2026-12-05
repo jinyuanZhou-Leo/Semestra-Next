@@ -1,4 +1,3 @@
-import { gradingAssessmentUpcomingOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarClock } from 'lucide-react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
@@ -12,10 +11,10 @@ import { m } from '@/paraglide/messages'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { dueLabel } from '@/modules/tasks/due'
 import { useProgramToday } from '@/modules/tasks/queries'
+import { UPCOMING_MOST, upcomingOptions } from '../queries'
 
 // As many as fit whole: a medium card holds three rows, a large one eight.
 const LIMIT: Record<string, number> = { m: 3, l: 8 }
-const MOST = Math.max(...Object.values(LIMIT))
 
 /** Ungraded assessments still to come, soonest first (M03 §5.3). */
 export default function UpcomingCard({ scope, size }: CardProps) {
@@ -28,12 +27,7 @@ export default function UpcomingCard({ scope, size }: CardProps) {
   const courses = courseId ? (thisCourse ? [thisCourse] : []) : (termCourses ?? [])
   // One request for the whole scope, the same at every size (the server picks and orders them);
   // each size shows as many as fit.
-  const upcoming = useQuery(
-    gradingAssessmentUpcomingOptions({
-      path: { program_id: scope.programId },
-      query: { term_id: termId, course_id: courseId, limit: MOST },
-    }),
-  )
+  const upcoming = useQuery(upcomingOptions(scope))
   const today = useProgramToday(scope.programId)
   const byId = new Map(courses.map((course) => [course.id, course]))
   const rows = (upcoming.data?.items ?? [])
@@ -41,7 +35,7 @@ export default function UpcomingCard({ scope, size }: CardProps) {
       const course = byId.get(assessment.course_id)
       return course ? [{ assessment, course }] : []
     })
-    .slice(0, LIMIT[size] ?? MOST)
+    .slice(0, LIMIT[size] ?? UPCOMING_MOST)
   if (upcoming.isPending || (!courseId && !termCourses) || (courseId && !thisCourse)) {
     return <CardSkeleton />
   }

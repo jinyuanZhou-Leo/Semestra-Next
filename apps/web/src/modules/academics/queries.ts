@@ -36,6 +36,13 @@ export function useTerms(programId: string) {
   })
 }
 
+/** The terms card's data (`CardContribution.prefetch`). */
+export function prefetchTerms(scope: Scope, queryClient: QueryClient) {
+  void queryClient.prefetchQuery(
+    academicsTermListOptions({ path: { program_id: scope.programId } }),
+  )
+}
+
 /** Every course of a Program, or of one term (the list is small; one page of up to 500). */
 export function courseListOptions(programId: string, termId?: string) {
   return academicsCourseListOptions({
@@ -106,12 +113,32 @@ export function prefetchTermCourses(
 ) {
   if (scope.kind !== 'term') return
   void queryClient.prefetchQuery(courseListOptions(scope.programId, scope.termId))
+  prefetchCourseColumns(scope.programId, queryClient, modules, (column) => column.showInTermCard)
+}
+
+/** What the columns that other modules add to a course table read (`CourseColumn.query`). */
+function prefetchCourseColumns(
+  programId: string,
+  queryClient: QueryClient,
+  modules: readonly ModuleManifest[],
+  wanted: (column: CourseColumn) => boolean | undefined = () => true,
+) {
   for (const module of modules) {
     for (const column of (module.extensions?.[COURSE_COLUMNS] ?? []) as readonly CourseColumn[]) {
-      if (column.showInTermCard && column.query)
-        void queryClient.prefetchQuery(column.query(scope.programId))
+      if (wanted(column) && column.query) void queryClient.prefetchQuery(column.query(programId))
     }
   }
+}
+
+/** "Terms & courses" (`preloadProgramRoute`): the terms, every course and the columns' data. */
+export function prefetchTermsAndCourses(
+  scope: Scope,
+  queryClient: QueryClient,
+  { modules }: { modules: readonly ModuleManifest[] },
+) {
+  prefetchTerms(scope, queryClient)
+  void queryClient.prefetchQuery(courseListOptions(scope.programId))
+  prefetchCourseColumns(scope.programId, queryClient, modules)
 }
 
 /**

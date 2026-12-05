@@ -10,7 +10,7 @@ import { navOptions } from '@/app/host/nav-options'
 import { isPhone, usePhone } from '@/app/mobile/phone'
 import { usePreferences, useUpdatePreferences } from '@/app/preferences'
 import { loadRegistry } from '@/app/load-registry'
-import { prefetchCurrentTermCourses } from '@/modules/academics/current-term'
+import { prefetchViewedTermCourses } from '@/modules/academics/viewing-term'
 import { useLeaveDeletedScope } from '@/modules/academics/leave-deleted'
 import { AppShell } from '@/modules/academics/shell/AppShell'
 
@@ -32,7 +32,7 @@ export const Route = createFileRoute('/_authed/p/$programId')({
     queryClient.ensureQueryData(academicsTermListOptions({ path })).catch(ignore)
     queryClient.ensureQueryData(navOptions('program')).catch(ignore)
     queryClient.ensureQueryData(navOptions('term')).catch(ignore)
-    prefetchCurrentTermCourses(queryClient, programId).catch(ignore)
+    prefetchViewedTermCourses(queryClient, programId).catch(ignore)
     if (isPhone()) return preload(MobileShell)
     // The desktop shell's content renders inside the assistant's dock.
     const { installedModules } = await loadRegistry(queryClient)

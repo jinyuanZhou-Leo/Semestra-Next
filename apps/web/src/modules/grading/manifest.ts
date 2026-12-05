@@ -12,7 +12,14 @@ import {
 import { m } from '@/paraglide/messages'
 import { TASK_DETAIL_SECTIONS, type TaskDetailSection } from '@/modules/tasks/types'
 import { courseColumns } from './extensions/columns'
-import { prefetchGradesPage, settingsPrefetch } from './queries'
+import {
+  prefetchCourseSummary,
+  prefetchGradesPage,
+  prefetchProgramGrades,
+  prefetchTermSummary,
+  prefetchUpcoming,
+  settingsPrefetch,
+} from './queries'
 import { applyScalePreset } from './extensions/scale-preset'
 
 /** Queries that show grades; any change to grades or to the courses behind them refetches them. */
@@ -93,6 +100,7 @@ export default defineModule({
       sizes: ['s', 'm'],
       defaultSize: 'm',
       component: preloadable(() => import('./cards/CourseSummaryCard')),
+      prefetch: prefetchCourseSummary,
       multiple: false,
     },
     {
@@ -104,6 +112,7 @@ export default defineModule({
       sizes: ['s', 'm'],
       defaultSize: 'm',
       component: preloadable(() => import('./cards/TermSummaryCard')),
+      prefetch: prefetchTermSummary,
       multiple: false,
     },
     {
@@ -115,6 +124,7 @@ export default defineModule({
       sizes: ['xl'],
       defaultSize: 'xl',
       component: preloadable(() => import('./cards/ProgramKpisCard')),
+      prefetch: prefetchProgramGrades,
       multiple: false,
     },
     {
@@ -126,6 +136,7 @@ export default defineModule({
       sizes: ['l', 'xl'],
       defaultSize: 'l',
       component: preloadable(() => import('./cards/ProgramChartsCard')),
+      prefetch: prefetchProgramGrades,
       multiple: false,
     },
     {
@@ -137,6 +148,7 @@ export default defineModule({
       sizes: ['m', 'l'],
       defaultSize: 'm',
       component: preloadable(() => import('./cards/UpcomingCard')),
+      prefetch: prefetchUpcoming,
       multiple: false,
     },
   ],

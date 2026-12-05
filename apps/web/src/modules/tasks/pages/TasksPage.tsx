@@ -59,6 +59,9 @@ import {
   useTaskLists,
   useTaskSettingsState,
   useTasks,
+  DEFAULT_VIEW_PREF,
+  DONE_PAGE,
+  TASKS_PAGE,
 } from '../queries'
 import {
   INBOX,
@@ -77,12 +80,6 @@ const SORT_NAMES: Record<SortKey, () => string> = {
   created: m.tasks_sort_created,
   title: m.tasks_sort_title,
 }
-
-type ViewPref = { sort: SortKey; doneOpen: boolean | null }
-const DEFAULT_VIEW_PREF: ViewPref = { sort: 'manual', doneOpen: null }
-/** Tasks loaded at a time; "Show more" loads the next as many. */
-const PAGE = 500
-const DONE_PAGE = 200
 
 /**
  * Tasks of a term, a course or the whole Program (M05 §5.1, §5.2): the tasks of one list, with
@@ -103,9 +100,11 @@ export default function TasksPage({ scope }: PageProps) {
     scope: `${scopeId}.${key}`,
   })
   const { settings, loaded: settingsLoaded } = useTaskSettingsState(programId)
-  // The task queries' keys come from the remembered list, sort and folding: wait for them, or
-  // a cold start would fetch the default list first and then the remembered one.
-  const ready = selectionLoaded && viewLoaded && settingsLoaded
+  // The task queries' keys come from the remembered list and sort: wait for them, or a cold
+  // start would fetch the default list first and then the remembered one.
+  const ready = selectionLoaded && viewLoaded
+  // Only the finished section depends on the settings (whether it is shown folded or open).
+  const doneReady = ready && settingsLoaded
   const { actions, pending } = useTaskActions()
   const lists = useTaskLists(programId)
   useTaskLinkQueries(programId)
@@ -114,7 +113,7 @@ export default function TasksPage({ scope }: PageProps) {
   const completedView = selection.kind === 'smart' && selection.view === 'completed'
   const doneOpen = viewPref.doneOpen ?? settings.show_completed_in_lists
   // How many rows are loaded; a new selection starts over (see `select`).
-  const [openLimit, setOpenLimit] = useState(PAGE)
+  const [openLimit, setOpenLimit] = useState(TASKS_PAGE)
   const [doneLimit, setDoneLimit] = useState(DONE_PAGE)
   const tasks = useTasks(
     taskScope,
@@ -127,7 +126,7 @@ export default function TasksPage({ scope }: PageProps) {
     taskScope,
     selection,
     { sort: 'created', completed: 'only', limit: doneOpen ? doneLimit : 1 },
-    ready && !completedView,
+    doneReady && !completedView,
   )
   const timezone = useProgramTimezone(programId)
   const today = useProgramToday(programId)
@@ -186,7 +185,7 @@ export default function TasksPage({ scope }: PageProps) {
 
   const select = (next: Selection) => {
     setSelection(next)
-    setOpenLimit(PAGE)
+    setOpenLimit(TASKS_PAGE)
     setDoneLimit(DONE_PAGE)
     setSelectedId(null)
     setDetailId(null)
@@ -492,7 +491,7 @@ export default function TasksPage({ scope }: PageProps) {
                     </ul>
                   ) : null}
                   {!completedView && tasks.data?.next_cursor ? (
-                    <ShowMore onClick={() => setOpenLimit(openLimit + PAGE)} />
+                    <ShowMore onClick={() => setOpenLimit(openLimit + TASKS_PAGE)} />
                   ) : null}
                 </div>
               ) : null}

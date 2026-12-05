@@ -1,4 +1,6 @@
 import {
+  academicsCourseGetOptions,
+  gradingAssessmentUpcomingOptions,
   gradingGradebookGetOptions,
   gradingScaleGetOptions,
   gradingScaleListPresetsOptions,
@@ -8,6 +10,7 @@ import {
 import { type QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query'
 import { type ModuleManifest, type Scope, preloadExtensions } from '@/app/extensions'
 import { FIELD_ORIGINS } from '@/components/field-origins'
+import { courseListOptions } from '@/modules/academics/queries'
 import {
   ASSESSMENT_ACTIONS,
   ASSESSMENT_COLUMNS,
@@ -72,9 +75,56 @@ export function prefetchGradesPage(
   }
 }
 
+/** The cards' data (`CardContribution.prefetch`): what each reads for the scope it is shown in. */
+export function prefetchCourseSummary(scope: Scope, queryClient: QueryClient) {
+  if (scope.kind !== 'course') return
+  void queryClient.prefetchQuery(
+    gradingGradebookGetOptions({ path: { course_id: scope.courseId } }),
+  )
+}
+
+export function prefetchTermSummary(scope: Scope, queryClient: QueryClient) {
+  if (scope.kind !== 'term') return
+  void queryClient.prefetchQuery(termGradesOptions(scope.termId))
+}
+
+export function prefetchProgramGrades(scope: Scope, queryClient: QueryClient) {
+  void queryClient.prefetchQuery(programGradesOptions(scope.programId))
+}
+
+/** How many upcoming assessments the card asks for: as many as its largest size shows. */
+export const UPCOMING_MOST = 8
+
+/** Ungraded assessments to come in a term or a course, for the upcoming card. */
+export function upcomingOptions(scope: Scope) {
+  return gradingAssessmentUpcomingOptions({
+    path: { program_id: scope.programId },
+    query: {
+      term_id: scope.kind === 'term' ? scope.termId : undefined,
+      course_id: scope.kind === 'course' ? scope.courseId : undefined,
+      limit: UPCOMING_MOST,
+    },
+  })
+}
+
+export function prefetchUpcoming(scope: Scope, queryClient: QueryClient) {
+  void queryClient.prefetchQuery(upcomingOptions(scope))
+  if (scope.kind === 'term') {
+    void queryClient.prefetchQuery(courseListOptions(scope.programId, scope.termId))
+  } else if (scope.kind === 'course') {
+    void queryClient.prefetchQuery(
+      academicsCourseGetOptions({ path: { course_id: scope.courseId } }),
+    )
+  }
+}
+
+function programGradesOptions(programId: string) {
+  return gradingSummaryProgramOptions({ path: { program_id: programId } })
+}
+
 export function useProgramGrades(programId: string) {
   return useQuery({
-    ...gradingSummaryProgramOptions({ path: { program_id: programId } }),
+    ...programGradesOptions(programId),
   })
 }
 

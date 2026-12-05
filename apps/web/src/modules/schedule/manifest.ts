@@ -15,7 +15,7 @@ import { coursePath } from '@/modules/academics/paths'
 import { MOBILE_OVERVIEW_SECTIONS, type MobileOverviewSection } from '@/modules/academics/types'
 import { m } from '@/paraglide/messages'
 import { TodaySubtitle } from './components/TodaySubtitle'
-import { prefetchCalendarPage, prefetchToday } from './queries'
+import { prefetchCalendarPage, prefetchNext, prefetchToday, prefetchWeek } from './queries'
 
 /** Classes and events lead to their course's schedule; an event without a course leads nowhere. */
 const OPEN_COURSE_SCHEDULE: CalendarOpenAction = {
@@ -138,6 +138,7 @@ export default defineModule({
       sizes: ['l', 'xl'],
       defaultSize: 'l',
       component: preloadable(() => import('./cards/WeekCard')),
+      prefetch: prefetchWeek,
       multiple: false,
     },
     {
@@ -149,6 +150,7 @@ export default defineModule({
       sizes: ['s'],
       defaultSize: 's',
       component: preloadable(() => import('./cards/NextCard')),
+      prefetch: prefetchNext,
       multiple: false,
     },
   ],

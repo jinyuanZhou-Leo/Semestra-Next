@@ -20,6 +20,7 @@ export default defineModule({
       defaultSize: 's',
       component: preloadable(() => import('./WorldClockCard')),
       settings: () => import('./schema'),
+      prefetch: null,
       multiple: true,
     },
   ],

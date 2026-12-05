@@ -49,6 +49,15 @@ test('every lazy page, card, settings section and calendar form of a built-in mo
   expect(plain).toEqual([])
 })
 
+test('every card of a built-in module declares its prefetch (a function, or null for none)', () => {
+  const missing = builtInModules.flatMap((module) =>
+    (module.cards ?? [])
+      .filter((card) => card.prefetch === undefined)
+      .map((card) => `${module.id}:${card.id}`),
+  )
+  expect(missing).toEqual([])
+})
+
 test('preloadPage loads the code of the page with that id in that scope only', () => {
   type Load = () => Promise<never>
   const pending = () => new Promise<never>(() => {})
@@ -228,6 +237,12 @@ test('a route of its own loads its desktop page on a computer and only its phone
   void preloadProgramRoute('p1', 'academics', page, new QueryClient(), {}, modules)
   expect(desktop).toHaveBeenCalledTimes(1)
   expect(phone).not.toHaveBeenCalled()
+
+  // The desktop page's data starts with its code.
+  const prefetch = vi.fn<() => void>()
+  const queryClient = new QueryClient()
+  void preloadProgramRoute('p1', 'academics', page, queryClient, { prefetch }, modules)
+  expect(prefetch).toHaveBeenCalledWith(PROGRAM, queryClient, { preload: false, modules })
 
   vi.stubGlobal('window', { matchMedia: (query: string) => ({ matches: query === PHONE_QUERY }) })
   void preloadProgramRoute('p1', 'academics', preloadable(desktop), new QueryClient(), {}, modules)

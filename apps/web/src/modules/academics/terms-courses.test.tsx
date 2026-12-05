@@ -44,6 +44,23 @@ beforeEach(() => {
       }),
     ),
     http.get(`${API}/auth/config`, () => HttpResponse.json({ google_client_id: null })),
+    // The route starts the course table's grade column (the grading module's) with the page.
+    http.get(`${API}/programs/:programId/course-grades`, () =>
+      HttpResponse.json({
+        program_id: 'p1',
+        max_points: 4,
+        hide_grades: false,
+        gpa: null,
+        average_percentage: null,
+        credits_counted: 0,
+        credits_earned: 0,
+        credits_required: null,
+        progress: null,
+        graded_course_count: 0,
+        term_count: 0,
+        terms: [],
+      }),
+    ),
     ...academicsHandlers(world),
   )
 })

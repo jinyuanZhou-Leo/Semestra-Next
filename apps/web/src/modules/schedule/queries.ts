@@ -111,6 +111,70 @@ export function useOccurrences(programId: string, params: OccurrenceParams, enab
   })
 }
 
+export const WEEK_SOURCES = ['schedule.meetings', 'schedule.events']
+/** Days shown from yesterday on: L fits 5 columns (yesterday to 3 days ahead), XL 7 (5 without weekends). */
+export const WEEK_DAYS = { l: 5, xl: 7 } as const
+
+/**
+ * What the week card reads: from yesterday for the widest size, so every size shares one request.
+ * The grid places items by weekday, so no weekday may show twice: without weekends that is at
+ * most five days, looking a few days further ahead to skip the weekend. `today` '' (the time
+ * zone is not known yet) gives an empty range.
+ */
+export function weekWindow(scope: Scope, today: string, showWeekends: boolean) {
+  const most = showWeekends ? 7 : 5
+  const span = Math.min(WEEK_DAYS.xl, most) + (showWeekends ? 0 : 2)
+  const start = today ? plusDays(today, -1) : ''
+  const params: OccurrenceParams = {
+    start,
+    end: start ? plusDays(start, span) : '',
+    sources: WEEK_SOURCES,
+    ...(scope.kind === 'term' ? { term_id: scope.termId } : {}),
+    ...(scope.kind === 'course' ? { course_ids: [scope.courseId] } : {}),
+  }
+  return { most, span, params }
+}
+
+/** The week card's data (`CardContribution.prefetch`), once the Program's time zone is known. */
+export function prefetchWeek(scope: Scope, queryClient: QueryClient) {
+  const termId = scope.kind === 'term' ? scope.termId : undefined
+  Promise.all([
+    queryClient.fetchQuery(academicsProgramGetOptions({ path: { program_id: scope.programId } })),
+    queryClient.fetchQuery(calendarSettingsOptions(termId)),
+  ])
+    .then(([program, values]) => {
+      const showWeekends =
+        (values.values as Partial<CalendarSettings>).show_weekends ??
+        DEFAULT_CALENDAR_SETTINGS.show_weekends
+      const { params } = weekWindow(scope, todayIn(program.timezone), showWeekends)
+      return queryClient.prefetchQuery(occurrenceOptions(scope.programId, params))
+    })
+    .catch(() => undefined) // The card's own queries report errors.
+}
+
+/** The next-class card's data (`CardContribution.prefetch`): the next two weeks' meetings. */
+export function prefetchNext(scope: Scope, queryClient: QueryClient) {
+  if (scope.kind !== 'course') return
+  queryClient
+    .fetchQuery(academicsProgramGetOptions({ path: { program_id: scope.programId } }))
+    .then((program) => {
+      const start = todayIn(program.timezone)
+      return queryClient.prefetchQuery(
+        occurrenceOptions(scope.programId, nextParams(scope.courseId, start)),
+      )
+    })
+    .catch(() => undefined)
+}
+
+export function nextParams(courseId: string, start: string): OccurrenceParams {
+  return {
+    start,
+    end: start ? plusDays(start, 14) : '',
+    sources: ['schedule.meetings'],
+    course_ids: [courseId],
+  }
+}
+
 export type CalendarView = CalendarSettings['default_view']
 /** Where the term calendar was left (`calendar.nav.<termId>`): its view and a day it showed. */
 export type CalendarNav = { view: CalendarView; date: string }

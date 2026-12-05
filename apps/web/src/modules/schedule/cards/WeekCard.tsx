@@ -9,15 +9,11 @@ import { type GridDay, WeekGrid } from '../components/WeekGrid'
 import { useProgramTimezone } from '../hooks'
 import { weekGridItems } from '../occurrence'
 import { useOpenOccurrence } from '../open'
-import { useCalendarSettings, useOccurrences } from '../queries'
+import { WEEK_DAYS, useCalendarSettings, useOccurrences, weekWindow } from '../queries'
 import { weekdayName } from '@/lib/format'
 import { todayIn, wallDate } from '../time'
 import { dayDate, isoWeekday, plusDays } from '@/lib/day'
 
-export const WEEK_SOURCES = ['schedule.meetings', 'schedule.events']
-
-/** Days shown from yesterday on: L fits 5 columns (yesterday to 3 days ahead), XL 7 (5 without weekends). */
-const DAYS = { l: 5, xl: 7 } as const
 /** Height of the day header row and of the space above and below the hour lines, in px. */
 const CHROME = 52
 const HOUR = { min: 14, max: 28 } as const
@@ -42,24 +38,10 @@ export default function WeekCard({ scope, size }: CardProps) {
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   const height = useElementHeight(box)
   const today = tz ? todayIn(tz) : ''
-  // The grid places items by weekday, so no weekday may show twice: without weekends that is at
-  // most five days, looking a few days further ahead to skip the weekend.
-  const most = settings.show_weekends ? 7 : 5
-  const count = Math.min(size === 'xl' ? DAYS.xl : DAYS.l, most)
-  // Read for the widest size, so every size of the card shares one request.
-  const span = Math.min(DAYS.xl, most) + (settings.show_weekends ? 0 : 2)
-  const start = today ? plusDays(today, -1) : ''
-  const occurrences = useOccurrences(
-    scope.programId,
-    {
-      start,
-      end: start ? plusDays(start, span) : '',
-      sources: WEEK_SOURCES,
-      ...(termId ? { term_id: termId } : {}),
-      ...(scope.kind === 'course' ? { course_ids: [scope.courseId] } : {}),
-    },
-    Boolean(tz),
-  ).data
+  const { most, span, params } = weekWindow(scope, today, settings.show_weekends)
+  const count = Math.min(size === 'xl' ? WEEK_DAYS.xl : WEEK_DAYS.l, most)
+  const start = params.start
+  const occurrences = useOccurrences(scope.programId, params, Boolean(tz)).data
   if (!occurrences || !tz) return <CardSkeleton />
   const dates = Array.from({ length: span }, (_, i) => plusDays(start, i))
     .filter((date) => settings.show_weekends || isoWeekday(dayDate(date)) < 6)
