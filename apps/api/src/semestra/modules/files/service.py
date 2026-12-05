@@ -212,16 +212,17 @@ async def _saving(ctx: Ctx, item_ids: Sequence[str]) -> set[str]:
     """Which of these items a copy job is storing or about to store."""
     if not item_ids:
         return set()
-    wanted, found = set(item_ids), set[str]()
-    for payload in await ctx.db.scalars(
-        select(CoreJob.payload).where(
-            CoreJob.user_id == ctx.user_id,
-            CoreJob.kind.in_(STORE_KINDS),
-            CoreJob.status.in_(("pending", "running")),
+    return {
+        str(i)
+        for i in await ctx.db.scalars(
+            select(CoreJob.subject_id).where(
+                CoreJob.user_id == ctx.user_id,
+                CoreJob.kind.in_(STORE_KINDS),
+                CoreJob.subject_id.in_(list(item_ids)),
+                CoreJob.status.in_(("pending", "running")),
+            )
         )
-    ):
-        found.update(str(i) for i in payload.get("item_ids") or [] if str(i) in wanted)
-    return found
+    }
 
 
 def _copy_out(row: FilesItem, saving: bool) -> CopyOut | None:
@@ -329,8 +330,8 @@ async def request_read(
             select(CoreJob).where(
                 CoreJob.user_id == ctx.user_id,
                 CoreJob.kind.in_(PROCESS_KINDS),
+                CoreJob.subject_id == row.id,
                 CoreJob.status == "pending",
-                CoreJob.dedupe_key.like(f"{row.id}:%"),
             )
         )
         if job.dedupe_key != key or (job.kind != kind and kind == PROCESS_KINDS[0])
@@ -338,7 +339,7 @@ async def request_read(
     await withdraw(ctx, stale)
     await ctx.db.flush()
     payload = ProcessPayload(item_id=row.id, version=content.version(row))
-    await enqueue(ctx, kind, payload, dedupe_key=key, again=True)
+    await enqueue(ctx, kind, payload, dedupe_key=key, subject_id=row.id, again=True)
 
 
 async def delete_item(ctx: Ctx, item_id: str) -> None:

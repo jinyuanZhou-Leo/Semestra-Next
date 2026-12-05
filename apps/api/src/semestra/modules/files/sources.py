@@ -293,6 +293,7 @@ async def _store(ctx: Ctx, row: FilesItem) -> None:
         "files.store_copy",
         KeepPayload(item_ids=[row.id]),
         dedupe_key=f"files.store_copy:{row.id}",
+        subject_id=row.id,
     )
 
 
@@ -419,6 +420,7 @@ async def apply_copies(
                 "files.store_synced_copies",
                 KeepPayload(item_ids=[row.id]),
                 dedupe_key=_copy_key(row.id),
+                subject_id=row.id,
                 again=True,
             )
         if row.copy_error_code != error:

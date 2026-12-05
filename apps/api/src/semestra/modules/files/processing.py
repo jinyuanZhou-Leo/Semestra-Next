@@ -123,7 +123,7 @@ async def list_processing(ctx: Ctx) -> ProcessingList:
     found = await ctx.db.execute(
         select(
             CoreJob.id,
-            CoreJob.payload["item_id"].as_string(),
+            CoreJob.subject_id,
             CoreJob.kind,
             CoreJob.status,
             CoreJob.created_at,
@@ -182,7 +182,7 @@ async def list_processing(ctx: Ctx) -> ProcessingList:
 
 
 async def _files(ctx: Ctx, jobs: list[CoreJob]) -> list[ProcessingFile]:
-    ids = {str(job.payload.get("item_id")) for job in jobs}
+    ids = {job.subject_id for job in jobs if job.subject_id}
     items = {
         row.id: row
         for row in await ctx.db.scalars(
@@ -203,7 +203,7 @@ async def _files(ctx: Ctx, jobs: list[CoreJob]) -> list[ProcessingFile]:
             colors[out_course.id] = out_course.resolved_color
     out: list[ProcessingFile] = []
     for job in jobs:
-        item = items.get(str(job.payload.get("item_id")))
+        item = items.get(job.subject_id or "")
         course = courses.get(item.course_id) if item else None
         if item is None or course is None:
             continue  # the file was deleted meanwhile; its job ends on its own

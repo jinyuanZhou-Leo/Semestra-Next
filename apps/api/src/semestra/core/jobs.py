@@ -110,6 +110,8 @@ class CoreJob(Base, OwnedMixin):
         Index("ix_core_jobs_status_run_after", "status", "run_after"),
         # Each user's last turn (`_first`).
         Index("ix_core_jobs_user_claimed", "user_id", "claimed_at"),
+        # A kind's jobs, and those about one thing (`subject_id`).
+        Index("ix_core_jobs_user_kind_subject", "user_id", "kind", "subject_id"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
@@ -133,6 +135,9 @@ class CoreJob(Base, OwnedMixin):
     run_after: Mapped[datetime] = mapped_column(UTCDateTime)
     # Cleared when the job ends, so the same key can be enqueued again.
     dedupe_key: Mapped[str | None] = mapped_column(String, default=None)
+    # What the job works on (a file's id), for finding a thing's jobs by index rather than by
+    # reading payloads. Set by the caller of `enqueue`; None when the job is about no one thing.
+    subject_id: Mapped[str | None] = mapped_column(String, default=None)
     # Asked for again while it ran (`enqueue(..., again=True)`): the payload of the job that
     # follows it once it ends.
     next_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
@@ -438,6 +443,7 @@ async def enqueue(
     payload: BaseModel,
     *,
     dedupe_key: str | None = None,
+    subject_id: str | None = None,
     run_after: datetime | None = None,
     again: bool = False,
 ) -> CoreJob:
@@ -458,6 +464,7 @@ async def enqueue(
         "run_after": run_after or ctx.now,
         "created_at": ctx.now,
         "dedupe_key": dedupe_key,
+        "subject_id": subject_id,
     }
     if dedupe_key is None:
         job = CoreJob(**values)
