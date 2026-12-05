@@ -1,14 +1,13 @@
 """`files.document.search` (M07 §3.2): keywords (FTS5), meaning (vectors) or both, with RRF."""
 
-import functools
-import operator
+import heapq
 import re
 import string
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 import structlog
-from sqlalchemy import ColumnElement, and_, bindparam, case, func, or_, select, text
+from sqlalchemy import ColumnElement, and_, bindparam, or_, select, text
 from sqlalchemy.orm import InstrumentedAttribute
 
 from semestra.core.context import Ctx, run_as_system
@@ -46,6 +45,8 @@ CANDIDATE_FACTOR = 3  # fused candidates kept per requested result, before adjac
 # every chunk of a small file, so merging all neighbours would turn each file into one hit.
 MERGE_SCORE_RATIO = 0.6
 KEYWORD_LIMIT = 100
+LIKE_LIMIT = 200
+STREAM_ROWS = 500
 SNIPPET_CHARS = 240
 MAX_FTS_TERMS = 40
 
@@ -139,12 +140,13 @@ async def _keyword(
 async def _substring(
     ctx: Ctx, terms: Sequence[str], course_ids: Sequence[str], item_ids: Sequence[str] | None
 ) -> list[str]:
-    """Chunk ids containing any of `terms` (like the index's OR): the first `KEYWORD_LIMIT`
-    such chunks of the scope, those with the most of the terms first, then the most
-    occurrences. The index cannot find such short terms, so the scan stops at that many matches
-    rather than reading (and ranking) every chunk of the scope: a common one- or two-character
-    word is in most of them."""
-    scope = (
+    """Chunk ids containing any of `terms` (like the index's OR), those with the most of the
+    terms first, then the most occurrences; the best `LIKE_LIMIT`.
+
+    SQLite finds the chunks; they are ranked here, as they stream in, keeping only the best so
+    far. Counting in SQL (`lower`, `replace` and `length` over each matching chunk, per term)
+    took longer than finding them: a common one- or two-character word is in most chunks."""
+    stmt = (
         select(FilesChunk.id, FilesChunk.text)
         .join(
             FilesItem,
@@ -158,22 +160,24 @@ async def _substring(
             FilesChunk.course_id.in_(course_ids),
             or_(*(_contains(FilesChunk.text, t) for t in terms)),
         )
-        .limit(KEYWORD_LIMIT)
     )
     if item_ids is not None:
-        scope = scope.where(FilesChunk.item_id.in_(item_ids))
-    first = scope.subquery()
-    body = func.lower(first.c.text)
-    counts = [
-        (func.length(body) - func.length(func.replace(body, t.lower(), ""))) / len(t) for t in terms
-    ]
-    occurrences = functools.reduce(operator.add, counts)
-    flags: list[ColumnElement[int]] = [
-        case((_contains(first.c.text, t), 1), else_=0) for t in terms
-    ]
-    matched = functools.reduce(operator.add, flags)
-    stmt = select(first.c.id).order_by(matched.desc(), occurrences.desc(), first.c.id)
-    return list((await ctx.db.scalars(stmt)).all())
+        stmt = stmt.where(FilesChunk.item_id.in_(item_ids))
+    # Like SQLite's LIKE, a term matches regardless of case; a term without letters that have a
+    # case (Chinese, digits) is counted in the text as it is, without a lowered copy of it.
+    cased = [t.lower() != t.upper() for t in terms]
+    lowered = [t.lower() for t in terms]
+
+    def rank(chunk_id: str, body: str) -> tuple[int, int, str]:
+        low = body.lower() if any(cased) else body
+        counts = [(low if c else body).count(t) for t, c in zip(lowered, cased, strict=True)]
+        return -sum(1 for n in counts if n), -sum(counts), chunk_id
+
+    best: list[tuple[int, int, str]] = []
+    result = await ctx.db.stream(stmt)
+    async for rows in result.partitions(STREAM_ROWS):
+        best = heapq.nsmallest(LIKE_LIMIT, [*best, *(rank(i, b) for i, b in rows)])
+    return [chunk_id for _, _, chunk_id in best]
 
 
 async def _rebuild_if_stale(ctx: Ctx, space: str) -> None:
