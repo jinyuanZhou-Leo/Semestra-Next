@@ -85,10 +85,6 @@ class ModuleDef:
     def id(self) -> str:
         return self.info.id
 
-    @property
-    def capabilities(self) -> list[str]:
-        return [c.name for c in registry.list() if c.plugin_id == self.id]
-
 
 _plugins: dict[str, PluginInfo] = {}
 
@@ -103,6 +99,23 @@ def register_plugin(info: PluginInfo) -> None:
 
 def registered_plugins() -> dict[str, PluginInfo]:
     return dict(_plugins)
+
+
+_capabilities: tuple[int, dict[str, list[str]]] = (-1, {})
+
+
+def capabilities_of(module_id: str) -> list[str]:
+    """The capabilities a plugin declares (`plugin_id=`), grouped once per registry version
+    rather than scanning every capability for each module."""
+    global _capabilities
+    generation, by_module = _capabilities
+    if generation != registry.generation:
+        by_module = {}
+        for cap in registry.list():
+            if cap.plugin_id is not None:
+                by_module.setdefault(cap.plugin_id, []).append(cap.name)
+        _capabilities = (registry.generation, by_module)
+    return list(by_module.get(module_id, []))
 
 
 def message_key(module_id: str, suffix: str) -> str:

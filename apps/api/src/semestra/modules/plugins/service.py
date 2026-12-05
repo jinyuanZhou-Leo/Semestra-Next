@@ -1,6 +1,8 @@
 """Installation of plugins per account (M10 §2, §4)."""
 
-from sqlalchemy import delete, select
+from datetime import datetime
+
+from sqlalchemy import delete, literal, null, select
 from sqlalchemy.dialects.sqlite import insert
 
 from semestra.core.context import Ctx
@@ -16,38 +18,42 @@ from semestra.modules.plugins.schemas import (
 )
 
 
-async def _seed_defaults(ctx: Ctx, user_id: str) -> None:
-    """Install every `default_installed` plugin not offered to this user before."""
-    defaults = {
-        m.id for m in catalog.modules() if m.info.kind == "plugin" and m.info.default_installed
-    }
-    if not defaults:
-        return
-    offered = set(
-        (
-            await ctx.db.scalars(
-                select(PluginsDefaultOffer.plugin_id).where(PluginsDefaultOffer.user_id == user_id)
-            )
-        ).all()
+async def _installations(ctx: Ctx) -> dict[str, datetime]:
+    """When each of the user's plugins was installed. Reads the installations and the default
+    offers in one query; a `default_installed` plugin never offered to the user before (a new
+    account, or a plugin that became default later) is installed and offered here, and an offered
+    one the user uninstalled stays uninstalled."""
+    installed = select(
+        PluginsInstallation.plugin_id, PluginsInstallation.installed_at, literal(True)
+    ).where(PluginsInstallation.user_id == ctx.user_id)
+    offered = select(PluginsDefaultOffer.plugin_id, null(), literal(False)).where(
+        PluginsDefaultOffer.user_id == ctx.user_id
     )
-    new = sorted(defaults - offered)
-    if not new:
-        return
-    rows = [{"user_id": user_id, "plugin_id": pid} for pid in new]
-    await ctx.db.execute(insert(PluginsDefaultOffer).values(rows).on_conflict_do_nothing())
-    await ctx.db.execute(
-        insert(PluginsInstallation)
-        .values([{**row, "installed_at": ctx.now} for row in rows])
-        .on_conflict_do_nothing()
+    out: dict[str, datetime] = {}
+    seen: set[str] = set()
+    for plugin_id, installed_at, is_installation in await ctx.db.execute(
+        installed.union_all(offered)
+    ):
+        if is_installation:
+            out[plugin_id] = installed_at
+        else:
+            seen.add(plugin_id)
+    new = sorted(
+        m.id
+        for m in catalog.modules()
+        if m.info.kind == "plugin" and m.info.default_installed and m.id not in seen
     )
-
-
-async def _installations(ctx: Ctx) -> dict[str, PluginsInstallation]:
-    await _seed_defaults(ctx, ctx.user_id)
-    rows = await ctx.db.scalars(
-        select(PluginsInstallation).where(PluginsInstallation.user_id == ctx.user_id)
-    )
-    return {row.plugin_id: row for row in rows}
+    if new:
+        rows = [{"user_id": ctx.user_id, "plugin_id": pid} for pid in new]
+        await ctx.db.execute(insert(PluginsDefaultOffer).values(rows).on_conflict_do_nothing())
+        await ctx.db.execute(
+            insert(PluginsInstallation)
+            .values([{**row, "installed_at": ctx.now} for row in rows])
+            .on_conflict_do_nothing()
+        )
+        for pid in new:
+            out.setdefault(pid, ctx.now)
+    return out
 
 
 _CACHE_KEY = "plugins.installed_ids"
@@ -80,7 +86,7 @@ async def list_catalog(ctx: Ctx) -> PluginCatalog:
     items: list[PluginOut] = []
     for m in catalog.modules():
         info = m.info
-        row = installs.get(m.id)
+        installed_at = installs.get(m.id)
         items.append(
             PluginOut(
                 id=m.id,
@@ -91,12 +97,12 @@ async def list_catalog(ctx: Ctx) -> PluginCatalog:
                 version=info.version,
                 author=info.author,
                 default_installed=info.kind == "core" or info.default_installed,
-                installed=info.kind == "core" or row is not None,
-                installed_at=row.installed_at if row else None,
+                installed=info.kind == "core" or installed_at is not None,
+                installed_at=installed_at,
                 provides=PluginProvides(
                     pages=[p.id for p in m.pages],
                     cards=[c.id for c in m.cards],
-                    capabilities=m.capabilities,
+                    capabilities=catalog.capabilities_of(m.id),
                 ),
             )
         )
