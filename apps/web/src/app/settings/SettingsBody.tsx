@@ -129,6 +129,8 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   const groupId = target.group
   const name = scopeName(path)
   const sections = useSettingsSections(level)
+  const queryClient = useQueryClient()
+  const modules = useModules()
   // Until the path is known the level is not either: show no groups rather than the wrong ones.
   const groups = path.pending ? [] : buildNavigation(sections, level)
   const runs = clusterNavigation(groups, level)
@@ -193,8 +195,6 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   // The pane changes to the picked group once its code and data are in (at most a moment), so a
   // group shows complete instead of titles over spinners that then push it down (M11 §5.2). Until
   // then the previous group stays; when the dialog opens, the pane is empty.
-  const queryClient = useQueryClient()
-  const modules = useModules()
   const wantedKey = path.pending || !current ? undefined : `${paneKey}:${current.id}`
   const shown = useReadyValue<Shown | undefined>(
     wantedKey,
