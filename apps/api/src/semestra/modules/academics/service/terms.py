@@ -200,7 +200,7 @@ async def delete_term(ctx: Ctx, term_id: str) -> TermDeleteResult:
                 "removed": [term.id],
             },
         )
-    data = {"term_id": term.id, "program_id": term.program_id}
+    data = {"term_ids": [term.id], "program_id": term.program_id}
     await events.publish_in_transaction(ctx, "academics.term.deleting", data)
     if only:
         await ctx.db.execute(delete(AcademicsCourse).where(AcademicsCourse.id.in_(only)))

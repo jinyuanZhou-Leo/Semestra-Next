@@ -12,7 +12,7 @@ async def on_program_deleting(ctx: Ctx, event: Event) -> None:
 
 @events.subscribe("academics.term.deleting", in_transaction=True)
 async def on_term_deleting(ctx: Ctx, event: Event) -> None:
-    await service.delete_scope(ctx, "term", [event.data["term_id"]])
+    await service.delete_scope(ctx, "term", event.data["term_ids"])
 
 
 @events.subscribe("academics.course.deleting", in_transaction=True)

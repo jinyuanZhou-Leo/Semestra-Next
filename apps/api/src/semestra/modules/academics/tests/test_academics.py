@@ -314,13 +314,13 @@ async def test_deleting_a_term_keeps_year_long_courses(api: Api, app: FastAPI):
     types = [
         (
             m["type"],
-            m["data"].get("course_ids") or m["data"].get("course_id") or m["data"]["term_id"],
+            m["data"].get("course_ids") or m["data"].get("course_id") or m["data"].get("term_ids"),
         )
         for m in pushed
     ]
     assert ("academics.course.deleted", [only["id"]]) in types
     assert ("academics.course.terms_changed", year["id"]) in types
-    assert ("academics.term.deleted", fall["id"]) in types
+    assert ("academics.term.deleted", [fall["id"]]) in types
     kept = await api.call("GET", f"/courses/{year['id']}")
     assert kept["term_ids"] == [winter["id"]]
     await api.call("GET", f"/courses/{only['id']}", 404)
@@ -347,15 +347,13 @@ async def test_deleting_a_program_announces_every_term_and_course(api: Api, app:
     assert in_tx == [
         "academics.course.deleting",
         "academics.term.deleting",
-        "academics.term.deleting",
         "academics.program.deleting",
     ]
     deleted = sorted((m["type"], next(iter(m["data"].values()))) for m in pushed)
     assert deleted == sorted(
         [
             ("academics.course.deleted", [course["id"]]),
-            ("academics.term.deleted", fall["id"]),
-            ("academics.term.deleted", winter["id"]),
+            ("academics.term.deleted", [fall["id"], winter["id"]]),
             ("academics.program.deleted", program["id"]),
         ]
     )

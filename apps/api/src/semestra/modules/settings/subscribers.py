@@ -19,9 +19,9 @@ async def on_program_deleted(ctx: Ctx, event: Event) -> None:
 
 
 @events.subscribe("academics.term.deleted")
-async def on_term_deleted(ctx: Ctx, event: Event) -> None:
-    if target := _target(event, "term_id"):
-        await service.purge_scope(ctx, target[0], "term", [target[1]])
+async def on_terms_deleted(ctx: Ctx, event: Event) -> None:
+    if event.user_id:
+        await service.purge_scope(ctx, event.user_id, "term", event.data["term_ids"])
 
 
 @events.subscribe("academics.course.deleting", in_transaction=True)

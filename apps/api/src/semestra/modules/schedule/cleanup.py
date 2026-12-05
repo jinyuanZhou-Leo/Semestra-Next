@@ -36,11 +36,11 @@ async def delete_for_courses(ctx: Ctx, course_ids: Sequence[str]) -> None:
     )
 
 
-async def delete_for_term(ctx: Ctx, term_id: str, program_id: str) -> None:
+async def delete_for_terms(ctx: Ctx, term_ids: Sequence[str]) -> None:
     section_ids = (
         await ctx.db.scalars(
             select(ScheduleSection.id).where(
-                ScheduleSection.user_id == ctx.user_id, ScheduleSection.term_id == term_id
+                ScheduleSection.user_id == ctx.user_id, ScheduleSection.term_id.in_(term_ids)
             )
         )
     ).all()
@@ -51,14 +51,14 @@ async def delete_for_term(ctx: Ctx, term_id: str, program_id: str) -> None:
         update(ScheduleEvent)
         .where(
             ScheduleEvent.user_id == ctx.user_id,
-            ScheduleEvent.term_id == term_id,
+            ScheduleEvent.term_id.in_(term_ids),
             ScheduleEvent.course_id.is_not(None),
         )
         .values(term_id=None, updated_at=ctx.now)
     )
     await ctx.db.execute(
         delete(ScheduleEvent).where(
-            ScheduleEvent.user_id == ctx.user_id, ScheduleEvent.term_id == term_id
+            ScheduleEvent.user_id == ctx.user_id, ScheduleEvent.term_id.in_(term_ids)
         )
     )
 

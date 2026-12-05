@@ -1251,17 +1251,23 @@ async def detach_courses(ctx: Ctx, course_ids: Sequence[str]) -> None:
     )
 
 
-async def remove_term(ctx: Ctx, term_id: str) -> None:
-    """The term's lists go; their tasks (and the term's other tasks) lose the term and the
+async def remove_terms(ctx: Ctx, term_ids: Sequence[str]) -> None:
+    """The terms' lists go; their tasks (and the terms' other tasks) lose the term and the
     former land in the inbox."""
-    lists = list(await ctx.db.scalars(select(TasksList).where(TasksList.term_id == term_id)))
+    lists = list(
+        await ctx.db.scalars(
+            select(TasksList).where(
+                TasksList.user_id == ctx.user_id, TasksList.term_id.in_(term_ids)
+            )
+        )
+    )
     for list_row in lists:
         items = await ctx.db.scalars(select(TasksItem).where(TasksItem.list_id == list_row.id))
         await _to_inbox(ctx, items)
         await ctx.db.delete(list_row)
     await ctx.db.execute(
         update(TasksItem)
-        .where(TasksItem.user_id == ctx.user_id, TasksItem.term_id == term_id)
+        .where(TasksItem.user_id == ctx.user_id, TasksItem.term_id.in_(term_ids))
         .values(term_id=None, updated_at=ctx.now)
     )
     await ctx.db.flush()

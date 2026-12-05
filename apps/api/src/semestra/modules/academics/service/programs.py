@@ -109,8 +109,8 @@ async def delete_program(ctx: Ctx, program_id: str) -> None:
         )
     ).all()
     await announce_courses_deleting(ctx, program_id, courses)
-    for term in terms:
-        data = {"term_id": term.id, "program_id": program_id}
+    if terms:
+        data = {"term_ids": [t.id for t in terms], "program_id": program_id}
         await events.publish_in_transaction(ctx, "academics.term.deleting", data)
         await events.publish(ctx, "academics.term.deleted", data)
     data = {"program_id": program_id}
