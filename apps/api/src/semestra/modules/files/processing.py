@@ -259,17 +259,18 @@ async def retry(ctx: Ctx, inp: RetryInput) -> Retried:
             select(FilesItem).where(FilesItem.user_id == ctx.user_id, FilesItem.id.in_(ids))
         )
     ).all()
-    retried = 0
-    for row in rows:
-        if not content.has_content(row) or row.doc_status in ("pending", "processing"):
-            continue
-        await service.request_read(ctx, row, "user")
+    again = [
+        row
+        for row in rows
+        if content.has_content(row) and row.doc_status not in ("pending", "processing")
+    ]
+    await service.request_reads(ctx, again, "user")
+    for row in again:
         await events.publish(
             ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
         )
-        retried += 1
     await ctx.db.flush()
-    return Retried(retried=retried)
+    return Retried(retried=len(again))
 
 
 async def _outdated(ctx: Ctx) -> list[FilesItem]:
@@ -306,8 +307,8 @@ async def reread_outdated(ctx: Ctx) -> Retried:
     if local is None and ai.resolve(ctx.settings, config, "ocr", with_key=False) is None:
         raise AppError("files.ocr_unavailable", 409)
     rows = await _outdated(ctx)
+    await service.request_reads(ctx, rows, "user")
     for row in rows:
-        await service.request_read(ctx, row, "user")
         await events.publish(
             ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
         )

@@ -1,5 +1,7 @@
 """Loading a course's grading rows and setting them up on first use (M03)."""
 
+from collections.abc import Sequence
+
 from sqlalchemy import delete
 
 from semestra.core.context import Ctx
@@ -77,17 +79,11 @@ async def ensure_course_setup(
     return row
 
 
-async def delete_course_data(ctx: Ctx, course_id: str) -> None:
-    for model in (models.GradingAssessment, models.GradingCategory):
+async def delete_course_data(ctx: Ctx, course_ids: Sequence[str]) -> None:
+    for model in (models.GradingAssessment, models.GradingCategory, models.GradingCourseResult):
         await ctx.db.execute(
-            delete(model).where(model.user_id == ctx.user_id, model.course_id == course_id)
+            delete(model).where(model.user_id == ctx.user_id, model.course_id.in_(course_ids))
         )
-    await ctx.db.execute(
-        delete(models.GradingCourseResult).where(
-            models.GradingCourseResult.user_id == ctx.user_id,
-            models.GradingCourseResult.course_id == course_id,
-        )
-    )
 
 
 async def delete_program_data(ctx: Ctx, program_id: str) -> None:

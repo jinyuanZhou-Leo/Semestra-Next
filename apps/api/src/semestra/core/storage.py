@@ -227,13 +227,19 @@ async def stage(
     replaces: int = 0,
     keep: bool = False,
     content_type: str = "application/octet-stream",
+    current: StorageUsage | None = None,
 ) -> Staged:
     """Streams an upload into storage under `key`, refused with `too_large` above `cap` bytes,
     or with `common.quota_exceeded` above the quota left when `quota` is set (`reserved`: bytes
     this request already staged; `replaces`: bytes of a stored object these will replace).
-    Writes nothing to the database; the caller inserts its row with `discard_on_error` and then
-    calls `charge`."""
-    current = await usage(ctx) if quota else None
+    `current`: the user's `usage`, read once for a request that stages several uploads (nothing
+    is written between them, so it holds for each); read here when not given. Writes nothing to
+    the database; the caller inserts its rows with `discard_on_error` and then calls `charge`
+    once for them all."""
+    if quota and current is None:
+        current = await usage(ctx)
+    elif not quota:
+        current = None
     budget = None
     if current is not None and current.quota_bytes > 0:
         budget = max(0, current.quota_bytes - current.used_bytes - reserved + replaces)

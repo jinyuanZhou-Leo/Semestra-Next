@@ -12,7 +12,7 @@ UI_STATE_PREFIX = "assistant.file_session."
 
 
 @events.subscribe("files.item.deleted")
-async def on_file_deleted(ctx: Ctx, event: Event) -> None:
-    item_id = event.data.get("item_id")
-    if event.user_id and isinstance(item_id, str):
-        await settings.purge_ui_state(ctx, event.user_id, f"{UI_STATE_PREFIX}{item_id}")
+async def on_files_deleted(ctx: Ctx, event: Event) -> None:
+    if event.user_id:
+        keys = [f"{UI_STATE_PREFIX}{item_id}" for item_id in event.data["item_ids"]]
+        await settings.forget_ui_state(ctx, event.user_id, keys)

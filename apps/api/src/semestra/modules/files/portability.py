@@ -151,6 +151,7 @@ class FilesAdapter(TableAdapter):
         opts: ImportOptions = options
         report = await super().import_(ctx, payload, id_map, opts)
         assert ctx.user_id
+        to_read: list[FilesItem] = []
         for old_id, _ in self._file_items(payload):
             new = id_map.get(old_id)
             row = await ctx.db.get(FilesItem, new) if new else None
@@ -173,7 +174,8 @@ class FilesAdapter(TableAdapter):
             row.size_bytes = size
             row.storage_key = key
             if row.doc_status != "unsupported":
-                await service.request_read(ctx, row, "restore")
+                to_read.append(row)
+        await service.request_reads(ctx, to_read, "restore")
         await ctx.db.flush()
         return report
 

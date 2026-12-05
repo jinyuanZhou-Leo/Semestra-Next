@@ -340,7 +340,12 @@ async def test_row7_an_item_that_fails_is_left_as_it_was(
             assert "file:f3" not in seen.materials
             _, items = await _files(api, course)
             assert POISON not in items
-            created = {m["data"]["item_id"] for m in pushed if m["type"] == "files.item.created"}
+            created = {
+                i
+                for m in pushed
+                if m["type"] == "files.item.created"
+                for i in m["data"]["item_ids"]
+            }
             assert created <= {i["id"] for i in items.values()}  # none for what went back
     # Tried again next round, written once it can be.
     fake.courses[0] = fake.courses[0].model_copy(update={"name": "Computer Fundamentals"})

@@ -125,7 +125,8 @@ function CustomColor({ hex, onChange }: { hex: string | null; onChange: (value: 
         <PopoverTrigger
           nativeButton={false}
           render={
-            <span className="relative flex">
+            // The trigger is a `role="button"` span around the radio, so it needs its own name.
+            <span className="relative flex" aria-label={m.color_custom_choose()}>
               <ColorSwatch
                 value={CUSTOM}
                 aria-label={m.color_custom()}

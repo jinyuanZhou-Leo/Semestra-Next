@@ -323,7 +323,7 @@ async def test_scope_deletion_and_plugin_purge_remove_values(
             return {(r.namespace, r.scope_type, r.scope_id) for r in found}
 
     assert len(await rows()) == 4
-    await events.dispatch(app.state, Event("academics.term.deleted", {"term_id": "T1"}, user.id))
+    await events.dispatch(app.state, Event("academics.term.deleted", {"term_ids": ["T1"]}, user.id))
     assert ("demo_calendar", "term", "T1") not in await rows()
     purge = {"plugin_id": "demo-timer"}
     await run_as_system(
@@ -341,9 +341,11 @@ async def test_purge_only_touches_the_event_users_data(
     mine = await signed_in(client, make_user, login_as)
     await patch(client, ("term", "T1"), {"default_view": "day"})
     other = await make_user("b@example.com")
-    await events.dispatch(app.state, Event("academics.term.deleted", {"term_id": "T1"}, other.id))
+    await events.dispatch(
+        app.state, Event("academics.term.deleted", {"term_ids": ["T1"]}, other.id)
+    )
     assert (await get(client, ("term", "T1")))["values"]["default_view"] == "day"
-    await events.dispatch(app.state, Event("academics.term.deleted", {"term_id": "T1"}, mine.id))
+    await events.dispatch(app.state, Event("academics.term.deleted", {"term_ids": ["T1"]}, mine.id))
     assert (await get(client, ("term", "T1")))["values"]["default_view"] == "week"
 
 

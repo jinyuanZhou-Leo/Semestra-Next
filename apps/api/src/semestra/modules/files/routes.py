@@ -19,7 +19,7 @@ from stream_zip import ZIP_64, Method, async_stream_zip
 
 from semestra.core.context import DEFAULT_LOCALE, SUPPORTED_LOCALES, Ctx, get_ctx, run_after_commit
 from semestra.core.errors import AppError, ErrorResponse, not_found
-from semestra.core.storage import CHUNK_SIZE, get_storage
+from semestra.core.storage import CHUNK_SIZE, get_storage, usage
 from semestra.modules.academics import service as academics
 from semestra.modules.files import content as files_content
 from semestra.modules.files import downloads, entries, items, service
@@ -60,12 +60,14 @@ async def upload(
     staged: list[items.StagedFile] = []
     try:
         # Every file is in storage before the first row is written, so the database's write
-        # lock is held only for the inserts, not while the bytes arrive.
+        # lock is held only for the inserts, not while the bytes arrive. Nothing is written
+        # meanwhile, so the storage used is read once for them all.
+        used = await usage(ctx)
         for file in files:
             reserved = sum(f.stored.size for f in staged)
             staged.append(
                 await items.stage_file(
-                    ctx, filename=file.filename, stream=_read(file), reserved=reserved
+                    ctx, filename=file.filename, stream=_read(file), reserved=reserved, usage=used
                 )
             )
         rows = await items.add_staged_files(ctx, course_id, folder, staged, uploaded=True)

@@ -136,6 +136,39 @@ async def test_import_commit_writes_items_together(
     assert await commit(5) == await commit(10)
 
 
+async def test_upload_reads_once(
+    app: FastAPI,
+    client: AsyncClient,
+    make_user: MakeUser,
+    login_as: Callable[[AsyncClient, Any], Awaitable[str]],
+    clock: Clock,
+) -> None:
+    """Uploading twice as many files in one request (M07 §2.2) runs as many statements: the
+    quota, the course's settings and the files' earlier jobs are read once for the batch.
+    Checking twice as many files for duplicates first does too."""
+    await login_as(client, await make_user())
+    _, _, course_id = await _course(client, clock.now.date())
+    counter = Counter(app)
+
+    async def upload(n: int) -> int:
+        files = [("files", (f"notes-{n}-{k}.txt", f"page {n} {k}".encode(), "text/plain"))
+                 for k in range(n)]  # fmt: skip
+        with counter.counting():
+            response = await client.post(f"/courses/{course_id}/files", files=files)
+        assert response.is_success, response.text
+        assert len(response.json()["items"]) == n
+        return counter.n
+
+    async def check(n: int) -> int:
+        body = {"files": [{"name": f"notes-5-{k}.txt", "size": 8} for k in range(n)]}
+        with counter.counting():
+            await _call(client, "POST", f"/courses/{course_id}/files:check-duplicates", body)
+        return counter.n
+
+    assert await upload(5) == await upload(10)
+    assert await check(5) == await check(10)
+
+
 async def test_import_review_edit_reads_courses_once(
     app: FastAPI,
     client: AsyncClient,
