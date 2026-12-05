@@ -28,7 +28,7 @@ from semestra.modules.agent import service, tools
 from semestra.modules.agent.models import AgentAttachment, AgentAttachmentPage
 from semestra.modules.files import items as files_items
 from semestra.modules.files import service as files
-from semestra.modules.files.chunking import heading
+from semestra.modules.files.documents import outline_of
 from semestra.modules.files.parse import ParsedDocument, ParsedPage, ParseError, parse
 from semestra.modules.files.parse.detect import Detected
 from semestra.modules.files.parse.isolated import Parsed, Rendering, parse_isolated, render_isolated
@@ -160,6 +160,11 @@ async def store_reading(
     row.doc_kind = reading.kind
     row.parse_error = reading.error
     row.page_count = None if reading.kind == "ics" else len(reading.pages)
+    row.char_count = sum(len(page.markdown) for page in reading.pages)
+    row.outline = [
+        e.model_dump()
+        for e in outline_of((n, page.markdown) for n, page in enumerate(reading.pages, start=1))
+    ]
     for page_no, page in enumerate(reading.pages, start=1):
         image = reading.images.get(page_no)
         key = None
@@ -236,8 +241,10 @@ async def snapshot_file(ctx: Ctx, session_id: str, item_id: str) -> AgentAttachm
     )
     if kept is not None:
         return kept
-    _, page_rows = await documents.snapshot(ctx, item.id)
+    _, document, page_rows = await documents.snapshot(ctx, item.id)
     row.file_document_id = document_id
+    row.char_count = document.char_count
+    row.outline = document.outline
     row.page_count = len(page_rows)
     row.size = sum(len(page.markdown.encode()) for page in page_rows)
     ctx.db.add(row)
@@ -279,19 +286,6 @@ async def pages(
     if page_to is not None:
         stmt = stmt.where(AgentAttachmentPage.page_no <= page_to)
     return list((await ctx.db.scalars(stmt)).all())
-
-
-def outline(rows: list[AgentAttachmentPage]) -> list[tuple[int, int, str]]:
-    """(level, title, page) of the markdown headings, like `files.document.outline`."""
-    entries: list[tuple[int, int, str]] = []
-    for row in rows:
-        fenced = False
-        for line in row.markdown.split("\n"):
-            if line.lstrip().startswith("```"):
-                fenced = not fenced
-            elif not fenced and (found := heading(line)):
-                entries.append((found[0], row.page_no, found[1]))
-    return entries
 
 
 async def open_original(ctx: Ctx, attachment_id: str) -> tuple[AgentAttachment, bytes]:
