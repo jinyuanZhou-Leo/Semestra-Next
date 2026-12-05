@@ -135,7 +135,7 @@ async def list_processing(ctx: Ctx) -> ProcessingList:
             or_(CoreJob.status.in_(ACTIVE), CoreJob.finished_at >= ctx.now - ENDED_WITHIN),
         )
     )
-    jobs = [_Job(*row) for row in found.all()]
+    jobs = [_Job(row.id, _subject(row.id, row.subject_id), *row[2:]) for row in found.all()]
     since = _round_start(jobs)
     # Each file's latest job (a file read again has several).
     latest: dict[str, _Job] = {}
@@ -174,15 +174,22 @@ async def list_processing(ctx: Ctx) -> ProcessingList:
         )
     }
     return ProcessingList(
-        files=await _files(ctx, [rows[j.id] for j in shown if j.id in rows]),
+        files=await _files(ctx, [(rows[j.id], j.item_id) for j in shown if j.id in rows]),
         active=len(running) + len(queued),
         done=len(of(*ENDED, round_=True)),
         since=since,
     )
 
 
-async def _files(ctx: Ctx, jobs: list[CoreJob]) -> list[ProcessingFile]:
-    ids = {job.subject_id for job in jobs if job.subject_id}
+def _subject(job_id: str, subject_id: str | None) -> str:
+    """The file a processing job is about: its handler declares it as the job's subject."""
+    if subject_id is None:
+        raise RuntimeError(f"processing job {job_id} has no subject")
+    return subject_id
+
+
+async def _files(ctx: Ctx, jobs: list[tuple[CoreJob, str]]) -> list[ProcessingFile]:
+    ids = {item_id for _, item_id in jobs}
     items = {
         row.id: row
         for row in await ctx.db.scalars(
@@ -202,8 +209,8 @@ async def _files(ctx: Ctx, jobs: list[CoreJob]) -> list[ProcessingFile]:
         for out_course in await academics.courses_out(ctx, program, rows):
             colors[out_course.id] = out_course.resolved_color
     out: list[ProcessingFile] = []
-    for job in jobs:
-        item = items.get(job.subject_id or "")
+    for job, item_id in jobs:
+        item = items.get(item_id)
         course = courses.get(item.course_id) if item else None
         if item is None or course is None:
             continue  # the file was deleted meanwhile; its job ends on its own

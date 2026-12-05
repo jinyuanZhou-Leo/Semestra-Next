@@ -31,6 +31,13 @@ def upgrade() -> None:
         "payload = json_object('item_id', json_extract(payload, '$.item_ids[0]')) "
         "WHERE kind IN ('files.store_copy', 'files.store_synced_copies')"
     )
+    # A copy job asked for again while it ran keeps the next run's payload in the same shape.
+    op.execute(
+        "UPDATE core_jobs SET "
+        "next_payload = json_object('item_id', json_extract(next_payload, '$.item_ids[0]')) "
+        "WHERE kind IN ('files.store_copy', 'files.store_synced_copies') "
+        "AND next_payload IS NOT NULL"
+    )
     op.create_index(
         "ix_core_jobs_user_kind_subject", "core_jobs", ["user_id", "kind", "subject_id"]
     )
