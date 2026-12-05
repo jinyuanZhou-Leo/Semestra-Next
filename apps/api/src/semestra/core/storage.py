@@ -35,7 +35,7 @@ import anyio
 from pydantic import BaseModel, Field
 
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import Ctx
+from semestra.core.context import AnyCtx, Ctx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 
@@ -148,7 +148,7 @@ class LocalStorage:
         await anyio.to_thread.run_sync(lambda: shutil.rmtree(path, ignore_errors=True))
 
 
-def get_storage(ctx: Ctx) -> Storage:
+def get_storage(ctx: AnyCtx) -> Storage:
     return ctx.state.storage
 
 
@@ -287,7 +287,7 @@ async def discard_on_error(ctx: Ctx, keys: Iterable[str]) -> AsyncGenerator[None
         raise
 
 
-def delete_after_commit(ctx: Ctx, keys: Iterable[str | None]) -> None:
+def delete_after_commit(ctx: AnyCtx, keys: Iterable[str | None]) -> None:
     """Deletes objects once the transaction has committed, so a rollback never loses one
     (`None` keys, rows without an object, are skipped)."""
     pending = [key for key in keys if key]

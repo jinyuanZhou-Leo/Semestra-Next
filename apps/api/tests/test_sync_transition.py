@@ -1,5 +1,6 @@
 """The way across from synchronous to still-asynchronous code (`core/bridge.py`,
-`events.savepoint_async`) exists only while modules move to the sync engine (M00 §3.4).
+`events.savepoint_async`, a raw `AsyncSession.run_sync`) exists only while modules move to
+the sync engine (M00 §3.4).
 
 `USERS` lists every file that still uses it and how often. A file that starts using it fails
 this test; a file that uses it less must lower its count here (or leave the list), so the list
@@ -13,6 +14,7 @@ from pathlib import Path
 import semestra
 
 USERS: dict[str, int] = {
+    "core/capability.py": 1,  # require_plugin: the plugin gate is still async
     "core/events.py": 1,  # publish_in_transaction: in-transaction subscribers still async
     "modules/auth/avatar.py": 1,
     "modules/imports/service/committing.py": 2,
@@ -20,8 +22,12 @@ USERS: dict[str, int] = {
     "modules/lms/sync.py": 1,
 }
 
-# A call through the module, a name imported from it, or the async savepoint.
-_USE = re.compile(r"\bbridge\.\w+\(|from semestra\.core\.bridge import|\bsavepoint_async\(")
+# A call through the module, a name imported from it, the async savepoint, or a session's
+# `run_sync` outside `Ctx.run` (anyio's `to_thread.run_sync` is a thread, not the bridge).
+_USE = re.compile(
+    r"\bbridge\.\w+\(|from semestra\.core\.bridge import|\bsavepoint_async\("
+    r"|(?<!to_thread)\.run_sync\("
+)
 _ROOT = Path(semestra.__file__).parent
 
 
@@ -29,7 +35,7 @@ def _uses() -> Counter[str]:
     found: Counter[str] = Counter()
     for path in _ROOT.rglob("*.py"):
         rel = path.relative_to(_ROOT).as_posix()
-        if rel == "core/bridge.py" or "/tests/" in f"/{rel}":
+        if rel in {"core/bridge.py", "core/context.py"} or "/tests/" in f"/{rel}":
             continue
         for line in path.read_text().splitlines():
             if _USE.search(line) and not line.lstrip().startswith(("def ", "async def ")):
