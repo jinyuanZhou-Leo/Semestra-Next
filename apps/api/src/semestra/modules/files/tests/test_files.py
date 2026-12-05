@@ -763,6 +763,43 @@ async def test_semantic_and_hybrid_search_with_embeddings(fx: Fx, fake_ai: FakeA
     assert fallback["mode_used"] == "keyword"
 
 
+async def test_reading_a_file_again_reuses_vectors_of_unchanged_chunks(fx: Fx, fake_ai: FakeAi):
+    from semestra.core.context import system_ctx
+    from semestra.modules.files import service
+
+    async def read_again_on_its_own() -> None:  # as when a newer reader came out
+        async with system_ctx(fx.app.state, fx.user.id) as ctx:
+            await service.request_read(ctx, await service.get_item(ctx, item["id"]), "upgrade")
+            await ctx.db.commit()
+        await fx.run_jobs()
+
+    def embedded() -> list[str]:
+        return sorted(text for call in fake_ai.embed_calls for text in call)
+
+    fake_ai.enabled.add("embedding")
+    item = await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
+    first = embedded()
+
+    fake_ai.embed_calls.clear()
+    await read_again_on_its_own()
+    assert fake_ai.embed_calls == []  # same text, same model: every vector is taken over
+    semantic = await fx.search("grading midterm", mode="semantic")
+    assert semantic["results"][0]["item_id"] == item["id"]
+
+    # Asking for it is how to get every vector afresh (a model's weights can change under the
+    # same name).
+    fake_ai.embed_calls.clear()
+    await fx.call("POST", f"/files/{item['id']}:reprocess")
+    await fx.run_jobs()
+    assert embedded() == first
+
+    # Another model writes other vectors: everything is embedded again.
+    fake_ai.model = "embed-2"
+    fake_ai.embed_calls.clear()
+    await read_again_on_its_own()
+    assert embedded() == first
+
+
 async def test_semantic_search_within_files_and_repeated_queries(
     fx: Fx, fake_ai: FakeAi, monkeypatch: pytest.MonkeyPatch
 ):
