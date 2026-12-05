@@ -14,13 +14,12 @@ from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 import jwt
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from semestra.core.config import Settings
 from semestra.core.context import Identity
 from semestra.modules.auth import crypto
-from semestra.modules.auth.identity import connection_identity
+from semestra.modules.auth.identity import connection_identity, with_live_user
 from semestra.modules.auth.models import AuthOAuthGrant, AuthPersonalAccessToken
 from semestra.modules.auth.schemas import KnownApp, TokenScope
 
@@ -206,17 +205,15 @@ async def authenticate_access_token(db: AsyncSession, token: str, now: datetime)
     """`/mcp`'s check for an access token an app got by signing in: random like a pasted token,
     found by its hash, current, and its connection still live (disconnecting in settings takes
     effect at once, not when the token expires)."""
-    grant = await db.scalar(
-        select(AuthOAuthGrant).where(AuthOAuthGrant.access_token_hash == crypto.hash_token(token))
-    )
-    if (
-        grant is None
-        or grant.token_id is None
-        or grant.access_expires_at is None
-        or grant.access_expires_at <= now
-    ):
-        return None
-    row = await db.get(AuthPersonalAccessToken, grant.token_id)
-    if row is None or row.kind != "oauth":
-        return None
-    return await connection_identity(db, row, now)
+    found = (
+        await db.execute(
+            with_live_user(AuthPersonalAccessToken)
+            .join(AuthOAuthGrant, AuthOAuthGrant.token_id == AuthPersonalAccessToken.id)
+            .where(
+                AuthOAuthGrant.access_token_hash == crypto.hash_token(token),
+                AuthOAuthGrant.access_expires_at > now,
+                AuthPersonalAccessToken.kind == "oauth",
+            )
+        )
+    ).first()
+    return None if found is None else connection_identity(found[0], found[1], now)

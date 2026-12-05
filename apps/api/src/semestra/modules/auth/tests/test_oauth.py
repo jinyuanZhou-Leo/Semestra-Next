@@ -200,6 +200,30 @@ async def test_disconnecting_ends_access_at_once(
     assert refreshed.json()["error"] == "invalid_grant"
 
 
+async def test_a_deleted_account_ends_its_connections(
+    app: FastAPI, client: AsyncClient, clock: Clock, connect: Connect
+):
+    from semestra.modules.auth.models import AuthUser
+
+    storage = Storage()
+    async with connect(storage=storage):
+        pass
+    me = (await client.get("/account/me")).json()["id"]
+    async with app.state.session_factory() as db:
+        row = await db.get(AuthUser, me)
+        assert row is not None
+        row.deleted_at = clock.now
+        await db.commit()
+
+    assert storage.tokens is not None
+    r = await client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        headers={"Authorization": f"Bearer {storage.tokens.access_token}"},
+    )
+    assert r.status_code == 401
+
+
 async def test_a_metadata_document_identifies_the_app(
     app: FastAPI, client: AsyncClient, connect: Connect
 ):
