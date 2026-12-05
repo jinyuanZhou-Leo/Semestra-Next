@@ -279,23 +279,37 @@ async def check_course_refs(ctx: Ctx, row: ImportsSession, data: Sequence[dict[s
         raise AppError("import.course_ref_missing", 422, ref=missing[0])
 
 
+async def check_new_items(
+    ctx: Ctx, row: ImportsSession, new: Sequence[NewItem], existing_ids: set[str]
+) -> None:
+    """What adding refuses, in one place (the Sem card runs it too): an `item:` ref to nothing in
+    the session or the batch, a `course:` ref outside the session's Program."""
+    known = existing_ids | {n.key for n in new if n.key}
+    for n in new:
+        for name in ("course_ref", "category_ref"):
+            ref = n.data.get(name)
+            if (
+                isinstance(ref, str)
+                and ref.startswith("item:")
+                and ref.removeprefix("item:") not in known
+            ):
+                raise AppError("import.course_ref_missing", 422, ref=ref)
+    await check_course_refs(ctx, row, [n.data for n in new])
+
+
 async def add_items(ctx: Ctx, row: ImportsSession, new: Sequence[NewItem]) -> list[ImportsItem]:
     """Appends items; `item:<key>` references between them become `item:<id>`."""
     existing = await session_items(ctx, row.id)
     position = max((i.position for i in existing), default=-1) + 1
     ids = {n.key: new_id() for n in new if n.key}
-    known = {i.id for i in existing} | set(ids.values())
+    known = {i.id for i in existing}
 
     def resolve(ref: Any) -> Any:
         if isinstance(ref, str) and ref.startswith("item:"):
-            local = ref.removeprefix("item:")
-            if local in ids:
-                return f"item:{ids[local]}"
-            if local not in known:
-                raise AppError("import.course_ref_missing", 422, ref=ref)
+            return f"item:{ids.get(ref.removeprefix('item:'), ref.removeprefix('item:'))}"
         return ref
 
-    await check_course_refs(ctx, row, [n.data for n in new])
+    await check_new_items(ctx, row, new, known)
     rows: list[ImportsItem] = []
     for offset, n in enumerate(new):
         data = dict(n.data)
