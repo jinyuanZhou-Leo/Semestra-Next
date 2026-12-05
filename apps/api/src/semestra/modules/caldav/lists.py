@@ -5,10 +5,14 @@ A list made on a device is a Program-wide list (no term), so it stays on the dev
 term is current. Its name and color are the list's; the inbox has neither in Semestra, so it
 cannot be renamed and its color is kept like any other property Semestra has no field for:
 as a dead property (`CaldavCollection.properties`), sent back as it was set, the same on every
-device. `calendar-order` is one of those: devices keep their own order of lists, and the order
-in the app stays as it is. Removing a list removes its tasks, as on the device; tasks of
-assessments go to the inbox, as when a list is deleted in the app.
+device. `calendar-order` is the lists' order in the app: a list moves to the place asked for
+within its group (a term's lists, then the Program-wide ones, as in the app; the inbox stays
+first), so moving a list on a device moves it in the app and the other way round. Removing a
+list removes its tasks, as on the device; tasks of assessments go to the inbox, as when a list
+is deleted in the app.
 """
+
+import xml.etree.ElementTree as ET
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -23,6 +27,7 @@ from semestra.modules.tasks.schemas import Name, TaskListCreateInput, TaskListUp
 NEW_LIST_NAMES = {"en": "New list", "zh-CN": "新列表"}
 DISPLAYNAME = tag(DAV, "displayname")
 COLOR = tag(ICAL, "calendar-color")
+ORDER = tag(ICAL, "calendar-order")
 COMPONENTS = tag(CALDAV, "supported-calendar-component-set")
 # Properties the server computes: a device cannot set them.
 PROTECTED = frozenset(
@@ -51,6 +56,15 @@ class Conflict(Exception):
     """A list of that name is already there."""
 
 
+def _order(element: ET.Element | None) -> int | None:
+    if element is None:
+        return None
+    try:
+        return int(dav.text_of(element))
+    except ValueError:
+        return None
+
+
 def _list_name(text: str) -> str | None:
     try:
         return _name.validate_python(text)
@@ -65,6 +79,8 @@ class _Changes:
         self.is_list = collection is None or collection.list_id is not None
         self.name: str | None = None
         self.color: tuple[str | None] | None = None
+        self.order: int | None = None
+        self.order_now = collection.order if collection else None
         self.dead = dict(collection.properties if collection else {})
         self.statuses: dict[str, int] = {}
 
@@ -106,6 +122,13 @@ class _Changes:
             if color is None:
                 return 403
             self.color = (color,)
+            return 200
+        if name == ORDER:
+            # Where the calendar goes; it has a place whatever is asked, so it can't be removed.
+            order = _order(element)
+            if order is None or (not self.is_list and order != self.order_now):
+                return 403
+            self.order = order if self.is_list else None
             return 200
         if element is None:
             self.dead.pop(name, None)
@@ -157,8 +180,23 @@ async def update(store: Store, collection: Collection, updates: list[PropUpdate]
             if e.code != "tasks.list_name_conflict":
                 raise
             return changes.failed(DISPLAYNAME, 409)
+    if changes.order is not None:
+        await _move(store, collection, changes.order)
     await _keep(store, collection, changes.dead)
     return changes.statuses
+
+
+async def _move(store: Store, collection: Collection, order: int) -> None:
+    """Puts a list at `order` among the calendars, kept within its group (a term's lists come
+    before the Program-wide ones and the inbox is 0, `Store.collections`)."""
+    lists = [c for c in await store.collections() if c.list_id is not None]
+    group = [c.list_id for c in lists if c.term_id == collection.term_id]
+    others = [i for i in group if i != collection.list_id]
+    start = 0 if collection.term_id is not None else len(lists) - len(group)
+    at = min(max(order - 1 - start, 0), len(others))
+    wanted = [*others[:at], collection.list_id, *others[at:]]
+    if wanted != group:
+        await tasks.reorder_lists(store.ctx, store.program.id, [i for i in wanted if i])
 
 
 async def make(store: Store, key: str, updates: list[PropUpdate]) -> None:
@@ -196,6 +234,8 @@ async def make(store: Store, key: str, updates: list[PropUpdate]) -> None:
         )
     )
     await store.ctx.db.flush()
+    if changes.order is not None and (collection := await store.collection(key)) is not None:
+        await _move(store, collection, changes.order)
 
 
 async def taken(store: Store, key: str) -> bool:

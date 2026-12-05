@@ -911,7 +911,7 @@ async def test_lists_made_and_changed_on_the_device(
     assert await list_props(other, href) == {
         f"{D}displayname": "Groceries",
         f"{A}calendar-color": "#1e59cd",
-        f"{A}calendar-order": "3",
+        f"{A}calendar-order": "2",  # asked for 3: after Errands, the last Program-wide list
     }
     r = await device.request("PUT", f"{href}milk.ics", vtodo("milk-1", "Milk"))
     assert r.status_code == 201
@@ -952,8 +952,22 @@ async def test_lists_made_and_changed_on_the_device(
     assert statuses(r) == {f"{D}displayname": 409, f"{A}calendar-color": 424}
     assert (await task_lists(client, pid))["Chores"]["color"] == "#ff2968"
 
-    # The inbox keeps its name; its color and order are kept for every device.
+    # Moving a list on the device moves it in the app, and the app's order reaches devices.
+    r = await device.request("PROPPATCH", href, proppatch("<D:calendar-order>1</D:calendar-order>"))
+    assert statuses(r) == {f"{A}calendar-order": 200}
+    assert list(await task_lists(client, pid)) == ["Groceries", "Chores"]
+    assert list(await other.lists()) == ["Inbox", "Groceries", "Chores"]
+    await call(
+        client,
+        "PUT",
+        f"/programs/{pid}/task-list-order",
+        json={"list_ids": [s["errands"], made["Groceries"]["id"]]},
+    )
+    assert (await list_props(other, href))[f"{A}calendar-order"] == "2"
+
+    # The inbox keeps its name and its place; its color is kept for every device.
     inbox = (await device.lists())["Inbox"]["href"]
+    before = (await other.lists())["Inbox"]["ctag"]
     r = await device.request("PROPPATCH", inbox, proppatch("<A:displayname>Mine</A:displayname>"))
     assert statuses(r) == {f"{D}displayname": 403}
     r = await device.request(
@@ -964,15 +978,26 @@ async def test_lists_made_and_changed_on_the_device(
             "<D:calendar-order>7</D:calendar-order>",
         ),
     )
+    assert statuses(r) == {f"{A}calendar-color": 424, f"{A}calendar-order": 403}
+    r = await device.request(
+        "PROPPATCH",
+        inbox,
+        proppatch(
+            "<D:calendar-color>#34C759FF</D:calendar-color>",
+            "<D:calendar-order>0</D:calendar-order>",
+        ),
+    )
     assert statuses(r) == {f"{A}calendar-color": 200, f"{A}calendar-order": 200}
     assert await list_props(other, inbox) == {
         f"{D}displayname": "Inbox",
         f"{A}calendar-color": "#34C759FF",
-        f"{A}calendar-order": "7",
+        f"{A}calendar-order": "0",
     }
-    r = await device.request("PROPPATCH", inbox, proppatch(remove=("<D:calendar-order/>",)))
-    assert statuses(r) == {f"{A}calendar-order": 200}
-    assert (await list_props(other, inbox))[f"{A}calendar-order"] == "0"
+    # What the calendar shows is in its ctag, so devices read it again.
+    assert (await other.lists())["Inbox"]["ctag"] != before
+    r = await device.request("PROPPATCH", inbox, proppatch(remove=("<D:calendar-color/>",)))
+    assert statuses(r) == {f"{A}calendar-color": 200}
+    assert f"{A}calendar-color" not in await list_props(other, inbox)
     r = await device.request("PROPPATCH", inbox, proppatch("<A:resourcetype/>"))
     assert statuses(r) == {f"{D}resourcetype": 403}
 

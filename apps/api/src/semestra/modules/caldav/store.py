@@ -58,7 +58,9 @@ class Forbidden(Exception):
 @dataclass(frozen=True)
 class Collection:
     """A calendar: the inbox (`list_id` empty) or a list. `color` is how the device sees it
-    (`#rrggbb`); `properties` are the dead properties devices set on it (`CaldavCollection`)."""
+    (`#rrggbb`); `order` its place among the calendars (`calendar-order`, the inbox 0, a term's
+    lists before the Program-wide ones, as in the app); `term_id` the term of a term's list;
+    `properties` the dead properties devices set on it (`CaldavCollection`)."""
 
     key: str
     name: str
@@ -66,6 +68,7 @@ class Collection:
     color: str | None
     order: int
     properties: dict[str, str] = field(default_factory=lambda: {})
+    term_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -111,8 +114,11 @@ class Item:
 
 def ctag(collection: Collection, items: list[Item]) -> str:
     """Changes whenever a member is added, removed or changed (CalendarServer `getctag`). From
-    the members' names and ETags, so no member is rendered for it."""
-    digest = hashlib.sha256(f"{collection.name}\0{collection.color}".encode())
+    the members' names and ETags, so no member is rendered for it; and from what PROPFIND shows of
+    the calendar itself (name, color, order, the properties devices set)."""
+    props = sorted(collection.properties.items())
+    calendar = [collection.name, collection.color, collection.order, props]
+    digest = hashlib.sha256(json.dumps(calendar).encode())
     for item in sorted(items, key=lambda i: i.name):
         digest.update(f"\0{item.name}\0{item.etag}".encode())
     return digest.hexdigest()[:32]
@@ -176,6 +182,7 @@ class Store:
                 palette.to_device(r.color),
                 n,
                 record.properties if record else {},
+                r.term_id,
             )
             for n, r in enumerate(rows, start=1)
         ]
