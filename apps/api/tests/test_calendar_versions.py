@@ -2,7 +2,8 @@
 
 The subscription feed answers 304 from the sources' versions without building anything, so a
 table a source reads but its `version` leaves out would keep a stale file in calendar apps with
-no error anywhere. This reads each registered source's SQL and checks it against its version's.
+no error anywhere. This reads each registered source's SQL and checks it against its version's,
+and that the database counts every write to each stamped table (core/changes.py).
 """
 
 import re
@@ -11,11 +12,10 @@ from typing import Any
 
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.dialects import sqlite
 
 from semestra.core.context import system_ctx
-from semestra.core.db import Base
 from semestra.modules.academics import service as academics
 from semestra.modules.lms.models import LmsCalendarEvent, LmsConnection, LmsCourseLink
 from semestra.modules.schedule.calendar import OccurrenceQuery, sources
@@ -30,7 +30,7 @@ NOT_STAMPED: dict[tuple[str, str], str] = {
         " its join on sync-enabled links"
     ),
 }
-_STAMPED = re.compile(r"max\(\"?(\w+)\"?\.updated_at\)", re.IGNORECASE)
+_STAMPED = re.compile(r"core_table_changes\.table_name = '(\w+)'")
 
 
 async def _seed(client: AsyncClient) -> tuple[str, str]:
@@ -118,7 +118,6 @@ async def test_every_source_version_covers_the_tables_it_reads(
         )
         await ctx.db.commit()
 
-    tables = Base.metadata.tables
     async with system_ctx(app.state, user.id) as ctx:
         frame = await academics.load_frame(ctx, pid)
         start = datetime(2025, 12, 1, tzinfo=UTC)
@@ -150,15 +149,32 @@ async def test_every_source_version_covers_the_tables_it_reads(
             read = {t for s in statements for t in _TABLE.findall(s)}
             stamped: set[str] = set()
             for part in version(ctx, q, frame):
-                stamped |= set(_STAMPED.findall(str(part.compile(dialect=sqlite.dialect()))))
+                sql = part.compile(dialect=sqlite.dialect(), compile_kwargs={"literal_binds": True})
+                stamped |= set(_STAMPED.findall(str(sql)))
             excused = {t for (source, t) in NOT_STAMPED if source == name}
             missing = read - stamped - excused
             assert not missing, f"{name} reads {sorted(missing)} without stamping them"
             # An exception the source no longer needs is removed, not left to excuse a later one.
             assert excused <= read - stamped, f"{name}: stale NOT_STAMPED {sorted(excused)}"
-            # A stamp sees changes only through `updated_at`, kept by `onupdate` on every ORM
-            # or Core write (not by text SQL or ON CONFLICT DO UPDATE).
+            # A stamp sees a table's changes through its change-count triggers (core/changes.py):
+            # without them, or after a migration rebuilt the table, the count stays put.
             for table in stamped:
-                column = tables[table].c.get("updated_at")
-                assert column is not None, table
-                assert column.onupdate is not None, table
+                triggers = (
+                    await ctx.db.execute(
+                        text(
+                            "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = :t"
+                        ),
+                        {"t": table},
+                    )
+                ).scalars()
+                counted = {
+                    op
+                    for sql in triggers
+                    for op in ("INSERT", "UPDATE", "DELETE")
+                    if f"AFTER {op} ON {table}" in sql and "core_table_changes" in sql
+                }
+                lacking = sorted({"INSERT", "UPDATE", "DELETE"} - counted)
+                assert not lacking, (
+                    f"{table} has no change-count trigger for {lacking}:"
+                    " add a migration that runs count_changes_sql"
+                )

@@ -86,11 +86,11 @@ def meetings_version(
     """The sections of the Program's terms, their meetings and the meetings' exceptions."""
     in_terms = ScheduleSection.term_id.in_([t.id for t in frame.terms])
     return [
-        stamp(ScheduleSection).where(ScheduleSection.user_id == ctx.user_id, in_terms),
-        stamp(ScheduleMeeting)
+        stamp(ctx, ScheduleSection).where(ScheduleSection.user_id == ctx.user_id, in_terms),
+        stamp(ctx, ScheduleMeeting)
         .join(ScheduleSection, ScheduleSection.id == ScheduleMeeting.section_id)
         .where(ScheduleMeeting.user_id == ctx.user_id, in_terms),
-        stamp(ScheduleMeetingException)
+        stamp(ctx, ScheduleMeetingException)
         .join(ScheduleMeeting, ScheduleMeeting.id == ScheduleMeetingException.meeting_id)
         .join(ScheduleSection, ScheduleSection.id == ScheduleMeeting.section_id)
         .where(ScheduleMeetingException.user_id == ctx.user_id, in_terms),
@@ -186,10 +186,10 @@ def events_version(
 ) -> list[Select[str]]:
     """The Program's one-off events and its event types (their colors)."""
     return [
-        stamp(ScheduleEvent).where(
+        stamp(ctx, ScheduleEvent).where(
             ScheduleEvent.user_id == ctx.user_id, ScheduleEvent.program_id == q.program_id
         ),
-        stamp(ScheduleEventType).where(
+        stamp(ctx, ScheduleEventType).where(
             ScheduleEventType.user_id == ctx.user_id, ScheduleEventType.program_id == q.program_id
         ),
     ]
