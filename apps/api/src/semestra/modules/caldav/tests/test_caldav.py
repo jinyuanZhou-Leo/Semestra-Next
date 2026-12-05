@@ -513,7 +513,7 @@ async def test_bad_requests(app: FastAPI, client: AsyncClient, user: UserHandle,
         b'<d:propfind xmlns:d="DAV:">&a;</d:propfind>'
     )
     assert (await device.request("PROPFIND", inbox, bomb)).status_code == 400
-    assert (await device.request("MKCALENDAR", "/caldav/lists/new/")).status_code == 403
+    assert (await device.request("MKCOL", "/caldav/lists/new/")).status_code == 403
     assert (await device.request("DELETE", inbox)).status_code == 403
     assert (
         await device.request("PROPFIND", "/caldav/lists/nope/", PROPFIND_ETAGS)
@@ -837,3 +837,172 @@ async def test_every_owned_property_moves_the_etag(
         assert after[0] != before[0], prop
         assert after[2] != before[2], prop
         before = after
+
+
+A = "{http://apple.com/ns/ical/}"
+
+
+def mkcalendar(name: str, color: str, component: str = "VTODO") -> bytes:
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<B:mkcalendar xmlns:B="urn:ietf:params:xml:ns:caldav">
+  <A:set xmlns:A="DAV:"><A:prop>
+    <D:calendar-order xmlns:D="http://apple.com/ns/ical/">3</D:calendar-order>
+    <B:supported-calendar-component-set>
+      <B:comp name="{component}"/>
+    </B:supported-calendar-component-set>
+    <D:calendar-color xmlns:D="http://apple.com/ns/ical/">{color}</D:calendar-color>
+    <A:displayname>{name}</A:displayname>
+  </A:prop></A:set>
+</B:mkcalendar>""".encode()
+
+
+def proppatch(*props: str, remove: tuple[str, ...] = ()) -> bytes:
+    removing = f"<A:remove><A:prop>{''.join(remove)}</A:prop></A:remove>" if remove else ""
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<A:propertyupdate xmlns:A="DAV:" xmlns:D="http://apple.com/ns/ical/">
+  <A:set><A:prop>{"".join(props)}</A:prop></A:set>{removing}
+</A:propertyupdate>""".encode()
+
+
+def statuses(r: Any) -> dict[str, int]:
+    assert r.status_code == 207, r.text
+    out: dict[str, int] = {}
+    for stat in SafeET.fromstring(r.content).iter(f"{D}propstat"):
+        code = int(str(stat.findtext(f"{D}status")).split()[1])
+        prop = stat.find(f"{D}prop")
+        assert prop is not None
+        out.update(dict.fromkeys((p.tag for p in prop), code))
+    return out
+
+
+async def task_lists(client: AsyncClient, pid: str) -> dict[str, dict[str, Any]]:
+    page = await call(client, "GET", f"/programs/{pid}/task-lists")
+    return {x["name"]: x for x in page["items"]}
+
+
+async def list_props(device: Device, href: str) -> dict[str, str | None]:
+    body = (
+        b'<d:propfind xmlns:d="DAV:" xmlns:a="http://apple.com/ns/ical/"><d:prop>'
+        b"<d:displayname/><a:calendar-color/><a:calendar-order/></d:prop></d:propfind>"
+    )
+    root = await device.propfind(href, body, depth="0")
+    prop = root.find(f"{D}response/{D}propstat/{D}prop")
+    assert prop is not None
+    return {p.tag: p.text for p in prop}
+
+
+async def test_lists_made_and_changed_on_the_device(
+    app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None
+):
+    """Reminders makes a list with MKCALENDAR at a path it chooses, renames and recolors lists
+    with PROPPATCH, and keeps properties Semestra has no field for (M05 §11)."""
+    s = await setup(client)
+    pid = s["program"]
+    device = await connect(app, client, pid)
+    other = await connect(app, client, pid)
+
+    href = "/caldav/lists/2B13B9B9-1229-4714-9E2C-BC635F6FE906/"
+    r = await device.request("MKCALENDAR", href, mkcalendar("Groceries", "#1E59CDFF"))
+    assert r.status_code == 201, r.text
+    # A Program-wide list in a palette color; the device finds it where it made it.
+    made = await task_lists(client, pid)
+    assert (made["Groceries"]["term_id"], made["Groceries"]["color"]) == (None, "subject-8")
+    assert (await other.lists())["Groceries"]["href"] == href
+    assert await list_props(other, href) == {
+        f"{D}displayname": "Groceries",
+        f"{A}calendar-color": "#1e59cd",
+        f"{A}calendar-order": "2",  # asked for 3: after Errands, the last Program-wide list
+    }
+    r = await device.request("PUT", f"{href}milk.ics", vtodo("milk-1", "Milk"))
+    assert r.status_code == 201
+    assert (await tasks(client, pid))["Milk"]["list_id"] == made["Groceries"]["id"]
+    assert (
+        await device.request("MKCALENDAR", href, mkcalendar("Again", "#000000"))
+    ).status_code == 405
+    taken = await device.request("MKCALENDAR", "/caldav/lists/X/", mkcalendar("Errands", "#000000"))
+    assert taken.status_code == 409
+    events = await device.request(
+        "MKCALENDAR", "/caldav/lists/Y/", mkcalendar("Cal", "#000000", "VEVENT")
+    )
+    assert events.status_code == 403
+
+    # Renaming and recoloring a list changes it in Semestra.
+    errands = (await device.lists())["Errands"]["href"]
+    r = await device.request(
+        "PROPPATCH",
+        errands,
+        proppatch(
+            "<A:displayname>Chores</A:displayname>",
+            "<D:calendar-color>#FF2968FF</D:calendar-color>",
+        ),
+    )
+    assert statuses(r) == {f"{D}displayname": 200, f"{A}calendar-color": 200}
+    row = (await task_lists(client, pid))["Chores"]
+    assert (row["id"], row["color"]) == (s["errands"], "#ff2968")
+
+    # All or nothing: a taken name fails the request and leaves the color.
+    r = await device.request(
+        "PROPPATCH",
+        errands,
+        proppatch(
+            "<A:displayname>Groceries</A:displayname>",
+            "<D:calendar-color>#000000</D:calendar-color>",
+        ),
+    )
+    assert statuses(r) == {f"{D}displayname": 409, f"{A}calendar-color": 424}
+    assert (await task_lists(client, pid))["Chores"]["color"] == "#ff2968"
+
+    # Moving a list on the device moves it in the app, and the app's order reaches devices.
+    r = await device.request("PROPPATCH", href, proppatch("<D:calendar-order>1</D:calendar-order>"))
+    assert statuses(r) == {f"{A}calendar-order": 200}
+    assert list(await task_lists(client, pid)) == ["Groceries", "Chores"]
+    assert list(await other.lists()) == ["Inbox", "Groceries", "Chores"]
+    await call(
+        client,
+        "PUT",
+        f"/programs/{pid}/task-list-order",
+        json={"list_ids": [s["errands"], made["Groceries"]["id"]]},
+    )
+    assert (await list_props(other, href))[f"{A}calendar-order"] == "2"
+
+    # The inbox keeps its name and its place; its color is kept for every device.
+    inbox = (await device.lists())["Inbox"]["href"]
+    before = (await other.lists())["Inbox"]["ctag"]
+    r = await device.request("PROPPATCH", inbox, proppatch("<A:displayname>Mine</A:displayname>"))
+    assert statuses(r) == {f"{D}displayname": 403}
+    r = await device.request(
+        "PROPPATCH",
+        inbox,
+        proppatch(
+            "<D:calendar-color>#34C759FF</D:calendar-color>",
+            "<D:calendar-order>7</D:calendar-order>",
+        ),
+    )
+    assert statuses(r) == {f"{A}calendar-color": 424, f"{A}calendar-order": 403}
+    r = await device.request(
+        "PROPPATCH",
+        inbox,
+        proppatch(
+            "<D:calendar-color>#34C759FF</D:calendar-color>",
+            "<D:calendar-order>0</D:calendar-order>",
+        ),
+    )
+    assert statuses(r) == {f"{A}calendar-color": 200, f"{A}calendar-order": 200}
+    assert await list_props(other, inbox) == {
+        f"{D}displayname": "Inbox",
+        f"{A}calendar-color": "#34C759FF",
+        f"{A}calendar-order": "0",
+    }
+    # What the calendar shows is in its ctag, so devices read it again.
+    assert (await other.lists())["Inbox"]["ctag"] != before
+    r = await device.request("PROPPATCH", inbox, proppatch(remove=("<D:calendar-color/>",)))
+    assert statuses(r) == {f"{A}calendar-color": 200}
+    assert f"{A}calendar-color" not in await list_props(other, inbox)
+    r = await device.request("PROPPATCH", inbox, proppatch("<A:resourcetype/>"))
+    assert statuses(r) == {f"{D}resourcetype": 403}
+
+    # Removing a list removes its tasks; the inbox stays.
+    assert (await device.request("DELETE", href)).status_code == 204
+    assert list(await task_lists(client, pid)) == ["Chores"]
+    assert "Milk" not in await tasks(client, pid)
+    assert list(await other.lists()) == ["Inbox", "Chores"]

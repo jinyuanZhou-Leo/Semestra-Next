@@ -1,7 +1,7 @@
 """M13: device connections and their per-task CalDAV state belong to this server (passwords,
-names a device chose), so they are removed with the account but not exported."""
+names a device chose, properties it set), so they are removed with the account but not exported."""
 
-from semestra.modules.caldav.models import CaldavConnection, CaldavItem
+from semestra.modules.caldav.models import CaldavCollection, CaldavConnection, CaldavItem
 from semestra.modules.portability import Table, table_adapter
 
 ADAPTER = table_adapter(
@@ -11,5 +11,6 @@ ADAPTER = table_adapter(
     tables=(
         Table(CaldavConnection, "connections", exported=False),
         Table(CaldavItem, "items", exported=False),
+        Table(CaldavCollection, "collections", exported=False),
     ),
 )

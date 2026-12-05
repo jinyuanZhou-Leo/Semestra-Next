@@ -18,7 +18,7 @@ import hashlib
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 from functools import cached_property
 from zoneinfo import ZoneInfo
@@ -33,8 +33,8 @@ from semestra.modules.academics import rules as academic_rules
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram
 from semestra.modules.academics.schemas import Course
-from semestra.modules.caldav import vtodo
-from semestra.modules.caldav.models import CaldavItem
+from semestra.modules.caldav import palette, vtodo
+from semestra.modules.caldav.models import CaldavCollection, CaldavItem
 from semestra.modules.grading.schemas import AssessmentUpdateInput
 from semestra.modules.grading.service import assessments as grading
 from semestra.modules.tasks import rules
@@ -57,11 +57,18 @@ class Forbidden(Exception):
 
 @dataclass(frozen=True)
 class Collection:
+    """A calendar: the inbox (`list_id` empty) or a list. `color` is how the device sees it
+    (`#rrggbb`); `order` its place among the calendars (`calendar-order`, the inbox 0, a term's
+    lists before the Program-wide ones, as in the app); `term_id` the term of a term's list;
+    `properties` the dead properties devices set on it (`CaldavCollection`)."""
+
     key: str
     name: str
     list_id: str | None
     color: str | None
     order: int
+    properties: dict[str, str] = field(default_factory=lambda: {})
+    term_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,8 +114,11 @@ class Item:
 
 def ctag(collection: Collection, items: list[Item]) -> str:
     """Changes whenever a member is added, removed or changed (CalendarServer `getctag`). From
-    the members' names and ETags, so no member is rendered for it."""
-    digest = hashlib.sha256(f"{collection.name}\0{collection.color}".encode())
+    the members' names and ETags, so no member is rendered for it; and from what PROPFIND shows of
+    the calendar itself (name, color, order, the properties devices set)."""
+    props = sorted(collection.properties.items())
+    calendar = [collection.name, collection.color, collection.order, props]
+    digest = hashlib.sha256(json.dumps(calendar).encode())
     for item in sorted(items, key=lambda i: i.name):
         digest.update(f"\0{item.name}\0{item.etag}".encode())
     return digest.hexdigest()[:32]
@@ -134,9 +144,27 @@ class Store:
 
     # --- collections ----------------------------------------------------------------------
 
+    async def records(self) -> list[CaldavCollection]:
+        """What devices stored about this Program's calendars (`CaldavCollection`)."""
+        rows = await self.ctx.db.scalars(
+            select(CaldavCollection).where(
+                CaldavCollection.user_id == self.ctx.user_id,
+                CaldavCollection.program_id == self.program.id,
+            )
+        )
+        return list(rows)
+
     async def collections(self) -> list[Collection]:
         term_id = await self.term_id()
-        inbox = Collection(INBOX, INBOX_NAMES.get(self.ctx.locale, "Inbox"), None, None, 0)
+        records = {r.list_id: r for r in await self.records()}
+        inbox = Collection(
+            INBOX,
+            INBOX_NAMES.get(self.ctx.locale, "Inbox"),
+            None,
+            None,
+            0,
+            records[None].properties if None in records else {},
+        )
         rows = await self.ctx.db.scalars(
             select(TasksList)
             .where(
@@ -147,7 +175,16 @@ class Store:
             .order_by(TasksList.term_id.is_(None), TasksList.position, TasksList.created_at)
         )
         lists = [
-            Collection(r.id, r.name, r.id, _hex(r.color), n) for n, r in enumerate(rows, start=1)
+            Collection(
+                record.key if (record := records.get(r.id)) else r.id,
+                r.name,
+                r.id,
+                palette.to_device(r.color),
+                n,
+                record.properties if record else {},
+                r.term_id,
+            )
+            for n, r in enumerate(rows, start=1)
         ]
         return [inbox, *lists]
 
@@ -483,13 +520,6 @@ def course_for_title(title: str, courses: Sequence[Course]) -> str | None:
         if len(started) == 1:
             return started[0]
     return None
-
-
-_HEX = re.compile(r"#[0-9a-fA-F]{6}")
-
-
-def _hex(color: str | None) -> str | None:
-    return color if color and _HEX.fullmatch(color) else None
 
 
 def _tags(header: str) -> set[str]:

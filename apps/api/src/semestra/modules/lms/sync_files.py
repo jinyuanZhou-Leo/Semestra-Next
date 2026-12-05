@@ -107,15 +107,23 @@ async def _create(
     )
 
 
-async def _follow(ctx: Ctx, m: Material, mat: LmsMaterial, row: FilesItem) -> bool:
+def _title(m: Material, mat: LmsMaterial, row: FilesItem) -> tuple[str | None, bool]:
+    """The platform's title for the item while its name here is the one the sync gave (None once
+    the user renamed it), and whether the item is named anew: when its name here would change
+    (not on every new spelling of the title), which also mends a name an older sync cut at a
+    slash."""
+    title = None if row.display_name != mat.name else m.title
+    return title, title is not None and sources.name_from_source(title) not in ("", mat.name)
+
+
+async def _follow(
+    ctx: Ctx, m: Material, mat: LmsMaterial, row: FilesItem, reread: set[str]
+) -> bool:
     """The item follows the platform's, except where the user changed it: a new name unless
     they renamed it, new contents (read again only when the bytes changed, not on a rename; a
     local copy is let go until stored again). True when the contents changed. `mat.name` is
     what the sync named it: the user's own name never takes its place, so it stays theirs."""
-    title = None if row.display_name != mat.name else m.title
-    # Named anew when its name here would change (not on every new spelling of the title): also
-    # mends a name an older sync cut at a slash.
-    retitled = title is not None and sources.name_from_source(title) not in ("", mat.name)
+    title, retitled = _title(m, mat, row)
     changed = sources.source_changed(row, m.version)
     if m.kind == "link":
         if changed or retitled:
@@ -135,11 +143,11 @@ async def _follow(ctx: Ctx, m: Material, mat: LmsMaterial, row: FilesItem) -> bo
         )
     elif retitled and title is not None:
         await sources.rename_synced(ctx, row, title)
-    if not changed:
+    if not changed and row.id in reread:
         # Read again when M07's reader changed since (a page's formulas) or its scanned pages
         # waited out the monthly AI limit (`Found.reread` had the platform read it this round);
         # not a change of the platform's, so not told as one.
-        await sources.read_again_if_due(ctx, row)
+        await sources.retry_synced(ctx, row)
     if title is not None:
         mat.name = row.display_name  # as named now (made unique in its folder)
     if m.modified_at is not None and row.source_modified_at != m.modified_at:
@@ -234,6 +242,8 @@ class _Batch:
     auto_index: Shared[bool]
     settled: bool
     now: datetime
+    # The followed items to read again this round (`Found.reread`), checked again under the lock.
+    reread: set[str]
 
 
 async def _write(ctx: Ctx, r: _Run) -> bool:
@@ -267,6 +277,9 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
         # What came in before the course settled is not news.
         settled=link.materials_settled_at is not None,
         now=ctx.now,
+        reread=await sources.items_to_read_again(
+            ctx, [row for item_id, row in rows.items() if item_id in found.reread]
+        ),
     )
 
     # Which material each followed item is, and those the platform gave this round.
@@ -294,6 +307,12 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
             if added == BATCH:
                 return True
             added += 1
+        if mat is not None and _unchanged(w, m, mat):
+            # `_found` would only note what the run saw (`_keep`): it cannot fail, so it needs
+            # no savepoint of its own.
+            _keep(w, m, mat)
+            _done(ctx, w, key, True)
+            continue
         created = dropped = notice = None
         async with one_item(ctx, link, result, m.kind, m.external_id, m.title) as item:
             created, dropped, notice = await _found(ctx, w, m, mat)
@@ -325,19 +344,29 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
     # Files read again, local copies: each with its material.
     store = cfg.store == "local"
     room = await sources.room(ctx)
+    in_line: list[FilesItem] = []
     for item_id, row in rows.items():
         key = keys[item_id]
         if item_id in left or key in r.failed:  # a failed one's objects went back expired
             continue
+        retry = _retry_due(row, w.now)
+        copy = _copy_due(row, w.now)
+        if copy and sources.copy_in_line(row, store, release=row.id in there):
+            in_line.append(row)  # its queued copies are dropped with the others below
+            copy = False
+        if not retry and not copy:
+            continue
         before = room.left
         async with one_item(ctx, link, result, *key, row.display_name) as item:
-            if _retry_due(row, w.now):
+            if retry:
                 await sources.retry_synced(ctx, row)
-            if _copy_due(row, w.now):
+            if copy:
                 await sources.apply_copies(ctx, [row], store, release=row.id in there, room=room)
         if not item.ok:
             r.failed.add(key)
             room.left = before  # its copy went back: so does the room it took
+    # The rest are in line with the setting: only copies queued before for them are dropped.
+    await sources.drop_queued_copies(ctx, in_line, store)
     if not w.settled and not r.sync_round.out_of_budget:
         link.materials_settled_at = w.now
     await ctx.db.flush()
@@ -351,6 +380,31 @@ def _done(ctx: Ctx, w: _Batch, key: Key, ok: bool) -> None:
     w.r.failed.add(key)
     # The folders it made went back with it: read again for the materials after it.
     w.places = SourceFolders(ctx, w.r.link.course_id, "lms", w.r.b.provider.display_name)
+
+
+def _unchanged(w: _Batch, m: Material, mat: LmsMaterial) -> bool:
+    """A followed item the platform has as before: the same version and title, not to be read
+    again, its folders' names already followed this round. Then all `_found` does is note what
+    the run saw (`_keep`)."""
+    if m.is_list or mat.state != "synced":
+        return False
+    row = w.rows.get(mat.item_id or "")
+    return (
+        row is not None
+        and not sources.source_changed(row, m.version)
+        and not _title(m, mat, row)[1]
+        and row.id not in w.reread
+        and w.places.names_followed(m.start)
+    )
+
+
+def _keep(w: _Batch, m: Material, mat: LmsMaterial) -> None:
+    """What `_found` does for an unchanged followed item (`_unchanged`)."""
+    row = w.rows[mat.item_id or ""]
+    enter(mat, "appeared", w.now)  # kept
+    if m.modified_at is not None and row.source_modified_at != m.modified_at:
+        row.source_modified_at = m.modified_at
+    _seen(mat, m)
 
 
 async def _found(
@@ -373,10 +427,13 @@ async def _found(
         if row is not None:  # a page that has become a list of links
             await sources.purge_items(ctx, [row])
         return None, row, None
+    if mat is not None and _unchanged(w, m, mat):
+        _keep(w, m, mat)
+        return None, None, None
     if mat is not None and mat.state in ("synced", "dismissed"):
         enter(mat, "appeared", now)  # kept
         if row is not None:
-            if await _follow(ctx, m, mat, row) and w.settled:
+            if await _follow(ctx, m, mat, row, w.reread) and w.settled:
                 note(mat, "updated", now)
             await w.places.follow_names(m.start)
         _seen(mat, m)  # a dismissed one: what it links to is known without reading it every run
