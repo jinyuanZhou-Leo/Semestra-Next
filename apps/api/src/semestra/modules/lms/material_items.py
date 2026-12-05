@@ -202,29 +202,27 @@ async def on_unlinking(ctx: Ctx, event: Event) -> None:
 
 @events.subscribe("files.item.deleting", in_transaction=True)
 async def on_item_deleting(ctx: Ctx, event: Event) -> None:
-    """A followed item is being deleted, in this transaction. The sync's own deletes move the
+    """Followed items are being deleted, in this transaction. The sync's own deletes move the
     material on first, so one still `synced` is the user's: it is not brought back
     (`dismissed`), and the status panel lists it under the removed materials at once, where it
     can be restored."""
-    item_id = event.data.get("item_id")
-    if event.data.get("source_kind") != "lms" or not isinstance(item_id, str):
+    if event.data.get("source_kind") != "lms":
         return
     found = (
         await ctx.db.execute(
-            select(LmsMaterial, LmsCourseLink)
+            select(LmsMaterial, LmsCourseLink.program_id)
             .join(LmsCourseLink, LmsCourseLink.id == LmsMaterial.link_id)
             .where(
                 LmsMaterial.user_id == ctx.user_id,
-                LmsMaterial.item_id == item_id,
+                LmsMaterial.item_id.in_(event.data["item_ids"]),
                 LmsMaterial.state == "synced",
             )
         )
-    ).one_or_none()
-    if found is None:
-        return
-    mat, link = found
-    enter(mat, "deleted", ctx.now)
-    await events.publish(ctx, UPDATED, {"program_id": link.program_id})
+    ).all()
+    for mat, _ in found:
+        enter(mat, "deleted", ctx.now)
+    for program_id in {program_id for _, program_id in found}:
+        await events.publish(ctx, UPDATED, {"program_id": program_id})
 
 
 async def _restorable(ctx: Ctx, link: LmsCourseLink) -> bool:

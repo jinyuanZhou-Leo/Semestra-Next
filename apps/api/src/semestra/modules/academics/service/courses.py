@@ -27,7 +27,7 @@ from semestra.modules.academics.schemas import (
     TermUsage,
 )
 from semestra.modules.academics.service.common import (
-    announce_course_deleting,
+    announce_courses_deleting,
     announce_terms_removing,
     apply_fields,
     course_links,
@@ -397,8 +397,6 @@ async def add_course_terms(ctx: Ctx, course_id: str, term_ids: Sequence[str]) ->
 
 async def delete_course(ctx: Ctx, course_id: str) -> None:
     course = await get_course_row(ctx, course_id)
-    order = [t.id for t in await program_terms(ctx, course.program_id)]
-    links = await course_links(ctx, [course.id])
-    await announce_course_deleting(ctx, course.id, course.program_id, links.get(course.id), order)
+    await announce_courses_deleting(ctx, course.program_id, [course.id])
     await ctx.db.delete(course)
     await ctx.db.flush()

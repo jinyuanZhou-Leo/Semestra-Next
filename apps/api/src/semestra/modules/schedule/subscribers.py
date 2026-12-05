@@ -13,12 +13,12 @@ async def on_program_created(ctx: Ctx, event: Event) -> None:
 
 @events.subscribe("academics.course.deleting", in_transaction=True)
 async def on_course_deleting(ctx: Ctx, event: Event) -> None:
-    await cleanup.delete_for_course(ctx, event.data["course_id"], event.data["program_id"])
+    await cleanup.delete_for_courses(ctx, event.data["course_ids"])
 
 
 @events.subscribe("academics.term.deleting", in_transaction=True)
 async def on_term_deleting(ctx: Ctx, event: Event) -> None:
-    await cleanup.delete_for_term(ctx, event.data["term_id"], event.data["program_id"])
+    await cleanup.delete_for_terms(ctx, event.data["term_ids"])
 
 
 @events.subscribe("academics.program.deleting", in_transaction=True)

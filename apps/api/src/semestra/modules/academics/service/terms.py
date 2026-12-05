@@ -28,7 +28,7 @@ from semestra.modules.academics.schemas import (
     TermUsage,
 )
 from semestra.modules.academics.service.common import (
-    announce_course_deleting,
+    announce_courses_deleting,
     announce_terms_removing,
     course_links,
     get_course_row,
@@ -183,9 +183,8 @@ async def delete_term(ctx: Ctx, term_id: str) -> TermDeleteResult:
     term = await get_term_row(ctx, term_id)
     only, kept = await term_course_split(ctx, term)
     order = [t.id for t in await program_terms(ctx, term.program_id)]
-    links = await course_links(ctx, [*only, *kept])
-    for course_id in only:
-        await announce_course_deleting(ctx, course_id, term.program_id, links.get(course_id), order)
+    links = await course_links(ctx, kept)
+    await announce_courses_deleting(ctx, term.program_id, only)
     for course_id in kept:
         remaining = links.get(course_id, set()) - {term.id}
         term_ids = [t for t in order if t in remaining]
@@ -201,7 +200,7 @@ async def delete_term(ctx: Ctx, term_id: str) -> TermDeleteResult:
                 "removed": [term.id],
             },
         )
-    data = {"term_id": term.id, "program_id": term.program_id}
+    data = {"term_ids": [term.id], "program_id": term.program_id}
     await events.publish_in_transaction(ctx, "academics.term.deleting", data)
     if only:
         await ctx.db.execute(delete(AcademicsCourse).where(AcademicsCourse.id.in_(only)))

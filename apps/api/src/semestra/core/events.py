@@ -1,6 +1,6 @@
 """Domain events (M00 §3.8).
 
-`await events.publish(ctx, "academics.course.deleted", {"course_id": ...})` queues the event on
+`await events.publish(ctx, "academics.course.deleted", {"course_ids": [...]})` queues the event on
 the ctx; it is dispatched only after the transaction commits (`run_after_commit`), in a
 background task so the response does not wait for it (`drain` waits, e.g. at shutdown). Dispatch
 runs every subscriber in its own system ctx and transaction, so one failing subscriber cannot

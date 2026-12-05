@@ -9,11 +9,9 @@ from semestra.modules.files.jobs import ReindexPayload
 
 @events.subscribe("academics.course.deleting", in_transaction=True)
 async def on_course_deleting(ctx: Ctx, event: Event) -> None:
-    """The course's files, folders and index entries go with it, in the same transaction;
+    """The courses' files, folders and index entries go with them, in the same transaction;
     stored objects are removed after it commits."""
-    course_id = event.data.get("course_id")
-    if isinstance(course_id, str):
-        await service.purge_course(ctx, course_id)
+    await service.purge_courses(ctx, event.data["course_ids"])
 
 
 @events.subscribe("ai.assignment.updated")
