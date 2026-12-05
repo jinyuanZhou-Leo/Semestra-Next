@@ -1,7 +1,7 @@
 """caldav: lists devices made and the properties they set
 
 Revision ID: 0105
-Revises: 0102
+Revises: 0103
 Create Date: 2026-12-05 18:12:20.282454
 
 """
@@ -15,7 +15,7 @@ import semestra.core.db  # noqa: F401
 
 # revision identifiers, used by Alembic.
 revision: str = "0105"
-down_revision: str | Sequence[str] | None = "0102"
+down_revision: str | Sequence[str] | None = "0103"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
