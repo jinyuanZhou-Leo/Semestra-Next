@@ -1861,3 +1861,84 @@ async def test_course_items_say_how_many_terms_and_a_patch_saves_it_with_the_ter
     assert done["failed"] == 0
     patched = await api.call("GET", f"/courses/{existing['id']}")
     assert (patched["term_ids"], patched["planned_terms"]) == ([term_id], 2)
+
+
+async def test_one_failing_item_of_a_batch_fails_alone(api: Api):
+    """Events are written in one call; when it fails, each is written on its own and only the
+    failing one keeps an error (M08 §5)."""
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    data = ics(
+        *(
+            vevent(uid=f":d{k}", summary=f":Deadline {k}", dtstart=f";VALUE=DATE:2026020{k}")
+            for k in (2, 3, 4)
+        )
+    )
+    upload = await api.upload("dates.ics", data, "text/calendar")
+    session = await api.create(
+        program_id, source_kind="ics", target={"kind": "term", "term_id": term_id},
+        upload_ids=[upload],
+    )  # fmt: skip
+    broken = by_type(session, "event")[1]
+    await api.call(
+        "PATCH", f"/imports/{session['id']}/items/{broken['id']}", json={"data": {"date": None}}
+    )
+    done = await api.commit(session["id"])
+    assert (done["created"], done["failed"]) == (2, 1)
+    failed = next(i for i in done["session"]["items"] if i["id"] == broken["id"])
+    assert failed["result"]["error_code"] == "import.date_unresolved"
+    events = await api.call(
+        "GET", f"/programs/{program_id}/events", params={"start": "2026-02-01", "end": "2026-03-01"}
+    )
+    assert sorted(e["title"] for e in events["items"]) == ["Deadline 2", "Deadline 4"]
+
+
+async def test_a_failing_item_does_not_take_the_category_its_batch_made(app: FastAPI, api: Api):
+    """Assessments of a new course share a category the commit makes (`key:quiz`). When one
+    of them fails, the batch is taken back and the rest are written one by one: they make the
+    category again rather than use the one taken back (M08 §5)."""
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    me = await api.call("GET", "/account/me")
+    async with system_ctx(app.state, me["id"]) as ctx:
+        ctx.actor = "agent"
+        created = await registry.invoke(
+            ctx,
+            "imports.session.create",
+            {"program_id": program_id, "source_kind": "agent",
+             "target": {"kind": "term", "term_id": term_id}},
+            "agent",
+        )  # fmt: skip
+        assert isinstance(created, dict)
+        session_id = created["id"]
+        quizzes = [
+            {"type": "assessment", "data": {"course_ref": "item:c", "title": f"Quiz {k}",
+                                             "weight": 10, "category_ref": "key:quiz"}}
+            for k in range(3)
+        ]  # fmt: skip
+        # Points without what they are out of: refused when written.
+        quizzes[1]["data"]["points_earned"] = 5
+        await registry.invoke(
+            ctx,
+            "imports.item.add_many",
+            {"session_id": session_id, "items": [
+                {"key": "c", "type": "course", "data": {"title": "Linear Algebra",
+                                                          "code": "MAT188H1"}},
+                *quizzes,
+            ]},
+            "agent",
+        )  # fmt: skip
+        await ctx.db.commit()
+
+    done = await api.commit(session_id)
+    errors = sorted(
+        (i["data"]["title"], (i["result"] or {}).get("error_code"))
+        for i in done["session"]["items"]
+        if i["type"] == "assessment"
+    )
+    assert errors == [
+        ("Quiz 0", None),
+        ("Quiz 1", "grading.points_invalid"),
+        ("Quiz 2", None),
+    ]
+    assert (done["created"], done["failed"]) == (3, 1)
