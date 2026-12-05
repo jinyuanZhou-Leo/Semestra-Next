@@ -29,9 +29,7 @@ from semestra.modules.lms.tests.conftest import FakeProvider
 from semestra.testing import Clock, MakeUser
 
 # label → the plan item (reviews/2026-12-05-后端提速方案.md) that makes it a fixed count.
-GROWS: dict[str, str] = {
-    "GET /programs/{program}/lms/sync": "3.3: settings resolved per course",
-}
+GROWS: dict[str, str] = {}
 
 # Requests that need something this account does not make (a Sem conversation needs a model).
 NOT_MEASURED = {"GET /agent/sessions/{session}"}
