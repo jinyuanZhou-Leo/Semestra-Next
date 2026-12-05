@@ -9,6 +9,7 @@ here.
 from semestra.modules.academics.service.common import (
     columns,
     course_ids_active_since,
+    course_links,
     courses_by_id,
     default_program_id,
     get_course_row,
@@ -19,6 +20,7 @@ from semestra.modules.academics.service.common import (
     program_rows,
     program_terms,
     program_today,
+    terms_by_id,
 )
 from semestra.modules.academics.service.courses import (
     add_course_terms,
@@ -79,6 +81,7 @@ __all__ = [
     "calendar_info",
     "columns",
     "course_ids_active_since",
+    "course_links",
     "course_out",
     "course_with_terms",
     "courses_by_id",
@@ -122,6 +125,7 @@ __all__ = [
     "term_usage",
     "term_usage_kinds",
     "term_week_of",
+    "terms_by_id",
     "update_course",
     "update_program",
     "update_term",
