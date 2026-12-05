@@ -49,7 +49,7 @@ def _board_url(instance: instances.CardInstance, program_id: str) -> str:
 async def _plan(
     ctx: Ctx, programs: Sequence[AcademicsProgram], since: datetime, end: datetime
 ) -> list[reminders.Planned]:
-    if not await plugins.is_installed(ctx, PLUGIN_ID):
+    if not await ctx.run(plugins.is_installed, PLUGIN_ID):
         return []
     wanted = {p.id: p for p in programs}
     planned: list[reminders.Planned] = []
@@ -84,7 +84,7 @@ async def _plan(
 
 
 async def _message(ctx: Ctx, row: NotificationsReminder) -> Message | None:
-    if not await plugins.is_installed(ctx, PLUGIN_ID):
+    if not await ctx.run(plugins.is_installed, PLUGIN_ID):
         return None
     try:
         instance = await instances.get_card_instance(

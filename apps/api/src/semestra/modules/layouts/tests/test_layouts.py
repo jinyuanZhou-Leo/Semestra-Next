@@ -394,17 +394,17 @@ async def test_card_instances_for_other_modules(app: FastAPI, api: Api, user: Us
     _, _, course_id = await api.scopes()
     note = (await api.board("course", course_id))["cards"][1]
     async with system_ctx(app.state, user.id) as ctx:
-        found = await get_card_instance(ctx, note["instance_id"])
+        found = await ctx.run(get_card_instance, note["instance_id"])
         assert (found.card_id, found.scope_type, found.scope_id) == (
             "notes.note",
             "course",
             course_id,
         )
-        assert [i.instance_id for i in await list_card_instances(ctx, "notes.note")] == [
+        assert [i.instance_id for i in await ctx.run(list_card_instances, "notes.note")] == [
             note["instance_id"]
         ]
         with pytest.raises(AppError):
-            await get_card_instance(ctx, "missing")
+            await ctx.run(get_card_instance, "missing")
 
 
 async def test_agent_surface(app: FastAPI, user: UserHandle):
