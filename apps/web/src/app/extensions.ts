@@ -48,7 +48,12 @@ export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }
 }
 
 /** `preloadable` for a component a file exports by name: `preloadableNamed(() => import('./Dialog'), 'Dialog')`. */
-export function preloadableNamed<M, K extends keyof M>(
+/** The names of a module's function components: `preloadableNamed` accepts no other export. */
+type ComponentExports<M> = {
+  [K in keyof M]: M[K] extends (props: never) => ReactNode ? K : never
+}[keyof M]
+
+export function preloadableNamed<M, K extends ComponentExports<M>>(
   load: () => Promise<M>,
   name: K,
 ): M[K] extends (props: infer P) => ReactNode ? Preloadable<P> : never {

@@ -176,6 +176,10 @@ const lines = await walk(lineRoots, {
       : [],
 })
 
+// Only these routes: the Program layout, `$page`, and a term's or course's page and overview. They
+// are what a phone loads for any address under a Program. The other routes (academics, terms/new,
+// assistant, settings) are desktop screens a phone shows only as "open on a computer", and they do
+// import the shell's parts on purpose, so they stay out of this check.
 // The Program, term and course routes serve phones and desktops. A phone downloads a route's
 // code before it shows its own shell, so the desktop shell, the card boards and the scope views
 // must stay out of what the routes import statically: they load with `preloadable()`, on desktop

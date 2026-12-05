@@ -4,7 +4,7 @@ import {
   academicsTermListOptions,
 } from '@semestra/api-client/react-query'
 import { Outlet, createFileRoute } from '@tanstack/react-router'
-import { useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import { preload, preloadable, preloadableNamed } from '@/app/extensions'
 import { navOptions } from '@/app/host/nav-options'
 import { isPhone, usePhone } from '@/app/mobile/phone'
@@ -62,10 +62,18 @@ function ProgramLayout() {
     if (loaded && active !== programId) update({ active_program_id: programId })
   }, [loaded, active, programId, update])
   // The phone shell shows the open page itself, without the desktop route components.
-  if (phone) return <MobileShell programId={programId} />
+  // The loader loads the shell of this device only. Across the breakpoint (a window resized, a
+  // phone turned) the other one loads here and the page is blank until it has: rare, and a shell
+  // is never shown half-built.
   return (
-    <AppShell programId={programId}>
-      <Outlet />
-    </AppShell>
+    <Suspense fallback={null}>
+      {phone ? (
+        <MobileShell programId={programId} />
+      ) : (
+        <AppShell programId={programId}>
+          <Outlet />
+        </AppShell>
+      )}
+    </Suspense>
   )
 }

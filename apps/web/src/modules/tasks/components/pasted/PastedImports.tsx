@@ -1,9 +1,20 @@
-import { Suspense, useState } from 'react'
-import { preloadable } from '@/app/extensions'
+import { Suspense, useEffect, useState } from 'react'
+import { preload, preloadable } from '@/app/extensions'
 import { isPastedText, pastedCard, pastedInScope, type PastedScope } from '@/modules/imports/pasted'
 import { startingInScope, useStartingPastes } from '@/modules/imports/starting-paste'
 import { useUnfinishedImports } from '@/modules/imports/unfinished'
 import type { Shared } from './PastedBlocks'
+
+// The review UI (and what it opens: the source preview) loads only once something was pasted.
+const PastedView = preloadable(() => import('./PastedView'))
+let viewLoaded = false
+
+/** Starts loading the blocks; whoever can start a paste (the new to-do row) calls it ahead. */
+export function preloadPastedView(): Promise<void> {
+  return preload(PastedView).then(() => {
+    viewLoaded = true
+  })
+}
 
 /**
  * Text pasted into a new to-do, read for its dates and reviewed where it was pasted (M05 §5.1,
@@ -43,18 +54,22 @@ export function usePastedImports({
   if (added.length > 0) setShown([...shown, ...added])
   const [closed, setClosed] = useState<readonly string[]>([])
   const ids = [...shown, ...added].filter((id) => !closed.includes(id))
+  // The blocks show once their code is here, so they appear whole and do not push the rows below
+  // down a moment later; the new to-do row loads it before anything can be pasted.
+  const [ready, setReady] = useState(viewLoaded)
+  const wanted = ids.length > 0 || starting.length > 0
+  useEffect(() => {
+    if (wanted && !ready) void preloadPastedView().then(() => setReady(true))
+  }, [wanted, ready])
   return {
     ids,
     starting,
-    any: ids.length > 0 || starting.length > 0,
+    any: wanted && ready,
     close: (id: string) => setClosed([...closed, id]),
   }
 }
 
 export type PastedImportsState = ReturnType<typeof usePastedImports>
-
-// The review UI (and what it opens: the source preview) loads only once something was pasted.
-const PastedView = preloadable(() => import('./PastedView'))
 
 /** The blocks of `usePastedImports`, as list items; render it only where `state.any`. */
 export function PastedImports(props: Shared & { state: PastedImportsState }) {

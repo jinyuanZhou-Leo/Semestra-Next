@@ -1,5 +1,6 @@
 import type { Evidence as EvidenceData, ImportItem } from '@semestra/api-client'
 import { ExternalLink, Quote, ScanSearch } from 'lucide-react'
+import { Suspense, useState } from 'react'
 import { apiUrl } from '@/lib/api-extras'
 import { cn } from '@/lib/utils'
 import { useDialogTarget } from '@/lib/dialog-target'
@@ -39,6 +40,9 @@ function quoteTerms(quote: string): string[] {
  */
 export function SourceQuote({ evidence }: { evidence: EvidenceData }) {
   const preview = useDialogTarget<PreviewTarget>()
+  // Mounted by the first click on the button (which preloads it on hover), so it never loads while
+  // the popover opens.
+  const [opened, setOpened] = useState(false)
   const url = sourceUrl(evidence)
   const fileItemId = evidence.file_item_id
   return (
@@ -60,13 +64,14 @@ export function SourceQuote({ evidence }: { evidence: EvidenceData }) {
               className="h-auto p-0"
               onPointerEnter={() => void preload(PreviewDialog)}
               onFocus={() => void preload(PreviewDialog)}
-              onClick={() =>
+              onClick={() => {
+                setOpened(true)
                 preview.show({
                   itemId: fileItemId,
                   page: evidence.page ?? undefined,
                   terms: quoteTerms(evidence.quote ?? ''),
                 })
-              }
+              }}
             >
               {m.imports_evidence_open()}
             </Button>
@@ -90,7 +95,11 @@ export function SourceQuote({ evidence }: { evidence: EvidenceData }) {
           ) : null}
         </div>
       ) : null}
-      {fileItemId ? <PreviewDialog target={preview.target} {...preview.props} /> : null}
+      {fileItemId && opened ? (
+        <Suspense fallback={null}>
+          <PreviewDialog target={preview.target} {...preview.props} />
+        </Suspense>
+      ) : null}
     </>
   )
 }

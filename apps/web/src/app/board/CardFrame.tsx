@@ -364,8 +364,8 @@ export function CardDialog({
         confirmLabel={m.board_card_remove_short()}
         onConfirm={onRemove}
       />
-      {contribution.settings ? (
-        // The card has loaded its settings to render; this only waits if it has not yet.
+      {contribution.settings && dialog === 'settings' ? (
+        // Mounted by the first click on settings (the button preloads it); the card has loaded its settings to render.
         <Suspense fallback={null}>
           <CardSettingsDialog
             card={contribution}
