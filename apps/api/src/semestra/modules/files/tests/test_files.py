@@ -1170,7 +1170,8 @@ async def test_quota_and_size_limits_leave_no_orphans(fx: Fx, settings: Settings
 async def test_quota_counts_the_files_before_in_one_upload(fx: Fx, settings: Settings):
     """The storage used is read once per upload (M07 §2.2): each file still has only what the
     files before it in the request left."""
-    settings.user_storage_quota_bytes = 50
+    used = (await fx.call("GET", "/storage/usage"))["used_bytes"]  # other modules may use some
+    settings.user_storage_quota_bytes = used + 50
 
     async def upload(*sizes: int) -> Any:
         files = [("files", (f"{k}.txt", b"x" * n, "text/plain")) for k, n in enumerate(sizes)]
@@ -1180,7 +1181,7 @@ async def test_quota_counts_the_files_before_in_one_upload(fx: Fx, settings: Set
     status, over = await upload(20, 20, 20)
     assert status == 413
     assert over["error"]["code"] == "common.quota_exceeded"
-    assert (over["error"]["params"]["used"], over["error"]["params"]["quota"]) == (0, 50)
+    assert (over["error"]["params"]["used"], over["error"]["params"]["quota"]) == (used, used + 50)
     assert not [k for k in await storage_keys(fx) if "/files/" in k]
     status, done = await upload(20, 20)
     assert status == 200
