@@ -11,6 +11,7 @@ chat attachments together cannot stack up their memory limits.
 
 import asyncio
 import contextlib
+import hashlib
 import multiprocessing
 import time
 import traceback
@@ -74,10 +75,29 @@ class Rendering:
 
 @dataclass(frozen=True)
 class Recognized:
-    """The lines local OCR read on a page, top to bottom, with their boxes in page points."""
+    """The lines local OCR read on a page, top to bottom, with their boxes in page points, and
+    the digest of the images it read them from (`parts_digest`)."""
 
     index: int
     lines: list[OcrLine]
+    digest: str
+
+
+@dataclass(frozen=True)
+class Digest:
+    """The digest of the images local OCR would read a page from (`parts_digest`), without
+    reading it: a page whose images are the same as when it was read before is not read again."""
+
+    index: int
+    digest: str
+
+
+def parts_digest(images: Sequence[bytes]) -> str:
+    """Names a page's rendered images: equal digests, equal images."""
+    digest = hashlib.sha256()
+    for data in images:
+        digest.update(hashlib.sha256(data).digest())
+    return digest.hexdigest()
 
 
 @dataclass(frozen=True)
@@ -173,25 +193,32 @@ def _render_child(
 def _ocr_child(conn: Connection, model: str, data: bytes, pdf: bool) -> None:
     """Local OCR (M06 `local_ocr`) of the document's pages it is sent, a list of indexes at a
     time, until `None`; each page is rendered and read here, answered as it is done, and each
-    list is closed with `None`. A page that does not render is left out. The engine loads once
-    here, so its memory goes when the child ends and a crash takes only the child down. There is
-    no address-space limit (the engine needs gigabytes); the per-page deadline still applies."""
+    list is closed with `None`. A list sent with `digest_only` is rendered and answered with
+    each page's `Digest` only, not read. A page that does not render is left out. The engine
+    loads once here, so its memory goes when the child ends and a crash takes only the child
+    down. There is no address-space limit (the engine needs gigabytes); the per-page deadline
+    still applies."""
     renderer: PageRenderer | None = None
     try:
         from semestra.modules.ai import local_ocr
 
         renderer = PageRenderer(data, pdf=pdf)
-        while (pages := conn.recv()) is not None:
+        while (request := conn.recv()) is not None:
+            digest_only, pages = request
             for index, page in enumerate(pages):
                 try:
                     parts = renderer.local_ocr_parts(page)
                 except Exception:
                     traceback.print_exc()
                     continue
+                digest = parts_digest([part.png for part in parts])
+                if digest_only:
+                    conn.send(Digest(index, digest))
+                    continue
                 lines: list[OcrLine] = []
                 for part in parts:
                     lines += _on_page(part, local_ocr.recognize(model, part.png))
-                conn.send(Recognized(index, lines))
+                conn.send(Recognized(index, lines, digest))
             conn.send(None)
     except EOFError:
         pass  # the parent went away
@@ -233,11 +260,27 @@ class OcrSession:
         self._process = process
         self._first_limit = load_limit  # what the first page may take on top of `page_limit`
 
+    async def digests(self, pages: Sequence[int], *, page_limit: float) -> dict[int, str]:
+        """The `Digest` of each page, by its position in `pages` (a page that did not render is
+        missing), without reading them. Raises like `read`."""
+        found: dict[int, str] = {}
+        async for message in self._ask(True, pages, page_limit):
+            if isinstance(message, Digest):
+                found[message.index] = message.digest
+        return found
+
     async def read(self, pages: Sequence[int], *, page_limit: float) -> AsyncGenerator[Recognized]:
         """Text of the pages, in order; `Recognized.index` is the position in `pages`, and a
         page that did not render is missing. Raises `ParseError` when the child fails or a page
         runs out of time (the session cannot be used after that)."""
-        await anyio.to_thread.run_sync(self._conn.send, list(pages))
+        async for message in self._ask(False, pages, page_limit):
+            if isinstance(message, Recognized):
+                yield message
+
+    async def _ask(
+        self, digest_only: bool, pages: Sequence[int], page_limit: float
+    ) -> AsyncGenerator[Recognized | Digest]:
+        await anyio.to_thread.run_sync(self._conn.send, (digest_only, list(pages)))
         deadline = time.monotonic() + self._first_limit + page_limit
         self._first_limit = 0
         while True:
@@ -257,7 +300,7 @@ class OcrSession:
             if isinstance(message, _Failed):
                 raise ParseError(message.code, **message.params)
             deadline = time.monotonic() + page_limit
-            if isinstance(message, Recognized):
+            if isinstance(message, Recognized | Digest):
                 yield message
 
 

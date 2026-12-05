@@ -12,7 +12,6 @@ export const translations = i18n
       displayName: '简体中文',
       'Back to Home(404 not found page)': '返回首页',
       'Choose a language(language switcher)': '选择语言',
-      'Choose a language(language switcher)(aria-label)': '选择语言',
       'Close Banner(banner)(aria-label)': '关闭横幅',
       'Close Search(search dialog)(aria-label)': '关闭搜索',
       'Close Sidebar(aria-label)': '关闭侧边栏',
@@ -64,6 +63,7 @@ export const translations = i18n
       'Search(search dialog)': '搜索',
       'Search(search trigger)': '搜索',
       'Show Sidebar(sidebar)': '显示侧边栏',
+      'Skip to Content(skip link)': '跳到正文',
       'System(theme switcher)(aria-label)': '跟随系统',
       'Table of Contents(inline table of contents)': '目录',
       'The page you are looking for might have been removed, had its name changed, or is temporarily unavailable.(404 not found page)':
