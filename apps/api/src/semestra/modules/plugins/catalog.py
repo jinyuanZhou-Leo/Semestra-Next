@@ -85,10 +85,6 @@ class ModuleDef:
     def id(self) -> str:
         return self.info.id
 
-    @property
-    def capabilities(self) -> list[str]:
-        return [c.name for c in registry.list() if c.plugin_id == self.id]
-
 
 _plugins: dict[str, PluginInfo] = {}
 
@@ -103,6 +99,15 @@ def register_plugin(info: PluginInfo) -> None:
 
 def registered_plugins() -> dict[str, PluginInfo]:
     return dict(_plugins)
+
+
+def capabilities_by_module() -> dict[str, list[str]]:
+    """The capabilities each plugin declares (`plugin_id=`), from one pass over the registry."""
+    by_module: dict[str, list[str]] = {}
+    for cap in registry.list():
+        if cap.plugin_id is not None:
+            by_module.setdefault(cap.plugin_id, []).append(cap.name)
+    return by_module
 
 
 def message_key(module_id: str, suffix: str) -> str:
