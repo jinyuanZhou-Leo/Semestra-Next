@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal, Protocol, get_args, get_origin, get_
 from fastapi import APIRouter, Body, Depends, FastAPI, Path, Query
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
-from semestra.core import agent_output, bridge
+from semestra.core import agent_output
 from semestra.core.context import (
     Ctx,
     SyncCtx,
@@ -230,7 +230,7 @@ class Registry:
         out = dict(args)
         for name, arg in self.context_args(cap).items():
             if out.get(name) is None:
-                value = await bridge.call(ctx, arg.fill)
+                value = await ctx.call(arg.fill)
                 if value is not None:
                     out[name] = value
         return out
@@ -248,7 +248,7 @@ class Registry:
         except ValidationError as exc:
             raise validation_error(exc) from exc
         if cap.check is not None:
-            await bridge.call(ctx, cap.check, inp)
+            await ctx.call(cap.check, inp)
         return inp
 
     def set_plugin_gate(self, gate: PluginGate | None) -> None:
@@ -266,11 +266,7 @@ class Registry:
         """Raises `plugins.not_installed` for a plugin the ctx user has not installed, for data
         a plugin owns but reaches through a generic capability (its settings)."""
         gate = self._plugin_gate
-        if (
-            plugin_id is not None
-            and gate is not None
-            and plugin_id not in await bridge.call(ctx, gate)
-        ):
+        if plugin_id is not None and gate is not None and plugin_id not in await ctx.call(gate):
             raise AppError("plugins.not_installed", 403, plugin_id=plugin_id)
 
     def register(self, cap: Capability) -> None:
@@ -296,7 +292,7 @@ class Registry:
         caps = self.list(expose)
         if self._plugin_gate is None or not any(c.plugin_id for c in caps):
             return caps
-        installed = await bridge.call(ctx, self._plugin_gate)
+        installed = await ctx.call(self._plugin_gate)
         return [c for c in caps if c.plugin_id is None or c.plugin_id in installed]
 
     async def invoke(
@@ -326,16 +322,16 @@ class Registry:
         if (
             cap.plugin_id is not None
             and gate is not None
-            and cap.plugin_id not in await bridge.call(ctx, gate)
+            and cap.plugin_id not in await ctx.call(gate)
         ):
             raise AppError("plugins.not_installed", 403, plugin_id=cap.plugin_id)
         inp = await self.validate(ctx, cap, raw_args, surface)
         outer, ctx.surface = ctx.surface, surface
         try:
             if token is not None and policy is not None and cap.effect != "read":
-                out = await policy.write(ctx, cap, inp, lambda: bridge.call(ctx, cap.handler, inp))
+                out = await policy.write(ctx, cap, inp, lambda: ctx.call(cap.handler, inp))
             else:
-                out = await bridge.call(ctx, cap.handler, inp)
+                out = await ctx.call(cap.handler, inp)
         finally:
             ctx.surface = outer
         if surface == "http":

@@ -5,6 +5,7 @@ by the authenticator that the auth module (M01) installs on `app.state.authentic
 knows the protocol so that it never imports a feature module at runtime.
 """
 
+import inspect
 import re
 import uuid
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
@@ -135,9 +136,31 @@ class SyncCtx(_BaseCtx[Session]):
     # synchronous code call code that is still asynchronous while modules move over.
     origin: Ctx | None = field(default=None, repr=False, compare=False)
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        # One request, one identity: what synchronous code switches (`actor`, `surface`) is
+        # switched for the code it calls back on the event loop too.
+        object.__setattr__(self, name, value)
+        origin = self.__dict__.get("origin")
+        if origin is not None and name in _SHARED:
+            setattr(origin, name, value)
+
+
+_SHARED = frozenset(f.name for f in fields(_BaseCtx)) - {"db"}
+
 
 @dataclass
 class Ctx(_BaseCtx[AsyncSession]):
+    async def call(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
+        """`fn(ctx, *args, **kwargs)` for a function that may be written either way: an
+        `async def` taking a `Ctx` is awaited, a `def` taking a `SyncCtx` is entered with `run`.
+        Registries whose entries may wait on the network (capabilities, event subscribers,
+        periodic tasks, job hooks) call their entries with this."""
+        if is_async(fn):
+            return await fn(self, *args, **kwargs)
+        result = await self.run(fn, *args, **kwargs)
+        refuse_awaitable(fn, result)
+        return result
+
     async def run[**P, R](
         self, fn: Callable[Concatenate[SyncCtx, P], R], /, *args: P.args, **kwargs: P.kwargs
     ) -> R:
@@ -163,6 +186,22 @@ async def run_after_commit(ctx: Ctx) -> None:
             await callback()
         except Exception:
             structlog.get_logger().exception("after_commit_failed")
+
+
+def is_async(fn: Callable[..., Any]) -> bool:
+    """Written `async def` (also an object whose `__call__` is)."""
+    return inspect.iscoroutinefunction(fn) or inspect.iscoroutinefunction(
+        getattr(fn, "__call__", None)  # noqa: B004
+    )
+
+
+def refuse_awaitable(fn: Callable[..., Any], result: object) -> None:
+    """A callable that looked synchronous returned a coroutine (a lambda around an async
+    function): fail loudly instead of dropping the work."""
+    if inspect.isawaitable(result):
+        if inspect.iscoroutine(result):
+            result.close()
+        raise TypeError(f"{fn!r} returned an awaitable; declare it with async def")
 
 
 class Authenticator(Protocol):
@@ -331,9 +370,7 @@ async def run_as_system[*A](
 ) -> None:
     """Runs `fn(ctx, *args)` in a system ctx, commits, then runs its after-commit callbacks.
     `fn` may be synchronous (entered with `Ctx.run`)."""
-    from semestra.core import bridge
-
     async with system_ctx(state, user_id) as ctx:
-        await bridge.call(ctx, fn, *args)
+        await ctx.call(fn, *args)
         await ctx.db.commit()
     await run_after_commit(ctx)

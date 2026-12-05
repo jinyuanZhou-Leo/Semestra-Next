@@ -16,7 +16,6 @@ from typing import Any
 import structlog
 from pydantic import BaseModel
 
-from semestra.core import bridge
 from semestra.core.capability import Capability, registry
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
@@ -70,7 +69,7 @@ async def labels(ctx: Ctx, capability: str, args: dict[str, Any]) -> list[str]:
         fn = lookup(capability, field)
         if fn is None or not ids:
             continue
-        found = await bridge.call(ctx, fn, ids, args)
+        found = await ctx.call(fn, ids, args)
         out += [found[i] for i in ids if i in found and found[i] not in out]
     return out
 
@@ -184,9 +183,7 @@ async def _shown(
             if key.endswith("_ref"):
                 ref = _ref(v)
                 fn = lookup(capability, ref[0]) if ref else None
-                found = (
-                    (await bridge.call(ctx, fn, [ref[1]], args)).get(ref[1]) if ref and fn else None
-                )
+                found = (await ctx.call(fn, [ref[1]], args)).get(ref[1]) if ref and fn else None
                 if found:
                     kept[key.removesuffix("_ref")] = found
                 continue
@@ -240,7 +237,7 @@ async def _name_of(ctx: Ctx, capability: str, field: str, id_: Any, args: dict[s
     if not isinstance(id_, str):
         return None
     fn = lookup(capability, field)
-    return (await bridge.call(ctx, fn, [id_], args)).get(id_) if fn is not None else None
+    return (await ctx.call(fn, [id_], args)).get(id_) if fn is not None else None
 
 
 async def preview(ctx: Ctx, capability: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -259,7 +256,7 @@ async def preview(ctx: Ctx, capability: str, args: dict[str, Any]) -> dict[str, 
     primary, load = record or (None, None)
     row: Any = None
     if verb in _CHANGES_ONE and primary and load and isinstance(args.get(primary), str):
-        row = await bridge.call(ctx, load, args[primary])
+        row = await ctx.call(load, args[primary])
     changes: list[dict[str, Any]] = []
     named: set[str] = set()  # id arguments shown as changes, so not in `target`
     on_rows: set[str] = set()  # names shown on the records of a list, so not in `target`
@@ -390,7 +387,7 @@ async def make_preview(ctx: Ctx, cap: Capability, args: dict[str, Any]) -> dict[
     inp = await registry.validate(ctx, cap, args, "agent")
     out: dict[str, Any] = {"changes": []}
     if cap.preview is not None:
-        own = await bridge.call(ctx, cap.preview, inp)
+        own = await ctx.call(cap.preview, inp)
         if isinstance(own, BaseModel):
             out = own.model_dump(mode="json")
         elif isinstance(own, dict):
@@ -399,7 +396,7 @@ async def make_preview(ctx: Ctx, cap: Capability, args: dict[str, Any]) -> dict[
         out = await _generic_preview(ctx, cap, args)
     if cap.conflicts is not None:
         # Where it meets what the user has: each one a choice on the card (M12 §3.5).
-        out["conflicts"] = [asdict(c) for c in await bridge.call(ctx, cap.conflicts, inp)]
+        out["conflicts"] = [asdict(c) for c in await ctx.call(cap.conflicts, inp)]
     if cap.preview is not None and not out.get("target"):
         # A capability's own preview may leave the names to the arguments; the generic one
         # decides its own (`preview`).

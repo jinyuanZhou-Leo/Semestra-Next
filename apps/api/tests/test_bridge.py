@@ -140,4 +140,28 @@ async def test_a_lambda_around_async_code_is_refused(app: FastAPI, make_user: Ma
     user = await make_user()
     async with system_ctx(app.state, user.id) as ctx:
         with pytest.raises(TypeError, match="async def"):
-            await bridge.call(ctx, lambda c: _async_rename(c, "x"))  # pyright: ignore[reportUnknownLambdaType]
+            await ctx.call(lambda c: _async_rename(c, "x"))  # pyright: ignore[reportUnknownLambdaType]
+
+
+async def _actor(ctx: Ctx) -> str:
+    return ctx.actor
+
+
+def _act_as_app(ctx: SyncCtx) -> tuple[str, str]:
+    outer = ctx.actor
+    ctx.actor = "system"
+    try:
+        inside = bridge.call_sync(ctx, _actor)
+    finally:
+        ctx.actor = outer
+    return inside, bridge.call_sync(ctx, _actor)
+
+
+async def test_an_identity_switched_in_sync_code_holds_for_what_it_calls(
+    app: FastAPI, make_user: MakeUser
+):
+    user = await make_user()
+    async with system_ctx(app.state, user.id) as ctx:
+        ctx.actor = "agent"
+        assert await ctx.run(_act_as_app) == ("system", "agent")
+        assert ctx.actor == "agent"

@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Any, cast, get_args
 
 from pydantic import BaseModel
 
-from semestra.core import bridge
 from semestra.core.context import Ctx, SyncCtx
 
 if TYPE_CHECKING:
@@ -71,7 +70,7 @@ async def shape(ctx: Ctx, cap: Capability, inp: BaseModel, out: BaseModel) -> di
         dumped = _keep_paths(dumped, tuple(paths))
     zone = None
     if _zone_resolver is not None and _has_datetime(out):
-        zone = await bridge.call(ctx, _zone_resolver, inp, out)
+        zone = await ctx.call(_zone_resolver, inp, out)
     _localize(out, dumped, zone)
     return dumped
 

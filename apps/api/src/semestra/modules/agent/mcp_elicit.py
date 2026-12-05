@@ -30,7 +30,6 @@ import mcp_types as types
 from mcp.server.context import ServerRequestContext
 from mcp_types.version import is_version_at_least
 
-from semestra.core import bridge
 from semestra.core.capability import Capability, Conflict, registry
 from semestra.core.context import DEFAULT_LOCALE, SUPPORTED_LOCALES, Ctx
 from semestra.core.errors import AppError
@@ -173,7 +172,7 @@ async def step(
         return _ask(PICK, form, {"picked": picked, "asked": PICK, "fields": fields})
     try:
         inp = await registry.validate(ctx, cap, call, "mcp")
-        conflicts = await bridge.call(ctx, cap.conflicts, inp) if cap.conflicts is not None else []
+        conflicts = await ctx.call(cap.conflicts, inp) if cap.conflicts is not None else []
     except AppError:
         return Go(call)  # the call itself reports what is wrong
     if not conflicts and not _needs_confirm(cap, call):

@@ -84,7 +84,6 @@ from sqlalchemy.orm import Mapped, aliased, mapped_column
 from sqlalchemy.sql import Subquery
 from starlette.datastructures import State
 
-from semestra.core import bridge
 from semestra.core.capability import Http, capability
 from semestra.core.context import Ctx, SyncCtx, run_after_commit, run_as_system, system_ctx
 from semestra.core.db import Base, OwnedMixin, UTCDateTime, new_id
@@ -450,7 +449,7 @@ async def _on_failure(ctx: Ctx, job: CoreJob) -> None:
         payload = handler.payload_model.model_validate(job.payload)
     except ValidationError:
         return  # nothing to clean up for a payload the handler could never have run with
-    await bridge.call(ctx, handler.on_failure, payload, job)
+    await ctx.call(handler.on_failure, payload, job)
 
 
 def enqueue(

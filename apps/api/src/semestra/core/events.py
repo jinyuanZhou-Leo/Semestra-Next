@@ -145,7 +145,7 @@ class EventBus:
             try:
 
                 async def _run(ctx: Ctx, fn: Subscriber = subscriber) -> None:
-                    await bridge.call(ctx, fn, event)
+                    await ctx.call(fn, event)
 
                 await run_as_system(state, event.user_id, _run)
             except Exception:
