@@ -3,14 +3,15 @@ for source modules (M09 keeps a linked course's files, pages and links in the co
 
 A source registers where its bytes come from (`content.register_content_source`) and keeps its
 items here with these functions: an item for a file it keeps (`add_remote_file`, stored nowhere,
-taking no quota) or a link (`create_link` with a `source_kind`), updated when the source changes
-(`update_remote_file`, `rename_synced`, `update_link`; what it added is read once it asks,
-`read_added`), read again after the source failed
-(`retry_synced`), let go of (`purge_items`) or handed to the user (`detach_from_source`).
-`find_items`, `get_folder` and `folder_names` read what it keeps. Its titles become names here
-as `name_from_source` makes them, and a link's address must pass `normalize_url`. It puts its
-items in the folders of their places on the source (`source_folders.SourceFolders`), and tells
-"Organize" where the items it put somewhere else belong (`register_homes`).
+taking no quota) or a link (`add_remote_link`), told of together with the others it added in the
+same transaction (`added`: one `files.item.created`, their text read as an upload's is), updated
+when the source changes (`update_remote_file`, `rename_synced`, `update_link`), read again after
+the source failed (`retry_synced`), let go of (`purge_items`) or handed to the user
+(`detach_from_source`). `find_items`, `get_folder` and `folder_names` read what it keeps. Its
+titles become names here as `name_from_source` makes them, and a link's address must pass
+`normalize_url`. It puts its items in the folders of their places on the source
+(`source_folders.SourceFolders`), and tells "Organize" where the items it put somewhere else
+belong (`register_homes`).
 A source module reads and writes `files_*` only through these.
 
 A file that follows its source is read from it when opened, or has a local copy here; either
@@ -45,7 +46,6 @@ from semestra.modules import ai
 from semestra.modules.files import content, items, service
 from semestra.modules.files.folders import folder_names
 from semestra.modules.files.items import (
-    create_link,
     normalize_url,
     own_files,
     same_file,
@@ -61,8 +61,9 @@ __all__ = [
     "SOURCE_UNREAD",
     "Room",
     "add_remote_file",
+    "add_remote_link",
+    "added",
     "apply_copies",
-    "create_link",
     "current_copy",
     "detach_from_source",
     "document_pages",
@@ -75,7 +76,6 @@ __all__ = [
     "normalize_url",
     "own_files",
     "purge_items",
-    "read_added",
     "remote",
     "rename_synced",
     "reset_copy_choices",
@@ -140,8 +140,8 @@ async def add_remote_file(
     """An item for a file kept by another module (`content.py`): stored nowhere, so it takes
     no quota. `version` names the source's version of the bytes (it changes when they do), `url`
     where the source shows the file, `modified_at` when the source last changed it; `unseen`
-    marks it new until the user opens it. Its text is read as an upload's is, once the caller
-    asks for the files it added (`read_added`, once for a batch)."""
+    marks it new until the user opens it. The caller tells of it with the others it added
+    (`added`), which also has its text read."""
     status, error = _remote_status(ctx, name, mime, size)
     clean = service.name_from_source(name, "file")
     row = FilesItem(
@@ -167,16 +167,40 @@ async def add_remote_file(
     )
     ctx.db.add(row)
     await ctx.db.flush()
-    await events.publish(ctx, "files.item.created", {"item_ids": [row.id], "course_id": course_id})
     return row
 
 
-async def read_added(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
-    """Asks for the text of the files `add_remote_file` added, as their courses' `auto_index`
-    says: the source calls it once for what it added in one transaction (links, also passed,
-    have no text to read)."""
+async def add_remote_link(
+    ctx: Ctx,
+    course_id: str,
+    folder_id: str | None,
+    *,
+    url: str,
+    title: str | None,
+    version: str,
+    source_kind: SourceKind = "lms",
+) -> FilesItem:
+    """An item for a link kept by another module (`version`: the source's version of it,
+    `update_link`); its address must pass `normalize_url`. Told of with the rest (`added`)."""
+    return await items.add_link(
+        ctx, course_id, url, title, folder_id, source_kind=source_kind, version=version
+    )
+
+
+async def added(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
+    """What the source added in this transaction (`add_remote_file`, `add_remote_link`): one
+    `files.item.created` per course with their `item_ids` (M00 §3.8: one event per operation),
+    and the files' text read as their courses' `auto_index` says, together. A source calls it
+    once, with what it added and kept (not what a failed item's savepoint took back)."""
     readable = [row for row in rows if row.kind == "file" and row.doc_status != "unsupported"]
     await service.request_reads(ctx, readable, "source")
+    by_course: dict[str, list[str]] = {}
+    for row in rows:
+        by_course.setdefault(row.course_id, []).append(row.id)
+    for course_id, item_ids in by_course.items():
+        await events.publish(
+            ctx, "files.item.created", {"item_ids": item_ids, "course_id": course_id}
+        )
 
 
 async def update_remote_file(

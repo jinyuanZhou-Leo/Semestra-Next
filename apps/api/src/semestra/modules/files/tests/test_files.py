@@ -921,6 +921,20 @@ async def test_a_fresh_reading_asked_for_while_one_runs_stays_fresh(fx: Fx):
     assert job.next_payload["fresh"] is True
 
 
+async def test_a_reread_of_a_file_not_read_yet_follows_its_course(fx: Fx):
+    """A reader that changed asks for files read before (`upgrade`); one not read yet (still
+    queued, or failed) is read as its course's `auto_index` says, as an upload would be."""
+    from semestra.core.context import system_ctx
+    from semestra.modules.files import service
+
+    item = await fx.upload("notes.txt", b"week 1")
+    assert item["doc_status"] == "pending"
+    async with system_ctx(fx.app.state, fx.user.id) as ctx:
+        await service.request_reads(ctx, [await service.get_item(ctx, item["id"])], "upgrade")
+        await ctx.db.commit()
+    assert (await fx.call("GET", f"/files/{item['id']}"))["doc_status"] == "pending"
+
+
 async def test_semantic_search_within_files_and_repeated_queries(
     fx: Fx, fake_ai: FakeAi, monkeypatch: pytest.MonkeyPatch
 ):

@@ -80,17 +80,9 @@ async def _create(
     unseen: bool,
 ) -> FilesItem:
     if m.kind == "link":
-        out = await sources.create_link(
-            ctx,
-            link.course_id,
-            m.url or "",
-            m.title,
-            folder_id,
-            source_kind="lms",
-            version=m.version,
+        return await sources.add_remote_link(
+            ctx, link.course_id, folder_id, url=m.url or "", title=m.title, version=m.version
         )
-        [row] = await sources.find_items(ctx, [out.id])
-        return row
     return await sources.add_remote_file(
         ctx,
         link.course_id,
@@ -293,7 +285,7 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
 
     added = 0
     more = False  # new items left for another batch
-    brought: list[FilesItem] = []  # the items this batch brought in, their text read together
+    brought: list[FilesItem] = []  # the items this batch brought in, told of together
     left: set[str] = set()  # items no longer followed: gone, or the page became a list
     for key, m in found.materials.items():
         if key in r.applied or key in r.failed:
@@ -325,7 +317,7 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
             left.add(dropped.id)
         if notice is not None:
             result.notices.append(notice)
-    await sources.read_added(ctx, brought)
+    await sources.added(ctx, brought)
     if more:
         return True
 

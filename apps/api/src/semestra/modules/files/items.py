@@ -277,6 +277,15 @@ def normalize_url(url: str) -> str:
 
 
 async def create_link(
+    ctx: Ctx, course_id: str, url: str, display_name: str | None, folder_id: str | None
+) -> ItemOut:
+    """A link the user saves."""
+    row = await add_link(ctx, course_id, url, display_name, folder_id)
+    await events.publish(ctx, "files.item.created", {"item_ids": [row.id], "course_id": course_id})
+    return await service.item_out(ctx, row)
+
+
+async def add_link(
     ctx: Ctx,
     course_id: str,
     url: str,
@@ -285,9 +294,9 @@ async def create_link(
     *,
     source_kind: SourceKind | None = None,
     version: str | None = None,
-) -> ItemOut:
-    """A link; with a `source_kind`, one its source keeps in step (`version`: the source's
-    version of it, `sources.update_link`)."""
+) -> FilesItem:
+    """A link's row, told of by the caller (`files.item.created`); with a `source_kind`, one
+    its source keeps in step (`version`: the source's version of it, `sources.update_link`)."""
     await academics.get_course_row(ctx, course_id)
     await folders.check_in_course(ctx, course_id, folder_id)
     clean = normalize_url(url)
@@ -313,8 +322,7 @@ async def create_link(
     )
     ctx.db.add(row)
     await ctx.db.flush()
-    await events.publish(ctx, "files.item.created", {"item_ids": [row.id], "course_id": course_id})
-    return await service.item_out(ctx, row)
+    return row
 
 
 async def check_item_update(ctx: Ctx, inp: ItemUpdateInput) -> None:

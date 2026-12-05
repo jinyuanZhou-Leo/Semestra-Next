@@ -321,19 +321,16 @@ async def _request_reads(ctx: Ctx, rows: Sequence[FilesItem], by: Reader) -> Non
     from semestra.modules.files import settings
     from semestra.modules.files.jobs import ProcessPayload
 
-    def asked(row: FilesItem) -> bool | None:
-        """Whether the row is read whatever its course says (None: as its course says)."""
-        if by == "user" or (by in ("restore", "upgrade") and row.doc_status == "ready"):
-            return True
-        return None if by in ("upload", "source", "restore") else False
+    def forced(row: FilesItem) -> bool:
+        """Read whatever its course says; the rest are read as their course's `auto_index` says."""
+        return by == "user" or (by in ("restore", "upgrade") and row.doc_status == "ready")
 
-    courses = {row.course_id for row in rows if asked(row) is None}
+    courses = {row.course_id for row in rows if not forced(row)}
     auto = await settings.auto_index_many(ctx, list(courses)) if courses else {}
     wanted: list[FilesItem] = []
     for row in rows:
         row.doc_error_code, row.updated_at = None, ctx.now
-        read = asked(row)
-        if read if read is not None else auto[row.course_id]:
+        if forced(row) or auto[row.course_id]:
             row.doc_status = "pending"
             wanted.append(row)
         else:
