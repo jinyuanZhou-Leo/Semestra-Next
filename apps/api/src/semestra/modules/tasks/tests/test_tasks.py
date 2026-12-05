@@ -378,8 +378,12 @@ async def test_complete_reopen_and_events(api: Api, app: FastAPI, user: UserHand
         "tasks.item.updated",
         "calendar.changed",
     ]
-    # Only the tasks module's own event is an echo for the tab; the calendar refetches anyway.
-    assert [m.get("origin") for m in messages][:2] == ["tab-1", None]
+    # Both are echoes of the tab's tasks request: only the tasks module may skip them, so the
+    # calendar (schedule) refetches anyway.
+    assert [(m.get("origin"), m.get("origin_module")) for m in messages][:2] == [
+        ("tab-1", "tasks"),
+        ("tab-1", "tasks"),
+    ]
 
 
 async def test_completing_a_repeating_task_creates_the_next_one(api: Api, clock: Clock):
@@ -909,8 +913,9 @@ async def test_assessment_changes_follow_through(app: FastAPI, api: Api, user: U
     await api.call("GET", f"/tasks/{task['id']}", 404)
     [deleted] = [m for m in messages if m["type"] == "tasks.item.deleted"]
     assert deleted["data"]["task_ids"] == [task["id"]]
-    # The gradebook's tab did not refresh its to-dos: the event is not an echo for it.
-    assert "origin" not in deleted
+    # The gradebook's tab did not refresh its to-dos: the event is a grading echo, which the
+    # tasks module does not skip.
+    assert deleted["origin_module"] == "grading"
 
     # Losing the due date removes the task as well.
     third = await assessment(api, aps, "Project", due_date="2026-03-05")
