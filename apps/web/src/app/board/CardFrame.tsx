@@ -9,14 +9,27 @@ import { Button } from '@/ui/button'
 import { ButtonGroup, ButtonGroupSeparator } from '@/ui/button-group'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import type { CardContribution, CardProps, CardSize, Scope } from '../extensions'
+import {
+  preload,
+  preloadableNamed,
+  type CardContribution,
+  type CardProps,
+  type CardSize,
+  type Scope,
+} from '../extensions'
 import { PluginBoundary } from '../host/PluginBoundary'
 import type { DraftCard } from './Board'
-import { CardSettingsDialog } from './CardSettingsDialog'
 import { CardSkeleton } from './CardSkeleton'
 import { SPANS } from './layout'
 import { useCardSettings } from './queries'
 import { parseCardSettings, useCardSettingsSpec } from './settings'
+
+// Opened by one button on a card: loads when the button is hovered or focused.
+const CardSettingsDialog = preloadableNamed(
+  () => import('./CardSettingsDialog'),
+  'CardSettingsDialog',
+)
+const loadSettingsDialog = () => void preload(CardSettingsDialog)
 
 type Props = {
   scope: Scope
@@ -119,6 +132,8 @@ export function CardFrame({
                   size="icon-xs"
                   aria-label={m.board_card_settings({ card: title })}
                   className="text-muted-foreground"
+                  onPointerEnter={loadSettingsDialog}
+                  onFocus={loadSettingsDialog}
                   onClick={() => onOpenDialog('settings')}
                 />
               }
@@ -259,7 +274,13 @@ export function CardFrame({
           {contribution.sizes.length > 1 ? <ButtonGroupSeparator /> : null}
           {contribution.settings ? (
             <ButtonGroup>
-              <Button variant="ghost" size="sm" onClick={() => onOpenDialog('settings')}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onPointerEnter={loadSettingsDialog}
+                onFocus={loadSettingsDialog}
+                onClick={() => onOpenDialog('settings')}
+              >
                 <Settings2 aria-hidden />
                 {m.board_card_settings_short()}
               </Button>
@@ -343,8 +364,8 @@ export function CardDialog({
         confirmLabel={m.board_card_remove_short()}
         onConfirm={onRemove}
       />
-      {contribution.settings ? (
-        // The card has loaded its settings to render; this only waits if it has not yet.
+      {contribution.settings && dialog === 'settings' ? (
+        // Mounted by the first click on settings (the button preloads it); the card has loaded its settings to render.
         <Suspense fallback={null}>
           <CardSettingsDialog
             card={contribution}

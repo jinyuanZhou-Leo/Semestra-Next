@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { loadRegistry } from '@/app/load-registry'
 import { pageSearch } from '@/lib/page-search'
-import { CourseView } from '@/modules/academics/shell/ScopeView'
+import { CourseView } from '@/modules/academics/scope-views'
 
 /** Other string search params belong to the page itself (e.g. the Canvas tab's location, M16). */
 export const Route = createFileRoute('/_authed/p/$programId/c/$courseId/$page')({

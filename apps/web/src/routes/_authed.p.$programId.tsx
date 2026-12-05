@@ -4,18 +4,19 @@ import {
   academicsTermListOptions,
 } from '@semestra/api-client/react-query'
 import { Outlet, createFileRoute } from '@tanstack/react-router'
-import { useEffect } from 'react'
-import { preload, preloadable } from '@/app/extensions'
+import { Suspense, useEffect } from 'react'
+import { preload, preloadable, preloadableNamed } from '@/app/extensions'
 import { navOptions } from '@/app/host/nav-options'
 import { isPhone, usePhone } from '@/app/mobile/phone'
 import { usePreferences, useUpdatePreferences } from '@/app/preferences'
 import { loadRegistry } from '@/app/load-registry'
+import { CourseView, ProgramView, TermView } from '@/modules/academics/scope-views'
 import { prefetchViewedTermCourses } from '@/modules/academics/viewing-term'
 import { useLeaveDeletedScope } from '@/modules/academics/leave-deleted'
-import { AppShell } from '@/modules/academics/shell/AppShell'
 
-// Phones get their own shell and pages (M17); desktops never load them.
+// Phones get their own shell and pages (M17), desktops theirs; each loads only on its device.
 const MobileShell = preloadable(() => import('@/app/mobile/MobileShell'))
+const AppShell = preloadableNamed(() => import('@/modules/academics/shell/AppShell'), 'AppShell')
 
 /** Everything inside a Program: the navigation shell (M02 §5.1), or the phone shell (M17). */
 export const Route = createFileRoute('/_authed/p/$programId')({
@@ -36,7 +37,14 @@ export const Route = createFileRoute('/_authed/p/$programId')({
     if (isPhone()) return preload(MobileShell)
     // The desktop shell's content renders inside the assistant's dock.
     const { installedModules } = await loadRegistry(queryClient)
-    return preload(installedModules(queryClient).find((m) => m.assistant)?.assistant?.Dock)
+    return Promise.all([
+      preload(AppShell),
+      // The pages inside it (the child routes render these).
+      preload(ProgramView),
+      preload(TermView),
+      preload(CourseView),
+      preload(installedModules(queryClient).find((m) => m.assistant)?.assistant?.Dock),
+    ])
   },
   component: ProgramLayout,
 })
@@ -54,10 +62,18 @@ function ProgramLayout() {
     if (loaded && active !== programId) update({ active_program_id: programId })
   }, [loaded, active, programId, update])
   // The phone shell shows the open page itself, without the desktop route components.
-  if (phone) return <MobileShell programId={programId} />
+  // The loader loads the shell of this device only. Across the breakpoint (a window resized, a
+  // phone turned) the other one loads here and the page is blank until it has: rare, and a shell
+  // is never shown half-built.
   return (
-    <AppShell programId={programId}>
-      <Outlet />
-    </AppShell>
+    <Suspense fallback={null}>
+      {phone ? (
+        <MobileShell programId={programId} />
+      ) : (
+        <AppShell programId={programId}>
+          <Outlet />
+        </AppShell>
+      )}
+    </Suspense>
   )
 }
