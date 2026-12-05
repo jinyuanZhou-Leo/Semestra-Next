@@ -1129,7 +1129,7 @@
   "ai_usage_empty": "No AI requests in the last {days} days.",
   "ai_usage_range": "Time range",
   "ai_usage_range_days": "{days} days",
-  "ai_usage_range_all": "All time",
+  "ai_usage_range_all": "13 months",
   "ai_usage_range_today": "Today",
   "ai_usage_empty_today": "No AI requests today.",
   "ai_usage_chart_title_weekly": "Tokens per week",
