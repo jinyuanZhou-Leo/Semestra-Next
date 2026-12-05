@@ -200,8 +200,8 @@ async def announce_courses_deleting(
     if not course_ids:
         return
     data = {"course_ids": list(course_ids), "program_id": program_id}
-    await events.publish_in_transaction(ctx, "academics.course.deleting", data)
-    await events.publish(ctx, "academics.course.deleted", data)
+    await ctx.run(events.publish_in_transaction, "academics.course.deleting", data)
+    events.publish(ctx, "academics.course.deleted", data)
 
 
 async def announce_terms_removing(
@@ -209,8 +209,8 @@ async def announce_terms_removing(
 ) -> None:
     """In the same transaction, like `*.deleting`: what the course has in the terms it leaves goes
     with the change or not at all (M02 §3)."""
-    await events.publish_in_transaction(
-        ctx,
+    await ctx.run(
+        events.publish_in_transaction,
         "academics.course.terms_removing",
         {
             "course_id": course_id,

@@ -381,7 +381,7 @@ async def _request_reads(ctx: Ctx, rows: Sequence[FilesItem], by: Reader) -> Non
             or (fresh(row) and not job.payload.get("fresh"))
         ):
             stale.append(job.id)
-    await withdraw(ctx, stale)
+    await ctx.run(withdraw, stale)
     await ctx.db.flush()
     for kind in PROCESS_KINDS:
         batch = [
@@ -393,7 +393,7 @@ async def _request_reads(ctx: Ctx, rows: Sequence[FilesItem], by: Reader) -> Non
             if (PROCESS_KINDS[1] if synced(row) else PROCESS_KINDS[0]) == kind
         ]
         if batch:
-            await enqueue_many(ctx, kind, batch, again=True)
+            await ctx.run(enqueue_many, kind, batch, again=True)
 
 
 async def delete_item(ctx: Ctx, item_id: str) -> None:
@@ -416,8 +416,10 @@ async def purge_items(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
         if row.source_kind:
             kept.setdefault(row.source_kind, []).append(row.id)
     for source_kind, item_ids in kept.items():
-        await events.publish_in_transaction(
-            ctx, "files.item.deleting", {"item_ids": item_ids, "source_kind": source_kind}
+        await ctx.run(
+            events.publish_in_transaction,
+            "files.item.deleting",
+            {"item_ids": item_ids, "source_kind": source_kind},
         )
     ids = [r.id for r in rows]
     doc_ids = list(
@@ -428,7 +430,7 @@ async def purge_items(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
     await ctx.db.execute(delete(FilesIndexState).where(FilesIndexState.item_id.in_(ids)))
     await ctx.db.execute(delete(FilesItem).where(FilesItem.id.in_(ids)))
     delete_after_commit(ctx, keys)
-    await events.publish(
+    events.publish(
         ctx,
         "files.item.deleted",
         {"item_ids": ids, "course_ids": sorted({r.course_id for r in rows})},

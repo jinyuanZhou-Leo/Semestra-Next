@@ -532,7 +532,7 @@ async def bind_assignment(ctx: Ctx, inp: AssignmentBindInput) -> AssignmentBindi
         target=("assessment", row.id),
         snapshot=snap,
     )
-    await events.publish(ctx, "lms.course.imports_recorded", {"course_id": row.course_id})
+    events.publish(ctx, "lms.course.imports_recorded", {"course_id": row.course_id})
     return AssignmentBinding(
         assessment_id=row.id, course_id=row.course_id, assignment_id=inp.assignment_id
     )
@@ -554,7 +554,7 @@ async def unbind_assignment(ctx: Ctx, inp: AssessmentRef) -> AssignmentBinding:
     # Also when the course was unlinked meanwhile (its import records went with the link).
     await grading.set_source(ctx, row.id, None)
     await ctx.db.flush()
-    await events.publish(ctx, "lms.course.imports_recorded", {"course_id": row.course_id})
+    events.publish(ctx, "lms.course.imports_recorded", {"course_id": row.course_id})
     return AssignmentBinding(assessment_id=row.id, course_id=row.course_id, assignment_id=None)
 
 
@@ -690,7 +690,7 @@ async def on_commit(ctx: Ctx, row: ImportsSession, created: dict[str, str]) -> N
     await ctx.db.flush()
     # What each course reports as new or imported has changed.
     for link in links.values():
-        await events.publish(ctx, "lms.course.imports_recorded", {"course_id": link.course_id})
+        events.publish(ctx, "lms.course.imports_recorded", {"course_id": link.course_id})
 
 
 register_commit_hook("lms", on_commit)

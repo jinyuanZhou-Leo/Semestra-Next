@@ -198,9 +198,7 @@ async def added(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
     for row in rows:
         by_course.setdefault(row.course_id, []).append(row.id)
     for course_id, item_ids in by_course.items():
-        await events.publish(
-            ctx, "files.item.created", {"item_ids": item_ids, "course_id": course_id}
-        )
+        events.publish(ctx, "files.item.created", {"item_ids": item_ids, "course_id": course_id})
 
 
 async def update_remote_file(
@@ -234,7 +232,7 @@ async def update_remote_file(
     if status != "unsupported":
         await service.request_reads(ctx, [row], "source")
     await ctx.db.flush()
-    await events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
 
 
 # --- the local copy -------------------------------------------------------------------------
@@ -312,8 +310,8 @@ async def _check_room(ctx: Ctx, row: FilesItem) -> None:
 async def _store(ctx: Ctx, row: FilesItem) -> None:
     from semestra.modules.files.jobs import KeepPayload
 
-    await enqueue(
-        ctx,
+    await ctx.run(
+        enqueue,
         "files.store_copy",
         KeepPayload(item_id=row.id),
         dedupe_key=f"files.store_copy:{row.id}",
@@ -322,7 +320,7 @@ async def _store(ctx: Ctx, row: FilesItem) -> None:
 
 async def _updated(ctx: Ctx, row: FilesItem) -> None:
     await ctx.db.flush()
-    await events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
 
 
 async def _check_source(ctx: Ctx, row: FilesItem) -> None:
@@ -437,8 +435,8 @@ async def apply_copies(
             left = None if left is None else left - max(need, 0)
             # A job per file: the one background worker takes a sync queued meanwhile between
             # two of them, and a file added while others wait is queued with them.
-            await enqueue(
-                ctx,
+            await ctx.run(
+                enqueue,
                 "files.store_synced_copies",
                 KeepPayload(item_id=row.id),
                 dedupe_key=_copy_key(row.id),
@@ -524,7 +522,7 @@ async def _drop_queued_copies(ctx: Ctx, keys: Sequence[str]) -> None:
     ).all()
     for job in found:
         job.next_payload = None
-    await withdraw(ctx, [job.id for job in found if job.status == "pending"])
+    await ctx.run(withdraw, [job.id for job in found if job.status == "pending"])
 
 
 async def store_from_source(ctx: Ctx, item_id: str, *, quiet: bool) -> bool:
@@ -635,7 +633,7 @@ async def retry_synced(ctx: Ctx, row: FilesItem) -> None:
     """Reads a file from its source again after the source failed (or was never read); the
     source's sync decides when (M09 retries once its platform answers again)."""
     await service.request_reads(ctx, [row], "source")
-    await events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
 
 
 async def _due_again(ctx: Ctx, mime: str | None, document: FilesDocument) -> bool:
@@ -668,7 +666,7 @@ async def rename_synced(ctx: Ctx, row: FilesItem, name: str) -> None:
     row.display_name = row.original_name = service.name_from_source(name, "file")
     row.updated_at = ctx.now
     await ctx.db.flush()
-    await events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
 
 
 async def detach_from_source(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
@@ -700,7 +698,7 @@ async def update_link(
         row.display_name = service.name_from_source(name, urlsplit(clean).hostname or clean)
     row.updated_at = ctx.now
     await ctx.db.flush()
-    await events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
 
 
 # --- where items belong ---------------------------------------------------------------------

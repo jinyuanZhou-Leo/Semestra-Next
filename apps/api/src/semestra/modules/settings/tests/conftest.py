@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI
 from pydantic import BaseModel, Field, model_validator
 
+from semestra.core import bridge
 from semestra.core.capability import registry as capabilities
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
@@ -88,7 +89,7 @@ def demo_plugin_installed(app: FastAPI) -> Iterator[None]:
     previous = capabilities._plugin_gate  # pyright: ignore[reportPrivateUsage]
 
     async def gate(ctx: Ctx) -> set[str]:
-        return (await previous(ctx) if previous else set()) | {"demo-timer"}
+        return (await bridge.call(ctx, previous) if previous else set()) | {"demo-timer"}
 
     capabilities.set_plugin_gate(gate)
     yield

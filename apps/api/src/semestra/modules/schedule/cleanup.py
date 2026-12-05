@@ -106,19 +106,19 @@ async def unlink_course_terms(
             .values(term_id=None, updated_at=ctx.now)
         )
     if section_ids:
-        await events.publish(
+        events.publish(
             ctx,
             "schedule.section.deleted",
             {"section_ids": list(section_ids), "course_id": course_id, "program_id": program_id},
         )
     for event_id in event_ids:
-        await events.publish(
+        events.publish(
             ctx,
             "schedule.event.updated",
             {"event_id": event_id, "fields": ["term_id"], "program_id": program_id},
         )
     if section_ids or event_ids:
-        await events.publish(ctx, "calendar.changed", {"program_id": program_id})
+        events.publish(ctx, "calendar.changed", {"program_id": program_id})
 
 
 TERM_USAGE_KINDS = ("sections", "meetings", "exceptions")

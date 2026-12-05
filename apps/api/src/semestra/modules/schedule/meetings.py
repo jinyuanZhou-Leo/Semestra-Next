@@ -207,13 +207,13 @@ async def announce_sections(
         ("schedule.section.deleted", deleted),
     ):
         if ids:
-            await events.publish(
+            events.publish(
                 ctx,
                 event_type,
                 {"course_id": course.id, "section_ids": list(ids), "program_id": course.program_id},
             )
     if created or updated or deleted:
-        await events.publish(ctx, "calendar.changed", {"program_id": course.program_id})
+        events.publish(ctx, "calendar.changed", {"program_id": course.program_id})
 
 
 async def delete_sections(ctx: Ctx, section_ids: Sequence[str]) -> None:
@@ -400,7 +400,7 @@ async def delete_exception(ctx: Ctx, meeting_id: str, original_date: date) -> Me
 async def _announce_exception(
     ctx: Ctx, course: Any, row: ScheduleMeeting, event_type: str, original_date: date
 ) -> None:
-    await events.publish(
+    events.publish(
         ctx,
         event_type,
         {
@@ -411,7 +411,7 @@ async def _announce_exception(
             "program_id": course.program_id,
         },
     )
-    await events.publish(ctx, "calendar.changed", {"program_id": course.program_id})
+    events.publish(ctx, "calendar.changed", {"program_id": course.program_id})
 
 
 # --- conflicts ------------------------------------------------------------------------------

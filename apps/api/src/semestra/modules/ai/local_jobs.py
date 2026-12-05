@@ -75,7 +75,7 @@ async def download_with_progress(
     except Exception as exc:
         log.warning("local_model_download_failed", purpose=purpose, model=model, error=repr(exc))
         raise AppError(f"ai.local_{purpose}_download_failed", 502, model=model) from exc
-    await events.publish(ctx, DOWNLOADED[purpose], {"model": model})
+    events.publish(ctx, DOWNLOADED[purpose], {"model": model})
 
 
 @job_handler(KINDS["ocr"], stages=[("downloading", 1)], max_attempts=1, lane="bulk")
@@ -90,7 +90,7 @@ async def download_embedding(ctx: JobCtx, payload: DownloadPayload) -> DownloadR
     # The user's documents were indexed by keyword only while the model was missing: adding
     # their vectors is the same as switching embedding models (M07 rebuilds them).
     if local_embedding.choice(ctx.settings, await load_config(ctx)) == payload.model:
-        await events.publish(ctx, "ai.assignment.updated", {"purpose": "embedding"})
+        events.publish(ctx, "ai.assignment.updated", {"purpose": "embedding"})
     return DownloadResult(model=payload.model)
 
 
@@ -100,7 +100,7 @@ async def start_download(ctx: Ctx, purpose: LocalPurpose, model: str) -> CoreJob
     if downloaded(ctx, purpose, model):
         return None
     kind = KINDS[purpose]
-    return await enqueue(ctx, kind, DownloadPayload(model=model), dedupe_key=f"{kind}:{model}")
+    return await ctx.run(enqueue, kind, DownloadPayload(model=model), dedupe_key=f"{kind}:{model}")
 
 
 async def prepare_embedding(ctx: Ctx) -> None:

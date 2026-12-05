@@ -206,7 +206,7 @@ async def _rebuild_if_stale(ctx: Ctx, space: str) -> None:
 
     async def rebuild(system: Ctx) -> None:
         payload = ReindexPayload(retry=True)
-        await enqueue(system, "files.reindex_vectors", payload, dedupe_key="reindex")
+        await system.run(enqueue, "files.reindex_vectors", payload, dedupe_key="reindex")
 
     async def later() -> None:
         await run_as_system(ctx.state, user_id, rebuild)

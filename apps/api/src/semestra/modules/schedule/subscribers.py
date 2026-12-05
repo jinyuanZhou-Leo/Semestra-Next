@@ -40,10 +40,10 @@ _TERM_CALENDAR_FIELDS = {"start_date", "end_date", "breaks", "count_break_weeks"
 @events.subscribe("academics.term.updated")
 async def on_term_updated(ctx: Ctx, event: Event) -> None:
     if _TERM_CALENDAR_FIELDS & set(event.data.get("fields") or []):
-        await events.publish(ctx, CALENDAR_CHANGED, {"program_id": event.data["program_id"]})
+        events.publish(ctx, CALENDAR_CHANGED, {"program_id": event.data["program_id"]})
 
 
 @events.subscribe("academics.program.updated")
 async def on_program_updated(ctx: Ctx, event: Event) -> None:
     if "timezone" in (event.data.get("fields") or []):
-        await events.publish(ctx, CALENDAR_CHANGED, {"program_id": event.data["program_id"]})
+        events.publish(ctx, CALENDAR_CHANGED, {"program_id": event.data["program_id"]})

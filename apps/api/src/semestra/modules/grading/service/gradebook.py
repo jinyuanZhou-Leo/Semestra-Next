@@ -298,7 +298,7 @@ async def update_result(ctx: Ctx, inp: CourseResultUpdateInput) -> CourseResult:
         setattr(row, field, getattr(inp, field))
     row.updated_at = ctx.now
     await ctx.db.flush()
-    await events.publish(
+    events.publish(
         ctx, "grading.course_result.updated", {"course_id": course.id, "program_id": program.id}
     )
     return _result_out(row)

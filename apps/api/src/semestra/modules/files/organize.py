@@ -95,7 +95,7 @@ async def _updated(
     ctx: Ctx, course_id: str, program_id: str, *, user_id: str | None = None
 ) -> None:
     data = {"course_id": course_id, "program_id": program_id}
-    await events.publish(ctx, UPDATED, data, user_id=user_id)
+    events.publish(ctx, UPDATED, data, user_id=user_id)
 
 
 async def _failed(ctx: Ctx, payload: OrganizeInput, job: CoreJob) -> None:
@@ -265,8 +265,8 @@ async def _live_moves(
 async def start(ctx: Ctx, course_id: str) -> JobOut:
     """Queues working out the course's plan, replacing one not yet applied."""
     course = await academics.get_course_row(ctx, course_id)
-    job = await enqueue(
-        ctx, KIND, OrganizeInput(course_id=course_id), dedupe_key=f"{KIND}:{course_id}"
+    job = await ctx.run(
+        enqueue, KIND, OrganizeInput(course_id=course_id), dedupe_key=f"{KIND}:{course_id}"
     )
     saved = await _plan_row(ctx, course.id)
     if saved is None:

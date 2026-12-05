@@ -61,7 +61,7 @@ class RunResult(BaseModel):
 
 async def queue(ctx: Ctx, run: AgentRoutineRun) -> None:
     """Queues the job that starts a run that is now `running`."""
-    await enqueue(ctx, RUN_JOB, RunPayload(run_id=run.id))
+    await ctx.run(enqueue, RUN_JOB, RunPayload(run_id=run.id))
 
 
 async def start_now(
@@ -91,12 +91,12 @@ async def finish(ctx: Ctx, run: AgentRoutineRun, status: RunStatus, reason: str 
             session = await ctx.db.get(AgentSession, run.session_id)
             if session is not None and session.archived_at is None:
                 session.archived_at = ctx.now
-                await events.publish(ctx, "agent.session.updated", {"session_id": session.id})
+                events.publish(ctx, "agent.session.updated", {"session_id": session.id})
     await states.move(ctx, run, status, reason)
     routine = await ctx.db.get(AgentRoutine, run.routine_id)
     if routine is None or status not in states.TOLD:
         return
-    await events.publish(
+    events.publish(
         ctx,
         FINISHED,
         {
@@ -256,7 +256,7 @@ async def run_routine(ctx: JobCtx, payload: RunPayload) -> RunResult:
             await end(state, user_id, payload.run_id, "skipped", "agent.busy")
             return RunResult(status="skipped")
         again = payload.model_copy(update={"waited": payload.waited + 1})
-        await enqueue(ctx, RUN_JOB, again, run_after=ctx.now + BUSY_WAIT)
+        await ctx.run(enqueue, RUN_JOB, again, run_after=ctx.now + BUSY_WAIT)
         return RunResult(status="waiting")
     try:
         async with agent_ctx(state, user_id, scope=None) as c:

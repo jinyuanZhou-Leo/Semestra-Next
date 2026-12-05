@@ -222,7 +222,7 @@ async def on_item_deleting(ctx: Ctx, event: Event) -> None:
     for mat, _ in found:
         enter(mat, "deleted", ctx.now)
     for program_id in {program_id for _, program_id in found}:
-        await events.publish(ctx, UPDATED, {"program_id": program_id})
+        events.publish(ctx, UPDATED, {"program_id": program_id})
 
 
 async def _restorable(ctx: Ctx, link: LmsCourseLink) -> bool:
@@ -306,7 +306,7 @@ async def remove_unreadable(ctx: Ctx, material_id: str) -> str:
     if row is None:
         raise lms_error("lms.sync_nothing_to_resolve")
     await _remove(ctx, mat, row)
-    await events.publish(ctx, UPDATED, {"program_id": link.program_id})
+    events.publish(ctx, UPDATED, {"program_id": link.program_id})
     return link.program_id
 
 
@@ -321,7 +321,7 @@ async def remove_all_unreadable(ctx: Ctx, program_id: str) -> None:
         raise lms_error("lms.sync_nothing_to_resolve")
     for mat, row in found:
         await _remove(ctx, mat, row)
-    await events.publish(ctx, UPDATED, {"program_id": program_id})
+    events.publish(ctx, UPDATED, {"program_id": program_id})
 
 
 async def _scope_links(ctx: Ctx, course_id: str | None) -> list[LmsCourseLink]:
@@ -398,7 +398,7 @@ async def remove_held(ctx: Ctx, course_id: str | None) -> HeldMaterials:
         for mat in mats:
             enter(mat, "released", ctx.now)
         await sources.purge_items(ctx, rows)
-        await events.publish(ctx, UPDATED, {"program_id": link.program_id})
+        events.publish(ctx, UPDATED, {"program_id": link.program_id})
     return await held(ctx, course_id)
 
 

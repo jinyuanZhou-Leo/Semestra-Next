@@ -352,9 +352,7 @@ async def mark_seen(ctx: Ctx, inp: ItemRef) -> ItemOut:
     if row.unseen:
         row.unseen = False
         await ctx.db.flush()
-        await events.publish(
-            ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
-        )
+        events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
     return await service.item_out(ctx, row)
 
 

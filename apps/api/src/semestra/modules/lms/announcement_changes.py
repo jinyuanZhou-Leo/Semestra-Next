@@ -709,7 +709,7 @@ async def find_changes(ctx: Ctx, course_id: str, refs: Sequence[str]) -> FindCha
         await hold(ctx, link)  # the first write, before the savepoints (`events.savepoint`)
     for one, row, new in found:
         try:
-            async with events.savepoint(ctx):
+            async with events.savepoint_async(ctx):
                 session_id = await _save(ctx, link, row, new)
         except Exception:
             log.exception("lms_announcement_not_saved", announcement_id=row.id)

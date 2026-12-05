@@ -134,7 +134,7 @@ async def delete_connection(ctx: Ctx, connection_id: str) -> None:
 
 
 async def _announce(ctx: Ctx, row: CaldavConnection) -> None:
-    await events.publish(
+    events.publish(
         ctx, "caldav.connection.changed", {"connection_id": row.id, "program_id": row.program_id}
     )
 

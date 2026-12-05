@@ -9,13 +9,14 @@ import re
 import uuid
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime
-from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Concatenate, Literal, Protocol
 
 import structlog
 from fastapi import Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from semestra.core.auth_schemes import AccessToken, PersonalAccessToken, SessionCookie
@@ -71,8 +72,10 @@ class Identity:
 
 
 @dataclass
-class Ctx:
-    db: AsyncSession
+class _BaseCtx[DB: AsyncSession | Session]:
+    """What `Ctx` and `SyncCtx` share; only the session differs (see `Ctx.run`)."""
+
+    db: DB
     user: AuthUser | None
     locale: str
     now: datetime
@@ -116,6 +119,40 @@ class Ctx:
         if self.user is None:
             raise AppError("common.unauthenticated", 401)
         return self.user.id
+
+
+@dataclass
+class SyncCtx(_BaseCtx[Session]):
+    """The ctx that synchronous code gets (`def f(ctx: SyncCtx, ...)`): the same request,
+    user and transaction as the `Ctx` it came from, with the ORM `Session` underneath it.
+
+    Business code that only reads and writes the database is written against this (M00 §3.4);
+    code that waits on the network keeps a `Ctx` and enters synchronous code with `Ctx.run`.
+    Lists and dicts on it (`after_commit`, `cache`) are the very objects of that `Ctx`.
+    """
+
+    # The `Ctx` this one was entered from (`Ctx.run`). Only `core.bridge` reads it, to let
+    # synchronous code call code that is still asynchronous while modules move over.
+    origin: Ctx | None = field(default=None, repr=False, compare=False)
+
+
+@dataclass
+class Ctx(_BaseCtx[AsyncSession]):
+    async def run[**P, R](
+        self, fn: Callable[Concatenate[SyncCtx, P], R], /, *args: P.args, **kwargs: P.kwargs
+    ) -> R:
+        """Runs synchronous database code, `fn(sync_ctx, *args, **kwargs)`, in this ctx's
+        transaction and returns its result: the one way code on the event loop enters it."""
+
+        def call(session: Session) -> R:
+            return fn(self.sync_view(session), *args, **kwargs)
+
+        return await self.db.run_sync(call)
+
+    def sync_view(self, session: Session) -> SyncCtx:
+        values: dict[str, Any] = {f.name: getattr(self, f.name) for f in fields(_BaseCtx)}
+        values["db"] = session
+        return SyncCtx(**values, origin=self)
 
 
 async def run_after_commit(ctx: Ctx) -> None:
@@ -286,11 +323,17 @@ async def system_ctx(state: State, user_id: str | None = None) -> AsyncGenerator
         )
 
 
-async def run_as_system(
-    state: State, user_id: str | None, fn: Callable[[Ctx], Awaitable[None]]
+async def run_as_system[*A](
+    state: State,
+    user_id: str | None,
+    fn: Callable[[Ctx, *A], Awaitable[None]] | Callable[[SyncCtx, *A], None],
+    *args: *A,
 ) -> None:
-    """Runs `fn` in a system ctx, commits, then runs its after-commit callbacks."""
+    """Runs `fn(ctx, *args)` in a system ctx, commits, then runs its after-commit callbacks.
+    `fn` may be synchronous (entered with `Ctx.run`)."""
+    from semestra.core import bridge
+
     async with system_ctx(state, user_id) as ctx:
-        await fn(ctx)
+        await bridge.call(ctx, fn, *args)
         await ctx.db.commit()
     await run_after_commit(ctx)

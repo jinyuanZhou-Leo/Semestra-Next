@@ -133,7 +133,7 @@ async def install(ctx: Ctx, plugin_id: str) -> PluginOut:
             .values(user_id=ctx.user_id, plugin_id=plugin_id, installed_at=ctx.now)
             .on_conflict_do_nothing()
         )
-        await events.publish(ctx, "plugins.installed", {"plugin_id": plugin_id})
+        events.publish(ctx, "plugins.installed", {"plugin_id": plugin_id})
     return await _out(ctx, plugin_id)
 
 
@@ -152,9 +152,9 @@ async def uninstall(ctx: Ctx, inp: UninstallInput) -> PluginOut:
                 PluginsInstallation.plugin_id == inp.plugin_id,
             )
         )
-        await events.publish(ctx, "plugins.uninstalled", {"plugin_id": inp.plugin_id})
+        events.publish(ctx, "plugins.uninstalled", {"plugin_id": inp.plugin_id})
     if inp.purge_data:
         data = {"plugin_id": inp.plugin_id}
-        await events.publish_in_transaction(ctx, "plugins.purge", data)
-        await events.publish(ctx, "plugins.purged", data)
+        await ctx.run(events.publish_in_transaction, "plugins.purge", data)
+        events.publish(ctx, "plugins.purged", data)
     return await _out(ctx, inp.plugin_id)

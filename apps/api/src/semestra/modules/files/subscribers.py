@@ -18,4 +18,4 @@ async def on_course_deleting(ctx: Ctx, event: Event) -> None:
 async def on_embedding_changed(ctx: Ctx, event: Event) -> None:
     """A new embedding model means a new vector space: rebuild the user's vectors."""
     if event.data.get("purpose") == "embedding" and event.user_id:
-        await enqueue(ctx, "files.reindex_vectors", ReindexPayload(), dedupe_key="reindex")
+        await ctx.run(enqueue, "files.reindex_vectors", ReindexPayload(), dedupe_key="reindex")

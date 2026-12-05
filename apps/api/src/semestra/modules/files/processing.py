@@ -266,9 +266,7 @@ async def retry(ctx: Ctx, inp: RetryInput) -> Retried:
     ]
     await service.request_reads(ctx, again, "user")
     for row in again:
-        await events.publish(
-            ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
-        )
+        events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
     await ctx.db.flush()
     return Retried(retried=len(again))
 
@@ -309,8 +307,6 @@ async def reread_outdated(ctx: Ctx) -> Retried:
     rows = await _outdated(ctx)
     await service.request_reads(ctx, rows, "user")
     for row in rows:
-        await events.publish(
-            ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
-        )
+        events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
     await ctx.db.flush()
     return Retried(retried=len(rows))

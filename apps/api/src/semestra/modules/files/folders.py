@@ -169,7 +169,7 @@ async def create_folder(ctx: Ctx, course_id: str, name: str, parent_id: str | No
     )
     ctx.db.add(row)
     await ctx.db.flush()
-    await events.publish(ctx, "files.folder.created", {"folder_id": row.id, "course_id": course_id})
+    events.publish(ctx, "files.folder.created", {"folder_id": row.id, "course_id": course_id})
     return folder_out(row, {})
 
 
@@ -202,9 +202,7 @@ async def update_folder(
     row.name, row.parent_id = new_name, new_parent
     row.updated_at = ctx.now
     await ctx.db.flush()
-    await events.publish(
-        ctx, "files.folder.updated", {"folder_id": row.id, "course_id": row.course_id}
-    )
+    events.publish(ctx, "files.folder.updated", {"folder_id": row.id, "course_id": row.course_id})
     return folder_out(
         row, await folder_counts(ctx, row.course_id), await source_names(ctx, row.course_id)
     )
@@ -257,6 +255,4 @@ async def delete_folder(ctx: Ctx, folder_id: str, recursive: bool) -> None:
     tree, items = await _folder_contents(ctx, row, recursive)
     await service.purge_items(ctx, items)
     await ctx.db.execute(delete(FilesFolder).where(FilesFolder.id.in_(tree)))
-    await events.publish(
-        ctx, "files.folder.deleted", {"folder_id": row.id, "course_id": row.course_id}
-    )
+    events.publish(ctx, "files.folder.deleted", {"folder_id": row.id, "course_id": row.course_id})

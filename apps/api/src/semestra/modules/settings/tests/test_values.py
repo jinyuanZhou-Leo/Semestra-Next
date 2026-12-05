@@ -9,7 +9,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 
 from semestra.core.capability import registry
-from semestra.core.context import run_as_system
+from semestra.core.context import SyncCtx, run_as_system
 from semestra.core.events import Event, events
 from semestra.modules.settings.models import SettingsValue
 from semestra.testing import MakeUser, UserHandle, collect_events
@@ -326,9 +326,11 @@ async def test_scope_deletion_and_plugin_purge_remove_values(
     await events.dispatch(app.state, Event("academics.term.deleted", {"term_ids": ["T1"]}, user.id))
     assert ("demo_calendar", "term", "T1") not in await rows()
     purge = {"plugin_id": "demo-timer"}
-    await run_as_system(
-        app.state, user.id, lambda ctx: events.publish_in_transaction(ctx, "plugins.purge", purge)
-    )
+
+    def uninstall(ctx: SyncCtx) -> None:
+        events.publish_in_transaction(ctx, "plugins.purge", purge)
+
+    await run_as_system(app.state, user.id, uninstall)
     await events.dispatch(
         app.state, Event("academics.program.deleted", {"program_id": "P1"}, user.id)
     )

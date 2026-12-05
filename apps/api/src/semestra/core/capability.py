@@ -13,9 +13,10 @@ from typing import Annotated, Any, Literal, Protocol, get_args, get_origin, get_
 from fastapi import APIRouter, Body, Depends, FastAPI, Path, Query
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
-from semestra.core import agent_output
+from semestra.core import agent_output, bridge
 from semestra.core.context import (
     Ctx,
+    SyncCtx,
     get_capability_ctx,
     get_http_capability_ctx,
     run_after_commit,
@@ -30,6 +31,17 @@ ALL_SURFACES: tuple[Surface, ...] = ("http", "agent", "mcp")
 # agent and MCP schemas leave it out, so the model is not offered it.
 HTTP_ONLY_KEY = "x-http-only"
 HTTP_ONLY: dict[str, Any] = {HTTP_ONLY_KEY: True}
+
+# What a capability's parts may be while modules move to synchronous code (`core.bridge`): an
+# `async def` taking a `Ctx`, or a `def` taking a `SyncCtx`, entered with `Ctx.run`.
+type Part[*A, R] = Callable[[Ctx, *A], Awaitable[R]] | Callable[[SyncCtx, *A], R]
+type Handler = Part[Any, Any]
+
+
+class HandlerDecorator(Protocol):
+    """Registers a capability and returns the function as written (sync or async)."""
+
+    def __call__[F: Handler](self, fn: F, /) -> F: ...
 
 
 # Names only a module knows, written `{name}` in text the model reads (a capability's summary and
@@ -95,11 +107,11 @@ class Capability:
     agent_default_fields: tuple[str, ...] | None
     input_model: type[BaseModel]
     output_model: type[BaseModel]
-    handler: Callable[[Ctx, Any], Awaitable[BaseModel]]
-    preview: Callable[[Ctx, Any], Awaitable[Any]] | None = field(default=None, compare=False)
+    handler: Part[Any, BaseModel]
+    preview: Part[Any, Any] | None = field(default=None, compare=False)
     # Rules the handler would refuse the input for, checked before anything runs: an agent's
     # write is refused before its confirmation card is shown, not after the user approved it.
-    check: Callable[[Ctx, Any], Awaitable[None]] | None = field(default=None, compare=False)
+    check: Part[Any, None] | None = field(default=None, compare=False)
     # Results quote text other people wrote (files, LMS content): agents get them marked as
     # untrusted, and the description says so.
     untrusted: bool = False
@@ -120,12 +132,8 @@ class Capability:
     # differs from the course, an assessment that is already there). An MCP client that can show
     # forms lets the user choose for each one before it runs; `resolve_conflicts` records the
     # choices (key → keep what is there) in the caller's transaction, then the call runs.
-    conflicts: Callable[[Ctx, Any], Awaitable[list[Conflict]]] | None = field(
-        default=None, compare=False
-    )
-    resolve_conflicts: Callable[[Ctx, Any, dict[str, bool]], Awaitable[None]] | None = field(
-        default=None, compare=False
-    )
+    conflicts: Part[Any, list[Conflict]] | None = field(default=None, compare=False)
+    resolve_conflicts: Part[Any, dict[str, bool], None] | None = field(default=None, compare=False)
 
     @property
     def operation_id(self) -> str:
@@ -134,7 +142,7 @@ class Capability:
 
 
 # Returns the plugin ids the ctx user has installed (registered by M10's plugins module).
-PluginGate = Callable[[Ctx], Awaitable[set[str]]]
+PluginGate = Part[set[str]]
 
 
 # Raises when the user has not allowed their personal access tokens this capability (M12
@@ -156,7 +164,7 @@ class TokenPolicy(Protocol):
 
 # Fills an argument an agent or MCP client left out from the call's context (M02 registers
 # `program_id`: the Program the user is in, or their only one). None leaves it missing.
-ContextDefault = Callable[[Ctx], Awaitable[str | None]]
+ContextDefault = Part[str | None]
 
 
 @dataclass(frozen=True)
@@ -222,7 +230,7 @@ class Registry:
         out = dict(args)
         for name, arg in self.context_args(cap).items():
             if out.get(name) is None:
-                value = await arg.fill(ctx)
+                value = await bridge.call(ctx, arg.fill)
                 if value is not None:
                     out[name] = value
         return out
@@ -240,7 +248,7 @@ class Registry:
         except ValidationError as exc:
             raise validation_error(exc) from exc
         if cap.check is not None:
-            await cap.check(ctx, inp)
+            await bridge.call(ctx, cap.check, inp)
         return inp
 
     def set_plugin_gate(self, gate: PluginGate | None) -> None:
@@ -258,7 +266,11 @@ class Registry:
         """Raises `plugins.not_installed` for a plugin the ctx user has not installed, for data
         a plugin owns but reaches through a generic capability (its settings)."""
         gate = self._plugin_gate
-        if plugin_id is not None and gate is not None and plugin_id not in await gate(ctx):
+        if (
+            plugin_id is not None
+            and gate is not None
+            and plugin_id not in await bridge.call(ctx, gate)
+        ):
             raise AppError("plugins.not_installed", 403, plugin_id=plugin_id)
 
     def register(self, cap: Capability) -> None:
@@ -284,7 +296,7 @@ class Registry:
         caps = self.list(expose)
         if self._plugin_gate is None or not any(c.plugin_id for c in caps):
             return caps
-        installed = await self._plugin_gate(ctx)
+        installed = await bridge.call(ctx, self._plugin_gate)
         return [c for c in caps if c.plugin_id is None or c.plugin_id in installed]
 
     async def invoke(
@@ -311,15 +323,19 @@ class Registry:
             if policy is not None:
                 await policy.check(ctx, cap)
         gate = self._plugin_gate
-        if cap.plugin_id is not None and gate is not None and cap.plugin_id not in await gate(ctx):
+        if (
+            cap.plugin_id is not None
+            and gate is not None
+            and cap.plugin_id not in await bridge.call(ctx, gate)
+        ):
             raise AppError("plugins.not_installed", 403, plugin_id=cap.plugin_id)
         inp = await self.validate(ctx, cap, raw_args, surface)
         outer, ctx.surface = ctx.surface, surface
         try:
             if token is not None and policy is not None and cap.effect != "read":
-                out = await policy.write(ctx, cap, inp, lambda: cap.handler(ctx, inp))
+                out = await policy.write(ctx, cap, inp, lambda: bridge.call(ctx, cap.handler, inp))
             else:
-                out = await cap.handler(ctx, inp)
+                out = await bridge.call(ctx, cap.handler, inp)
         finally:
             ctx.surface = outer
         if surface == "http":
@@ -351,20 +367,18 @@ def capability(
     plugin_id: str | None = None,
     agent_output_fields: tuple[str, ...] | None = None,
     agent_default_fields: tuple[str, ...] | None = None,
-    preview: Callable[[Ctx, Any], Awaitable[Any]] | None = None,
-    check: Callable[[Ctx, Any], Awaitable[None]] | None = None,
+    preview: Part[Any, Any] | None = None,
+    check: Part[Any, None] | None = None,
     untrusted: bool = False,
     record: tuple[str, Loader] | None = None,
     confirm: bool | tuple[str, ...] = False,
     always_ask: bool = False,
     draft: bool = False,
-    conflicts: Callable[[Ctx, Any], Awaitable[list[Conflict]]] | None = None,
-    resolve_conflicts: Callable[[Ctx, Any, dict[str, bool]], Awaitable[None]] | None = None,
+    conflicts: Part[Any, list[Conflict]] | None = None,
+    resolve_conflicts: Part[Any, dict[str, bool], None] | None = None,
     target: Registry | None = None,
-) -> Callable[[Callable[[Ctx, Any], Awaitable[Any]]], Callable[[Ctx, Any], Awaitable[Any]]]:
-    def decorate(
-        fn: Callable[[Ctx, Any], Awaitable[Any]],
-    ) -> Callable[[Ctx, Any], Awaitable[Any]]:
+) -> HandlerDecorator:
+    def decorate[F: Handler](fn: F) -> F:
         hints = get_type_hints(fn)
         params = [p for p in inspect.signature(fn).parameters if p != "return"]
         if len(params) != 2:

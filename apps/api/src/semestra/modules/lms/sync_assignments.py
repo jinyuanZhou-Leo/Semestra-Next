@@ -476,11 +476,11 @@ async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) ->
             result.pending += out.pending
             result.notices += out.notices
     if changed:
-        await events.publish(
+        events.publish(
             ctx, ASSIGNMENTS_UPDATED, {"course_id": link.course_id, "program_id": link.program_id}
         )
     if result.applied:
-        await events.publish(ctx, "lms.course.imports_recorded", {"course_id": link.course_id})
+        events.publish(ctx, "lms.course.imports_recorded", {"course_id": link.course_id})
     return result
 
 
@@ -695,8 +695,8 @@ async def _ref(ctx: Ctx, ref_id: str) -> tuple[LmsImportedRef, LmsCourseLink]:
 
 
 async def _changed(ctx: Ctx, link: LmsCourseLink) -> None:
-    await events.publish(ctx, UPDATED, {"program_id": link.program_id})
-    await events.publish(ctx, "lms.course.imports_recorded", {"course_id": link.course_id})
+    events.publish(ctx, UPDATED, {"program_id": link.program_id})
+    events.publish(ctx, "lms.course.imports_recorded", {"course_id": link.course_id})
 
 
 async def resolve(ctx: Ctx, ref_id: str, choice: str) -> str:
@@ -724,7 +724,7 @@ async def resolve(ctx: Ctx, ref_id: str, choice: str) -> str:
     if row is not None:
         await ctx.db.delete(row)
     await ctx.db.flush()
-    await events.publish(
+    events.publish(
         ctx, ASSIGNMENTS_UPDATED, {"course_id": link.course_id, "program_id": link.program_id}
     )
     await _changed(ctx, link)
@@ -849,4 +849,4 @@ async def dismiss(ctx: Ctx, program_id: str, assignment_ids: list[str], dismisse
         changed = True
     if changed:
         await ctx.db.flush()
-        await events.publish(ctx, UPDATED, {"program_id": program_id})
+        events.publish(ctx, UPDATED, {"program_id": program_id})

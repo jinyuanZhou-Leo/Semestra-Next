@@ -55,7 +55,7 @@ def event_data(row: ImportsSession) -> dict[str, Any]:
 async def announce(ctx: Ctx, row: ImportsSession, extra: dict[str, Any] | None = None) -> None:
     """Sends the session's status as `imports.session.<status>` (after commit). A new session
     sends `imports.session.extracting`."""
-    await events.publish(
+    events.publish(
         ctx,
         f"imports.session.{row.status}",
         {**event_data(row), **(extra or {})},

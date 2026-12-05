@@ -147,7 +147,7 @@ async def _publish_changes(ctx: Ctx, before: dict[Purpose, tuple[str | None, str
     after = await _effective(ctx)
     for purpose in PURPOSES:
         if before[purpose] != after[purpose]:
-            await events.publish(ctx, "ai.assignment.updated", {"purpose": purpose})
+            events.publish(ctx, "ai.assignment.updated", {"purpose": purpose})
 
 
 async def create_provider(ctx: Ctx, inp: ProviderCreateInput) -> Provider:
@@ -182,7 +182,7 @@ async def create_provider(ctx: Ctx, inp: ProviderCreateInput) -> Provider:
     before = await _effective(ctx)
     ctx.db.add(row)
     await ctx.db.flush()
-    await events.publish(ctx, "ai.provider.created", {"provider_id": row.id})
+    events.publish(ctx, "ai.provider.created", {"provider_id": row.id})
     await _publish_changes(ctx, before)
     return to_schema(row)
 
@@ -225,7 +225,7 @@ async def update_provider(ctx: Ctx, inp: ProviderUpdateInput) -> Provider:
         row.last_error_code = None
         runtime(ctx.state).forget_provider(row.id)
     row.updated_at = ctx.now
-    await events.publish(ctx, "ai.provider.updated", {"provider_id": row.id})
+    events.publish(ctx, "ai.provider.updated", {"provider_id": row.id})
     await _publish_changes(ctx, before)
     return to_schema(row)
 
@@ -251,7 +251,7 @@ async def delete_provider(ctx: Ctx, provider_id: str) -> ProviderDeleted:
         await _save_assignment(ctx, assignment, assignment.purpose, None, None, assignment.params)  # pyright: ignore[reportArgumentType]
     await ctx.db.flush()
     await ctx.db.delete(row)
-    await events.publish(ctx, "ai.provider.deleted", {"provider_id": provider_id})
+    events.publish(ctx, "ai.provider.deleted", {"provider_id": provider_id})
     await _publish_changes(ctx, before)
     return ProviderDeleted(id=provider_id, cleared_purposes=cleared)  # pyright: ignore[reportArgumentType]
 
@@ -536,9 +536,7 @@ async def delete_local_model(ctx: Ctx, inp: LocalModelDeleteInput) -> LocalModel
         await anyio.to_thread.run_sync(ocr_local.delete, inp.model)
     else:
         await anyio.to_thread.run_sync(local_embedding.delete, settings, inp.model)
-    await events.publish(
-        ctx, "ai.local_model.deleted", {"purpose": inp.purpose, "model": inp.model}
-    )
+    events.publish(ctx, "ai.local_model.deleted", {"purpose": inp.purpose, "model": inp.model})
     return LocalModelDeleted(purpose=inp.purpose, model=inp.model)
 
 
