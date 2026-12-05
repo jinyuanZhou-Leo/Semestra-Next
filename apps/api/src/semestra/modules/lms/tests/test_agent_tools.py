@@ -303,7 +303,7 @@ async def test_course_find_says_which_courses_are_on_the_lms(
     found: list[Any] = []
 
     async def find(ctx: Ctx) -> None:
-        found.extend((await academics.find_courses(ctx, "APS10", program_id, 5)).items)
+        found.extend((await ctx.run(academics.find_courses, "APS10", program_id, 5)).items)
 
     await run_as_system(app.state, user_id, find)
     assert {(c.course_id == linked, tuple(c.sources)) for c in found} == {

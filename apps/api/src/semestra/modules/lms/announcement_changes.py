@@ -166,12 +166,14 @@ def _hm(value: time | None) -> str:
 
 
 async def _course(ctx: Ctx, link: LmsCourseLink, posted_at: datetime | None) -> Course:
-    program = await academics.get_program_row(ctx, link.program_id)
+    program = await ctx.run(academics.get_program_row, link.program_id)
     tz = ZoneInfo(program.timezone)
     posted = (posted_at or ctx.now).astimezone(tz).date()
-    course = await academics.course_out(ctx, await academics.get_course_row(ctx, link.course_id))
+    course = await ctx.run(
+        academics.course_out, await ctx.run(academics.get_course_row, link.course_id)
+    )
     spans = [
-        await imports.term_dates_of(ctx, await academics.get_term_row(ctx, t))
+        await imports.term_dates_of(ctx, await ctx.run(academics.get_term_row, t))
         for t in course.term_ids
     ]
     term = next((s for s in spans if s.contains(posted)), spans[-1] if spans else None)
@@ -666,7 +668,7 @@ async def find_changes(ctx: Ctx, course_id: str, refs: Sequence[str]) -> FindCha
     that fails (the model's error, the monthly limit, a change that cannot be saved) leaves the
     others. One read before is not read again: its import is given. Nothing is written until all
     are read, so the database is not held while the model answers."""
-    await academics.get_course_row(ctx, course_id)
+    await ctx.run(academics.get_course_row, course_id)
     link = await ctx.db.scalar(
         select(LmsCourseLink).where(
             LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.course_id == course_id

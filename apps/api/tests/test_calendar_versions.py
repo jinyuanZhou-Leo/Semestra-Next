@@ -120,7 +120,7 @@ async def test_every_source_version_covers_the_tables_it_reads(
 
     tables = Base.metadata.tables
     async with system_ctx(app.state, user.id) as ctx:
-        frame = await academics.load_frame(ctx, pid)
+        frame = await ctx.run(academics.load_frame, pid)
         start = datetime(2025, 12, 1, tzinfo=UTC)
         q = OccurrenceQuery(
             program_id=pid,

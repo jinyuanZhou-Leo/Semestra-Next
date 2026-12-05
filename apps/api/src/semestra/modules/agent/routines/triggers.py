@@ -119,7 +119,7 @@ async def _gather(ctx: Ctx, row: AgentRoutine, items: list[dict[str, Any]]) -> N
 async def _course_name(ctx: Ctx, course_id: str) -> str:
     from semestra.modules.academics import service as academics
 
-    course = await academics.get_course_row(ctx, course_id)
+    course = await ctx.run(academics.get_course_row, course_id)
     return course.alias or course.code or course.title
 
 
@@ -173,7 +173,7 @@ async def on_file_created(ctx: Ctx, event: Event) -> None:
     from semestra.modules.academics import service as academics
 
     course_id = str(data["course_id"])
-    course = await academics.get_course_row(ctx, course_id)
+    course = await ctx.run(academics.get_course_row, course_id)
     page = f"/p/{course.program_id}/c/{course_id}/files"
     name = course.alias or course.code or course.title
     found = [
@@ -215,7 +215,7 @@ async def _due_soon(ctx: Ctx, routine_id: str) -> None:
         return
     lead = LEADS[event.lead]
     armed = row.armed_at or row.created_at
-    program = await academics.get_program_row(ctx, row.program_id)
+    program = await ctx.run(academics.get_program_row, row.program_id)
     zone = ZoneInfo(program.timezone)
     tasks_rows = await tasks.program_rows(
         ctx,

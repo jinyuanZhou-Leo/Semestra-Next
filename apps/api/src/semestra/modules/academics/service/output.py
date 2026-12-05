@@ -5,7 +5,7 @@ from datetime import date
 
 from sqlalchemy import func, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.academics import rules
 from semestra.modules.academics.models import (
     AcademicsCourse,
@@ -29,13 +29,13 @@ from semestra.modules.academics.service.common import (
 from semestra.modules.academics.service.weeks import week_out, weeks_of
 
 
-async def programs_out(ctx: Ctx, rows: Sequence[AcademicsProgram]) -> list[Program]:
+def programs_out(ctx: SyncCtx, rows: Sequence[AcademicsProgram]) -> list[Program]:
     ids = [r.id for r in rows]
     term_counts: dict[str, int] = {}
     course_counts: dict[str, int] = {}
     if ids:
         for model, counts in ((AcademicsTerm, term_counts), (AcademicsCourse, course_counts)):
-            result = await ctx.db.execute(
+            result = ctx.db.execute(
                 select(model.program_id, func.count())
                 .where(model.user_id == ctx.user_id, model.program_id.in_(ids))
                 .group_by(model.program_id)
@@ -53,18 +53,16 @@ async def programs_out(ctx: Ctx, rows: Sequence[AcademicsProgram]) -> list[Progr
     ]
 
 
-async def program_out(ctx: Ctx, row: AcademicsProgram) -> Program:
-    return (await programs_out(ctx, [row]))[0]
+def program_out(ctx: SyncCtx, row: AcademicsProgram) -> Program:
+    return (programs_out(ctx, [row]))[0]
 
 
-async def terms_out(
-    ctx: Ctx, program: AcademicsProgram, rows: Sequence[AcademicsTerm]
-) -> list[Term]:
+def terms_out(ctx: SyncCtx, program: AcademicsProgram, rows: Sequence[AcademicsTerm]) -> list[Term]:
     today = program_today(ctx, program)
-    current = rules.current_term(await program_terms(ctx, program.id), today)
+    current = rules.current_term(program_terms(ctx, program.id), today)
     counts: dict[str, int] = {}
     if rows:
-        result = await ctx.db.execute(
+        result = ctx.db.execute(
             select(AcademicsCourseTerm.term_id, func.count())
             .where(
                 AcademicsCourseTerm.user_id == ctx.user_id,
@@ -79,24 +77,24 @@ async def terms_out(
                 **columns(r),
                 "is_current": current is not None and current.id == r.id,
                 "course_count": counts.get(r.id, 0),
-                "this_week": await _this_week(ctx, r, today),
+                "this_week": _this_week(ctx, r, today),
             }
         )
         for r in rows
     ]
 
 
-async def _this_week(ctx: Ctx, term: AcademicsTerm, today: date) -> TermWeek | None:
+def _this_week(ctx: SyncCtx, term: AcademicsTerm, today: date) -> TermWeek | None:
     """Today's week, sent with the term so its header does not grow once a second request lands."""
     if not term.start_date <= today <= term.end_date:
         return None
-    week = next((w for w in await weeks_of(ctx, term) if w.start_date <= today <= w.end_date), None)
+    week = next((w for w in weeks_of(ctx, term) if w.start_date <= today <= w.end_date), None)
     return week_out(week) if week else None
 
 
-async def term_out(ctx: Ctx, row: AcademicsTerm) -> Term:
-    program = await get_program_row(ctx, row.program_id)
-    return (await terms_out(ctx, program, [row]))[0]
+def term_out(ctx: SyncCtx, row: AcademicsTerm) -> Term:
+    program = get_program_row(ctx, row.program_id)
+    return (terms_out(ctx, program, [row]))[0]
 
 
 def _course_out(
@@ -132,22 +130,22 @@ def course_rows_out(
     return [_course_out(r, program, links.get(r.id, set()), term_order) for r in rows]
 
 
-async def courses_out(
-    ctx: Ctx, program: AcademicsProgram, rows: Sequence[AcademicsCourse]
+def courses_out(
+    ctx: SyncCtx, program: AcademicsProgram, rows: Sequence[AcademicsCourse]
 ) -> list[Course]:
-    order = [t.id for t in await program_terms(ctx, program.id)]
-    links = await course_links(ctx, [r.id for r in rows])
+    order = [t.id for t in program_terms(ctx, program.id)]
+    links = course_links(ctx, [r.id for r in rows])
     return course_rows_out(program, rows, links, order)
 
 
-async def course_out(ctx: Ctx, row: AcademicsCourse) -> Course:
-    return (await course_with_terms(ctx, row))[0]
+def course_out(ctx: SyncCtx, row: AcademicsCourse) -> Course:
+    return (course_with_terms(ctx, row))[0]
 
 
-async def course_with_terms(ctx: Ctx, row: AcademicsCourse) -> tuple[Course, list[AcademicsTerm]]:
+def course_with_terms(ctx: SyncCtx, row: AcademicsCourse) -> tuple[Course, list[AcademicsTerm]]:
     """A course and its own terms, in chronological order."""
-    program = await get_program_row(ctx, row.program_id)
-    terms = await program_terms(ctx, program.id)
-    links = await course_links(ctx, [row.id])
+    program = get_program_row(ctx, row.program_id)
+    terms = program_terms(ctx, program.id)
+    links = course_links(ctx, [row.id])
     course = course_rows_out(program, [row], links, [t.id for t in terms])[0]
     return course, [t for t in terms if t.id in course.term_ids]

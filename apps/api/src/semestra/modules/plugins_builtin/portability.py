@@ -189,7 +189,7 @@ async def _course_id(ctx: Ctx, source: str | None, id_map: Mapping[str, str]) ->
     if source in id_map:
         return id_map[source]
     try:
-        await academics.get_course_row(ctx, source)
+        await ctx.run(academics.get_course_row, source)
     except AppError:
         return None
     return source

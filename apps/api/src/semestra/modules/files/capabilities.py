@@ -135,7 +135,7 @@ async def files_list(ctx: Ctx, inp: FilesItemListInput) -> FilesItemList:
     tags=TAGS,
 )
 async def item_check_duplicates(ctx: Ctx, inp: DuplicateCheckInput) -> DuplicateCheck:
-    await academics.get_course_row(ctx, inp.course_id)
+    await ctx.run(academics.get_course_row, inp.course_id)
     return DuplicateCheck(
         duplicates=await items.check_duplicates(ctx, inp.course_id, inp.files, inp.pending)
     )

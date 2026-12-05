@@ -1,6 +1,6 @@
 """Sessions, transcript rows, proposals, attachments and preferences (M12 §2, §4)."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from semestra.core.capability import Capability, registry
-from semestra.core.context import Ctx, ScopeRef
+from semestra.core.context import Ctx, ScopeRef, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.storage import delete_after_commit, get_storage, storage_usage_provider
 from semestra.modules.agent import history, shown, skills
@@ -79,7 +79,7 @@ async def routine_runs(ctx: Ctx, session_ids: Sequence[str]) -> dict[str, Sessio
         if run.session_id is None:
             continue
         if program_id not in zones:
-            program = await academics.get_program_row(ctx, program_id)
+            program = await ctx.run(academics.get_program_row, program_id)
             zones[program_id] = ZoneInfo(program.timezone)
         out[run.session_id] = SessionRoutine(
             routine_id=run.routine_id,
@@ -106,9 +106,9 @@ async def check_scope(ctx: Ctx, scope: AgentScope | None) -> None:
         return
     from semestra.modules.academics import service as academics
 
-    await academics.get_program_row(ctx, scope.program_id)
+    await ctx.run(academics.get_program_row, scope.program_id)
     if scope.term_id:
-        term = await academics.get_term_row(ctx, scope.term_id)
+        term = await ctx.run(academics.get_term_row, scope.term_id)
         if term.program_id != scope.program_id:
             raise not_found()
 
@@ -177,13 +177,17 @@ async def chip_blocks(
         else:
             get = academics.get_course_row if ref.kind == "course" else academics.get_term_row
             try:
-                await get(ctx, ref.id)
+                await ctx.run(_load_row, get, ref.id)
             except AppError:
                 continue
             reference_blocks.append(
                 {"type": "reference", "kind": ref.kind, "id": ref.id, "label": ref.label}
             )
     return skill_blocks, reference_blocks
+
+
+def _load_row(ctx: SyncCtx, get: Callable[[SyncCtx, str], object], row_id: str) -> object:
+    return get(ctx, row_id)
 
 
 async def get_session_row(ctx: Ctx, session_id: str) -> AgentSession:

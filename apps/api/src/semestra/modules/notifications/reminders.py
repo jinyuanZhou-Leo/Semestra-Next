@@ -156,7 +156,9 @@ async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
     since = ctx.now - STALE
     end = ctx.now + HORIZON
     programs = [
-        p for p in await academics.program_rows(ctx) if program_ids is None or p.id in program_ids
+        p
+        for p in await ctx.run(academics.program_rows)
+        if program_ids is None or p.id in program_ids
     ]
     rows: list[dict[str, object]] = []
     for program in programs:
@@ -334,7 +336,7 @@ async def _send_for(state: State, user_id: str, ids: list[str]) -> None:
         if ctx.user is None:
             return
         cfg = await service.settings_of(ctx)
-        quiet = service.in_quiet_hours(cfg, ctx.now.astimezone(await home_zone(ctx)))
+        quiet = service.in_quiet_hours(cfg, ctx.now.astimezone(await ctx.run(home_zone)))
         # Claimed in one statement before the push: another process running the same tick, or
         # a slow push service holding this one past the next tick, cannot send them again.
         claimed = (

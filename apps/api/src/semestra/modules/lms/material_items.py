@@ -250,7 +250,7 @@ async def restore(ctx: Ctx, material_id: str) -> str:
 async def restore_all(ctx: Ctx, program_id: str) -> None:
     """Every material the user deleted in the Program's syncing courses comes in again, as with
     `restore`: all in this transaction, one sync queued per course."""
-    await academics.get_program_row(ctx, program_id)  # owned, or not found
+    await ctx.run(academics.get_program_row, program_id)  # owned, or not found
     links = [
         li for li in await service.program_links(ctx, program_id) if await _restorable(ctx, li)
     ]
@@ -312,7 +312,7 @@ async def remove_unreadable(ctx: Ctx, material_id: str) -> str:
 
 async def remove_all_unreadable(ctx: Ctx, program_id: str) -> None:
     """Removes every such material of the Program, in one transaction."""
-    await academics.get_program_row(ctx, program_id)  # owned, or not found
+    await ctx.run(academics.get_program_row, program_id)  # owned, or not found
     links = await service.program_links(ctx, program_id)
     if links:
         await hold(ctx, links[0])  # the database's write lock: one for every course
@@ -327,7 +327,7 @@ async def remove_all_unreadable(ctx: Ctx, program_id: str) -> None:
 async def _scope_links(ctx: Ctx, course_id: str | None) -> list[LmsCourseLink]:
     if course_id is None:
         return await service.user_links(ctx)
-    await academics.get_course_row(ctx, course_id)  # owned, or not found
+    await ctx.run(academics.get_course_row, course_id)  # owned, or not found
     link = await service.link_row(ctx, course_id)
     if link is None:
         raise lms_error("lms.course_not_linked")

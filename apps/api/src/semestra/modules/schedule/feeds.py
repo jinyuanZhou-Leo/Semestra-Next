@@ -84,7 +84,7 @@ async def _active(ctx: Ctx, program_id: str) -> ScheduleFeed | None:
 
 async def get_feed(ctx: Ctx, program_id: str) -> Feed | None:
     """The Program's subscription link (one per Program, like Google Calendar's secret address)."""
-    await academics.get_program_row(ctx, program_id)
+    await ctx.run(academics.get_program_row, program_id)
     row = await _active(ctx, program_id)
     return feed_out(ctx, row) if row else None
 
@@ -92,7 +92,7 @@ async def get_feed(ctx: Ctx, program_id: str) -> Feed | None:
 async def create_feed(ctx: Ctx, inp: FeedCreateInput) -> Feed:
     """Turns the link on; the existing one is returned if it is already on (also when two requests
     race: the partial unique index keeps one live link per Program)."""
-    await academics.get_program_row(ctx, inp.program_id)
+    await ctx.run(academics.get_program_row, inp.program_id)
     token = secrets.token_urlsafe(32)
     created = await ctx.db.execute(
         insert(ScheduleFeed)

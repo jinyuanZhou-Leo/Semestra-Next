@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.modules.academics import rules
 from semestra.modules.academics.models import AcademicsCourse, AcademicsProgram, AcademicsTerm
 from semestra.modules.academics.schemas import Course
@@ -44,7 +44,7 @@ class ProgramFrame:
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.program.timezone)
 
-    def today(self, ctx: Ctx) -> date:
+    def today(self, ctx: Ctx | SyncCtx) -> date:
         return program_today(ctx, self.program)
 
     def course(self, course_id: str) -> Course | None:
@@ -65,14 +65,14 @@ class ProgramFrame:
         return week_in(term, self.weeks(term), day)
 
 
-async def load_frame(ctx: Ctx, program_id: str) -> ProgramFrame:
+def load_frame(ctx: SyncCtx, program_id: str) -> ProgramFrame:
     """The ctx user's Program with its terms, courses and the week start (raises `not_found` for
     a Program that is not theirs)."""
-    program = await get_program_row(ctx, program_id)
-    terms = await program_terms(ctx, program.id)
+    program = get_program_row(ctx, program_id)
+    terms = program_terms(ctx, program.id)
     rows = default_order(
         (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(AcademicsCourse).where(
                     AcademicsCourse.user_id == ctx.user_id,
                     AcademicsCourse.program_id == program.id,
@@ -80,10 +80,10 @@ async def load_frame(ctx: Ctx, program_id: str) -> ProgramFrame:
             )
         ).all()
     )
-    links = await course_links(ctx, [r.id for r in rows])
+    links = course_links(ctx, [r.id for r in rows])
     return ProgramFrame(
         program=program,
         terms=terms,
         courses=course_rows_out(program, rows, links, [t.id for t in terms]),
-        week_start=await week_start(ctx),
+        week_start=week_start(ctx),
     )

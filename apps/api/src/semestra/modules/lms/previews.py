@@ -36,7 +36,7 @@ def _external(code: str | None, name: str | None, term: str | None) -> str:
 
 
 async def _course(ctx: Ctx, course_id: str) -> str:
-    row = await academics.get_course_row(ctx, course_id)
+    row = await ctx.run(academics.get_course_row, course_id)
     return f"{row.code} {row.title}" if row.code else row.title
 
 
@@ -106,7 +106,7 @@ async def _linked(ctx: Ctx, course_id: str) -> str | None:
 
 
 async def preview_link_set(ctx: Ctx, inp: LinkSetInput) -> dict[str, Any]:
-    course = await academics.get_course_row(ctx, inp.course_id)
+    course = await ctx.run(academics.get_course_row, inp.course_id)
     found = await external_course_labels(ctx, course.program_id, [inp.external_course_id])
     changes: list[dict[str, Any]] = []
     after = found.get(inp.external_course_id)
@@ -124,7 +124,7 @@ async def preview_link_set(ctx: Ctx, inp: LinkSetInput) -> dict[str, Any]:
 
 
 async def preview_course_import(ctx: Ctx, inp: CoursesImportInput) -> dict[str, Any]:
-    program = await academics.get_program_row(ctx, inp.program_id)
+    program = await ctx.run(academics.get_program_row, inp.program_id)
     ids = list(dict.fromkeys(inp.external_course_ids))
     listed, complete = await _cached_courses(ctx, inp.program_id)
     names = [_external(c.code, c.name, c.term) for c in imports.new_courses(listed, ids)]
@@ -133,7 +133,7 @@ async def preview_course_import(ctx: Ctx, inp: CoursesImportInput) -> dict[str, 
     target = program.name
     if inp.term_id is not None:
         with suppress(AppError):
-            target = f"{(await academics.get_term_row(ctx, inp.term_id)).name} · {program.name}"
+            target = f"{(await ctx.run(academics.get_term_row, inp.term_id)).name} · {program.name}"
     return {"target": target, "changes": [_counted("lms_courses", names, len(names) + unknown)]}
 
 

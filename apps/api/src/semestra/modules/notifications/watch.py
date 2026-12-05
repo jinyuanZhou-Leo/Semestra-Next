@@ -61,7 +61,7 @@ async def on_course_synced(ctx: Ctx, event: Event) -> None:
         return
     locale = ctx.user.locale or ctx.locale
     course_id, program_id = str(data["course_id"]), str(data["program_id"])
-    course = await academics.get_course_row(ctx, course_id)
+    course = await ctx.run(academics.get_course_row, course_id)
     name = course.alias or course.code or course.title
     page = f"/p/{program_id}/c/{course_id}"
     applied: list[dict[str, Any]] = data.get("applied") or []

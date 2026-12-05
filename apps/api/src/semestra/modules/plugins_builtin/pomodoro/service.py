@@ -41,7 +41,7 @@ async def record(ctx: Ctx, inp: SessionRecordInput) -> SessionRecorded:
     course_id = inp.course_id
     if course_id is not None:
         try:
-            await academics.get_course_row(ctx, course_id)
+            await ctx.run(academics.get_course_row, course_id)
         except AppError as exc:
             if exc.status != 404:
                 raise
@@ -83,20 +83,20 @@ async def _timezone(ctx: Ctx, program_id: str | None) -> str:
         program_id = (await ctx.run(settings_service.get_preferences)).active_program_id
     if program_id is not None:
         try:
-            return (await academics.get_program_row(ctx, program_id)).timezone
+            return (await ctx.run(academics.get_program_row, program_id)).timezone
         except AppError:
             pass  # a stale active Program: use the first one
-    programs = await academics.list_programs(ctx)
+    programs = await ctx.run(academics.list_programs)
     return programs[0].timezone if programs else "UTC"
 
 
 async def stats(ctx: Ctx, inp: StatsInput) -> PomodoroSessionSummarize:
     if inp.program_id is not None:
-        await academics.get_program_row(ctx, inp.program_id)
+        await ctx.run(academics.get_program_row, inp.program_id)
     program_id = inp.program_id
     if inp.course_id is not None:
         # Days of a course's statistics follow the zone of the Program the course belongs to.
-        course = await academics.get_course_row(ctx, inp.course_id)
+        course = await ctx.run(academics.get_course_row, inp.course_id)
         program_id = program_id or course.program_id
     tz_name = await _timezone(ctx, program_id)
     zone = ZoneInfo(tz_name)

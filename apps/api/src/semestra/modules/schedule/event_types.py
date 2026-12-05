@@ -73,7 +73,7 @@ async def type_rows(ctx: Ctx, program_id: str) -> list[ScheduleEventType]:
 
 
 async def list_event_types(ctx: Ctx, program_id: str) -> list[EventType]:
-    await academics.get_program_row(ctx, program_id)
+    await ctx.run(academics.get_program_row, program_id)
     return [EventType.model_validate(columns(r)) for r in await type_rows(ctx, program_id)]
 
 
@@ -98,7 +98,7 @@ async def check_type_code(ctx: Ctx, program_id: str, code: str | None) -> None:
 
 
 async def create_event_type(ctx: Ctx, inp: EventTypeCreateInput) -> EventType:
-    await academics.get_program_row(ctx, inp.program_id)
+    await ctx.run(academics.get_program_row, inp.program_id)
     rows = await type_rows(ctx, inp.program_id)
     if any(r.code == inp.code for r in rows):
         raise AppError("common.conflict", 409, type_code=inp.code)
@@ -146,7 +146,7 @@ async def delete_event_type(ctx: Ctx, type_id: str) -> None:
         .where(
             ScheduleSection.user_id == ctx.user_id,
             ScheduleSection.course_id.in_(
-                [c.id for c in await academics.program_courses(ctx, row.program_id)]
+                [c.id for c in await ctx.run(academics.program_courses, row.program_id)]
             ),
             ScheduleSection.type_code == row.code,
         )
@@ -169,7 +169,7 @@ async def delete_event_type(ctx: Ctx, type_id: str) -> None:
 
 
 async def reorder_event_types(ctx: Ctx, program_id: str, ids: Sequence[str]) -> list[EventType]:
-    await academics.get_program_row(ctx, program_id)
+    await ctx.run(academics.get_program_row, program_id)
     rows = await type_rows(ctx, program_id)
     wanted = [i for i in dict.fromkeys(ids) if i in {r.id for r in rows}]
     rest = [r.id for r in rows if r.id not in wanted]

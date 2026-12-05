@@ -438,14 +438,14 @@ async def set_source(
     row.source_kind, row.source_ref = kind, ref
     row.updated_at = ctx.now
     await ctx.db.flush()
-    course = await academics.get_course_row(ctx, row.course_id)
+    course = await ctx.run(academics.get_course_row, row.course_id)
     await _announce(ctx, "updated", [row], course.program_id, ["source"])
     return row
 
 
 async def delete_assessment(ctx: Ctx, assessment_id: str) -> None:
     row = await _get_assessment(ctx, assessment_id)
-    course = await academics.get_course_row(ctx, row.course_id)
+    course = await ctx.run(academics.get_course_row, row.course_id)
     await _delete(ctx, [row], course.program_id)
 
 
@@ -586,7 +586,7 @@ async def preview_assessments_delete(ctx: Ctx, inp: AssessmentDeleteManyInput) -
 async def delete_assessments(ctx: Ctx, inp: AssessmentDeleteManyInput) -> None:
     """Deletes several assessments of one course, all or none."""
     rows = await _course_assessments(ctx, inp.course_id, inp.assessment_ids)
-    course = await academics.get_course_row(ctx, inp.course_id)
+    course = await ctx.run(academics.get_course_row, inp.course_id)
     await _delete(ctx, rows, course.program_id)
 
 
@@ -630,8 +630,8 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
     current: set[str] = set()  # courses of each searched Program's current term
     zones: dict[str, str] = {}  # course id → its Program's time zone
     if inp.course_id is not None:
-        row = await academics.get_course_row(ctx, inp.course_id)
-        frame = await academics.load_frame(ctx, row.program_id)
+        row = await ctx.run(academics.get_course_row, inp.course_id)
+        frame = await ctx.run(academics.load_frame, row.program_id)
         course = frame.course(row.id)
         assert course is not None
         names[course.id] = (course.code, course.title)
@@ -643,10 +643,10 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
         program_ids = (
             [program_id]
             if program_id is not None
-            else [p.id for p in await academics.list_programs(ctx)]
+            else [p.id for p in await ctx.run(academics.list_programs)]
         )
         for pid in program_ids:
-            frame = await academics.load_frame(ctx, pid)
+            frame = await ctx.run(academics.load_frame, pid)
             names |= {c.id: (c.code, c.title) for c in frame.courses}
             zones |= dict.fromkeys((c.id for c in frame.courses), frame.program.timezone)
             term_id = _current_term_id(ctx, frame)
@@ -718,9 +718,9 @@ async def upcoming_assessments(ctx: Ctx, inp: UpcomingInput) -> UpcomingAssessme
     """Ungraded, undropped assessments still to come, soonest first, for a Program, one of its
     terms or one course: the "upcoming" card in one request. A past one waits for its grade; it
     is not upcoming (and whether it was handed in is its to-do's business)."""
-    program = await academics.get_program_row(ctx, inp.program_id)
+    program = await ctx.run(academics.get_program_row, inp.program_id)
     tz = ZoneInfo(program.timezone)
-    allowed = {c.id for c in await academics.program_courses(ctx, program.id, inp.term_id)}
+    allowed = {c.id for c in await ctx.run(academics.program_courses, program.id, inp.term_id)}
     wanted = [inp.course_id] if inp.course_id is not None else sorted(allowed)
     wanted = [c for c in wanted if c in allowed]
     if not wanted:

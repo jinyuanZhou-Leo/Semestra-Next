@@ -17,7 +17,6 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.sqlite import insert
 
-from semestra.core import bridge
 from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import events
@@ -553,11 +552,11 @@ def _scope_name(ctx: SyncCtx, scope_type: str, scope_id: str) -> str | None:
 
     try:
         if scope_type in ("program", "today"):
-            return (bridge.call_async(ctx, academics.get_program_row, scope_id)).name
+            return academics.get_program_row(ctx, scope_id).name
         if scope_type == "term":
-            return (bridge.call_async(ctx, academics.get_term_row, scope_id)).name
+            return academics.get_term_row(ctx, scope_id).name
         if scope_type == "course":
-            course = bridge.call_async(ctx, academics.get_course_row, scope_id)
+            course = academics.get_course_row(ctx, scope_id)
             return course.code or course.title
     except AppError:
         return None
@@ -615,17 +614,14 @@ def list_program_cards(ctx: SyncCtx, inp: CardInstanceListInput) -> CardInstance
     read once for all of them."""
     from semestra.modules.academics import service as academics
 
-    program = bridge.call_async(ctx, academics.get_program_row, inp.program_id)
+    program = academics.get_program_row(ctx, inp.program_id)
     boards: list[tuple[str, str, str]] = [
         ("program", program.id, program.name),
         ("today", program.id, program.name),
     ]
+    boards += [("term", t.id, t.name) for t in academics.program_terms(ctx, program.id)]
     boards += [
-        ("term", t.id, t.name) for t in bridge.call_async(ctx, academics.program_terms, program.id)
-    ]
-    boards += [
-        ("course", c.id, c.code or c.title)
-        for c in bridge.call_async(ctx, academics.program_courses, program.id)
+        ("course", c.id, c.code or c.title) for c in academics.program_courses(ctx, program.id)
     ]
     installed = installed_ids(ctx)
     ids = {scope_id for _, scope_id, _ in boards}

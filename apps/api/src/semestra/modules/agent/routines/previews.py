@@ -32,7 +32,7 @@ async def _event_value(ctx: Ctx, event: EventTrigger) -> dict[str, Any]:
 
     names: list[str] = []
     for course_id in event.course_ids or []:
-        course = await academics.get_course_row(ctx, course_id)
+        course = await ctx.run(academics.get_course_row, course_id)
         names.append(course.alias or course.code or course.title)
     return {**event.model_dump(mode="json"), "courses": names}
 

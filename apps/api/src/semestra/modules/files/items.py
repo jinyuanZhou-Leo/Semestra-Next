@@ -36,7 +36,7 @@ from semestra.modules.files.schemas import (
 
 
 async def check_upload_target(ctx: Ctx, course_id: str, folder_id: str | None) -> None:
-    await academics.get_course_row(ctx, course_id)
+    await ctx.run(academics.get_course_row, course_id)
     await folders.check_in_course(ctx, course_id, folder_id)
 
 
@@ -297,7 +297,7 @@ async def add_link(
 ) -> FilesItem:
     """A link's row, told of by the caller (`files.item.created`); with a `source_kind`, one
     its source keeps in step (`version`: the source's version of it, `sources.update_link`)."""
-    await academics.get_course_row(ctx, course_id)
+    await ctx.run(academics.get_course_row, course_id)
     await folders.check_in_course(ctx, course_id, folder_id)
     clean = normalize_url(url)
     host = urlsplit(clean).hostname or clean

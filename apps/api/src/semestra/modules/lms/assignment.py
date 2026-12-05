@@ -231,7 +231,7 @@ async def detail(ctx: Ctx, f: Facts, link: LmsCourseLink | None) -> AssignmentDe
 async def get(
     ctx: Ctx, course_id: str, ref: str, refresh: bool, *, held_for: str | None = None
 ) -> AssignmentDetail:
-    await academics.get_course_row(ctx, course_id)  # owned, or not found
+    await ctx.run(academics.get_course_row, course_id)  # owned, or not found
     link = await service.link_row(ctx, course_id)
     if held_for is not None:
         kind, target_id = held_for.split(":", 1)
@@ -294,7 +294,7 @@ def _target(f: Facts, course_id: str, kind: str, target_id: str, now: datetime) 
 async def targets(ctx: Ctx, program_id: str) -> AssignmentTargets:
     """The Program's assessments and to-dos that are an assignment of the platform (imported:
     with the mirror's facts; held for them: as last read), from the database only."""
-    await academics.get_program_row(ctx, program_id)  # owned, or not found
+    await ctx.run(academics.get_program_row, program_id)  # owned, or not found
     courses = select(AcademicsCourse.id).where(
         AcademicsCourse.user_id == ctx.user_id, AcademicsCourse.program_id == program_id
     )

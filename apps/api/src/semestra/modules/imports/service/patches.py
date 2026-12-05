@@ -97,7 +97,7 @@ async def imported_events(
         "schedule.event.list",
         {"program_id": program_id, "source_kind": source_kind, "source_refs": list(wanted)[:500]},
     )
-    tz = ZoneInfo((await academics.get_program_row(ctx, program_id)).timezone)
+    tz = ZoneInfo((await ctx.run(academics.get_program_row, program_id)).timezone)
     return [
         (wanted[event["source_ref"]], event_fields(event, tz), event)
         for event in listed.get("items", [])

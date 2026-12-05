@@ -124,8 +124,8 @@ class _Commit:
         course_terms: list[str] | None = None
         if course_id is not None:
             if course_id not in self.course_terms:
-                course = await academics.course_out(
-                    self.ctx, await academics.get_course_row(self.ctx, course_id)
+                course = await self.ctx.run(
+                    academics.course_out, await self.ctx.run(academics.get_course_row, course_id)
                 )
                 self.course_terms[course_id] = list(course.term_ids)
             course_terms = self.course_terms[course_id]
@@ -138,7 +138,7 @@ class _Commit:
     async def term_dates(self, term_id: str) -> dates.TermDates:
         if term_id not in self.terms:
             self.terms[term_id] = await term_dates_of(
-                self.ctx, await academics.get_term_row(self.ctx, term_id)
+                self.ctx, await self.ctx.run(academics.get_term_row, term_id)
             )
         return self.terms[term_id]
 
@@ -579,7 +579,7 @@ async def _write_event_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
         return {"updated_id": event_id, "reused": True}
     update: dict[str, Any] = {"event_id": event_id}
     event = await deps.call(ctx, "schedule.event.get", {"event_id": event_id})
-    program = await academics.get_program_row(ctx, c.row.program_id)
+    program = await ctx.run(academics.get_program_row, c.row.program_id)
     now = event_fields(event, ZoneInfo(program.timezone))
     _unchanged_since_read(item, now)
     for name in ("title", "location"):
@@ -784,7 +784,9 @@ async def _apply_wizard_courses(
         item = c.by_id.get(item_id)
         if item is None or item.type != "course":
             raise not_found()
-        course = await academics.course_out(ctx, await academics.get_course_row(ctx, course_id))
+        course = await ctx.run(
+            academics.course_out, await ctx.run(academics.get_course_row, course_id)
+        )
         if course.program_id != row.program_id:
             raise not_found()
         item.result = {"created_id": course_id, "reused": True}

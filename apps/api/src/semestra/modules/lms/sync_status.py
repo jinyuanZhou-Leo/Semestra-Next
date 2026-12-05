@@ -63,7 +63,7 @@ def _due(raw: str | None) -> datetime | None:
 
 
 async def status(ctx: Ctx, program_id: str) -> SyncStatus:
-    program = await academics.get_program_row(ctx, program_id)
+    program = await ctx.run(academics.get_program_row, program_id)
     binding = await service.binding_row(ctx, program_id)
     cfg = await account(ctx)
     empty = SyncStatus(
@@ -100,7 +100,7 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
     by_link = {li.id: li for li in await service.program_links(ctx, program_id)}
     courses = {
         c.id: c
-        for c in await academics.courses_by_id(ctx, [li.course_id for li in by_link.values()])
+        for c in await ctx.run(academics.courses_by_id, [li.course_id for li in by_link.values()])
     }
 
     def label(course_id: str) -> str:
@@ -290,7 +290,7 @@ async def _announcements(ctx: Ctx, program_id: str) -> list[SyncAnnouncement]:
     rows = await announcement_changes.waiting(ctx, program_id)
     # Named by their course itself: one no longer linked is not among the links' courses.
     ids = [str(row.target.get("course_id") or "") for row in rows]
-    courses = {c.id: c for c in await academics.courses_by_id(ctx, ids)}
+    courses = {c.id: c for c in await ctx.run(academics.courses_by_id, ids)}
     out: list[SyncAnnouncement] = []
     for row, course_id in zip(rows, ids, strict=True):
         meta = row.meta.get("announcement") or {}

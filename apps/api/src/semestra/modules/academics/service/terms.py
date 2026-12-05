@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy import delete, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.events import events
@@ -62,13 +62,13 @@ def _breaks(start: date, end: date, items: Sequence[BreakIn | Break]) -> list[di
     ]
 
 
-async def list_terms(ctx: Ctx, program_id: str) -> list[Term]:
-    program = await get_program_row(ctx, program_id)
-    return await terms_out(ctx, program, await program_terms(ctx, program_id))
+def list_terms(ctx: SyncCtx, program_id: str) -> list[Term]:
+    program = get_program_row(ctx, program_id)
+    return terms_out(ctx, program, program_terms(ctx, program_id))
 
 
-async def create_term(ctx: Ctx, inp: TermCreateInput) -> TermCreateResult:
-    program = await get_program_row(ctx, inp.program_id)
+def create_term(ctx: SyncCtx, inp: TermCreateInput) -> TermCreateResult:
+    program = get_program_row(ctx, inp.program_id)
     term = AcademicsTerm(
         id=new_id(),
         user_id=ctx.user_id,
@@ -82,26 +82,26 @@ async def create_term(ctx: Ctx, inp: TermCreateInput) -> TermCreateResult:
         updated_at=ctx.now,
     )
     ctx.db.add(term)
-    await ctx.db.flush()
+    ctx.db.flush()
 
     continued: list[str] = []
     for course_id in dict.fromkeys(inp.continue_course_ids):
-        course = await get_course_row(ctx, course_id)
+        course = get_course_row(ctx, course_id)
         if course.program_id != program.id:
             raise AppError("academics.course_terms_cross_program", 422, course_ids=[course_id])
-        await link_terms(ctx, course, {term.id}, set())
+        link_terms(ctx, course, {term.id}, set())
         continued.append(course_id)
-    created = [await create_course(ctx, program, draft, [term.id]) for draft in inp.courses]
+    created = [create_course(ctx, program, draft, [term.id]) for draft in inp.courses]
     events.publish(ctx, "academics.term.created", {"term_id": term.id, "program_id": program.id})
     return TermCreateResult(
-        term=(await terms_out(ctx, program, [term]))[0],
+        term=(terms_out(ctx, program, [term]))[0],
         course_ids=[c.id for c in created],
         continued_course_ids=continued,
     )
 
 
-async def update_term(ctx: Ctx, inp: TermUpdateInput) -> Term:
-    term = await get_term_row(ctx, inp.term_id)
+def update_term(ctx: SyncCtx, inp: TermUpdateInput) -> Term:
+    term = get_term_row(ctx, inp.term_id)
     sent = inp.model_fields_set - {"term_id"}
     bad = sorted(f for f in sent if getattr(inp, f) is None)
     if bad:
@@ -128,65 +128,65 @@ async def update_term(ctx: Ctx, inp: TermUpdateInput) -> Term:
         setattr(term, field, values[field])
     if changed:
         term.updated_at = ctx.now
-        await ctx.db.flush()
+        ctx.db.flush()
         events.publish(
             ctx,
             "academics.term.updated",
             {"term_id": term.id, "program_id": term.program_id, "fields": changed},
         )
-    return await term_out(ctx, term)
+    return term_out(ctx, term)
 
 
-async def term_course_split(ctx: Ctx, term: AcademicsTerm) -> tuple[list[str], list[str]]:
+def term_course_split(ctx: SyncCtx, term: AcademicsTerm) -> tuple[list[str], list[str]]:
     """(courses only in this term, multi-term courses that keep their other terms)."""
     course_ids = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(AcademicsCourseTerm.course_id).where(
                 AcademicsCourseTerm.user_id == ctx.user_id, AcademicsCourseTerm.term_id == term.id
             )
         )
     ).all()
-    links = await course_links(ctx, course_ids)
+    links = course_links(ctx, course_ids)
     only = sorted(c for c in course_ids if links.get(c, set()) <= {term.id})
     kept = sorted(c for c in course_ids if c not in only)
     return only, kept
 
 
-async def kept_courses_usage(ctx: Ctx, term: AcademicsTerm, kept: list[str]) -> list[TermUsage]:
+def kept_courses_usage(ctx: SyncCtx, term: AcademicsTerm, kept: list[str]) -> list[TermUsage]:
     """What the courses that stay in their other terms lose with this one, summed over them: the
     same counts as a course leaving the term (`term_usage`), as the delete removes it the same
     way (`academics.course.terms_removing`)."""
-    links = await course_links(ctx, kept)
+    links = course_links(ctx, kept)
     totals: dict[str, int] = {}
     for course_id in kept:
         remaining = sorted(links.get(course_id, set()) - {term.id})
-        for usage in await term_usage(ctx, course_id, remaining):
+        for usage in term_usage(ctx, course_id, remaining):
             totals[usage.kind] = totals.get(usage.kind, 0) + usage.count
     return [TermUsage(kind=kind, count=count) for kind, count in totals.items()]
 
 
-async def delete_preview(ctx: Ctx, term_id: str) -> TermDeletePreview:
-    term = await get_term_row(ctx, term_id)
-    only, kept = await term_course_split(ctx, term)
+def delete_preview(ctx: SyncCtx, term_id: str) -> TermDeletePreview:
+    term = get_term_row(ctx, term_id)
+    only, kept = term_course_split(ctx, term)
     return TermDeletePreview(
         deleted_course_count=len(only),
         kept_course_count=len(kept),
         deleted_course_ids=only,
         kept_course_ids=kept,
-        deleted=await kept_courses_usage(ctx, term, kept),
+        deleted=kept_courses_usage(ctx, term, kept),
     )
 
 
-async def delete_term(ctx: Ctx, term_id: str) -> TermDeleteResult:
-    term = await get_term_row(ctx, term_id)
-    only, kept = await term_course_split(ctx, term)
-    order = [t.id for t in await program_terms(ctx, term.program_id)]
-    links = await course_links(ctx, kept)
-    await announce_courses_deleting(ctx, term.program_id, only)
+def delete_term(ctx: SyncCtx, term_id: str) -> TermDeleteResult:
+    term = get_term_row(ctx, term_id)
+    only, kept = term_course_split(ctx, term)
+    order = [t.id for t in program_terms(ctx, term.program_id)]
+    links = course_links(ctx, kept)
+    announce_courses_deleting(ctx, term.program_id, only)
     for course_id in kept:
         remaining = links.get(course_id, set()) - {term.id}
         term_ids = [t for t in order if t in remaining]
-        await announce_terms_removing(ctx, course_id, term.program_id, term_ids, {term.id})
+        announce_terms_removing(ctx, course_id, term.program_id, term_ids, {term.id})
         events.publish(
             ctx,
             "academics.course.terms_changed",
@@ -199,11 +199,11 @@ async def delete_term(ctx: Ctx, term_id: str) -> TermDeleteResult:
             },
         )
     data = {"term_ids": [term.id], "program_id": term.program_id}
-    await ctx.run(events.publish_in_transaction, "academics.term.deleting", data)
+    events.publish_in_transaction(ctx, "academics.term.deleting", data)
     if only:
-        await ctx.db.execute(delete(AcademicsCourse).where(AcademicsCourse.id.in_(only)))
-    await ctx.db.execute(delete(AcademicsCourseTerm).where(AcademicsCourseTerm.term_id == term.id))
-    await ctx.db.delete(term)
-    await ctx.db.flush()
+        ctx.db.execute(delete(AcademicsCourse).where(AcademicsCourse.id.in_(only)))
+    ctx.db.execute(delete(AcademicsCourseTerm).where(AcademicsCourseTerm.term_id == term.id))
+    ctx.db.delete(term)
+    ctx.db.flush()
     events.publish(ctx, "academics.term.deleted", data)
     return TermDeleteResult(deleted_course_count=len(only), kept_course_count=len(kept))

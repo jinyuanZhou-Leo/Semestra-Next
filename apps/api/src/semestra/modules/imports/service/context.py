@@ -37,12 +37,12 @@ async def _term_dates(ctx: Ctx, target: SessionTarget) -> dates.TermDates | None
         return None
     if target.term_id is None:
         return None
-    term = await academics.get_term_row(ctx, target.term_id)
+    term = await ctx.run(academics.get_term_row, target.term_id)
     return await term_dates_of(ctx, term)
 
 
 async def term_dates_of(ctx: Ctx, term: Any) -> dates.TermDates:
-    weeks = await academics.weeks_of(ctx, term)
+    weeks = await ctx.run(academics.weeks_of, term)
     return dates.TermDates(
         term.start_date,
         term.end_date,
@@ -85,7 +85,7 @@ async def _existing_assessments(
 
 async def build_context(ctx: Ctx, row: ImportsSession) -> build.BuildContext:
     target = target_of(row)
-    courses = await academics.program_courses(ctx, row.program_id)
+    courses = await ctx.run(academics.program_courses, row.program_id)
     existing = [
         build.ExistingCourse(
             id=c.id,
@@ -124,7 +124,7 @@ async def build_context(ctx: Ctx, row: ImportsSession) -> build.BuildContext:
         },
         source_kind=row.source_kind,
         today=(
-            academics.program_today(ctx, await academics.get_program_row(ctx, row.program_id))
+            academics.program_today(ctx, await ctx.run(academics.get_program_row, row.program_id))
             if row.source_meta.get("only") == "dates"
             else None
         ),
@@ -147,7 +147,9 @@ async def _validation_context(
     course_terms: dict[str, list[str]] = {}
     for course_id in course_ids:
         try:
-            course = await academics.course_out(ctx, await academics.get_course_row(ctx, course_id))
+            course = await ctx.run(
+                academics.course_out, await ctx.run(academics.get_course_row, course_id)
+            )
         except AppError:
             continue
         course_terms[course_id] = list(course.term_ids)
@@ -156,7 +158,9 @@ async def _validation_context(
     terms: dict[str, dates.TermDates] = {}
     for term_id in sorted(term_ids - {target.term_id}):
         try:
-            terms[term_id] = await term_dates_of(ctx, await academics.get_term_row(ctx, term_id))
+            terms[term_id] = await term_dates_of(
+                ctx, await ctx.run(academics.get_term_row, term_id)
+            )
         except AppError:
             continue
     term = await _term_dates(ctx, target)

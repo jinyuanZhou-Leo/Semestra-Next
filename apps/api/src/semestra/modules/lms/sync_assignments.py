@@ -242,7 +242,7 @@ async def rezone(ctx: Ctx, refs: Iterable[LmsImportedRef], tz: ZoneInfo) -> bool
 
 async def rezone_program(ctx: Ctx, program_id: str) -> bool:
     """`rezone` for every imported object of a Program's linked courses."""
-    program = await academics.get_program_row(ctx, program_id)
+    program = await ctx.run(academics.get_program_row, program_id)
     refs = await ctx.db.scalars(
         select(LmsImportedRef)
         .join(LmsCourseLink, LmsCourseLink.id == LmsImportedRef.link_id)
@@ -453,7 +453,7 @@ async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) ->
             changed = True
 
     async def zone() -> ZoneInfo:
-        return ZoneInfo((await academics.get_program_row(ctx, link.program_id)).timezone)
+        return ZoneInfo((await ctx.run(academics.get_program_row, link.program_id)).timezone)
 
     async def weights() -> dict[str, Any]:
         return weights_of(listed)
@@ -739,7 +739,7 @@ async def answer(ctx: Ctx, ref_id: str, name: str, choice: str) -> str:
     ref, link = await _ref(ctx, ref_id)
     if ref.target_id is None or ref.removed_at is not None:
         raise lms_error("lms.sync_nothing_to_resolve")
-    program = await academics.get_program_row(ctx, link.program_id)
+    program = await ctx.run(academics.get_program_row, link.program_id)
     tz = ZoneInfo(program.timezone)
     local = (await local_values(ctx, [ref])).get(ref.id)
     if local is None:

@@ -586,9 +586,9 @@ async def test_week_of_a_day_outside_the_term_is_none(api: Api, app: FastAPI):
     _, fall, _ = await setup_year(api)  # Fall starts on Thursday 2025-09-04
     user_id = (await api.call("GET", "/account/me"))["id"]
     async with system_ctx(app.state, user_id) as ctx:
-        term = await service.get_term_row(ctx, fall["id"])
-        assert await service.term_week_of(ctx, term, date(2025, 9, 2)) is None
-        assert await service.term_week_of(ctx, term, date(2025, 9, 5)) == 1
+        term = await ctx.run(service.get_term_row, fall["id"])
+        assert await ctx.run(service.term_week_of, term, date(2025, 9, 2)) is None
+        assert await ctx.run(service.term_week_of, term, date(2025, 9, 5)) == 1
 
 
 async def test_course_websites_are_http_addresses(api: Api):

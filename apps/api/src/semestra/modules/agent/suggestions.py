@@ -101,15 +101,16 @@ class _Scope:
 
 async def _scope(ctx: Ctx, program_id: str, term_id: str | None) -> _Scope:
     """The courses a scope covers: a term's, or the current term's for a Program."""
-    program = await academics.get_program_row(ctx, program_id)
+    program = await ctx.run(academics.get_program_row, program_id)
     level = "term" if term_id is not None else "program"
     if level == "program":
         term = academic_rules.current_term(
-            await academics.program_terms(ctx, program.id), academics.program_today(ctx, program)
+            await ctx.run(academics.program_terms, program.id),
+            academics.program_today(ctx, program),
         )
         term_id = term.id if term else None
     courses = (
-        await academics.program_courses(ctx, program.id, term_id) if term_id is not None else []
+        await ctx.run(academics.program_courses, program.id, term_id) if term_id is not None else []
     )
     return _Scope(
         program_id=program.id,
@@ -122,7 +123,7 @@ async def _scope(ctx: Ctx, program_id: str, term_id: str | None) -> _Scope:
 
 async def facts(ctx: Ctx, scope: _Scope) -> list[Fact]:
     """What is worth asking about in the scope now, most pressing first."""
-    program = await academics.get_program_row(ctx, scope.program_id)
+    program = await ctx.run(academics.get_program_row, scope.program_id)
     tz = ZoneInfo(program.timezone)
     today = await calendar.today(ctx, program.id)
 

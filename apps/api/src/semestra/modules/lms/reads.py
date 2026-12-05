@@ -101,8 +101,8 @@ async def _nav_closed(ctx: Ctx, course_id: str, area: NavKind, *, refresh: bool)
 
 
 async def course_zone(ctx: Ctx, course_id: str) -> tzinfo:
-    course = await academics.get_course_row(ctx, course_id)
-    return ZoneInfo((await academics.get_program_row(ctx, course.program_id)).timezone)
+    course = await ctx.run(academics.get_course_row, course_id)
+    return ZoneInfo((await ctx.run(academics.get_program_row, course.program_id)).timezone)
 
 
 def aware(value: datetime | None, zone: tzinfo) -> datetime | None:

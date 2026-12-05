@@ -129,9 +129,9 @@ async def _links(
     pairs = list(wanted)
     course_ids = list({c for c, _ in pairs if c is not None})
     term_ids = {t for _, t in pairs if t is not None}
-    courses = await academics.courses_by_id(ctx, course_ids)
-    links = await academics.course_links(ctx, [c.id for c in courses])
-    terms = {t.id: t.program_id for t in await academics.terms_by_id(ctx, list(term_ids))}
+    courses = await ctx.run(academics.courses_by_id, course_ids)
+    links = await ctx.run(academics.course_links, [c.id for c in courses])
+    terms = {t.id: t.program_id for t in await ctx.run(academics.terms_by_id, list(term_ids))}
     return _Links(
         program_id,
         {c.id: (c.program_id, links.get(c.id, set())) for c in courses},
@@ -146,7 +146,7 @@ def event_out(row: ScheduleEvent, tz: ZoneInfo) -> OneOffEvent:
 
 
 async def list_events(ctx: Ctx, inp: EventListInput) -> list[OneOffEvent]:
-    program = await academics.get_program_row(ctx, inp.program_id)
+    program = await ctx.run(academics.get_program_row, inp.program_id)
     tz = program_tz(program)
     q = select(ScheduleEvent).where(
         ScheduleEvent.user_id == ctx.user_id, ScheduleEvent.program_id == inp.program_id
@@ -166,7 +166,7 @@ async def list_events(ctx: Ctx, inp: EventListInput) -> list[OneOffEvent]:
 
 async def get_event(ctx: Ctx, event_id: str) -> OneOffEvent:
     row = await _event_row(ctx, event_id)
-    program = await academics.get_program_row(ctx, row.program_id)
+    program = await ctx.run(academics.get_program_row, row.program_id)
     return event_out(row, program_tz(program))
 
 
@@ -209,7 +209,7 @@ def _write_event(
 
 
 async def create_event(ctx: Ctx, inp: EventCreateInput) -> OneOffEvent:
-    program = await academics.get_program_row(ctx, inp.program_id)
+    program = await ctx.run(academics.get_program_row, inp.program_id)
     links = await _links(ctx, program.id, [(inp.course_id, inp.term_id)])
     row = _write_event(ctx, program, links, inp)
     await ctx.db.flush()
@@ -221,7 +221,7 @@ async def create_events(
     ctx: Ctx, program_id: str, items: Sequence[EventFields]
 ) -> EventCreateManyResult:
     """Import: an item whose (source_kind, source_ref) is already in the Program updates it."""
-    program = await academics.get_program_row(ctx, program_id)
+    program = await ctx.run(academics.get_program_row, program_id)
     refs = [i.source_ref for i in items if i.source_ref is not None]
     existing = {
         (r.source_kind, r.source_ref): r
@@ -275,7 +275,7 @@ _NULLABLE_EVENT = {"course_id", "term_id", "type_code", "location", "note"}
 
 async def update_event(ctx: Ctx, inp: EventUpdateInput) -> OneOffEvent:
     row = await _event_row(ctx, inp.event_id)
-    program = await academics.get_program_row(ctx, row.program_id)
+    program = await ctx.run(academics.get_program_row, row.program_id)
     sent = inp.model_fields_set - {"event_id"}
     bad = sorted(f for f in sent if getattr(inp, f) is None and f not in _NULLABLE_EVENT)
     if bad:

@@ -75,7 +75,7 @@ async def _read_source(
             ctx, images, source_ref=row.id, on_segment=on_segment
         )
     if row.source_kind == paste.KIND or row.source_meta.get("only") == "dates":
-        program = await academics.get_program_row(ctx, row.program_id)
+        program = await ctx.run(academics.get_program_row, row.program_id)
         return await extraction.extract_dates(
             ctx,
             texts,

@@ -55,7 +55,7 @@ async def _stats(
     ctx: Ctx, instance: instances.CardInstance, today: date, days: set[date]
 ) -> HabitStreakGet:
     goal, target = goal_of(instance.settings)
-    week_start = await academics.week_start(ctx)
+    week_start = await ctx.run(academics.week_start)
     if goal == "weekly":
         current, longest = streak.weekly_streaks(days, today, target, week_start)
         done = streak.week_count(days, today, week_start)
@@ -85,7 +85,7 @@ async def left_today(ctx: Ctx, instance: instances.CardInstance, today: date) ->
     goal, target = goal_of(instance.settings)
     if goal != "weekly":
         return 1
-    week_start = await academics.week_start(ctx)
+    week_start = await ctx.run(academics.week_start)
     return max(target - streak.week_count(days, today, week_start), 0)
 
 
@@ -97,7 +97,7 @@ async def stats(ctx: Ctx, instance_id: str) -> HabitStreakGet:
 async def list_for_program(ctx: Ctx, program_id: str) -> HabitList:
     """The Program's habit cards (on any of its boards), each with its stats: what the phone's
     Today lists to check in (M17 §4.3)."""
-    program = await academics.get_program_row(ctx, program_id)
+    program = await ctx.run(academics.get_program_row, program_id)
     today = academics.program_today(ctx, program)
     items: list[HabitSummary] = []
     for instance in await instances.all_card_instances(ctx, card_ids=CARD_IDS):
@@ -114,7 +114,7 @@ async def list_for_program(ctx: Ctx, program_id: str) -> HabitList:
                 stats=await _stats(ctx, instance, today, await _days(ctx, instance.instance_id)),
             )
         )
-    return HabitList(items=items, today=today, week_start=await academics.week_start(ctx))
+    return HabitList(items=items, today=today, week_start=await ctx.run(academics.week_start))
 
 
 async def list_checkins(ctx: Ctx, instance_id: str, from_date: date, to_date: date) -> CheckinList:
