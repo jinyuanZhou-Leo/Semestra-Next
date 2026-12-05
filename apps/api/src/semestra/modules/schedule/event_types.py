@@ -84,13 +84,17 @@ async def type_row(ctx: Ctx, type_id: str) -> ScheduleEventType:
     return row
 
 
-async def check_type_code(ctx: Ctx, program_id: str, code: str | None) -> None:
-    if code is None:
-        return
-    if code not in {t.code for t in await type_rows(ctx, program_id)}:
+def require_known_type(code: str | None, known: set[str]) -> None:
+    """The one rule for a type code: none, or one of the Program's types."""
+    if code is not None and code not in known:
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["type_code"], "code": "unknown_type"}]
         )
+
+
+async def check_type_code(ctx: Ctx, program_id: str, code: str | None) -> None:
+    if code is not None:
+        require_known_type(code, {t.code for t in await type_rows(ctx, program_id)})
 
 
 async def create_event_type(ctx: Ctx, inp: EventTypeCreateInput) -> EventType:

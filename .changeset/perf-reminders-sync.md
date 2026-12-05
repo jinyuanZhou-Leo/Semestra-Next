@@ -4,6 +4,6 @@
 
 <!-- area: tasks -->
 <!-- en -->
-Syncing to-dos with Apple Reminders is faster, especially for long lists.
+Faster syncing with Apple Reminders.
 <!-- zh -->
-与 Apple 提醒事项同步待办更快了，列表越长越明显。
+优化了与 Apple 提醒事项的同步速度。
