@@ -4,6 +4,6 @@
 
 <!-- area: settings -->
 <!-- en -->
-Searching settings now loads everything first, so results appear at once instead of filling in and shifting.
+Settings search is smoother: it starts loading as soon as you click the search box and shows all results at once.
 <!-- zh -->
-搜索设置时先加载完整内容，结果一次显示，不再边加载边撑高。
+设置搜索更顺畅：点进搜索框就开始加载，结果一次显示，不再边加载边撑高。

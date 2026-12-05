@@ -47,6 +47,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/ui/empty'
+import { Spinner } from '@/ui/spinner'
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/ui/native-select'
 import {
   Sidebar,
@@ -73,6 +74,7 @@ import {
 } from './groups'
 import { type PathIds, type SettingsPath, scopeIdAt, useSettingsPath } from './scope-path'
 import { loadSections, sectionsReady } from './prefetch'
+import { useReadyValue } from './ready'
 import { PATH_LEVEL_NAMES, ScopePath } from './ScopePath'
 import { searchWords, useSectionSearch } from './search'
 import { SectionFrame, SettingsSections } from './SettingsSections'
@@ -146,11 +148,17 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   const deferredQuery = useDeferredValue(query)
   const searchWanted = searchWords(deferredQuery).length > 0
   const paneKey = path.pending ? '' : `${level}:${scopeIdAt(level, path) ?? ''}`
-  // Search reads the rendered text, so it starts once every section of the level has its code and
-  // data (at most a moment): results then show at once, not filling in and growing. Until then
-  // the group stays on screen. Focusing the field starts the loading earlier.
-  const [searchReadyKey, setSearchReadyKey] = useState<string>()
-  const searching = searchWanted && searchReadyKey === paneKey
+  // Search reads the rendered text, so it waits for every section of the level to have its code
+  // and data (no time limit: a half-loaded result would match wrongly and then grow). The pane
+  // shows a spinner meanwhile; focusing the field starts the loading before the first letter.
+  const allSections = groups.flatMap((group) => group.sections)
+  const searchReady = useReadyValue(
+    searchWanted && paneKey !== '' ? paneKey : undefined,
+    undefined,
+    () => loadSections(allSections, scope, queryClient, modules),
+  )
+  const searching = searchWanted && searchReady?.key === paneKey
+  const searchLoading = searchWanted && !searching
   const { ref: searchRef, matched: found } = useSectionSearch(searching ? deferredQuery : '')
   const matched = searching ? found : undefined
   const isHit = (section: { id: string }) => matched?.has(section.id) === true
@@ -187,26 +195,18 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   // then the previous group stays; when the dialog opens, the pane is empty.
   const queryClient = useQueryClient()
   const modules = useModules()
-  const [shown, setShown] = useState<Shown | undefined>(undefined)
   const wantedKey = path.pending || !current ? undefined : `${paneKey}:${current.id}`
-  const showWanted = useEffectEvent((key: string) => {
-    if (!current) return undefined
-    const next: Shown = {
-      key,
+  const shown = useReadyValue<Shown | undefined>(
+    wantedKey,
+    current && {
+      key: wantedKey ?? '',
       level,
       scope,
       scopeId: scopeIdAt(level, path),
       group: current.id,
-    }
-    let live = true
-    void sectionsReady(current.sections, scope, queryClient, modules).then(() => {
-      if (live) setShown(next)
-    })
-    return () => {
-      live = false
-    }
-  })
-  useEffect(() => (wantedKey === undefined ? undefined : showWanted(wantedKey)), [wantedKey])
+    },
+    () => sectionsReady(current?.sections ?? [], scope, queryClient, modules),
+  )?.value
   // A group of a course, term or Program that is gone (deleted here) is not kept up.
   const kept = shown && scopeIdAt(shown.level, path) === shown.scopeId ? shown : undefined
 
@@ -218,21 +218,6 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   })
   const shownPane = shown ? `${shown.level}:${shown.scopeId ?? ''}` : undefined
   useEffect(() => (shownPane === undefined ? undefined : whenIdle(preloadOthers)), [shownPane])
-  const allSections = groups.flatMap((group) => group.sections)
-  const loadForSearch = () => void loadSections(allSections, scope, queryClient, modules)
-  const waitForSearch = useEffectEvent((key: string) => {
-    let live = true
-    void sectionsReady(allSections, scope, queryClient, modules).then(() => {
-      if (live) setSearchReadyKey(key)
-    })
-    return () => {
-      live = false
-    }
-  })
-  useEffect(
-    () => (searchWanted && paneKey !== '' ? waitForSearch(paneKey) : undefined),
-    [searchWanted, paneKey],
-  )
   const prepare = (group: NavGroup) =>
     void loadSections(group.sections, scope, queryClient, modules)
 
@@ -258,7 +243,7 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                 aria-label={m.settings_search_label()}
                 placeholder={m.settings_search_label()}
                 value={query}
-                onFocus={loadForSearch}
+                onFocus={() => void loadSections(allSections, scope, queryClient, modules)}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={clearOnEscape(query, () => setQuery(''))}
               />
@@ -385,10 +370,14 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
           </header>
           {/* Keyed by scope and group: a new one opens at its top and its forms start fresh. */}
           <div
-            key={searching ? `${paneKey}:?` : (kept?.key ?? '')}
+            key={searchWanted ? `${paneKey}:?` : (kept?.key ?? '')}
             className="flex flex-1 flex-col overflow-y-auto px-4 pb-8 md:px-6"
           >
-            {path.pending ? null : searching ? (
+            {path.pending ? null : searchLoading ? (
+              <Empty>
+                <Spinner />
+              </Empty>
+            ) : searching ? (
               <>
                 {matched?.size === 0 ? (
                   <Empty>
