@@ -1,5 +1,9 @@
 # @semestra/api-client
 
+## 2.11.0
+
+No changes in this release.
+
 ## 2.10.1
 
 No changes in this release.

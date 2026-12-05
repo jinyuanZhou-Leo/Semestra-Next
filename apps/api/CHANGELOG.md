@@ -1,5 +1,30 @@
 # @semestra/api
 
+## 2.11.0
+
+### Minor Changes
+
+- 966f24e: <!-- area: courses -->
+  <!-- improved -->
+  <!-- en -->
+  Before a course leaves a term, whether you remove it or delete the term, you're told which of its classes there will be deleted; Sem's confirmation says the same.
+  <!-- zh -->
+  课程离开学期前（移出课程或删除学期），会先写明它在该学期将被删除的课表；Sem 的确认卡片也一样。
+- 9448766: <!-- area: api -->
+  <!-- improved -->
+  <!-- en -->
+  Confirmation forms in MCP clients read like Sem's cards: new tasks and classes show their due dates and class times, and priorities, repeats and weekdays are in words.
+  <!-- zh -->
+  MCP 客户端里的确认表单与 Sem 的确认卡片读起来一样：新建的待办和上课时间会写出截止时间与上课时间，优先级、重复规则、星期也不再是原始值。
+
+### Patch Changes
+
+- 92e95c6: <!-- area: canvas -->
+  <!-- en -->
+  When the same LMS course is linked in two Programs, each Program now gets its own to-dos for its assignments.
+  <!-- zh -->
+  同一门 LMS 课程关联到两个 Program 时，每个 Program 的作业都有各自的待办。
+
 ## 2.10.1
 
 No changes in this release.
