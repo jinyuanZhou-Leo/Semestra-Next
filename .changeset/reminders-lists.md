@@ -5,6 +5,6 @@
 <!-- area: tasks -->
 <!-- improved -->
 <!-- en -->
-Lists added, renamed, recolored or deleted in Apple Reminders now do the same in Semestra.
+Sync lists created, renamed, recolored, reordered or deleted in Apple Reminders.
 <!-- zh -->
-在 Apple 提醒事项里新建、改名、改颜色或删除列表，Semestra 里也会跟着变。
+支持同步在 Apple 提醒事项里新建、改名、改色、排序和删除的列表。
