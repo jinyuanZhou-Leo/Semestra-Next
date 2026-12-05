@@ -1084,3 +1084,50 @@ async def test_lists_made_and_changed_on_the_device(
     assert list(await task_lists(client, pid)) == ["Chores"]
     assert "Milk" not in await tasks(client, pid)
     assert list(await other.lists()) == ["Inbox", "Chores"]
+
+
+async def test_removing_a_list_on_the_device_keeps_what_the_device_never_showed(
+    app: FastAPI,
+    client: AsyncClient,
+    user: UserHandle,
+    login_as: LoginAs,
+    clock: Clock,
+    caldav_on: None,
+):
+    """A device deletes the to-dos it showed; the list's others (another term's, finished more
+    than 30 days ago) move to the inbox, as when the list is deleted in the app (M05 §11)."""
+    s = await setup(client)
+    pid = s["program"]
+    fall = await call(
+        client,
+        "POST",
+        f"/programs/{pid}/terms",
+        json={"name": "Fall 2025", "start_date": "2025-09-02", "end_date": "2025-12-20"},
+    )
+    old_course = await call(
+        client,
+        "POST",
+        f"/programs/{pid}/courses",
+        json={"title": "Calculus", "code": "MAT186H1", "term_ids": [fall["term"]["id"]]},
+    )
+    errands = {"list_id": s["errands"]}
+    await call(
+        client,
+        "POST",
+        f"/programs/{pid}/tasks",
+        json={"title": "Last term", "course_id": old_course["id"], **errands},
+    )
+    done = await call(client, "POST", f"/programs/{pid}/tasks", json={"title": "Done", **errands})
+    await call(client, "POST", f"/tasks/{done['id']}:complete", json={"completed": True})
+    await call(client, "POST", f"/programs/{pid}/tasks", json={"title": "Visible", **errands})
+    clock.advance(days=31)
+    await login_as(client, user)
+    device = await connect(app, client, pid)
+    href = (await device.lists())["Errands"]["href"]
+    assert set(await device.todos(href)) == {"Visible"}
+
+    assert (await device.request("DELETE", href)).status_code == 204
+    assert "Errands" not in await task_lists(client, pid)
+    left = await tasks(client, pid)
+    assert set(left) == {"Last term", "Done"}
+    assert {t["list_id"] for t in left.values()} == {None}
