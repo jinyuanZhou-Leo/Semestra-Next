@@ -40,7 +40,7 @@ class ProcessResult(BaseModel):
 
 
 class KeepPayload(BaseModel):
-    item_ids: list[str]
+    item_id: str
 
 
 class KeepResult(BaseModel):
@@ -70,6 +70,7 @@ async def _process_failed(ctx: Ctx, payload: ProcessPayload, job: CoreJob) -> No
     max_attempts=1,
     on_failure=_process_failed,
     listed=False,
+    subject=lambda p: p.item_id,
 )
 async def process(ctx: JobCtx, payload: ProcessPayload) -> ProcessResult:
     return ProcessResult(page_count=await pipeline.run(ctx, payload.item_id, payload.version))
@@ -92,19 +93,21 @@ async def process(ctx: JobCtx, payload: ProcessPayload) -> ProcessResult:
     # and never crowd out the user's own uploads, imports and attachments (M00 §3.7).
     at_once=1,
     priority=-2,
+    subject=lambda p: p.item_id,
 )
 async def process_synced(ctx: JobCtx, payload: ProcessPayload) -> ProcessResult:
     page_count = await pipeline.run(ctx, payload.item_id, payload.version)
     return ProcessResult(page_count=page_count)
 
 
-@job_handler("files.store_copy", stages=[("storing", 1)], max_attempts=1)
+@job_handler(
+    "files.store_copy", stages=[("storing", 1)], max_attempts=1, subject=lambda p: p.item_id
+)
 async def store_copy(ctx: JobCtx, payload: KeepPayload) -> KeepResult:
     """A copy the user asked for; a failure shows in the status bar."""
-    for item_id in payload.item_ids:
-        await ctx.stage("storing")
-        await sources.store_from_source(ctx, item_id, quiet=False)
-    return KeepResult(kept=len(payload.item_ids), left=0)
+    await ctx.stage("storing")
+    await sources.store_from_source(ctx, payload.item_id, quiet=False)
+    return KeepResult(kept=1, left=0)
 
 
 @job_handler(
@@ -114,20 +117,17 @@ async def store_copy(ctx: JobCtx, payload: KeepPayload) -> KeepResult:
     listed=False,
     labels="files.store_copy",
     priority=-1,
+    subject=lambda p: p.item_id,
 )
 async def store_synced_copies(ctx: JobCtx, payload: KeepPayload) -> KeepResult:
-    """Local copies the source's setting asks for, stored one by one until the quota is full;
-    one that can't be stored (too large, unreadable now) is left read from its source."""
-    kept = 0
-    for index, item_id in enumerate(payload.item_ids):
-        await ctx.stage("storing", current=index, total=len(payload.item_ids))
-        try:
-            if not await sources.store_from_source(ctx, item_id, quiet=True):
-                break
-        except AppError:
-            continue
-        kept += 1
-    return KeepResult(kept=kept, left=len(payload.item_ids) - kept)
+    """A local copy the source's setting asks for, unless the quota is full; one that can't be
+    stored (too large, unreadable now) is left read from its source."""
+    await ctx.stage("storing")
+    try:
+        kept = await sources.store_from_source(ctx, payload.item_id, quiet=True)
+    except AppError:
+        kept = False
+    return KeepResult(kept=int(kept), left=0 if kept else 1)
 
 
 @job_handler("files.reindex_vectors", stages=[("embedding", 1)], max_attempts=2, lane="bulk")
