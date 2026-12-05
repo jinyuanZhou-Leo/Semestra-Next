@@ -11,7 +11,7 @@ from sqlalchemy import exists, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from semestra.core.context import Ctx
+from semestra.core.context import AnyCtx, Ctx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
@@ -821,12 +821,12 @@ async def update_profile(
     return await user_out(ctx.db, user)
 
 
-def set_locale_cache(ctx: Ctx, locale: str | None) -> None:
+def set_locale_cache(ctx: AnyCtx, locale: str | None) -> None:
     """Keep `auth_users.locale` (read for emails and request locale) equal to the M11 preference."""
     require_user(ctx).locale = locale
 
 
-def require_user(ctx: Ctx) -> AuthUser:
+def require_user(ctx: AnyCtx) -> AuthUser:
     if ctx.user is None:
         raise AppError("common.unauthenticated", 401)
     return ctx.user

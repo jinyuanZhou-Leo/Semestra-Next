@@ -46,7 +46,7 @@ async def _async_rename(ctx: Ctx, to: str) -> str:
 
 def _sync_then_async(ctx: SyncCtx) -> tuple[str, str]:
     ctx.db.execute(update(AuthUser).where(AuthUser.id == ctx.user_id).values(display_name="one"))
-    nested = bridge.call_sync(ctx, _async_rename, "two")
+    nested = bridge.call_async(ctx, _async_rename, "two")
     return nested, _name(ctx)
 
 
@@ -143,6 +143,19 @@ async def test_a_lambda_around_async_code_is_refused(app: FastAPI, make_user: Ma
             await ctx.call(lambda c: _async_rename(c, "x"))  # pyright: ignore[reportUnknownLambdaType]
 
 
+def _call_sync_through_bridge(ctx: SyncCtx) -> str:
+    return bridge.call_async(ctx, _name)
+
+
+async def test_a_direct_call_through_the_bridge_needs_an_async_target(
+    app: FastAPI, make_user: MakeUser
+):
+    user = await make_user()
+    async with system_ctx(app.state, user.id) as ctx:
+        with pytest.raises(TypeError, match="call it directly"):
+            await ctx.run(_call_sync_through_bridge)
+
+
 async def _actor(ctx: Ctx) -> str:
     return ctx.actor
 
@@ -151,10 +164,10 @@ def _act_as_app(ctx: SyncCtx) -> tuple[str, str]:
     outer = ctx.actor
     ctx.actor = "system"
     try:
-        inside = bridge.call_sync(ctx, _actor)
+        inside = bridge.call_async(ctx, _actor)
     finally:
         ctx.actor = outer
-    return inside, bridge.call_sync(ctx, _actor)
+    return inside, bridge.call_async(ctx, _actor)
 
 
 async def test_an_identity_switched_in_sync_code_holds_for_what_it_calls(

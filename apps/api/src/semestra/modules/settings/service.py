@@ -7,7 +7,6 @@ from typing import Any, cast
 from pydantic import BaseModel, JsonValue, ValidationError
 from sqlalchemy import delete, or_, select
 
-from semestra.core import bridge
 from semestra.core.capability import registry
 from semestra.core.config import Settings
 from semestra.core.context import SyncCtx
@@ -84,7 +83,7 @@ def update_preferences(ctx: SyncCtx, inp: PreferencesUpdateInput) -> Preferences
         setattr(row, field, getattr(inp, field))
     row.updated_at = ctx.now
     if "locale" in changed:
-        bridge.call_sync(ctx, set_locale_cache, row.locale)
+        set_locale_cache(ctx, row.locale)
     ctx.db.flush()
     events.publish(ctx, "settings.preferences.updated", {"fields": changed})
     return _preferences_out(row)
@@ -224,7 +223,7 @@ def get_values(
     ctx: SyncCtx, namespace: str, scope_type: ScopeType, scope_id: str | None
 ) -> ResolvedSettings:
     definition = settings_registry.get(namespace)
-    bridge.call_sync(ctx, registry.require_plugin, definition.plugin_id)
+    registry.require_plugin(ctx, definition.plugin_id)
     chain = resolve_scope(ctx, scope_type, scope_id)
     return _resolved(ctx, definition, chain, scope_type, scope_id)
 
@@ -235,7 +234,7 @@ def get_values_many(
     """`get_values` for several scopes of one type (the LMS status of every linked course), by
     id in the order given, in a fixed number of reads however many there are."""
     definition = settings_registry.get(namespace)
-    bridge.call_sync(ctx, registry.require_plugin, definition.plugin_id)
+    registry.require_plugin(ctx, definition.plugin_id)
     chains = resolve_scopes(ctx, scope_type, scope_ids)
     ids = list(dict.fromkeys(scope_ids))  # in the order asked, once each
     layers = _layer_rows_many(ctx, definition, [chains[i] for i in ids])
@@ -266,7 +265,7 @@ def update_values(
     values: dict[str, JsonValue],
 ) -> ResolvedSettings:
     definition = settings_registry.get(namespace)
-    bridge.call_sync(ctx, registry.require_plugin, definition.plugin_id)
+    registry.require_plugin(ctx, definition.plugin_id)
     _check_level(definition, scope_type)
     chain = resolve_scope(ctx, scope_type, scope_id)
     unknown = sorted(set(values) - set(definition.schema.model_fields))
@@ -310,7 +309,7 @@ def reset_value(
     ctx: SyncCtx, namespace: str, key: str, scope_type: ScopeType, scope_id: str | None
 ) -> ResolvedSettings:
     definition = settings_registry.get(namespace)
-    bridge.call_sync(ctx, registry.require_plugin, definition.plugin_id)
+    registry.require_plugin(ctx, definition.plugin_id)
     _check_level(definition, scope_type)
     if key not in definition.schema.model_fields:
         raise AppError(
