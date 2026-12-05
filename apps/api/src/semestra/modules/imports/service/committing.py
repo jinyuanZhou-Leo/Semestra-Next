@@ -91,7 +91,8 @@ class _Commit:
     async def savepoint(self) -> AsyncIterator[None]:
         """A savepoint whose rollback also takes back what this commit learned inside it: the
         categories it made and the sections it placed are gone with the rows, so a later item
-        makes or places them again instead of naming rows that no longer exist."""
+        makes or places them again instead of naming rows that no longer exist. State added to
+        `_Commit` later that is changed inside a savepoint goes into this snapshot too."""
         categories = {course_id: dict(keys) for course_id, keys in self.categories.items()}
         placed = dict(self.placed)
         try:
