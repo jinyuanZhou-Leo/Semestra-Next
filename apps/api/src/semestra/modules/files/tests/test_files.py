@@ -1117,7 +1117,7 @@ async def test_short_terms_count_next_to_long_ones(fx: Fx):
 async def test_short_terms_rank_by_terms_then_occurrences_ignoring_case(fx: Fx):
     once = await fx.upload_ready("once.md", "上课地点在 Bahen。".encode())
     often = await fx.upload_ready(
-        "often.md", "地点在 Bahen，备用地点在 Myhal。考试地点另行通知。".encode()
+        "often.md", "地点在 Bahen。备用地点在 Myhal。考试地点另行通知。".encode()
     )
     both = await fx.upload_ready("both.md", "TA 的答疑地点。".encode())
 
