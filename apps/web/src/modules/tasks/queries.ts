@@ -28,6 +28,27 @@ export const DEFAULT_VIEW_PREF: ViewPref = { sort: 'manual', doneOpen: null }
 export const TASKS_PAGE = 500
 export const DONE_PAGE = 200
 
+/** UI state keys of the tasks page: the list shown (per scope) and its sort (per scope and list). */
+export const TASK_SELECTION_PREF = 'tasks.selection'
+export const DEFAULT_SELECTION_PREF = 'all'
+export const TASK_VIEW_PREF = 'tasks.view'
+export const taskScopeId = (scope: TaskScope) => scope.courseId ?? scope.termId ?? scope.programId
+export const taskViewPrefScope = (scopeId: string, selection: Selection) =>
+  `${scopeId}.${selectionKey(selection)}`
+
+/**
+ * The page's main list (open tasks of the selection): the one query the page's first render reads
+ * and the prefetch starts, so both come from here. `limits` are how many rows are loaded now.
+ */
+export function openListQuery(
+  selection: Selection,
+  sort: SortKey,
+  limits = { open: TASKS_PAGE, done: DONE_PAGE },
+): TasksQuery {
+  const completedView = selection.kind === 'smart' && selection.view === 'completed'
+  return { sort, completed: 'hide', limit: completedView ? limits.done : limits.open }
+}
+
 /** What a tasks view is limited to: a Program, plus a term or a course. */
 export type TaskScope = { programId: string; termId?: string; courseId?: string }
 
@@ -71,7 +92,7 @@ export function useTaskCounts(scope: TaskScope) {
   return useQuery(taskCountsOptions(scope))
 }
 
-type TasksQuery = { sort: SortKey; completed: 'hide' | 'only'; limit?: number }
+export type TasksQuery = { sort: SortKey; completed: 'hide' | 'only'; limit?: number }
 
 /**
  * The tasks of a selection (smart list, Unsorted or list) within a scope: the open ones, or with
@@ -269,23 +290,23 @@ export function prefetchTasksPage(
   void prefetchOpenTasks(queryClient, taskScope)
 }
 
-/** The page's main list, for the list and sort it remembers (the keys `TasksPage` reads). */
+/** The page's main list, for the list and sort it remembers. */
 async function prefetchOpenTasks(queryClient: QueryClient, scope: TaskScope) {
-  const scopeId = scope.courseId ?? scope.termId ?? scope.programId
+  const scopeId = taskScopeId(scope)
   const selection = parseSelection(
-    (await readUiPref<string>(queryClient, `tasks.selection.${scopeId}`)) ?? 'all',
+    (await readUiPref<string>(queryClient, `${TASK_SELECTION_PREF}.${scopeId}`)) ??
+      DEFAULT_SELECTION_PREF,
   )
   const view = await readUiPref<ViewPref>(
     queryClient,
-    `tasks.view.${scopeId}.${selectionKey(selection)}`,
+    `${TASK_VIEW_PREF}.${taskViewPrefScope(scopeId, selection)}`,
   )
-  const completedView = selection.kind === 'smart' && selection.view === 'completed'
   await queryClient.prefetchQuery({
-    ...tasksOptions(scope, selection, {
-      sort: view?.sort ?? DEFAULT_VIEW_PREF.sort,
-      completed: 'hide',
-      limit: completedView ? DONE_PAGE : TASKS_PAGE,
-    }),
+    ...tasksOptions(
+      scope,
+      selection,
+      openListQuery(selection, view?.sort ?? DEFAULT_VIEW_PREF.sort),
+    ),
     staleTime: STALE,
   })
 }

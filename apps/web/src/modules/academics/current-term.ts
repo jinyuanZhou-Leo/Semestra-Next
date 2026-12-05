@@ -18,6 +18,15 @@ export function termByDate(terms: readonly Term[] | undefined, today: string): T
   return byStart.find((t) => t.start_date > today) ?? byStart.at(-1)
 }
 
+/** The term in effect: the one the user chose, else the one the date points at. */
+export function termInEffect(
+  terms: readonly Term[] | undefined,
+  chosenId: string | null | undefined,
+  today: string,
+): Term | undefined {
+  return terms?.find((t) => t.id === chosenId) ?? termByDate(terms, today)
+}
+
 /**
  * The current term of a Program. It only decides what the sidebar shows and which term the
  * "Terms & courses" page selects first; the Today page and the week numbers keep following the
@@ -38,7 +47,7 @@ export function useCurrentTerm(programId: string) {
   const autoTerm = termByDate(terms, today)
   const chosen = terms?.find((t) => t.id === chosenId)
   return {
-    term: chosen ?? autoTerm,
+    term: termInEffect(terms, chosenId, today),
     autoTerm,
     isManual: chosen !== undefined,
     isLoading: termsQuery.isPending,

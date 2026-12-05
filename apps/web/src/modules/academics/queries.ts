@@ -134,8 +134,10 @@ function prefetchCourseColumns(
 export function prefetchTermsAndCourses(
   scope: Scope,
   queryClient: QueryClient,
-  { modules }: { modules: readonly ModuleManifest[] },
+  { preload, modules }: { preload: boolean; modules: readonly ModuleManifest[] },
 ) {
+  // A hovered link may never be followed: the columns (the grades among them) wait for the click.
+  if (preload) return
   prefetchTerms(scope, queryClient)
   void queryClient.prefetchQuery(courseListOptions(scope.programId))
   prefetchCourseColumns(scope.programId, queryClient, modules)

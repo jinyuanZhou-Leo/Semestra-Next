@@ -21,8 +21,10 @@ afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
 
 let world: World
+let gradeReads = 0
 beforeEach(() => {
   world = defaultWorld()
+  gradeReads = 0
   server.use(
     http.get(`${API}/account/me`, () => HttpResponse.json(user)),
     http.get(`${API}/plugins/catalog`, () =>
@@ -45,8 +47,9 @@ beforeEach(() => {
     ),
     http.get(`${API}/auth/config`, () => HttpResponse.json({ google_client_id: null })),
     // The route starts the course table's grade column (the grading module's) with the page.
-    http.get(`${API}/programs/:programId/course-grades`, () =>
-      HttpResponse.json({
+    http.get(`${API}/programs/:programId/course-grades`, () => {
+      gradeReads += 1
+      return HttpResponse.json({
         program_id: 'p1',
         max_points: 4,
         hide_grades: false,
@@ -59,8 +62,8 @@ beforeEach(() => {
         graded_course_count: 0,
         term_count: 0,
         terms: [],
-      }),
-    ),
+      })
+    }),
     ...academicsHandlers(world),
   )
 })
@@ -287,4 +290,12 @@ test("the terms tab has New term in the header and Add course under the term's t
   await screen.findByRole('heading', { name: 'Fall 2025' })
   expect(await screen.findByText('New term')).toBeInTheDocument()
   expect(screen.getAllByRole('button', { name: 'Add course' })).toHaveLength(1)
+})
+
+test("the route's prefetch starts the grade column, which the table then reads from the cache", async () => {
+  mount('/p/p1/academics?tab=courses')
+  expect(await screen.findByText('Add course')).toBeInTheDocument()
+  await waitFor(() => expect(gradeReads).toBe(1))
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  expect(gradeReads).toBe(1)
 })

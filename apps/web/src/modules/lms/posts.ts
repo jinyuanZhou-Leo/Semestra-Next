@@ -12,11 +12,9 @@ import { courseListOptions, useCourse, useCourses } from '@/modules/academics/qu
 /** An announcement with the course it was posted in. */
 export type Post = { item: CourseAnnouncement; course: Course }
 
-/**
- * The announcements of a course, or of every linked course of a term, newest first, as the sync
- * stored them (M09 §4.3): the 公告 page and the card read the same queries. The server answers
- * from its own copy, so they keep the app's defaults; the sync's events refresh them.
- */
+/** How long a course's platform link stays fresh: the card and its prefetch share it. */
+const LINK_STALE = 60_000
+
 /** The announcements card's data (`CardContribution.prefetch`), what `useAnnouncements` reads. */
 export function prefetchAnnouncements(scope: Scope, queryClient: QueryClient) {
   if (scope.kind === 'course') {
@@ -24,7 +22,7 @@ export function prefetchAnnouncements(scope: Scope, queryClient: QueryClient) {
     void queryClient.prefetchQuery(academicsCourseGetOptions({ path }))
     // Only a linked course has announcements of its own.
     void queryClient
-      .fetchQuery({ ...lmsCourseLinkGetOptions({ path }), staleTime: 60_000 })
+      .fetchQuery({ ...lmsCourseLinkGetOptions({ path }), staleTime: LINK_STALE })
       .then((link) =>
         link.link ? queryClient.prefetchQuery(lmsAnnouncementListOptions({ path })) : undefined,
       )
@@ -37,6 +35,11 @@ export function prefetchAnnouncements(scope: Scope, queryClient: QueryClient) {
   }
 }
 
+/**
+ * The announcements of a course, or of every linked course of a term, newest first, as the sync
+ * stored them (M09 §4.3): the 公告 page and the card read the same queries. The server answers
+ * from its own copy, so they keep the app's defaults; the sync's events refresh them.
+ */
 export function useAnnouncements(scope: Scope) {
   const courseId = scope.kind === 'course' ? scope.courseId : ''
   const termId = scope.kind === 'term' ? scope.termId : ''
@@ -44,7 +47,7 @@ export function useAnnouncements(scope: Scope) {
   const link = useQuery({
     ...lmsCourseLinkGetOptions({ path: { course_id: courseId } }),
     enabled: courseId !== '',
-    staleTime: 60_000,
+    staleTime: LINK_STALE,
   })
   const linked = Boolean(link.data?.link)
   const own = useQuery({

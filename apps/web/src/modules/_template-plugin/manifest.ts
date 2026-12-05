@@ -37,6 +37,7 @@ export default defineModule({
       component: preloadable(() => import('./HelloNoteCard')),
       // The schema file's default export has no `component`, so the host builds a form from the schema.
       settings: () => import('./schema'),
+      prefetch: null,
       multiple: true,
     },
   ],

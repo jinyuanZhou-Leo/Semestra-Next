@@ -11,10 +11,7 @@ import { m } from '@/paraglide/messages'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { dueLabel } from '@/modules/tasks/due'
 import { useProgramToday } from '@/modules/tasks/queries'
-import { UPCOMING_MOST, upcomingOptions } from '../queries'
-
-// As many as fit whole: a medium card holds three rows, a large one eight.
-const LIMIT: Record<string, number> = { m: 3, l: 8 }
+import { UPCOMING_LIMIT, UPCOMING_MOST, upcomingOptions } from '../queries'
 
 /** Ungraded assessments still to come, soonest first (M03 §5.3). */
 export default function UpcomingCard({ scope, size }: CardProps) {
@@ -35,7 +32,7 @@ export default function UpcomingCard({ scope, size }: CardProps) {
       const course = byId.get(assessment.course_id)
       return course ? [{ assessment, course }] : []
     })
-    .slice(0, LIMIT[size] ?? UPCOMING_MOST)
+    .slice(0, UPCOMING_LIMIT[size] ?? UPCOMING_MOST)
   if (upcoming.isPending || (!courseId && !termCourses) || (courseId && !thisCourse)) {
     return <CardSkeleton />
   }

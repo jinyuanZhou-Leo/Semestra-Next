@@ -32,6 +32,7 @@ export default defineModule({
       sizes: ['s', 'm'],
       defaultSize: 'm',
       component: preloadable(() => import('./StorageCard')),
+      prefetch: null,
       multiple: false,
     },
   ],

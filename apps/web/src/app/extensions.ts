@@ -168,11 +168,11 @@ export type CardContribution = {
    * Starts the card's main data along with its code when a page shows the board it is on, so it
    * does not wait for the card to mount (like `PageContribution.prefetch`, but not for a hovered
    * link). Only data that does not depend on the card's settings. `scope` is the page's (the
-   * Program's for Today); `modules` are the modules in use. Every built-in card declares it:
-   * `null` says there is nothing to start (it reads nothing, or only per-instance data such as
-   * its own settings), so a missing one is a mistake `registry.test.ts` catches.
+   * Program's for Today); `modules` are the modules in use. Every card
+   * declares it (the type requires it): `null` says there is nothing to start (it reads nothing,
+   * or only per-instance data such as its own settings).
    */
-  prefetch?:
+  prefetch:
     | ((
         scope: Scope,
         queryClient: QueryClient,

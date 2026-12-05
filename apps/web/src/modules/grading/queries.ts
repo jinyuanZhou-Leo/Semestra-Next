@@ -92,8 +92,10 @@ export function prefetchProgramGrades(scope: Scope, queryClient: QueryClient) {
   void queryClient.prefetchQuery(programGradesOptions(scope.programId))
 }
 
-/** How many upcoming assessments the card asks for: as many as its largest size shows. */
-export const UPCOMING_MOST = 8
+/** How many upcoming assessments each size shows: as many as fit whole. */
+export const UPCOMING_LIMIT: Record<string, number> = { m: 3, l: 8 }
+/** What the card asks for: as many as its largest size shows. */
+export const UPCOMING_MOST = Math.max(...Object.values(UPCOMING_LIMIT))
 
 /** Ungraded assessments to come in a term or a course, for the upcoming card. */
 export function upcomingOptions(scope: Scope) {

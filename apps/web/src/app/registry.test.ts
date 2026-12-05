@@ -49,15 +49,6 @@ test('every lazy page, card, settings section and calendar form of a built-in mo
   expect(plain).toEqual([])
 })
 
-test('every card of a built-in module declares its prefetch (a function, or null for none)', () => {
-  const missing = builtInModules.flatMap((module) =>
-    (module.cards ?? [])
-      .filter((card) => card.prefetch === undefined)
-      .map((card) => `${module.id}:${card.id}`),
-  )
-  expect(missing).toEqual([])
-})
-
 test('preloadPage loads the code of the page with that id in that scope only', () => {
   type Load = () => Promise<never>
   const pending = () => new Promise<never>(() => {})

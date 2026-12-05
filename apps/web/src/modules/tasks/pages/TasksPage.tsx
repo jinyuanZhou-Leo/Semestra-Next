@@ -62,6 +62,10 @@ import {
   DEFAULT_VIEW_PREF,
   DONE_PAGE,
   TASKS_PAGE,
+  TASK_VIEW_PREF,
+  openListQuery,
+  taskScopeId,
+  taskViewPrefScope,
 } from '../queries'
 import {
   INBOX,
@@ -93,11 +97,11 @@ export default function TasksPage({ scope }: PageProps) {
   const termId = scope.kind === 'term' ? scope.termId : undefined
   const courseId = scope.kind === 'course' ? scope.courseId : undefined
   const taskScope = { programId, termId, courseId }
-  const scopeId = courseId ?? termId ?? programId
+  const scopeId = taskScopeId(taskScope)
   const [selection, setSelection, selectionLoaded] = useTaskSelection(scopeId)
   const key = selectionKey(selection)
-  const [viewPref, setViewPref, viewLoaded] = useUiPref('tasks.view', DEFAULT_VIEW_PREF, {
-    scope: `${scopeId}.${key}`,
+  const [viewPref, setViewPref, viewLoaded] = useUiPref(TASK_VIEW_PREF, DEFAULT_VIEW_PREF, {
+    scope: taskViewPrefScope(scopeId, selection),
   })
   const { settings, loaded: settingsLoaded } = useTaskSettingsState(programId)
   // The task queries' keys come from the remembered list and sort: wait for them, or a cold
@@ -118,7 +122,7 @@ export default function TasksPage({ scope }: PageProps) {
   const tasks = useTasks(
     taskScope,
     selection,
-    { sort: viewPref.sort, completed: 'hide', limit: completedView ? doneLimit : openLimit },
+    openListQuery(selection, viewPref.sort, { open: openLimit, done: doneLimit }),
     ready,
   )
   // Folded, the finished tasks are only counted: one row is fetched for the total.

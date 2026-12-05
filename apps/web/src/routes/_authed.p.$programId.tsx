@@ -24,7 +24,7 @@ export const Route = createFileRoute('/_authed/p/$programId')({
   // the first render. Not awaited: the shell shows its own loading state and errors. Only when
   // not cached: the loader runs on every navigation and hover, and the shell, which stays
   // mounted, is kept fresh by realtime events.
-  loader: async ({ context: { queryClient }, params: { programId } }) => {
+  loader: async ({ context: { queryClient }, params: { programId }, location }) => {
     const path = { program_id: programId }
     const ignore = () => undefined
     queryClient.ensureQueryData(academicsProgramGetOptions({ path })).catch(ignore)
@@ -32,7 +32,7 @@ export const Route = createFileRoute('/_authed/p/$programId')({
     queryClient.ensureQueryData(academicsTermListOptions({ path })).catch(ignore)
     queryClient.ensureQueryData(navOptions('program')).catch(ignore)
     queryClient.ensureQueryData(navOptions('term')).catch(ignore)
-    prefetchViewedTermCourses(queryClient, programId).catch(ignore)
+    prefetchViewedTermCourses(queryClient, programId, location.pathname).catch(ignore)
     if (isPhone()) return preload(MobileShell)
     // The desktop shell's content renders inside the assistant's dock.
     const { installedModules } = await loadRegistry(queryClient)
