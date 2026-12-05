@@ -4,6 +4,6 @@
 
 <!-- area: files -->
 <!-- en -->
-The "Processing files" status and file lists load faster after a large sync.
+Faster loading of the “Processing files” status.
 <!-- zh -->
-大量同步之后，“处理文件”状态和文件列表加载得更快。
+优化了“处理文件”状态的加载速度。
