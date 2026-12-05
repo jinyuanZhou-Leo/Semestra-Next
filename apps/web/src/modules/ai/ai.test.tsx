@@ -811,7 +811,7 @@ test('usage shows totals, a chart per day and a table that can be grouped and so
     'qwen3:8b (Ollama)211,000$0.00',
   ])
 
-  await user.click(screen.getByRole('button', { name: 'All time' }))
+  await user.click(screen.getByRole('button', { name: '13 months' }))
   await waitFor(() => expect(queries.at(-1)?.has('days')).toBe(false))
   await user.click(screen.getByRole('button', { name: '7 days' }))
   await waitFor(() => expect(queries.at(-1)?.get('days')).toBe('7'))
@@ -916,7 +916,7 @@ test('usage without any requests says so', async () => {
   renderWithQuery(<UsageSection />)
   expect(await screen.findByText('No AI requests in the last 30 days.')).toBeInTheDocument()
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
-  await userEvent.setup().click(screen.getByRole('button', { name: 'All time' }))
+  await userEvent.setup().click(screen.getByRole('button', { name: '13 months' }))
   expect(await screen.findByText('No AI requests yet.')).toBeInTheDocument()
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
 })

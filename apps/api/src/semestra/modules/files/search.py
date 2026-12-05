@@ -1,14 +1,14 @@
 """`files.document.search` (M07 §3.2): keywords (FTS5), meaning (vectors) or both, with RRF."""
 
-import functools
-import operator
+import heapq
 import re
 import string
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 import structlog
-from sqlalchemy import ColumnElement, and_, bindparam, case, func, or_, select, text
+from sqlalchemy import ColumnElement, and_, bindparam, or_, select, text
+from sqlalchemy.orm import InstrumentedAttribute
 
 from semestra.core.context import Ctx, run_as_system
 from semestra.core.errors import AppError
@@ -46,6 +46,7 @@ CANDIDATE_FACTOR = 3  # fused candidates kept per requested result, before adjac
 MERGE_SCORE_RATIO = 0.6
 KEYWORD_LIMIT = 100
 LIKE_LIMIT = 200
+STREAM_ROWS = 500
 SNIPPET_CHARS = 240
 MAX_FTS_TERMS = 40
 
@@ -93,6 +94,12 @@ def _like_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _contains(
+    column: ColumnElement[str] | InstrumentedAttribute[str], term: str
+) -> ColumnElement[bool]:
+    return column.like(f"%{_like_escape(term)}%", escape="\\")
+
+
 async def _keyword(
     ctx: Ctx, terms: Terms, course_ids: Sequence[str], item_ids: Sequence[str] | None
 ) -> list[str]:
@@ -134,18 +141,13 @@ async def _substring(
     ctx: Ctx, terms: Sequence[str], course_ids: Sequence[str], item_ids: Sequence[str] | None
 ) -> list[str]:
     """Chunk ids containing any of `terms` (like the index's OR), those with the most of the
-    terms first, then the most occurrences."""
-    lowered = [t.lower() for t in terms]
-    body = func.lower(FilesChunk.text)
-    counts = [
-        (func.length(body) - func.length(func.replace(body, t, ""))) / len(t) for t in lowered
-    ]
-    occurrences = functools.reduce(operator.add, counts)
-    likes = [FilesChunk.text.like(f"%{_like_escape(t)}%", escape="\\") for t in terms]
-    flags: list[ColumnElement[int]] = [case((like, 1), else_=0) for like in likes]
-    matched = functools.reduce(operator.add, flags)
+    terms first, then the most occurrences; the best `LIKE_LIMIT`.
+
+    SQLite finds the chunks; they are ranked here, as they stream in, keeping only the best so
+    far. Counting in SQL (`lower`, `replace` and `length` over each matching chunk, per term)
+    took longer than finding them: a common one- or two-character word is in most chunks."""
     stmt = (
-        select(FilesChunk.id)
+        select(FilesChunk.id, FilesChunk.text)
         .join(
             FilesItem,
             and_(
@@ -156,14 +158,26 @@ async def _substring(
         .where(
             FilesChunk.user_id == ctx.user_id,
             FilesChunk.course_id.in_(course_ids),
-            or_(*likes),
+            or_(*(_contains(FilesChunk.text, t) for t in terms)),
         )
-        .order_by(matched.desc(), occurrences.desc(), FilesChunk.id)
-        .limit(LIKE_LIMIT)
     )
     if item_ids is not None:
         stmt = stmt.where(FilesChunk.item_id.in_(item_ids))
-    return list((await ctx.db.scalars(stmt)).all())
+    # Like SQLite's LIKE, a term matches regardless of case; a term without letters that have a
+    # case (Chinese, digits) is counted in the text as it is, without a lowered copy of it.
+    cased = [t.lower() != t.upper() for t in terms]
+    lowered = [t.lower() for t in terms]
+
+    def rank(chunk_id: str, body: str) -> tuple[int, int, str]:
+        low = body.lower() if any(cased) else body
+        counts = [(low if c else body).count(t) for t, c in zip(lowered, cased, strict=True)]
+        return -sum(1 for n in counts if n), -sum(counts), chunk_id
+
+    best: list[tuple[int, int, str]] = []
+    result = await ctx.db.stream(stmt)
+    async for rows in result.partitions(STREAM_ROWS):
+        best = heapq.nsmallest(LIKE_LIMIT, [*best, *(rank(i, b) for i, b in rows)])
+    return [chunk_id for _, _, chunk_id in best]
 
 
 async def _rebuild_if_stale(ctx: Ctx, space: str) -> None:
