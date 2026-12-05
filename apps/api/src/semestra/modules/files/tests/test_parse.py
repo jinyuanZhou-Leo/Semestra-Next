@@ -463,6 +463,19 @@ async def test_local_ocr_child_renders_its_own_pages():
     assert failed.value.code == "files.parse_failed"
 
 
+async def test_local_ocr_child_names_page_images_without_reading_them():
+    # The real child: it renders the pages to name them (`parts_digest`), which needs no engine.
+    from semestra.modules.files.parse.isolated import ocr_session
+
+    data = make_pdf(["one", "two"], scanned={0, 1})
+    async with ocr_session("PP-OCRv6_tiny", data, pdf=True, load_limit=60) as session:
+        first = await session.digests([0, 1], page_limit=60)
+        again = await session.digests([1], page_limit=60)
+    assert set(first) == {0, 1}
+    assert first[0] != first[1]
+    assert again == {0: first[1]}
+
+
 def _killed(conn: object) -> None:
     del conn
     os.kill(os.getpid(), signal.SIGKILL)  # what the memory limit or a crash in C code does

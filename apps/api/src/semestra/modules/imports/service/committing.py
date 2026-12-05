@@ -1,6 +1,9 @@
-"""Committing an import (M08 §5): items are written in order, each in its own savepoint."""
+"""Committing an import (M08 §5): items are written in order, each in its own savepoint, or with
+others of their kind and scope in one (falling back to one at a time when it fails)."""
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -83,6 +86,21 @@ class _Commit:
         self.placed: dict[str, tuple[dict[str, Any], bool]] = {}
         # Meeting item id → its course and section entry, worked out once per commit.
         self.entries: dict[str, tuple[str, dict[str, Any]]] = {}
+
+    @asynccontextmanager
+    async def savepoint(self) -> AsyncIterator[None]:
+        """A savepoint whose rollback also takes back what this commit learned inside it: the
+        categories it made and the sections it placed are gone with the rows, so a later item
+        makes or places them again instead of naming rows that no longer exist. State added to
+        `_Commit` later that is changed inside a savepoint goes into this snapshot too."""
+        categories = {course_id: dict(keys) for course_id, keys in self.categories.items()}
+        placed = dict(self.placed)
+        try:
+            async with events.savepoint(self.ctx):  # its events go back with it
+                yield
+        except AppError:
+            self.categories, self.placed = categories, placed
+            raise
 
     def written(self, item_id: str) -> str | None:
         item = self.by_id.get(item_id)
@@ -210,39 +228,45 @@ def _assessment_source(c: _Commit) -> str:
     return source(c.row.source_kind).assessment
 
 
-async def _write_assessment(c: _Commit, item: ImportsItem) -> dict[str, Any]:
-    """Creates an assessment; its category is a written item or a built-in key."""
-    ctx, data = c.ctx, item.data
+async def _category_of(c: _Commit, course_id: str, ref: Any) -> str | None:
+    """An assessment item's category: a written item, or a built-in key (made when the course
+    does not have it yet)."""
+    if isinstance(ref, str) and ref.startswith("item:"):
+        return c.written(ref.removeprefix("item:"))
+    if not (isinstance(ref, str) and ref.startswith("key:")):
+        return None
+    key = ref.removeprefix("key:")
+    known = await c.category_ids(course_id)
+    if key not in known:
+        name = next((t["name"] for t in _builtin_categories() if t["key"] == key), key.title())
+        out = await deps.call(
+            c.ctx, "grading.category.create", {"course_id": course_id, "name": name, "key": key}
+        )
+        known[key] = out["id"]
+    return known[key]
+
+
+async def _write_bound_assessment(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+    """Binds an assessment made by hand: it takes the source, its values stay (M09 offers the
+    platform's differing ones as updates)."""
+    data = item.data
+    course_id = c.course_id(data.get("course_ref"))
+    bound = data["existing_assessment_id"]
+    source_ref = data.get("source_ref")
+    row = (await grading.find_assessment_rows(c.ctx, [bound])).get(bound)
+    if not source_ref or row is None or row.course_id != course_id:
+        raise not_found("assessment", bound)
+    await grading.set_source(c.ctx, bound, (_assessment_source(c), source_ref))
+    return {"updated_id": bound, "bound": True}
+
+
+async def _assessment_entry(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+    data = item.data
     course_id = c.course_id(data.get("course_ref"))
     assert course_id is not None
-    category_id: str | None = None
-    ref = data.get("category_ref")
-    if isinstance(ref, str) and ref.startswith("item:"):
-        category_id = c.written(ref.removeprefix("item:"))
-    elif isinstance(ref, str) and ref.startswith("key:"):
-        key = ref.removeprefix("key:")
-        known = await c.category_ids(course_id)
-        category_id = known.get(key)
-        if category_id is None:
-            name = next((t["name"] for t in _builtin_categories() if t["key"] == key), key.title())
-            out = await deps.call(
-                ctx,
-                "grading.category.create",
-                {"course_id": course_id, "name": name, "key": key},
-            )
-            category_id = known[key] = out["id"]
-    if bound := data.get("existing_assessment_id"):
-        # Bound to one made by hand: it takes the source, its values stay (M09 offers the
-        # platform's differing ones as updates).
-        source_ref = data.get("source_ref")
-        row = (await grading.find_assessment_rows(ctx, [bound])).get(bound)
-        if not source_ref or row is None or row.course_id != course_id:
-            raise not_found("assessment", bound)
-        await grading.set_source(ctx, bound, (_assessment_source(c), source_ref))
-        return {"updated_id": bound, "bound": True}
-    assessment = {
+    return {
         "title": data["title"],
-        "category_id": category_id,
+        "category_id": await _category_of(c, course_id, data.get("category_ref")),
         "weight": data.get("weight") or 0,
         "due_date": data.get("due_date"),
         "due_time": data.get("due_time") if data.get("due_date") else None,
@@ -253,14 +277,17 @@ async def _write_assessment(c: _Commit, item: ImportsItem) -> dict[str, Any]:
         "source_kind": _assessment_source(c),
         "source_ref": data.get("source_ref") or f"import:{item.id}",
     }
-    out = await deps.call(
-        ctx,
-        "grading.assessment.create_many",
-        {"course_id": course_id, "assessments": [assessment]},
-    )
-    if out["created"]:
-        return {"created_id": out["created"][0]["id"]}
-    return {"created_id": out["skipped"][0]["assessment_id"], "reused": True}
+
+
+def _assessment_results(out: dict[str, Any], entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    created = {a["source_ref"]: a["id"] for a in out["created"]}
+    reused = {a["source_ref"]: a["assessment_id"] for a in out["skipped"]}
+    return [
+        {"created_id": created[e["source_ref"]]}
+        if e["source_ref"] in created
+        else {"created_id": reused[e["source_ref"]], "reused": True}
+        for e in entries
+    ]
 
 
 async def _section_entry(c: _Commit, item: ImportsItem) -> tuple[str, dict[str, Any]]:
@@ -330,7 +357,7 @@ async def _place_section(c: _Commit, item: ImportsItem) -> None:
             if other_course == course_id and all(other_entry.get(k) == entry.get(k) for k in keys):
                 group.append((other, other_entry))
     try:
-        async with events.savepoint(c.ctx):
+        async with c.savepoint():
             out = await deps.call(
                 c.ctx,
                 "schedule.section.create_many",
@@ -392,9 +419,9 @@ async def _write_meeting(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     return result
 
 
-async def _write_event(c: _Commit, item: ImportsItem) -> dict[str, Any]:
-    """Creates a calendar event (course or term scoped)."""
-    ctx, data, program_id = c.ctx, item.data, c.row.program_id
+async def _event_entry(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+    """A calendar event (course or term scoped)."""
+    data = item.data
     course_id = c.course_id(data.get("course_ref"))
     if not data.get("date"):
         raise AppError("import.date_unresolved", 422)
@@ -411,7 +438,7 @@ async def _write_event(c: _Commit, item: ImportsItem) -> dict[str, Any]:
         }
     term_ref = data.get("term_ref")
     term_id = term_ref.removeprefix("term:") if term_ref else c.term_id
-    event = {
+    event: dict[str, Any] = {
         "title": data["title"],
         **when,
         "all_day": all_day,
@@ -422,20 +449,24 @@ async def _write_event(c: _Commit, item: ImportsItem) -> dict[str, Any]:
         "source_kind": written_source_kind("event", c.row.source_kind),
         "source_ref": shared_source_ref("event", item.data, item.id, course_id),
     }
-    out = await deps.call(
-        ctx, "schedule.event.create_many", {"program_id": program_id, "events": [event]}
-    )
-    if out["created_ids"]:
-        return {"created_id": out["created_ids"][0]}
-    return {"updated_id": out["updated_ids"][0]}
+    return event
 
 
-async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
-    """Creates a task, or reuses the one with the same source (one read again with changes is a
+def _event_results(out: dict[str, Any], entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    # One event per entry, in order (a batch never holds two entries of one source).
+    created = set(out["created_ids"])
+    return [
+        {"created_id": e["id"]} if e["id"] in created else {"updated_id": e["id"]}
+        for e in out["items"]
+    ]
+
+
+async def _task_entry(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+    """A task; one with the same source is reused (one read again with changes is a
     `task_patch` instead)."""
-    ctx, data, program_id = c.ctx, item.data, c.row.program_id
+    data = item.data
     course_id = c.course_id(data.get("course_ref"))
-    task = {
+    task: dict[str, Any] = {
         "title": data["title"],
         "notes": data.get("notes") or "",
         "location": data.get("location"),
@@ -448,12 +479,18 @@ async def _write_task(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     }
     if c.row.source_kind == paste.KIND:
         task |= paste.task_fields(c.row)
-    out = await deps.call(
-        ctx, "tasks.item.create_many", {"program_id": program_id, "items": [task]}
-    )
-    if out["created"]:
-        return {"created_id": out["created"][0]["id"]}
-    return {"created_id": out["skipped"][0]["task_id"], "reused": True}
+    return task
+
+
+def _task_results(out: dict[str, Any], entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    reused = {s["index"]: s["task_id"] for s in out["skipped"]}
+    created = iter(out["created"])  # the entries not reused, in order
+    return [
+        {"created_id": reused[i], "reused": True}
+        if i in reused
+        else {"created_id": next(created)["id"]}
+        for i in range(len(entries))
+    ]
 
 
 def _applied(data: dict[str, Any]) -> dict[str, Any]:
@@ -566,14 +603,70 @@ async def _write_event_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     return {"updated_id": event_id}
 
 
+@dataclass(frozen=True)
+class _Together:
+    """An item type written with others of its kind in one `create_many` call: `group` is the
+    call's scope (the course for assessments, the Program otherwise), `entry` an item's entry,
+    `results` each entry's item result from the call's answer."""
+
+    capability: str
+    limit: int  # the capability's max_length
+    group: Callable[[_Commit, ImportsItem], str]
+    entry: Callable[[_Commit, ImportsItem], Awaitable[dict[str, Any]]]
+    args: Callable[[_Commit, str, list[dict[str, Any]]], dict[str, Any]]
+    results: Callable[[dict[str, Any], list[dict[str, Any]]], list[dict[str, Any]]]
+
+
+def _in_program(c: _Commit, item: ImportsItem) -> str:
+    return c.row.program_id
+
+
+def _in_course(c: _Commit, item: ImportsItem) -> str:
+    course_id = c.course_id(item.data.get("course_ref"))
+    assert course_id is not None
+    return course_id
+
+
+_TOGETHER: dict[str, _Together] = {
+    "assessment": _Together(
+        "grading.assessment.create_many",
+        200,
+        _in_course,
+        _assessment_entry,
+        lambda c, course_id, entries: {"course_id": course_id, "assessments": entries},
+        _assessment_results,
+    ),
+    "event": _Together(
+        "schedule.event.create_many",
+        100,
+        _in_program,
+        _event_entry,
+        lambda c, program_id, entries: {"program_id": program_id, "events": entries},
+        _event_results,
+    ),
+    "task": _Together(
+        "tasks.item.create_many",
+        200,
+        _in_program,
+        _task_entry,
+        lambda c, program_id, entries: {"program_id": program_id, "items": entries},
+        _task_results,
+    ),
+}
+
+
+def _together(item: ImportsItem) -> _Together | None:
+    if item.type == "assessment" and item.data.get("existing_assessment_id"):
+        return None  # bound to one made by hand: its own write
+    return _TOGETHER.get(item.type)
+
+
 _WRITERS: dict[str, Callable[[_Commit, ImportsItem], Awaitable[dict[str, Any]]]] = {
     "course": _write_course,
     "course_patch": _write_course_patch,
     "category": _write_category,
-    "assessment": _write_assessment,
+    "assessment": _write_bound_assessment,
     "meeting": _write_meeting,
-    "event": _write_event,
-    "task": _write_task,
     "task_patch": _write_task_patch,
     "event_patch": _write_event_patch,
     "assessment_patch": _write_assessment_patch,
@@ -583,10 +676,39 @@ _WRITERS: dict[str, Callable[[_Commit, ImportsItem], Awaitable[dict[str, Any]]]]
 
 async def _write(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Writes one item through its target capability; returns the item's result."""
+    if (kind := _together(item)) is not None:
+        return (await _write_together(c, kind, [item]))[0]
     writer = _WRITERS.get(item.type)
     if writer is None:
         raise AppError("common.validation", 422)
     return await writer(c, item)
+
+
+async def _write_together(
+    c: _Commit, kind: _Together, items: list[ImportsItem]
+) -> list[dict[str, Any]]:
+    """Writes items of one kind and scope in as few calls as the capability allows, in order:
+    a call never holds two entries of one source, so a later one finds the earlier one written
+    (reused or updated) as it would one at a time."""
+    scope = kind.group(c, items[0])
+    entries = [await kind.entry(c, item) for item in items]
+    results: list[dict[str, Any]] = []
+
+    async def send(call: list[dict[str, Any]]) -> None:
+        out = await deps.call(c.ctx, kind.capability, kind.args(c, scope, call))
+        results.extend(kind.results(out, call))
+
+    call: list[dict[str, Any]] = []
+    sources: set[tuple[Any, Any]] = set()
+    for entry in entries:
+        source = (entry.get("source_kind"), entry.get("source_ref"))
+        if source in sources or len(call) == kind.limit:
+            await send(call)
+            call, sources = [], set()
+        call.append(entry)
+        sources.add(source)
+    await send(call)
+    return results
 
 
 def _builtin_categories() -> list[dict[str, str]]:
@@ -686,9 +808,9 @@ async def _write_items(
     c: _Commit, items: list[ImportsItem], item_ids: Sequence[str] | None
 ) -> tuple[dict[str, str], dict[str, int]]:
     """Writes the accepted items not written yet (only `item_ids` if given), each in its own
-    savepoint so a failing one keeps its error and the rest go on. Returns the written ids by
-    item id, and the counts."""
-    ctx = c.ctx
+    savepoint (`_Commit.savepoint`) or with the others of its kind and scope in one, so a
+    failing one keeps its error and the rest go on. Returns the written ids by item id, and
+    the counts."""
     wanted = set(item_ids) if item_ids is not None else None
     todo = sorted(
         (
@@ -703,25 +825,75 @@ async def _write_items(
     c.pending = todo
     created: dict[str, str] = {}
     counts = {"created": 0, "updated": 0, "failed": 0}
-    for item in todo:
-        try:
-            async with events.savepoint(ctx):  # its events go back with it
-                result = await _write(c, item)
-        except AppError as exc:
-            item.result = {"error_code": exc.code, "error_params": _jsonable(exc.params)}
-            counts["failed"] += 1
-            continue
+
+    def done(item: ImportsItem, result: dict[str, Any]) -> None:
         item.result = result
         target_id = result.get("created_id") or result.get("updated_id")
         if target_id:
             created[item.id] = target_id
         counts["updated" if result.get("updated_id") or result.get("reused") else "created"] += 1
+
+    def failed(item: ImportsItem, exc: AppError) -> None:
+        item.result = {"error_code": exc.code, "error_params": _jsonable(exc.params)}
+        counts["failed"] += 1
+
+    written: set[str] = set()
+    for item in todo:
+        if item.id in written:
+            continue
+        group = _group_of(c, item, todo, written)
+        if len(group) > 1:
+            # Items of one kind and scope go in one call, at the place of the first; when it
+            # fails, each is written on its own below and keeps its own error.
+            kind = _together(item)
+            assert kind is not None
+            try:
+                async with c.savepoint():
+                    results = await _write_together(c, kind, group)
+            except AppError:
+                pass
+            else:
+                for member, result in zip(group, results, strict=True):
+                    done(member, result)
+                    written.add(member.id)
+                continue
+        written.add(item.id)
+        try:
+            async with c.savepoint():
+                result = await _write(c, item)
+        except AppError as exc:
+            failed(item, exc)
+            continue
+        done(item, result)
     for item in items:
         if item.result and not item.result.get("error_code"):
             target_id = item.result.get("created_id") or item.result.get("updated_id")
             if target_id:
                 created.setdefault(item.id, target_id)
     return created, counts
+
+
+def _group_of(
+    c: _Commit, item: ImportsItem, todo: list[ImportsItem], written: set[str]
+) -> list[ImportsItem]:
+    """The items still to write that go in one call with `item`: same kind and scope."""
+    kind = _together(item)
+    if kind is None:
+        return [item]
+    try:
+        scope = kind.group(c, item)
+    except AppError:
+        return [item]  # fails on its own
+
+    def same(other: ImportsItem) -> bool:
+        if other.id in written or _together(other) is not kind:
+            return False
+        try:
+            return kind.group(c, other) == scope
+        except AppError:
+            return False
+
+    return [other for other in todo if other is item or same(other)]
 
 
 def _jsonable(params: dict[str, Any]) -> dict[str, Any]:

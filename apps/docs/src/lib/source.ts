@@ -1,11 +1,14 @@
 import { llms, loader } from 'fumadocs-core/source'
-import { icons } from 'lucide-react'
+import { icons, type LucideIcon } from 'lucide-react'
 import { createElement } from 'react'
 import { defineDocs } from 'fumadocs-mdx/macro'
 import { metaSchema, pageSchema } from 'fumadocs-core/source/schema'
 import { openapiPlugin } from 'fumadocs-openapi/server'
 import { i18n } from './i18n'
 import { docsRoute } from './shared'
+
+// `icons` is a namespace re-export; read it through a plain record so lookups by name are allowed.
+const lucideIcons: Record<string, LucideIcon> = icons
 
 const docs = defineDocs({
   dir: 'content/docs',
@@ -28,7 +31,8 @@ export const source = loader({
   plugins: [openapiPlugin()],
   // `icon` in meta.json / frontmatter names a lucide icon.
   icon(icon) {
-    if (icon && icon in icons) return createElement(icons[icon as keyof typeof icons])
+    const component = icon ? lucideIcons[icon] : undefined
+    if (component) return createElement(component)
   },
 })
 
