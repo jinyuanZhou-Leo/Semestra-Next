@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import structlog
 from sqlalchemy import ColumnElement, and_, bindparam, case, func, or_, select, text
+from sqlalchemy.orm import InstrumentedAttribute
 
 from semestra.core.context import Ctx, run_as_system
 from semestra.core.errors import AppError
@@ -45,7 +46,6 @@ CANDIDATE_FACTOR = 3  # fused candidates kept per requested result, before adjac
 # every chunk of a small file, so merging all neighbours would turn each file into one hit.
 MERGE_SCORE_RATIO = 0.6
 KEYWORD_LIMIT = 100
-LIKE_LIMIT = 200
 SNIPPET_CHARS = 240
 MAX_FTS_TERMS = 40
 
@@ -93,6 +93,12 @@ def _like_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _contains(
+    column: ColumnElement[str] | InstrumentedAttribute[str], term: str
+) -> ColumnElement[bool]:
+    return column.like(f"%{_like_escape(term)}%", escape="\\")
+
+
 async def _keyword(
     ctx: Ctx, terms: Terms, course_ids: Sequence[str], item_ids: Sequence[str] | None
 ) -> list[str]:
@@ -133,19 +139,13 @@ async def _keyword(
 async def _substring(
     ctx: Ctx, terms: Sequence[str], course_ids: Sequence[str], item_ids: Sequence[str] | None
 ) -> list[str]:
-    """Chunk ids containing any of `terms` (like the index's OR), those with the most of the
-    terms first, then the most occurrences."""
-    lowered = [t.lower() for t in terms]
-    body = func.lower(FilesChunk.text)
-    counts = [
-        (func.length(body) - func.length(func.replace(body, t, ""))) / len(t) for t in lowered
-    ]
-    occurrences = functools.reduce(operator.add, counts)
-    likes = [FilesChunk.text.like(f"%{_like_escape(t)}%", escape="\\") for t in terms]
-    flags: list[ColumnElement[int]] = [case((like, 1), else_=0) for like in likes]
-    matched = functools.reduce(operator.add, flags)
-    stmt = (
-        select(FilesChunk.id)
+    """Chunk ids containing any of `terms` (like the index's OR): the first `KEYWORD_LIMIT`
+    such chunks of the scope, those with the most of the terms first, then the most
+    occurrences. The index cannot find such short terms, so the scan stops at that many matches
+    rather than reading (and ranking) every chunk of the scope: a common one- or two-character
+    word is in most of them."""
+    scope = (
+        select(FilesChunk.id, FilesChunk.text)
         .join(
             FilesItem,
             and_(
@@ -156,13 +156,23 @@ async def _substring(
         .where(
             FilesChunk.user_id == ctx.user_id,
             FilesChunk.course_id.in_(course_ids),
-            or_(*likes),
+            or_(*(_contains(FilesChunk.text, t) for t in terms)),
         )
-        .order_by(matched.desc(), occurrences.desc(), FilesChunk.id)
-        .limit(LIKE_LIMIT)
+        .limit(KEYWORD_LIMIT)
     )
     if item_ids is not None:
-        stmt = stmt.where(FilesChunk.item_id.in_(item_ids))
+        scope = scope.where(FilesChunk.item_id.in_(item_ids))
+    first = scope.subquery()
+    body = func.lower(first.c.text)
+    counts = [
+        (func.length(body) - func.length(func.replace(body, t.lower(), ""))) / len(t) for t in terms
+    ]
+    occurrences = functools.reduce(operator.add, counts)
+    flags: list[ColumnElement[int]] = [
+        case((_contains(first.c.text, t), 1), else_=0) for t in terms
+    ]
+    matched = functools.reduce(operator.add, flags)
+    stmt = select(first.c.id).order_by(matched.desc(), occurrences.desc(), first.c.id)
     return list((await ctx.db.scalars(stmt)).all())
 
 
