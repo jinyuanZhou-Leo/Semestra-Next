@@ -570,6 +570,7 @@ async def _ocr(
 
 # What a page's OCR reading is kept under (`_ocr_key`) changes with this: raise it when the same
 # input would now give another reading (how answers are cleaned up, `transcribe.local_text`).
+# `test_changing_how_ocr_output_is_cleaned_up_needs_a_new_reading_version` fails until it is.
 OCR_READING_VERSION = "1"
 
 

@@ -1,5 +1,6 @@
 """End-to-end behaviour of the files module over HTTP (M07 §9)."""
 
+import hashlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -7,6 +8,9 @@ from typing import Any
 import pytest
 
 from semestra.core.config import Settings
+from semestra.modules.files import pipeline, transcribe
+from semestra.modules.files.parse import ParsedPage
+from semestra.modules.files.parse.render import OcrLine
 from semestra.modules.files.tests.conftest import (
     DIM,
     SYLLABUS,
@@ -1640,3 +1644,41 @@ async def test_nearest_among_chunks_is_exact_whatever_their_number(fx: Fx):
             mine = [r for r in rows[:size] if r.user_id == "me"]
             exact = sorted(mine, key=lambda r: distance(list(r.embedding)))[:10]
             assert [c for c, _ in got] == [r.chunk_id for r in exact]
+
+
+# What `transcribe` makes of fixed OCR output, by `OCR_READING_VERSION`. A page's reading is kept
+# under a key with that version, so when this output changes the version must be raised too (and
+# the new digest written here), or earlier readings would keep being taken over as they were.
+CLEANED_READINGS = {"1": "8a34ac9604f11dcecfdb8ace0b1b5cd5c551506654e62ada55a27193fd71cdc7"}
+
+
+def test_changing_how_ocr_output_is_cleaned_up_needs_a_new_reading_version():
+    answers = [
+        "<think>which lines</think>\n```markdown\n# Notes\n\n$x^2$\n```",
+        "```\nplain\n```",
+        "<think>unfinished",
+        "  text  ",
+    ]
+    lines = [
+        OcrLine("sure, in the text layer", 0.99, (0, 0, 10, 10)),
+        OcrLine("sure, half in the text layer", 0.99, (5, 0, 15, 10)),
+        OcrLine("sure, outside it", 0.99, (20, 20, 30, 30)),
+        OcrLine("at the threshold", 0.6, (20, 40, 30, 50)),
+        OcrLine("below it", 0.59, (20, 60, 30, 70)),
+        OcrLine("unsure", 0.2, (20, 80, 30, 90)),
+        OcrLine("no area", 0.99, (0, 0, 0, 0)),
+    ]
+    pages = [
+        ParsedPage(markdown="", kind="image"),
+        ParsedPage(
+            markdown="printed", kind="mixed", printed="printed", text_rects=((0, 0, 10, 10),)
+        ),
+    ]
+    output = [transcribe.model_answer(a) for a in answers] + [
+        transcribe.local_text(page, lines) for page in pages
+    ]
+    digest = hashlib.sha256(repr(output).encode()).hexdigest()
+    assert CLEANED_READINGS.get(pipeline.OCR_READING_VERSION) == digest, (
+        "transcribe now cleans OCR output up differently: raise pipeline.OCR_READING_VERSION and "
+        f"record {digest} for it here"
+    )
