@@ -1861,3 +1861,33 @@ async def test_course_items_say_how_many_terms_and_a_patch_saves_it_with_the_ter
     assert done["failed"] == 0
     patched = await api.call("GET", f"/courses/{existing['id']}")
     assert (patched["term_ids"], patched["planned_terms"]) == ([term_id], 2)
+
+
+async def test_one_failing_item_of_a_batch_fails_alone(api: Api):
+    """Events are written in one call; when it fails, each is written on its own and only the
+    failing one keeps an error (M08 §5)."""
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    data = ics(
+        *(
+            vevent(uid=f":d{k}", summary=f":Deadline {k}", dtstart=f";VALUE=DATE:2026020{k}")
+            for k in (2, 3, 4)
+        )
+    )
+    upload = await api.upload("dates.ics", data, "text/calendar")
+    session = await api.create(
+        program_id, source_kind="ics", target={"kind": "term", "term_id": term_id},
+        upload_ids=[upload],
+    )  # fmt: skip
+    broken = by_type(session, "event")[1]
+    await api.call(
+        "PATCH", f"/imports/{session['id']}/items/{broken['id']}", json={"data": {"date": None}}
+    )
+    done = await api.commit(session["id"])
+    assert (done["created"], done["failed"]) == (2, 1)
+    failed = next(i for i in done["session"]["items"] if i["id"] == broken["id"])
+    assert failed["result"]["error_code"] == "import.date_unresolved"
+    events = await api.call(
+        "GET", f"/programs/{program_id}/events", params={"start": "2026-02-01", "end": "2026-03-01"}
+    )
+    assert sorted(e["title"] for e in events["items"]) == ["Deadline 2", "Deadline 4"]
