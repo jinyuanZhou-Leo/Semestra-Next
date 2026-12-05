@@ -86,6 +86,12 @@ class SourceFolders:
         self._looked.clear()
         return (await self._walk(clean_place(place), make=True))[0]
 
+    def names_followed(self, place: Sequence[Sequence[str]]) -> bool:
+        """Whether `follow_names` already followed every folder of the place this run (so it
+        would do nothing now)."""
+        levels = clean_place(place)
+        return all(_key(levels[:depth]) in self._named for depth in range(1, len(levels) + 1))
+
     async def follow_names(self, place: Sequence[Sequence[str]]) -> None:
         """The place's folders made before take the names the source has for them now (see
         `_follow_name`); none is made."""

@@ -4,6 +4,6 @@
 
 <!-- area: self-hosting -->
 <!-- en -->
-The server no longer uses more memory the longer Sem is used.
+Fixed a memory leak in Sem.
 <!-- zh -->
-服务器的内存占用不再随 Sem 的使用时间增长。
+修复了 Sem 内存泄漏问题。

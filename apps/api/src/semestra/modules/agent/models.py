@@ -114,6 +114,10 @@ class AgentAttachment(Base, OwnedMixin):
     doc_kind: Mapped[str | None] = mapped_column(String, default=None)
     page_count: Mapped[int | None] = mapped_column(Integer, default=None)
     parse_error: Mapped[str | None] = mapped_column(String, default=None)
+    # Of the stored pages, found once when they are stored: their characters and their headings
+    # (M07 `documents.outline_of`: level, title, page). The model is given them on every turn.
+    char_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    outline: Mapped[list[Any]] = mapped_column(JSON, default=list, server_default="[]")
 
 
 class AgentAttachmentPage(Base, OwnedMixin):
