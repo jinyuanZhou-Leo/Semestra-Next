@@ -172,12 +172,23 @@ async def on_file_created(ctx: Ctx, event: Event) -> None:
         return
     from semestra.modules.academics import service as academics
 
-    course_id, item_id = str(data["course_id"]), str(data["item_id"])
+    course_id = str(data["course_id"])
     course = await academics.get_course_row(ctx, course_id)
-    url = f"/p/{course.program_id}/c/{course_id}/files?{urlencode({'file': item_id})}"
+    page = f"/p/{course.program_id}/c/{course_id}/files"
     name = course.alias or course.code or course.title
-    found = item("file", course_id, name, item_id, str(data.get("name") or ""), url, ctx.now)
-    await offer(ctx, course.program_id, "file", [found])
+    found = [
+        item(
+            "file",
+            course_id,
+            name,
+            item_id,
+            title,
+            f"{page}?{urlencode({'file': item_id})}",
+            ctx.now,
+        )
+        for item_id, title in zip(data["item_ids"], data["names"], strict=True)
+    ]
+    await offer(ctx, course.program_id, "file", found)
 
 
 # --- to-dos coming due ----------------------------------------------------------------------

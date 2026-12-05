@@ -14,7 +14,14 @@ from semestra.core.context import Ctx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.events import events
-from semestra.core.storage import StoredObject, charge, discard_on_error, get_storage, stage
+from semestra.core.storage import (
+    StorageUsage,
+    StoredObject,
+    charge,
+    discard_on_error,
+    get_storage,
+    stage,
+)
 from semestra.modules.academics import service as academics
 from semestra.modules.files import content, folders, service
 from semestra.modules.files.models import FilesItem
@@ -45,11 +52,17 @@ class StagedFile:
 
 
 async def stage_file(
-    ctx: Ctx, *, filename: str | None, stream: AsyncIterable[bytes], reserved: int = 0
+    ctx: Ctx,
+    *,
+    filename: str | None,
+    stream: AsyncIterable[bytes],
+    reserved: int = 0,
+    usage: StorageUsage | None = None,
 ) -> StagedFile:
     """Writes one upload to storage, cut off above the per-file limit or the quota left after
-    `reserved` bytes this request already staged. No database write happens here, so no write
-    lock is held while the bytes arrive; `add_staged_files` makes the rows."""
+    `reserved` bytes this request already staged (`usage`: the storage used, read once for the
+    request's files). No database write happens here, so no write lock is held while the bytes
+    arrive; `add_staged_files` makes the rows."""
     cap = ctx.settings.files_max_upload_bytes
     item_id = new_id()
     staged = await stage(
@@ -60,6 +73,7 @@ async def stage_file(
         too_large=AppError("files.too_large", 413, max=cap),
         reserved=reserved,
         keep=True,
+        current=usage,
     )
     name = service.safe_name(filename)
     async with discard_on_error(ctx, [staged.key]):
@@ -104,15 +118,15 @@ async def add_staged_files(
         ]
         ctx.db.add_all(rows)
         await charge(ctx)
-    for row in rows:
-        if row.doc_status != "unsupported":
-            await service.request_read(ctx, row, "upload")
-        await events.publish(
-            ctx,
-            "files.item.created",
-            {"item_id": row.id, "course_id": course_id}
-            | ({"uploaded": True, "name": row.display_name} if uploaded else {}),
-        )
+    await service.request_reads(
+        ctx, [row for row in rows if row.doc_status != "unsupported"], "upload"
+    )
+    await events.publish(
+        ctx,
+        "files.item.created",
+        {"item_ids": [row.id for row in rows], "course_id": course_id}
+        | ({"uploaded": True, "names": [row.display_name for row in rows]} if uploaded else {}),
+    )
     return rows
 
 
@@ -169,33 +183,31 @@ async def check_duplicates(
 ) -> list[int]:
     """Which of the files about to be uploaded look already there (`same_file`), in the course
     or among `pending` (picked before, still on their way); an upload also counts a file of the
-    same name (any case) in the folder it goes into."""
-    out: list[int] = []
-    for i, f in enumerate(files):
-        key = (f.name, f.size, f.sha256)
-        named = func.lower(FilesItem.display_name) == f.name.lower()
-        in_folder = (
-            FilesItem.folder_id.is_(None)
-            if f.folder_id is None
-            else FilesItem.folder_id == f.folder_id
+    same name (any case) in the folder it goes into. The course's files are read once."""
+    found = await ctx.db.execute(
+        select(
+            FilesItem.display_name, FilesItem.size_bytes, FilesItem.sha256, FilesItem.folder_id
+        ).where(
+            FilesItem.user_id == ctx.user_id,
+            FilesItem.course_id == course_id,
+            FilesItem.kind == "file",
         )
-        there = await ctx.db.scalar(
-            select(FilesItem.id)
-            .where(
-                FilesItem.user_id == ctx.user_id,
-                FilesItem.course_id == course_id,
-                FilesItem.kind == "file",
-                _same_as(*key) | (named & in_folder),
-            )
-            .limit(1)
-        )
-        if there is not None or any(
-            same_file(key, (p.name, p.size, p.sha256))
-            or (p.folder_id == f.folder_id and p.name.lower() == f.name.lower())
-            for p in pending
-        ):
-            out.append(i)
-    return out
+    )
+    there = [(name, -1 if size is None else size, sha, folder) for name, size, sha, folder in found]
+    there += [(p.name, p.size, p.sha256, p.folder_id) for p in pending]
+    return [
+        i
+        for i, f in enumerate(files)
+        if any(_looks_like((f.name, f.size, f.sha256, f.folder_id), other) for other in there)
+    ]
+
+
+_Seen = tuple[str, int, str | None, str | None]  # name, size, sha256, folder
+
+
+def _looks_like(f: _Seen, other: _Seen) -> bool:
+    """`f` is the same file as `other` (`same_file`), or has its name in the same folder."""
+    return same_file(f[:3], other[:3]) or (f[3] == other[3] and f[0].lower() == other[0].lower())
 
 
 async def store_file(
@@ -247,7 +259,7 @@ async def save_bytes_as_file(
         row.copy_version = row.source_version
         row.source_modified_at = row.copy_modified_at = modified_at
         if row.doc_status == "pending":  # queued under its own hash: again under this version
-            await service.request_read(ctx, row, "upload")
+            await service.request_reads(ctx, [row], "upload")
         await ctx.db.flush()
     return await service.item_out(ctx, row)
 
@@ -265,6 +277,15 @@ def normalize_url(url: str) -> str:
 
 
 async def create_link(
+    ctx: Ctx, course_id: str, url: str, display_name: str | None, folder_id: str | None
+) -> ItemOut:
+    """A link the user saves."""
+    row = await add_link(ctx, course_id, url, display_name, folder_id)
+    await events.publish(ctx, "files.item.created", {"item_ids": [row.id], "course_id": course_id})
+    return await service.item_out(ctx, row)
+
+
+async def add_link(
     ctx: Ctx,
     course_id: str,
     url: str,
@@ -273,9 +294,9 @@ async def create_link(
     *,
     source_kind: SourceKind | None = None,
     version: str | None = None,
-) -> ItemOut:
-    """A link; with a `source_kind`, one its source keeps in step (`version`: the source's
-    version of it, `sources.update_link`)."""
+) -> FilesItem:
+    """A link's row, told of by the caller (`files.item.created`); with a `source_kind`, one
+    its source keeps in step (`version`: the source's version of it, `sources.update_link`)."""
     await academics.get_course_row(ctx, course_id)
     await folders.check_in_course(ctx, course_id, folder_id)
     clean = normalize_url(url)
@@ -301,8 +322,7 @@ async def create_link(
     )
     ctx.db.add(row)
     await ctx.db.flush()
-    await events.publish(ctx, "files.item.created", {"item_id": row.id, "course_id": course_id})
-    return await service.item_out(ctx, row)
+    return row
 
 
 async def check_item_update(ctx: Ctx, inp: ItemUpdateInput) -> None:
@@ -343,7 +363,7 @@ async def reprocess(ctx: Ctx, item_id: str) -> ItemOut:
         raise AppError("files.unsupported_type", 422)
     if not row.storage_key:
         # Read from its source when the job runs, which also tells what it is.
-        await service.request_read(ctx, row, "user")
+        await service.request_reads(ctx, [row], "user")
         await events.publish(
             ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
         )
@@ -354,7 +374,7 @@ async def reprocess(ctx: Ctx, item_id: str) -> ItemOut:
     if detected.kind not in service.PARSEABLE:
         row.doc_status, row.doc_error_code = "unsupported", "files.unsupported_type"
     else:
-        await service.request_read(ctx, row, "user")
+        await service.request_reads(ctx, [row], "user")
     row.updated_at = ctx.now
     await ctx.db.flush()
     await events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})

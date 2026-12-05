@@ -463,55 +463,93 @@ async def enqueue(
     returned instead of adding a new one; with `again` too, one already running runs once more
     after it ends (see the module docstring). Runs once the caller's transaction commits, or not
     before `run_after`."""
+    [job] = await enqueue_many(ctx, kind, [(payload, dedupe_key)], run_after=run_after, again=again)
+    return job
+
+
+# Rows per INSERT, well under SQLite's limit on bound parameters.
+_INSERT_ROWS = 500
+
+
+async def enqueue_many(
+    ctx: Ctx,
+    kind: str,
+    jobs: Sequence[tuple[BaseModel, str | None]],
+    *,
+    run_after: datetime | None = None,
+    again: bool = False,
+) -> list[CoreJob]:
+    """`enqueue` for several jobs of one kind (each a payload and its `dedupe_key`), in a fixed
+    number of statements however many there are; the jobs in the order given. A key given twice
+    is one job, as two `enqueue` calls in a row would make it."""
     handler = _handlers.get(kind)
     if handler is None:
         raise ValueError(f"no job handler for {kind!r}")
-    if not isinstance(payload, handler.payload_model):
-        raise TypeError(f"{kind}: payload must be {handler.payload_model.__name__}")
-    values: dict[str, Any] = {
-        "user_id": ctx.user_id,
-        "kind": kind,
-        "payload": payload.model_dump(mode="json"),
-        "max_attempts": handler.max_attempts,
-        "run_after": run_after or ctx.now,
-        "created_at": ctx.now,
-        "dedupe_key": dedupe_key,
-        "subject_id": handler.subject(payload) if handler.subject else None,
-    }
-    if dedupe_key is None:
-        job = CoreJob(**values)
-        ctx.db.add(job)
-        await ctx.db.flush()
-    else:
+    for payload, _ in jobs:
+        if not isinstance(payload, handler.payload_model):
+            raise TypeError(f"{kind}: payload must be {handler.payload_model.__name__}")
+    values: list[dict[str, Any]] = [
+        {
+            "user_id": ctx.user_id,
+            "kind": kind,
+            "payload": payload.model_dump(mode="json"),
+            "max_attempts": handler.max_attempts,
+            "run_after": run_after or ctx.now,
+            "created_at": ctx.now,
+            "dedupe_key": dedupe_key,
+            "subject_id": handler.subject(payload) if handler.subject else None,
+        }
+        for payload, dedupe_key in jobs
+    ]
+    added = [CoreJob(**v) for v in values if v["dedupe_key"] is None]
+    ctx.db.add_all(added)
+    await ctx.db.flush()
+    keyed: dict[str, dict[str, Any]] = {}  # the first of each key
+    for v in values:
+        if v["dedupe_key"] is not None:
+            keyed.setdefault(v["dedupe_key"], v)
+    by_key: dict[str, CoreJob] = {}
+    rows = list(keyed.values())
+    for start in range(0, len(rows), _INSERT_ROWS):
         # Atomic, so two concurrent submissions with one key both get the same job.
-        inserted = await ctx.db.scalar(
+        inserted = await ctx.db.scalars(
             sqlite_insert(CoreJob)
-            .values(**values)
+            .values(rows[start : start + _INSERT_ROWS])
             .on_conflict_do_nothing(index_elements=["user_id", "dedupe_key"])
             .returning(CoreJob)
         )
-        if inserted is None:
-            existing = await ctx.db.scalar(
-                select(CoreJob).where(
-                    CoreJob.user_id == ctx.user_id, CoreJob.dedupe_key == dedupe_key
-                )
+        new = list(inserted)
+        added.extend(new)
+        by_key.update({job.dedupe_key: job for job in new if job.dedupe_key})
+    there = [key for key in keyed if key not in by_key]
+    for start in range(0, len(there), _INSERT_ROWS):
+        for existing in await ctx.db.scalars(
+            select(CoreJob).where(
+                CoreJob.user_id == ctx.user_id,
+                CoreJob.dedupe_key.in_(there[start : start + _INSERT_ROWS]),
             )
-            assert existing is not None
+        ):
+            assert existing.dedupe_key is not None
+            by_key[existing.dedupe_key] = existing
             if again and existing.status == "running":
-                existing.next_payload = values["payload"]
-                await ctx.db.flush()
-            return existing
-        job = inserted
-    await events.publish(ctx, JOB_PROGRESS, _event(job).data)
-    state = ctx.state
+                # The last request's payload, as with one `enqueue` after another.
+                last = next(v for v in reversed(values) if v["dedupe_key"] == existing.dedupe_key)
+                existing.next_payload = last["payload"]
+    if there:
+        await ctx.db.flush()
+    for job in added:
+        await events.publish(ctx, JOB_PROGRESS, _event(job).data)
+    if added:
+        state = ctx.state
 
-    async def _wake() -> None:
-        runner: JobRunner | None = getattr(state, "jobs", None)
-        if runner is not None:
-            runner.wake(frozenset({_lane(kind)}))
+        async def _wake() -> None:
+            runner: JobRunner | None = getattr(state, "jobs", None)
+            if runner is not None:
+                runner.wake(frozenset({_lane(kind)}))
 
-    ctx.after_commit.append(_wake)
-    return job
+        ctx.after_commit.append(_wake)
+    unkeyed = iter(job for job in added if job.dedupe_key is None)
+    return [by_key[key] if key is not None else next(unkeyed) for _, key in jobs]
 
 
 # --- periodic tasks -------------------------------------------------------------------------

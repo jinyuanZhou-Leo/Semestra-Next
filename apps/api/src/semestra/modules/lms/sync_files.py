@@ -78,20 +78,11 @@ async def _create(
     folder_id: str | None,
     *,
     unseen: bool,
-    auto_index: bool,
 ) -> FilesItem:
     if m.kind == "link":
-        out = await sources.create_link(
-            ctx,
-            link.course_id,
-            m.url or "",
-            m.title,
-            folder_id,
-            source_kind="lms",
-            version=m.version,
+        return await sources.add_remote_link(
+            ctx, link.course_id, folder_id, url=m.url or "", title=m.title, version=m.version
         )
-        [row] = await sources.find_items(ctx, [out.id])
-        return row
     return await sources.add_remote_file(
         ctx,
         link.course_id,
@@ -103,7 +94,6 @@ async def _create(
         url=m.web_url,
         modified_at=m.modified_at,
         unseen=unseen,
-        auto_index=auto_index,
     )
 
 
@@ -236,10 +226,9 @@ class _Batch:
     r: _Run
     rows: dict[str, FilesItem]  # the followed items, by id
     places: SourceFolders
-    # The user's own files of the course (to tell a duplicate) and whether new files are read
-    # for their text: worked out once, for the materials that need them (table 5b, row 6).
+    # The user's own files of the course, to tell a duplicate: worked out once, for the
+    # materials that need them (table 5b, row 6).
     own: Shared[list[tuple[str, int, str | None]]]
-    auto_index: Shared[bool]
     settled: bool
     now: datetime
     # The followed items to read again this round (`Found.reread`), checked again under the lock.
@@ -273,7 +262,6 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
         rows,
         SourceFolders(ctx, course_id, "lms", b.provider.display_name),
         Shared(lambda: sources.own_files(ctx, course_id)),
-        Shared(lambda: sources.reads_text(ctx, course_id)),
         # What came in before the course settled is not news.
         settled=link.materials_settled_at is not None,
         now=ctx.now,
@@ -296,6 +284,8 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
             mat.download_url = None
 
     added = 0
+    more = False  # new items left for another batch
+    brought: list[FilesItem] = []  # the items this batch brought in, told of together
     left: set[str] = set()  # items no longer followed: gone, or the page became a list
     for key, m in found.materials.items():
         if key in r.applied or key in r.failed:
@@ -305,7 +295,8 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
         if new:
             # New, back on the platform, restored, or a list page that has become a page.
             if added == BATCH:
-                return True
+                more = True
+                break
             added += 1
         if mat is not None and _unchanged(w, m, mat):
             # `_found` would only note what the run saw (`_keep`): it cannot fail, so it needs
@@ -321,10 +312,14 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
             continue  # what it made went back with it, its notice too
         if created is not None:
             rows[created.id], keys[created.id] = created, key
+            brought.append(created)
         if dropped is not None:
             left.add(dropped.id)
         if notice is not None:
             result.notices.append(notice)
+    await sources.added(ctx, brought)
+    if more:
+        return True
 
     # Gone from the platform (table 3c): one saved in Semestra stays as the user's own file, one
     # read online goes. Either comes in again if the platform shows it again.
@@ -440,8 +435,7 @@ async def _found(
         return None, None, None
     news = w.settled and not (mat is not None and mat.quiet)
     folder_id = await w.places.folder_at(m.start)
-    auto_index = await w.auto_index.get()
-    row = await _create(ctx, link, w.r.b, m, folder_id, unseen=news, auto_index=auto_index)
+    row = await _create(ctx, link, w.r.b, m, folder_id, unseen=news)
     if mat is None:
         mat = _material(ctx, link, m)
     enter(mat, "appeared", now, item_id=row.id)
