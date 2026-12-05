@@ -54,13 +54,14 @@ export function usePastedImports({
   if (added.length > 0) setShown([...shown, ...added])
   const [closed, setClosed] = useState<readonly string[]>([])
   const ids = [...shown, ...added].filter((id) => !closed.includes(id))
-  // The blocks show once their code is here, so they appear whole and do not push the rows below
-  // down a moment later; the new to-do row loads it before anything can be pasted.
+  // The blocks (small: the source preview inside them loads on click) load as soon as a list or
+  // card that can show them mounts, ahead of the unfinished imports arriving; they show once their
+  // code is here, so they never push the rows below down a moment later.
   const [ready, setReady] = useState(viewLoaded)
-  const wanted = ids.length > 0 || starting.length > 0
   useEffect(() => {
-    if (wanted && !ready) void preloadPastedView().then(() => setReady(true))
-  }, [wanted, ready])
+    void preloadPastedView().then(() => setReady(true))
+  }, [])
+  const wanted = ids.length > 0 || starting.length > 0
   return {
     ids,
     starting,
