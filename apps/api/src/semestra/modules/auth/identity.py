@@ -2,6 +2,7 @@
 
 import hmac
 from datetime import datetime, timedelta
+from typing import Any
 
 from fastapi import Request, Response
 from sqlalchemy import select
@@ -49,9 +50,19 @@ def clear_session_cookies(response: Response, settings: Settings) -> None:
         )
 
 
-async def _active_user(db: AsyncSession, user_id: str) -> AuthUser | None:
-    user = await db.get(AuthUser, user_id)
-    return user if user is not None and user.deleted_at is None else None
+async def _with_user[T](
+    db: AsyncSession, entity: type[T], *where: Any
+) -> tuple[T, AuthUser] | None:
+    """The session or token matching `where` and its user, in one statement (every request
+    authenticates, so this is the one query each request pays before its own work)."""
+    row = (
+        await db.execute(
+            select(entity, AuthUser)
+            .join(AuthUser, AuthUser.id == entity.user_id)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownArgumentType]
+            .where(*where)
+        )
+    ).first()
+    return None if row is None else (row[0], row[1])
 
 
 def _session_alive(session: AuthSession, now: datetime) -> bool:
@@ -69,16 +80,21 @@ def _check_csrf(request: Request, settings: Settings, session_token: str) -> Non
 
 
 async def connection_identity(
-    db: AsyncSession, row: AuthPersonalAccessToken | None, now: datetime
+    db: AsyncSession,
+    row: AuthPersonalAccessToken | None,
+    now: datetime,
+    user: AuthUser | None = None,
 ) -> Identity | None:
     """Who calls with a connection's token, pasted or issued over OAuth (M12 §5): its user, while
-    the connection is live. Notes its use at most once per `_PAT_TOUCH_AFTER`."""
+    the connection is live. Notes its use at most once per `_PAT_TOUCH_AFTER`. `user` is the
+    token's user when the caller already read it with the token."""
     if row is None or row.revoked_at is not None:
         return None
     if row.expires_at is not None and row.expires_at <= now:
         return None
-    user = await _active_user(db, row.user_id)
     if user is None:
+        user = await db.get(AuthUser, row.user_id)
+    if user is None or user.deleted_at is not None:
         return None
     if row.last_used_at is None or now - row.last_used_at >= _PAT_TOUCH_AFTER:
         row.last_used_at = now
@@ -87,14 +103,12 @@ async def connection_identity(
 
 
 async def _from_pat(db: AsyncSession, token: str, now: datetime) -> Identity | None:
-    row = (
-        await db.execute(
-            select(AuthPersonalAccessToken).where(
-                AuthPersonalAccessToken.token_hash == crypto.hash_token(token)
-            )
-        )
-    ).scalar_one_or_none()
-    return await connection_identity(db, row, now)
+    found = await _with_user(
+        db, AuthPersonalAccessToken, AuthPersonalAccessToken.token_hash == crypto.hash_token(token)
+    )
+    if found is None:
+        return None
+    return await connection_identity(db, found[0], now, found[1])
 
 
 async def _from_jwt(
@@ -104,11 +118,15 @@ async def _from_jwt(
     if decoded is None:
         return None
     user_id, session_id = decoded
-    session = await db.get(AuthSession, session_id)
-    if session is None or session.user_id != user_id or not _session_alive(session, now):
+    found = await _with_user(db, AuthSession, AuthSession.id == session_id)
+    if found is None:
         return None
-    user = await _active_user(db, user_id)
-    if user is None:
+    session, user = found
+    if (
+        session.user_id != user_id
+        or not _session_alive(session, now)
+        or user.deleted_at is not None
+    ):
         return None
     return Identity(
         user, AuthInfo(kind="jwt", session_id=session.id, verified_at=session.verified_at)
@@ -118,18 +136,16 @@ async def _from_jwt(
 async def _from_cookie(
     request: Request, db: AsyncSession, settings: Settings, token: str, now: datetime
 ) -> Identity | None:
-    session = (
-        await db.execute(
-            select(AuthSession).where(
-                AuthSession.refresh_token_hash == crypto.hash_token(token),
-                AuthSession.kind == "web",
-            )
-        )
-    ).scalar_one_or_none()
-    if session is None or not _session_alive(session, now):
+    found = await _with_user(
+        db,
+        AuthSession,
+        AuthSession.refresh_token_hash == crypto.hash_token(token),
+        AuthSession.kind == "web",
+    )
+    if found is None:
         return None
-    user = await _active_user(db, session.user_id)
-    if user is None:
+    session, user = found
+    if not _session_alive(session, now) or user.deleted_at is not None:
         return None
     _check_csrf(request, settings, token)
 
