@@ -89,6 +89,8 @@ def _set_sqlite_pragmas(dbapi_connection: Any, _record: Any) -> None:
     # Sorts and temporary indexes in memory; 32 MB of page cache per connection (default 2 MB).
     cursor.execute("PRAGMA temp_store=MEMORY")
     cursor.execute("PRAGMA cache_size=-32000")
+    # After a large write the WAL shrinks back to 64 MB instead of staying at its peak size.
+    cursor.execute("PRAGMA journal_size_limit=67108864")
     cursor.close()
 
 
