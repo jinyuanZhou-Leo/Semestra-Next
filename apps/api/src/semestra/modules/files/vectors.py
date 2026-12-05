@@ -49,6 +49,12 @@ class VectorStore(Protocol):
 
     async def count(self, db: AsyncSession, space: str) -> int: ...
 
+    async def vectors(
+        self, db: AsyncSession, space: str, chunk_ids: Sequence[str]
+    ) -> dict[str, list[float]]:
+        """The stored vectors of these chunks in `space`, by chunk id (missing ones left out)."""
+        ...
+
     async def knn(
         self,
         db: AsyncSession,
@@ -82,6 +88,10 @@ class VectorStore(Protocol):
 
 def _pack(vector: Sequence[float]) -> bytes:
     return struct.pack(f"{len(vector)}f", *vector)
+
+
+def _unpack(blob: bytes) -> list[float]:
+    return list(struct.unpack(f"{len(blob) // 4}f", blob))
 
 
 def _table(space: str) -> str:
@@ -142,6 +152,23 @@ class SqliteVecStore:
         if space not in await self.spaces(db):
             return 0
         return int(await db.scalar(text(f"SELECT count(*) FROM {_table(space)}")) or 0)  # noqa: S608
+
+    async def vectors(
+        self, db: AsyncSession, space: str, chunk_ids: Sequence[str]
+    ) -> dict[str, list[float]]:
+        if not chunk_ids or space not in await self.spaces(db):
+            return {}
+        out: dict[str, list[float]] = {}
+        for start in range(0, len(chunk_ids), 500):
+            result = await db.execute(
+                text(
+                    f"SELECT chunk_id, embedding FROM {_table(space)} "  # noqa: S608
+                    "WHERE chunk_id IN :ids"
+                ).bindparams(bindparam("ids", expanding=True)),
+                {"ids": list(chunk_ids[start : start + 500])},
+            )
+            out |= {row[0]: _unpack(row[1]) for row in result.all()}
+        return out
 
     async def delete(
         self, db: AsyncSession, chunk_ids: Sequence[str], space: str | None = None

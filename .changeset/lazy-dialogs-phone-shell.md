@@ -4,6 +4,6 @@
 
 <!-- area: general -->
 <!-- en -->
-Pages open faster: the phone no longer downloads the desktop layout, and dialogs and previews load only when you open them.
+Faster loading of pages and dialogs.
 <!-- zh -->
-页面打开更快：手机不再下载桌面版界面，对话框和预览在打开时才加载。
+优化了页面和对话框的加载速度。
