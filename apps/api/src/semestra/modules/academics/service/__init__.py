@@ -19,6 +19,7 @@ from semestra.modules.academics.service.common import (
     program_terms,
     program_today,
     read_memo,
+    terms_by_id,
 )
 from semestra.modules.academics.service.courses import (
     add_course_terms,
@@ -118,6 +119,7 @@ __all__ = [
     "term_usage",
     "term_usage_kinds",
     "term_week_of",
+    "terms_by_id",
     "update_course",
     "update_program",
     "update_term",

@@ -6,7 +6,7 @@ course finds its term and Program through `set_scope_resolver`.
 """
 
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -124,13 +124,16 @@ class ScopeChain:
         }[level]
 
 
-# Raises `common.not_found` when the scope does not exist or belongs to someone else. For a
-# course, M02 returns its Program and its current term (a year-long course: the term containing
-# today); a course without a current term has `term_id=None`.
-ScopeResolver = Callable[[Ctx, ScopeType, str], Awaitable[ScopeChain]]
+# The chains of several scopes of one type, by id. Raises `common.not_found` when one does not
+# exist or belongs to someone else. For a course, M02 returns its Program and its current term (a
+# year-long course: the term containing today); a course without a current term has
+# `term_id=None`.
+ScopeResolver = Callable[[Ctx, ScopeType, Sequence[str]], Awaitable[dict[str, ScopeChain]]]
 
 
-async def _unavailable(ctx: Ctx, scope_type: ScopeType, scope_id: str) -> ScopeChain:
+async def _unavailable(
+    ctx: Ctx, scope_type: ScopeType, scope_ids: Sequence[str]
+) -> dict[str, ScopeChain]:
     # Until M02 registers the real resolver nothing can vouch that a scope belongs to the user.
     raise AppError("common.not_found", 404)
 
@@ -148,4 +151,13 @@ async def resolve_scope(ctx: Ctx, scope_type: ScopeType, scope_id: str | None) -
         return ScopeChain()
     if not scope_id:
         raise AppError("common.validation", 422, errors=[{"loc": ["scope_id"], "code": "missing"}])
-    return await _resolver(ctx, scope_type, scope_id)
+    return (await _resolver(ctx, scope_type, [scope_id]))[scope_id]
+
+
+async def resolve_scopes(
+    ctx: Ctx, scope_type: ScopeType, scope_ids: Sequence[str]
+) -> dict[str, ScopeChain]:
+    """`resolve_scope` for several scopes of one type, in a fixed number of reads."""
+    if scope_type == "account":
+        return dict.fromkeys(scope_ids, ScopeChain())
+    return await _resolver(ctx, scope_type, list(dict.fromkeys(scope_ids))) if scope_ids else {}

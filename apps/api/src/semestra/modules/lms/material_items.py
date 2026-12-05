@@ -28,6 +28,7 @@ from semestra.modules.lms.providers.base import get_provider
 from semestra.modules.lms.schemas.dto import FileMeta
 from semestra.modules.lms.schemas.io import HeldMaterials
 from semestra.modules.lms.settings import materials as material_settings
+from semestra.modules.lms.settings import materials_of
 from semestra.modules.lms.sync import UPDATED, hold
 from semestra.modules.lms.sync import queue as sync_queue
 from semestra.modules.settings import service as settings_service
@@ -337,7 +338,8 @@ async def _scope_links(ctx: Ctx, course_id: str | None) -> list[LmsCourseLink]:
 
 async def _held_links(links: list[LmsCourseLink], ctx: Ctx) -> list[LmsCourseLink]:
     """Of `links`, the courses whose materials no longer sync."""
-    return [li for li in links if not (await material_settings(ctx, li.course_id)).sync]
+    settings = await materials_of(ctx, [li.course_id for li in links])
+    return [li for li in links if not settings[li.course_id].sync]
 
 
 async def _left(ctx: Ctx, link: LmsCourseLink) -> tuple[list[LmsMaterial], list[FilesItem]]:
@@ -417,14 +419,11 @@ async def on_store_changing(ctx: Ctx, event: Event) -> None:
     ):
         return
     if scope.get("type") == "account":
-        links = [
-            link
-            for link in await service.user_links(ctx)
-            if (
-                await settings_service.get_values(ctx, "lms.materials", "course", link.course_id)
-            ).sources.get("store")
-            != "course"
-        ]
+        every = await service.user_links(ctx)
+        resolved = await settings_service.get_values_many(
+            ctx, "lms.materials", "course", [li.course_id for li in every]
+        )
+        links = [li for li in every if resolved[li.course_id].sources.get("store") != "course"]
     elif scope.get("type") == "course" and isinstance(scope_id := scope.get("id"), str):
         link = await service.link_row(ctx, scope_id)
         links = [link] if link is not None else []

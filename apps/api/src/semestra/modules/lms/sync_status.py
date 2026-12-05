@@ -45,8 +45,7 @@ from semestra.modules.lms.schemas.sync import (
     SyncStatus,
     SyncUnreadable,
 )
-from semestra.modules.lms.settings import account
-from semestra.modules.lms.settings import materials as material_settings
+from semestra.modules.lms.settings import account, materials_of
 from semestra.modules.lms.sync_assignments import (
     FIELDS,
     differences,
@@ -378,7 +377,8 @@ async def _materials(
     newest `RECENT_MAX`, and how many) where the course's materials sync, so they can come back."""
     course_of = {li.id: li.course_id for li in links}
     changed = await material_changes(ctx, links, ctx.now - CHANGES_KEPT, RECENT_MAX)
-    syncing = [li.id for li in links if (await material_settings(ctx, li.course_id)).sync]
+    settings = await materials_of(ctx, [li.course_id for li in links])
+    syncing = [li.id for li in links if settings[li.course_id].sync]
     dismissed = (
         LmsMaterial.user_id == ctx.user_id,
         LmsMaterial.link_id.in_(syncing),

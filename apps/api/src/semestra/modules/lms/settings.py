@@ -1,5 +1,6 @@
 """Account settings of the module (M11 namespace `lms`)."""
 
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any, Literal, get_args
 
@@ -119,3 +120,9 @@ class MaterialSettings(BaseModel):
 async def materials(ctx: Ctx, course_id: str) -> MaterialSettings:
     resolved = await settings_service.get_values(ctx, "lms.materials", "course", course_id)
     return MaterialSettings.model_validate(resolved.values)
+
+
+async def materials_of(ctx: Ctx, course_ids: Sequence[str]) -> dict[str, MaterialSettings]:
+    """`materials` of several courses, read together."""
+    resolved = await settings_service.get_values_many(ctx, "lms.materials", "course", course_ids)
+    return {cid: MaterialSettings.model_validate(r.values) for cid, r in resolved.items()}
