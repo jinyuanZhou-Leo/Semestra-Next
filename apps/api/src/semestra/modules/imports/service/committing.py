@@ -1,6 +1,8 @@
-"""Committing an import (M08 §5): items are written in order, each in its own savepoint."""
+"""Committing an import (M08 §5): items are written in order, each in its own savepoint, or with
+others of their kind and scope in one (falling back to one at a time when it fails)."""
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import Any
@@ -84,6 +86,20 @@ class _Commit:
         self.placed: dict[str, tuple[dict[str, Any], bool]] = {}
         # Meeting item id → its course and section entry, worked out once per commit.
         self.entries: dict[str, tuple[str, dict[str, Any]]] = {}
+
+    @asynccontextmanager
+    async def savepoint(self) -> AsyncIterator[None]:
+        """A savepoint whose rollback also takes back what this commit learned inside it: the
+        categories it made and the sections it placed are gone with the rows, so a later item
+        makes or places them again instead of naming rows that no longer exist."""
+        categories = {course_id: dict(keys) for course_id, keys in self.categories.items()}
+        placed = dict(self.placed)
+        try:
+            async with events.savepoint(self.ctx):  # its events go back with it
+                yield
+        except AppError:
+            self.categories, self.placed = categories, placed
+            raise
 
     def written(self, item_id: str) -> str | None:
         item = self.by_id.get(item_id)
@@ -340,7 +356,7 @@ async def _place_section(c: _Commit, item: ImportsItem) -> None:
             if other_course == course_id and all(other_entry.get(k) == entry.get(k) for k in keys):
                 group.append((other, other_entry))
     try:
-        async with events.savepoint(c.ctx):
+        async with c.savepoint():
             out = await deps.call(
                 c.ctx,
                 "schedule.section.create_many",
@@ -791,9 +807,9 @@ async def _write_items(
     c: _Commit, items: list[ImportsItem], item_ids: Sequence[str] | None
 ) -> tuple[dict[str, str], dict[str, int]]:
     """Writes the accepted items not written yet (only `item_ids` if given), each in its own
-    savepoint so a failing one keeps its error and the rest go on. Returns the written ids by
-    item id, and the counts."""
-    ctx = c.ctx
+    savepoint (`_Commit.savepoint`) or with the others of its kind and scope in one, so a
+    failing one keeps its error and the rest go on. Returns the written ids by item id, and
+    the counts."""
     wanted = set(item_ids) if item_ids is not None else None
     todo = sorted(
         (
@@ -831,7 +847,7 @@ async def _write_items(
             kind = _together(item)
             assert kind is not None
             try:
-                async with events.savepoint(ctx):
+                async with c.savepoint():
                     results = await _write_together(c, kind, group)
             except AppError:
                 pass
@@ -842,7 +858,7 @@ async def _write_items(
                 continue
         written.add(item.id)
         try:
-            async with events.savepoint(ctx):  # its events go back with it
+            async with c.savepoint():
                 result = await _write(c, item)
         except AppError as exc:
             failed(item, exc)
