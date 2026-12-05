@@ -39,11 +39,12 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.modules.auth import ratelimit, service
 from semestra.modules.auth.models import AuthPasskey, AuthUsedWebAuthnChallenge, AuthUser
 from semestra.modules.auth.schemas import PasskeyList, PasskeyOut, WebAuthnOptions
+from semestra.modules.auth.service import AnyCtx
 
 Purpose = Literal["login", "reauth", "register"]
 
@@ -59,11 +60,11 @@ UV = UserVerificationRequirement.REQUIRED  # a passkey is the only factor: alway
 _NONCE, _EXPIRY, _MAC = 16, 8, 16
 
 
-def _origin(ctx: Ctx) -> str:
+def _origin(ctx: AnyCtx) -> str:
     return ctx.settings.public_web_origin.rstrip("/")
 
 
-def _rp_id(ctx: Ctx) -> str:
+def _rp_id(ctx: AnyCtx) -> str:
     return urlsplit(_origin(ctx)).hostname or "localhost"
 
 
@@ -84,8 +85,8 @@ def passkey_out(row: AuthPasskey) -> PasskeyOut:
     )
 
 
-async def _passkeys(ctx: Ctx, user_id: str) -> list[AuthPasskey]:
-    rows = await ctx.db.scalars(
+def _passkeys(ctx: SyncCtx, user_id: str) -> list[AuthPasskey]:
+    rows = ctx.db.scalars(
         select(AuthPasskey).where(AuthPasskey.user_id == user_id).order_by(AuthPasskey.created_at)
     )
     return list(rows)
@@ -122,12 +123,12 @@ def _mac_key(secret_key: str) -> bytes:
     ).derive(secret_key.encode())
 
 
-def _mac(ctx: Ctx, purpose: Purpose, session_id: str | None, body: bytes) -> bytes:
+def _mac(ctx: AnyCtx, purpose: Purpose, session_id: str | None, body: bytes) -> bytes:
     message = f"{purpose}\n{session_id or ''}\n".encode() + body
     return hmac.new(_mac_key(ctx.settings.secret_key), message, hashlib.sha256).digest()[:_MAC]
 
 
-def _new_challenge(ctx: Ctx, purpose: Purpose, session_id: str | None) -> bytes:
+def _new_challenge(ctx: AnyCtx, purpose: Purpose, session_id: str | None) -> bytes:
     expires = int((ctx.now + TTL[purpose]).timestamp())
     body = os.urandom(_NONCE) + struct.pack(">Q", expires)
     return body + _mac(ctx, purpose, session_id, body)
@@ -144,8 +145,8 @@ def _answered_challenge(credential: dict[str, Any]) -> bytes:
         raise _failed() from exc
 
 
-async def _use_challenge(
-    ctx: Ctx, credential: dict[str, Any], purpose: Purpose, session_id: str | None
+def _use_challenge(
+    ctx: SyncCtx, credential: dict[str, Any], purpose: Purpose, session_id: str | None
 ) -> bytes:
     """The challenge of an answer, if this server made it for this purpose and session and it
     has not been answered before; used up whether the answer turns out right or not."""
@@ -159,7 +160,7 @@ async def _use_challenge(
     if expires < ctx.now:
         raise AppError("auth.passkey_expired", 401)
     used = base64.urlsafe_b64encode(hashlib.sha256(challenge).digest()).decode()
-    result = await ctx.db.execute(
+    result = ctx.db.execute(
         insert(AuthUsedWebAuthnChallenge)
         .values(id=used, expires_at=expires)
         .on_conflict_do_nothing()
@@ -167,7 +168,7 @@ async def _use_challenge(
     if not cast(CursorResult[Any], result).rowcount:
         raise _failed()  # answered before
     # Committed now, so a wrong answer cannot be retried against the same challenge.
-    await ctx.db.commit()
+    ctx.db.commit()
     return challenge
 
 
@@ -178,7 +179,7 @@ def _options(options: Any) -> WebAuthnOptions:
 # --- signing in -----------------------------------------------------------------------------
 
 
-def login_options(ctx: Ctx) -> WebAuthnOptions:
+def login_options(ctx: AnyCtx) -> WebAuthnOptions:
     options = generate_authentication_options(
         rp_id=_rp_id(ctx),
         challenge=_new_challenge(ctx, "login", None),
@@ -188,16 +189,14 @@ def login_options(ctx: Ctx) -> WebAuthnOptions:
     return _options(options)
 
 
-async def _verify(
-    ctx: Ctx, credential: dict[str, Any], challenge: bytes, user_id: str | None
+def _verify(
+    ctx: SyncCtx, credential: dict[str, Any], challenge: bytes, user_id: str | None
 ) -> AuthPasskey:
     """Checks an answer to `navigator.credentials.get`; `user_id` limits it to that user."""
     credential_id = credential.get("id")
     if not isinstance(credential_id, str):
         raise _failed()
-    passkey = await ctx.db.scalar(
-        select(AuthPasskey).where(AuthPasskey.credential_id == credential_id)
-    )
+    passkey = ctx.db.scalar(select(AuthPasskey).where(AuthPasskey.credential_id == credential_id))
     if passkey is None:
         # Removed here (or never saved): the client tells the password manager to drop it.
         raise AppError("auth.passkey_unknown", 401, credential_id=credential_id)
@@ -221,15 +220,15 @@ async def _verify(
     return passkey
 
 
-async def login(
-    ctx: Ctx,
+def login(
+    ctx: SyncCtx,
     credential: dict[str, Any],
     client: service.Client,
     meta: service.RequestMeta,
 ) -> service.SignedIn:
     if meta.ip:
         count, window = service.LOGIN_PER_IP
-        await ratelimit.hit(
+        ratelimit.hit(
             ctx.db,
             ctx.settings,
             ctx.now,
@@ -238,23 +237,23 @@ async def login(
             limit=count,
             window=window,
         )
-    challenge = await _use_challenge(ctx, credential, "login", None)
-    passkey = await _verify(ctx, credential, challenge, None)
-    user = await ctx.db.get(AuthUser, passkey.user_id)
+    challenge = _use_challenge(ctx, credential, "login", None)
+    passkey = _verify(ctx, credential, challenge, None)
+    user = ctx.db.get(AuthUser, passkey.user_id)
     if user is None or user.deleted_at is not None:
         raise _failed()
-    signed_in = await service.create_session(ctx, user, client, meta)
-    await service.notify_new_sign_in(ctx, signed_in, meta)
+    signed_in = service.create_session(ctx, user, client, meta)
+    service.notify_new_sign_in(ctx, signed_in, meta)
     return signed_in
 
 
 # --- confirming it's you --------------------------------------------------------------------
 
 
-async def reauth_options(ctx: Ctx) -> WebAuthnOptions:
+def reauth_options(ctx: SyncCtx) -> WebAuthnOptions:
     user = service.require_user(ctx)
     session_id = service.current_session_id(ctx)
-    rows = await _passkeys(ctx, user.id)
+    rows = _passkeys(ctx, user.id)
     if not rows:
         raise AppError("auth.passkey_none", 409)
     options = generate_authentication_options(
@@ -267,33 +266,33 @@ async def reauth_options(ctx: Ctx) -> WebAuthnOptions:
     return _options(options)
 
 
-async def reauth(ctx: Ctx, credential: dict[str, Any]) -> None:
+def reauth(ctx: SyncCtx, credential: dict[str, Any]) -> None:
     user = service.require_user(ctx)
     session_id = service.current_session_id(ctx)
-    challenge = await _use_challenge(ctx, credential, "reauth", session_id)
-    await _verify(ctx, credential, challenge, user.id)
-    await service.mark_verified(ctx, session_id)
+    challenge = _use_challenge(ctx, credential, "reauth", session_id)
+    _verify(ctx, credential, challenge, user.id)
+    service.mark_verified(ctx, session_id)
 
 
 # --- the user's passkeys --------------------------------------------------------------------
 
 
-async def list_passkeys(ctx: Ctx) -> PasskeyList:
+def list_passkeys(ctx: SyncCtx) -> PasskeyList:
     """With what the browser needs to tell the user's password manager which ones still work."""
     user = service.require_user(ctx)
     return PasskeyList(
-        items=[passkey_out(row) for row in await _passkeys(ctx, user.id)],
+        items=[passkey_out(row) for row in _passkeys(ctx, user.id)],
         rp_id=_rp_id(ctx),
         user_handle=bytes_to_base64url(user.id.encode()),
     )
 
 
-async def register_options(ctx: Ctx) -> WebAuthnOptions:
+def register_options(ctx: SyncCtx) -> WebAuthnOptions:
     """A new passkey is a way into the account: it needs a recent confirmation, like Google."""
     user = service.require_user(ctx)
-    await service.require_recent_auth(ctx)
+    service.require_recent_auth(ctx)
     session_id = service.current_session_id(ctx)
-    rows = await _passkeys(ctx, user.id)
+    rows = _passkeys(ctx, user.id)
     if len(rows) >= MAX_PASSKEYS:
         raise AppError("auth.passkey_limit", 409, max=MAX_PASSKEYS)
     options = generate_registration_options(
@@ -313,11 +312,11 @@ async def register_options(ctx: Ctx) -> WebAuthnOptions:
     return _options(options)
 
 
-async def register(ctx: Ctx, credential: dict[str, Any], device: str | None) -> PasskeyOut:
+def register(ctx: SyncCtx, credential: dict[str, Any], device: str | None) -> PasskeyOut:
     user = service.require_user(ctx)
-    await service.require_recent_auth(ctx)
+    service.require_recent_auth(ctx)
     session_id = service.current_session_id(ctx)
-    challenge = await _use_challenge(ctx, credential, "register", session_id)
+    challenge = _use_challenge(ctx, credential, "register", session_id)
     try:
         result = verify_registration_response(
             credential=credential,
@@ -329,9 +328,7 @@ async def register(ctx: Ctx, credential: dict[str, Any], device: str | None) -> 
     except WebAuthnException as error:
         raise _failed() from error
     credential_id = bytes_to_base64url(result.credential_id)
-    taken = await ctx.db.scalar(
-        select(AuthPasskey.id).where(AuthPasskey.credential_id == credential_id)
-    )
+    taken = ctx.db.scalar(select(AuthPasskey.id).where(AuthPasskey.credential_id == credential_id))
     if taken is not None:
         raise AppError("auth.passkey_exists", 409)
     response = credential.get("response")
@@ -350,24 +347,24 @@ async def register(ctx: Ctx, credential: dict[str, Any], device: str | None) -> 
         created_at=ctx.now,
     )
     ctx.db.add(row)
-    await ctx.db.flush()
+    ctx.db.flush()
     return passkey_out(row)
 
 
-async def _own(ctx: Ctx, passkey_id: str) -> AuthPasskey:
+def _own(ctx: SyncCtx, passkey_id: str) -> AuthPasskey:
     user = service.require_user(ctx)
-    row = await ctx.db.get(AuthPasskey, passkey_id)
+    row = ctx.db.get(AuthPasskey, passkey_id)
     if row is None or row.user_id != user.id:
         raise not_found()
     return row
 
 
-async def rename(ctx: Ctx, passkey_id: str, name: str) -> PasskeyOut:
-    row = await _own(ctx, passkey_id)
+def rename(ctx: SyncCtx, passkey_id: str, name: str) -> PasskeyOut:
+    row = _own(ctx, passkey_id)
     row.name = name
     return passkey_out(row)
 
 
-async def delete_passkey(ctx: Ctx, passkey_id: str) -> None:
+def delete_passkey(ctx: SyncCtx, passkey_id: str) -> None:
     """Always allowed: the email code remains a way in that cannot be removed."""
-    await ctx.db.delete(await _own(ctx, passkey_id))
+    ctx.db.delete(_own(ctx, passkey_id))

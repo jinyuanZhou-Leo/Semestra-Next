@@ -77,8 +77,8 @@ class _RateLimited:
         if scope.get("method") == "POST":
             async with self.state.session_factory() as db:
                 try:
-                    await ratelimit.hit(
-                        db,
+                    await db.run_sync(
+                        ratelimit.hit,
                         self.state.settings,
                         self.state.now(),
                         "oauth_register",

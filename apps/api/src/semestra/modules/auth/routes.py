@@ -63,13 +63,13 @@ async def _finish(
     client: Client,
 ) -> AuthResult:
     """Commits, then answers with cookies (web) or tokens (native)."""
-    user = await service.user_out(ctx.db, signed_in.user)
+    user = await ctx.db.run_sync(service.user_out, signed_in.user)
     result = AuthResult(status="signed_in", user=user)
     if client == "native":
         result.tokens = service.token_pair(ctx, signed_in)
     else:
         # The browser keeps one session cookie: the sign-in it replaces ends here.
-        await service.end_session_by_token(ctx, request.cookies.get(SESSION_COOKIE))
+        await ctx.run(service.end_session_by_token, request.cookies.get(SESSION_COOKIE))
         set_session_cookies(
             response, ctx.settings, signed_in.token, signed_in.session.expires_at, ctx.now
         )
@@ -87,8 +87,8 @@ async def auth_config(ctx: AnonCtx) -> AuthConfig:
 async def email_start(
     body: EmailStartIn, request: Request, tasks: BackgroundTasks, ctx: AnonCtx
 ) -> EmailStartResult:
-    result = await service.start_challenge(
-        ctx, email=body.email, purpose=body.purpose, meta=_meta(request, ctx)
+    result = await ctx.run(
+        service.start_challenge, email=body.email, purpose=body.purpose, meta=_meta(request, ctx)
     )
     await ctx.db.commit()
     tasks.add_task(run_after_commit, ctx)  # the email is sent after the response: same timing
@@ -104,8 +104,8 @@ async def email_verify(
     ctx: AnonCtx,
     client: ClientParam = "web",
 ) -> AuthResult:
-    signed_in, registration_token = await service.verify_email_code(
-        ctx, body.email, body.code, client, _meta(request, ctx)
+    signed_in, registration_token = await ctx.run(
+        service.verify_email_code, body.email, body.code, client, _meta(request, ctx)
     )
     if signed_in is None:
         await ctx.db.commit()
@@ -150,7 +150,7 @@ async def password_login(
 )
 async def password_reset_verify(body: PasswordResetVerifyIn, ctx: AnonCtx) -> PasswordResetToken:
     """Checks the emailed code; the new password then goes to `/password/reset` with the token."""
-    token = await service.verify_reset_code(ctx, body.email, body.code)
+    token = await ctx.run(service.verify_reset_code, body.email, body.code)
     await ctx.db.commit()
     return PasswordResetToken(
         reset_token=token, expires_in_seconds=int(service.VERIFIED_TTL.total_seconds())
@@ -182,7 +182,7 @@ async def google_login(
     client: ClientParam = "web",
 ) -> AuthResult:
     claims = await ctx.state.auth_runtime.google.verify(body.id_token)
-    signed_in = await service.login_with_google(ctx, claims, client, _meta(request, ctx))
+    signed_in = await ctx.run(service.login_with_google, claims, client, _meta(request, ctx))
     return await _finish(ctx, request, response, tasks, signed_in, client)
 
 
@@ -201,13 +201,13 @@ async def passkey_login(
     ctx: AnonCtx,
     client: ClientParam = "web",
 ) -> AuthResult:
-    signed_in = await passkeys.login(ctx, body.credential, client, _meta(request, ctx))
+    signed_in = await ctx.run(passkeys.login, body.credential, client, _meta(request, ctx))
     return await _finish(ctx, request, response, tasks, signed_in, client)
 
 
 @router.post("/token/refresh", operation_id="authTokenRefresh", response_model=TokenPair)
 async def token_refresh(body: RefreshIn, request: Request, ctx: AnonCtx) -> TokenPair:
-    signed_in = await service.refresh_native(ctx, body.refresh_token, _meta(request, ctx))
+    signed_in = await ctx.run(service.refresh_native, body.refresh_token, _meta(request, ctx))
     pair = service.token_pair(ctx, signed_in)
     await ctx.db.commit()
     return pair
@@ -215,7 +215,7 @@ async def token_refresh(body: RefreshIn, request: Request, ctx: AnonCtx) -> Toke
 
 @router.post("/logout", operation_id="authLogout", response_model=Done)
 async def logout(response: Response, ctx: Annotated[Ctx, Depends(get_optional_ctx)]) -> Done:
-    await service.logout(ctx)
+    await ctx.run(service.logout)
     await ctx.db.commit()
     clear_session_cookies(response, ctx.settings)
     return Done()

@@ -14,6 +14,7 @@ import semestra
 
 USERS: dict[str, int] = {
     "core/events.py": 1,  # publish_in_transaction: in-transaction subscribers still async
+    "modules/auth/avatar.py": 1,
     "modules/imports/service/committing.py": 2,
     "modules/lms/announcement_changes.py": 1,
     "modules/lms/sync.py": 1,

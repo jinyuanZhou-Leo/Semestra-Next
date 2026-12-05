@@ -106,7 +106,7 @@ async def well_known(ctx: Annotated[Ctx, Depends(get_anonymous_ctx)]) -> Respons
 async def setup_profile(code: str, ctx: Annotated[Ctx, Depends(get_anonymous_ctx)]) -> Response:
     """Public: the code is short-lived and encrypted (`connections.setup_link`)."""
     row, password = await connections.connection_by_setup_code(ctx, code)
-    user = await auth.user_by_id(ctx.db, row.user_id)
+    user = await ctx.db.run_sync(auth.user_by_id, row.user_id)
     if user is None:
         raise not_found()
     ctx.user = user
@@ -191,7 +191,7 @@ async def _sign_in(ctx: Ctx, request: Request) -> tuple[CaldavConnection | None,
             return None, False
     if connection is None:
         return None, False
-    user = await auth.user_by_id(ctx.db, connection.user_id)
+    user = await ctx.db.run_sync(auth.user_by_id, connection.user_id)
     if user is None or user.deleted_at is not None:
         return None, False
     ctx.user = user

@@ -7,7 +7,8 @@ from collections.abc import AsyncIterator
 import anyio
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from semestra.core.context import Ctx
+from semestra.core import bridge
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.storage import delete_after_commit, get_storage, user_key
 from semestra.core.uploads import limit_upload
@@ -58,10 +59,11 @@ def storage_key(avatar_url: str | None) -> str | None:
     return f"users/{match['user']}/avatar/{match['version']}" if match else None
 
 
-def discard_after_commit(ctx: Ctx, avatar_url: str | None) -> None:
+def discard_after_commit(ctx: SyncCtx, avatar_url: str | None) -> None:
     """Delete a replaced avatar's file only once the row no longer points at it."""
     if key := storage_key(avatar_url):
-        delete_after_commit(ctx, [key])
+        # `after_commit` is the one list of the `Ctx` this was entered from.
+        delete_after_commit(bridge.origin(ctx), [key])
 
 
 async def store(ctx: Ctx, user_id: str, raw: bytes) -> str:

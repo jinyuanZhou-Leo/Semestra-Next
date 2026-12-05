@@ -5,19 +5,19 @@ redeems it (`provider.exchange_authorization_code`)."""
 from pydantic import BaseModel, Field
 
 from semestra.core.capability import Http, capability
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.auth import crypto
 from semestra.modules.auth.models import AuthOAuthGrant
 from semestra.modules.auth.oauth import common
 from semestra.modules.auth.schemas import KnownApp, TokenScope
-from semestra.modules.auth.service import require_recent_auth
+from semestra.modules.auth.service import AnyCtx, require_recent_auth
 
 HTTP_ONLY = ("http",)
 CODE_PREFIX = "soac_"
 
 
-def _pending(ctx: Ctx, token: str, *, allow_expired: bool = False) -> common.PendingRequest:
+def _pending(ctx: AnyCtx, token: str, *, allow_expired: bool = False) -> common.PendingRequest:
     req = common.read_request(ctx.settings, token, ctx.now, allow_expired=allow_expired)
     if req is None:
         raise AppError("auth.authorization_expired", 400)
@@ -51,7 +51,7 @@ class AuthorizationRequestOut(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def authorization_get(ctx: Ctx, inp: AuthorizationRequestInput) -> AuthorizationRequestOut:
+def authorization_get(ctx: SyncCtx, inp: AuthorizationRequestInput) -> AuthorizationRequestOut:
     req = _pending(ctx, inp.request)
     return AuthorizationRequestOut(
         client_name=req.client_name,
@@ -82,10 +82,10 @@ class AuthorizationAnswer(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def authorization_approve(ctx: Ctx, inp: AuthorizationApproveInput) -> AuthorizationAnswer:
+def authorization_approve(ctx: SyncCtx, inp: AuthorizationApproveInput) -> AuthorizationAnswer:
     req = _pending(ctx, inp.request)
     # The app gets a way in that outlives this session: a stolen cookie must not hand one out.
-    await require_recent_auth(ctx)
+    require_recent_auth(ctx)
     scopes = common.canonical_scopes(inp.scopes)
     if req.scopes and not set(scopes) <= set(req.scopes):
         raise AppError(
@@ -107,7 +107,7 @@ async def authorization_approve(ctx: Ctx, inp: AuthorizationApproveInput) -> Aut
             created_at=ctx.now,
         )
     )
-    await ctx.db.flush()
+    ctx.db.flush()
     return AuthorizationAnswer(
         redirect_url=common.redirect_with(req.redirect_uri, code=code, state=req.state)
     )
@@ -123,7 +123,7 @@ async def authorization_approve(ctx: Ctx, inp: AuthorizationApproveInput) -> Aut
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def authorization_deny(ctx: Ctx, inp: AuthorizationRequestInput) -> AuthorizationAnswer:
+def authorization_deny(ctx: SyncCtx, inp: AuthorizationRequestInput) -> AuthorizationAnswer:
     # Still answered after the request expired: the app is waiting either way.
     req = _pending(ctx, inp.request, allow_expired=True)
     return AuthorizationAnswer(

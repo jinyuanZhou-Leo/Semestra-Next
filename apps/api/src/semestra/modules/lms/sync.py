@@ -881,7 +881,7 @@ async def sync_due(ctx: Ctx) -> None:
             .distinct()
         )
     ).all()
-    active = await auth.active_user_ids(ctx, list(users), ctx.now - INACTIVE)
+    active = await ctx.run(auth.active_user_ids, list(users), ctx.now - INACTIVE)
     listening = await notifications.users_with_devices(ctx, [u for u in users if u not in active])
     room = PER_TICK
     for user_id in users:
