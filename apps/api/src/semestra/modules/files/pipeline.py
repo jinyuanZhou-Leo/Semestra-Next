@@ -31,12 +31,13 @@ from semestra.modules.files.models import (
     FilesIndexState,
     FilesItem,
 )
-from semestra.modules.files.parse import ParsedDocument, ParseError, detect
+from semestra.modules.files.parse import ParsedDocument, ParsedPage, ParseError, detect
 from semestra.modules.files.parse.isolated import (
     OcrSession,
     Parsed,
     ocr_session,
     parse_isolated,
+    parts_digest,
     render_isolated,
 )
 from semestra.modules.files.parse.readers import MAX_PAGES, fingerprint_reader, guess_language
@@ -327,6 +328,8 @@ async def _run(ctx: JobCtx, work: _Work) -> int:
                     page_no=index + 1,
                     markdown=page.markdown,
                     ocr_used=index in ocr_pages,
+                    ocr_key=ocr_pages[index][0] if index in ocr_pages else None,
+                    ocr_text=ocr_pages[index][1] if index in ocr_pages else None,
                     visual=page.needs_ocr,
                     latex=page.latex,
                     image_storage_key=images[index],
@@ -401,14 +404,17 @@ async def _unread(ctx: JobCtx, work: _Work) -> None:
 
 async def _ocr(
     ctx: JobCtx, work: _Work, parsed: ParsedDocument, data: bytes, kind: str
-) -> tuple[str | None, int, set[int]]:
+) -> tuple[str | None, int, dict[int, tuple[str, str]]]:
     """Reads the pages that need OCR (`ParsedPage.kind`) with the user's OCR engine; returns
     the model used, how many pages were not read (no engine or model, or it failed on that page:
-    the rest of the file is still read) and which were. The engine is the one the user's OCR
-    purpose names (`ai.local_ocr.choice`): the local one on this server, or the user's vision
-    model; when it cannot read, the pages stay unread, never read by the other."""
+    the rest of the file is still read) and which were, with what OCR gave each (`_ocr_key`,
+    text). The engine is the one the user's OCR purpose names (`ai.local_ocr.choice`): the local
+    one on this server, or the user's vision model; when it cannot read, the pages stay unread,
+    never read by the other. Unless the user asked for this reading (`_Work.fresh`), a page
+    whose OCR input is the same as when the file's current version was read (the same page
+    images, engine, model and instructions) takes that reading instead (`_earlier_ocr`)."""
     needed = [i for i, p in enumerate(parsed.pages) if p.needs_ocr]
-    done: set[int] = set()
+    done: dict[int, tuple[str, str]] = {}
     if not needed or kind not in ("pdf", "image"):
         await _skip_ocr(ctx)
         return None, 0, done
@@ -429,12 +435,26 @@ async def _ocr(
     else:
         await ctx.skip_stage("ocr_model")
     resolved = None if local is not None else await ai.resolve_provider(ctx, "ocr")
+    if resolved is not None:
+        engine = f"{resolved.endpoint.kind}:{resolved.model}"
+    else:
+        engine = f"local:{ai.local_ocr.model_tag(local or '')}"
+    earlier = {} if work.fresh else await _earlier_ocr(ctx, work)
     limiter = anyio.CapacityLimiter(OCR_CONCURRENCY)
     stopped = False
+
+    def take(index: int, key: str, added: str, *, latex: bool) -> None:
+        transcribe.apply(parsed.pages[index], added, latex=latex)
+        done[index] = (key, added)
 
     async def read(index: int, images: list[PageImage]) -> None:
         nonlocal stopped
         page = parsed.pages[index]
+        prompt = transcribe.model_prompt(page)
+        key = _ocr_key(engine, prompt, parts_digest([image.data for image in images]))
+        if (kept := earlier.get(key)) is not None:
+            take(index, key, kept, latex=True)
+            return
         answers: list[str] = []
         async with limiter:
             for image in images:  # a tall page's parts, top to bottom
@@ -446,7 +466,7 @@ async def _ocr(
                         resolved,
                         [
                             ai.Message.user(
-                                transcribe.model_prompt(page),
+                                prompt,
                                 ai.Image(image.data, image.media_type),
                             )
                         ],
@@ -466,8 +486,7 @@ async def _ocr(
         added = "\n\n".join(a for a in answers if a)
         if not added and page.kind == "image":
             return  # nothing read: the page stays unread
-        transcribe.apply(page, added, latex=True)  # written to the prompt's math rule
-        done.add(index)
+        take(index, key, added, latex=True)  # written to the prompt's math rule
 
     async def read_locally(session: OcrSession, batch: list[int], start: int) -> None:
         nonlocal stopped
@@ -479,8 +498,8 @@ async def _ocr(
                     page = parsed.pages[index]
                     added = transcribe.local_text(page, recognized.lines)
                     if added or page.kind == "mixed":
-                        transcribe.apply(page, added, latex=False)
-                        done.add(index)
+                        key = _ocr_key(engine, _local_input(page), recognized.digest)
+                        take(index, key, added, latex=False)
                     # A page can take seconds: keep the bar moving and stop the child on cancel.
                     current = start + recognized.index + 1
                     await ctx.stage("ocr", current=current, total=len(needed))
@@ -489,6 +508,23 @@ async def _ocr(
             # A broken install, a missing model or running out of time fails every batch alike.
             log.warning("files_local_ocr_failed", code=exc.code, model=local)
             stopped = True
+
+    async def take_earlier_locally(session: OcrSession, batch: list[int]) -> list[int]:
+        """Takes the earlier reading of the pages whose images are unchanged; returns the rest.
+        Their images are rendered only to name them, and only when there is an earlier reading
+        to take from."""
+        page_limit = ctx.settings.local_ocr_page_timeout_seconds
+        digests = await session.digests(batch, page_limit=page_limit)
+        rest: list[int] = []
+        for position, index in enumerate(batch):
+            page = parsed.pages[index]
+            digest = digests.get(position)
+            key = _ocr_key(engine, _local_input(page), digest) if digest else None
+            if key is not None and (kept := earlier.get(key)) is not None:
+                take(index, key, kept, latex=False)
+            else:
+                rest.append(index)
+        return rest
 
     size = OCR_BATCH if local is None else LOCAL_OCR_BATCH
     # Local OCR keeps one child, which renders the pages and keeps its engine loaded, for the
@@ -506,6 +542,8 @@ async def _ocr(
             await ctx.stage("ocr", current=start, total=len(needed))
             batch = needed[start : start + size]
             if session is not None:
+                if earlier:
+                    batch = await take_earlier_locally(session, batch)
                 await read_locally(session, batch, start)
                 continue
             try:
@@ -528,6 +566,36 @@ async def _ocr(
         ai.local_ocr.model_tag(local) if local is not None else resolved.model if resolved else ""
     )
     return model, len(needed) - len(done), done
+
+
+# What a page's OCR reading is kept under (`_ocr_key`) changes with this: raise it when the same
+# input would now give another reading (how answers are cleaned up, `transcribe.local_text`).
+# `test_changing_how_ocr_output_is_cleaned_up_needs_a_new_reading_version` fails until it is.
+OCR_READING_VERSION = "1"
+
+
+def _ocr_key(engine: str, instructions: str, digest: str) -> str:
+    """Names a page's OCR input: the engine and model, what it was told about the page and the
+    page's images (`parts_digest`). Equal keys, equal readings."""
+    parts = (OCR_READING_VERSION, engine, instructions, digest)
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+
+
+def _local_input(page: ParsedPage) -> str:
+    """What local OCR's text depends on besides the images: which lines `transcribe.local_text`
+    keeps (on a mixed page, those outside its text layer)."""
+    return f"{page.kind}|{page.text_rects!r}"
+
+
+async def _earlier_ocr(ctx: JobCtx, work: _Work) -> dict[str, str]:
+    """What OCR read on the pages of the item's current version, by `_ocr_key`."""
+    async with ctx.state.session_factory() as db:
+        rows = await db.execute(
+            select(FilesDocumentPage.ocr_key, FilesDocumentPage.ocr_text)
+            .join(FilesItem, FilesItem.active_document_id == FilesDocumentPage.document_id)
+            .where(FilesItem.id == work.item_id, FilesDocumentPage.ocr_key.is_not(None))
+        )
+        return {key: text for key, text in rows.all() if key is not None and text is not None}
 
 
 async def _embed(ctx: JobCtx, work: _Work, chunks: Sequence[FilesChunk]) -> tuple[str, int] | None:
