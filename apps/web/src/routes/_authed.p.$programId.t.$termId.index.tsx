@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { OVERVIEW_PAGE } from '@/app/host/nav-options'
 import { loadRegistry } from '@/app/load-registry'
-import { TermView } from '@/modules/academics/shell/ScopeView'
+import { TermView } from '@/modules/academics/scope-views'
 
 export const Route = createFileRoute('/_authed/p/$programId/t/$termId/')({
   loader: async ({ context, params, preload }) =>

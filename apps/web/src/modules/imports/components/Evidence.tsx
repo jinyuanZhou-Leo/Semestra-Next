@@ -4,12 +4,19 @@ import { apiUrl } from '@/lib/api-extras'
 import { cn } from '@/lib/utils'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
-import { PreviewDialog, type PreviewTarget } from '@/modules/files/components/PreviewDialog'
+import { preload, preloadableNamed } from '@/app/extensions'
+import type { PreviewTarget } from '@/modules/files/components/PreviewDialog'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { trackEdit, useItemUpdate } from '../queries'
+
+// The preview (Markdown, math, PDF) is for clicks only; it loads when its button is hovered.
+const PreviewDialog = preloadableNamed(
+  () => import('@/modules/files/components/PreviewDialog'),
+  'PreviewDialog',
+)
 
 /** Link to the uploaded file, at the page for PDFs (course files open in the M07 preview). */
 export function sourceUrl(evidence: EvidenceData): string | null {
@@ -51,6 +58,8 @@ export function SourceQuote({ evidence }: { evidence: EvidenceData }) {
             <Button
               variant="link"
               className="h-auto p-0"
+              onPointerEnter={() => void preload(PreviewDialog)}
+              onFocus={() => void preload(PreviewDialog)}
               onClick={() =>
                 preview.show({
                   itemId: fileItemId,

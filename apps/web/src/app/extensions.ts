@@ -47,6 +47,16 @@ export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }
   return lazyRouteComponent(load) as unknown as Preloadable<P>
 }
 
+/** `preloadable` for a component a file exports by name: `preloadableNamed(() => import('./Dialog'), 'Dialog')`. */
+export function preloadableNamed<M, K extends keyof M>(
+  load: () => Promise<M>,
+  name: K,
+): M[K] extends (props: infer P) => ReactNode ? Preloadable<P> : never {
+  return preloadable<unknown>(() =>
+    load().then((module) => ({ default: module[name] as ComponentType<unknown> })),
+  ) as never
+}
+
 /** Starts loading `component` if it is `preloadable`; resolves when it has loaded or failed. */
 export function preload(component: unknown): Promise<void> {
   const load = (component as Partial<Preloadable<unknown>> | undefined)?.preload

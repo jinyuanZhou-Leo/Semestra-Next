@@ -176,10 +176,23 @@ const lines = await walk(lineRoots, {
       : [],
 })
 
+// The Program, term and course routes serve phones and desktops. A phone downloads a route's
+// code before it shows its own shell, so the desktop shell, the card boards and the scope views
+// must stay out of what the routes import statically: they load with `preloadable()`, on desktop
+// only (M17).
+const routesBlocked = [
+  [/^modules\/academics\/shell\/.*\.tsx$/, 'the desktop shell'],
+  [/^app\/(board|host)\/.*\.tsx$/, 'the card boards or the desktop host'],
+]
+const routeRoots = readdirSync(path.join(src, 'routes'))
+  .filter((name) => /^_authed\.p\.\$programId(\.(\$page|[tc]\.[^.]+\.[^.]+))?\.tsx$/.test(name))
+  .map((name) => path.join(src, 'routes', name))
+const routeFiles = await walk(routeRoots, { blocked: routesBlocked })
+
 if (failures.length > 0) {
   console.error(
     `The module manifests pull code into the first load, or the status lines into theirs, ` +
-      `that should load on demand ` +
+      `that should load on demand (or the Program routes pull in the desktop shell) ` +
       `(${failures.length}). Load it with preloadable(), or import the constant from a file of ` +
       `its own; see the top of scripts/check-entry.mjs.\n\n  ${failures.join('\n\n  ')}`,
   )
@@ -187,5 +200,6 @@ if (failures.length > 0) {
 }
 console.log(
   `First load: ${reached} files reached from the module manifests, none on-demand. ` +
-    `Status lines and their panels: ${lines} files, none from settings or pages.`,
+    `Status lines and their panels: ${lines} files, none from settings or pages. ` +
+    `Program routes: ${routeFiles} files, none from the desktop shell.`,
 )
