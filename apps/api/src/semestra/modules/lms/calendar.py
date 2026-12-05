@@ -148,7 +148,7 @@ def lms_events_version(
     writes its progress on them every round; what the source reads of them (which course,
     whether it syncs) shows in which events are counted."""
     return [
-        stamp(LmsCalendarEvent)
+        stamp(ctx, LmsCalendarEvent)
         .join(LmsCourseLink, LmsCourseLink.id == LmsCalendarEvent.link_id)
         .where(
             LmsCalendarEvent.user_id == ctx.user_id,
