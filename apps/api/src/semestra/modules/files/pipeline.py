@@ -22,7 +22,7 @@ from semestra.core.events import Event, events
 from semestra.core.jobs import CoreJob, JobCancelled, JobCtx, enqueue
 from semestra.core.storage import Storage
 from semestra.modules import ai
-from semestra.modules.files import chunking, content, indexing, service, transcribe
+from semestra.modules.files import chunking, content, documents, indexing, service, transcribe
 from semestra.modules.files.embeddings import BATCH_SIZE, embed_texts, embedding_text
 from semestra.modules.files.models import (
     FilesChunk,
@@ -311,6 +311,7 @@ async def _run(ctx: JobCtx, work: _Work) -> int:
                 parser_fingerprint=fingerprint,
                 page_count=len(parsed.pages),
                 char_count=parsed.char_count,
+                outline=[e.model_dump() for e in documents.outline_of(pages)],
                 language=guess_language(text_sample),
                 status="building",
                 ocr_skipped_pages=ocr_skipped,

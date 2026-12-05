@@ -329,6 +329,17 @@ async def request_read(
     kind = PROCESS_KINDS[1] if synced else PROCESS_KINDS[0]
     key = process_key(row)
     fresh = by == "user"
+    if not fresh:
+        # A reading the user asked for that waits for the running one (`next_payload`) stays
+        # fresh: a read that happens on its own meanwhile asks for the same reading again.
+        running = await ctx.db.scalar(
+            select(CoreJob).where(
+                CoreJob.user_id == ctx.user_id,
+                CoreJob.dedupe_key == key,
+                CoreJob.status == "running",
+            )
+        )
+        fresh = running is not None and bool((running.next_payload or {}).get("fresh"))
     stale = [
         job.id
         for job in await ctx.db.scalars(

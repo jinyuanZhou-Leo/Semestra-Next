@@ -154,6 +154,8 @@ class FilesDocument(Base, OwnedMixin):
     parser_fingerprint: Mapped[str] = mapped_column(String)
     page_count: Mapped[int] = mapped_column(Integer, default=0)
     char_count: Mapped[int] = mapped_column(Integer, default=0)
+    # The headings (`documents.outline_of`: level, title, page), found once when read.
+    outline: Mapped[list[Any]] = mapped_column(JSON, default=list, server_default="[]")
     language: Mapped[str | None] = mapped_column(String, default=None)
     status: Mapped[str] = mapped_column(String, default="building")  # building | ready | failed
     # Pages that needed OCR but had no vision model (the UI suggests configuring AI).
