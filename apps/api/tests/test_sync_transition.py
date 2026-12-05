@@ -19,7 +19,8 @@ USERS: dict[str, int] = {
     "modules/lms/sync.py": 1,
 }
 
-_USE = re.compile(r"\bbridge\.\w+\(|\bsavepoint_async\(")
+# A call through the module, a name imported from it, or the async savepoint.
+_USE = re.compile(r"\bbridge\.\w+\(|from semestra\.core\.bridge import|\bsavepoint_async\(")
 _ROOT = Path(semestra.__file__).parent
 
 
