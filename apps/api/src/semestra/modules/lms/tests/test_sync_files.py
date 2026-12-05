@@ -2688,8 +2688,10 @@ async def test_a_round_with_nothing_changed_does_not_write_per_item(
     program_id, _ = await _course(api)
     count = {"on": False, "n": 0}
 
-    def counted(*_: Any) -> None:
-        if count["on"]:
+    def counted(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        # The runner looking for the next job is left out: how often `run_jobs` looks depends on
+        # whether event subscribers are still running at that moment, not on the course.
+        if count["on"] and not statement.startswith("SELECT core_jobs.id \nFROM core_jobs"):
             count["n"] += 1
 
     event.listen(app.state.engine.sync_engine, "before_cursor_execute", counted)
