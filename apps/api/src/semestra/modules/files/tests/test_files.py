@@ -176,6 +176,45 @@ async def test_a_page_the_ocr_model_fails_on_is_skipped(fx: Fx, fake_ai: FakeAi)
     assert (await fx.search("photosynthesis"))["results"]
 
 
+async def read_again_on_its_own(fx: Fx, item_id: str) -> None:
+    """Reads the file again as when a newer reader came out (not asked for by the user)."""
+    from semestra.core.context import system_ctx
+    from semestra.modules.files import service
+
+    async with system_ctx(fx.app.state, fx.user.id) as ctx:
+        await service.request_read(ctx, await service.get_item(ctx, item_id), "upgrade")
+        await ctx.db.commit()
+    await fx.run_jobs()
+
+
+async def test_reading_again_takes_over_what_ocr_read_on_unchanged_pages(fx: Fx, fake_ai: FakeAi):
+    fake_ai.enabled.add("ocr")
+    fake_ai.ocr_fail_calls = {2}
+    scanned = make_pdf(["scan one", "scan two", "scan three"], scanned={0, 1, 2})
+    item = await fx.upload_ready("scan.pdf", scanned)
+    assert fake_ai.ocr_calls == 3
+    before = (await fx.call("GET", f"/files/{item['id']}/document"))["pages"]
+
+    # Only the page OCR failed on is read again; the others keep what was read.
+    await read_again_on_its_own(fx, item["id"])
+    assert fake_ai.ocr_calls == 4
+    item = await fx.call("GET", f"/files/{item['id']}")
+    assert item["ocr_skipped_pages"] == 0
+    after = (await fx.call("GET", f"/files/{item['id']}/document"))["pages"]
+    assert [p["markdown"] for p in after] == [before[0]["markdown"]] * 3
+    assert all(p["ocr_used"] and p["latex"] for p in after)
+
+    # The user asking reads every page afresh.
+    await fx.call("POST", f"/files/{item['id']}:reprocess")
+    await fx.run_jobs()
+    assert fake_ai.ocr_calls == 7
+
+    # Another OCR model reads every page again.
+    fake_ai.model = "vision-2"
+    await read_again_on_its_own(fx, item["id"])
+    assert fake_ai.ocr_calls == 10
+
+
 async def test_handwritten_and_annotated_pages_are_read_by_the_vision_model(
     fx: Fx, fake_ai: FakeAi
 ):
@@ -262,6 +301,50 @@ async def test_local_ocr_adds_only_what_it_is_sure_of_and_the_text_lacks(
         "line 24 about logic gates and their timing\n\ncarry = a AND b"
     )
     assert not any(p["latex"] for p in pages)
+    assert fake_ai.ocr_calls == 0
+
+
+async def test_local_ocr_reads_again_only_pages_whose_images_changed(
+    fx: Fx, fake_ai: FakeAi, monkeypatch: pytest.MonkeyPatch
+):
+    from semestra.modules.ai import local_ocr
+    from semestra.modules.files import pipeline
+    from semestra.modules.files.parse.isolated import Recognized
+    from semestra.modules.files.parse.render import OcrLine
+
+    read: list[int] = []
+    changed: set[int] = set()  # pages whose images differ from the first reading
+
+    def digest(number: int) -> str:
+        return f"page-{number}-{'new' if number in changed else 'old'}"
+
+    class Session:
+        async def digests(self, numbers: list[int], **limits: float) -> dict[int, str]:
+            return {index: digest(number) for index, number in enumerate(numbers)}
+
+        async def read(self, numbers: list[int], **limits: float):
+            for index, number in enumerate(numbers):
+                read.append(number)
+                lines = [OcrLine(f"Scanned page {number}", 0.95, (0, 0, 10, 10))]
+                yield Recognized(index, lines, digest(number))
+
+    @asynccontextmanager
+    async def ocr_session(model: str, data: bytes, **options: Any):
+        yield Session()
+
+    monkeypatch.setattr(local_ocr, "available", lambda settings: True)
+    monkeypatch.setattr(local_ocr, "downloaded", lambda model: True)
+    monkeypatch.setattr(pipeline, "ocr_session", ocr_session)
+    scanned = make_pdf(["scan one", "scan two", "scan three"], scanned={0, 1, 2})
+    item = await fx.upload_ready("scan.pdf", scanned)
+    assert read == [0, 1, 2]
+
+    read.clear()
+    changed.add(1)
+    await read_again_on_its_own(fx, item["id"])
+    assert read == [1]
+    pages = (await fx.call("GET", f"/files/{item['id']}/document"))["pages"]
+    assert [p["markdown"] for p in pages] == [f"Scanned page {n}" for n in range(3)]
     assert fake_ai.ocr_calls == 0
 
 
