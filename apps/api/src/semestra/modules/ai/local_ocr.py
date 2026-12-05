@@ -63,12 +63,18 @@ async def choice(ctx: Ctx) -> str | None:
     model: local OCR is not installed, or the user picked a provider's model for OCR."""
     if not available(ctx.settings):
         return None
-    row = await ctx.db.get(AiModelAssignment, (ctx.user_id, "ocr"))
+    return choose(ctx.settings, await ctx.db.get(AiModelAssignment, (ctx.user_id, "ocr")))
+
+
+def choose(settings: Settings, row: AiModelAssignment | None) -> str | None:
+    """`choice` from the user's OCR choice (`row`)."""
+    if not available(settings):
+        return None
     if row is None or (row.provider_id is None and row.model is None):  # Auto
-        return default_model(ctx.settings)
+        return default_model(settings)
     if row.provider_id is not None:
         return None
-    return row.model if row.model in MODELS else default_model(ctx.settings)
+    return row.model if row.model in MODELS else default_model(settings)
 
 
 async def picked(ctx: Ctx) -> bool:

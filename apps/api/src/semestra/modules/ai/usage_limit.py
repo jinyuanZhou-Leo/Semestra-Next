@@ -21,12 +21,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from semestra.core.config import Settings
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
 from semestra.modules.ai import catalog, local_embedding, local_ocr
 from semestra.modules.ai.llm import Purpose
 from semestra.modules.ai.models import AiUsageEvent
-from semestra.modules.ai.resolve import Resolved, try_resolve
+from semestra.modules.ai.resolve import AiConfig, Resolved, load_config, resolve
 from semestra.modules.ai.schemas import UsageLimit
 from semestra.modules.settings import register_settings
 from semestra.modules.settings import service as settings_service
@@ -126,9 +127,10 @@ async def check(ctx: Ctx, resolved: Resolved) -> None:
 async def stops(ctx: Ctx, purpose: Purpose) -> bool:
     """Whether calls for `purpose` stop now at the limit (`check` would raise for them). A model
     this server runs itself (local OCR or embedding, when chosen) never does."""
-    if await local_choice(ctx, purpose) is not None:
+    config = await load_config(ctx)
+    if local_in(ctx.settings, config, purpose) is not None:
         return False
-    resolved = await try_resolve(ctx, purpose, with_key=False)
+    resolved = resolve(ctx.settings, config, purpose, with_key=False)
     return resolved is not None and counted(ctx, resolved) and await paused(ctx)
 
 
@@ -138,6 +140,15 @@ async def local_choice(ctx: Ctx, purpose: Purpose) -> str | None:
         return await local_ocr.choice(ctx)
     if purpose == "embedding":
         return await local_embedding.choice(ctx)
+    return None
+
+
+def local_in(settings: Settings, config: AiConfig, purpose: Purpose) -> str | None:
+    """`local_choice` from the user's AI configuration."""
+    if purpose == "ocr":
+        return local_ocr.choose(settings, config.assignment("ocr"))
+    if purpose == "embedding":
+        return local_embedding.choose(settings, config)
     return None
 
 

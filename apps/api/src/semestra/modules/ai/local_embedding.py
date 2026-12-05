@@ -32,8 +32,7 @@ from semestra.core.context import Ctx
 from semestra.core.errors import AppError
 from semestra.modules.ai import local_download
 from semestra.modules.ai.local_download import Download, Progress
-from semestra.modules.ai.models import AiModelAssignment
-from semestra.modules.ai.resolve import try_resolve
+from semestra.modules.ai.resolve import AiConfig, load_config, resolve
 
 log = structlog.get_logger(__name__)
 
@@ -142,14 +141,21 @@ async def choice(ctx: Ctx) -> str | None:
     model, so turning local embedding on never moves anyone's vectors to a different model."""
     if not available(ctx.settings):
         return None
-    row = await ctx.db.get(AiModelAssignment, (ctx.user_id, "embedding"))
+    return choose(ctx.settings, await load_config(ctx))
+
+
+def choose(settings: Settings, config: AiConfig) -> str | None:
+    """`choice` from the user's AI configuration."""
+    if not available(settings):
+        return None
+    row = config.assignment("embedding")
     if row is None or (row.provider_id is None and row.model is None):  # Auto
-        if await try_resolve(ctx, "embedding", with_key=False) is not None:
+        if resolve(settings, config, "embedding", with_key=False) is not None:
             return None
-        return default_model(ctx.settings)
+        return default_model(settings)
     if row.provider_id is not None or row.model is None:
         return None
-    return row.model if valid(ctx.settings, row.model) else default_model(ctx.settings)
+    return row.model if valid(settings, row.model) else default_model(settings)
 
 
 def model_tag(settings: Settings, model: str) -> str:
