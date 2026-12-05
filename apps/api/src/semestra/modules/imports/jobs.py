@@ -252,9 +252,10 @@ async def extract(ctx: JobCtx, payload: ExtractPayload) -> ExtractResult:
 @events.subscribe("files.document.failed")
 @events.subscribe("files.item.deleted")
 async def on_course_file_done(ctx: Ctx, event: Event) -> None:
-    """Sessions waiting for this course file start reading."""
-    item_id = event.data.get("item_id")
-    if not isinstance(item_id, str) or ctx.user_id is None:
+    """Sessions waiting for these course files start reading (a document event names one file,
+    `files.item.deleted` all it took)."""
+    item_ids = set(event.data.get("item_ids") or [event.data["item_id"]])
+    if ctx.user_id is None:
         return
     rows = await ctx.db.scalars(
         select(ImportsSession).where(
@@ -263,7 +264,7 @@ async def on_course_file_done(ctx: Ctx, event: Event) -> None:
     )
     for row in rows:
         refs = row.source_refs
-        if any(r.get("file_item_id") == item_id and r.get("status") == "waiting" for r in refs):
+        if any(r.get("file_item_id") in item_ids and r.get("status") == "waiting" for r in refs):
             await _restart(ctx, row)
 
 

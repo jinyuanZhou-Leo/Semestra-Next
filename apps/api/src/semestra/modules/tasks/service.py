@@ -1229,15 +1229,15 @@ async def counts(
 # --- cleanup after academic changes ---------------------------------------------------------
 
 
-async def detach_course(ctx: Ctx, course_id: str) -> None:
-    """The course's own tasks stay, without it. Its assessments go with it (in one statement,
-    without `grading.assessment.deleted`) and their tasks with them; they are deleted here so
-    the deletion is announced (the foreign key would take them silently)."""
+async def detach_courses(ctx: Ctx, course_ids: Sequence[str]) -> None:
+    """The courses' own tasks stay, without them. Their assessments go with them (in one
+    statement, without `grading.assessment.deleted`) and their tasks with them; they are deleted
+    here so the deletion is announced (the foreign key would take them silently)."""
     managed = list(
         await ctx.db.scalars(
             select(TasksItem).where(
                 TasksItem.user_id == ctx.user_id,
-                TasksItem.course_id == course_id,
+                TasksItem.course_id.in_(course_ids),
                 TasksItem.assessment_id.is_not(None),
             )
         )
@@ -1246,7 +1246,7 @@ async def detach_course(ctx: Ctx, course_id: str) -> None:
         await delete_rows(ctx, managed[0].program_id, managed)
     await ctx.db.execute(
         update(TasksItem)
-        .where(TasksItem.user_id == ctx.user_id, TasksItem.course_id == course_id)
+        .where(TasksItem.user_id == ctx.user_id, TasksItem.course_id.in_(course_ids))
         .values(course_id=None, updated_at=ctx.now)
     )
 

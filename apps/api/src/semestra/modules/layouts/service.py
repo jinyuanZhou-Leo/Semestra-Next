@@ -9,6 +9,7 @@ was ever saved without its id changing under the frontend.
 
 import json
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -733,19 +734,26 @@ async def update_nav(ctx: Ctx, inp: NavUpdateInput) -> Nav:
 # --- cleanup --------------------------------------------------------------------------------
 
 
-async def delete_scope(ctx: Ctx, scope_type: str, scope_id: str) -> None:
-    """Deletes a scope's boards and card instances (a Program also takes its Today board)."""
+async def delete_scope(ctx: Ctx, scope_type: str, scope_ids: Sequence[str]) -> None:
+    """Deletes these scopes' boards and card instances (a Program also takes its Today board)."""
     scope_types = ["program", "today"] if scope_type == "program" else [scope_type]
-    for st in scope_types:
-        rows = list((await _settings_by_instance(ctx, st, scope_id)).values())
-        await ctx.db.execute(
-            delete(LayoutsBoard).where(
-                LayoutsBoard.user_id == ctx.user_id,
-                LayoutsBoard.scope_type == st,
-                LayoutsBoard.scope_id == scope_id,
+    rows = list(
+        await ctx.db.scalars(
+            select(LayoutsCardSetting).where(
+                LayoutsCardSetting.user_id == ctx.user_id,
+                LayoutsCardSetting.scope_type.in_(scope_types),
+                LayoutsCardSetting.scope_id.in_(scope_ids),
             )
         )
-        await _delete_instances(ctx, rows)
+    )
+    await ctx.db.execute(
+        delete(LayoutsBoard).where(
+            LayoutsBoard.user_id == ctx.user_id,
+            LayoutsBoard.scope_type.in_(scope_types),
+            LayoutsBoard.scope_id.in_(scope_ids),
+        )
+    )
+    await _delete_instances(ctx, rows)
 
 
 async def purge_plugin(ctx: Ctx, plugin_id: str) -> None:

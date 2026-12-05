@@ -301,7 +301,7 @@ async def test_deleting_a_term_keeps_year_long_courses(api: Api, app: FastAPI):
 
     @events.subscribe("academics.course.deleting", in_transaction=True)
     async def _grab(ctx: Ctx, event: Event) -> None:  # pyright: ignore[reportUnusedFunction]
-        deleting.append(event.data["course_id"])
+        deleting.extend(event.data["course_ids"])
 
     try:
         user_id = (await api.call("GET", "/account/me"))["id"]

@@ -14,20 +14,22 @@ def _target(event: Event, key: str) -> tuple[str, str] | None:
 @events.subscribe("academics.program.deleted")
 async def on_program_deleted(ctx: Ctx, event: Event) -> None:
     if target := _target(event, "program_id"):
-        await service.purge_scope(ctx, target[0], "program", target[1])
+        await service.purge_scope(ctx, target[0], "program", [target[1]])
         await service.forget_active_program(ctx, *target)
 
 
 @events.subscribe("academics.term.deleted")
 async def on_term_deleted(ctx: Ctx, event: Event) -> None:
     if target := _target(event, "term_id"):
-        await service.purge_scope(ctx, target[0], "term", target[1])
+        await service.purge_scope(ctx, target[0], "term", [target[1]])
 
 
-@events.subscribe("academics.course.deleted")
-async def on_course_deleted(ctx: Ctx, event: Event) -> None:
-    if target := _target(event, "course_id"):
-        await service.purge_scope(ctx, target[0], "course", target[1])
+@events.subscribe("academics.course.deleting", in_transaction=True)
+async def on_courses_deleting(ctx: Ctx, event: Event) -> None:
+    """With the courses, in their transaction, like the other modules' course data (all of a
+    Program's courses at once)."""
+    if ctx.user_id:
+        await service.purge_scope(ctx, ctx.user_id, "course", event.data["course_ids"])
 
 
 @events.subscribe("plugins.purge", in_transaction=True)

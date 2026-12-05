@@ -19,7 +19,7 @@ from semestra.modules.academics.schemas import (
     ProgramUpdateInput,
 )
 from semestra.modules.academics.service.common import (
-    announce_course_deleting,
+    announce_courses_deleting,
     apply_fields,
     get_program_row,
     program_links,
@@ -111,8 +111,7 @@ async def delete_program(ctx: Ctx, program_id: str) -> None:
         )
     ).all()
     order = [t.id for t in terms]
-    for course_id in courses:
-        await announce_course_deleting(ctx, course_id, program_id, links.get(course_id), order)
+    await announce_courses_deleting(ctx, program_id, courses, links, order)
     for term in terms:
         data = {"term_id": term.id, "program_id": program_id}
         await events.publish_in_transaction(ctx, "academics.term.deleting", data)

@@ -7,7 +7,7 @@ from semestra.modules.tasks import auto, service
 
 @events.subscribe("academics.course.deleting", in_transaction=True)
 async def on_course_deleting(ctx: Ctx, event: Event) -> None:
-    await service.detach_course(ctx, event.data["course_id"])
+    await service.detach_courses(ctx, event.data["course_ids"])
 
 
 @events.subscribe("academics.term.deleting", in_transaction=True)
