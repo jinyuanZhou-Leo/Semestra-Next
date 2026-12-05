@@ -3,6 +3,40 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.12.0 (2026-12-05)
+
+### Improved
+
+- **Tasks:** Manage lists from Apple Reminders.
+
+### Fixed
+
+- **General:** Fixed screen readers not announcing the custom color button.
+- **General:** Faster loading of pages and dialogs.
+- **General:** Faster loading of the calendar, Today and grade summaries.
+- **General:** Faster page loading.
+- **General:** Faster loading of Tasks, Terms & courses and dashboard cards.
+- **General:** Smoother pages while files are processed.
+- **Sem:** Faster Sem replies in conversations with long attached documents.
+- **Terms & courses:** Faster deletion of programs and terms.
+- **Calendar:** Faster update checks for calendar subscriptions.
+- **Tasks:** Faster syncing with Apple Reminders.
+- **Files:** Faster uploads of several files at once.
+- **Files:** Faster loading of the “Processing files” status.
+- **Files:** Faster re-reading of updated scanned files, with less AI usage.
+- **Files:** Faster re-reading of updated course files, with less AI usage.
+- **Files:** Faster search for short words in course files.
+- **Import:** Faster adding of many events and assessments at once.
+- **Import:** Faster import commits.
+- **Import:** Faster edits while reviewing an import.
+- **Canvas:** Faster Canvas sync.
+- **Canvas:** Faster loading of the LMS sync status.
+- **AI:** AI usage details are kept for this month and the 12 full months before it.
+- **Settings:** Smoother settings search.
+- **Self-hosting:** Lower server CPU usage when idle.
+- **Self-hosting:** Fixed a memory leak in Sem.
+- **Self-hosting:** Lower disk usage of the database log.
+
 ## 2.11.0 (2026-12-04)
 
 ### New
