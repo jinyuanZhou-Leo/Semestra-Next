@@ -40,6 +40,7 @@ docs/                设计稿与模块规格
 - 修 bug 先写一个能复现它的失败测试，再改代码。
 - 从外部行为测：后端通过 capability / HTTP 接口，前端通过用户操作（Testing Library + msw），不测内部函数的调用方式，也不 mock 自己的模块。纯规则（`rules.py`、`engine.py`、前端纯函数）可以直接测。
 - 对所有模块都成立的约束写成一个遍历注册表的全局测试，不要每个模块各写一份。例如 `tests/test_auth_required.py` 检查每个接口都要求登录，`tests/test_capability_names.py` 检查命名；新接口会自动被覆盖，公开接口要写进它的白名单。
+- 页面首屏的读请求，SQL 语句数不能随数据量增长：`tests/test_query_growth.py` 把课程数翻倍，再逐个比较 benchmark 页面清单（`devtools/bench/cases.py` 的 `PAGES`）里每个读请求的语句数。已知按课程读的请求写在它的 `GROWS` 里，并注明哪项修复会去掉它；修好以后必须从 `GROWS` 里删除，否则测试会失败。
 - 不为不会发生的情况、框架或库本身的行为、常量和文案写测试；一个行为只在一处测。
 - 不能为了让 CI 变绿而删除、跳过或放宽已有测试；测试本身错了要在 PR 里说明原因。
 - 本地只跑受影响的测试（`affected_tests.py`，见上），推到 main 才跑全量。
