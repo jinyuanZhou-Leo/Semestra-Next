@@ -32,7 +32,7 @@ from semestra.modules.lms.models import (
     LmsItemCheck,
     LmsMaterial,
 )
-from semestra.modules.lms.settings import materials as material_settings
+from semestra.modules.lms.settings import materials_of
 
 # The parts of a course, in the order they are named (表 5c).
 PARTS = (
@@ -244,7 +244,8 @@ async def items_of(ctx: Ctx, links: Sequence[LmsCourseLink]) -> list[Item]:
         return rules.area_closed(by_id[check.link_id].area_reads, area)
 
     out: list[Item] = []
-    syncing = [li.id for li in links if (await material_settings(ctx, li.course_id)).sync]
+    settings = await materials_of(ctx, [li.course_id for li in links])
+    syncing = [li.id for li in links if settings[li.course_id].sync]
     mats = [
         m
         for m in await ctx.db.scalars(

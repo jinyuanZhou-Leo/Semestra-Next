@@ -9,8 +9,8 @@ import { useLocation } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { readUiPref, useUiPref } from '@/app/ui-pref'
 import { todayDay } from '@/lib/day'
-import { CURRENT_TERM_KEY, termByDate, useCurrentTerm } from './current-term'
-import { courseTermId, useTerms } from './queries'
+import { CURRENT_TERM_KEY, termInEffect, useCurrentTerm } from './current-term'
+import { courseListOptions, courseTermId, useTerms } from './queries'
 
 /**
  * UI state `academics.viewing_term.<programId>`: the term the sidebar shows when it is not the
@@ -41,6 +41,15 @@ function usePageTerm(pathname: string, terms: readonly Term[] | undefined): stri
   return courseTermId(course, terms, typeof fromTerm === 'string' ? fromTerm : undefined)
 }
 
+/** The term the sidebar shows: the one asked for (the page's, else the remembered), else the current. */
+function pickViewedTerm(
+  terms: readonly Term[] | undefined,
+  askedId: string | null | undefined,
+  current: Term | undefined,
+): Term | undefined {
+  return terms?.find((t) => t.id === askedId) ?? current
+}
+
 /**
  * The term the sidebar shows: the term of the page on screen, else the one the user went to last
  * (until they go back), else the current term. `isOther` tells whether it is not the current one.
@@ -52,8 +61,7 @@ export function useViewedTerm(programId: string, pathname: string) {
     scope: programId,
   })
   const pageTerm = usePageTerm(pathname, terms)
-  const viewed = terms?.find((t) => t.id === (pageTerm ?? viewingId))
-  const term = viewed ?? current
+  const term = pickViewedTerm(terms, pageTerm ?? viewingId, current)
   return {
     term,
     current,
@@ -84,19 +92,37 @@ export function useRememberViewedTerm(programId: string, termId: string | undefi
   }, [next, viewingId, setViewingId])
 }
 
-/** The term the sidebar shows, outside React: for the start page (M11 `start_page`). */
+/**
+ * The term the sidebar shows, outside React (the start page, M11 `start_page`; the Program route's
+ * loader with the address it opens): the same choice as `useViewedTerm`, except that a course's
+ * term is only known once the course is read, so an address of a course asks for none.
+ */
 export async function viewedTerm(
   queryClient: QueryClient,
   programId: string,
+  pathname = '',
 ): Promise<Term | undefined> {
   const [terms, viewingId, chosenId] = await Promise.all([
     queryClient.ensureQueryData(academicsTermListOptions({ path: { program_id: programId } })),
     readUiPref<string | null>(queryClient, `${VIEWING_TERM_KEY}.${programId}`),
     readUiPref<string | null>(queryClient, `${CURRENT_TERM_KEY}.${programId}`),
   ])
-  return (
-    terms.items.find((t) => t.id === viewingId) ??
-    terms.items.find((t) => t.id === chosenId) ??
-    termByDate(terms.items, todayDay())
+  return pickViewedTerm(
+    terms.items,
+    TERM_IN_PATH.exec(pathname)?.[1] ?? viewingId,
+    termInEffect(terms.items, chosenId, todayDay()),
   )
+}
+
+/**
+ * Starts the courses of the term the sidebar lists (`viewedTerm`) from the Program's route
+ * loader instead of after the shell has rendered.
+ */
+export async function prefetchViewedTermCourses(
+  queryClient: QueryClient,
+  programId: string,
+  pathname: string,
+) {
+  const term = await viewedTerm(queryClient, programId, pathname)
+  if (term) await queryClient.ensureQueryData(courseListOptions(programId, term.id))
 }

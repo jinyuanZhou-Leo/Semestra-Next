@@ -47,6 +47,21 @@ export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }
   return lazyRouteComponent(load) as unknown as Preloadable<P>
 }
 
+/** `preloadable` for a component a file exports by name: `preloadableNamed(() => import('./Dialog'), 'Dialog')`. */
+/** The names of a module's function components: `preloadableNamed` accepts no other export. */
+type ComponentExports<M> = {
+  [K in keyof M]: M[K] extends (props: never) => ReactNode ? K : never
+}[keyof M]
+
+export function preloadableNamed<M, K extends ComponentExports<M>>(
+  load: () => Promise<M>,
+  name: K,
+): M[K] extends (props: infer P) => ReactNode ? Preloadable<P> : never {
+  return preloadable<unknown>(() =>
+    load().then((module) => ({ default: module[name] as ComponentType<unknown> })),
+  ) as never
+}
+
 /** Starts loading `component` if it is `preloadable`; resolves when it has loaded or failed. */
 export function preload(component: unknown): Promise<void> {
   const load = (component as Partial<Preloadable<unknown>> | undefined)?.preload
@@ -168,13 +183,17 @@ export type CardContribution = {
    * Starts the card's main data along with its code when a page shows the board it is on, so it
    * does not wait for the card to mount (like `PageContribution.prefetch`, but not for a hovered
    * link). Only data that does not depend on the card's settings. `scope` is the page's (the
-   * Program's for Today); `modules` are the modules in use.
+   * Program's for Today); `modules` are the modules in use. Every card
+   * declares it (the type requires it): `null` says there is nothing to start (it reads nothing,
+   * or only per-instance data such as its own settings).
    */
-  prefetch?: (
-    scope: Scope,
-    queryClient: QueryClient,
-    options: { modules: readonly ModuleManifest[] },
-  ) => void
+  prefetch:
+    | ((
+        scope: Scope,
+        queryClient: QueryClient,
+        options: { modules: readonly ModuleManifest[] },
+      ) => void)
+    | null
   /**
    * A small (S, 1×1) card has no title row: its content says what it is in its first line (a
    * stat's label, a habit's name) and the header's buttons float over the top right corner. Set
@@ -569,6 +588,17 @@ export type InvalidationTarget =
       queryClient: QueryClient,
     ) => readonly (QueryKeyPrefix | QueryMatch)[])
 
+/**
+ * What an SSE event that carries the new values does to the cache: it writes them into the
+ * cached queries (`setQueriesData`) instead of fetching them again, e.g. a job's progress or a
+ * file's processing status. Runs after the event's invalidation targets were worked out, so a
+ * target function still sees the cache as it was before the event.
+ */
+export type RealtimeUpdate = (
+  data: Readonly<Record<string, unknown>>,
+  queryClient: QueryClient,
+) => void
+
 /** Part of a query key's first element, e.g. `{ path: { course_id } }`; `{}` matches every read. */
 export type KeptQueryMatch = Readonly<Record<string, unknown>>
 
@@ -664,14 +694,29 @@ export type ModuleManifest = {
   uiPrefPrefixes?: readonly string[]
   /** Reads kept in the browser between visits, shown at once when a view opens again. */
   keptQueries?: KeptQueries
-  /** SSE event type → queries to refetch when it arrives (see `app/realtime.ts`). */
-  realtimeInvalidations?: Readonly<Record<string, readonly InvalidationTarget[]>>
   /**
-   * Event types this tab ignores when its own request caused them: list one only if every
-   * mutation behind it already updates or invalidates its queries (`app/realtime.ts`).
+   * SSE event type → queries to refetch when it arrives (see `app/realtime.ts`). For an event
+   * that carries the new values themselves, use `realtimeUpdates` instead.
+   */
+  realtimeInvalidations?: Readonly<Record<string, readonly InvalidationTarget[]>>
+  /** SSE event type → how its values are written into the cache, with no request. */
+  realtimeUpdates?: Readonly<Record<string, RealtimeUpdate>>
+  /**
+   * Event types whose `realtimeInvalidations` this tab skips when its own request to this
+   * module's capabilities caused them (whatever the event's name, e.g. `calendar.changed` from a
+   * schedule write): list one only if every such mutation already updates or invalidates its
+   * queries (`app/realtime.ts`). "This module" is its `id` compared with the first part of the
+   * capability's name, so a module that lists any must have the id of its backend module (a
+   * plugin `habit-streak` calling `habit.*` could not); `registry.test.ts` checks it.
    */
   realtimeSkipOwn?: readonly string[]
 }
+
+/** The part of a module that reacts to SSE events; the host has its own (`app/host/realtime.ts`). */
+export type RealtimeContribution = Pick<
+  ModuleManifest,
+  'id' | 'realtimeInvalidations' | 'realtimeUpdates' | 'realtimeSkipOwn'
+>
 
 export function defineModule<const M extends ModuleManifest>(manifest: M): M {
   return manifest

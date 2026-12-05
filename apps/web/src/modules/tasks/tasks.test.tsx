@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { gradebook } from '@/modules/grading/test-data'
 import { ImportHost } from '@/modules/imports/components/ImportHost'
-import { API, renderWithRouter, server } from '@/test-utils'
+import { API, newQueryClient, renderWithRouter, server } from '@/test-utils'
 import { SidebarProvider } from '@/ui/sidebar'
 import { Dialog, DialogContent, DialogTitle } from '@/ui/dialog'
 import CounterCard from './cards/CounterCard'
@@ -15,6 +15,7 @@ import TodayCard from './cards/TodayCard'
 import { flushCompletions } from './completion'
 import TasksMobilePage from './mobile/TasksMobilePage'
 import TasksPage from './pages/TasksPage'
+import { prefetchTasksPage } from './queries'
 import { searchTasks } from './search'
 
 /** Where the page is narrow (always in jsdom) the title is the menu of lists. */
@@ -156,6 +157,36 @@ test('a cold start fetches the remembered list only, not the default one first',
   await waitFor(() => expect(log.queries.length).toBeGreaterThan(0))
   await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
   expect(log.queries.map((q) => q.view)).toEqual(log.queries.map(() => 'flagged'))
+})
+
+test('the entry prefetch starts the remembered list, which the page then reads from the cache', async () => {
+  server.use(
+    http.post(`${API}/me/ui-state\\:get`, () =>
+      HttpResponse.json({
+        items: {
+          'tasks.selection.p1': 'flagged',
+          'tasks.view.p1.flagged': { sort: 'due', doneOpen: null },
+        },
+      }),
+    ),
+  )
+  const queryClient = newQueryClient()
+  prefetchTasksPage({ kind: 'program', programId: 'p1' }, queryClient, {
+    preload: false,
+    modules: [],
+  })
+  await waitFor(() => expect(log.queries.length).toBeGreaterThan(0))
+  renderWithRouter(
+    <SidebarProvider>
+      <TasksPage scope={{ kind: 'program', programId: 'p1' }} />
+    </SidebarProvider>,
+    queryClient,
+  )
+  expect(await screen.findByText('Read chapter 3')).toBeTruthy()
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+  // The open list of the remembered selection and sort was asked for once, by the prefetch.
+  expect(log.queries.filter((q) => q.completed !== 'only' && q.view === 'flagged')).toHaveLength(1)
+  expect(log.queries.filter((q) => q.view === 'flagged')[0]).toMatchObject({ sort: 'due' })
 })
 
 test('the page lists the tasks and adds one from the header button with its chips', async () => {

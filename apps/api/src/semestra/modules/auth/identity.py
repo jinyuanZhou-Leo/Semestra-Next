@@ -4,7 +4,7 @@ import hmac
 from datetime import datetime, timedelta
 
 from fastapi import Request, Response
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from semestra.core.auth_schemes import SESSION_COOKIE
@@ -49,9 +49,17 @@ def clear_session_cookies(response: Response, settings: Settings) -> None:
         )
 
 
-async def _active_user(db: AsyncSession, user_id: str) -> AuthUser | None:
-    user = await db.get(AuthUser, user_id)
-    return user if user is not None and user.deleted_at is None else None
+def with_live_user[E: (AuthSession, AuthPersonalAccessToken)](
+    entity: type[E],
+) -> Select[E, AuthUser]:
+    """Sessions or tokens joined with their user, leaving out deleted accounts: the one place a
+    deleted account's credentials are turned away. Every request authenticates, so this join is
+    the one query each request pays before its own work."""
+    return (
+        select(entity, AuthUser)
+        .join(AuthUser, AuthUser.id == entity.user_id)
+        .where(AuthUser.deleted_at.is_(None))
+    )
 
 
 def _session_alive(session: AuthSession, now: datetime) -> bool:
@@ -68,17 +76,13 @@ def _check_csrf(request: Request, settings: Settings, session_token: str) -> Non
         raise AppError("auth.csrf_failed", 403)
 
 
-async def connection_identity(
-    db: AsyncSession, row: AuthPersonalAccessToken | None, now: datetime
+def connection_identity(
+    row: AuthPersonalAccessToken, user: AuthUser, now: datetime
 ) -> Identity | None:
     """Who calls with a connection's token, pasted or issued over OAuth (M12 §5): its user, while
-    the connection is live. Notes its use at most once per `_PAT_TOUCH_AFTER`."""
-    if row is None or row.revoked_at is not None:
-        return None
-    if row.expires_at is not None and row.expires_at <= now:
-        return None
-    user = await _active_user(db, row.user_id)
-    if user is None:
+    the connection is live. `row` and `user` come from `with_live_user`. Notes the token's use at
+    most once per `_PAT_TOUCH_AFTER`."""
+    if row.revoked_at is not None or (row.expires_at is not None and row.expires_at <= now):
         return None
     if row.last_used_at is None or now - row.last_used_at >= _PAT_TOUCH_AFTER:
         row.last_used_at = now
@@ -87,14 +91,14 @@ async def connection_identity(
 
 
 async def _from_pat(db: AsyncSession, token: str, now: datetime) -> Identity | None:
-    row = (
+    found = (
         await db.execute(
-            select(AuthPersonalAccessToken).where(
+            with_live_user(AuthPersonalAccessToken).where(
                 AuthPersonalAccessToken.token_hash == crypto.hash_token(token)
             )
         )
-    ).scalar_one_or_none()
-    return await connection_identity(db, row, now)
+    ).first()
+    return None if found is None else connection_identity(found[0], found[1], now)
 
 
 async def _from_jwt(
@@ -104,11 +108,13 @@ async def _from_jwt(
     if decoded is None:
         return None
     user_id, session_id = decoded
-    session = await db.get(AuthSession, session_id)
-    if session is None or session.user_id != user_id or not _session_alive(session, now):
+    found = (
+        await db.execute(with_live_user(AuthSession).where(AuthSession.id == session_id))
+    ).first()
+    if found is None:
         return None
-    user = await _active_user(db, user_id)
-    if user is None:
+    session, user = found
+    if session.user_id != user_id or not _session_alive(session, now):
         return None
     return Identity(
         user, AuthInfo(kind="jwt", session_id=session.id, verified_at=session.verified_at)
@@ -118,18 +124,18 @@ async def _from_jwt(
 async def _from_cookie(
     request: Request, db: AsyncSession, settings: Settings, token: str, now: datetime
 ) -> Identity | None:
-    session = (
+    found = (
         await db.execute(
-            select(AuthSession).where(
+            with_live_user(AuthSession).where(
                 AuthSession.refresh_token_hash == crypto.hash_token(token),
                 AuthSession.kind == "web",
             )
         )
-    ).scalar_one_or_none()
-    if session is None or not _session_alive(session, now):
+    ).first()
+    if found is None:
         return None
-    user = await _active_user(db, session.user_id)
-    if user is None:
+    session, user = found
+    if not _session_alive(session, now):
         return None
     _check_csrf(request, settings, token)
 

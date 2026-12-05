@@ -1,4 +1,4 @@
-import type { PendingOrganizeList } from '@semestra/api-client'
+import type { FilesItemList, ItemOut, PendingOrganizeList, PinnedFiles } from '@semestra/api-client'
 import type { QueryClient } from '@tanstack/react-query'
 import { FileClock, FileSearch, FileText, FolderOpen, Star } from 'lucide-react'
 import {
@@ -7,10 +7,11 @@ import {
   preloadable,
   type QueryKeyPrefix,
   type QueryMatch,
+  type RealtimeUpdate,
 } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 import { organizeLink } from './organizing'
-import { prefetchFilesPage } from './queries'
+import { prefetchFilesPage, prefetchRecentFiles } from './queries'
 
 const PAGES = ['filesDocumentRead', 'filesDocumentOutline'] as const
 
@@ -83,8 +84,9 @@ const INVALIDATIONS = {
     'filesDocumentSearch',
     ...ORGANIZE,
   ],
-  'files.document.ready': [courseList, ofItem(['filesItemGet', ...PAGES]), 'filesDocumentSearch'],
-  'files.document.failed': [courseList, ofItem(['filesItemGet']), 'filesDocumentSearch'],
+  // The file's row comes with `files.document.status`; only what was read from it is new.
+  'files.document.ready': [ofItem(PAGES), 'filesDocumentSearch', ...ORGANIZE],
+  'files.document.failed': ['filesDocumentSearch'],
   'files.folder.created': [courseList],
   'files.folder.updated': [courseList, ...ORGANIZE],
   'files.folder.deleted': [
@@ -105,6 +107,40 @@ const INVALIDATIONS = {
     ...PAGES,
   ],
 } satisfies Record<string, readonly InvalidationTarget[]>
+
+/** Whether `item` is at least as new as `cached` (a list fetched after the event is kept). */
+const newer = (item: ItemOut, cached: ItemOut) =>
+  Date.parse(item.updated_at) >= Date.parse(cached.updated_at)
+
+/** `item` in place of the cached row with its id, in lists that have an older one. */
+function replaceIn<L extends { items: ItemOut[] }>(item: ItemOut) {
+  return (list: L | undefined) =>
+    list?.items.some((row) => row.id === item.id && newer(item, row))
+      ? { ...list, items: list.items.map((row) => (row.id === item.id ? item : row)) }
+      : list
+}
+
+/**
+ * Reading a file started or ended (`files.document.status`): the event carries the file's row,
+ * written into its course's list, the pinned files and the file's own query, so the processing
+ * state changes in place with no request. A list that does not have the file yet is left to the
+ * refetch of `files.item.created`, and a row changed after the event (`updated_at`) is kept.
+ */
+const putStatus: RealtimeUpdate = (data, queryClient) => {
+  const item = data.item as ItemOut
+  queryClient.setQueriesData<FilesItemList>(
+    { queryKey: [{ _id: 'filesItemList', path: { course_id: item.course_id } }] },
+    replaceIn(item),
+  )
+  queryClient.setQueriesData<PinnedFiles>(
+    { queryKey: [{ _id: 'filesItemListPinned' }] },
+    replaceIn(item),
+  )
+  queryClient.setQueriesData<ItemOut>(
+    { queryKey: [{ _id: 'filesItemGet', path: { item_id: item.id } }] },
+    (cached) => (cached && newer(item, cached) ? item : cached),
+  )
+}
 
 /**
  * M07 文件与文档管线: course files and links, previews, and the document pipeline that makes them
@@ -149,6 +185,7 @@ export default defineModule({
       defaultSize: 's',
       component: preloadable(() => import('./cards/QuickOpenCard')),
       keepTitleWhenSmall: true,
+      prefetch: null,
       multiple: true,
       settings: () => import('./cards/quick-open'),
     },
@@ -161,6 +198,7 @@ export default defineModule({
       sizes: ['m'],
       defaultSize: 'm',
       component: preloadable(() => import('./cards/RecentCard')),
+      prefetch: prefetchRecentFiles,
       multiple: false,
     },
   ],
@@ -203,4 +241,5 @@ export default defineModule({
   ],
   uiPrefPrefixes: ['files.'],
   realtimeInvalidations: INVALIDATIONS,
+  realtimeUpdates: { 'files.document.status': putStatus },
 })

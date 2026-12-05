@@ -15,7 +15,7 @@ import structlog
 from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.orm.attributes import flag_modified
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core.context import Ctx, run_as_system, system_ctx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.events import Event, events
@@ -41,6 +41,7 @@ from semestra.modules.files.parse.isolated import (
 )
 from semestra.modules.files.parse.readers import MAX_PAGES, fingerprint_reader, guess_language
 from semestra.modules.files.parse.render import PageImage
+from semestra.modules.files.schemas import ItemOut
 from semestra.modules.files.vectors import VectorRow, VectorStore, fingerprint, get_vector_store
 
 log = structlog.get_logger()
@@ -91,6 +92,26 @@ async def _announce(ctx: Ctx, *kinds: tuple[str, dict[str, object]]) -> None:
         await events.dispatch(ctx.state, Event(kind, data, ctx.user_id))
 
 
+STATUS = "files.document.status"
+
+
+def _status_data(row: FilesItem, out: ItemOut) -> dict[str, object]:
+    """`files.document.status`: reading the file started or ended, with the file as lists show
+    it, so a tab puts it in its lists instead of fetching them again. `files.item.updated` is
+    left for changes to the file itself (a new name, folder, copy or source)."""
+    return {"item_id": row.id, "course_id": row.course_id, "item": out.model_dump(mode="json")}
+
+
+async def _announce_status(ctx: Ctx, item_id: str) -> None:
+    """`files.document.status` for a change already committed, read in a session of its own."""
+    async with system_ctx(ctx.state, ctx.user_id) as fresh:
+        row = await fresh.db.get(FilesItem, item_id)
+        if row is None:
+            return
+        data = _status_data(row, await service.item_out(fresh, row))
+    await _announce(ctx, (STATUS, data))
+
+
 async def _begin(ctx: JobCtx, item_id: str, version: str | None) -> _Work | None:
     """Marks the item as processing and clears leftovers of an interrupted earlier run. None
     when there is nothing to read: the item is gone, or has a newer version than the job was
@@ -126,7 +147,7 @@ async def _begin(ctx: JobCtx, item_id: str, version: str | None) -> _Work | None
         )
         await db.commit()
     await _remove_objects(ctx.state.storage, keys)
-    await _announce(ctx, ("files.item.updated", {"item_id": item_id, "course_id": work.course_id}))
+    await _announce_status(ctx, item_id)
     return work
 
 
@@ -175,12 +196,17 @@ async def mark_failed(ctx: Ctx, item_id: str, job: CoreJob) -> None:
     # moment set it already: an unchanged value would let the column's own `onupdate` stamp it.
     item.updated_at = ctx.now
     flag_modified(item, "updated_at")
-    data = {"item_id": item.id, "course_id": item.course_id}
-    await events.publish(ctx, "files.item.updated", data, user_id=item.user_id)
+    status = _status_data(item, await service.item_out(ctx, item))
+    await events.publish(ctx, STATUS, status, user_id=item.user_id)
     await events.publish(
         ctx,
         "files.document.failed",
-        {**data, "code": code, "params": job.error_params or {}},
+        {
+            "item_id": item.id,
+            "course_id": item.course_id,
+            "code": code,
+            "params": job.error_params or {},
+        },
         user_id=item.user_id,
     )
 
@@ -599,9 +625,9 @@ async def _activate(
             keys += await indexing.delete_documents(db, store, [previous])
         await db.commit()
     await _remove_objects(ctx.state.storage, keys)
+    await _announce_status(ctx, work.item_id)
     await _announce(
         ctx,
-        ("files.item.updated", {"item_id": work.item_id, "course_id": work.course_id}),
         (
             "files.document.ready",
             {"item_id": work.item_id, "course_id": work.course_id, "page_count": page_count},

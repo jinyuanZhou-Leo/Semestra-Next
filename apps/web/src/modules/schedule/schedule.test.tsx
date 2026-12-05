@@ -62,14 +62,27 @@ vi.mock('@fullcalendar/react', () => ({
         },
       })
     }, [datesSet, initialDate])
+    const shown = props.events.filter((e) => e.display !== 'background')
     return (
-      <ul data-testid="calendar">
-        {props.events
-          .filter((e) => e.display !== 'background')
-          .map((e) => (
+      <>
+        <ul data-testid="calendar">
+          {shown.map((e) => (
             <li key={e.id}>{e.title}</li>
           ))}
-      </ul>
+        </ul>
+        {/* Like FullCalendar, the items' content is drawn inside the calendar's own tree. */}
+        <div data-testid="calendar-content">
+          {shown.map((e) => (
+            <div key={e.id} data-event={e.id}>
+              {props.eventContent({
+                event: { ...e, allDay: true },
+                view: { type: 'dayGridMonth' },
+                timeText: '',
+              })}
+            </div>
+          ))}
+        </div>
+      </>
     )
   }),
 }))
@@ -419,16 +432,9 @@ test('a to-do in the calendar is checked off in place, dragged to another day an
   const event = calendar.props!.events.find((e) => e.id === task.id)!
 
   // The checkbox on the item saves at once and does not open the item's details.
-  const content = render(
-    <>
-      {calendar.props!.eventContent({
-        event: { ...event, allDay: true, extendedProps: event.extendedProps },
-        view: { type: 'dayGridMonth' },
-        timeText: '',
-      })}
-    </>,
-  )
-  const box = within(content.container).getByRole('checkbox', { name: 'Complete Problem set 1' })
+  const box = within(await screen.findByTestId('calendar-content')).getByRole('checkbox', {
+    name: 'Complete Problem set 1',
+  })
   await userEvent.click(box)
   act(() => calendar.props!.eventClick({ event, jsEvent: { target: box } }))
   await waitFor(() =>
@@ -439,7 +445,6 @@ test('a to-do in the calendar is checked off in place, dragged to another day an
     }),
   )
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  content.unmount()
 
   // Dragging moves its due date; an all-day drop leaves it without a time.
   act(() =>

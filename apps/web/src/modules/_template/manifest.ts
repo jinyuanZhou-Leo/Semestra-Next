@@ -32,6 +32,7 @@ export default defineModule({
       sizes: ['s', 'm'],
       defaultSize: 'm',
       component: preloadable(() => import('./StorageCard')),
+      prefetch: null,
       multiple: false,
     },
   ],
@@ -50,6 +51,7 @@ export default defineModule({
   ],
   commands: [{ id: 'template.home', title: m.template_command_home, icon: House, to: '/' }],
   // Events this module's backend publishes → queries to refetch (core.job.progress is handled
-  // by the core, see app/realtime.ts).
+  // by the host, see app/host/realtime.ts). An event carrying the new values goes in
+  // `realtimeUpdates` instead, which writes them into the cache.
   realtimeInvalidations: { 'template.countdown.finished': ['coreJobList'] },
 })

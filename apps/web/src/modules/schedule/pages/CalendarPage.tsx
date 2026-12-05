@@ -3,7 +3,6 @@ import FullCalendar, {
   type DayHeaderInfo,
   type EventChangeInfo,
   type EventDisplayInfo,
-  type EventInput,
   type FormatterInput,
   type ListDayHeaderInnerInfo,
   type SlotHeaderInfo,
@@ -35,7 +34,7 @@ import {
   Plus,
   TriangleAlert,
 } from 'lucide-react'
-import { useCallback, useRef, useState } from 'react'
+import { createContext, use, useCallback, useRef, useState } from 'react'
 import { type CalendarSourceContribution, type PageProps, preload } from '@/app/extensions'
 import { useCalendarSources } from '@/app/registry'
 import { useUiPref } from '@/app/ui-pref'
@@ -95,6 +94,7 @@ import {
   useEventTypes,
   useTermSections,
 } from '../queries'
+import { toCalendarEvents } from '../calendar-events'
 import { dayDate, isoDay, isoWeekday, plusDays } from '@/lib/day'
 import { hhmm, toWall, todayIn, wall } from '../time'
 
@@ -346,9 +346,6 @@ function TermCalendar({
       .catch(() => undefined)
   }
   const showCancelled = filters.showCancelled ?? settings.cancelled_display === 'strike'
-  const items = (wanted.length > 0 ? (occurrences?.items ?? []) : []).filter(
-    (o) => passesFilters(hidden, o) && (showCancelled || o.status !== 'cancelled'),
-  )
 
   const updateEvent = useMutation({ ...scheduleEventUpdateMutation() })
   const upsertException = useMutation({ ...scheduleExceptionUpsertMutation() })
@@ -363,58 +360,18 @@ function TermCalendar({
     saveNav({ view: next, date: date ? isoDay(date) : anchor })
   }
 
-  const timeFormat = intl(Intl.DateTimeFormat, TIME_FORMATS[getFormatPreferences().timeFormat])
-  const fcEvents: EventInput[] = [
-    ...items.map((o): EventInput => {
-      const source = sourceOf(o)
-      const resizable = isOneOff(o) || (isMeeting(o) && o.status !== 'cancelled')
-      const editable = resizable || (source?.reschedule?.allowed(o) ?? false)
-      const start = toWall(o.start_at, timezone)
-      // A to-do is a deadline, not a block of time: the week view lists them all in the all-day
-      // row, a timed one with its time in front (one due at 23:59 would otherwise fall below
-      // the hours shown).
-      const dueRow = view === 'week' && o.kind === 'task'
-      return {
-        id: o.id,
-        title: o.title,
-        start: o.all_day || dueRow ? start.slice(0, 10) : start,
-        end:
-          o.end_at && !dueRow
-            ? o.all_day
-              ? toWall(o.end_at, timezone).slice(0, 10)
-              : toWall(o.end_at, timezone)
-            : undefined,
-        allDay: dueRow || (o.all_day ?? false),
-        editable,
-        durationEditable: resizable,
-        // A finished to-do fades but stays readable; a cancelled class is struck through.
-        className:
-          o.status === 'cancelled'
-            ? 'line-through opacity-60'
-            : o.status === 'done'
-              ? 'opacity-55'
-              : undefined,
-        color: occurrenceColor(o),
-        contrastColor: 'var(--foreground)',
-        extendedProps: {
-          occurrence: o,
-          dueAt: o.kind === 'task' ? o.start_at : undefined,
-          dueTime: dueRow && !o.all_day ? timeFormat.format(new Date(start)) : undefined,
-          onToggle: source?.complete ? (completed: boolean) => toggle(o, completed) : undefined,
-          Mark: source?.Mark,
-          programId,
-        },
-      }
-    }),
-    ...term.breaks.map((b): EventInput => ({
-      id: `break:${b.id}`,
-      title: b.name,
-      start: b.start_date,
-      end: plusDays(b.end_date, 1),
-      allDay: true,
-      display: 'background',
-    })),
-  ]
+  const fcEvents = toCalendarEvents(occurrences?.items ?? [], {
+    show: wanted.length > 0,
+    hidden,
+    showCancelled,
+    view,
+    timezone,
+    timeFormat: intl(Intl.DateTimeFormat, TIME_FORMATS[getFormatPreferences().timeFormat]),
+    breaks: term.breaks,
+    sources,
+  })
+
+  const actions = { programId, sources, toggle }
 
   const onChange = (info: EventChangeInfo) => {
     const o = info.event.extendedProps.occurrence as Occurrence | undefined
@@ -694,82 +651,86 @@ function TermCalendar({
               style={{ minWidth }}
             >
               {loadedWeeks ? (
-                <FullCalendar
-                  // A new view (the toggle, or the stored one arriving) starts a fresh calendar.
-                  key={view}
-                  ref={calendarRef}
-                  plugins={PLUGINS}
-                  initialView={FC_VIEW[view]}
-                  initialDate={anchor}
-                  height="auto"
-                  locales={LOCALES}
-                  locale={getLocale().startsWith('zh') ? 'zh-cn' : 'en'}
-                  firstDay={firstDayOfWeek() % 7}
-                  weekends={settings.show_weekends}
-                  slotMinTime={settings.day_start}
-                  slotMaxTime={settings.day_end === '24:00' ? '24:00:00' : settings.day_end}
-                  scrollTime={settings.day_start}
-                  nowIndicator
-                  now={now}
-                  weekNumbers
-                  weekNumberHeaderContent={(arg) =>
-                    arg.date ? weekNumberLabel(midWeek(isoDay(arg.date))) : ''
-                  }
-                  inlineWeekNumberContent={(arg) => weekNumberLabel(midWeek(isoDay(arg.date)))}
-                  dayHeaderFormat={DAY_HEADER_FORMAT}
-                  views={VIEWS}
-                  rowEventClass={ROW_EVENT_CLASS}
-                  eventOrder={EVENT_ORDER}
-                  // Items without an end (a to-do due at a time) are points: one due at 23:59 must
-                  // not run into the next day.
-                  defaultTimedEventDuration="00:01"
-                  slotDuration="01:00:00"
-                  snapDuration="00:15:00"
-                  slotHeaderFormat={TIME_FORMATS[getFormatPreferences().timeFormat]}
-                  eventTimeFormat={TIME_FORMATS[getFormatPreferences().timeFormat]}
-                  allDayText={m.schedule_all_day()}
-                  noEventsText={m.schedule_no_events()}
-                  events={fcEvents}
-                  selectable
-                  selectMirror
-                  editable
-                  eventStartEditable
-                  select={(arg) => {
-                    const end = arg.allDay ? plusDays(isoDay(arg.end), -1) : wall(arg.end)
-                    openNew({
-                      start: arg.allDay
-                        ? `${isoDay(arg.start)}T00:00`
-                        : wall(arg.start).slice(0, 16),
-                      end: arg.allDay ? `${end}T00:00` : end.slice(0, 16),
-                      allDay: arg.allDay,
-                    })
-                    arg.view.calendar.unselect()
-                  }}
-                  eventClick={(arg) => {
-                    // The item's checkbox checks it off without opening its details.
-                    if ((arg.jsEvent.target as Element | null)?.closest('[data-calendar-check]')) {
-                      return
+                <CalendarActionsContext value={actions}>
+                  <FullCalendar
+                    // A new view (the toggle, or the stored one arriving) starts a fresh calendar.
+                    key={view}
+                    ref={calendarRef}
+                    plugins={PLUGINS}
+                    initialView={FC_VIEW[view]}
+                    initialDate={anchor}
+                    height="auto"
+                    locales={LOCALES}
+                    locale={getLocale().startsWith('zh') ? 'zh-cn' : 'en'}
+                    firstDay={firstDayOfWeek() % 7}
+                    weekends={settings.show_weekends}
+                    slotMinTime={settings.day_start}
+                    slotMaxTime={settings.day_end === '24:00' ? '24:00:00' : settings.day_end}
+                    scrollTime={settings.day_start}
+                    nowIndicator
+                    now={now}
+                    weekNumbers
+                    weekNumberHeaderContent={(arg) =>
+                      arg.date ? weekNumberLabel(midWeek(isoDay(arg.date))) : ''
                     }
-                    const o = arg.event.extendedProps.occurrence as Occurrence | undefined
-                    if (o) showDetails(o, arg.el)
-                  }}
-                  eventDrop={onChange}
-                  eventResize={onChange}
-                  eventContent={renderEventContent}
-                  datesSet={(arg) => {
-                    const type = arg.view.type
-                    const nextView =
-                      type === 'dayGridMonth' ? 'month' : type === 'listWeek' ? 'list' : 'week'
-                    const date = isoDay(arg.view.calendar.getDate())
-                    setShownDate(date)
-                    if (sizedView !== nextView)
-                      requestAnimationFrame(() =>
-                        requestAnimationFrame(() => setSizedView(nextView)),
-                      )
-                    saveNav({ view: nextView, date })
-                    loadNeighbours(nextView, date)
-                  }}
-                />
+                    inlineWeekNumberContent={(arg) => weekNumberLabel(midWeek(isoDay(arg.date)))}
+                    dayHeaderFormat={DAY_HEADER_FORMAT}
+                    views={VIEWS}
+                    rowEventClass={ROW_EVENT_CLASS}
+                    eventOrder={EVENT_ORDER}
+                    // Items without an end (a to-do due at a time) are points: one due at 23:59 must
+                    // not run into the next day.
+                    defaultTimedEventDuration="00:01"
+                    slotDuration="01:00:00"
+                    snapDuration="00:15:00"
+                    slotHeaderFormat={TIME_FORMATS[getFormatPreferences().timeFormat]}
+                    eventTimeFormat={TIME_FORMATS[getFormatPreferences().timeFormat]}
+                    allDayText={m.schedule_all_day()}
+                    noEventsText={m.schedule_no_events()}
+                    events={fcEvents}
+                    selectable
+                    selectMirror
+                    editable
+                    eventStartEditable
+                    select={(arg) => {
+                      const end = arg.allDay ? plusDays(isoDay(arg.end), -1) : wall(arg.end)
+                      openNew({
+                        start: arg.allDay
+                          ? `${isoDay(arg.start)}T00:00`
+                          : wall(arg.start).slice(0, 16),
+                        end: arg.allDay ? `${end}T00:00` : end.slice(0, 16),
+                        allDay: arg.allDay,
+                      })
+                      arg.view.calendar.unselect()
+                    }}
+                    eventClick={(arg) => {
+                      // The item's checkbox checks it off without opening its details.
+                      if (
+                        (arg.jsEvent.target as Element | null)?.closest('[data-calendar-check]')
+                      ) {
+                        return
+                      }
+                      const o = arg.event.extendedProps.occurrence as Occurrence | undefined
+                      if (o) showDetails(o, arg.el)
+                    }}
+                    eventDrop={onChange}
+                    eventResize={onChange}
+                    eventContent={renderEventContent}
+                    datesSet={(arg) => {
+                      const type = arg.view.type
+                      const nextView =
+                        type === 'dayGridMonth' ? 'month' : type === 'listWeek' ? 'list' : 'week'
+                      const date = isoDay(arg.view.calendar.getDate())
+                      setShownDate(date)
+                      if (sizedView !== nextView)
+                        requestAnimationFrame(() =>
+                          requestAnimationFrame(() => setSizedView(nextView)),
+                        )
+                      saveNav({ view: nextView, date })
+                      loadNeighbours(nextView, date)
+                    }}
+                  />
+                </CalendarActionsContext>
               ) : null}
             </div>
             {shownDetails && shownAnchor ? (
@@ -884,6 +845,14 @@ function TermCalendar({
   )
 }
 
+type CalendarActions = {
+  programId: string
+  sources: CalendarSourceContribution[]
+  toggle: (o: Occurrence, completed: boolean) => void
+}
+/** What an item's content needs from the page; kept out of the events so they stay unchanged. */
+const CalendarActionsContext = createContext<CalendarActions | null>(null)
+
 const renderEventContent = (arg: EventDisplayInfo) => <EventContent arg={arg} />
 
 /** A week view's day header as in the timetable (WeekGrid): the weekday, the date under it. */
@@ -929,14 +898,19 @@ function Check({ o, onToggle }: { o: Occurrence; onToggle: (completed: boolean) 
 }
 
 function EventContent({ arg }: { arg: EventDisplayInfo }) {
+  const actions = use(CalendarActionsContext)
   const o = arg.event.extendedProps.occurrence as Occurrence | undefined
   if (!o) return <span className="fc-event-title">{arg.event.title}</span>
   const conflict = (o.meta?.conflicts_with?.length ?? 0) > 0
-  const onToggle = arg.event.extendedProps.onToggle as ((completed: boolean) => void) | undefined
-  const check = onToggle ? <Check o={o} onToggle={onToggle} /> : null
+  const source = actions?.sources.find((s) => s.source === o.source)
+  const toggle = actions?.toggle
+  const check =
+    toggle && source?.complete ? (
+      <Check o={o} onToggle={(completed) => toggle(o, completed)} />
+    ) : null
   const dueTime = arg.event.extendedProps.dueTime as string | undefined
-  const Mark = arg.event.extendedProps.Mark as CalendarSourceContribution['Mark']
-  const mark = Mark ? <Mark programId={arg.event.extendedProps.programId as string} /> : null
+  const Mark = source?.Mark
+  const mark = Mark && actions ? <Mark programId={actions.programId} /> : null
   if (arg.view.type === 'timeGridWeek' && !arg.event.allDay) {
     // The timetable's block (WeekGrid): a straight-edged course-colored bar, title, place. The
     // content takes the block's corners and clips the bar to them (a 4px bar cannot round a

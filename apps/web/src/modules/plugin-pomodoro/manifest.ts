@@ -1,6 +1,7 @@
 import { Timer } from 'lucide-react'
 import { defineModule, preloadable } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
+import { prefetchPomodoro } from './queries'
 
 /** M14 §3 番茄钟: one timer card plus a status line while a timer runs. */
 export default defineModule({
@@ -20,6 +21,7 @@ export default defineModule({
       defaultSize: 'm',
       component: preloadable(() => import('./PomodoroCard')),
       settings: () => import('./schema'),
+      prefetch: prefetchPomodoro,
       multiple: false,
     },
   ],

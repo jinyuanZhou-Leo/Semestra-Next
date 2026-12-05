@@ -37,7 +37,6 @@ import type {
   BoardKind,
   CalendarSourceContribution,
   CardContribution,
-  InvalidationTarget,
   ModuleManifest,
   PageContribution,
   Scope,
@@ -132,18 +131,29 @@ export function preloadPage(
  * The loader of a Program address that is a route of its own (`/p/<program>/<id>`, e.g. "Terms &
  * courses"): its `desktop` component on a computer, the module's `mobileTabs` entry on a phone
  * (M17), so neither shows a placeholder first and a phone does not download the desktop page.
+ * `prefetch` is the desktop page's, with the same signature as `PageContribution.prefetch`; a
+ * phone's comes from its tab's page contribution.
  */
 export function preloadProgramRoute(
   programId: string,
   id: string,
   desktop: unknown,
   queryClient: QueryClient,
-  options: { preload?: boolean } = {},
+  options: { preload?: boolean; prefetch?: PageContribution['prefetch'] } = {},
   modules = installedModules(queryClient),
 ): Promise<void> {
-  return isPhone()
-    ? preloadPage({ kind: 'program', programId }, id, queryClient, { ...options, modules })
-    : preload(desktop)
+  if (isPhone()) {
+    return preloadPage({ kind: 'program', programId }, id, queryClient, {
+      preload: options.preload,
+      modules,
+    })
+  }
+  // The page's data starts with its code, like a page contribution's `prefetch`.
+  options.prefetch?.({ kind: 'program', programId }, queryClient, {
+    preload: options.preload ?? false,
+    modules,
+  })
+  return preload(desktop)
 }
 
 function preloadBoardCards(
@@ -252,12 +262,18 @@ export type PageStatus = 'available' | 'pending' | 'unavailable'
  * Every page of a scope with whether it is available there. Pages with an `availabilityQuery`
  * are `pending` until it has loaded, and unavailable if it fails.
  */
-export function usePageStatuses(scope: Scope): { page: PageContribution; status: PageStatus }[] {
-  const pages = useModules()
-    .flatMap((m) => m.pages ?? [])
-    .filter((p) => p.scopes.includes(scope.kind))
-    .sort(byOrder)
-  const queries = pages.map((p) => p.availabilityQuery?.(scope) ?? null)
+export function usePageStatuses(
+  scope: Scope | undefined,
+): { page: PageContribution; status: PageStatus }[] {
+  const modules = useModules()
+  // No scope (a term that is not known yet) has no pages, and so asks nothing.
+  const pages = scope
+    ? modules
+        .flatMap((m) => m.pages ?? [])
+        .filter((p) => p.scopes.includes(scope.kind))
+        .sort(byOrder)
+    : []
+  const queries = pages.map((p) => (scope ? p.availabilityQuery?.(scope) : undefined) ?? null)
   const results = useQueries({
     queries: queries.map(
       (query, i) => query ?? { queryKey: ['host.page', pages[i]!.id], queryFn: skipToken },
@@ -267,12 +283,12 @@ export function usePageStatuses(scope: Scope): { page: PageContribution; status:
     const result = results[i]!
     if (queries[i] && result.isPending) return { page, status: 'pending' }
     if (queries[i] && result.isError) return { page, status: 'unavailable' }
-    const ok = page.isAvailable?.(scope, queries[i] ? result.data : undefined) ?? true
+    const ok = (scope && page.isAvailable?.(scope, queries[i] ? result.data : undefined)) ?? true
     return { page, status: ok ? 'available' : 'unavailable' }
   })
 }
 
-export function usePages(scope: Scope): PageContribution[] {
+export function usePages(scope: Scope | undefined): PageContribution[] {
   return usePageStatuses(scope)
     .filter((p) => p.status === 'available')
     .map((p) => p.page)
@@ -317,25 +333,6 @@ export function useFileDrops(scope: Scope, pageId: string): FileDropContribution
 /** All contributions to an extension point another module defined, e.g. `'academics.courseColumns'`. */
 export function useExtensions<T>(point: string): T[] {
   return useModules().flatMap((m) => (m.extensions?.[point] ?? []) as readonly T[])
-}
-
-/**
- * Every module's `realtimeInvalidations`, merged by event type. With `own`, the result is for
- * events this tab caused: each module's `realtimeSkipOwn` types are left out of its own entries,
- * so one module opting out does not stop another from refetching.
- */
-export function mergeInvalidations(
-  modules: readonly ModuleManifest[],
-  { own = false }: { own?: boolean } = {},
-): Record<string, InvalidationTarget[]> {
-  const merged: Record<string, InvalidationTarget[]> = {}
-  for (const module of modules) {
-    const skipped = new Set(own ? (module.realtimeSkipOwn ?? []) : [])
-    for (const [type, targets] of Object.entries(module.realtimeInvalidations ?? {})) {
-      if (!skipped.has(type)) merged[type] = [...(merged[type] ?? []), ...targets]
-    }
-  }
-  return merged
 }
 
 /** Every module's reads kept in the browser between visits (`app/kept-queries.ts`). */

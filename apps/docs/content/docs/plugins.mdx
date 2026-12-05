@@ -57,7 +57,7 @@ export default defineModule({
     title, icon, sizes: ['s','m','l'], defaultSize: 'm',
     description: m.hello_card_description,   // one sentence shown in "Add card"
     component: preloadable(...),
-    prefetch: (scope, queryClient) => ...,   // optional: start the card's data with its code (queryClient.prefetchQuery)
+    prefetch: (scope, queryClient) => ...,   // start the card's data with its code (queryClient.prefetchQuery); null when there is none
     settings: () => import('./schema'),   // optional: loads with the card, see below
     multiple: true,
     headerActions: ...,        // card header actions (the counter's "reset"); the host shows them on hover

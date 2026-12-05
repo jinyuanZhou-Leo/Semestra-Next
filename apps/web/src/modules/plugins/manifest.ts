@@ -71,12 +71,8 @@ export default defineModule({
     },
   ],
   realtimeInvalidations: {
+    // Boards, page tabs and card settings are the host's (`app/host/realtime.ts`).
     'plugins.installed': ['pluginsCatalogList', 'layoutsBoardGet'],
     'plugins.uninstalled': ['pluginsCatalogList', 'layoutsBoardGet'],
-    'layouts.board.updated': ['layoutsBoardGet'],
-    'layouts.card.deleted': ['layoutsBoardGet'],
-    'layouts.card.settings_updated': ['layoutsBoardGet', 'layoutsCardGetSettings'],
-    'layouts.nav.updated': ['layoutsNavGet'],
-    'layouts.template.updated': ['layoutsTemplateGet', 'layoutsBoardGet'],
   },
 })

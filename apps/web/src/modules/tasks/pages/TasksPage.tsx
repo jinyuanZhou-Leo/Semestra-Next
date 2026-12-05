@@ -59,6 +59,13 @@ import {
   useTaskLists,
   useTaskSettingsState,
   useTasks,
+  DEFAULT_VIEW_PREF,
+  DONE_PAGE,
+  TASKS_PAGE,
+  TASK_VIEW_PREF,
+  openListQuery,
+  taskScopeId,
+  taskViewPrefScope,
 } from '../queries'
 import {
   INBOX,
@@ -78,12 +85,6 @@ const SORT_NAMES: Record<SortKey, () => string> = {
   title: m.tasks_sort_title,
 }
 
-type ViewPref = { sort: SortKey; doneOpen: boolean | null }
-const DEFAULT_VIEW_PREF: ViewPref = { sort: 'manual', doneOpen: null }
-/** Tasks loaded at a time; "Show more" loads the next as many. */
-const PAGE = 500
-const DONE_PAGE = 200
-
 /**
  * Tasks of a term, a course or the whole Program (M05 §5.1, §5.2): the tasks of one list, with
  * a new task added from the button by the title or the empty row at the end. The lists are in a column on the left, or, where the page has no room for it, in a
@@ -96,16 +97,18 @@ export default function TasksPage({ scope }: PageProps) {
   const termId = scope.kind === 'term' ? scope.termId : undefined
   const courseId = scope.kind === 'course' ? scope.courseId : undefined
   const taskScope = { programId, termId, courseId }
-  const scopeId = courseId ?? termId ?? programId
+  const scopeId = taskScopeId(taskScope)
   const [selection, setSelection, selectionLoaded] = useTaskSelection(scopeId)
   const key = selectionKey(selection)
-  const [viewPref, setViewPref, viewLoaded] = useUiPref('tasks.view', DEFAULT_VIEW_PREF, {
-    scope: `${scopeId}.${key}`,
+  const [viewPref, setViewPref, viewLoaded] = useUiPref(TASK_VIEW_PREF, DEFAULT_VIEW_PREF, {
+    scope: taskViewPrefScope(scopeId, selection),
   })
   const { settings, loaded: settingsLoaded } = useTaskSettingsState(programId)
-  // The task queries' keys come from the remembered list, sort and folding: wait for them, or
-  // a cold start would fetch the default list first and then the remembered one.
-  const ready = selectionLoaded && viewLoaded && settingsLoaded
+  // The task queries' keys come from the remembered list and sort: wait for them, or a cold
+  // start would fetch the default list first and then the remembered one.
+  const ready = selectionLoaded && viewLoaded
+  // Only the finished section depends on the settings (whether it is shown folded or open).
+  const doneReady = ready && settingsLoaded
   const { actions, pending } = useTaskActions()
   const lists = useTaskLists(programId)
   useTaskLinkQueries(programId)
@@ -114,12 +117,12 @@ export default function TasksPage({ scope }: PageProps) {
   const completedView = selection.kind === 'smart' && selection.view === 'completed'
   const doneOpen = viewPref.doneOpen ?? settings.show_completed_in_lists
   // How many rows are loaded; a new selection starts over (see `select`).
-  const [openLimit, setOpenLimit] = useState(PAGE)
+  const [openLimit, setOpenLimit] = useState(TASKS_PAGE)
   const [doneLimit, setDoneLimit] = useState(DONE_PAGE)
   const tasks = useTasks(
     taskScope,
     selection,
-    { sort: viewPref.sort, completed: 'hide', limit: completedView ? doneLimit : openLimit },
+    openListQuery(selection, viewPref.sort, { open: openLimit, done: doneLimit }),
     ready,
   )
   // Folded, the finished tasks are only counted: one row is fetched for the total.
@@ -127,7 +130,7 @@ export default function TasksPage({ scope }: PageProps) {
     taskScope,
     selection,
     { sort: 'created', completed: 'only', limit: doneOpen ? doneLimit : 1 },
-    ready && !completedView,
+    doneReady && !completedView,
   )
   const timezone = useProgramTimezone(programId)
   const today = useProgramToday(programId)
@@ -186,7 +189,7 @@ export default function TasksPage({ scope }: PageProps) {
 
   const select = (next: Selection) => {
     setSelection(next)
-    setOpenLimit(PAGE)
+    setOpenLimit(TASKS_PAGE)
     setDoneLimit(DONE_PAGE)
     setSelectedId(null)
     setDetailId(null)
@@ -492,7 +495,7 @@ export default function TasksPage({ scope }: PageProps) {
                     </ul>
                   ) : null}
                   {!completedView && tasks.data?.next_cursor ? (
-                    <ShowMore onClick={() => setOpenLimit(openLimit + PAGE)} />
+                    <ShowMore onClick={() => setOpenLimit(openLimit + TASKS_PAGE)} />
                   ) : null}
                 </div>
               ) : null}

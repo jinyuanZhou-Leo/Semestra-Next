@@ -1,6 +1,7 @@
 """Preferences, scoped configuration values and UI state (M11)."""
 
 import json
+from collections.abc import Sequence
 from typing import Any, cast
 
 from pydantic import BaseModel, JsonValue, ValidationError
@@ -19,6 +20,7 @@ from semestra.modules.settings.registry import (
     ScopeType,
     SettingsDef,
     resolve_scope,
+    resolve_scopes,
     settings_registry,
 )
 from semestra.modules.settings.schemas import (
@@ -101,33 +103,49 @@ def _scope_id_for_storage(level: ScopeType, chain_id: str | None) -> str:
     return "" if level == "account" else (chain_id or "")
 
 
+def _layers(definition: SettingsDef, chain: ScopeChain) -> list[tuple[ScopeType, str]]:
+    """The (level, stored scope id) pairs that apply to the chain, lowest priority first."""
+    return [
+        (level, scope_id)
+        for level in LEVELS
+        if level in definition.levels and (scope_id := chain.id_for(level)) is not None
+    ]
+
+
+async def _layer_rows_many(
+    ctx: Ctx, definition: SettingsDef, chains: Sequence[ScopeChain]
+) -> list[list[tuple[ScopeType, SettingsValue | None]]]:
+    """For each chain, the rows of its levels, lowest priority first: one read for all."""
+    layers = [_layers(definition, chain) for chain in chains]
+    wanted = {pair for chain_layers in layers for pair in chain_layers}
+    rows = (
+        (
+            await ctx.db.scalars(
+                select(SettingsValue).where(
+                    SettingsValue.user_id == ctx.user_id,
+                    SettingsValue.namespace == definition.namespace,
+                    or_(
+                        *[
+                            (SettingsValue.scope_type == level)
+                            & (SettingsValue.scope_id == scope_id)
+                            for level, scope_id in sorted(wanted)
+                        ]
+                    ),
+                )
+            )
+        ).all()
+        if wanted
+        else []
+    )
+    by_scope = {(r.scope_type, r.scope_id): r for r in rows}
+    return [[(level, by_scope.get((level, sid))) for level, sid in ls] for ls in layers]
+
+
 async def _layer_rows(
     ctx: Ctx, definition: SettingsDef, chain: ScopeChain
 ) -> list[tuple[ScopeType, SettingsValue | None]]:
     """Rows of the levels that apply to the chain, lowest priority first."""
-    layers: list[tuple[ScopeType, str]] = []
-    for level in LEVELS:
-        scope_id = chain.id_for(level)
-        if level in definition.levels and scope_id is not None:
-            layers.append((level, scope_id))
-    if not layers:
-        return []
-    rows = (
-        await ctx.db.scalars(
-            select(SettingsValue).where(
-                SettingsValue.user_id == ctx.user_id,
-                SettingsValue.namespace == definition.namespace,
-                or_(
-                    *[
-                        (SettingsValue.scope_type == level) & (SettingsValue.scope_id == scope_id)
-                        for level, scope_id in layers
-                    ]
-                ),
-            )
-        )
-    ).all()
-    by_scope = {(r.scope_type, r.scope_id): r for r in rows}
-    return [(level, by_scope.get((level, scope_id))) for level, scope_id in layers]
+    return (await _layer_rows_many(ctx, definition, [chain]))[0]
 
 
 def _effective(
@@ -168,14 +186,12 @@ def _validate_dropping_invalid(
             return schema.model_validate({})
 
 
-async def _resolved(
-    ctx: Ctx,
+def _resolved_from(
     definition: SettingsDef,
-    chain: ScopeChain,
+    layers: list[tuple[ScopeType, SettingsValue | None]],
     scope_type: ScopeType,
     scope_id: str | None,
 ) -> ResolvedSettings:
-    layers = await _layer_rows(ctx, definition, chain)
     values, sources = _effective(definition, layers)
     above, above_sources = _effective(
         definition, [layer for layer in layers if layer[0] != scope_type]
@@ -193,6 +209,18 @@ async def _resolved(
     )
 
 
+async def _resolved(
+    ctx: Ctx,
+    definition: SettingsDef,
+    chain: ScopeChain,
+    scope_type: ScopeType,
+    scope_id: str | None,
+) -> ResolvedSettings:
+    return _resolved_from(
+        definition, await _layer_rows(ctx, definition, chain), scope_type, scope_id
+    )
+
+
 async def get_values(
     ctx: Ctx, namespace: str, scope_type: ScopeType, scope_id: str | None
 ) -> ResolvedSettings:
@@ -200,6 +228,22 @@ async def get_values(
     await registry.require_plugin(ctx, definition.plugin_id)
     chain = await resolve_scope(ctx, scope_type, scope_id)
     return await _resolved(ctx, definition, chain, scope_type, scope_id)
+
+
+async def get_values_many(
+    ctx: Ctx, namespace: str, scope_type: ScopeType, scope_ids: Sequence[str]
+) -> dict[str, ResolvedSettings]:
+    """`get_values` for several scopes of one type (the LMS status of every linked course), by
+    id in the order given, in a fixed number of reads however many there are."""
+    definition = settings_registry.get(namespace)
+    await registry.require_plugin(ctx, definition.plugin_id)
+    chains = await resolve_scopes(ctx, scope_type, scope_ids)
+    ids = list(dict.fromkeys(scope_ids))  # in the order asked, once each
+    layers = await _layer_rows_many(ctx, definition, [chains[i] for i in ids])
+    return {
+        i: _resolved_from(definition, rows, scope_type, i)
+        for i, rows in zip(ids, layers, strict=True)
+    }
 
 
 async def _own_row(
