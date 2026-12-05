@@ -849,3 +849,29 @@ async def test_only_well_formed_request_ids_are_echoed(client: AsyncClient) -> N
     forged = await client.get("/account/me", headers={"x-request-id": forged_id})
     assert forged.headers["x-request-id"] != forged_id
     assert forged.json()["error"]["request_id"] == forged.headers["x-request-id"]
+
+
+async def test_a_deleted_account_is_turned_away_whatever_it_signs_in_with(
+    app: FastAPI, client: AsyncClient, clock: Clock, make_user: MakeUser, login_as: LoginAs
+) -> None:
+    from semestra.modules.auth.models import AuthUser
+
+    user = await make_user(email="gone@example.com", password=PASSWORD)
+    await login_as(client, user)
+    pat = (await create_pat(client))["token"]
+    native = await client.post(
+        "/auth/password/login?client=native",
+        json={"email": "gone@example.com", "password": PASSWORD},
+    )
+    jwt = native.json()["tokens"]["access_token"]
+    bearers = [{"Authorization": f"Bearer {token}"} for token in (pat, jwt)]
+    for headers in ({}, *bearers):  # the cookie, then each Bearer credential
+        assert (await client.get("/account/me", headers=headers)).status_code == 200
+
+    async with app.state.session_factory() as db:
+        row = await db.get(AuthUser, user.id)
+        assert row is not None
+        row.deleted_at = clock.now
+        await db.commit()
+    for headers in ({}, *bearers):
+        assert (await client.get("/account/me", headers=headers)).status_code == 401
