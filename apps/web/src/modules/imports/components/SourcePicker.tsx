@@ -276,10 +276,15 @@ export function SourcePicker({
   } else if (fromCourse) {
     rows = []
   } else {
-    let before = 0
+    // Bytes of the files before each one, to place the upload progress on the right row.
+    const starts: number[] = []
+    let total = 0
+    for (const file of files) {
+      starts.push(total)
+      total += file.size
+    }
     rows = files.map((file, index) => {
-      const sentBefore = before
-      before += file.size
+      const sentBefore = starts[index] ?? 0
       let status: FileRow['status'] = 'picked'
       if (locked) {
         status =
