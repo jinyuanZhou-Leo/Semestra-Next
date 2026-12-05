@@ -22,7 +22,11 @@ from semestra.modules.imports.schemas import (
     NewItem,
 )
 from semestra.modules.imports.service.context import revalidate, target_of
-from semestra.modules.imports.service.create import require_open, validated_data
+from semestra.modules.imports.service.create import (
+    check_course_refs,
+    require_open,
+    validated_data,
+)
 from semestra.modules.imports.service.rows import (
     detail,
     for_agent,
@@ -68,6 +72,7 @@ async def update_item(ctx: Ctx, inp: ItemUpdateInput) -> ImportSessionDetail:
                 and ref.removeprefix("item:") not in {i.id for i in items}
             ):
                 raise AppError("import.course_ref_missing", 422, ref=ref)
+        await check_course_refs(ctx, row, [merged])
         # Fields set to null are dropped (the drafts store only what is known).
         item.data = validated_data(
             item.type, {k: v for k, v in merged.items() if v is not None}, strict=True

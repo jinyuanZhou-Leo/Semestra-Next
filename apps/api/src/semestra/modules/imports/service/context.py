@@ -65,9 +65,9 @@ async def terms_dates(ctx: Ctx, terms: Sequence[Any]) -> dict[str, dates.TermDat
 
 
 def _existing_assessments(
-    rows: Mapping[str, Sequence[Any]],
+    rows: Mapping[str, Sequence[grading.CourseAssessment]],
 ) -> dict[str, dict[str, ExistingAssessment]]:
-    """The courses' assessments by normalised title (the plain rows: no gradebook maths, which
+    """The courses' assessments by normalised title (the plain list: no gradebook maths, which
     every review edit would otherwise pay for). Of two with one title, one that can still be
     bound to a platform assignment is kept."""
     out: dict[str, dict[str, ExistingAssessment]] = {}
@@ -116,7 +116,7 @@ async def build_context(ctx: Ctx, row: ImportsSession) -> build.BuildContext:
         existing_assessments={
             course_id: set(titles)
             for course_id, titles in _existing_assessments(
-                await grading.assessment_rows(ctx, ids)
+                await grading.course_assessments(ctx, ids)
             ).items()
         },
         categories={
@@ -161,7 +161,7 @@ async def _validation_context(
     term = await _term_dates(ctx, target)
     if term is not None and target.term_id is not None:
         terms[target.term_id] = term
-    assessments = await grading.assessment_rows(ctx, list(course_terms))
+    assessments = await grading.course_assessments(ctx, list(course_terms))
     return ValidationContext(
         target_kind=target.kind,
         target_term_id=target.term_id,

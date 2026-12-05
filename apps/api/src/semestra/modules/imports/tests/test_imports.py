@@ -1942,3 +1942,51 @@ async def test_a_failing_item_does_not_take_the_category_its_batch_made(app: Fas
         ("Quiz 2", None),
     ]
     assert (done["created"], done["failed"]) == (3, 1)
+
+
+async def test_a_course_ref_names_a_course_of_the_import_program(app: FastAPI, api: Api):
+    # The review checks an item against its Program's courses and terms, and the commit writes it
+    # there: a course of another Program is refused when added or edited.
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    mine = await api.course(program_id, term_id)
+    other_program = await api.program()
+    elsewhere = await api.course(other_program, await api.term(other_program), code="PHY131H1")
+    me = await api.call("GET", "/account/me")
+    async with system_ctx(app.state, me["id"]) as ctx:
+        ctx.actor = "agent"
+        session = await registry.invoke(
+            ctx,
+            "imports.session.create",
+            {"program_id": program_id, "source_kind": "agent",
+             "target": {"kind": "term", "term_id": term_id}},
+            "agent",
+        )  # fmt: skip
+        assert isinstance(session, dict)
+
+        def quiz(course: dict[str, Any]) -> dict[str, Any]:
+            return {"type": "assessment",
+                    "data": {"course_ref": f"course:{course['id']}", "title": "Quiz"}}  # fmt: skip
+
+        with pytest.raises(AppError) as err:
+            await registry.invoke(
+                ctx,
+                "imports.item.add_many",
+                {"session_id": session["id"], "items": [quiz(mine), quiz(elsewhere)]},
+                "agent",
+            )
+        assert err.value.code == "import.course_ref_missing"
+        added = await registry.invoke(
+            ctx, "imports.item.add_many", {"session_id": session["id"], "items": [quiz(mine)]},
+            "agent",
+        )  # fmt: skip
+        await ctx.db.commit()
+    assert isinstance(added, dict)
+    item = added["items"][0]
+    refused = await api.call(
+        "PATCH",
+        f"/imports/{session['id']}/items/{item['id']}",
+        422,
+        json={"data": {"course_ref": f"course:{elsewhere['id']}"}},
+    )
+    assert refused["error"]["code"] == "import.course_ref_missing"

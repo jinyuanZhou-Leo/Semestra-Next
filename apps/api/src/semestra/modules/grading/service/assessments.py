@@ -67,8 +67,6 @@ def assessment_out(row: models.GradingAssessment, tz: str) -> Assessment:
 async def assessment_rows(
     ctx: Ctx, course_ids: Sequence[str]
 ) -> dict[str, list[models.GradingAssessment]]:
-    """The ctx user's assessments of these courses, by course in gradebook order, in one query
-    (also for other modules: M08 checks an import's titles and weights against them)."""
     out: dict[str, list[models.GradingAssessment]] = defaultdict(list)
     if not course_ids:
         return out
@@ -771,6 +769,39 @@ async def assessment_snapshots(
         )
     )
     return {r.id: AssessmentSnapshot(*r) for r in rows}
+
+
+@dataclass(frozen=True)
+class CourseAssessment:
+    """What other modules may read of a course's assessment to check new ones against it (M08's
+    import review: same titles, weights)."""
+
+    id: str
+    title: str
+    source_kind: str | None
+    weight: float
+    dropped: bool
+
+
+async def course_assessments(
+    ctx: Ctx, course_ids: Sequence[str]
+) -> dict[str, list[CourseAssessment]]:
+    """The user's assessments of these courses, by course in gradebook order, in one query;
+    courses without any are left out."""
+    out: dict[str, list[CourseAssessment]] = {}
+    if not course_ids:
+        return out
+    a = models.GradingAssessment
+    rows = await ctx.db.execute(
+        select(a.course_id, a.id, a.title, a.source_kind, a.weight, a.dropped)
+        .where(a.user_id == ctx.user_id, a.course_id.in_(list(course_ids)))
+        .order_by(a.position, a.created_at)
+    )
+    for r in rows:
+        out.setdefault(r.course_id, []).append(
+            CourseAssessment(r.id, r.title, r.source_kind, r.weight, r.dropped)
+        )
+    return out
 
 
 async def category_keys(ctx: Ctx, assessment_ids: Sequence[str]) -> dict[str, str]:
