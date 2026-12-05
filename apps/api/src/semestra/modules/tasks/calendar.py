@@ -3,7 +3,6 @@ tasks of assessments (an assessment's due date is shown only through its task). 
 stay on their day marked `done`, so checking one off in the calendar does not make it vanish."""
 
 from datetime import UTC, datetime, time, timedelta
-from zoneinfo import ZoneInfo
 
 from semestra.core.context import Ctx
 from semestra.modules.academics import service as academics
@@ -18,11 +17,13 @@ from semestra.modules.tasks import rules, service
 
 
 @calendar_source("tasks.due", kinds=("task",))
-async def due_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
+async def due_source(
+    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+) -> list[Occurrence]:
     """A task with a time is a point in time; one with only a date is an all-day item. With
     `include_overdue` the unfinished ones before the range come along, marked `overdue`."""
-    program = await academics.get_program_row(ctx, q.program_id)
-    zone = ZoneInfo(program.timezone)
+    program = frame.program
+    zone = frame.tz
     now_local = ctx.now.astimezone(zone)
     # A day either side of the range covers the zone.
     first = (q.range_start.astimezone(zone) - timedelta(days=1)).date()
@@ -36,8 +37,6 @@ async def due_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
             ctx, program.id, term_id=q.term_id, open_only=True, due_to=first - timedelta(days=1)
         )
     rows = [r for r in rows if q.wants_course(r.course_id)]
-    courses = await academics.courses_by_id(ctx, sorted({r.course_id for r in rows if r.course_id}))
-    colors = {c.id: c.resolved_color for c in await academics.courses_out(ctx, program, courses)}
     out: list[Occurrence] = []
     for r in rows:
         assert r.due_date is not None
@@ -60,7 +59,7 @@ async def due_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
                 all_day=all_day,
                 course_id=r.course_id,
                 location=r.location,
-                color_ref=colors.get(r.course_id) if r.course_id else None,
+                color_ref=_color(frame, r.course_id),
                 status="done"
                 if done
                 else "overdue"
@@ -71,3 +70,8 @@ async def due_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
             )
         )
     return out
+
+
+def _color(frame: academics.ProgramFrame, course_id: str | None) -> str | None:
+    course = frame.course(course_id) if course_id else None
+    return course.resolved_color if course else None

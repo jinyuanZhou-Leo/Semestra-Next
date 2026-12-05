@@ -4,7 +4,7 @@
 from semestra.modules.schedule.calendar import calendar_source, Occurrence, OccurrenceQuery
 
 @calendar_source("tasks.due", kinds=("task",))
-async def due_tasks(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]: ...
+async def due_tasks(ctx: Ctx, q: OccurrenceQuery, frame: ProgramFrame) -> list[Occurrence]: ...
 ```
 `kinds` lists what the source can return, so a query for other kinds skips it. A source returns
 the occurrences of its Program that start in `[range_start, range_end)` (and, with
@@ -98,7 +98,9 @@ class OccurrenceQuery:
         return self.course_ids is None or (course_id is not None and course_id in self.course_ids)
 
 
-Source = Callable[[Ctx, OccurrenceQuery], Awaitable[list[Occurrence]]]
+# A source gets the Program's terms and courses in `frame` (read once for all sources) and reads
+# only its own data.
+Source = Callable[[Ctx, OccurrenceQuery, academics.ProgramFrame], Awaitable[list[Occurrence]]]
 
 
 class SourceRegistry:
@@ -175,19 +177,21 @@ async def collect(
     q: OccurrenceQuery,
     wanted: Iterable[str] | None = None,
     kinds: Iterable[OccurrenceKind] | None = None,
+    frame: academics.ProgramFrame | None = None,
 ) -> list[Occurrence]:
     """Occurrences of the wanted sources (all registered ones by default) and kinds (all by
     default), sorted, with conflicts marked among them. Sources that are not registered (e.g. a
-    module that is not built yet) or cannot return the kinds are skipped."""
+    module that is not built yet) or cannot return the kinds are skipped. `frame` is the
+    Program's, when the caller already loaded it."""
     names = sources.names() if wanted is None else [n for n in dict.fromkeys(wanted)]
     kept = frozenset(kinds) if kinds is not None else None
+    if frame is None:
+        frame = await academics.load_frame(ctx, q.program_id)
     items: list[Occurrence] = []
-    # Every source reads the Program's terms and courses: once is enough.
-    with academics.read_memo():
-        for name in names:
-            fn = sources.get(name)
-            if fn is not None and (kept is None or sources.may_return(name, kept)):
-                items.extend(await fn(ctx, q))
+    for name in names:
+        fn = sources.get(name)
+        if fn is not None and (kept is None or sources.may_return(name, kept)):
+            items.extend(await fn(ctx, q, frame))
     if kept is not None:
         items = [o for o in items if o.kind in kept]
     items.sort(key=_sort_key)

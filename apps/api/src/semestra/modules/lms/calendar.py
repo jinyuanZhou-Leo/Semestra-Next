@@ -141,7 +141,9 @@ register_sync_stage("calendar", stage, order=50, parts=(AREA,), reads=_reads)
 
 
 @calendar_source(SOURCE, kinds=("event",))
-async def lms_events(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
+async def lms_events(
+    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+) -> list[Occurrence]:
     links = {
         li.id: li
         for li in await service.program_links(ctx, q.program_id)
@@ -161,14 +163,11 @@ async def lms_events(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
     )
     if not rows:
         return []
-    program = await academics.get_program_row(ctx, q.program_id)
-    course_rows = await academics.courses_by_id(ctx, list({li.course_id for li in links.values()}))
-    courses = {c.id: c for c in await academics.courses_out(ctx, program, course_rows)}
-    zone = ZoneInfo(program.timezone)
+    zone = frame.tz
     out: list[Occurrence] = []
     for row in rows:
         link = links[row.link_id]
-        course = courses.get(link.course_id)
+        course = frame.course(link.course_id)
         if course is None or (q.term_id is not None and q.term_id not in course.term_ids):
             continue
         occurrence = _occurrence(row, link, course, zone)

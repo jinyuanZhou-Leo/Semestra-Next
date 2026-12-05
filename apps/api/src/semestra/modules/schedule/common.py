@@ -46,9 +46,8 @@ class TermInfo:
     breaks: list[BreakSpan]
 
 
-async def term_info(ctx: Ctx, term: AcademicsTerm) -> TermInfo:
-    weeks = await academics.weeks_of(ctx, term)
-    breaks = [
+def _breaks(term: AcademicsTerm) -> list[BreakSpan]:
+    return [
         BreakSpan(
             b["id"],
             b["name"],
@@ -57,4 +56,12 @@ async def term_info(ctx: Ctx, term: AcademicsTerm) -> TermInfo:
         )
         for b in term.breaks
     ]
-    return TermInfo(term, weeks, breaks)
+
+
+async def term_info(ctx: Ctx, term: AcademicsTerm) -> TermInfo:
+    return TermInfo(term, await academics.weeks_of(ctx, term), _breaks(term))
+
+
+def frame_term_info(frame: academics.ProgramFrame, term: AcademicsTerm) -> TermInfo:
+    """`term_info` from a Program frame (no reads)."""
+    return TermInfo(term, frame.weeks(term), _breaks(term))

@@ -34,7 +34,6 @@ from semestra.modules.academics.service.common import (
     get_course_row,
     get_program_row,
     get_term_row,
-    memoized,
     program_terms,
 )
 from semestra.modules.academics.service.output import course_out, courses_out
@@ -130,6 +129,10 @@ def _default_key(c: AcademicsCourse) -> tuple[int, str, str, str]:
     return (c.sort_order, rules.normalize(c.code) or "~", rules.normalize(c.title), c.id)
 
 
+def default_order(rows: Sequence[AcademicsCourse]) -> list[AcademicsCourse]:
+    return sorted(rows, key=_default_key)
+
+
 async def term_course_ids(ctx: Ctx, term_id: str) -> list[str]:
     """Ids of the term's courses, in no particular order."""
     return list(
@@ -158,15 +161,6 @@ async def _courses_in_term(ctx: Ctx, term_id: str) -> list[AcademicsCourse]:
 async def program_courses(ctx: Ctx, program_id: str, term_id: str | None = None) -> list[Course]:
     """Every course of the Program, or of one of its terms, in the default order and with its
     terms: the one read other modules use for "all the courses" (`list_courses` is the page)."""
-    return list(
-        await memoized(
-            ("program_courses", ctx.user_id, program_id, term_id),
-            lambda: _program_courses(ctx, program_id, term_id),
-        )
-    )
-
-
-async def _program_courses(ctx: Ctx, program_id: str, term_id: str | None) -> list[Course]:
     program = await get_program_row(ctx, program_id)
     if term_id is not None:
         term = await get_term_row(ctx, term_id)

@@ -15,7 +15,6 @@ from semestra.modules.academics.schemas import (
 from semestra.modules.academics.service.common import (
     get_program_row,
     get_term_row,
-    memoized,
     program_today,
 )
 from semestra.modules.settings import service as settings_service
@@ -23,10 +22,6 @@ from semestra.modules.settings import service as settings_service
 
 async def week_start(ctx: Ctx) -> rules.WeekStart:
     """The user's first day of the week; 0 follows the language (zh: Monday, en: Sunday)."""
-    return await memoized(("week_start", ctx.user_id), lambda: _week_start(ctx))
-
-
-async def _week_start(ctx: Ctx) -> rules.WeekStart:
     prefs = await settings_service.get_preferences(ctx)
     if prefs.week_start in (1, 7):
         return prefs.week_start  # pyright: ignore[reportReturnType]

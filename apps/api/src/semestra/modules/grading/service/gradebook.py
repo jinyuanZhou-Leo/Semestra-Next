@@ -8,7 +8,7 @@ from semestra.core.context import Ctx
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.modules.academics import service as academics
-from semestra.modules.academics.models import AcademicsProgram
+from semestra.modules.academics.models import AcademicsProgram, AcademicsTerm
 from semestra.modules.academics.schemas import Course
 from semestra.modules.grading import engine, models
 from semestra.modules.grading.schemas import (
@@ -178,6 +178,7 @@ def build_summary(
 @dataclass
 class _CourseState:
     course: Course
+    terms: list[AcademicsTerm]  # the course's own
     program: AcademicsProgram
     result: models.GradingCourseResult
     scale_row: models.GradingScale
@@ -196,8 +197,10 @@ async def _load_course(ctx: Ctx, course_id: str) -> _CourseState:
     row, program = await course_and_program(ctx, course_id)
     result = await ensure_course_setup(ctx, row.id, program.id)
     scale_row = await get_scale_row(ctx, program.id)
+    course, terms = await academics.course_with_terms(ctx, row)
     return _CourseState(
-        course=await academics.course_out(ctx, row),
+        course=course,
+        terms=terms,
         program=program,
         result=result,
         scale_row=scale_row,
@@ -240,11 +243,7 @@ async def get_gradebook(ctx: Ctx, course_id: str) -> Gradebook:
     summary, _ = _summary_for(state, engine_items(state.rows))
     tz = state.program.timezone
     today = academics.program_today(ctx, state.program)
-    ends = [
-        t.end_date
-        for t in await academics.program_terms(ctx, state.program.id)
-        if t.id in state.course.term_ids
-    ]
+    ends = [t.end_date for t in state.terms]
     return Gradebook(
         course_id=state.course.id,
         program_id=state.program.id,

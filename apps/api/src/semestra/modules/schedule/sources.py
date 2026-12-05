@@ -24,8 +24,8 @@ from semestra.modules.schedule.common import (
     MAX_RANGE_DAYS,
     UPCOMING_DAYS,
     course_label,
+    frame_term_info,
     program_tz,
-    term_info,
 )
 from semestra.modules.schedule.event_types import type_rows
 from semestra.modules.schedule.meetings import exceptions_of, meeting_dates
@@ -46,10 +46,13 @@ from semestra.modules.schedule.schemas import (
 )
 
 
-async def _range_terms(ctx: Ctx, q: OccurrenceQuery, tz: ZoneInfo) -> list[AcademicsTerm]:
+async def _range_terms(
+    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+) -> list[AcademicsTerm]:
+    tz = frame.tz
     first = q.range_start.astimezone(tz).date()
     last = (q.range_end - timedelta(microseconds=1)).astimezone(tz).date()
-    terms = await academics.program_terms(ctx, q.program_id)
+    terms = frame.terms
     # A class can be moved to a date outside its term, so terms with such a move into the range
     # count too.
     moved_into = set(
@@ -76,13 +79,14 @@ async def _range_terms(ctx: Ctx, q: OccurrenceQuery, tz: ZoneInfo) -> list[Acade
 
 
 @calendar_source("schedule.meetings", kinds=("class",))
-async def meetings_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
-    program = await academics.get_program_row(ctx, q.program_id)
-    tz = program_tz(program)
-    terms = await _range_terms(ctx, q, tz)
+async def meetings_source(
+    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+) -> list[Occurrence]:
+    tz = frame.tz
+    terms = await _range_terms(ctx, q, frame)
     if not terms:
         return []
-    courses = {c.id: c for c in await academics.program_courses(ctx, program.id)}
+    courses = {c.id: c for c in frame.courses}
     pairs = (
         await ctx.db.execute(
             select(ScheduleMeeting, ScheduleSection)
@@ -96,7 +100,7 @@ async def meetings_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
     ).all()
     rows = [(m, s) for m, s in pairs if s.course_id in courses and q.wants_course(s.course_id)]
     exceptions = await exceptions_of(ctx, [m.id for m, _ in rows])
-    infos = {t.id: await term_info(ctx, t) for t in terms}
+    infos = {t.id: frame_term_info(frame, t) for t in terms}
     out: list[Occurrence] = []
     for row, section in rows:
         course = courses[section.course_id]
@@ -159,8 +163,10 @@ def _day_after(moment: datetime, tz: ZoneInfo) -> date:
 
 
 @calendar_source("schedule.events", kinds=("event",))
-async def events_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
-    tz = program_tz(await academics.get_program_row(ctx, q.program_id))
+async def events_source(
+    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+) -> list[Occurrence]:
+    tz = frame.tz
     rows = (
         await ctx.db.scalars(
             select(ScheduleEvent).where(
@@ -183,11 +189,6 @@ async def events_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
         rows = [r for r in rows if r.term_id in (None, q.term_id)]
     if q.course_ids is not None:
         rows = [r for r in rows if q.wants_course(r.course_id)]
-    courses = (
-        {c.id: c for c in await academics.program_courses(ctx, q.program_id)}
-        if any(r.course_id for r in rows)
-        else {}
-    )
     type_colors = {t.code: t.color for t in await type_rows(ctx, q.program_id)}
     out: list[Occurrence] = []
     for r in rows:
@@ -198,7 +199,7 @@ async def events_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
             continue
         if end_at == q.range_start and start_at < q.range_start:
             continue
-        course = courses.get(r.course_id) if r.course_id else None
+        course = frame.course(r.course_id) if r.course_id else None
         color = course.resolved_color if course else type_colors.get(r.type_code or "")
         out.append(
             Occurrence(
@@ -220,15 +221,15 @@ async def events_source(ctx: Ctx, q: OccurrenceQuery) -> list[Occurrence]:
     return out
 
 
-async def _weeks_and_breaks(
-    ctx: Ctx, program_id: str, first: date, last: date, term_id: str | None
+def _weeks_and_breaks(
+    frame: academics.ProgramFrame, first: date, last: date, term_id: str | None
 ) -> tuple[list[CalendarWeek], list[CalendarBreak]]:
     weeks: list[CalendarWeek] = []
     breaks: list[CalendarBreak] = []
-    for term in await academics.program_terms(ctx, program_id):
+    for term in frame.terms:
         if term.start_date > last or term.end_date < first or term_id not in (None, term.id):
             continue
-        info = await term_info(ctx, term)
+        info = frame_term_info(frame, term)
         weeks.extend(
             CalendarWeek(
                 term_id=term.id,
@@ -276,70 +277,61 @@ def calendar_query(
 async def occurrences(
     ctx: Ctx, inp: OccurrencesInput, *, max_days: int = MAX_RANGE_DAYS
 ) -> Occurrences:
-    # Read-only: terms and courses are read once for the sources and the weeks.
-    with academics.read_memo():
-        program = await academics.get_program_row(ctx, inp.program_id)
-        if inp.term_id is not None:
-            term = await academics.get_term_row(ctx, inp.term_id)
-            if term.program_id != program.id:
-                raise not_found()
-        q = calendar_query(
-            program, inp.start, inp.end, inp.term_id, inp.course_ids, max_days=max_days
-        )
-        items = await collect(ctx, q, inp.sources, inp.kinds)
-        weeks, breaks = await _weeks_and_breaks(
-            ctx, program.id, inp.start, inp.end - timedelta(days=1), inp.term_id
-        )
-        return Occurrences(
-            timezone=program.timezone,
-            start=inp.start,
-            end=inp.end,
-            items=items,
-            weeks=weeks,
-            breaks=breaks,
-        )
+    frame = await academics.load_frame(ctx, inp.program_id)
+    program = frame.program
+    if inp.term_id is not None and frame.term(inp.term_id) is None:
+        raise not_found()
+    q = calendar_query(program, inp.start, inp.end, inp.term_id, inp.course_ids, max_days=max_days)
+    items = await collect(ctx, q, inp.sources, inp.kinds, frame)
+    weeks, breaks = _weeks_and_breaks(frame, inp.start, inp.end - timedelta(days=1), inp.term_id)
+    return Occurrences(
+        timezone=program.timezone,
+        start=inp.start,
+        end=inp.end,
+        items=items,
+        weeks=weeks,
+        breaks=breaks,
+    )
 
 
 async def today(ctx: Ctx, program_id: str) -> Today:
-    # Read-only: terms and courses are read once for the sources and the week.
-    with academics.read_memo():
-        program = await academics.get_program_row(ctx, program_id)
-        tz = program_tz(program)
-        day = academics.program_today(ctx, program)
-        q = OccurrenceQuery(
-            program_id=program.id,
-            range_start=rules.local_midnight(day, tz),
-            range_end=rules.local_midnight(day + timedelta(days=UPCOMING_DAYS), tz),
-            include_overdue=True,
-        )
-        items = await collect(ctx, q)
-        tomorrow = rules.local_midnight(day + timedelta(days=1), tz)
-        week: TodayWeek | None = None
-        for term in await academics.program_terms(ctx, program.id):
-            if term.start_date <= day <= term.end_date:
-                found = await academics.term_week_of(ctx, term, day)
-                week = TodayWeek(
-                    term_id=term.id,
-                    term_name=term.name,
-                    number=found if isinstance(found, int) else None,
-                    break_name=found.name if isinstance(found, BreakSpan) else None,
-                )
-                break
-        return Today(
-            day=day,
-            timezone=program.timezone,
-            week=week,
-            items=[o for o in items if o.kind in ("class", "event") and o.start_at < tomorrow],
-            upcoming=[
-                o
-                for o in items
-                if o.kind == "task" and o.status != "done" and o.start_at >= q.range_start
-            ],
-            tasks=[
-                o
-                for o in items
-                if o.kind == "task"
-                and o.status != "done"
-                and (o.status == "overdue" or o.start_at < tomorrow)
-            ],
-        )
+    frame = await academics.load_frame(ctx, program_id)
+    program, tz = frame.program, frame.tz
+    day = frame.today(ctx)
+    q = OccurrenceQuery(
+        program_id=program.id,
+        range_start=rules.local_midnight(day, tz),
+        range_end=rules.local_midnight(day + timedelta(days=UPCOMING_DAYS), tz),
+        include_overdue=True,
+    )
+    items = await collect(ctx, q, frame=frame)
+    tomorrow = rules.local_midnight(day + timedelta(days=1), tz)
+    week: TodayWeek | None = None
+    for term in frame.terms:
+        if term.start_date <= day <= term.end_date:
+            found = frame.week_of(term, day)
+            week = TodayWeek(
+                term_id=term.id,
+                term_name=term.name,
+                number=found if isinstance(found, int) else None,
+                break_name=found.name if isinstance(found, BreakSpan) else None,
+            )
+            break
+    return Today(
+        day=day,
+        timezone=program.timezone,
+        week=week,
+        items=[o for o in items if o.kind in ("class", "event") and o.start_at < tomorrow],
+        upcoming=[
+            o
+            for o in items
+            if o.kind == "task" and o.status != "done" and o.start_at >= q.range_start
+        ],
+        tasks=[
+            o
+            for o in items
+            if o.kind == "task"
+            and o.status != "done"
+            and (o.status == "overdue" or o.start_at < tomorrow)
+        ],
+    )
