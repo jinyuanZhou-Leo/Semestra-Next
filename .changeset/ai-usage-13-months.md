@@ -4,6 +4,7 @@
 ---
 
 <!-- area: ai -->
+<!-- improved -->
 <!-- en -->
 AI usage details are kept for this month and the 12 full months before it.
 <!-- zh -->

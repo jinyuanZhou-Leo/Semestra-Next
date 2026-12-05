@@ -4,6 +4,6 @@
 
 <!-- area: imports -->
 <!-- en -->
-Faster import commits.
+Faster imports and bulk adding.
 <!-- zh -->
-优化了导入提交的速度。
+优化了导入和批量添加的速度。

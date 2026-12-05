@@ -4,6 +4,6 @@
 
 <!-- area: canvas -->
 <!-- en -->
-Faster Canvas sync.
+Faster Canvas sync and sync status.
 <!-- zh -->
-优化了 Canvas 同步速度。
+优化了 Canvas 同步和同步状态的加载速度。

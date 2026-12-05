@@ -174,6 +174,7 @@ async def _validation_context(
         target_term=term,
         course_terms=course_terms,
         terms=terms,
+        missing_courses=frozenset(set(course_ids) - {c.id for c in courses}),
     )
 
 
