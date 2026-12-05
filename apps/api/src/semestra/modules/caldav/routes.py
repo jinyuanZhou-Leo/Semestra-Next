@@ -279,7 +279,7 @@ class _Handler:
                 item = await self.store.item(collection, name)
                 if item is None:
                     raise not_found()
-                resources = [self._item(collection, item, with_data=True)]
+                resources = [self._item(collection, item, with_data=_wants_data(request))]
         else:
             raise not_found()
         return _multistatus(dav.multistatus(resources, request))
@@ -299,7 +299,9 @@ class _Handler:
                 self._href(collection, i.name): i for i in await self.store.items(collection)
             }
             found = [
-                self._item(collection, by_href[h], with_data=True) for h in wanted if h in by_href
+                self._item(collection, by_href[h], with_data=_wants_data(request))
+                for h in wanted
+                if h in by_href
             ]
             missing = [h for h in wanted if h not in by_href]
             body = dav.multistatus(found, request, missing=missing)
@@ -309,7 +311,10 @@ class _Handler:
             if items is None:
                 items = await self.store.items(collection)
             return _multistatus(
-                dav.multistatus([self._item(collection, i, with_data=True) for i in items], request)
+                dav.multistatus(
+                    [self._item(collection, i, with_data=_wants_data(request)) for i in items],
+                    request,
+                )
             )
         if root.tag == tag(DAV, "sync-collection"):
             return _error(403, DAV, "valid-sync-token")
@@ -447,10 +452,18 @@ class _Handler:
             tag(DAV, "getcontenttype"): ICS,
             tag(DAV, "resourcetype"): dav.elements(),
         }
-        data = item.body.decode()
-        # Sent when asked for (a multiget, a query, a PROPFIND naming it); not in `allprop`.
-        props[tag(CALDAV, "calendar-data")] = data if with_data else None
+        # Sent when asked for (a multiget, a query, a PROPFIND naming it); not in `allprop`. Only
+        # then is the text made.
+        props[tag(CALDAV, "calendar-data")] = item.body.decode() if with_data else None
         return Resource(self._href(collection, item.name), props)
+
+
+def _wants_data(request: dav.PropRequest) -> bool:
+    """Whether the response shows `calendar-data` (asked for by name, or `allprop` of a single
+    member or a report): only then is a member's text made."""
+    if request.names_only:
+        return False
+    return request.all or tag(CALDAV, "calendar-data") in request.names
 
 
 def _asks_for_events(root: ET.Element) -> bool:

@@ -1114,6 +1114,21 @@ async def test_short_terms_count_next_to_long_ones(fx: Fx):
     assert hits[0]["page_from"] == 1
 
 
+async def test_short_terms_rank_by_terms_then_occurrences_ignoring_case(fx: Fx):
+    once = await fx.upload_ready("once.md", "上课地点在 Bahen。".encode())
+    often = await fx.upload_ready(
+        "often.md", "地点在 Bahen。备用地点在 Myhal。考试地点另行通知。".encode()
+    )
+    both = await fx.upload_ready("both.md", "TA 的答疑地点。".encode())
+
+    ranked = [h["item_id"] for h in (await fx.search("地点", mode="keyword"))["results"]]
+    assert ranked[0] == often["id"]
+    assert set(ranked) == {once["id"], often["id"], both["id"]}
+    # A chunk with more of the terms comes before one with more occurrences of one of them.
+    ranked = [h["item_id"] for h in (await fx.search("地点 ta", mode="keyword"))["results"]]
+    assert ranked[0] == both["id"]
+
+
 async def test_two_uploads_cannot_both_take_the_last_free_bytes(fx: Fx, settings: Settings):
     from semestra.core.context import Ctx
     from semestra.core.errors import AppError

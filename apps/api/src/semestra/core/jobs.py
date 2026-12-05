@@ -11,6 +11,9 @@
   failed, not cancelled), with the last such request's payload.
 * Workers are asyncio tasks in the API process. A claimed job holds a lease that a heartbeat
   renews; if the process dies the lease runs out and another worker retries the job.
+* Idle workers do not poll: each sleeps until `enqueue` or the end of a job in its lanes wakes
+  it, or until the next job's time (a later `run_after`, a lease that ends), at most
+  `IDLE_SECONDS`.
 * An `AppError` from a handler fails the job at once (the input is wrong, retrying will not
   help). Any other exception is retried with exponential backoff up to `max_attempts`.
 * `on_failure=fn` (`async def fn(ctx, payload, job)`) runs once when the job ends `failed` or
@@ -92,8 +95,13 @@ log = structlog.get_logger()
 JobStatus = Literal["pending", "running", "succeeded", "failed", "cancelled"]
 TERMINAL: tuple[JobStatus, ...] = ("succeeded", "failed", "cancelled")
 LEASE_SECONDS = 60
-POLL_SECONDS = 2.0
-# Picks a claim makes before leaving the jobs to the next poll (each lost to another worker).
+# The longest an idle worker sleeps without looking at the queue: only a safety net (a job
+# queued by another process, a clock that jumped), as it otherwise sleeps until it is woken or
+# the next job is due (`JobRunner._work`).
+IDLE_SECONDS = 60.0
+# How long a worker waits after the queue could not be read (e.g. the database is busy).
+RETRY_SECONDS = 2.0
+# Picks a claim makes before leaving the jobs to the next look (each lost to another worker).
 CLAIM_TRIES = 3
 RETENTION = timedelta(days=7)
 JOB_PROGRESS = "core.job.progress"
@@ -500,7 +508,7 @@ async def enqueue(
     async def _wake() -> None:
         runner: JobRunner | None = getattr(state, "jobs", None)
         if runner is not None:
-            runner.wake()
+            runner.wake(frozenset({_lane(kind)}))
 
     ctx.after_commit.append(_wake)
     return job
@@ -595,7 +603,7 @@ def _behind(lanes: frozenset[Lane], now: datetime) -> ColumnElement[bool]:
         select(other.id)
         .where(
             other.status == "running",
-            other.lease_expires_at >= now,
+            other.lease_expires_at > now,
             other.user_id == CoreJob.user_id,
             _in_lanes(lanes, other.kind),
             _priority(other.kind) > mine,
@@ -615,7 +623,7 @@ def _full(now: datetime) -> ColumnElement[bool]:
         running = (
             select(func.count())
             .select_from(other)
-            .where(other.kind == kind, other.status == "running", other.lease_expires_at >= now)
+            .where(other.kind == kind, other.status == "running", other.lease_expires_at > now)
             .scalar_subquery()
         )
         full.append(and_(CoreJob.kind == kind, running >= handler.at_once))
@@ -666,7 +674,9 @@ async def _discard(ctx: Ctx) -> None:
 
 
 def _lease_lapsed(now: datetime) -> ColumnElement[bool]:
-    return and_(CoreJob.status == "running", CoreJob.lease_expires_at < now)
+    """A running job whose worker stopped renewing its lease: from the moment the lease ends,
+    as a pending job is due from its `run_after`."""
+    return and_(CoreJob.status == "running", CoreJob.lease_expires_at <= now)
 
 
 _GIVE_UP = or_(CoreJob.cancel_requested, CoreJob.attempts >= CoreJob.max_attempts)
@@ -693,6 +703,13 @@ def _backoff(attempts: int) -> timedelta:
     return timedelta(seconds=min(600, 10 * 2 ** (attempts - 1)))
 
 
+async def _sleep(wake: asyncio.Event, seconds: float) -> None:
+    """Waits until `wake` is set or `seconds` pass (patched in tests, which move a frozen clock
+    instead of sleeping)."""
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(wake.wait(), seconds)
+
+
 class JobRunner:
     """Workers and the periodic scheduler for one process (`app.state.jobs`)."""
 
@@ -709,7 +726,8 @@ class JobRunner:
         # queue of them never delays the others, however few workers those have.
         self.background = max(1, background)
         self.owner = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
-        self._wake = asyncio.Event()
+        # Each worker's own wake-up call, by the lanes it runs.
+        self._wakes: list[tuple[frozenset[Lane], asyncio.Event]] = []
         self._tasks: list[asyncio.Task[None]] = []
 
     @property
@@ -729,8 +747,11 @@ class JobRunner:
         await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks = []
 
-    def wake(self) -> None:
-        self._wake.set()
+    def wake(self, lanes: frozenset[Lane] = LANES) -> None:
+        """Something in these lanes may have become due: their idle workers look again."""
+        for worker_lanes, wake in self._wakes:
+            if worker_lanes & lanes:
+                wake.set()
 
     async def run_until_idle(self) -> None:
         """Run due jobs of every lane one by one until none is left (tests, CLI)."""
@@ -738,16 +759,46 @@ class JobRunner:
             pass
 
     async def _work(self, lanes: frozenset[Lane]) -> None:
+        """One worker: runs due jobs of its lanes while there are any, then sleeps until it is
+        woken (`wake`: a job was queued or one ended) or the next job's time comes (a later
+        `run_after`, a lease that ends), at most `IDLE_SECONDS`. Its wake-up call is cleared
+        before it looks, so one that comes while it looks is not lost."""
+        wake = asyncio.Event()
+        self._wakes.append((lanes, wake))
         while True:
-            self._wake.clear()
+            wake.clear()
             try:
-                worked = await self.run_one(lanes)
-            except Exception:
+                if await self.run_one(lanes):
+                    continue
+                due = await self._next_due(lanes)
+            except Exception:  # e.g. the database is busy: try again shortly
                 log.exception("job_worker_error")
-                worked = False
-            if not worked:
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self._wake.wait(), POLL_SECONDS)
+                await asyncio.sleep(RETRY_SECONDS)
+                continue
+            now: datetime = self.state.now()
+            seconds = IDLE_SECONDS if due is None else (due - now).total_seconds()
+            await _sleep(wake, min(max(seconds, 0.0), IDLE_SECONDS))
+
+    async def _next_due(self, lanes: frozenset[Lane]) -> datetime | None:
+        """When the next job of these lanes becomes due: the earliest later `run_after` of a
+        pending job or end of a running job's lease. None when there is no such job. A job held
+        back only by others running (`_behind`, `_full`, the bulk slots) is due when one of them
+        ends, which wakes the workers."""
+        now: datetime = self.state.now()
+        later_run = (
+            select(func.min(CoreJob.run_after))
+            .where(CoreJob.status == "pending", CoreJob.run_after > now, _in_lanes(lanes))
+            .scalar_subquery()
+        )
+        lease_end = (
+            select(func.min(CoreJob.lease_expires_at))
+            .where(CoreJob.status == "running", CoreJob.lease_expires_at > now, _in_lanes(lanes))
+            .scalar_subquery()
+        )
+        async with self.state.session_factory() as db:
+            row = (await db.execute(select(later_run, lease_end))).one()
+        times = [t for t in row if t is not None]
+        return min(times) if times else None
 
     async def _schedule(self, task: PeriodicTask) -> None:
         wait = task.first_after or task.every
@@ -761,7 +812,7 @@ class JobRunner:
 
     async def run_one(self, lanes: frozenset[Lane] = FOREGROUND) -> bool:
         """Runs one due job of these lanes; False when there is none."""
-        # A bulk slot is taken before claiming (no await in between), so two workers polling at
+        # A bulk slot is taken before claiming (no await in between), so two workers looking at
         # once cannot both start a bulk job; it is given back when the job is not one.
         held = "bulk" in lanes and self._bulk_running < self.bulk
         if held:
@@ -775,6 +826,8 @@ class JobRunner:
             if job is None:
                 return False
             await self._execute(job)
+            # Its end may let others of its lanes start (`_behind`, `_full`, a bulk slot).
+            self.wake(frozenset({_lane(job.kind)}))
             return True
         finally:
             if held:
@@ -792,8 +845,8 @@ class JobRunner:
             not_(_full(now)),
         )
         async with self.state.session_factory() as db:
-            # Most polls find nothing: check with a read first, so an idle worker does not take
-            # SQLite's write lock every POLL_SECONDS.
+            # Most looks find nothing: check with a read first, so a worker that finds nothing
+            # does not take SQLite's write lock.
             if await db.scalar(select(CoreJob.id).where(due).limit(1)) is None:
                 return None
             ending = (
@@ -801,7 +854,7 @@ class JobRunner:
             ).all()
         for job_id, user_id in ending:
             await self._end_lapsed(job_id, user_id, now)
-        # One that could not be ended (its `on_failure` failed) is left for the next poll.
+        # One that could not be ended (its `on_failure` failed) is left for the next look.
         due = and_(due, not_(and_(lapsed, _GIVE_UP)))
         job: CoreJob | None = None
         # The job is chosen with reads, outside SQLite's write lock; taking it only checks it is
@@ -839,7 +892,7 @@ class JobRunner:
 
     async def _end_lapsed(self, job_id: str, user_id: str, now: datetime) -> None:
         """End a job whose worker died: cancelled if asked, else failed. Its `on_failure` runs in
-        the same transaction; if that fails, the job stays as it was and the next poll retries."""
+        the same transaction; if that fails, the job stays as it was and the next look retries."""
         try:
             async with system_ctx(self.state, user_id) as ctx:
                 key = await ctx.db.scalar(select(CoreJob.dedupe_key).where(CoreJob.id == job_id))

@@ -19,7 +19,7 @@ from icalendar import Calendar
 
 from semestra.core.jobs import run_periodic
 from semestra.modules.caldav.store import course_for_title
-from semestra.modules.caldav.vtodo import TaskState, render
+from semestra.modules.caldav.vtodo import OWNED, TaskState, render
 from semestra.testing import TEST_ORIGIN, Clock, MakeUser, UserHandle
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
@@ -786,3 +786,54 @@ def test_text_kept_before_location_was_owned_takes_the_task_location():
 
     assert location_of("BA1160") == ["BA1160"]
     assert location_of(None) == []
+
+
+async def test_every_owned_property_moves_the_etag(
+    app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None
+):
+    """ETags are hashed from what the text is made of, not from the text (M05 §11): every change
+    to a property Semestra writes must still reach the device as a new ETag, for the member and
+    for its list's ctag."""
+    s = await setup(client)
+    pid = s["program"]
+    task = await call(
+        client,
+        "POST",
+        f"/programs/{pid}/tasks",
+        json={"title": "Lab report", "due_date": "2026-01-20", "due_time": "17:00"},
+    )
+    device = await connect(app, client, pid)
+    inbox = (await device.lists())["Inbox"]["href"]
+    href = f"{inbox}{task['id']}.ics"
+    # Task changes and the properties `vtodo` rewrites for them.
+    changes: list[tuple[set[str], str, dict[str, Any]]] = [
+        ({"SUMMARY"}, "PATCH", {"title": "Lab report 2"}),
+        ({"DESCRIPTION"}, "PATCH", {"notes": "Section 3"}),
+        ({"LOCATION"}, "PATCH", {"location": "BA1200"}),
+        ({"DUE"}, "PATCH", {"due_time": "18:00"}),
+        ({"PRIORITY"}, "PATCH", {"priority": "low"}),
+        ({"STATUS", "COMPLETED", "PERCENT-COMPLETE"}, "complete", {"completed": True}),
+        ({"STATUS", "COMPLETED", "PERCENT-COMPLETE"}, "complete", {"completed": False}),
+        ({"DTSTART", "RRULE"}, "PATCH", {"repeat": {"frequency": "weekly", "interval": 1}}),
+        # Any change stamps the text; a flag is not in it otherwise.
+        ({"DTSTAMP", "LAST-MODIFIED"}, "PATCH", {"flagged": True}),
+    ]
+    assert set().union(*(props for props, _, _ in changes)) == set(OWNED)
+
+    async def read() -> tuple[str, bytes, str]:
+        r = await device.request("GET", href)
+        assert r.status_code == 200, r.text
+        return r.headers["etag"], r.content, (await device.lists())["Inbox"]["ctag"]
+
+    before = await read()
+    assert await read() == before
+    for prop, how, body in changes:
+        if how == "complete":
+            await call(client, "POST", f"/tasks/{task['id']}:complete", json=body)
+        else:
+            await call(client, "PATCH", f"/tasks/{task['id']}", json=body)
+        after = await read()
+        assert after[1] != before[1], prop
+        assert after[0] != before[0], prop
+        assert after[2] != before[2], prop
+        before = after

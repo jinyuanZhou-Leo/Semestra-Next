@@ -273,3 +273,30 @@ async def test_opening_a_program_reads_at_most_a_round_of_calendars(
     assert len([c for c in fake.calls if c[0] == "calendar_events"]) == 1
     status = await api.call("GET", f"/programs/{program_id}/lms/sync")
     assert status["calendar_waiting"] == 1
+
+
+async def test_the_subscription_feed_follows_the_kept_events(api: Api, fake: FakeProvider):
+    """The feed's ETag is read from the stored rows (M04 §4): a sync that changed nothing keeps
+    it, a changed event or a course leaving sync changes it."""
+    program_id, _, course_b = await _two_courses(api)
+    fake.events = [event("e1", "101", "Review session"), event("e2", "102", "Tutorial")]
+    await api.sync(program_id)
+    feed = await api.call(
+        "POST", f"/programs/{program_id}/calendar-feed", json={"sources": ["lms"]}
+    )
+    path = feed["url"].removeprefix("https://test")
+
+    async def etag() -> str:
+        r = await api.client.get(path)
+        assert r.status_code == 200
+        return r.headers["etag"]
+
+    first = await etag()
+    await api.sync(program_id)
+    assert (await api.client.get(path, headers={"If-None-Match": first})).status_code == 304
+    fake.events = [event("e1", "101", "Review session (moved)"), event("e2", "102", "Tutorial")]
+    await api.sync(program_id)
+    second = await etag()
+    assert second != first
+    await api.call("PATCH", f"/courses/{course_b}/lms-link", json={"sync_enabled": False})
+    assert await etag() != second

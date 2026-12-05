@@ -58,7 +58,7 @@ const RANGE_TITLES: Record<UsageRange, () => string> = {
   '1': m.ai_usage_range_today,
   '7': () => m.ai_usage_range_days({ days: 7 }),
   '30': () => m.ai_usage_range_days({ days: 30 }),
-  all: m.ai_usage_range_all,
+  all: m.ai_usage_range_kept,
 }
 
 /**
