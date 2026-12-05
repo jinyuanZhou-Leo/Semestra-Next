@@ -296,7 +296,8 @@ async def request_read(
 ) -> None:
     """The one way into `pending`: the item's text is to be read. Whether it is read now:
 
-    - the user asked: always, in the user's queue (`files.process`), ahead of synced files;
+    - the user asked: always, in the user's queue (`files.process`), ahead of synced files,
+      and afresh (`ProcessPayload.fresh`);
     - an upload or its source: as the course's `auto_index` says (else `none`, read when asked);
       a source's in the queue behind it (`files.process_synced`);
     - a backup restore: what was read when the backup was made is read again, the rest as
@@ -327,6 +328,18 @@ async def request_read(
     synced = by in ("source", "upgrade") or (by == "restore" and content.follows_source(row))
     kind = PROCESS_KINDS[1] if synced else PROCESS_KINDS[0]
     key = process_key(row)
+    fresh = by == "user"
+    if not fresh:
+        # A reading the user asked for that waits for the running one (`next_payload`) stays
+        # fresh: a read that happens on its own meanwhile asks for the same reading again.
+        running = await ctx.db.scalar(
+            select(CoreJob).where(
+                CoreJob.user_id == ctx.user_id,
+                CoreJob.dedupe_key == key,
+                CoreJob.status == "running",
+            )
+        )
+        fresh = running is not None and bool((running.next_payload or {}).get("fresh"))
     stale = [
         job.id
         for job in await ctx.db.scalars(
@@ -337,11 +350,13 @@ async def request_read(
                 CoreJob.status == "pending",
             )
         )
-        if job.dedupe_key != key or (job.kind != kind and kind == PROCESS_KINDS[0])
+        if job.dedupe_key != key
+        or (job.kind != kind and kind == PROCESS_KINDS[0])
+        or (fresh and not job.payload.get("fresh"))
     ]
     await withdraw(ctx, stale)
     await ctx.db.flush()
-    payload = ProcessPayload(item_id=row.id, version=content.version(row))
+    payload = ProcessPayload(item_id=row.id, version=content.version(row), fresh=fresh)
     await enqueue(ctx, kind, payload, dedupe_key=key, again=True)
 
 

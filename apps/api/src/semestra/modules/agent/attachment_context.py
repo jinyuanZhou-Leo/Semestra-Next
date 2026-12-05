@@ -119,11 +119,12 @@ async def _document(
     if att.doc_kind is None or att.parse_error:
         code = att.parse_error or "agent.attachment_not_read"
         return [f"{manifest(att)}\n{_unreadable(code)}"], 0
-    rows = await attachments.pages(ctx, att.id)
-    chars = sum(len(r.markdown) for r in rows)
-    head = manifest(att, chars=chars)
+    # A large document is never given whole: only the pages it can show are read.
+    whole = att.char_count <= FULL_TEXT_CHARS
+    rows = await attachments.pages(ctx, att.id, 1, None if whole else PREVIEW_PAGES)
+    head = manifest(att, chars=att.char_count)
     texts = [_page_text(r) for r in rows]
-    if chars <= FULL_TEXT_CHARS and sum(map(len, texts)) <= budget:
+    if whole and sum(map(len, texts)) <= budget:
         shown = len(rows)
     elif sum(map(len, texts[:PREVIEW_PAGES])) <= budget:
         shown = min(PREVIEW_PAGES, len(rows))
@@ -131,8 +132,8 @@ async def _document(
         shown = 0
     text = "\n\n".join(texts[:shown])
     content: list[UserContent] = [f"{head}\n{wrap_untrusted(text, att.name)}" if shown else head]
-    if shown < len(rows):
-        content += _outline_and_hint(att, rows, shown)
+    if shown < (att.page_count or 0):
+        content += _outline_and_hint(att, shown)
     content += await _scanned(ctx, att, rows[:shown], vision=vision)
     return content, len(text)
 
@@ -146,15 +147,13 @@ def _page_text(row: AgentAttachmentPage) -> str:
     return f"--- page {row.page_no} ---\n{body}"
 
 
-def _outline_and_hint(
-    att: AgentAttachment, rows: list[AgentAttachmentPage], shown_pages: int
-) -> list[str]:
-    """The outline's headings are the document's own words: wrapped as untrusted, apart from
-    the instructions around them."""
-    entries = attachments.outline(rows)
+def _outline_and_hint(att: AgentAttachment, shown_pages: int) -> list[str]:
+    """The stored outline (`AgentAttachment.outline`). Its headings are the document's own words:
+    wrapped as untrusted, apart from the instructions around them."""
+    entries = att.outline
     lines = [
-        f"{'  ' * (level - 1)}- {title[:120]} (p. {page})"
-        for level, page, title in entries[:OUTLINE_MAX]
+        f"{'  ' * (e['level'] - 1)}- {e['title'][:120]} (p. {e['page']})"
+        for e in entries[:OUTLINE_MAX]
     ]
     if len(entries) > OUTLINE_MAX:
         lines.append(f"- … {len(entries) - OUTLINE_MAX} more headings")

@@ -1,0 +1,94 @@
+"""Batch writes read what their items need once (backend perf plan §5.1): creating twice as many
+items in one request runs as many statements. Like `test_query_growth.py`, the check is on how
+the count grows, not on the count itself."""
+
+from collections.abc import Awaitable, Callable
+from datetime import date, timedelta
+from typing import Any
+
+from fastapi import FastAPI
+from httpx import AsyncClient
+
+from semestra.testing import Clock, MakeUser
+from tests.test_query_growth import Counter
+
+
+async def _call(client: AsyncClient, method: str, path: str, body: Any = None) -> Any:
+    response = await client.request(method, path, json=body)
+    assert response.is_success, f"{method} {path}: {response.status_code} {response.text}"
+    return response.json()
+
+
+async def _course(client: AsyncClient, today: date) -> tuple[str, str, str]:
+    program = await _call(
+        client, "POST", "/programs", {"name": "Engineering", "timezone": "America/Toronto"}
+    )
+    term = await _call(
+        client,
+        "POST",
+        f"/programs/{program['id']}/terms",
+        {
+            "name": "Winter",
+            "start_date": (today - timedelta(weeks=3)).isoformat(),
+            "end_date": (today + timedelta(weeks=10)).isoformat(),
+        },
+    )
+    term_id = term["term"]["id"]
+    course = await _call(
+        client,
+        "POST",
+        f"/programs/{program['id']}/courses",
+        {"code": "ECE201H1", "title": "Circuits", "term_ids": [term_id]},
+    )
+    return program["id"], term_id, course["id"]
+
+
+async def test_batch_creates_read_once(
+    app: FastAPI,
+    client: AsyncClient,
+    make_user: MakeUser,
+    login_as: Callable[[AsyncClient, Any], Awaitable[str]],
+    clock: Clock,
+) -> None:
+    await login_as(client, await make_user())
+    today = clock.now.date()
+    program_id, term_id, course_id = await _course(client, today)
+    counter = Counter(app)
+
+    async def events(n: int) -> int:
+        day = today + timedelta(days=3)
+        body = {
+            "events": [
+                {
+                    "title": f"Review {n}-{k}",
+                    "start_at": f"{day + timedelta(days=k % 7)}T10:00:00",
+                    "end_at": f"{day + timedelta(days=k % 7)}T11:00:00",
+                    "course_id": course_id,
+                    "term_id": term_id,
+                    "type_code": "TUT",
+                }
+                for k in range(n)
+            ]
+        }
+        with counter.counting():
+            await _call(client, "POST", f"/programs/{program_id}/events:batch", body)
+        return counter.n
+
+    async def assessments(n: int) -> int:
+        # Each gets a to-do (M05 §3), made in the same request.
+        body = {
+            "assessments": [
+                {
+                    "title": f"Quiz {n}-{k}",
+                    "weight": 1,
+                    "due_date": (today + timedelta(days=k)).isoformat(),
+                }
+                for k in range(n)
+            ]
+        }
+        with counter.counting():
+            await _call(client, "POST", f"/courses/{course_id}/assessments:batch", body)
+        return counter.n
+
+    assert await events(5) == await events(10)
+    assert await assessments(5) == await assessments(10)
