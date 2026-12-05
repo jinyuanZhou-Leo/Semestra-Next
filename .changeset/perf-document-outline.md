@@ -4,6 +4,6 @@
 
 <!-- area: sem -->
 <!-- en -->
-Sem answers a little sooner in conversations with long attached documents.
+Faster Sem replies in conversations with long attached documents.
 <!-- zh -->
-对话里附有长文档时，Sem 回答得更快一点。
+优化了附有长文档时 Sem 的回答速度。
