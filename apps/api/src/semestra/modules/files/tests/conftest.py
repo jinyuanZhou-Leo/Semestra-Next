@@ -438,7 +438,7 @@ async def sorting_model(
 ) -> respx.Route:
     """A Claude provider set up for the signed-in user; its answers fail until `model_sorts`."""
     monkeypatch.setattr(base, "RETRY_BASE_SECONDS", 0)
-    monkeypatch.setattr("pydantic_ai.models.anthropic._MAX_NON_STREAMING_TOKENS", 10**9)
+    monkeypatch.setattr("pydantic_ai.models.anthropic.MAX_NON_STREAMING_TOKENS", 10**9)
     models_ok(mock)
     r = await client.post(
         "/ai/providers",
