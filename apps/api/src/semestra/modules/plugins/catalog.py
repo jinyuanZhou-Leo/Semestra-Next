@@ -101,21 +101,13 @@ def registered_plugins() -> dict[str, PluginInfo]:
     return dict(_plugins)
 
 
-_capabilities: tuple[int, dict[str, list[str]]] = (-1, {})
-
-
-def capabilities_of(module_id: str) -> list[str]:
-    """The capabilities a plugin declares (`plugin_id=`), grouped once per registry version
-    rather than scanning every capability for each module."""
-    global _capabilities
-    generation, by_module = _capabilities
-    if generation != registry.generation:
-        by_module = {}
-        for cap in registry.list():
-            if cap.plugin_id is not None:
-                by_module.setdefault(cap.plugin_id, []).append(cap.name)
-        _capabilities = (registry.generation, by_module)
-    return list(by_module.get(module_id, []))
+def capabilities_by_module() -> dict[str, list[str]]:
+    """The capabilities each plugin declares (`plugin_id=`), from one pass over the registry."""
+    by_module: dict[str, list[str]] = {}
+    for cap in registry.list():
+        if cap.plugin_id is not None:
+            by_module.setdefault(cap.plugin_id, []).append(cap.name)
+    return by_module
 
 
 def message_key(module_id: str, suffix: str) -> str:

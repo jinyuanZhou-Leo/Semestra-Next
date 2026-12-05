@@ -83,6 +83,7 @@ async def require_installed(ctx: Ctx, plugin_id: str) -> None:
 
 async def list_catalog(ctx: Ctx) -> PluginCatalog:
     installs = await _installations(ctx)
+    capabilities = catalog.capabilities_by_module()
     items: list[PluginOut] = []
     for m in catalog.modules():
         info = m.info
@@ -102,7 +103,7 @@ async def list_catalog(ctx: Ctx) -> PluginCatalog:
                 provides=PluginProvides(
                     pages=[p.id for p in m.pages],
                     cards=[c.id for c in m.cards],
-                    capabilities=catalog.capabilities_of(m.id),
+                    capabilities=capabilities.get(m.id, []),
                 ),
             )
         )
