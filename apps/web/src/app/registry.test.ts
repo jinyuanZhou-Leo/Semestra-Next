@@ -2,13 +2,7 @@ import { lazy } from 'react'
 import { expect, test, vi } from 'vitest'
 import { layoutsBoardGetOptions, pluginsCatalogListOptions } from '@semestra/api-client/react-query'
 import { QueryClient } from '@tanstack/react-query'
-import {
-  builtInModules,
-  installedModules,
-  mergeInvalidations,
-  preloadPage,
-  preloadProgramRoute,
-} from './registry'
+import { builtInModules, installedModules, preloadPage, preloadProgramRoute } from './registry'
 import { PHONE_QUERY } from './mobile/phone'
 import { preloadable } from './extensions'
 import type { ModuleManifest } from './extensions'
@@ -198,19 +192,6 @@ test('preloadPage waits until the page code has loaded', async () => {
   finish()
   await loading
   expect(done).toBe(true)
-})
-
-test("a module skipping its own echo still leaves other modules' refetches", () => {
-  const modules = [
-    {
-      id: 'a',
-      realtimeInvalidations: { 'a.changed': ['aGet'] },
-      realtimeSkipOwn: ['a.changed'],
-    },
-    { id: 'b', realtimeInvalidations: { 'a.changed': ['bGet'] } },
-  ] as unknown as ModuleManifest[]
-  expect(mergeInvalidations(modules)).toEqual({ 'a.changed': ['aGet', 'bGet'] })
-  expect(mergeInvalidations(modules, { own: true })).toEqual({ 'a.changed': ['bGet'] })
 })
 
 test('a route of its own loads its desktop page on a computer and only its phone tab on a phone', async () => {

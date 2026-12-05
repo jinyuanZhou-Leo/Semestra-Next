@@ -148,6 +148,36 @@ async def test_events_carry_the_tab_that_caused_them(
         await client.patch(url, json=body)
         await client.patch(url, json=body, headers={"X-Semestra-Client": "not a tab id!"})
     assert [m.get("origin") for m in mine] == ["tab-1", None, None]
+    assert mine[0]["origin_module"] == "settings"
+
+
+async def test_every_event_of_a_request_names_the_module_whose_capability_it_called(
+    app: FastAPI, make_user: MakeUser
+):
+    """Whatever its name: a schedule write's `calendar.changed` is a schedule echo, which the
+    tab may skip; a request without a module (agent, custom route) gives no origin."""
+    user = await make_user()
+    with collect_events(app, user.id) as mine:
+        async with system_ctx(app.state, user.id) as ctx:
+            ctx.client_id, ctx.origin_module = "tab-1", "schedule"
+            await events.publish(ctx, "schedule.event.updated", {})
+            await events.publish(ctx, "calendar.changed", {})
+            await ctx.db.commit()
+        await run_after_commit(ctx)
+        async with system_ctx(app.state, user.id) as ctx:
+            ctx.client_id = "tab-1"
+            await events.publish(ctx, "calendar.changed", {"n": 2})
+            await ctx.db.commit()
+        await run_after_commit(ctx)
+        await drain(app.state)
+    # Two transactions dispatch side by side: compare without their order.
+    assert sorted(
+        (m["type"], m.get("origin") or "", m.get("origin_module") or "") for m in mine
+    ) == [
+        ("calendar.changed", "", ""),
+        ("calendar.changed", "tab-1", "schedule"),
+        ("schedule.event.updated", "tab-1", "schedule"),
+    ]
 
 
 async def test_events_stream_requires_login(client: AsyncClient):

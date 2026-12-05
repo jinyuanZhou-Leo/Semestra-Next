@@ -85,10 +85,11 @@ class Ctx:
     # output); permission rules use `delegated`, which a token has on every route.
     surface: str = "http"
     # The browser tab that sent the request (`X-Semestra-Client`), and the module of the
-    # capability it called over HTTP (set by the generated route). Only that module's own events
-    # carry the tab as `origin`: the tab refreshed what its mutation changed and may skip their
-    # echo, but not the events of other modules (a task created by the gradebook) or of a custom
-    # route or the agent, whose results it did not see (M00 §4.7).
+    # capability it called over HTTP (set by the generated route). Every event of that request
+    # carries both (`origin`, `origin_module`): the tab skips only the echoes its module listed
+    # in `realtimeSkipOwn`, whatever the event's name (`calendar.changed` from a schedule write),
+    # and nothing a request of another module caused (a task created by the gradebook). Custom
+    # routes and the agent set no module, so their events carry no origin (M00 §4.7).
     client_id: str | None = None
     origin_module: str | None = None
     # Values worked out once per request (e.g. the installed plugins); whoever changes the

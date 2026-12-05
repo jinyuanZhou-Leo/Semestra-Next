@@ -395,9 +395,12 @@ def job_handler(
 
 def _event(job: CoreJob) -> Event:
     waiting = _waiting_now(job.id) if job.status == "running" else None
+    handler = _handlers.get(job.kind)
     data = {
         "job_id": job.id,
         "kind": job.kind,
+        # Whether `core.job.list` shows it: a tab only looks for a listed job in that list.
+        "listed": handler.listed if handler else True,
         "status": job.status,
         "progress": job.progress,
         "step": job.step,
