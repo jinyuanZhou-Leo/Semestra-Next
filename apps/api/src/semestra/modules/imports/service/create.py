@@ -26,7 +26,7 @@ from semestra.modules.imports.schemas import (
     SessionCreateInput,
     SessionTarget,
 )
-from semestra.modules.imports.service.context import build_context, revalidate, term_dates_of
+from semestra.modules.imports.service.context import build_context, revalidate, terms_dates
 from semestra.modules.imports.service.rows import (
     AGENT_PAGE,
     detail,
@@ -227,10 +227,7 @@ async def retry(ctx: Ctx, session_id: str) -> ImportSessionDetail:
 async def _ics_items(ctx: Ctx, row: ImportsSession, uploads: Sequence[ImportsUpload]) -> None:
     program = await academics.get_program_row(ctx, row.program_id)
     context = await build_context(ctx, row)
-    program_terms = {
-        t.id: await term_dates_of(ctx, t)
-        for t in await academics.program_terms(ctx, row.program_id)
-    }
+    program_terms = await terms_dates(ctx, await academics.program_terms(ctx, row.program_id))
     terms = build.ics_terms(context, program_terms)
     if not terms:
         raise AppError("import.term_unresolved", 422)

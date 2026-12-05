@@ -67,6 +67,8 @@ def assessment_out(row: models.GradingAssessment, tz: str) -> Assessment:
 async def assessment_rows(
     ctx: Ctx, course_ids: Sequence[str]
 ) -> dict[str, list[models.GradingAssessment]]:
+    """The ctx user's assessments of these courses, by course in gradebook order, in one query
+    (also for other modules: M08 checks an import's titles and weights against them)."""
     out: dict[str, list[models.GradingAssessment]] = defaultdict(list)
     if not course_ids:
         return out
@@ -94,13 +96,6 @@ async def scored_counts(ctx: Ctx, course_ids: Sequence[str]) -> dict[str, tuple[
         scored = sum(1 for r in kept if r.score_percentage is not None)
         out[course_id] = (scored, len(kept) - scored)
     return out
-
-
-async def counted_weights(ctx: Ctx, course_ids: Sequence[str]) -> dict[str, list[float]]:
-    """Per course, the weights of its counted (not dropped) assessments: what an import adds to
-    is checked against them (M08 shows the total on the course)."""
-    rows = await assessment_rows(ctx, course_ids)
-    return {cid: [r.weight for r in found if not r.dropped] for cid, found in rows.items()}
 
 
 async def find_assessment_rows(

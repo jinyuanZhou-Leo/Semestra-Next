@@ -8,9 +8,9 @@ result, gradebook, what-if) and `summaries` (term, Program and course summaries)
 
 from semestra.modules.grading.service.assessments import (
     AssessmentSnapshot,
+    assessment_rows,
     assessment_snapshots,
     category_keys,
-    counted_weights,
     create_assessments,
     delete_assessment,
     delete_assessments,
@@ -61,9 +61,9 @@ from semestra.modules.grading.service.summaries import (
 
 __all__ = [
     "AssessmentSnapshot",
+    "assessment_rows",
     "assessment_snapshots",
     "category_keys",
-    "counted_weights",
     "course_categories",
     "course_grades",
     "create_assessments",

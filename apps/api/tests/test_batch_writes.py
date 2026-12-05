@@ -9,6 +9,8 @@ from typing import Any
 from fastapi import FastAPI
 from httpx import AsyncClient
 
+from semestra.core.capability import registry
+from semestra.core.context import system_ctx
 from semestra.testing import Clock, MakeUser
 from tests.test_query_growth import Counter
 
@@ -132,3 +134,69 @@ async def test_import_commit_writes_items_together(
         return counter.n
 
     assert await commit(5) == await commit(10)
+
+
+async def test_import_review_edit_reads_courses_once(
+    app: FastAPI,
+    client: AsyncClient,
+    make_user: MakeUser,
+    login_as: Callable[[AsyncClient, Any], Awaitable[str]],
+    clock: Clock,
+) -> None:
+    """Editing one item of an import checks the whole session again (M08 §4) with what it needs
+    of every course read at once: a session over twice as many courses runs as many
+    statements."""
+    user = await make_user()
+    await login_as(client, user)
+    today = clock.now.date()
+    program_id, term_id, _ = await _course(client, today)
+    counter = Counter(app)
+
+    async def edit(n: int) -> int:
+        items: list[dict[str, Any]] = []
+        for k in range(n):
+            course = await _call(
+                client,
+                "POST",
+                f"/programs/{program_id}/courses",
+                {"code": f"MAT{n}{k:02d}H1", "title": f"Course {n}-{k}", "term_ids": [term_id]},
+            )
+            await _call(
+                client,
+                "POST",
+                f"/courses/{course['id']}/assessments",
+                {"title": "Midterm", "weight": 30},
+            )
+            items.append(
+                {"type": "assessment", "data": {"course_ref": f"course:{course['id']}",
+                                                 "title": "Final", "weight": 40}}
+            )  # fmt: skip
+        async with system_ctx(app.state, user.id) as ctx:
+            ctx.actor = "agent"
+            session = await registry.invoke(
+                ctx,
+                "imports.session.create",
+                {"program_id": program_id, "source_kind": "agent",
+                 "target": {"kind": "term", "term_id": term_id}},
+                "agent",
+            )  # fmt: skip
+            assert isinstance(session, dict)
+            added = await registry.invoke(
+                ctx,
+                "imports.item.add_many",
+                {"session_id": session["id"], "ready": True, "items": items},
+                "agent",
+            )
+            await ctx.db.commit()
+        assert isinstance(added, dict)
+        item_id = added["items"][0]["id"]
+        with counter.counting():
+            await _call(
+                client,
+                "PATCH",
+                f"/imports/{session['id']}/items/{item_id}",
+                {"data": {"weight": 45}},
+            )
+        return counter.n
+
+    assert await edit(2) == await edit(4)
