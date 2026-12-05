@@ -11,9 +11,9 @@
   failed, not cancelled), with the last such request's payload.
 * Workers are asyncio tasks in the API process. A claimed job holds a lease that a heartbeat
   renews; if the process dies the lease runs out and another worker retries the job.
-* Idle workers do not poll: one per set of lanes sleeps until `enqueue` or the end of a job
-  wakes it, or until the next job's time (a later `run_after`, a lease that ends), and at most
-  `IDLE_SECONDS`; the others wait for it.
+* Idle workers do not poll: each sleeps until `enqueue` or the end of a job in its lanes wakes
+  it, or until the next job's time (a later `run_after`, a lease that ends), at most
+  `IDLE_SECONDS`.
 * An `AppError` from a handler fails the job at once (the input is wrong, retrying will not
   help). Any other exception is retried with exponential backoff up to `max_attempts`.
 * `on_failure=fn` (`async def fn(ctx, payload, job)`) runs once when the job ends `failed` or
@@ -97,7 +97,7 @@ TERMINAL: tuple[JobStatus, ...] = ("succeeded", "failed", "cancelled")
 LEASE_SECONDS = 60
 # The longest an idle worker sleeps without looking at the queue: only a safety net (a job
 # queued by another process, a clock that jumped), as it otherwise sleeps until it is woken or
-# the next job is due (`JobRunner._idle`).
+# the next job is due (`JobRunner._work`).
 IDLE_SECONDS = 60.0
 # How long a worker waits after the queue could not be read (e.g. the database is busy).
 RETRY_SECONDS = 2.0
@@ -508,7 +508,7 @@ async def enqueue(
     async def _wake() -> None:
         runner: JobRunner | None = getattr(state, "jobs", None)
         if runner is not None:
-            runner.wake()
+            runner.wake(frozenset({_lane(kind)}))
 
     ctx.after_commit.append(_wake)
     return job
@@ -710,18 +710,6 @@ async def _sleep(wake: asyncio.Event, seconds: float) -> None:
         await asyncio.wait_for(wake.wait(), seconds)
 
 
-@dataclass
-class _Idle:
-    """The idle workers of one set of lanes: the one `watching` sleeps until a job may be due;
-    the others wait on `watched` until it wakes."""
-
-    wake: asyncio.Event = field(default_factory=asyncio.Event)
-    watched: asyncio.Condition = field(default_factory=asyncio.Condition)
-    watching: bool = False
-    # How many times `wake` was called: a worker that looked while it changed looks again.
-    calls: int = 0
-
-
 class JobRunner:
     """Workers and the periodic scheduler for one process (`app.state.jobs`)."""
 
@@ -738,7 +726,8 @@ class JobRunner:
         # queue of them never delays the others, however few workers those have.
         self.background = max(1, background)
         self.owner = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
-        self._idle = {lanes: _Idle() for lanes in (FOREGROUND, BACKGROUND)}
+        # Each worker's own wake-up call, by the lanes it runs.
+        self._wakes: list[tuple[frozenset[Lane], asyncio.Event]] = []
         self._tasks: list[asyncio.Task[None]] = []
 
     @property
@@ -760,10 +749,9 @@ class JobRunner:
 
     def wake(self, lanes: frozenset[Lane] = LANES) -> None:
         """Something in these lanes may have become due: their idle workers look again."""
-        for group, idle in self._idle.items():
-            if group & lanes:
-                idle.calls += 1
-                idle.wake.set()
+        for worker_lanes, wake in self._wakes:
+            if worker_lanes & lanes:
+                wake.set()
 
     async def run_until_idle(self) -> None:
         """Run due jobs of every lane one by one until none is left (tests, CLI)."""
@@ -771,49 +759,25 @@ class JobRunner:
             pass
 
     async def _work(self, lanes: frozenset[Lane]) -> None:
-        """One worker: runs due jobs of its lanes while there are any. When there is none, the
-        first idle worker of these lanes watches the queue (`_watch`) and the others wait for
-        it, so an idle server makes one query per wake or due time, not one per worker per
-        second."""
-        idle = self._idle[lanes]
+        """One worker: runs due jobs of its lanes while there are any, then sleeps until it is
+        woken (`wake`: a job was queued or one ended) or the next job's time comes (a later
+        `run_after`, a lease that ends), at most `IDLE_SECONDS`. Its wake-up call is cleared
+        before it looks, so one that comes while it looks is not lost."""
+        wake = asyncio.Event()
+        self._wakes.append((lanes, wake))
         while True:
-            seen = idle.calls
+            wake.clear()
             try:
                 if await self.run_one(lanes):
                     continue
+                due = await self._next_due(lanes)
             except Exception:  # e.g. the database is busy: try again shortly
                 log.exception("job_worker_error")
                 await asyncio.sleep(RETRY_SECONDS)
                 continue
-            if idle.calls != seen:
-                continue  # woken while it looked: look again
-            if idle.watching:
-                async with idle.watched:
-                    await idle.watched.wait()
-                continue
-            idle.watching = True
-            try:
-                await self._watch(lanes, idle, seen)
-            except Exception:
-                log.exception("job_worker_error")
-                await asyncio.sleep(RETRY_SECONDS)
-            finally:
-                idle.watching = False
-                # The others look again too: there may be more than one job to run.
-                async with idle.watched:
-                    idle.watched.notify_all()
-
-    async def _watch(self, lanes: frozenset[Lane], idle: _Idle, seen: int) -> None:
-        """Sleeps until these lanes may have a due job: woken (`wake`: a job was queued or one
-        ended) or the next one's time came (a later `run_after`, a lease that lapses); at most
-        `IDLE_SECONDS`."""
-        due = await self._next_due(lanes)
-        now: datetime = self.state.now()
-        seconds = IDLE_SECONDS if due is None else (due - now).total_seconds()
-        if idle.calls != seen:
-            return  # woken while it read the next due time
-        idle.wake.clear()
-        await _sleep(idle.wake, min(max(seconds, 0.0), IDLE_SECONDS))
+            now: datetime = self.state.now()
+            seconds = IDLE_SECONDS if due is None else (due - now).total_seconds()
+            await _sleep(wake, min(max(seconds, 0.0), IDLE_SECONDS))
 
     async def _next_due(self, lanes: frozenset[Lane]) -> datetime | None:
         """When the next job of these lanes becomes due: the earliest later `run_after` of a

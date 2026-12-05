@@ -328,7 +328,9 @@ async def test_worker_runs_jobs_in_the_background(
 
 class FakeSleep:
     """Stands in for an idle worker's sleep: a sleep shorter than `IDLE_SECONDS` moves the frozen
-    clock on by its length and returns; the safety net's sleep only ends when woken."""
+    clock on by its length and returns (a worker reads the clock just before it sleeps, so
+    workers sleeping until the same moment move it there once); the safety net's sleep only ends
+    when woken."""
 
     def __init__(self, clock: Clock) -> None:
         self.clock = clock
@@ -373,13 +375,12 @@ async def test_idle_workers_sleep_until_the_next_job_is_due(
         await until(succeeded)
 
         async def settled() -> bool:
-            return sleep.sleeping == 2
+            return sleep.sleeping == 4  # every worker, until woken
 
-        # One worker of each set of lanes watches the queue, the other two wait for it.
         await until(settled)
     finally:
         await runner.stop()
-    assert sleep.slept.count(10.0) == 1  # the backoff, slept once by one worker
+    assert 10.0 in sleep.slept  # the backoff
     assert clock.now == began + timedelta(seconds=10)
 
 
@@ -402,7 +403,7 @@ async def test_idle_workers_wake_when_a_lease_ends(
         await until(retried)
     finally:
         await runner.stop()
-    assert sleep.slept.count(40.0) == 1
+    assert 40.0 in sleep.slept
     assert (await get(app, job_id)).attempts == 2
 
 
