@@ -800,6 +800,37 @@ async def test_reading_a_file_again_reuses_vectors_of_unchanged_chunks(fx: Fx, f
     assert embedded() == first
 
 
+async def test_a_fresh_reading_asked_for_while_one_runs_stays_fresh(fx: Fx):
+    from sqlalchemy import select, update
+
+    from semestra.core.context import system_ctx
+    from semestra.core.jobs import CoreJob
+    from semestra.modules.files import service
+
+    item = await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
+
+    async def request(by: service.Reader) -> None:
+        async with system_ctx(fx.app.state, fx.user.id) as ctx:
+            await service.request_read(ctx, await service.get_item(ctx, item["id"]), by)
+            await ctx.db.commit()
+
+    await request("user")
+    async with fx.app.state.session_factory() as db:  # its worker has taken it
+        await db.execute(
+            update(CoreJob).where(CoreJob.subject_id == item["id"]).values(status="running")
+        )
+        await db.commit()
+    await request("user")  # asked again while it runs: it runs once more, afresh
+    await request("upgrade")  # a read on its own meanwhile does not make that one lesser
+    async with fx.app.state.session_factory() as db:
+        job = await db.scalar(
+            select(CoreJob).where(CoreJob.subject_id == item["id"], CoreJob.dedupe_key.is_not(None))
+        )
+    assert job is not None
+    assert job.next_payload is not None
+    assert job.next_payload["fresh"] is True
+
+
 async def test_semantic_search_within_files_and_repeated_queries(
     fx: Fx, fake_ai: FakeAi, monkeypatch: pytest.MonkeyPatch
 ):
