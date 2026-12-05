@@ -3820,6 +3820,7 @@ export const Body_accountAvatarUploadSchema = {
     properties: {
         file: {
             type: 'string',
+            format: 'binary',
             contentMediaType: 'application/octet-stream',
             title: 'File'
         }
@@ -3839,6 +3840,7 @@ export const Body_agentAttachmentUploadSchema = {
         },
         file: {
             type: 'string',
+            format: 'binary',
             contentMediaType: 'application/octet-stream',
             title: 'File'
         }
@@ -3856,6 +3858,7 @@ export const Body_filesUploadSchema = {
         files: {
             items: {
                 type: 'string',
+                format: 'binary',
                 contentMediaType: 'application/octet-stream'
             },
             type: 'array',
@@ -3886,6 +3889,7 @@ export const Body_importsUploadCreateSchema = {
     properties: {
         file: {
             type: 'string',
+            format: 'binary',
             contentMediaType: 'application/octet-stream',
             title: 'File'
         }
@@ -3901,6 +3905,7 @@ export const Body_portabilityImportUploadSchema = {
     properties: {
         file: {
             type: 'string',
+            format: 'binary',
             contentMediaType: 'application/octet-stream',
             title: 'File'
         }
