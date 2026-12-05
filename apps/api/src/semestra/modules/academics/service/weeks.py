@@ -23,7 +23,7 @@ from semestra.modules.settings import service as settings_service
 
 async def week_start(ctx: Ctx) -> rules.WeekStart:
     """The user's first day of the week; 0 follows the language (zh: Monday, en: Sunday)."""
-    prefs = await settings_service.get_preferences(ctx)
+    prefs = await ctx.run(settings_service.get_preferences)
     if prefs.week_start in (1, 7):
         return prefs.week_start  # pyright: ignore[reportReturnType]
     return 1 if (prefs.locale or ctx.locale).startswith("zh") else 7

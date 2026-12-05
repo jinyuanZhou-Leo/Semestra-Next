@@ -206,7 +206,7 @@ def pick(found: list[Fact], worded: list[dict[str, str | None]], scope: _Scope) 
 
 
 async def _ai_on(ctx: Ctx) -> bool:
-    resolved = await settings_service.get_values(ctx, "assistant", "account", None)
+    resolved = await ctx.run(settings_service.get_values, "assistant", "account", None)
     if not AssistantSettings.model_validate(resolved.values).ai_suggestions:
         return False
     return await ai.available(ctx, "title")

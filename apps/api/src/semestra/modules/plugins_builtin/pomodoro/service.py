@@ -80,7 +80,7 @@ async def record(ctx: Ctx, inp: SessionRecordInput) -> SessionRecorded:
 async def _timezone(ctx: Ctx, program_id: str | None) -> str:
     """The zone that defines days: the given Program, else the active or first one, else UTC."""
     if program_id is None:
-        program_id = (await settings_service.get_preferences(ctx)).active_program_id
+        program_id = (await ctx.run(settings_service.get_preferences)).active_program_id
     if program_id is not None:
         try:
             return (await academics.get_program_row(ctx, program_id)).timezone

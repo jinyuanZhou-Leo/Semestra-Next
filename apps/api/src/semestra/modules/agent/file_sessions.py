@@ -15,4 +15,4 @@ UI_STATE_PREFIX = "assistant.file_session."
 async def on_files_deleted(ctx: Ctx, event: Event) -> None:
     if event.user_id:
         keys = [f"{UI_STATE_PREFIX}{item_id}" for item_id in event.data["item_ids"]]
-        await settings.forget_ui_state(ctx, event.user_id, keys)
+        await ctx.run(settings.forget_ui_state, event.user_id, keys)

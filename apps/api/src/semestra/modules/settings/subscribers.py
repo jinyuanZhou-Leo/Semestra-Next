@@ -1,6 +1,6 @@
 """Cleanup driven by other modules' events (M11 §3)."""
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.events import Event, events
 from semestra.modules.settings import service
 
@@ -12,27 +12,27 @@ def _target(event: Event, key: str) -> tuple[str, str] | None:
 
 
 @events.subscribe("academics.program.deleted")
-async def on_program_deleted(ctx: Ctx, event: Event) -> None:
+def on_program_deleted(ctx: SyncCtx, event: Event) -> None:
     if target := _target(event, "program_id"):
-        await service.purge_scope(ctx, target[0], "program", [target[1]])
-        await service.forget_active_program(ctx, *target)
+        service.purge_scope(ctx, target[0], "program", [target[1]])
+        service.forget_active_program(ctx, *target)
 
 
 @events.subscribe("academics.term.deleted")
-async def on_terms_deleted(ctx: Ctx, event: Event) -> None:
+def on_terms_deleted(ctx: SyncCtx, event: Event) -> None:
     if event.user_id:
-        await service.purge_scope(ctx, event.user_id, "term", event.data["term_ids"])
+        service.purge_scope(ctx, event.user_id, "term", event.data["term_ids"])
 
 
 @events.subscribe("academics.course.deleting", in_transaction=True)
-async def on_courses_deleting(ctx: Ctx, event: Event) -> None:
+def on_courses_deleting(ctx: SyncCtx, event: Event) -> None:
     """With the courses, in their transaction, like the other modules' course data (all of a
     Program's courses at once)."""
     if ctx.user_id:
-        await service.purge_scope(ctx, ctx.user_id, "course", event.data["course_ids"])
+        service.purge_scope(ctx, ctx.user_id, "course", event.data["course_ids"])
 
 
 @events.subscribe("plugins.purge", in_transaction=True)
-async def on_plugin_purged(ctx: Ctx, event: Event) -> None:
+def on_plugin_purged(ctx: SyncCtx, event: Event) -> None:
     if target := _target(event, "plugin_id"):
-        await service.purge_plugin(ctx, *target)
+        service.purge_plugin(ctx, *target)
