@@ -1,9 +1,7 @@
-"""Loading rows, the read-only memo, term links and the events every part announces (M02)."""
+"""Loading rows, term links and the events every part announces (M02)."""
 
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Generator, Iterable, Sequence
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Iterable, Sequence
 from datetime import date
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -56,33 +54,6 @@ async def program_rows(ctx: Ctx) -> list[AcademicsProgram]:
     )
 
 
-_memo: ContextVar[dict[Any, Any] | None] = ContextVar("academics_memo", default=None)
-
-
-@contextmanager
-def read_memo() -> Generator[None]:
-    """Within the block, terms, course lists and the week start are read once and reused.
-    Only for read-only work that asks for them again and again (the calendar's sources, grade
-    summaries): nothing written inside the block would show."""
-    if _memo.get() is not None:  # nested: the outer block's memo stays
-        yield
-        return
-    token = _memo.set({})
-    try:
-        yield
-    finally:
-        _memo.reset(token)
-
-
-async def memoized[T](key: Any, load: Callable[[], Awaitable[T]]) -> T:
-    memo = _memo.get()
-    if memo is None:
-        return await load()
-    if key not in memo:
-        memo[key] = await load()
-    return memo[key]
-
-
 async def get_program_row(ctx: Ctx, program_id: str) -> AcademicsProgram:
     row = await ctx.db.get(AcademicsProgram, program_id)
     if row is None or row.user_id != ctx.user_id:
@@ -119,12 +90,6 @@ async def courses_by_id(ctx: Ctx, ids: Sequence[str]) -> list[AcademicsCourse]:
 
 async def program_terms(ctx: Ctx, program_id: str) -> list[AcademicsTerm]:
     """The Program's terms in chronological order."""
-    return list(
-        await memoized(("terms", ctx.user_id, program_id), lambda: _program_terms(ctx, program_id))
-    )
-
-
-async def _program_terms(ctx: Ctx, program_id: str) -> list[AcademicsTerm]:
     rows = (
         await ctx.db.scalars(
             select(AcademicsTerm).where(

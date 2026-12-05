@@ -49,7 +49,13 @@ from semestra.modules.ai.llm import (
     Usage,
 )
 from semestra.modules.ai.models import AiUsageEvent
-from semestra.modules.ai.resolve import Resolved, resolve_provider, try_resolve
+from semestra.modules.ai.resolve import (
+    Resolved,
+    load_config,
+    required,
+    resolve,
+    resolve_provider,
+)
 from semestra.modules.ai.runtime import runtime
 
 log = structlog.get_logger()
@@ -485,10 +491,11 @@ async def structured[T: BaseModel](
 async def embedding_model(ctx: Ctx) -> tuple[str, str]:
     """`(provider kind, model)` naming the vector space `embed` writes for this user now
     ("local" for a model this server runs). Raises `ai.not_configured` when there is none."""
-    local = await local_embedding.choice(ctx)
+    config = await load_config(ctx)
+    local = local_embedding.choice(ctx.settings, config)
     if local is not None:
         return "local", local_embedding.model_tag(ctx.settings, local)
-    resolved = await resolve_provider(ctx, "embedding")
+    resolved = required(resolve(ctx.settings, config, "embedding"), "embedding")
     return resolved.endpoint.kind, _space_model(resolved.model)
 
 
@@ -511,7 +518,8 @@ async def embed(
     queries, which most retrieval models embed differently from documents; `retry=False` makes
     one attempt (a search query falls back to keywords rather than wait). The monthly limit as in
     `complete`; a model this server runs itself costs nothing and is never paused."""
-    local = await local_embedding.choice(ctx)
+    config = await load_config(ctx)
+    local = local_embedding.choice(ctx.settings, config)
     if local is not None:
         if not local_embedding.downloaded(ctx.settings, local):
             raise AppError("ai.local_model_missing", 409, model=local)
@@ -527,7 +535,7 @@ async def embed(
             vectors=vectors,
             provider_kind="local",
         )
-    resolved = await resolve_provider(ctx, "embedding")
+    resolved = required(resolve(ctx.settings, config, "embedding"), "embedding")
     ep = resolved.endpoint
     await usage_limit.check(ctx, resolved)
     rt = runtime(ctx.state)
@@ -586,9 +594,10 @@ def _smaller_batch(error: AppError, size: int) -> tuple[int, bool] | None:
 async def available(ctx: Ctx, purpose: Purpose) -> bool:
     """Whether a feature that needs `purpose` can run for this user right now. A local embedding
     model counts once it is on this server (`local_jobs.prepare_embedding` fetches it)."""
-    if purpose == "embedding" and (local := await local_embedding.choice(ctx)) is not None:
+    config = await load_config(ctx)
+    if purpose == "embedding" and (local := local_embedding.choice(ctx.settings, config)):
         return local_embedding.downloaded(ctx.settings, local)
-    return await try_resolve(ctx, purpose, with_key=False) is not None
+    return resolve(ctx.settings, config, purpose, with_key=False) is not None
 
 
 @dataclass(frozen=True)

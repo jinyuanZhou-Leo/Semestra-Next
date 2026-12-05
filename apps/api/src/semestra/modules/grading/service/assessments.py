@@ -16,7 +16,6 @@ from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.modules.academics import rules as academic_rules
 from semestra.modules.academics import service as academics
-from semestra.modules.academics.models import AcademicsProgram
 from semestra.modules.grading import models
 from semestra.modules.grading.engine import split_weight
 from semestra.modules.grading.schemas import (
@@ -632,11 +631,12 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
     zones: dict[str, str] = {}  # course id → its Program's time zone
     if inp.course_id is not None:
         row = await academics.get_course_row(ctx, inp.course_id)
-        course = await academics.course_out(ctx, row)
+        frame = await academics.load_frame(ctx, row.program_id)
+        course = frame.course(row.id)
+        assert course is not None
         names[course.id] = (course.code, course.title)
-        program = await academics.get_program_row(ctx, course.program_id)
-        zones[course.id] = program.timezone
-        if await _current_term_id(ctx, program) in course.term_ids:
+        zones[course.id] = frame.program.timezone
+        if _current_term_id(ctx, frame) in course.term_ids:
             current.add(course.id)
     else:
         program_id = inp.program_id or (scope.program_id if scope else None)
@@ -646,12 +646,11 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
             else [p.id for p in await academics.list_programs(ctx)]
         )
         for pid in program_ids:
-            program = await academics.get_program_row(ctx, pid)
-            all_courses = await academics.program_courses(ctx, program.id)
-            names |= {c.id: (c.code, c.title) for c in all_courses}
-            zones |= dict.fromkeys((c.id for c in all_courses), program.timezone)
-            term_id = await _current_term_id(ctx, program)
-            current |= {c.id for c in all_courses if term_id in c.term_ids}
+            frame = await academics.load_frame(ctx, pid)
+            names |= {c.id: (c.code, c.title) for c in frame.courses}
+            zones |= dict.fromkeys((c.id for c in frame.courses), frame.program.timezone)
+            term_id = _current_term_id(ctx, frame)
+            current |= {c.id for c in frame.courses if term_id in c.term_ids}
     rows_by_course = await assessment_rows(ctx, list(names))
     scored: list[tuple[float, models.GradingAssessment]] = []
     for course_id, rows in rows_by_course.items():
@@ -706,14 +705,12 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
     )
 
 
-async def _current_term_id(ctx: Ctx, program: AcademicsProgram) -> str | None:
+def _current_term_id(ctx: Ctx, frame: academics.ProgramFrame) -> str | None:
     """The term the conversation is in when it belongs to this Program, else the current one."""
     scope = ctx.scope
-    if scope and scope.program_id == program.id and scope.term_id:
+    if scope and scope.program_id == frame.program.id and scope.term_id:
         return scope.term_id
-    term = academic_rules.current_term(
-        await academics.program_terms(ctx, program.id), academics.program_today(ctx, program)
-    )
+    term = academic_rules.current_term(frame.terms, frame.today(ctx))
     return term.id if term else None
 
 

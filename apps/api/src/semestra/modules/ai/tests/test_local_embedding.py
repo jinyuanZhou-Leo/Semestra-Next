@@ -17,6 +17,7 @@ from semestra.core.errors import AppError
 from semestra.modules import ai as ai_module
 from semestra.modules.ai import local_embedding, local_embedding_runtime
 from semestra.modules.ai.local_download import Download
+from semestra.modules.ai.resolve import load_config
 from semestra.modules.ai.tests.conftest import Ai, models_ok
 
 RunJobs = Callable[[], Awaitable[None]]
@@ -174,7 +175,9 @@ async def test_custom_models_are_checked_before_they_are_saved(
     assert local_embedding.custom_models(ai.app.state.settings) == ["BAAI/bge-small-zh-v1.5"]
 
     async with ai.ctx() as ctx:
-        assert await local_embedding.choice(ctx) == "BAAI/bge-small-zh-v1.5"
+        assert (
+            local_embedding.choice(ctx.settings, await load_config(ctx)) == "BAAI/bge-small-zh-v1.5"
+        )
 
 
 async def test_auto_keeps_a_providers_embedding_model(
@@ -188,7 +191,7 @@ async def test_auto_keeps_a_providers_embedding_model(
     )
     assert row["source"] != "local"
     async with ai.ctx() as ctx:
-        assert await local_embedding.choice(ctx) is None
+        assert local_embedding.choice(ctx.settings, await load_config(ctx)) is None
         await ai_module.local_jobs.prepare_embedding(ctx)
     assert local["fetched"] == []
 

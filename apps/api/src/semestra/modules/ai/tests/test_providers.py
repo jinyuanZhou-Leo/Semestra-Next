@@ -8,7 +8,7 @@ from structlog.testing import capture_logs
 
 from semestra.core.security import decrypt
 from semestra.modules.ai.models import AiModelAssignment, AiProvider
-from semestra.modules.ai.resolve import try_resolve
+from semestra.modules.ai.resolve import load_config, resolve
 from semestra.modules.ai.tests.conftest import (
     ANTHROPIC,
     ANTHROPIC_KEY,
@@ -238,7 +238,7 @@ async def test_status_assignments_and_delete(ai: Ai, mock: respx.MockRouter, app
     assert status["chat"]["provider_id"] == anthropic["id"]
     assert not status["embedding"]["available"]
     async with ai.ctx() as ctx:
-        resolved = await try_resolve(ctx, "chat")
+        resolved = resolve(ctx.settings, await load_config(ctx), "chat")
     assert resolved is not None
     assert (resolved.source, resolved.params.temperature) == ("default", 0.2)
 

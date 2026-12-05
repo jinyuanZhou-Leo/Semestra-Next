@@ -176,9 +176,7 @@ async def _vectors_paused(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
     from semestra.modules.files.pipeline import VECTOR_RETRIES  # pipeline imports this module
 
     ready = {r.id: r.active_document_id for r in rows if r.doc_status == "ready"}
-    if not ready or not await ai.usage_limit.stops(ctx, "embedding"):
-        return set()
-    if not await get_vector_store().available(ctx.db):
+    if not ready or not ai.usage_limit.limited(ctx, await ai.load_config(ctx), "embedding"):
         return set()
     indexed: dict[str, tuple[str | None, int]] = {
         item_id: (document_id, failures or 0)
@@ -202,6 +200,11 @@ async def _vectors_paused(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
         vectors_of, failures = indexed.get(item_id, (None, 0))
         if document_id in with_text and vectors_of != document_id and failures < VECTOR_RETRIES:
             waiting.add(item_id)
+    # This month's spending is read only when a file is waiting: usually none is.
+    if not waiting or not await ai.usage_limit.paused(ctx):
+        return set()
+    if not await get_vector_store().available(ctx.db):
+        return set()
     return waiting
 
 

@@ -84,9 +84,19 @@ def can_serve(capabilities: tuple[ProviderCapability, ...], purpose: Purpose) ->
     return PURPOSE_NEEDS[purpose] in capabilities
 
 
-async def try_resolve(ctx: Ctx, purpose: Purpose, *, with_key: bool = True) -> Resolved | None:
-    """Rules of M06 §4, in order; None when nothing can serve the purpose. `with_key=False`
-    leaves the key encrypted (enough to report the status)."""
+@dataclass(frozen=True)
+class AiConfig:
+    """What the rules of M06 §4 look at for one user: the enabled providers, oldest first, and
+    the choice made for each purpose. Read once with `load_config`; `resolve` only reads it."""
+
+    providers: tuple[AiProvider, ...]
+    assignments: dict[str, AiModelAssignment]
+
+    def assignment(self, purpose: Purpose) -> AiModelAssignment | None:
+        return self.assignments.get(purpose)
+
+
+async def load_config(ctx: Ctx) -> AiConfig:
     providers = (
         await ctx.db.scalars(
             select(AiProvider)
@@ -94,11 +104,24 @@ async def try_resolve(ctx: Ctx, purpose: Purpose, *, with_key: bool = True) -> R
             .order_by(AiProvider.created_at, AiProvider.id)
         )
     ).all()
-    by_id = {p.id: p for p in providers}
+    assignments = (
+        await ctx.db.scalars(
+            select(AiModelAssignment).where(AiModelAssignment.user_id == ctx.user_id)
+        )
+    ).all()
+    return AiConfig(tuple(providers), {a.purpose: a for a in assignments})
+
+
+def resolve(
+    settings: Settings, config: AiConfig, purpose: Purpose, *, with_key: bool = True
+) -> Resolved | None:
+    """Rules of M06 §4, in order; None when nothing can serve the purpose. `with_key=False`
+    leaves the key encrypted (enough to report the status)."""
+    by_id = {p.id: p for p in config.providers}
 
     # 1. The user's choice for this purpose (ignored while its provider is turned off, or once
     #    the capability it needs was unticked on an editable provider).
-    assignment = await ctx.db.get(AiModelAssignment, (ctx.user_id, purpose))
+    assignment = config.assignment(purpose)
     # The purpose's parameters, whichever model serves it.
     params = ModelParams(**assignment.params) if assignment is not None else ModelParams()
     # (A local OCR choice has no provider; `local_ocr.choice` handles it before this.)
@@ -111,19 +134,19 @@ async def try_resolve(ctx: Ctx, purpose: Purpose, *, with_key: bool = True) -> R
     ):
         return Resolved(
             purpose,
-            endpoint_for(ctx.settings, row, with_key=with_key),
+            endpoint_for(settings, row, with_key=with_key),
             assignment.model,
             params,
             "assignment",
         )
 
     # 2. Any enabled provider that can do it, with that provider's recommended model.
-    for row in providers:
+    for row in config.providers:
         model = catalog.default_model(row.kind, purpose)
         if model and can_serve(provider_capabilities(row), purpose):
             return Resolved(
                 purpose,
-                endpoint_for(ctx.settings, row, with_key=with_key),
+                endpoint_for(settings, row, with_key=with_key),
                 model,
                 params,
                 "default",
@@ -133,22 +156,27 @@ async def try_resolve(ctx: Ctx, purpose: Purpose, *, with_key: bool = True) -> R
     # check raising `ai.quota_exceeded`. Not implemented; BYOK only for now.)
 
     # 3. The instance-wide provider of a self-hosted deployment.
-    instance = instance_endpoint(ctx.settings)
-    model = _instance_model(ctx.settings, purpose)
+    instance = instance_endpoint(settings)
+    model = _instance_model(settings, purpose)
     if instance is not None and model and can_serve(instance.capabilities, purpose):
         return Resolved(purpose, instance, model, params, "instance")
 
     # OCR split off from vision later: whatever reads images can read scanned pages, e.g. a
     # compatible endpoint the user gave a vision model but no OCR model.
     if purpose == "ocr":
-        vision = await try_resolve(ctx, "vision", with_key=with_key)
+        vision = resolve(settings, config, "vision", with_key=with_key)
         return replace(vision, purpose="ocr") if vision is not None else None
     return None
 
 
-async def resolve_provider(ctx: Ctx, purpose: Purpose) -> Resolved:
-    resolved = await try_resolve(ctx, purpose)
+def required(resolved: Resolved | None, purpose: Purpose) -> Resolved:
     if resolved is None:
         # 4. Nothing configured: the frontend shows a quiet "connect AI" hint.
         raise AppError("ai.not_configured", 409, purpose=purpose)
     return resolved
+
+
+async def resolve_provider(ctx: Ctx, purpose: Purpose) -> Resolved:
+    """What serves `purpose`, for a module making one call (`ai.not_configured` when nothing
+    does). Code that asks about several purposes loads the config once and calls `resolve`."""
+    return required(resolve(ctx.settings, await load_config(ctx), purpose), purpose)

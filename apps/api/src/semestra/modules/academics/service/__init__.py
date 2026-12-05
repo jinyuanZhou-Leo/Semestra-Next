@@ -1,8 +1,9 @@
 """Programs, terms and courses (M02). Capabilities stay thin and call into here.
 
-Split by subject: `common` (loading, the read-only memo, term links, shared events), `weeks`,
-`output` (API shapes), `programs`, `terms`, `courses` and `previews` (the assistant's
-confirmation cards). Only what other modules use is exported here.
+Split by subject: `common` (loading, term links, shared events), `frame` (a Program's
+skeleton for read-only work), `weeks`, `output` (API shapes), `programs`, `terms`, `courses`
+and `previews` (the assistant's confirmation cards). Only what other modules use is exported
+here.
 """
 
 from semestra.modules.academics.service.common import (
@@ -18,7 +19,6 @@ from semestra.modules.academics.service.common import (
     program_rows,
     program_terms,
     program_today,
-    read_memo,
 )
 from semestra.modules.academics.service.courses import (
     add_course_terms,
@@ -35,8 +35,10 @@ from semestra.modules.academics.service.courses import (
     term_usage_kinds,
     update_course,
 )
+from semestra.modules.academics.service.frame import ProgramFrame, load_frame
 from semestra.modules.academics.service.output import (
     course_out,
+    course_with_terms,
     courses_out,
     program_out,
     term_out,
@@ -72,11 +74,13 @@ from semestra.modules.academics.service.weeks import (
 )
 
 __all__ = [
+    "ProgramFrame",
     "add_course_terms",
     "calendar_info",
     "columns",
     "course_ids_active_since",
     "course_out",
+    "course_with_terms",
     "courses_by_id",
     "courses_out",
     "create_courses",
@@ -94,6 +98,7 @@ __all__ = [
     "list_courses",
     "list_programs",
     "list_terms",
+    "load_frame",
     "only_program_row",
     "preview_course_add_terms",
     "preview_course_delete",
@@ -107,7 +112,6 @@ __all__ = [
     "program_rows",
     "program_terms",
     "program_today",
-    "read_memo",
     "register_course_source",
     "register_term_usage",
     "set_course_terms",
