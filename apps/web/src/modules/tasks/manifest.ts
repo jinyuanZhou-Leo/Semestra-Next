@@ -9,7 +9,13 @@ import NewTaskButton from './cards/NewTaskButton'
 import { completeFromCalendar, rescheduleFromCalendar } from './calendar'
 import AssessmentTaskCell from './components/AssessmentTaskCell'
 import { CalendarOpenLabel, CalendarTaskLinks } from './components/CalendarOpen'
-import { courseTasksOptions, prefetchTasksPage, prefetchTodayTasks } from './queries'
+import {
+  courseTasksOptions,
+  prefetchTaskCounts,
+  prefetchTaskList,
+  prefetchTasksPage,
+  prefetchTodayTasks,
+} from './queries'
 
 const TASK_QUERIES = ['tasksItemQuery', 'tasksItemGet', 'tasksListList', 'tasksItemCount'] as const
 const CALENDAR_QUERIES = ['calendarOccurrenceList', 'calendarTodayGet'] as const
@@ -84,6 +90,7 @@ export default defineModule({
       defaultSize: 'm',
       component: preloadable(() => import('./cards/ListCard')),
       settings: () => import('./cards/schema'),
+      prefetch: prefetchTaskList,
       multiple: true,
       headerActions: NewTaskButton,
     },
@@ -96,6 +103,7 @@ export default defineModule({
       sizes: ['s'],
       defaultSize: 's',
       component: preloadable(() => import('./cards/CounterCard')),
+      prefetch: prefetchTaskCounts,
       multiple: false,
     },
   ],

@@ -21,6 +21,7 @@ export default defineModule({
       defaultSize: 'm',
       component: preloadable(() => import('./StickyNoteCard')),
       settings: () => import('./schema'),
+      prefetch: null,
       multiple: true,
       bleed: true,
       headerActions: StickyHeaderActions,

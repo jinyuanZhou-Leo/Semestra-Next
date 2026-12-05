@@ -213,6 +213,12 @@ test('a route of its own loads its desktop page on a computer and only its phone
   expect(desktop).toHaveBeenCalledTimes(1)
   expect(phone).not.toHaveBeenCalled()
 
+  // The desktop page's data starts with its code.
+  const prefetch = vi.fn<() => void>()
+  const queryClient = new QueryClient()
+  void preloadProgramRoute('p1', 'academics', page, queryClient, { prefetch }, modules)
+  expect(prefetch).toHaveBeenCalledWith(PROGRAM, queryClient, { preload: false, modules })
+
   vi.stubGlobal('window', { matchMedia: (query: string) => ({ matches: query === PHONE_QUERY }) })
   void preloadProgramRoute('p1', 'academics', preloadable(desktop), new QueryClient(), {}, modules)
   expect(phone).toHaveBeenCalledTimes(1)

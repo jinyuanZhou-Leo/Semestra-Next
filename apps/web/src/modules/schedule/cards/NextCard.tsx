@@ -10,9 +10,8 @@ import { useNow } from '@/hooks/use-now'
 import { useProgramTimezone } from '../hooks'
 import { dayLabel, timeParts } from '../labels'
 import { useOpenOccurrence } from '../open'
-import { useOccurrences } from '../queries'
+import { nextParams, useOccurrences } from '../queries'
 import { todayIn, wallDate } from '../time'
-import { plusDays } from '@/lib/day'
 
 const SOON = 60 * 60_000
 
@@ -27,12 +26,7 @@ export default function NextCard({ scope }: CardProps) {
   const start = tz ? todayIn(tz) : ''
   const data = useOccurrences(
     scope.programId,
-    {
-      start,
-      end: start ? plusDays(start, 14) : '',
-      sources: ['schedule.meetings'],
-      course_ids: scope.kind === 'course' ? [scope.courseId] : [],
-    },
+    nextParams(scope.kind === 'course' ? scope.courseId : '', start),
     Boolean(tz) && scope.kind === 'course',
   ).data
   if (!data || !tz) return <CardSkeleton />

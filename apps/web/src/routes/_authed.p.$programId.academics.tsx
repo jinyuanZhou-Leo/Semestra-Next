@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { preloadable } from '@/app/extensions'
 import { loadRegistry } from '@/app/load-registry'
+import { prefetchTermsAndCourses } from '@/modules/academics/queries'
 
 // Loaded by the loader on a computer only: a phone shows the courses tab here (M17 `mobileTabs`).
 const TermsAndCoursesPage = preloadable(
@@ -21,9 +22,7 @@ export const Route = createFileRoute('/_authed/p/$programId/academics')({
       'academics',
       TermsAndCoursesPage,
       context.queryClient,
-      {
-        preload,
-      },
+      { preload, prefetch: prefetchTermsAndCourses },
     ),
   component: TermsAndCourses,
 })

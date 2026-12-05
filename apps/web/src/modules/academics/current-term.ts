@@ -1,10 +1,8 @@
 import type { Term } from '@semestra/api-client'
-import { academicsTermListOptions } from '@semestra/api-client/react-query'
-import type { QueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { readUiPref, useUiPref } from '@/app/ui-pref'
+import { useUiPref } from '@/app/ui-pref'
 import { todayDay } from '@/lib/day'
-import { courseListOptions, useTerms } from './queries'
+import { useTerms } from './queries'
 
 /** UI state `academics.current_term.<programId>`: a term id the user chose, null for "by date". */
 export const CURRENT_TERM_KEY = 'academics.current_term'
@@ -18,6 +16,15 @@ export function termByDate(terms: readonly Term[] | undefined, today: string): T
   if (current || !terms) return current
   const byStart = terms.toSorted((a, b) => a.start_date.localeCompare(b.start_date))
   return byStart.find((t) => t.start_date > today) ?? byStart.at(-1)
+}
+
+/** The term in effect: the one the user chose, else the one the date points at. */
+export function termInEffect(
+  terms: readonly Term[] | undefined,
+  chosenId: string | null | undefined,
+  today: string,
+): Term | undefined {
+  return terms?.find((t) => t.id === chosenId) ?? termByDate(terms, today)
 }
 
 /**
@@ -40,23 +47,10 @@ export function useCurrentTerm(programId: string) {
   const autoTerm = termByDate(terms, today)
   const chosen = terms?.find((t) => t.id === chosenId)
   return {
-    term: chosen ?? autoTerm,
+    term: termInEffect(terms, chosenId, today),
     autoTerm,
     isManual: chosen !== undefined,
     isLoading: termsQuery.isPending,
     setCurrentTerm: setChosenId,
   }
-}
-
-/**
- * Starts the courses of the current term (the sidebar lists them) once the terms and the chosen
- * term are known, from the Program's route loader instead of after the shell has rendered.
- */
-export async function prefetchCurrentTermCourses(queryClient: QueryClient, programId: string) {
-  const [terms, chosenId] = await Promise.all([
-    queryClient.ensureQueryData(academicsTermListOptions({ path: { program_id: programId } })),
-    readUiPref<string | null>(queryClient, `${CURRENT_TERM_KEY}.${programId}`),
-  ])
-  const term = terms.items.find((t) => t.id === chosenId) ?? termByDate(terms.items, todayDay())
-  if (term) await queryClient.ensureQueryData(courseListOptions(programId, term.id))
 }

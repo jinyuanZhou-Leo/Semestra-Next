@@ -11,7 +11,7 @@ import { isPhone, usePhone } from '@/app/mobile/phone'
 import { usePreferences, useUpdatePreferences } from '@/app/preferences'
 import { loadRegistry } from '@/app/load-registry'
 import { CourseView, ProgramView, TermView } from '@/modules/academics/scope-views'
-import { prefetchCurrentTermCourses } from '@/modules/academics/current-term'
+import { prefetchViewedTermCourses } from '@/modules/academics/viewing-term'
 import { useLeaveDeletedScope } from '@/modules/academics/leave-deleted'
 
 // Phones get their own shell and pages (M17), desktops theirs; each loads only on its device.
@@ -25,7 +25,7 @@ export const Route = createFileRoute('/_authed/p/$programId')({
   // the first render. Not awaited: the shell shows its own loading state and errors. Only when
   // not cached: the loader runs on every navigation and hover, and the shell, which stays
   // mounted, is kept fresh by realtime events.
-  loader: async ({ context: { queryClient }, params: { programId } }) => {
+  loader: async ({ context: { queryClient }, params: { programId }, location }) => {
     const path = { program_id: programId }
     const ignore = () => undefined
     queryClient.ensureQueryData(academicsProgramGetOptions({ path })).catch(ignore)
@@ -33,7 +33,7 @@ export const Route = createFileRoute('/_authed/p/$programId')({
     queryClient.ensureQueryData(academicsTermListOptions({ path })).catch(ignore)
     queryClient.ensureQueryData(navOptions('program')).catch(ignore)
     queryClient.ensureQueryData(navOptions('term')).catch(ignore)
-    prefetchCurrentTermCourses(queryClient, programId).catch(ignore)
+    prefetchViewedTermCourses(queryClient, programId, location.pathname).catch(ignore)
     if (isPhone()) return preload(MobileShell)
     // The desktop shell's content renders inside the assistant's dock.
     const { installedModules } = await loadRegistry(queryClient)

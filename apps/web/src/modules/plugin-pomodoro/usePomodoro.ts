@@ -1,7 +1,4 @@
-import {
-  pomodoroSessionRecordMutation,
-  pomodoroSessionSummarizeOptions,
-} from '@semestra/api-client/react-query'
+import { pomodoroSessionRecordMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toApiError } from '@/app/api'
@@ -9,6 +6,7 @@ import { refreshUiPrefs, updateUiPref, useUiPref } from '@/app/ui-pref'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { deviceState, enableDevice, showLocal } from '@/modules/notifications/push'
+import { pomodoroTodayOptions } from './queries'
 import { playChime, unlockAudio } from './alerts'
 import type { PomodoroSettings } from './schema'
 import {
@@ -153,7 +151,7 @@ export function useRecordSession() {
 /** Focus sessions and focus seconds of today, from the backend (it knows the Program's day). */
 export function usePomodoroToday(programId: string) {
   const { data } = useQuery({
-    ...pomodoroSessionSummarizeOptions({ query: { program_id: programId } }),
+    ...pomodoroTodayOptions(programId),
     // "Today" is the Program's day: ask again now and then, so a card left open overnight starts
     // counting the new day.
     refetchInterval: 5 * 60_000,

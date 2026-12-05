@@ -64,6 +64,7 @@ import { assignmentTargetsOptions } from './assignment/queries'
 import { progressOf } from './assignment/status'
 import { AssessmentAssignmentCell } from './components/AssessmentAssignment'
 import { prefetchCourseLink, prefetchCourseTools } from './course-info'
+import { prefetchAnnouncements } from './posts'
 import { taskAnnouncementLink } from './components/TaskAnnouncement'
 import { taskAssignmentLink } from './components/TaskAssignment'
 import { assignmentSource, syllabusSource, wizardCourseSource } from './import/sources'
@@ -336,6 +337,7 @@ export default defineModule({
       sizes: ['m', 'l'],
       defaultSize: 'm',
       component: preloadable(() => import('./cards/AnnouncementsCard')),
+      prefetch: prefetchAnnouncements,
       multiple: false,
     },
   ],

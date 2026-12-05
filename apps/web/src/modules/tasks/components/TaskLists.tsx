@@ -63,6 +63,7 @@ import {
 } from '@/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import type { TaskActions } from '../actions'
+import { DEFAULT_SELECTION_PREF, TASK_SELECTION_PREF } from '../queries'
 import {
   INBOX,
   type ListGroup,
@@ -76,7 +77,9 @@ import { ListDialog } from './ListDialog'
 
 /** Which list a tasks page shows, remembered per Program, term or course. */
 export function useTaskSelection(scopeId: string) {
-  const [pref, setPref, loaded] = useUiPref('tasks.selection', 'all', { scope: scopeId })
+  const [pref, setPref, loaded] = useUiPref(TASK_SELECTION_PREF, DEFAULT_SELECTION_PREF, {
+    scope: scopeId,
+  })
   const selection = parseSelection(pref)
   return [selection, (next: Selection) => setPref(selectionKey(next)), loaded] as const
 }

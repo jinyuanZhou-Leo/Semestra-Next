@@ -47,7 +47,7 @@ export default defineModule({
     title, icon, sizes: ['s','m','l'], defaultSize: 'm',
     description: m.hello_card_description,   // 一句话说明，显示在“添加卡片”里
     component: preloadable(...),
-    prefetch: (scope, queryClient) => ...,   // 可选：卡片代码加载时同时开始取数据（queryClient.prefetchQuery）
+    prefetch: (scope, queryClient) => ...,   // 卡片代码加载时同时开始取数据（queryClient.prefetchQuery）；没有要取的写 null
     settings: () => import('./schema'),   // 可选：随卡片一起加载，见下
     multiple: true,
     headerActions: ...,        // 卡片头部操作（计数器的"重置"），由宿主在悬停时显示

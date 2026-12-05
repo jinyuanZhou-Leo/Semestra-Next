@@ -11,7 +11,7 @@ import {
 } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 import { organizeLink } from './organizing'
-import { prefetchFilesPage } from './queries'
+import { prefetchFilesPage, prefetchRecentFiles } from './queries'
 
 const PAGES = ['filesDocumentRead', 'filesDocumentOutline'] as const
 
@@ -185,6 +185,7 @@ export default defineModule({
       defaultSize: 's',
       component: preloadable(() => import('./cards/QuickOpenCard')),
       keepTitleWhenSmall: true,
+      prefetch: null,
       multiple: true,
       settings: () => import('./cards/quick-open'),
     },
@@ -197,6 +198,7 @@ export default defineModule({
       sizes: ['m'],
       defaultSize: 'm',
       component: preloadable(() => import('./cards/RecentCard')),
+      prefetch: prefetchRecentFiles,
       multiple: false,
     },
   ],
