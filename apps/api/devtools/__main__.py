@@ -6,8 +6,9 @@
     uv run python -m devtools seed --origin URL --outbox FILE [--canvas URL] [--ai URL]
     uv run python -m devtools demo [--scenario large] [--no-canvas] [--no-ai] [--no-web]
     CANVAS_TOKEN=... uv run python -m devtools record-canvas --base-url URL --course ID [--item ...]
+    uv run python -m devtools bench [--scenario large] [--compare OLD.json]   backend benchmark
 
-`pnpm dev:demo` at the repository root runs `demo`.
+`pnpm dev:demo` at the repository root runs `demo`, `pnpm bench:api` runs `bench`.
 """
 
 import argparse
@@ -100,6 +101,21 @@ def main() -> None:
         default=Path("src/semestra/modules/lms/tests/fixtures/canvas"),
         help="where to save the responses",
     )
+    bench = sub.add_parser(
+        "bench",
+        help="time the backend's requests on the demo data (pnpm bench:api)",
+        description="See devtools/bench/__init__.py. Results go to apps/api/data/bench/.",
+    )
+    bench.add_argument("--scenario", choices=("default", "large"), default="default")
+    bench.add_argument("--runs", type=int, default=30, help="measured runs per request")
+    bench.add_argument("--warmup", type=int, default=5, help="runs before measuring")
+    bench.add_argument("--only", help="comma-separated groups: pages, writes, background")
+    bench.add_argument(
+        "--idle", type=float, default=10, help="seconds to measure the idle job worker (0: skip)"
+    )
+    bench.add_argument("--out", help="where to write the JSON result")
+    bench.add_argument("--compare", help="an earlier result to compare with")
+    bench.add_argument("--keep", action="store_true", help="keep the temporary data directory")
     args = parser.parse_args()
 
     match args.command:
@@ -128,6 +144,10 @@ def main() -> None:
             from devtools.record_canvas import main as record
 
             record(args.base_url, args.course, args.item, args.out)
+        case "bench":
+            from devtools.bench import run as run_bench
+
+            run_bench(args)
         case "demo":
             from devtools.demo import run
 

@@ -59,6 +59,22 @@ Paths can use `{program}`, `{term}`, `{course}` and `{course:CODE}`, filled from
 - `shot` saves each page in light and dark, in Chinese, at 2x, to `apps/web/.shots/`, with animations off and the clock frozen, so running it twice gives the same images. `--locale`, `--themes`, `--width`, `--height` and `--out` change the defaults.
 - `requests` lists the API requests a page makes when it is opened directly: the count and slowest time per route, failed and cancelled requests, and requests made more than once. Use it to check a change doesn't add requests or fetch the same data twice. It counts a cold open, the shell's requests included, not navigation inside the app, and leaves out the interface-state requests answered in the browser. On `pnpm dev`, React's StrictMode runs effects twice, so a request sent from an effect shows up twice there but once in production (queries are deduplicated and aren't affected).
 
+## Backend benchmark
+
+```bash
+pnpm bench:api                                  # the default scenario
+pnpm bench:api --scenario large                 # plus a course with 300 files and 120 assignments
+pnpm bench:api --compare apps/api/data/bench/<earlier>.json
+```
+
+It builds the same demo account as `pnpm dev:demo` in a temporary data directory (`--scenario large` also adds the fake Canvas's big course and links it), waits for the first sync and file processing to finish, then calls the backend as ASGI in the same process, so a timing is the server's work only (no client, socket or HTTP parsing). The AI warm-up is off; it would slow the first seconds 2–3 times. Each case runs `--warmup` times (5 by default), then `--runs` times (30), and shows p50, p95 and the SQL statements a call runs; event subscribers that run after the response are shown apart, in the two "after" columns. The cases are in `apps/api/devtools/bench/cases.py`:
+
+- **Pages**: today, term calendar, term grades, course grades, to-dos, course files, course Canvas, and opening a Sem conversation. Each page's requests are the ones a browser really sends on a cold open (taken with `requests` above, plus the two interface-state reads it answers in the browser); the shell requests every signed-in page sends are also shown as a group. A page's total is the sum of its requests' p50 (the backend is CPU-bound, so it is close to the backend's time for opening the page). When a page starts sending other requests, update its list there.
+- **Writes**: completing a to-do, creating 20 assessments and 40 events in one call each, uploading 5 PDFs, committing a Canvas assignment import. What a run writes is deleted after it, so every run starts from the same state.
+- **Background**: an LMS sync round (nothing changed on the platform, and a teacher changing 4 things), calendar feed polls (200 and 304), CalDAV PROPFIND and a full device sync, and the idle job worker's CPU (`--idle` seconds, `0` skips it).
+
+`--only pages,writes,background` runs some of the groups, `--keep` keeps the data directory. The result is JSON, saved to `apps/api/data/bench/` by default (not committed: the repository is public). A PR that speeds up the backend saves a result before the change and runs `--compare` after it, and shows the before → after table with the speed-ups; run both on the same machine and scenario, with nothing heavy running meanwhile. It isn't part of CI, and pytest doesn't collect it.
+
 ## Checks before you push
 
 ```bash
