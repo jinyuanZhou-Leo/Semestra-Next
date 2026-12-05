@@ -4,6 +4,6 @@
 
 <!-- area: files -->
 <!-- en -->
-Searching course files for a one- or two-character word is faster.
+Faster search for short words in course files.
 <!-- zh -->
-在课程文件里搜索一两个字的词更快了。
+优化了课程文件短关键词搜索速度。
