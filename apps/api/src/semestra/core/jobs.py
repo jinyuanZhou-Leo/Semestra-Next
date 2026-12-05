@@ -118,6 +118,8 @@ class CoreJob(Base, OwnedMixin):
         Index("ix_core_jobs_status_run_after", "status", "run_after"),
         # Each user's last turn (`_first`).
         Index("ix_core_jobs_user_claimed", "user_id", "claimed_at"),
+        # A kind's jobs, and those about one thing (`subject_id`).
+        Index("ix_core_jobs_user_kind_subject", "user_id", "kind", "subject_id"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
@@ -141,6 +143,10 @@ class CoreJob(Base, OwnedMixin):
     run_after: Mapped[datetime] = mapped_column(UTCDateTime)
     # Cleared when the job ends, so the same key can be enqueued again.
     dedupe_key: Mapped[str | None] = mapped_column(String, default=None)
+    # What the job works on (a file's id), for finding a thing's jobs by index rather than by
+    # reading payloads: from the payload, by the kind's `job_handler(subject=...)`, on every
+    # enqueue (a job run again too); None for kinds about no one thing.
+    subject_id: Mapped[str | None] = mapped_column(String, default=None)
     # Asked for again while it ran (`enqueue(..., again=True)`): the payload of the job that
     # follows it once it ends.
     next_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
@@ -348,6 +354,8 @@ class JobHandler:
     priority: int = 0
     # At most this many of the kind run at once (None: as many as its lane's workers).
     at_once: int | None = None
+    # What a job of the kind works on (a file's id), from its payload: stored as `subject_id`.
+    subject: Callable[[Any], str] | None = None
 
 
 OnFailure = Callable[[Ctx, Any, "CoreJob"], Awaitable[None]]
@@ -365,6 +373,7 @@ def job_handler(
     labels: str | None = None,
     priority: int = 0,
     at_once: int | None = None,
+    subject: Callable[[Any], str] | None = None,
 ) -> Callable[[Callable[[JobCtx, Any], Awaitable[Any]]], Callable[[JobCtx, Any], Awaitable[Any]]]:
     keys = [k for k, _ in stages]
     if len(set(keys)) != len(keys) or any(w <= 0 for _, w in stages):
@@ -395,6 +404,7 @@ def job_handler(
             labels,
             priority,
             at_once,
+            subject,
         )
         return fn
 
@@ -466,6 +476,7 @@ async def enqueue(
         "run_after": run_after or ctx.now,
         "created_at": ctx.now,
         "dedupe_key": dedupe_key,
+        "subject_id": handler.subject(payload) if handler.subject else None,
     }
     if dedupe_key is None:
         job = CoreJob(**values)

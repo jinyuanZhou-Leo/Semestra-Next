@@ -146,7 +146,7 @@ async def retried_with_on_failure(ctx: JobCtx, payload: Payload) -> Result:
 ran_again: list[str] = []
 
 
-@job_handler("test.asked_again", max_attempts=1)
+@job_handler("test.asked_again", max_attempts=1, subject=lambda p: p.name)
 async def asked_again(ctx: JobCtx, payload: Payload) -> Result:
     """Asked for again while it runs (`<what>:<then>`: ask for `then` this many times), then
     ends as `what` says."""
@@ -598,6 +598,13 @@ async def test_a_job_asked_for_again_while_it_runs_runs_once_more(
 
     # Once more after it ends, succeeded or failed, with the last request's payload.
     assert await run("ok:b,c") == ["ok:b,c", "c"]
+    # Each run names its subject, the one run again too.
+    async with app.state.session_factory() as db:
+        rows = (await db.scalars(select(CoreJob).where(CoreJob.kind == "test.asked_again"))).all()
+    assert sorted((r.subject_id, r.payload["name"]) for r in rows) == [
+        ("c", "c"),
+        ("ok:b,c", "ok:b,c"),
+    ]
     assert await run("fails:d") == ["fails:d", "d"]
     # Not after the user stopped it.
     assert await run("cancelled:e") == ["cancelled:e"]

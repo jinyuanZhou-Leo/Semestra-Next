@@ -1,6 +1,5 @@
 """Sessions, transcript rows, proposals, attachments and preferences (M12 §2, §4)."""
 
-import functools
 from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any
@@ -536,7 +535,6 @@ def capability(name: str) -> Capability | None:
         return None
 
 
-@functools.cache
 def proposal_out(row: AgentProposal) -> AgentProposalOut:
     cap = capability(row.capability)
     return AgentProposalOut(
