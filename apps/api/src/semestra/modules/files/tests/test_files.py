@@ -186,7 +186,7 @@ async def read_again_on_its_own(fx: Fx, item_id: str) -> None:
     from semestra.modules.files import service
 
     async with system_ctx(fx.app.state, fx.user.id) as ctx:
-        await service.request_read(ctx, await service.get_item(ctx, item_id), "upgrade")
+        await service.request_reads(ctx, [await service.get_item(ctx, item_id)], "upgrade")
         await ctx.db.commit()
     await fx.run_jobs()
 
@@ -859,7 +859,7 @@ async def test_reading_a_file_again_reuses_vectors_of_unchanged_chunks(fx: Fx, f
 
     async def read_again_on_its_own() -> None:  # as when a newer reader came out
         async with system_ctx(fx.app.state, fx.user.id) as ctx:
-            await service.request_read(ctx, await service.get_item(ctx, item["id"]), "upgrade")
+            await service.request_reads(ctx, [await service.get_item(ctx, item["id"])], "upgrade")
             await ctx.db.commit()
         await fx.run_jobs()
 
@@ -901,7 +901,7 @@ async def test_a_fresh_reading_asked_for_while_one_runs_stays_fresh(fx: Fx):
 
     async def request(by: service.Reader) -> None:
         async with system_ctx(fx.app.state, fx.user.id) as ctx:
-            await service.request_read(ctx, await service.get_item(ctx, item["id"]), by)
+            await service.request_reads(ctx, [await service.get_item(ctx, item["id"])], by)
             await ctx.db.commit()
 
     await request("user")
@@ -1165,6 +1165,26 @@ async def test_quota_and_size_limits_leave_no_orphans(fx: Fx, settings: Settings
     usage = await fx.call("GET", "/files-usage")
     assert usage["quota_bytes"] == 50
     assert usage["files_bytes"] == 0
+
+
+async def test_quota_counts_the_files_before_in_one_upload(fx: Fx, settings: Settings):
+    """The storage used is read once per upload (M07 §2.2): each file still has only what the
+    files before it in the request left."""
+    settings.user_storage_quota_bytes = 50
+
+    async def upload(*sizes: int) -> Any:
+        files = [("files", (f"{k}.txt", b"x" * n, "text/plain")) for k, n in enumerate(sizes)]
+        r = await fx.client.post(f"/courses/{fx.course_id}/files", files=files)
+        return r.status_code, r.json()
+
+    status, over = await upload(20, 20, 20)
+    assert status == 413
+    assert over["error"]["code"] == "common.quota_exceeded"
+    assert (over["error"]["params"]["used"], over["error"]["params"]["quota"]) == (0, 50)
+    assert not [k for k in await storage_keys(fx) if "/files/" in k]
+    status, done = await upload(20, 20)
+    assert status == 200
+    assert len(done["items"]) == 2
 
 
 async def test_usage_breakdown_by_course_and_type(fx: Fx):

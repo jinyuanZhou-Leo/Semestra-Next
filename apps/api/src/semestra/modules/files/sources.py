@@ -4,7 +4,8 @@ for source modules (M09 keeps a linked course's files, pages and links in the co
 A source registers where its bytes come from (`content.register_content_source`) and keeps its
 items here with these functions: an item for a file it keeps (`add_remote_file`, stored nowhere,
 taking no quota) or a link (`create_link` with a `source_kind`), updated when the source changes
-(`update_remote_file`, `rename_synced`, `update_link`), read again after the source failed
+(`update_remote_file`, `rename_synced`, `update_link`; what it added is read once it asks,
+`read_added`), read again after the source failed
 (`retry_synced`), let go of (`purge_items`) or handed to the user (`detach_from_source`).
 `find_items`, `get_folder` and `folder_names` read what it keeps. Its titles become names here
 as `name_from_source` makes them, and a link's address must pass `normalize_url`. It puts its
@@ -74,6 +75,7 @@ __all__ = [
     "normalize_url",
     "own_files",
     "purge_items",
+    "read_added",
     "remote",
     "rename_synced",
     "reset_copy_choices",
@@ -118,7 +120,7 @@ def _remote_status(ctx: Ctx, name: str, mime: str | None, size: int) -> tuple[st
     if size > ctx.settings.files_max_upload_bytes:
         # Not the user's file to make smaller: it opens, its text is just not read.
         return "unsupported", "files.too_large"
-    return "none", None  # readable: `service.request_read` says when
+    return "none", None  # readable: `service.request_reads` says when
 
 
 async def add_remote_file(
@@ -134,13 +136,12 @@ async def add_remote_file(
     modified_at: datetime | None,
     unseen: bool,
     source_kind: SourceKind = "lms",
-    auto_index: bool | None = None,
 ) -> FilesItem:
     """An item for a file kept by another module (`content.py`): stored nowhere, so it takes
     no quota. `version` names the source's version of the bytes (it changes when they do), `url`
     where the source shows the file, `modified_at` when the source last changed it; `unseen`
-    marks it new until the user opens it. Processed like an upload; `auto_index` is the course's
-    setting when the caller read it once for a batch (`reads_text`)."""
+    marks it new until the user opens it. Its text is read as an upload's is, once the caller
+    asks for the files it added (`read_added`, once for a batch)."""
     status, error = _remote_status(ctx, name, mime, size)
     clean = service.name_from_source(name, "file")
     row = FilesItem(
@@ -166,17 +167,16 @@ async def add_remote_file(
     )
     ctx.db.add(row)
     await ctx.db.flush()
-    if row.doc_status != "unsupported":
-        await service.request_read(ctx, row, "source", auto_index=auto_index)
-    await events.publish(ctx, "files.item.created", {"item_id": row.id, "course_id": course_id})
+    await events.publish(ctx, "files.item.created", {"item_ids": [row.id], "course_id": course_id})
     return row
 
 
-async def reads_text(ctx: Ctx, course_id: str) -> bool:
-    """Whether the course reads the text of new files by itself (its `auto_index` setting)."""
-    from semestra.modules.files.settings import auto_index
-
-    return await auto_index(ctx, course_id)
+async def read_added(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
+    """Asks for the text of the files `add_remote_file` added, as their courses' `auto_index`
+    says: the source calls it once for what it added in one transaction (links, also passed,
+    have no text to read)."""
+    readable = [row for row in rows if row.kind == "file" and row.doc_status != "unsupported"]
+    await service.request_reads(ctx, readable, "source")
 
 
 async def update_remote_file(
@@ -208,7 +208,7 @@ async def update_remote_file(
     status, error = _remote_status(ctx, row.original_name or row.display_name, mime, size)
     row.doc_status, row.doc_error_code = status, error
     if status != "unsupported":
-        await service.request_read(ctx, row, "source")
+        await service.request_reads(ctx, [row], "source")
     await ctx.db.flush()
     await events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
 
@@ -223,7 +223,7 @@ async def update_remote_file(
 
 async def _reread_if_changed(ctx: Ctx, row: FilesItem, before: str | None) -> None:
     if content.version(row) != before and row.doc_status != "unsupported":
-        await service.request_read(ctx, row, "source")
+        await service.request_reads(ctx, [row], "source")
 
 
 def _take_copy(row: FilesItem, key: str, sha256: str, size: int, version: str | None) -> None:
@@ -610,7 +610,7 @@ async def _hash_stored(ctx: Ctx, key: str) -> str:
 async def retry_synced(ctx: Ctx, row: FilesItem) -> None:
     """Reads a file from its source again after the source failed (or was never read); the
     source's sync decides when (M09 retries once its platform answers again)."""
-    await service.request_read(ctx, row, "source")
+    await service.request_reads(ctx, [row], "source")
     await events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
 
 
@@ -662,7 +662,7 @@ async def detach_from_source(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
         row.updated_at = ctx.now
         if row.doc_status in ("pending", "processing") and service.process_key(row) != before:
             # Its read was queued under the source's version: queued again under its own.
-            await service.request_read(ctx, row, "source")
+            await service.request_reads(ctx, [row], "source")
         await _updated(ctx, row)
 
 

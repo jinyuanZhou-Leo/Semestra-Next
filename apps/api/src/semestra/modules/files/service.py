@@ -13,7 +13,7 @@ from sqlalchemy import delete, select
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
-from semestra.core.jobs import CoreJob, enqueue, withdraw
+from semestra.core.jobs import CoreJob, enqueue_many, withdraw
 from semestra.core.storage import delete_after_commit
 from semestra.modules import ai
 from semestra.modules.files import content, indexing
@@ -291,10 +291,12 @@ def process_key(row: FilesItem) -> str:
 Reader = Literal["user", "upload", "source", "restore", "upgrade"]
 
 
-async def request_read(
-    ctx: Ctx, row: FilesItem, by: Reader, *, auto_index: bool | None = None
-) -> None:
-    """The one way into `pending`: the item's text is to be read. Whether it is read now:
+# Items per round of `request_reads`, well under SQLite's limit on bound parameters.
+_READ_BATCH = 500
+
+
+async def request_reads(ctx: Ctx, rows: Sequence[FilesItem], by: Reader) -> None:
+    """The one way into `pending`: the items' text is to be read. Whether each is read now:
 
     - the user asked: always, in the user's queue (`files.process`), ahead of synced files,
       and afresh (`ProcessPayload.fresh`);
@@ -305,59 +307,96 @@ async def request_read(
     - a reader that changed (`upgrade`, `jobs.reread_outdated`): a file of the user's own that
       was read is read again, behind the user's own reads.
 
-    A job queued for an older version of the item (or, for the user, behind the synced files)
+    A job queued for an older version of an item (or, for the user, behind the synced files)
     is withdrawn; one running reads again once it ends (`again`), and a result for a version the
-    item no longer has is dropped (`pipeline._activate`). The caller makes sure the item can be
-    read (`content.has_content`) and tells of its change (`files.item.*`); one adding a batch
-    passes the course's `auto_index`, read once."""
+    item no longer has is dropped (`pipeline._activate`). The caller makes sure the items can be
+    read (`content.has_content`) and tells of their change (`files.item.*`). A batch takes the
+    same statements as one item: each course's settings, the items' jobs and the new ones are
+    read and written together."""
+    for start in range(0, len(rows), _READ_BATCH):
+        await _request_reads(ctx, rows[start : start + _READ_BATCH], by)
+
+
+async def _request_reads(ctx: Ctx, rows: Sequence[FilesItem], by: Reader) -> None:
     from semestra.modules.files import settings
     from semestra.modules.files.jobs import ProcessPayload
 
-    was_read = row.doc_status == "ready"
-    wanted = (
-        by == "user"
-        or (by in ("restore", "upgrade") and was_read)
-        or (auto_index if auto_index is not None else await settings.auto_index(ctx, row.course_id))
-    )
-    row.doc_error_code, row.updated_at = None, ctx.now
+    def asked(row: FilesItem) -> bool | None:
+        """Whether the row is read whatever its course says (None: as its course says)."""
+        if by == "user" or (by in ("restore", "upgrade") and row.doc_status == "ready"):
+            return True
+        return None if by in ("upload", "source", "restore") else False
+
+    courses = {row.course_id for row in rows if asked(row) is None}
+    auto = await settings.auto_index_many(ctx, list(courses)) if courses else {}
+    wanted: list[FilesItem] = []
+    for row in rows:
+        row.doc_error_code, row.updated_at = None, ctx.now
+        read = asked(row)
+        if read if read is not None else auto[row.course_id]:
+            row.doc_status = "pending"
+            wanted.append(row)
+        else:
+            row.doc_status = "none"
     if not wanted:
-        row.doc_status = "none"
         await ctx.db.flush()
         return
-    row.doc_status = "pending"
-    synced = by in ("source", "upgrade") or (by == "restore" and content.follows_source(row))
-    kind = PROCESS_KINDS[1] if synced else PROCESS_KINDS[0]
-    key = process_key(row)
-    fresh = by == "user"
-    if not fresh:
+    keys = {row.id: process_key(row) for row in wanted}
+    fresh_keys: set[str] = set()
+    if by != "user":
         # A reading the user asked for that waits for the running one (`next_payload`) stays
         # fresh: a read that happens on its own meanwhile asks for the same reading again.
-        running = await ctx.db.scalar(
+        running = await ctx.db.scalars(
             select(CoreJob).where(
                 CoreJob.user_id == ctx.user_id,
-                CoreJob.dedupe_key == key,
+                CoreJob.dedupe_key.in_(list(keys.values())),
                 CoreJob.status == "running",
             )
         )
-        fresh = running is not None and bool((running.next_payload or {}).get("fresh"))
-    stale = [
-        job.id
-        for job in await ctx.db.scalars(
-            select(CoreJob).where(
-                CoreJob.user_id == ctx.user_id,
-                CoreJob.kind.in_(PROCESS_KINDS),
-                CoreJob.subject_id == row.id,
-                CoreJob.status == "pending",
-            )
+        fresh_keys = {
+            job.dedupe_key
+            for job in running
+            if job.dedupe_key and (job.next_payload or {}).get("fresh")
+        }
+
+    def synced(row: FilesItem) -> bool:
+        return by in ("source", "upgrade") or (by == "restore" and content.follows_source(row))
+
+    def fresh(row: FilesItem) -> bool:
+        return by == "user" or keys[row.id] in fresh_keys
+
+    by_id = {row.id: row for row in wanted}
+    pending = await ctx.db.scalars(
+        select(CoreJob).where(
+            CoreJob.user_id == ctx.user_id,
+            CoreJob.kind.in_(PROCESS_KINDS),
+            CoreJob.subject_id.in_(list(by_id)),
+            CoreJob.status == "pending",
         )
-        if job.dedupe_key != key
-        or (job.kind != kind and kind == PROCESS_KINDS[0])
-        or (fresh and not job.payload.get("fresh"))
-    ]
+    )
+    stale = []
+    for job in pending:
+        row = by_id[job.subject_id or ""]
+        kind = PROCESS_KINDS[1] if synced(row) else PROCESS_KINDS[0]
+        if (
+            job.dedupe_key != keys[row.id]
+            or (job.kind != kind and kind == PROCESS_KINDS[0])
+            or (fresh(row) and not job.payload.get("fresh"))
+        ):
+            stale.append(job.id)
     await withdraw(ctx, stale)
     await ctx.db.flush()
-    payload = ProcessPayload(item_id=row.id, version=content.version(row), fresh=fresh)
-    await enqueue(ctx, kind, payload, dedupe_key=key, again=True)
+    for kind in PROCESS_KINDS:
+        batch = [
+            (
+                ProcessPayload(item_id=row.id, version=content.version(row), fresh=fresh(row)),
+                keys[row.id],
+            )
+            for row in wanted
+            if (PROCESS_KINDS[1] if synced(row) else PROCESS_KINDS[0]) == kind
+        ]
+        if batch:
+            await enqueue_many(ctx, kind, batch, again=True)
 
 
 async def delete_item(ctx: Ctx, item_id: str) -> None:

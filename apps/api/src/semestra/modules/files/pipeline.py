@@ -216,7 +216,7 @@ async def mark_failed(ctx: Ctx, item_id: str, job: CoreJob) -> None:
 
 
 async def run(ctx: JobCtx, item_id: str, version: str | None = None, *, fresh: bool = False) -> int:
-    """Processes one item at `version` (`service.request_read`); returns its page count. A
+    """Processes one item at `version` (`service.request_reads`); returns its page count. A
     failure ends the job with the reason as its error code, which `mark_failed` records on the
     item. At the user's monthly AI limit (`ai.usage_limit`) the pages for OCR are left unread
     (`_Work.ocr_paused`) and the vectors for later (`jobs.retry_vectors`)."""
@@ -711,7 +711,7 @@ async def _activate(
     ctx: JobCtx, work: _Work, space: str | None, mime: str, page_count: int
 ) -> None:
     """The one step that changes what search sees: new document in, old document out. Not for
-    a version the item no longer has: the job for its new one reads it (`request_read`)."""
+    a version the item no longer has: the job for its new one reads it (`request_reads`)."""
     store = get_vector_store()
     keys: list[str] = []
     async with ctx.state.session_factory() as db:

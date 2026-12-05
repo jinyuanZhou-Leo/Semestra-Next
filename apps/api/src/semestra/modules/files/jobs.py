@@ -33,7 +33,7 @@ class ProcessPayload(BaseModel):
     # stale.
     # None in jobs queued before versions were kept.
     version: str | None = None
-    # The user asked for it (`service.request_read` by "user"): everything is read again, taking
+    # The user asked for it (`service.request_reads` by "user"): everything is read again, taking
     # nothing over from the item's earlier reading (`pipeline._reusable`), so asking is how a
     # user gets a fresh one (a model whose weights changed under the same name, say). Reads that
     # happen on their own (the source changed, a backup, a newer reader) take over what is
@@ -202,10 +202,12 @@ async def read_paused(ctx: Ctx) -> None:
         async def again(user_ctx: Ctx, item_ids: list[str] = item_ids) -> None:
             if await ai.usage_limit.stops(user_ctx, "ocr"):
                 return
-            rows = await user_ctx.db.scalars(select(FilesItem).where(FilesItem.id.in_(item_ids)))
+            rows = (
+                await user_ctx.db.scalars(select(FilesItem).where(FilesItem.id.in_(item_ids)))
+            ).all()
+            # Read the way they were read before, whatever the course's setting is now.
+            await service.request_reads(user_ctx, rows, "upgrade")
             for row in rows:
-                # Read the way it was read before, whatever the course's setting is now.
-                await service.request_read(user_ctx, row, "upgrade")
                 await events.publish(
                     user_ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
                 )
@@ -237,9 +239,11 @@ async def reread_outdated(ctx: Ctx) -> None:
     for user_id, item_ids in stale.items():
 
         async def again(user_ctx: Ctx, item_ids: list[str] = item_ids) -> None:
-            rows = await user_ctx.db.scalars(select(FilesItem).where(FilesItem.id.in_(item_ids)))
+            rows = (
+                await user_ctx.db.scalars(select(FilesItem).where(FilesItem.id.in_(item_ids)))
+            ).all()
+            await service.request_reads(user_ctx, rows, "upgrade")
             for row in rows:
-                await service.request_read(user_ctx, row, "upgrade")
                 await events.publish(
                     user_ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
                 )
