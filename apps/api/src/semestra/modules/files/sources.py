@@ -291,7 +291,7 @@ async def _store(ctx: Ctx, row: FilesItem) -> None:
     await enqueue(
         ctx,
         "files.store_copy",
-        KeepPayload(item_ids=[row.id]),
+        KeepPayload(item_id=row.id),
         dedupe_key=f"files.store_copy:{row.id}",
     )
 
@@ -417,7 +417,7 @@ async def apply_copies(
             await enqueue(
                 ctx,
                 "files.store_synced_copies",
-                KeepPayload(item_ids=[row.id]),
+                KeepPayload(item_id=row.id),
                 dedupe_key=_copy_key(row.id),
                 again=True,
             )
