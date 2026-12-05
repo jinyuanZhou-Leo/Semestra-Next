@@ -2,6 +2,8 @@ import {
   partialMatchKey,
   type Query,
   type QueryClient,
+  type QueryFilters,
+  type QueryKey,
   useQueryClient,
 } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
@@ -12,6 +14,7 @@ import type {
   KeptQueries,
   QueryMatch,
   RealtimeContribution,
+  RealtimeUpdate,
 } from './extensions'
 import { HOST_REALTIME } from './host/realtime'
 import { dropKeptQueries } from './kept-queries'
@@ -66,19 +69,59 @@ function invalidate(queryClient: QueryClient, pending: Pending) {
   // cancelled and sent again (`cancelRefetch: false`). But it may have read the data before the
   // change, and its answer clears the invalidation: such a query is refetched once more when it
   // is done, or a list could stop one change short of the last event (299 of 300 files).
-  for (const query of queryClient.getQueryCache().findAll(filters)) {
-    if (query.state.fetchStatus !== 'fetching' || behind.has(query)) continue
-    behind.add(query)
-    const again = () => {
-      behind.delete(query)
-      void queryClient.invalidateQueries(
-        { queryKey: query.queryKey, exact: true },
-        { cancelRefetch: false },
-      )
-    }
-    void query.promise?.then(again, again)
-  }
+  for (const query of queryClient.getQueryCache().findAll(filters))
+    refetchWhenDone(queryClient, query)
   void queryClient.invalidateQueries(filters, { cancelRefetch: false })
+}
+
+/** A query fetching now: once that request is done, it is fetched once more. */
+function refetchWhenDone(queryClient: QueryClient, query: Query) {
+  if (query.state.fetchStatus !== 'fetching' || behind.has(query)) return
+  behind.add(query)
+  const again = () => {
+    behind.delete(query)
+    void queryClient.invalidateQueries(
+      { queryKey: query.queryKey, exact: true },
+      { cancelRefetch: false },
+    )
+  }
+  void query.promise?.then(again, again)
+}
+
+/**
+ * Runs a module's `realtimeUpdates` entry. A query it writes to that is fetching meanwhile would
+ * get the answer of a request sent before the event, which replaces what the event wrote (a file
+ * back to "processing"): each such query is fetched once more when that request is done. The
+ * queries written to are the ones the entry names in `setQueriesData` / `setQueryData`.
+ */
+function runUpdate(
+  queryClient: QueryClient,
+  update: RealtimeUpdate,
+  data: Readonly<Record<string, unknown>>,
+) {
+  const written: QueryFilters[] = []
+  const recording = new Proxy(queryClient, {
+    get(target, property) {
+      if (property === 'setQueriesData')
+        return (filters: QueryFilters, ...rest: [never, never?]) => {
+          written.push(filters)
+          return target.setQueriesData(filters, ...rest)
+        }
+      if (property === 'setQueryData')
+        return (queryKey: QueryKey, ...rest: [never, never?]) => {
+          written.push({ queryKey, exact: true })
+          return target.setQueryData(queryKey, ...rest)
+        }
+      const value: unknown = Reflect.get(target, property, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  update(data, recording)
+  for (const filters of written)
+    for (const query of queryClient
+      .getQueryCache()
+      .findAll({ ...filters, fetchStatus: 'fetching' }))
+      refetchWhenDone(queryClient, query)
 }
 
 export type RealtimeConfig = {
@@ -149,7 +192,10 @@ export function connectRealtime(
       collect(queryClient, pending, targets, data)
       refetch = true
     }
-    for (const module of modules) module.realtimeUpdates?.[message.type]?.(data, queryClient)
+    for (const module of modules) {
+      const update = module.realtimeUpdates?.[message.type]
+      if (update) runUpdate(queryClient, update, data)
+    }
     if (refetch) timer ??= setTimeout(flush, COALESCE_MS)
   }
   return () => {

@@ -686,7 +686,9 @@ export type ModuleManifest = {
    * Event types whose `realtimeInvalidations` this tab skips when its own request to this
    * module's capabilities caused them (whatever the event's name, e.g. `calendar.changed` from a
    * schedule write): list one only if every such mutation already updates or invalidates its
-   * queries (`app/realtime.ts`).
+   * queries (`app/realtime.ts`). "This module" is its `id` compared with the first part of the
+   * capability's name, so a module that lists any must have the id of its backend module (a
+   * plugin `habit-streak` calling `habit.*` could not); `registry.test.ts` checks it.
    */
   realtimeSkipOwn?: readonly string[]
 }

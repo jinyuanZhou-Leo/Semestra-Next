@@ -108,10 +108,14 @@ const INVALIDATIONS = {
   ],
 } satisfies Record<string, readonly InvalidationTarget[]>
 
-/** `item` in place of the cached row with its id, in lists that have it. */
+/** Whether `item` is at least as new as `cached` (a list fetched after the event is kept). */
+const newer = (item: ItemOut, cached: ItemOut) =>
+  Date.parse(item.updated_at) >= Date.parse(cached.updated_at)
+
+/** `item` in place of the cached row with its id, in lists that have an older one. */
 function replaceIn<L extends { items: ItemOut[] }>(item: ItemOut) {
   return (list: L | undefined) =>
-    list?.items.some((row) => row.id === item.id)
+    list?.items.some((row) => row.id === item.id && newer(item, row))
       ? { ...list, items: list.items.map((row) => (row.id === item.id ? item : row)) }
       : list
 }
@@ -120,7 +124,7 @@ function replaceIn<L extends { items: ItemOut[] }>(item: ItemOut) {
  * Reading a file started or ended (`files.document.status`): the event carries the file's row,
  * written into its course's list, the pinned files and the file's own query, so the processing
  * state changes in place with no request. A list that does not have the file yet is left to the
- * refetch of `files.item.created`.
+ * refetch of `files.item.created`, and a row changed after the event (`updated_at`) is kept.
  */
 const putStatus: RealtimeUpdate = (data, queryClient) => {
   const item = data.item as ItemOut
@@ -134,7 +138,7 @@ const putStatus: RealtimeUpdate = (data, queryClient) => {
   )
   queryClient.setQueriesData<ItemOut>(
     { queryKey: [{ _id: 'filesItemGet', path: { item_id: item.id } }] },
-    (cached) => cached && item,
+    (cached) => (cached && newer(item, cached) ? item : cached),
   )
 }
 

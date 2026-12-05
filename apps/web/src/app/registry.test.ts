@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { lazy } from 'react'
 import { expect, test, vi } from 'vitest'
 import { layoutsBoardGetOptions, pluginsCatalogListOptions } from '@semestra/api-client/react-query'
 import { QueryClient } from '@tanstack/react-query'
 import { builtInModules, installedModules, preloadPage, preloadProgramRoute } from './registry'
+import { HOST_REALTIME } from './host/realtime'
 import { PHONE_QUERY } from './mobile/phone'
 import { preloadable } from './extensions'
 import type { ModuleManifest } from './extensions'
@@ -215,4 +218,24 @@ test('a route of its own loads its desktop page on a computer and only its phone
   expect(phone).toHaveBeenCalledTimes(1)
   expect(desktop).toHaveBeenCalledTimes(1)
   vi.unstubAllGlobals()
+})
+
+// An event is this module's own echo when the request named its id as `origin_module`: the first
+// part of the capability's name (M00 §4.7). A module listing `realtimeSkipOwn` under another id
+// would never skip anything, so its id must be one of the backend's capability modules.
+test('a module that skips its own echoes has the id of the backend module whose capabilities it calls', () => {
+  const spec = JSON.parse(
+    readFileSync(
+      path.resolve(import.meta.dirname, '../../../../packages/api-client/openapi.json'),
+      'utf8',
+    ),
+  ) as { paths: Record<string, Record<string, { operationId?: string }>> }
+  const backend = new Set(
+    Object.values(spec.paths)
+      .flatMap((ops) => Object.values(ops))
+      .map((op) => /^[a-z]+/.exec(op.operationId ?? '')?.[0]),
+  )
+  const skipping = [...HOST_REALTIME, ...builtInModules].filter((m) => m.realtimeSkipOwn?.length)
+  expect(skipping.map((m) => m.id)).toContain('schedule')
+  expect(skipping.map((m) => m.id).filter((id) => !backend.has(id))).toEqual([])
 })
