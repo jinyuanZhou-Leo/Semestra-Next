@@ -144,7 +144,11 @@ def _snippet(markdown: str) -> str:
 def outline_of(pages: Iterable[tuple[int, str]]) -> list[OutlineEntry]:
     """The markdown headings of (page number, markdown) pages, outside code blocks. Pages do not
     change once a document is read, so this runs once then (`FilesDocument.outline`, and a Sem
-    attachment's `outline`) and reads give the stored result."""
+    attachment's `outline`) and reads give the stored result.
+
+    Stored results are not found again on their own: a change to what this returns (or to
+    `chunking.heading`) needs a migration that recomputes every stored outline from its pages,
+    documents and attachments alike, as 0103 did."""
     entries: list[OutlineEntry] = []
     for page_no, markdown in pages:
         fenced = False
