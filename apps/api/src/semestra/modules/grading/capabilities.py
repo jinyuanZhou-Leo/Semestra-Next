@@ -5,7 +5,6 @@ from semestra.core.capability import Http, NoInput, capability
 from semestra.core.context import Ctx
 from semestra.core.errors import agent_hints
 from semestra.core.labels import owned_row
-from semestra.modules.academics import service as academics
 from semestra.modules.academics.schemas import CourseRef, Deleted, ProgramRef
 from semestra.modules.grading import service
 from semestra.modules.grading.models import GradingCategory, GradingCourseResult
@@ -168,8 +167,7 @@ grade, the forecast, or what the remaining assessments must average to reach a t
     ),
 )
 async def gradebook_get(ctx: Ctx, inp: CourseRef) -> Gradebook:
-    with academics.read_memo():
-        return await service.get_gradebook(ctx, inp.course_id)
+    return await service.get_gradebook(ctx, inp.course_id)
 
 
 @capability(
@@ -405,8 +403,7 @@ left out.""",
     agent_output_fields=tuple(f"items.{f}" for f in ("course_id", *_ASSESSMENT_FIELDS)),
 )
 async def assessment_upcoming(ctx: Ctx, inp: UpcomingInput) -> UpcomingAssessments:
-    with academics.read_memo():
-        return await service.upcoming_assessments(ctx, inp)
+    return await service.upcoming_assessments(ctx, inp)
 
 
 # --- what-if --------------------------------------------------------------------------------
@@ -424,8 +421,7 @@ real scores to simulate. Scores it could not use (already graded, not of this co
     agent_output_fields=_SUMMARY_FIELDS,
 )
 async def simulate_course(ctx: Ctx, inp: SimulateCourseInput) -> SimulatedGradebook:
-    with academics.read_memo():
-        return await service.simulate_course(ctx, inp)
+    return await service.simulate_course(ctx, inp)
 
 
 @capability(
@@ -439,8 +435,7 @@ weights do not add up.""",
     tags=TAGS,
 )
 async def suggest_scores(ctx: Ctx, inp: SuggestInput) -> ScoreSuggestion:
-    with academics.read_memo():
-        return await service.suggest_scores(ctx, inp)
+    return await service.suggest_scores(ctx, inp)
 
 
 # --- summaries ------------------------------------------------------------------------------
@@ -457,8 +452,7 @@ courses" setting.""",
     tags=TAGS,
 )
 async def summary_term(ctx: Ctx, inp: TermSummaryInput) -> TermGrades:
-    with academics.read_memo():
-        return await service.term_grades(ctx, inp.term_id, inp.include_in_progress)
+    return await service.term_grades(ctx, inp.term_id, inp.include_in_progress)
 
 
 @capability(
@@ -473,8 +467,7 @@ saved.""",
     tags=TAGS,
 )
 async def simulate_term(ctx: Ctx, inp: TermSimulateInput) -> TermGradeSimulation:
-    with academics.read_memo():
-        return await service.simulate_term(ctx, inp)
+    return await service.simulate_term(ctx, inp)
 
 
 @capability(
@@ -487,8 +480,7 @@ course counts once, a year-long one in the term the Program's setting names.""",
     tags=TAGS,
 )
 async def summary_program(ctx: Ctx, inp: ProgramSummaryInput) -> ProgramGrades:
-    with academics.read_memo():
-        return await service.program_grades(ctx, inp.program_id, inp.include_in_progress)
+    return await service.program_grades(ctx, inp.program_id, inp.include_in_progress)
 
 
 @capability(
@@ -500,5 +492,4 @@ async def summary_program(ctx: Ctx, inp: ProgramSummaryInput) -> ProgramGrades:
     tags=TAGS,
 )
 async def course_summaries(ctx: Ctx, inp: ProgramSummaryInput) -> CourseGrades:
-    with academics.read_memo():
-        return await service.course_grades(ctx, inp.program_id, inp.include_in_progress)
+    return await service.course_grades(ctx, inp.program_id, inp.include_in_progress)

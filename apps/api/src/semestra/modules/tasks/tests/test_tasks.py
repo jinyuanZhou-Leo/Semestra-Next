@@ -16,7 +16,6 @@ from semestra.core.context import system_ctx
 from semestra.core.errors import AppError
 from semestra.modules.schedule.calendar import Occurrence, OccurrenceQuery, collect
 from semestra.modules.tasks import service
-from semestra.modules.tasks.calendar import due_source
 from semestra.modules.tasks.schemas import Task, TaskFindInput
 from semestra.testing import Clock, MakeUser, UserHandle, collect_events
 
@@ -657,7 +656,7 @@ async def test_the_calendar_source_lists_dated_tasks(app: FastAPI, api: Api, use
             **kwargs,
         )
         async with system_ctx(app.state, user.id) as ctx:
-            return await due_source(ctx, q)
+            return await collect(ctx, q, ["tasks.due"])
 
     item, done = sorted(await occurrences(), key=lambda o: o.start_at)
     assert (item.title, item.kind, item.all_day, item.status) == ("in", "task", False, None)
@@ -708,7 +707,7 @@ async def test_the_calendar_source_keeps_the_local_days_far_from_utc(
         range_end=datetime(2026, 2, 1, tzinfo=zone).astimezone(UTC),
     )
     async with system_ctx(app.state, user.id) as ctx:
-        titles = {o.title for o in await due_source(ctx, q)}
+        titles = {o.title for o in await collect(ctx, q, ["tasks.due"])}
     assert titles == {"early first day", "first day", "late last day"}
 
 

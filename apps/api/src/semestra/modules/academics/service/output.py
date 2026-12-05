@@ -121,14 +121,33 @@ def _course_out(
     )
 
 
+def course_rows_out(
+    program: AcademicsProgram,
+    rows: Sequence[AcademicsCourse],
+    links: dict[str, set[str]],
+    term_order: list[str],
+) -> list[Course]:
+    """`courses_out` for a caller that already read the courses' term links and the Program's
+    term order."""
+    return [_course_out(r, program, links.get(r.id, set()), term_order) for r in rows]
+
+
 async def courses_out(
     ctx: Ctx, program: AcademicsProgram, rows: Sequence[AcademicsCourse]
 ) -> list[Course]:
     order = [t.id for t in await program_terms(ctx, program.id)]
     links = await course_links(ctx, [r.id for r in rows])
-    return [_course_out(r, program, links.get(r.id, set()), order) for r in rows]
+    return course_rows_out(program, rows, links, order)
 
 
 async def course_out(ctx: Ctx, row: AcademicsCourse) -> Course:
+    return (await course_with_terms(ctx, row))[0]
+
+
+async def course_with_terms(ctx: Ctx, row: AcademicsCourse) -> tuple[Course, list[AcademicsTerm]]:
+    """A course and its own terms, in chronological order."""
     program = await get_program_row(ctx, row.program_id)
-    return (await courses_out(ctx, program, [row]))[0]
+    terms = await program_terms(ctx, program.id)
+    links = await course_links(ctx, [row.id])
+    course = course_rows_out(program, [row], links, [t.id for t in terms])[0]
+    return course, [t for t in terms if t.id in course.term_ids]
