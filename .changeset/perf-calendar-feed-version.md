@@ -4,6 +4,6 @@
 
 <!-- area: calendar -->
 <!-- en -->
-Calendar apps subscribed to your calendar link check for changes faster, and an unchanged calendar is no longer rebuilt.
+Faster update checks for calendar subscriptions.
 <!-- zh -->
-订阅了日历链接的日历应用检查更新更快了，日历没有变化时不再重新生成。
+优化了日历订阅的更新检查速度。
