@@ -7,7 +7,7 @@ found when a document or an attachment is stored (`files/documents.outline_of`) 
 stored before this get theirs here, from their pages.
 
 Revision ID: 0103
-Revises: 0100
+Revises: 0102
 Create Date: 2026-12-05 18:00:00
 
 """
@@ -21,7 +21,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "0103"
-down_revision: str | Sequence[str] | None = "0100"
+down_revision: str | Sequence[str] | None = "0102"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
