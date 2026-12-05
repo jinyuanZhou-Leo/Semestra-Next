@@ -82,9 +82,9 @@ def check_scope(ctx: SyncCtx, scope_type: str, scope_id: str) -> None:
     """`common.not_found` unless the Program, term or course exists and is the user's."""
     from semestra.modules.settings.registry import resolve_scope
 
-    bridge.call_sync(
+    bridge.call_async(
         ctx, resolve_scope, "program" if scope_type == "today" else scope_type, scope_id
-    )  # pyright: ignore[reportArgumentType]
+    )
 
 
 def _template_id(scope_type: str, scope_id: str, index: int, card_id: str) -> str:
@@ -554,11 +554,11 @@ def _scope_name(ctx: SyncCtx, scope_type: str, scope_id: str) -> str | None:
 
     try:
         if scope_type in ("program", "today"):
-            return (bridge.call_sync(ctx, academics.get_program_row, scope_id)).name
+            return (bridge.call_async(ctx, academics.get_program_row, scope_id)).name
         if scope_type == "term":
-            return (bridge.call_sync(ctx, academics.get_term_row, scope_id)).name
+            return (bridge.call_async(ctx, academics.get_term_row, scope_id)).name
         if scope_type == "course":
-            course = bridge.call_sync(ctx, academics.get_course_row, scope_id)
+            course = bridge.call_async(ctx, academics.get_course_row, scope_id)
             return course.code or course.title
     except AppError:
         return None
@@ -616,17 +616,17 @@ def list_program_cards(ctx: SyncCtx, inp: CardInstanceListInput) -> CardInstance
     read once for all of them."""
     from semestra.modules.academics import service as academics
 
-    program = bridge.call_sync(ctx, academics.get_program_row, inp.program_id)
+    program = bridge.call_async(ctx, academics.get_program_row, inp.program_id)
     boards: list[tuple[str, str, str]] = [
         ("program", program.id, program.name),
         ("today", program.id, program.name),
     ]
     boards += [
-        ("term", t.id, t.name) for t in bridge.call_sync(ctx, academics.program_terms, program.id)
+        ("term", t.id, t.name) for t in bridge.call_async(ctx, academics.program_terms, program.id)
     ]
     boards += [
         ("course", c.id, c.code or c.title)
-        for c in bridge.call_sync(ctx, academics.program_courses, program.id)
+        for c in bridge.call_async(ctx, academics.program_courses, program.id)
     ]
     installed = installed_ids(ctx)
     ids = {scope_id for _, scope_id, _ in boards}
