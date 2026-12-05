@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from icalendar import Calendar
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, event, func, select
 
 from semestra.core.capability import registry
 from semestra.core.context import Ctx, system_ctx
@@ -863,6 +863,79 @@ async def test_agent_surface(
         )
     assert isinstance(term, dict)
     assert len(term["items"]) > 1
+
+
+async def test_the_feed_etag_follows_every_change_to_the_file(api: Api, app: FastAPI):
+    """An unchanged feed is answered 304 from a few statements; every change that alters the
+    file changes the ETag, so a calendar app never keeps an old file (M04 §4)."""
+    program_id, term_id, course_id = await api.setup()
+    section = await api.section(course_id, term_id, location="BA1130")
+    meeting = section["meetings"][0]
+    event_ = await api.call(
+        "POST",
+        f"/programs/{program_id}/events",
+        json={"title": "Exam", "start_at": "2026-02-05T09:00", "end_at": "2026-02-05T11:00"},
+    )
+    task = await api.call(
+        "POST", f"/programs/{program_id}/tasks", json={"title": "Lab 1", "due_date": "2026-01-20"}
+    )
+    created = await api.call("POST", f"/programs/{program_id}/calendar-feed", json={})
+    path = created["url"].removeprefix("https://test")
+
+    async def fetch() -> tuple[str, bytes]:
+        r = await api.client.get(path)
+        assert r.status_code == 200
+        # DTSTAMP is the time of the request.
+        body = b"\n".join(x for x in r.content.splitlines() if not x.startswith(b"DTSTAMP"))
+        return r.headers["etag"], body
+
+    etag, body = await fetch()
+    statements: list[str] = []
+
+    def count(*args: Any) -> None:
+        statements.append(args[2])
+
+    event.listen(app.state.engine.sync_engine, "before_cursor_execute", count)
+    try:
+        r = await api.client.get(path, headers={"If-None-Match": etag})
+    finally:
+        event.remove(app.state.engine.sync_engine, "before_cursor_execute", count)
+    assert (r.status_code, r.headers["etag"]) == (304, etag)
+    # The sources' rows are not read, only their versions.
+    assert not [s for s in statements if "schedule_meetings.start_time" in s]
+    print(len(statements), "statements for a 304")
+    [print(" ", s[:150].replace("\n", " ")) for s in statements]
+
+    changes: list[tuple[str, str, dict[str, Any]]] = [
+        ("PATCH", f"/programs/{program_id}", {"name": "BASc 2"}),
+        ("PATCH", f"/courses/{course_id}", {"code": "APS106H1"}),
+        ("PATCH", f"/sections/{section['id']}", {"instructor": "Prof. Ada"}),
+        ("PATCH", f"/meetings/{meeting['id']}", {"location": "SF1105"}),
+        ("PUT", f"/meetings/{meeting['id']}/exceptions/2026-02-09", {"kind": "cancelled"}),
+        (
+            "PUT",
+            f"/meetings/{meeting['id']}/exceptions/2026-02-09",
+            {"kind": "moved", "new_date": "2026-02-10"},
+        ),
+        ("DELETE", f"/meetings/{meeting['id']}/exceptions/2026-02-09", {}),
+        ("PATCH", f"/terms/{term_id}", {"breaks": []}),
+        ("PATCH", f"/events/{event_['id']}", {"title": "Midterm"}),
+        ("DELETE", f"/events/{event_['id']}", {}),
+        ("PATCH", f"/tasks/{task['id']}", {"title": "Lab 1 report"}),
+        ("POST", f"/tasks/{task['id']}:complete", {}),
+        ("POST", f"/tasks/{task['id']}:complete", {"completed": False}),
+        ("DELETE", f"/tasks/{task['id']}", {}),
+        ("PATCH", f"/programs/{program_id}", {"timezone": "America/Vancouver"}),
+    ]
+    for method, url, body_ in changes:
+        r = await api.client.request(method, url, json=None if method == "DELETE" else body_)
+        assert r.status_code == 200, (url, r.text)
+        assert (await api.client.get(path, headers={"If-None-Match": etag})).status_code == 200
+        new_etag, new_body = await fetch()
+        assert new_body != body, (method, url)
+        assert new_etag != etag, (method, url)
+        etag, body = new_etag, new_body
+        assert (await api.client.get(path, headers={"If-None-Match": etag})).status_code == 304
 
 
 async def test_feed_window_moves_with_today(api: Api, clock: Clock):

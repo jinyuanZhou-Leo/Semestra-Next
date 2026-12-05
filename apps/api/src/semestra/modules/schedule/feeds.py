@@ -13,17 +13,15 @@ from cryptography.fernet import InvalidToken
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
 
+import semestra
 from semestra.core.context import Ctx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.core.security import decrypt, encrypt
 from semestra.modules.academics import service as academics
-from semestra.modules.academics.models import AcademicsProgram
-from semestra.modules.schedule.calendar import (
-    Occurrence,
-    collect,
-)
+from semestra.modules.schedule.calendar import OccurrenceQuery
+from semestra.modules.schedule.calendar import version as calendar_version
 from semestra.modules.schedule.common import columns
 from semestra.modules.schedule.models import (
     ScheduleFeed,
@@ -173,17 +171,33 @@ async def feed_by_token(ctx: Ctx, token: str) -> ScheduleFeed:
     return row
 
 
-async def feed_occurrences(
-    ctx: Ctx, feed: ScheduleFeed
-) -> tuple[AcademicsProgram, list[Occurrence]]:
+def feed_query(
+    ctx: Ctx, frame: academics.ProgramFrame, feed: ScheduleFeed
+) -> tuple[OccurrenceQuery, list[str]]:
     """The last 12 months and the next 6 months of the feed's sources."""
-    program = await academics.get_program_row(ctx, feed.program_id)
-    day = academics.program_today(ctx, program)
+    day = frame.today(ctx)
     q = calendar_query(
-        program, day - timedelta(days=365), day + timedelta(days=183), None, None, max_days=600
+        frame.program,
+        day - timedelta(days=365),
+        day + timedelta(days=183),
+        None,
+        None,
+        max_days=600,
     )
-    names = [n for s in feed.sources for n in FEED_SOURCES.get(s, ())]
-    return program, await collect(ctx, q, names)
+    return q, [n for s in feed.sources for n in FEED_SOURCES.get(s, ())]
+
+
+async def feed_etag(
+    ctx: Ctx, frame: academics.ProgramFrame, q: OccurrenceQuery, names: list[str]
+) -> str:
+    """Changes whenever the feed's file could: the data its sources read (`calendar.version`,
+    which also holds the Program's name and time zone, and the range, so the date) and the
+    release, whose code builds the file. Read without building the file, so an unchanged feed
+    costs a few statements."""
+    digest = hashlib.sha256(
+        f"{semestra.__version__}\0{await calendar_version(ctx, q, names, frame)}".encode()
+    ).hexdigest()
+    return f'"{digest[:32]}"'
 
 
 def mark_fetched(ctx: Ctx, feed: ScheduleFeed) -> None:

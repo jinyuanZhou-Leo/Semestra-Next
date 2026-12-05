@@ -59,6 +59,22 @@ pnpm --filter @semestra/web requests /p/{program}/today
 - `shot` 把每个页面以浅色和深色、中文、2 倍分辨率截图，存到 `apps/web/.shots/`。截图时关闭动画、固定时钟，同样的页面连跑两次得到的图片相同。`--locale`、`--themes`、`--width`、`--height`、`--out` 可改默认值。
 - `requests` 列出直接打开页面时发出的 API 请求：每个路由的次数与最慢耗时、失败和被取消的请求，以及重复发出的请求。用来确认改动没有多发请求，也没有重复读取同一份数据。它统计的是冷启动打开（含外壳的请求），不是应用内的跳转，也不计在浏览器里直接回答的界面状态请求。在 `pnpm dev` 下 React 的 StrictMode 会让 effect 执行两次，所以 effect 里发出的请求在这里会出现两次，生产环境只有一次（查询有去重，不受影响）。
 
+## 后端 benchmark
+
+```bash
+pnpm bench:api                                  # 默认场景
+pnpm bench:api --scenario large                 # 加一门 300 个文件、120 个作业的课
+pnpm bench:api --compare apps/api/data/bench/<旧结果>.json
+```
+
+在临时数据目录里建好与 `pnpm dev:demo` 相同的演示账户（`--scenario large` 另外建上假 Canvas 的大课并关联），等首次同步和文件处理都结束，然后在同一个进程里按 ASGI 直接调用后端，只计服务端耗时（不含客户端、套接字和 HTTP 解析）。AI 预热是关掉的，否则前几秒会慢 2–3 倍。每项先预热 `--warmup` 次（默认 5），再跑 `--runs` 次（默认 30），列出 p50、p95 和每次执行的 SQL 语句数；响应之后才运行的事件订阅者单独列在“after”两列。测的内容在 `apps/api/devtools/bench/cases.py`：
+
+- **页面**：今天页、学期日历、学期成绩、课程成绩、待办、课程文件、课程 Canvas、打开一个 Sem 会话。每页的请求清单与浏览器冷启动时实际发出的一致（用上面的 `requests` 取得，另加它在浏览器里拦下的两个界面状态读取），其中所有已登录页面都发的外壳请求单列一组。页面合计是各请求 p50 之和（后端受 CPU 限制，近似于打开页面时后端的总耗时）。页面开始发别的请求时，同步改这里的清单。
+- **写操作**：勾选待办、批量建 20 个考核、批量建 40 个事件、上传 5 个 PDF、提交一次 Canvas 作业导入；每次之后把写入的内容删掉，下一次从同样的状态开始。
+- **后台**：一轮 LMS 同步（平台无变化，以及老师改了 4 处），日历订阅链接的轮询（200 和 304），CalDAV 的 PROPFIND 与一次完整的设备同步，以及空闲时 job worker 的 CPU（`--idle` 秒，`0` 跳过）。
+
+`--only pages,writes,background` 只跑其中几组，`--keep` 保留数据目录。结果是 JSON，默认存到 `apps/api/data/bench/`（不提交，仓库是公开的）。优化后台性能的 PR 先在改动前跑一次存下结果，改完用 `--compare` 对比，贴出前后对比和倍数；两次要在同一台机器、同一个场景上跑，期间不要跑别的重活。它不进 CI，pytest 也不收集它。
+
 ## 推送前检查
 
 ```bash

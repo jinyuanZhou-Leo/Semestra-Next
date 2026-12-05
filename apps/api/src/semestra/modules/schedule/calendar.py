@@ -2,24 +2,35 @@
 
 ```python
 from semestra.modules.schedule.calendar import calendar_source, Occurrence, OccurrenceQuery
+from semestra.modules.schedule.calendar import stamp
 
-@calendar_source("tasks.due", kinds=("task",))
+def due_version(ctx: Ctx, q: OccurrenceQuery, frame: ProgramFrame) -> list[Select[str]]:
+    return [stamp(TasksItem).where(TasksItem.program_id == q.program_id)]
+
+@calendar_source("tasks.due", kinds=("task",), version=due_version)
 async def due_tasks(ctx: Ctx, q: OccurrenceQuery, frame: ProgramFrame) -> list[Occurrence]: ...
 ```
-`kinds` lists what the source can return, so a query for other kinds skips it. A source returns
-the occurrences of its Program that start in `[range_start, range_end)` (and, with
-`include_overdue`, unfinished overdue items before the range: tasks). It publishes
+`kinds` lists what the source can return, so a query for other kinds skips it. `version` gives the
+`stamp` of every table the source reads, so that `version` below changes whenever the source
+could return something else for `q` (what `frame` holds is added there); covering the whole
+Program rather than the range, it may change more often than the result, never less.
+
+A source returns the occurrences of its Program that start in `[range_start, range_end)` (and,
+with `include_overdue`, unfinished overdue items before the range: tasks). It publishes
 `calendar.changed` with `{program_id}` whenever its data changes; the event is coalesced, so a
 batch may publish it once per row. Term dates, breaks and the Program's time zone move every
 source's occurrences: `subscribers.py` turns those changes into `calendar.changed` too.
 """
 
+import hashlib
+import json
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from sqlalchemy import Select, func, inspect, select
 
 from semestra.core.context import Ctx
 from semestra.core.events import events
@@ -101,26 +112,38 @@ class OccurrenceQuery:
 # A source gets the Program's terms and courses in `frame` (read once for all sources) and reads
 # only its own data.
 Source = Callable[[Ctx, OccurrenceQuery, academics.ProgramFrame], Awaitable[list[Occurrence]]]
+# The `stamp`s of the rows a source reads (`version` below).
+Version = Callable[[Ctx, OccurrenceQuery, academics.ProgramFrame], Sequence[Select[str]]]
 
 
 class SourceRegistry:
     def __init__(self) -> None:
         self._items: dict[str, Source] = {}
         self._kinds: dict[str, frozenset[str] | None] = {}
+        self._versions: dict[str, Version] = {}
 
     def register(
-        self, name: str, fn: Source, kinds: Iterable[OccurrenceKind] | None = None
+        self,
+        name: str,
+        fn: Source,
+        kinds: Iterable[OccurrenceKind] | None = None,
+        *,
+        version: Version,
     ) -> None:
         if name in self._items:
             raise ValueError(f"duplicate calendar source {name!r}")
         self._items[name] = fn
         self._kinds[name] = frozenset(kinds) if kinds is not None else None
+        self._versions[name] = version
 
     def names(self) -> list[str]:
         return sorted(self._items)
 
     def get(self, name: str) -> Source | None:
         return self._items.get(name)
+
+    def version_of(self, name: str) -> Version | None:
+        return self._versions.get(name)
 
     def may_return(self, name: str, kinds: Iterable[str]) -> bool:
         """Whether the source can return any of `kinds` (unknown: it may)."""
@@ -132,13 +155,64 @@ sources = SourceRegistry()
 
 
 def calendar_source(
-    name: str, *, kinds: Iterable[OccurrenceKind] | None = None
+    name: str, *, kinds: Iterable[OccurrenceKind] | None = None, version: Version
 ) -> Callable[[Source], Source]:
     def decorate(fn: Source) -> Source:
-        sources.register(name, fn, kinds)
+        sources.register(name, fn, kinds, version=version)
         return fn
 
     return decorate
+
+
+def stamp(model: Any) -> Select[str]:
+    """The row count, the newest id and the newest `updated_at` of a table's rows, as one text;
+    add the joins and conditions that pick a source's rows. Every write changes it: an update
+    moves `updated_at`, an insert the newest id (UUIDv7 ids grow with time, also for restored
+    rows) and a delete the count. The table needs `updated_at` (`TimestampMixin`)."""
+    return select(
+        func.printf("%d|%s|%s", func.count(), func.max(model.id), func.max(model.updated_at))
+    ).select_from(model)
+
+
+def _columns(row: object) -> dict[str, object]:
+    return {a.key: getattr(row, a.key) for a in inspect(row).mapper.column_attrs}
+
+
+def frame_digest(frame: academics.ProgramFrame) -> list[object]:
+    """Everything the frame holds, as plain values: what any source may read from it."""
+    return [
+        _columns(frame.program),
+        [_columns(t) for t in frame.terms],
+        [c.model_dump(mode="json") for c in frame.courses],
+        frame.week_start,
+    ]
+
+
+async def version(
+    ctx: Ctx, q: OccurrenceQuery, wanted: Iterable[str], frame: academics.ProgramFrame
+) -> str:
+    """A digest that changes whenever `collect(ctx, q, wanted, frame=frame)` could return
+    something else, read without building any occurrence: the query, the frame and each source's
+    `version`. What follows the clock alone (a task becoming `overdue`) is not in it, so it suits
+    readers that do not show that, such as the subscription feed."""
+    names = [n for n in dict.fromkeys(wanted) if sources.get(n) is not None]
+    stamps: list[Select[str]] = []
+    for name in names:
+        fn = sources.version_of(name)
+        assert fn is not None
+        stamps.extend(fn(ctx, q, frame))
+    # All sources' tables in one statement.
+    row = (await ctx.db.execute(select(*(p.scalar_subquery() for p in stamps)))).one()
+    parts: list[object] = [
+        [q.program_id, q.range_start, q.range_end, q.term_id, sorted(q.course_ids or ())],
+        q.course_ids is None,
+        q.include_overdue,
+        frame_digest(frame),
+        names,
+        list(row),
+    ]
+    text = json.dumps(parts, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 _KIND_ORDER = {"class": 0, "event": 1, "task": 2}

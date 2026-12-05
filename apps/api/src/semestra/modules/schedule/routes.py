@@ -1,7 +1,5 @@
 """ICS download and the public subscription feed (M04 §4): files, not JSON, so plain routes."""
 
-import hashlib
-import json
 from datetime import date, timedelta
 from typing import Annotated
 
@@ -13,6 +11,7 @@ from semestra.modules.academics import service as academics
 from semestra.modules.auth import service as auth
 from semestra.modules.auth.ratelimit import hit
 from semestra.modules.schedule import common, feeds
+from semestra.modules.schedule.calendar import collect
 from semestra.modules.schedule.ics import build_calendar
 from semestra.modules.schedule.schemas import OccurrencesInput
 from semestra.modules.schedule.sources import occurrences
@@ -77,8 +76,9 @@ async def feed(
     token: str, request: Request, ctx: Annotated[Ctx, Depends(get_anonymous_ctx)]
 ) -> Response:
     """Public: the token is the credential. Rate limited per feed; unknown tokens are looked up
-    first so they cannot create limiter rows. The ETag is a hash of the feed's occurrences, so
-    a calendar app that already has them gets 304 without the file being built."""
+    first so they cannot create limiter rows. The ETag is read from the data before any
+    occurrence is built (`feeds.feed_etag`), so a calendar app that already has the file gets
+    304 for a few statements. It is read before the file, so the file is never older than it."""
     row = await feeds.feed_by_token(ctx, token)
     await hit(
         ctx.db, ctx.settings, ctx.now, "schedule.feed", row.id, limit=FEED_LIMIT, window=FEED_WINDOW
@@ -87,20 +87,17 @@ async def feed(
     if user is None:
         raise not_found()
     ctx.user = user
-    program, items = await feeds.feed_occurrences(ctx, row)
+    frame = await academics.load_frame(ctx, row.program_id)
+    q, names = feeds.feed_query(ctx, frame, row)
+    etag = await feeds.feed_etag(ctx, frame, q, names)
     feeds.mark_fetched(ctx, row)
     await ctx.db.commit()
     await run_after_commit(ctx)
-    digest = hashlib.sha256(
-        json.dumps(
-            [program.name, program.timezone, [o.model_dump(mode="json") for o in items]],
-            sort_keys=True,
-        ).encode()
-    ).hexdigest()
-    etag = f'"{digest[:32]}"'
     headers = {"ETag": etag, "Cache-Control": FEED_CACHE}
     if etag in request.headers.get("if-none-match", ""):
         return Response(status_code=304, headers=headers)
+    items = await collect(ctx, q, names, frame=frame)
+    program = frame.program
     body = build_calendar(program.name, program.timezone, items, ctx.now)
     response = _ics(body, "semestra.ics", cache=FEED_CACHE)
     response.headers["ETag"] = etag
