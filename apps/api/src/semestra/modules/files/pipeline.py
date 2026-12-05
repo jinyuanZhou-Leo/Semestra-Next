@@ -335,13 +335,12 @@ async def _run(ctx: JobCtx, work: _Work) -> int:
             course_id=work.course_id,
             chunks=chunks,
         )
-        chunk_refs = [(r.id, r.heading_path, r.text) for r in rows]
         await db.commit()
     work.document_written = True
     await ctx.check_cancelled()
 
     # --- vectors -------------------------------------------------------------------------
-    embedded = await _embed(ctx, work, chunk_refs)
+    embedded = await _embed(ctx, work, rows)
     space = embedded[0] if embedded else None
     await ctx.check_cancelled()
 
@@ -526,14 +525,14 @@ async def _ocr(
     return model, len(needed) - len(done), done
 
 
-async def _embed(
-    ctx: JobCtx, work: _Work, refs: Sequence[tuple[str, list[str], str]]
-) -> tuple[str, int] | None:
-    """Embeds the new chunks; returns their space and dimensions. Without an embedding model, or
-    if it fails, the document is still searchable by keyword and a later reindex adds the
-    vectors."""
+async def _embed(ctx: JobCtx, work: _Work, chunks: Sequence[FilesChunk]) -> tuple[str, int] | None:
+    """Embeds the new chunks; returns their space and dimensions. A chunk with the same text and
+    section titles as one of the version being replaced takes that chunk's vector, if it is in
+    the space the user's model writes now (`_reusable`): reading a file again costs only its
+    changed chunks. Without an embedding model, or if it fails, the document is still searchable
+    by keyword and a later reindex adds the vectors."""
     store = get_vector_store()
-    if not refs or not await ai.available(ctx, "embedding"):
+    if not chunks or not await ai.available(ctx, "embedding"):
         # A local model still to download: fetched in its own job, which then adds the vectors.
         await ai.local_jobs.prepare_embedding(ctx)
         await ctx.skip_stage("embedding")
@@ -542,28 +541,77 @@ async def _embed(
         if not await store.available(db):
             await ctx.skip_stage("embedding")
             return None
-    batches = [refs[i : i + BATCH_SIZE] for i in range(0, len(refs), BATCH_SIZE)]
     space: str | None = None
     dim = 0
     try:
+        if reusable := await _reusable(ctx, work, chunks):
+            space, dim, reused = reusable
+            await _store_vectors(ctx, store, work, space, dim, list(reused.items()))
+        else:
+            reused = {}
+        rest = [c for c in chunks if c.id not in reused]
+        batches = [rest[i : i + BATCH_SIZE] for i in range(0, len(rest), BATCH_SIZE)]
+        if not batches:
+            await ctx.skip_stage("embedding")
         for number, batch in enumerate(batches):
             await ctx.check_cancelled()
             await ctx.stage("embedding", current=number + 1, total=len(batches))
             batch_space, dim, vectors = await embed_texts(
-                ctx, [embedding_text(h, t) for _, h, t in batch]
+                ctx, [embedding_text(c.heading_path, c.text) for c in batch]
             )
             if space is not None and batch_space != space:
                 raise AppError("ai.embedding_changed", 409)
             space = batch_space
-            await _store_vectors(ctx, store, work, space, dim, batch, vectors)
+            pairs = zip((c.id for c in batch), vectors, strict=True)
+            await _store_vectors(ctx, store, work, space, dim, list(pairs))
     except AppError as exc:
         log.warning("files_embedding_failed", code=exc.code)
         if space is not None:  # batches already stored would never be found nor removed
             async with ctx.state.session_factory() as db:
-                await store.delete(db, [r[0] for r in refs], space)
+                await store.delete(db, [c.id for c in chunks], space)
                 await db.commit()
         return None
     return (space, dim) if space is not None else None
+
+
+async def _reusable(
+    ctx: JobCtx, work: _Work, chunks: Sequence[FilesChunk]
+) -> tuple[str, int, dict[str, list[float]]] | None:
+    """`(space, dim, vectors by new chunk id)` taken from the item's indexed version: for each
+    new chunk with the same text (`content_hash`) and section titles as one of its chunks, that
+    chunk's vector. Only when those vectors are in the space of the user's current model (its
+    provider, model and size, `vectors.fingerprint`): after a model change every chunk is
+    embedded again. None when nothing can be taken."""
+    store = get_vector_store()
+    async with ctx.state.session_factory() as db:
+        state = await db.get(FilesIndexState, work.item_id)
+        if state is None or not state.vector_document_id or not state.vector_fingerprint:
+            return None
+        space = state.vector_fingerprint
+        old = (
+            await db.execute(
+                select(FilesChunk.id, FilesChunk.content_hash, FilesChunk.heading_path).where(
+                    FilesChunk.document_id == state.vector_document_id
+                )
+            )
+        ).all()
+        by_text = {(h, tuple(path)): chunk_id for chunk_id, h, path in old}
+        taken = {
+            c.id: by_text[key]
+            for c in chunks
+            if (key := (c.content_hash, tuple(c.heading_path))) in by_text
+        }
+        found = await store.vectors(db, space, sorted(set(taken.values())))
+    if not found:
+        return None
+    dim = len(next(iter(found.values())))
+    try:
+        kind, model = await ai.embedding_model(ctx)
+    except AppError:
+        return None  # the model is told apart by embedding: `_embed` finds out
+    if fingerprint(kind, model, dim) != space:
+        return None
+    return space, dim, {new: found[old] for new, old in taken.items() if old in found}
 
 
 async def _store_vectors(
@@ -572,18 +620,15 @@ async def _store_vectors(
     work: _Work,
     space: str,
     dim: int,
-    batch: Sequence[tuple[str, list[str], str]],
-    vectors: Sequence[Sequence[float]],
+    vectors: Sequence[tuple[str, Sequence[float]]],
 ) -> None:
+    """Stores (chunk id, vector) pairs of the work's item in `space`."""
     async with ctx.state.session_factory() as db:
         await store.upsert(
             db,
             space,
             dim,
-            [
-                VectorRow(chunk_id, work.user_id, work.course_id, vector)
-                for (chunk_id, _, _), vector in zip(batch, vectors, strict=True)
-            ],
+            [VectorRow(chunk_id, work.user_id, work.course_id, v) for chunk_id, v in vectors],
         )
         await db.commit()
 
@@ -770,7 +815,8 @@ async def _embed_stale(
                 )
                 if batch_space != space:
                     raise _SpaceChanged
-                await _store_vectors(ctx, store, work, space, dim, batch, vectors)
+                pairs = zip((r[0] for r in batch), vectors, strict=True)
+                await _store_vectors(ctx, store, work, space, dim, list(pairs))
         except _SpaceChanged:
             async with ctx.state.session_factory() as db:
                 await store.delete(db, [r[0] for r in refs], space)
