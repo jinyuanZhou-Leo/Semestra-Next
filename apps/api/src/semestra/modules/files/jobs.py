@@ -33,6 +33,12 @@ class ProcessPayload(BaseModel):
     # stale.
     # None in jobs queued before versions were kept.
     version: str | None = None
+    # The user asked for it (`service.request_read` by "user"): everything is read again, taking
+    # nothing over from the item's earlier reading (`pipeline._reusable`), so asking is how a
+    # user gets a fresh one (a model whose weights changed under the same name, say). Reads that
+    # happen on their own (the source changed, a backup, a newer reader) take over what is
+    # unchanged.
+    fresh: bool = False
 
 
 class ProcessResult(BaseModel):
@@ -73,7 +79,8 @@ async def _process_failed(ctx: Ctx, payload: ProcessPayload, job: CoreJob) -> No
     subject=lambda p: p.item_id,
 )
 async def process(ctx: JobCtx, payload: ProcessPayload) -> ProcessResult:
-    return ProcessResult(page_count=await pipeline.run(ctx, payload.item_id, payload.version))
+    page_count = await pipeline.run(ctx, payload.item_id, payload.version, fresh=payload.fresh)
+    return ProcessResult(page_count=page_count)
 
 
 # The same work for files another module keeps in step with its source (M09's course materials):
@@ -96,7 +103,7 @@ async def process(ctx: JobCtx, payload: ProcessPayload) -> ProcessResult:
     subject=lambda p: p.item_id,
 )
 async def process_synced(ctx: JobCtx, payload: ProcessPayload) -> ProcessResult:
-    page_count = await pipeline.run(ctx, payload.item_id, payload.version)
+    page_count = await pipeline.run(ctx, payload.item_id, payload.version, fresh=payload.fresh)
     return ProcessResult(page_count=page_count)
 
 
