@@ -45,7 +45,7 @@ from semestra.modules.ai.llm import (
     Text,
     Usage,
 )
-from semestra.modules.ai.resolve import resolve_provider
+from semestra.modules.ai.resolve import load_config, resolve, resolve_provider
 from semestra.modules.ai.runtime import AiRuntime
 
 __all__ = [
@@ -72,10 +72,12 @@ __all__ = [
     "embed",
     "embedding_model",
     "extract",
+    "load_config",
     "local_embedding",
     "local_jobs",
     "local_ocr",
     "register",
+    "resolve",
     "resolve_provider",
     "structured",
     "usage_limit",

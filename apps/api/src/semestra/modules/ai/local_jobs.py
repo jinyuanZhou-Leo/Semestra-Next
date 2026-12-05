@@ -19,6 +19,7 @@ from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.core.jobs import CoreJob, JobCancelled, JobCtx, enqueue, job_handler
 from semestra.modules.ai import local_embedding, local_ocr
+from semestra.modules.ai.resolve import load_config
 
 log = structlog.get_logger(__name__)
 
@@ -88,7 +89,7 @@ async def download_embedding(ctx: JobCtx, payload: DownloadPayload) -> DownloadR
     await download_with_progress(ctx, "embedding", payload.model, "downloading")
     # The user's documents were indexed by keyword only while the model was missing: adding
     # their vectors is the same as switching embedding models (M07 rebuilds them).
-    if await local_embedding.choice(ctx) == payload.model:
+    if local_embedding.choice(ctx.settings, await load_config(ctx)) == payload.model:
         await events.publish(ctx, "ai.assignment.updated", {"purpose": "embedding"})
     return DownloadResult(model=payload.model)
 
@@ -104,7 +105,7 @@ async def start_download(ctx: Ctx, purpose: LocalPurpose, model: str) -> CoreJob
 
 async def prepare_embedding(ctx: Ctx) -> None:
     """Starts downloading the user's local embedding model if it is not here yet."""
-    model = await local_embedding.choice(ctx)
+    model = local_embedding.choice(ctx.settings, await load_config(ctx))
     if model is not None and not local_embedding.downloaded(ctx.settings, model):
         await start_download(ctx, "embedding", model)
 
@@ -113,7 +114,7 @@ async def restore_embedding(ctx: Ctx) -> None:
     """Downloads the user's local embedding model again when it went missing (deleted in the
     settings), unless their last download of it failed: that one is retried from the settings,
     not on every search."""
-    model = await local_embedding.choice(ctx)
+    model = local_embedding.choice(ctx.settings, await load_config(ctx))
     if model is None or local_embedding.downloaded(ctx.settings, model):
         return
     job_id = await latest_download(ctx, "embedding", model)

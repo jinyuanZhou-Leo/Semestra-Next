@@ -25,8 +25,9 @@ from semestra.modules.ai.resolve import (
     can_serve,
     endpoint_for,
     instance_endpoint,
+    load_config,
     provider_capabilities,
-    try_resolve,
+    resolve,
 )
 from semestra.modules.ai.runtime import runtime
 from semestra.modules.ai.schemas import (
@@ -128,12 +129,13 @@ async def _check(ctx: Ctx, ep: Endpoint) -> None:
 async def _effective(ctx: Ctx) -> dict[Purpose, tuple[str | None, str] | None]:
     """Which provider and model each purpose resolves to now, to see what a change affected."""
     out: dict[Purpose, tuple[str | None, str] | None] = {}
+    config = await load_config(ctx)
     for purpose in PURPOSES:
-        local = await usage_limit.local_choice(ctx, purpose)
+        local = usage_limit.local_choice(ctx.settings, config, purpose)
         if local is not None:
             out[purpose] = (None, f"local:{local}")
             continue
-        resolved = await try_resolve(ctx, purpose, with_key=False)
+        resolved = resolve(ctx.settings, config, purpose, with_key=False)
         out[purpose] = (resolved.endpoint.provider_id, resolved.model) if resolved else None
     return out
 
@@ -402,18 +404,12 @@ PROVIDER_ERRORS = frozenset({"ai.invalid_key", "ai.out_of_credit", "ai.provider_
 async def status(ctx: Ctx) -> AiStatusGet:
     items: list[PurposeStatus] = []
     limit = await usage_limit.state(ctx)
-    providers = (
-        await ctx.db.scalars(
-            select(AiProvider).where(
-                AiProvider.user_id == ctx.user_id, AiProvider.enabled.is_(True)
-            )
-        )
-    ).all()
-    by_id = {p.id: p for p in providers}
+    config = await load_config(ctx)
+    by_id = {p.id: p for p in config.providers}
     # Whether anything is connected: then a purpose nothing serves is "unsupported".
-    connected = bool(providers) or instance_endpoint(ctx.settings) is not None
+    connected = bool(config.providers) or instance_endpoint(ctx.settings) is not None
     for purpose in PURPOSES:
-        local = await usage_limit.local_choice(ctx, purpose)
+        local = usage_limit.local_choice(ctx.settings, config, purpose)
         if local is not None:
             items.append(
                 PurposeStatus(
@@ -427,7 +423,7 @@ async def status(ctx: Ctx) -> AiStatusGet:
                 )
             )
             continue
-        resolved = await try_resolve(ctx, purpose, with_key=False)
+        resolved = resolve(ctx.settings, config, purpose, with_key=False)
         if resolved is None:
             items.append(
                 PurposeStatus(
@@ -461,7 +457,7 @@ async def status(ctx: Ctx) -> AiStatusGet:
     local_models: list[LocalModels] = []
     if ocr_local.available(ctx.settings):
         # The download shown in the OCR row is for the model that row uses.
-        chosen = await ocr_local.choice(ctx)
+        chosen = ocr_local.choice(ctx.settings, config)
         local_models.append(
             LocalModels(
                 purpose="ocr",
@@ -479,7 +475,7 @@ async def status(ctx: Ctx) -> AiStatusGet:
         )
     if local_embedding.available(ctx.settings):
         settings = ctx.settings
-        chosen = await local_embedding.choice(ctx)
+        chosen = local_embedding.choice(settings, config)
         models = [*local_embedding.PRESETS, *local_embedding.custom_models(settings)]
         if chosen and chosen not in models:
             models.append(chosen)
@@ -504,7 +500,7 @@ async def status(ctx: Ctx) -> AiStatusGet:
 
 async def download_local_model(ctx: Ctx, inp: LocalModelDownloadInput) -> LocalModelDownload:
     """Starts downloading a model this server runs itself, unless it is already here."""
-    model = inp.model or await usage_limit.local_choice(ctx, inp.purpose)
+    model = inp.model or usage_limit.local_choice(ctx.settings, await load_config(ctx), inp.purpose)
     if inp.purpose == "ocr":
         ok = ocr_local.available(ctx.settings) and model in ocr_local.MODELS
     else:
