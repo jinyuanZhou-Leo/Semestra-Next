@@ -17,7 +17,7 @@ from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram
 from semestra.modules.schedule import rules
 from semestra.modules.schedule.common import announce, columns, program_tz
-from semestra.modules.schedule.event_types import type_rows
+from semestra.modules.schedule.event_types import require_known_type, type_rows
 from semestra.modules.schedule.models import (
     ScheduleEvent,
 )
@@ -118,10 +118,7 @@ class _Links:
                 raise not_found("term", term_id)
             if self.terms[term_id] != self.program_id:
                 raise not_found()
-        if type_code is not None and type_code not in self.type_codes:
-            raise AppError(
-                "common.validation", 422, errors=[{"loc": ["type_code"], "code": "unknown_type"}]
-            )
+        require_known_type(type_code, self.type_codes)
 
 
 async def _links(
