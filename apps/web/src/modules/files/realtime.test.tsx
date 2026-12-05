@@ -66,7 +66,7 @@ test('reading a file changes its row in place, and only its pages are fetched ag
   expect([list('a'), list('b'), item, pages].map(stale)).toEqual([false, false, false, true])
 })
 
-test('a list being fetched when the status came is fetched again once that request is done', async () => {
+test('a list being fetched when the status came gets it once that request is done, with no other request', async () => {
   const queryClient = new QueryClient()
   connectRealtime(queryClient, { modules: [files] }, '/stream')
   const key = filesItemListQueryKey({ path: { course_id: 'a' }, query: { recursive: true } })
@@ -83,13 +83,11 @@ test('a list being fetched when the status came is fetched again once that reque
     type: 'files.document.status',
     data: { item_id: 'f1', course_id: 'a', item: row('f1', 'ready', '2026-12-05T10:05:00Z') },
   })
-  // The request sent before the event answers with the old state...
+  // The request sent before the event answers with the old state, and the event is applied to it.
   answers[0]?.(before)
-  // ...so the list is asked again, and ends with what the server has now.
-  await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2))
-  answers[1]?.({ ...before, items: [row('f1', 'ready', '2026-12-05T10:05:00Z')] })
   await vi.waitFor(() =>
     expect(queryClient.getQueryData<FilesItemList>(key)?.items[0]?.doc_status).toBe('ready'),
   )
+  expect(queryFn).toHaveBeenCalledTimes(1)
   stop()
 })

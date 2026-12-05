@@ -69,8 +69,9 @@ function patchJob(data: Readonly<Record<string, unknown>>, queryClient: QueryCli
   const id = (data as JobProgressEvent).job_id
   const fields = omitKey(omitKey(data, 'job_id'), 'listed') as Partial<JobOut>
   const patch = (job: JobOut): JobOut => (job.id === id ? { ...job, ...fields } : job)
+  // Only lists that show the job: one it is not in stays as it is.
   queryClient.setQueriesData<JobPage>({ predicate: isList }, (page) =>
-    page ? { ...page, items: page.items.map(patch) } : page,
+    page?.items.some((job) => job.id === id) ? { ...page, items: page.items.map(patch) } : page,
   )
   queryClient.setQueriesData<JobOut>({ predicate: isJob(id) }, (job) => job && patch(job))
 }

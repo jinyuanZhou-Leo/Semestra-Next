@@ -255,3 +255,31 @@ test('a file changing refetches the organizing under way only while there is som
   vi.advanceTimersByTime(COALESCE_MS)
   expect(queryClient.getQueryState(list)?.isInvalidated).toBe(true)
 })
+
+test('progress of a job the list does not show costs no request, even while the list loads', async () => {
+  vi.useRealTimers()
+  const queryClient = new QueryClient()
+  connectRealtime(queryClient, { modules: HOST_REALTIME }, '/stream')
+  const answers: ((page: unknown) => void)[] = []
+  const queryFn = vi.fn<() => Promise<unknown>>(
+    () => new Promise((resolve) => answers.push(resolve)),
+  )
+  const observer = new QueryObserver(queryClient, {
+    queryKey: [{ _id: 'coreJobList', baseUrl: 'x' }],
+    queryFn,
+  })
+  const stop = observer.subscribe(() => {})
+  const source = FakeEventSource.last()
+  const event = { job_id: 'j1', kind: 'files.process', listed: false, status: 'running' }
+  for (const progress of [10, 20, 30]) {
+    source.emit({ type: 'core.job.progress', data: { ...event, progress } })
+    await new Promise((resolve) => setTimeout(resolve, COALESCE_MS + 10))
+  }
+  answers[0]?.({ items: [], next_cursor: null })
+  for (const progress of [40, 50]) {
+    source.emit({ type: 'core.job.progress', data: { ...event, progress } })
+    await new Promise((resolve) => setTimeout(resolve, COALESCE_MS + 10))
+  }
+  expect(queryFn).toHaveBeenCalledTimes(1)
+  stop()
+})

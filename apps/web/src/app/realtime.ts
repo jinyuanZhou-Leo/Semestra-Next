@@ -89,10 +89,11 @@ function refetchWhenDone(queryClient: QueryClient, query: Query) {
 }
 
 /**
- * Runs a module's `realtimeUpdates` entry. A query it writes to that is fetching meanwhile would
- * get the answer of a request sent before the event, which replaces what the event wrote (a file
- * back to "processing"): each such query is fetched once more when that request is done. The
- * queries written to are the ones the entry names in `setQueriesData` / `setQueryData`.
+ * Runs a module's `realtimeUpdates` entry. A query it writes to that is fetching meanwhile gets
+ * the answer of a request sent before the event, which would replace what the event wrote (a file
+ * back to "processing"); so the entry runs again on that answer once it lands, with no request.
+ * Entries are written to be run again (they write the event's values; a snapshot compares its
+ * age). The queries written to are the ones the entry names in `setQueriesData` / `setQueryData`.
  */
 function runUpdate(
   queryClient: QueryClient,
@@ -117,11 +118,15 @@ function runUpdate(
     },
   })
   update(data, recording)
-  for (const filters of written)
-    for (const query of queryClient
-      .getQueryCache()
-      .findAll({ ...filters, fetchStatus: 'fetching' }))
-      refetchWhenDone(queryClient, query)
+  const pending = new Set(
+    written.flatMap((filters) =>
+      queryClient.getQueryCache().findAll({ ...filters, fetchStatus: 'fetching' }),
+    ),
+  )
+  for (const query of pending) {
+    const again = () => update(data, queryClient)
+    void query.promise?.then(again, () => undefined)
+  }
 }
 
 export type RealtimeConfig = {
