@@ -194,9 +194,10 @@ def _ocr_child(conn: Connection, model: str, data: bytes, pdf: bool) -> None:
     """Local OCR (M06 `local_ocr`) of the document's pages it is sent, a list of indexes at a
     time, until `None`; each page is rendered and read here, answered as it is done, and each
     list is closed with `None`. A list sent with `digest_only` is rendered and answered with
-    each page's `Digest` only, not read. A page that does not render is left out. The engine loads once
-    here, so its memory goes when the child ends and a crash takes only the child down. There is
-    no address-space limit (the engine needs gigabytes); the per-page deadline still applies."""
+    each page's `Digest` only, not read. A page that does not render is left out. The engine
+    loads once here, so its memory goes when the child ends and a crash takes only the child
+    down. There is no address-space limit (the engine needs gigabytes); the per-page deadline
+    still applies."""
     renderer: PageRenderer | None = None
     try:
         from semestra.modules.ai import local_ocr

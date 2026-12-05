@@ -181,6 +181,11 @@ class FilesDocumentPage(Base, OwnedMixin):
     # The page has handwriting, a large figure or a scan besides its text (`ParsedPage.needs_ocr`):
     # its text may not have all of it, so a model that sees pages looks at it before answering.
     visual: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # What OCR read on the page (`ocr_used`), as it was added to `markdown`, and what it was read
+    # from (`pipeline._ocr_key`: engine, model, instructions, page images): the file's next
+    # version takes it over for a page with the same key, unless the user asked to read afresh.
+    ocr_key: Mapped[str | None] = mapped_column(String, default=None)
+    ocr_text: Mapped[str | None] = mapped_column(String, default=None)
     image_storage_key: Mapped[str | None] = mapped_column(String, default=None)
 
 

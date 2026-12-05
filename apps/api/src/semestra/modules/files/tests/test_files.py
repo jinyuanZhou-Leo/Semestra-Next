@@ -241,6 +241,7 @@ async def test_local_ocr_adds_only_what_it_is_sure_of_and_the_text_lacks(
                         OcrLine("carry = a AND b", 0.93, (420, 300, 540, 316)),
                         OcrLine("c@rr# 4ND", 0.31, (420, 400, 540, 416)),  # handwriting misread
                     ],
+                    f"page-{number}",
                 )
 
     @asynccontextmanager
@@ -287,7 +288,9 @@ async def test_local_ocr_reads_scanned_pages_without_a_model(
             for index, number in enumerate(numbers):
                 pages.append((self.model, number))
                 lines = ["Photosynthesis", "turns light into sugar"]
-                yield Recognized(index, [OcrLine(t, 0.95, (0, 0, 10, 10)) for t in lines])
+                yield Recognized(
+                    index, [OcrLine(t, 0.95, (0, 0, 10, 10)) for t in lines], f"page-{number}"
+                )
 
     @asynccontextmanager
     async def ocr_session(model: str, data: bytes, **options: Any):
