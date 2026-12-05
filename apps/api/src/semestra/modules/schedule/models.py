@@ -17,7 +17,7 @@ from sqlalchemy import (
 from sqlalchemy import false as sa_false
 from sqlalchemy.orm import Mapped, mapped_column
 
-from semestra.core.db import Base, OwnedMixin, TimestampMixin, UTCDateTime, new_id
+from semestra.core.db import Base, OwnedMixin, TimestampMixin, UTCDateTime, new_id, utcnow
 
 
 class ScheduleEventType(Base, OwnedMixin):
@@ -36,6 +36,8 @@ class ScheduleEventType(Base, OwnedMixin):
     icon: Mapped[str | None] = mapped_column(String, default=None)  # lucide icon name
     builtin: Mapped[bool] = mapped_column(Boolean, default=False)
     position: Mapped[int] = mapped_column(Integer, default=0)
+    # When the row last changed: the calendar's `version` reads it (M04 §3).
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
 
 class ScheduleSection(Base, OwnedMixin, TimestampMixin):
@@ -121,6 +123,8 @@ class ScheduleMeetingException(Base, OwnedMixin):
     # Written by an importer: a repeated import may remove it; the user's own changes it never
     # touches.
     imported: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
+    # When the row last changed: the calendar's `version` reads it (M04 §3).
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
 
 class ScheduleEvent(Base, OwnedMixin, TimestampMixin):

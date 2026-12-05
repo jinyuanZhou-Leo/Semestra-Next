@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import Select, and_, or_, select
 
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError, not_found
@@ -19,6 +19,7 @@ from semestra.modules.schedule.calendar import (
     OccurrenceRef,
     calendar_source,
     collect,
+    stamp,
 )
 from semestra.modules.schedule.common import (
     MAX_RANGE_DAYS,
@@ -31,6 +32,7 @@ from semestra.modules.schedule.event_types import type_rows
 from semestra.modules.schedule.meetings import exceptions_of, meeting_dates
 from semestra.modules.schedule.models import (
     ScheduleEvent,
+    ScheduleEventType,
     ScheduleMeeting,
     ScheduleMeetingException,
     ScheduleSection,
@@ -78,7 +80,24 @@ async def _range_terms(
     ]
 
 
-@calendar_source("schedule.meetings", kinds=("class",))
+def meetings_version(
+    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+) -> list[Select[str]]:
+    """The sections of the Program's terms, their meetings and the meetings' exceptions."""
+    in_terms = ScheduleSection.term_id.in_([t.id for t in frame.terms])
+    return [
+        stamp(ScheduleSection).where(ScheduleSection.user_id == ctx.user_id, in_terms),
+        stamp(ScheduleMeeting)
+        .join(ScheduleSection, ScheduleSection.id == ScheduleMeeting.section_id)
+        .where(ScheduleMeeting.user_id == ctx.user_id, in_terms),
+        stamp(ScheduleMeetingException)
+        .join(ScheduleMeeting, ScheduleMeeting.id == ScheduleMeetingException.meeting_id)
+        .join(ScheduleSection, ScheduleSection.id == ScheduleMeeting.section_id)
+        .where(ScheduleMeetingException.user_id == ctx.user_id, in_terms),
+    ]
+
+
+@calendar_source("schedule.meetings", kinds=("class",), version=meetings_version)
 async def meetings_source(
     ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
 ) -> list[Occurrence]:
@@ -162,7 +181,21 @@ def _day_after(moment: datetime, tz: ZoneInfo) -> date:
     return local.date() if local.time() == time(0, 0) else local.date() + timedelta(days=1)
 
 
-@calendar_source("schedule.events", kinds=("event",))
+def events_version(
+    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+) -> list[Select[str]]:
+    """The Program's one-off events and its event types (their colors)."""
+    return [
+        stamp(ScheduleEvent).where(
+            ScheduleEvent.user_id == ctx.user_id, ScheduleEvent.program_id == q.program_id
+        ),
+        stamp(ScheduleEventType).where(
+            ScheduleEventType.user_id == ctx.user_id, ScheduleEventType.program_id == q.program_id
+        ),
+    ]
+
+
+@calendar_source("schedule.events", kinds=("event",), version=events_version)
 async def events_source(
     ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
 ) -> list[Occurrence]:

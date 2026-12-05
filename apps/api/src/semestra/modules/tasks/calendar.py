@@ -4,6 +4,8 @@ stay on their day marked `done`, so checking one off in the calendar does not ma
 
 from datetime import UTC, datetime, time, timedelta
 
+from sqlalchemy import Select
+
 from semestra.core.context import Ctx
 from semestra.modules.academics import service as academics
 from semestra.modules.schedule.calendar import (
@@ -12,11 +14,21 @@ from semestra.modules.schedule.calendar import (
     OccurrenceQuery,
     OccurrenceRef,
     calendar_source,
+    stamp,
 )
 from semestra.modules.tasks import rules, service
+from semestra.modules.tasks.models import TasksItem
 
 
-@calendar_source("tasks.due", kinds=("task",))
+def due_version(ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame) -> list[Select[str]]:
+    return [
+        stamp(TasksItem).where(
+            TasksItem.user_id == ctx.user_id, TasksItem.program_id == q.program_id
+        ),
+    ]
+
+
+@calendar_source("tasks.due", kinds=("task",), version=due_version)
 async def due_source(
     ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
 ) -> list[Occurrence]:

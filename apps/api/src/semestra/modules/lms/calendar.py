@@ -12,7 +12,7 @@ They are reminded as events (M18): a change here publishes `calendar.changed`, w
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 
 from semestra.core.context import Ctx
 from semestra.core.events import events
@@ -32,6 +32,7 @@ from semestra.modules.schedule.calendar import (
     OccurrenceQuery,
     OccurrenceRef,
     calendar_source,
+    stamp,
 )
 from semestra.modules.schedule.rules import local_midnight
 
@@ -140,7 +141,24 @@ register_sync_stage("calendar", stage, order=50, parts=(AREA,), reads=_reads)
 # --- the calendar source --------------------------------------------------------------------
 
 
-@calendar_source(SOURCE, kinds=("event",))
+def lms_events_version(
+    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+) -> list[Select[str]]:
+    """The stored events of the Program's courses that sync. Not the links themselves: the sync
+    writes its progress on them every round; what the source reads of them (which course,
+    whether it syncs) shows in which events are counted."""
+    return [
+        stamp(LmsCalendarEvent)
+        .join(LmsCourseLink, LmsCourseLink.id == LmsCalendarEvent.link_id)
+        .where(
+            LmsCalendarEvent.user_id == ctx.user_id,
+            LmsCourseLink.program_id == q.program_id,
+            LmsCourseLink.sync_enabled.is_(True),
+        ),
+    ]
+
+
+@calendar_source(SOURCE, kinds=("event",), version=lms_events_version)
 async def lms_events(
     ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
 ) -> list[Occurrence]:
