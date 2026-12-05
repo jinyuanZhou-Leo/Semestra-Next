@@ -22,6 +22,14 @@ from semestra.modules.schedule.calendar import OccurrenceQuery, sources
 from semestra.testing import MakeUser
 
 _TABLE = re.compile(r"\b(?:FROM|JOIN)\s+\"?(\w+)", re.IGNORECASE)
+# Tables a source reads without stamping them, each with why its version still follows them.
+NOT_STAMPED: dict[tuple[str, str], str] = {
+    ("lms.events", "lms_course_links"): (
+        "the sync writes its progress on every link each round; what the source reads of a link"
+        " (which course, whether it syncs) shows in which events the events stamp counts, through"
+        " its join on sync-enabled links"
+    ),
+}
 _STAMPED = re.compile(r"max\(\"?(\w+)\"?\.updated_at\)", re.IGNORECASE)
 
 
@@ -140,13 +148,14 @@ async def test_every_source_version_covers_the_tables_it_reads(
                 event.remove(app.state.engine.sync_engine, "before_cursor_execute", record)
             assert found, f"{name} returned nothing: seed a row it shows"
             read = {t for s in statements for t in _TABLE.findall(s)}
-            covered: set[str] = set()
             stamped: set[str] = set()
             for part in version(ctx, q, frame):
-                text = str(part.compile(dialect=sqlite.dialect()))
-                covered |= set(_TABLE.findall(text))
-                stamped |= set(_STAMPED.findall(text))
-            assert read <= covered, f"{name} reads {sorted(read - covered)} outside its version"
+                stamped |= set(_STAMPED.findall(str(part.compile(dialect=sqlite.dialect()))))
+            excused = {t for (source, t) in NOT_STAMPED if source == name}
+            missing = read - stamped - excused
+            assert not missing, f"{name} reads {sorted(missing)} without stamping them"
+            # An exception the source no longer needs is removed, not left to excuse a later one.
+            assert excused <= read - stamped, f"{name}: stale NOT_STAMPED {sorted(excused)}"
             # A stamp sees changes only through `updated_at`, kept by `onupdate` on every ORM
             # or Core write (not by text SQL or ON CONFLICT DO UPDATE).
             for table in stamped:
