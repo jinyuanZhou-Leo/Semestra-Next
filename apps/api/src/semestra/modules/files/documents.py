@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Iterable
 
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -112,8 +113,10 @@ async def active_document_id(ctx: Ctx, item_id: str) -> str:
     return document.id
 
 
-async def snapshot(ctx: Ctx, item_id: str) -> tuple[FilesItem, list[FilesDocumentPage]]:
-    """A processed file and every page of its active document, for other modules to copy (the
+async def snapshot(
+    ctx: Ctx, item_id: str
+) -> tuple[FilesItem, FilesDocument, list[FilesDocumentPage]]:
+    """A processed file, its active document and every page of it, for other modules to copy (the
     assistant keeps a referenced file as it was when the message was sent). Raises like
     `files.document.read` when the file has no readable text."""
     item, document = await _active_document(ctx, item_id)
@@ -124,7 +127,7 @@ async def snapshot(ctx: Ctx, item_id: str) -> tuple[FilesItem, list[FilesDocumen
             .order_by(FilesDocumentPage.page_no)
         )
     ).all()
-    return item, list(rows)
+    return item, document, list(rows)
 
 
 def _size(model: BaseModel) -> int:
@@ -138,26 +141,26 @@ def _snippet(markdown: str) -> str:
     return plain[:200] + ("…" if len(plain) > 200 else "")
 
 
-async def outline(ctx: Ctx, item_id: str) -> DocumentOutline:
-    item, document = await _active_document(ctx, item_id)
-    rows = (
-        await ctx.db.execute(
-            select(FilesDocumentPage.page_no, FilesDocumentPage.markdown)
-            .where(FilesDocumentPage.document_id == document.id)
-            .order_by(FilesDocumentPage.page_no)
-        )
-    ).all()
+def outline_of(pages: Iterable[tuple[int, str]]) -> list[OutlineEntry]:
+    """The markdown headings of (page number, markdown) pages, outside code blocks. Pages do not
+    change once a document is read, so this runs once then (`FilesDocument.outline`, and a Sem
+    attachment's `outline`) and reads give the stored result."""
     entries: list[OutlineEntry] = []
-    for page_no, markdown in rows:
+    for page_no, markdown in pages:
         fenced = False
         for line in markdown.split("\n"):
             if line.lstrip().startswith("```"):
                 fenced = not fenced
             elif not fenced and (found := heading(line)):
                 entries.append(OutlineEntry(level=found[0], title=found[1], page=page_no))
+    return entries
+
+
+async def outline(ctx: Ctx, item_id: str) -> DocumentOutline:
+    item, document = await _active_document(ctx, item_id)
     return DocumentOutline(
         item_id=item.id,
         display_name=item.display_name,
         page_count=document.page_count,
-        entries=entries,
+        entries=[OutlineEntry.model_validate(e) for e in document.outline],
     )
