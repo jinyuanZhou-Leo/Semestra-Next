@@ -1,6 +1,6 @@
 """Test namespaces and a fake scope resolver standing in for M02's academic structure."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Literal
 
 import pytest
@@ -62,9 +62,11 @@ CHAINS = {
 }
 
 
-async def _fake_resolver(ctx: Ctx, scope_type: ScopeType, scope_id: str) -> ScopeChain:
+async def _fake_resolver(
+    ctx: Ctx, scope_type: ScopeType, scope_ids: Sequence[str]
+) -> dict[str, ScopeChain]:
     try:
-        return CHAINS[(scope_type, scope_id)]
+        return {i: CHAINS[(scope_type, i)] for i in scope_ids}
     except KeyError:
         raise AppError("common.not_found", 404) from None
 
