@@ -10,10 +10,15 @@ import {
   PictureInPicture2,
   Settings,
 } from 'lucide-react'
-import { useState, useSyncExternalStore } from 'react'
+import { Suspense, useState, useSyncExternalStore } from 'react'
 import { openCommandPalette } from '@/app/commands'
 import { useCommandContext } from '@/app/commands/context'
-import { type AssistantContribution, preloadExtensions } from '@/app/extensions'
+import {
+  type AssistantContribution,
+  preload,
+  preloadableNamed,
+  preloadExtensions,
+} from '@/app/extensions'
 import { formatHotkey } from '@/app/hotkeys'
 import { ENTRY_ACTION_ON_HOVER, GROUP_LABEL } from '@/app/host/sidebar-classes'
 import { StatusBar } from '@/app/host/StatusBar'
@@ -55,7 +60,6 @@ import {
   SidebarSeparator,
 } from '@/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { CreateProgramDialog } from '../components/CreateProgramDialog'
 import { programPath } from '../paths'
 import { PROGRAM_SETUP_FIELDS } from '../types'
 import { usePrograms } from '../queries'
@@ -64,11 +68,19 @@ import { useHoliday } from '../holidays/use-holiday'
 import { SidebarPins } from './SidebarPins'
 import { SidebarProgramLinks, SidebarWork } from './SidebarWork'
 
+// Only the Program menu opens it: the form loads with the menu, not with every page.
+const CreateProgramDialog = preloadableNamed(
+  () => import('../components/CreateProgramDialog'),
+  'CreateProgramDialog',
+)
+
 const ASSISTANT_PAGE = /\/assistant(\/|$)/
 
 /** The Program at the top: the Programs to switch between, and where a new one is created. */
 function ProgramHeader({ programs, current }: { programs: Program[]; current: Program }) {
   const [creating, setCreating] = useState(false)
+  // Mounted from the first time it opens, so closing still animates.
+  const [created, setCreated] = useState(false)
   const modules = useModules()
   const holiday = useHoliday(current.id)
   const face = (
@@ -88,7 +100,9 @@ function ProgramHeader({ programs, current }: { programs: Program[]; current: Pr
         {/* Opening the menu starts loading what the new Program form shows from other modules. */}
         <DropdownMenu
           onOpenChange={(open) => {
-            if (open) void preloadExtensions(modules, PROGRAM_SETUP_FIELDS)
+            if (!open) return
+            void preloadExtensions(modules, PROGRAM_SETUP_FIELDS)
+            void preload(CreateProgramDialog)
           }}
         >
           <DropdownMenuTrigger
@@ -121,14 +135,23 @@ function ProgramHeader({ programs, current }: { programs: Program[]; current: Pr
               ))}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => setCreating(true)}>
+            <DropdownMenuItem
+              onClick={() => {
+                setCreated(true)
+                setCreating(true)
+              }}
+            >
               <Plus aria-hidden />
               {m.academics_program_new()}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
-      <CreateProgramDialog open={creating} onOpenChange={setCreating} />
+      {created ? (
+        <Suspense fallback={null}>
+          <CreateProgramDialog open={creating} onOpenChange={setCreating} />
+        </Suspense>
+      ) : null}
     </SidebarMenu>
   )
 }

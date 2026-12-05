@@ -5,6 +5,7 @@ import type { ReactElement } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { AuthProvider } from '@/modules/auth/AuthProvider'
+import userEvent from '@testing-library/user-event'
 import { API, renderWithRouter, server, user } from '@/test-utils'
 import { type ModuleManifest, type SettingsGroup, preloadable } from '../extensions'
 import { ModuleRegistry } from '../registry'
@@ -114,4 +115,28 @@ test('switching groups keeps the shown group until the next one has its data', a
   release()
   expect(await screen.findByText('preferences form')).toBeInTheDocument()
   expect(screen.queryByText('account form')).not.toBeInTheDocument()
+})
+
+test('search waits for every section of the level, then shows the results at once', async () => {
+  let release = () => {}
+  const data = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const { module } = demoModule(['account', 'preferences'], { preferences: () => data })
+  const { router } = renderWithRouter(
+    <AuthProvider>
+      <ModuleRegistry value={[module]}>
+        <SettingsDialog />
+      </ModuleRegistry>
+    </AuthProvider>,
+  )
+  await act(() => router.navigate({ to: '/', search: { settings: 'account' } as never }))
+  expect(await screen.findByText('account form')).toBeInTheDocument()
+  await userEvent.type(screen.getByRole('searchbox'), 'form')
+  // The last group's data is not in: a spinner, not a half-filled result.
+  expect(screen.queryByText('account form')).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toBeInTheDocument()
+  release()
+  expect(await screen.findByText('preferences form')).toBeInTheDocument()
+  expect(screen.getByText('account form')).toBeInTheDocument()
 })

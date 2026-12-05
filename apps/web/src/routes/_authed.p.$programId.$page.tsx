@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { loadRegistry } from '@/app/load-registry'
-import { ProgramView } from '@/modules/academics/shell/ScopeView'
+import { ProgramView } from '@/modules/academics/scope-views'
 
 /** A Program-scope page contributed by any module, e.g. `/p/<id>/today` (M04). */
 export const Route = createFileRoute('/_authed/p/$programId/$page')({

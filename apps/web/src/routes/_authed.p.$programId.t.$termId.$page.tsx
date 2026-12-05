@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { loadRegistry } from '@/app/load-registry'
 import { pageSearch } from '@/lib/page-search'
-import { TermView } from '@/modules/academics/shell/ScopeView'
+import { TermView } from '@/modules/academics/scope-views'
 
 /** String search params belong to the page itself (e.g. the open announcement, M09). */
 export const Route = createFileRoute('/_authed/p/$programId/t/$termId/$page')({
