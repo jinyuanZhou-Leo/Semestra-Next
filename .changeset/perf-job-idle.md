@@ -4,6 +4,6 @@
 
 <!-- area: self-hosting -->
 <!-- en -->
-An idle server now uses almost no CPU.
+Lower server CPU usage when idle.
 <!-- zh -->
-服务器空闲时几乎不再占用 CPU。
+优化了服务器空闲占用。

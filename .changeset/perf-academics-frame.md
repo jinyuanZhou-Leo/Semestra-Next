@@ -4,6 +4,6 @@
 
 <!-- area: general -->
 <!-- en -->
-The calendar, Today and grade summaries load a little faster.
+Faster loading of the calendar, Today and grade summaries.
 <!-- zh -->
-日历、今天和成绩汇总打开得更快了一点。
+优化了日历、今天和成绩汇总的打开速度。
