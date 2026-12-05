@@ -285,7 +285,9 @@ export function useCards(board: BoardKind): CardContribution[] {
 }
 
 export function useCalendarSources(): CalendarSourceContribution[] {
-  return useModules().flatMap((m) => m.calendarSources ?? [])
+  const modules = useModules()
+  // A stable list: the calendar's events are rebuilt when it changes.
+  return useMemo(() => modules.flatMap((m) => m.calendarSources ?? []), [modules])
 }
 
 export function useSettingsSections(level: SettingsLevel): SettingsSectionContribution[] {
