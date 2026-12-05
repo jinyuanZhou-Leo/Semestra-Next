@@ -16,18 +16,22 @@ from semestra.modules.settings.registry import ScopeType
 async def _owned[M: (AcademicsProgram, AcademicsTerm, AcademicsCourse)](
     ctx: Ctx, model: type[M], ids: Sequence[str], kind: str | None
 ) -> dict[str, M]:
-    """The ctx user's rows with these ids, in one query. With `kind`, a missing one is
-    `common.not_found`."""
-    rows = (
-        {
-            r.id: r
-            for r in await ctx.db.scalars(
-                select(model).where(model.user_id == ctx.user_id, model.id.in_(ids))
-            )
-        }
-        if ids
-        else {}
-    )
+    """The ctx user's rows with these ids: one with `Session.get` (no query when the session
+    already has it), several in one query. With `kind`, a missing one is `common.not_found`."""
+    if len(ids) == 1:
+        row = await ctx.db.get(model, ids[0])
+        rows = {row.id: row} if row is not None and row.user_id == ctx.user_id else {}
+    else:
+        rows = (
+            {
+                r.id: r
+                for r in await ctx.db.scalars(
+                    select(model).where(model.user_id == ctx.user_id, model.id.in_(ids))
+                )
+            }
+            if ids
+            else {}
+        )
     if kind is not None:
         for i in ids:
             if i not in rows:
