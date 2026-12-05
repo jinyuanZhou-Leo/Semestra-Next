@@ -183,7 +183,7 @@ async def read_paused(ctx: Ctx) -> None:
     (`FilesDocument.ocr_paused`: read while a source still kept them) are read again from their
     stored bytes once the limit no longer holds (a new month, a higher limit or none), behind the
     users' own reads. A source's files are its sync's to read again
-    (`sources.read_again_if_due`): their bytes are on the source's platform."""
+    (`sources.items_to_read_again`): their bytes are on the source's platform."""
     found = await ctx.db.execute(
         select(FilesItem.user_id, FilesItem.id)
         .join(FilesDocument, FilesDocument.id == FilesItem.active_document_id)
@@ -218,7 +218,7 @@ async def reread_outdated(ctx: Ctx) -> None:
     """The user's own files read by an older version of a reader that needs no model
     (`readers.outdated`) are read again from their stored bytes, behind the users' own reads, so
     a reader's change reaches the files already read. A source's files are its sync's to read
-    again (`sources.read_again_if_due`): their bytes are on the source's platform."""
+    again (`sources.items_to_read_again`): their bytes are on the source's platform."""
     found = await ctx.db.execute(
         select(
             FilesItem.user_id, FilesItem.id, FilesItem.mime_type, FilesDocument.parser_fingerprint
