@@ -15,14 +15,18 @@ A write answers without an ETag, so the device reads the task back and shows wha
 """
 
 import hashlib
+import json
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import timedelta
+from functools import cached_property
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import or_, select
+from sqlalchemy import Select, and_, or_, select
+from sqlalchemy.orm import aliased
 
+import semestra
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
 from semestra.modules.academics import rules as academic_rules
@@ -62,17 +66,48 @@ class Collection:
 
 @dataclass(frozen=True)
 class Item:
+    """A task as a member of a list. Its text is made only when it is sent (`body`); the ETag
+    is a hash of what the text is made from, so listing ETags and ctags renders nothing."""
+
     name: str
     task: TasksItem
-    body: bytes
+    uid: str
+    kept: str | None
+    zone: ZoneInfo
 
     @property
+    def state(self) -> vtodo.TaskState:
+        task = self.task
+        return vtodo.TaskState(
+            title=task.title,
+            notes=task.notes,
+            location=task.location,
+            due_date=task.due_date,
+            due_time=task.due_time,
+            priority=task.priority,
+            repeat_rule=task.repeat_rule,
+            completed_at=task.completed_at,
+            updated_at=task.updated_at,
+            created_at=task.created_at,
+        )
+
+    @cached_property
+    def body(self) -> bytes:
+        return vtodo.render(self.state, self.uid, self.kept, self.zone)
+
+    @cached_property
     def etag(self) -> str:
-        return f'"{hashlib.sha256(self.body).hexdigest()[:32]}"'
+        # Exactly the arguments of `vtodo.render`, which is pure: the same inputs, the same text.
+        # And the release, whose code makes the text: devices read every member again after an
+        # update, as calendar apps do the subscription feed (`schedule.feeds.feed_etag`).
+        inputs = [semestra.__version__, asdict(self.state), self.uid, self.kept, self.zone.key]
+        text = json.dumps(inputs, sort_keys=True, default=str)
+        return f'"{hashlib.sha256(text.encode()).hexdigest()[:32]}"'
 
 
 def ctag(collection: Collection, items: list[Item]) -> str:
-    """Changes whenever a member is added, removed or changed (CalendarServer `getctag`)."""
+    """Changes whenever a member is added, removed or changed (CalendarServer `getctag`). From
+    the members' names and ETags, so no member is rendered for it."""
     digest = hashlib.sha256(f"{collection.name}\0{collection.color}".encode())
     for item in sorted(items, key=lambda i: i.name):
         digest.update(f"\0{item.name}\0{item.etag}".encode())
@@ -121,7 +156,8 @@ class Store:
 
     # --- items ----------------------------------------------------------------------------
 
-    async def _rows(self, collection: Collection) -> list[TasksItem]:
+    async def _members(self, collection: Collection) -> Select[TasksItem]:
+        """The tasks of a list: its open ones and those finished in the last 30 days."""
         stmt = select(TasksItem).where(
             TasksItem.user_id == self.ctx.user_id,
             TasksItem.program_id == self.program.id,
@@ -138,42 +174,45 @@ class Store:
         if row is None or row.term_id is None:
             term_id = await self.term_id()
             stmt = stmt.where(or_(TasksItem.term_id.is_(None), TasksItem.term_id == term_id))
+        return stmt
+
+    async def _rows(self, collection: Collection) -> list[TasksItem]:
+        stmt = await self._members(collection)
         return list(await self.ctx.db.scalars(stmt.order_by(TasksItem.position)))
 
-    async def _mappings(self, task_ids: list[str]) -> dict[str, CaldavItem]:
-        if not task_ids:
-            return {}
-        rows = await self.ctx.db.scalars(
-            select(CaldavItem).where(
-                CaldavItem.user_id == self.ctx.user_id, CaldavItem.task_id.in_(task_ids)
-            )
-        )
-        return {r.task_id: r for r in rows}
-
     def _item(self, task: TasksItem, mapping: CaldavItem | None) -> Item:
-        state = vtodo.TaskState(
-            title=task.title,
-            notes=task.notes,
-            location=task.location,
-            due_date=task.due_date,
-            due_time=task.due_time,
-            priority=task.priority,
-            repeat_rule=task.repeat_rule,
-            completed_at=task.completed_at,
-            updated_at=task.updated_at,
-            created_at=task.created_at,
-        )
-        uid = mapping.uid if mapping else task.id
-        body = vtodo.render(state, uid, mapping.ical if mapping else None, self.zone)
-        return Item(mapping.name if mapping else f"{task.id}.ics", task, body)
+        if mapping is None:
+            return Item(f"{task.id}.ics", task, task.id, None, self.zone)
+        return Item(mapping.name, task, mapping.uid, mapping.ical, self.zone)
 
     async def items(self, collection: Collection) -> list[Item]:
-        rows = await self._rows(collection)
-        mappings = await self._mappings([r.id for r in rows])
-        return [self._item(r, mappings.get(r.id)) for r in rows]
+        members = (await self._members(collection)).subquery()
+        task = aliased(TasksItem, members)
+        rows = await self.ctx.db.execute(
+            select(task, CaldavItem)
+            .outerjoin(
+                CaldavItem,
+                and_(CaldavItem.task_id == task.id, CaldavItem.user_id == self.ctx.user_id),
+            )
+            .order_by(task.position)
+        )
+        return [self._item(t, m) for t, m in rows]
 
     async def item(self, collection: Collection, name: str) -> Item | None:
-        return next((i for i in await self.items(collection) if i.name == name), None)
+        """The member stored under `name`: a name a device gave it, or `<task id>.ics` when it
+        has none. One row, without reading the rest of the list."""
+        stmt = (await self._members(collection)).add_columns(CaldavItem)
+        stmt = stmt.outerjoin(
+            CaldavItem,
+            and_(CaldavItem.task_id == TasksItem.id, CaldavItem.user_id == self.ctx.user_id),
+        ).where(
+            or_(
+                CaldavItem.name == name,
+                and_(CaldavItem.task_id.is_(None), TasksItem.id == name.removesuffix(".ics")),
+            )
+        )
+        found = (await self.ctx.db.execute(stmt)).first()
+        return self._item(*found) if found is not None else None
 
     async def _by_name_or_uid(
         self, name: str, uid: str

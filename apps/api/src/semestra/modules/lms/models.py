@@ -14,7 +14,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from semestra.core.db import Base, OwnedMixin, TimestampMixin, new_id
+from semestra.core.db import Base, OwnedMixin, TimestampMixin, UTCDateTime, new_id, utcnow
 
 
 class LmsConnection(Base, OwnedMixin, TimestampMixin):
@@ -377,6 +377,8 @@ class LmsCalendarEvent(Base, OwnedMixin):
     all_day: Mapped[bool] = mapped_column(Boolean, default=False)
     # The platform's day of an all-day event (`start_at` is midnight where it was made).
     all_day_date: Mapped[date | None] = mapped_column(default=None)
+    # When the row last changed: the calendar's `version` reads it (M04 §3).
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
 
 class LmsSyncChange(Base, OwnedMixin):
