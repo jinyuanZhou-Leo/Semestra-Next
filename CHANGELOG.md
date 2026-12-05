@@ -3,6 +3,41 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.11.0 (2026-12-04)
+
+### New
+
+- **General:** Holidays and the first and last day of a term bring a small greeting and a short animation; turn them off in Settings → Preferences.
+- **Terms & courses:** Year-long courses can now be in any terms of a program, including with a short term in between, and courses with a full-year code are recognized the same way however they are added.
+- **Grades:** Every course has a gradebook, and a grade you already know is entered as the course's final grade.
+- **Grades:** Pass/fail courses keep a gradebook: they pass from a pass mark you can set per course, the forecast says whether you're on track to pass, and once every assessment is graded a course without an entered result passes or fails by its grade, which may change your earned credits.
+
+### Improved
+
+- **Sem:** Changes Sem asks you to approve are easier to read: several new items are listed one per row, with class times, due times and priorities spelled out.
+- **Overview & Today:** Cards share one look: list rows, rings and headline numbers line up across cards, larger sizes show more (such as class locations), the habit tracker puts your streak first, and adding courses to a term card moves to its header.
+- **Terms & courses:** Before a course leaves a term, whether you remove it or delete the term, you're told which of its classes there will be deleted; Sem's confirmation says the same.
+- **Grades:** Once a course's final grade is in or the course is over, its grades page no longer shows the forecast, target or plan.
+- **Grades:** The forecast shows one bar from 0 to 100% with your earned and predicted grade and the target.
+- **Grades:** Whether a course counts toward GPA is now set in course settings → Grades, next to its grading.
+- **Grades:** Courses that had their gradebook turned off now use the grade you entered for them, or else the grade from their assessments, so some may start counting toward your GPA and credits.
+- **API & MCP:** If you use an API token: a course result no longer has gradebook_enabled or manual_percentage; a grade you already know goes in final_override_percentage.
+- **API & MCP:** If you use an API token: an all-day event is now created and changed with its first and last day (start_date, end_date), and an assessment's deadline is set only with due_date and due_time, like a to-do's (due_at is no longer accepted; an empty due_time means a date only). Grade requests that send a field they don't take now get an error naming it instead of having it ignored.
+- **API & MCP:** Confirmation forms in MCP clients read like Sem's cards: new tasks and classes show their due dates and class times, and priorities, repeats and weekdays are in words.
+- **API & MCP:** If you use an API token or MCP: a task's priority is none, low, medium or high, as in the app; tasks that were urgent are now high.
+
+### Fixed
+
+- **General:** The sign-in page loads faster.
+- **General:** Pages share one layout: the toolbar, search box, side column and headings now line up across Calendar, Tasks, Files and Announcements.
+- **Sem:** When you edit a change before approving it, choices such as priority are shown in words.
+- **Grades:** Hidden grades roll in when you point to them, and the figure in the middle of the grade ring can be revealed too.
+- **Grades:** The Upcoming deadlines card on a term overview no longer sends you to Today.
+- **Calendar:** Changing a program's time zone no longer moves due dates and all-day events to another day; synced assignments follow the platform's due time.
+- **Canvas:** When the same LMS course is linked in two Programs, each Program now gets its own to-dos for its assignments.
+- **Plugins:** A plugin's details now have an Uninstall button at the bottom instead of a menu next to the close button.
+- **Settings:** Model and course pickers keep a gap under their search box while the list is scrolled.
+
 ## 2.10.1 (2026-12-02)
 
 ### Fixed

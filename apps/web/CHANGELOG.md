@@ -1,5 +1,140 @@
 # @semestra/web
 
+## 2.11.0
+
+### Minor Changes
+
+- 6a7cb6f: <!-- area: api -->
+  <!-- improved -->
+  <!-- en -->
+  If you use an API token: a course result no longer has gradebook_enabled or manual_percentage; a grade you already know goes in final_override_percentage.
+  <!-- zh -->
+  如果你在用 API 令牌：课程成绩不再有 gradebook_enabled 和 manual_percentage，已经知道的成绩填在 final_override_percentage。
+- 598bcdc: <!-- area: api -->
+  <!-- improved -->
+  <!-- en -->
+  If you use an API token: an all-day event is now created and changed with its first and last day (start_date, end_date), and an assessment's deadline is set only with due_date and due_time, like a to-do's (due_at is no longer accepted; an empty due_time means a date only). Grade requests that send a field they don't take now get an error naming it instead of having it ignored.
+  <!-- zh -->
+  如果你在用 API 令牌：全天事件改用首末日期（start_date、end_date）创建和修改，考核的截止和待办一样只用 due_date、due_time 设置（不再接受 due_at，due_time 为空表示只有日期）。成绩相关的请求如果带了不接受的字段，会返回指明该字段的错误，不再静默忽略。
+- 966f24e: <!-- area: courses -->
+  <!-- improved -->
+  <!-- en -->
+  Before a course leaves a term, whether you remove it or delete the term, you're told which of its classes there will be deleted; Sem's confirmation says the same.
+  <!-- zh -->
+  课程离开学期前（移出课程或删除学期），会先写明它在该学期将被删除的课表；Sem 的确认卡片也一样。
+- 3447243: <!-- area: courses -->
+  <!-- en -->
+  Year-long courses can now be in any terms of a program, including with a short term in between, and courses with a full-year code are recognized the same way however they are added.
+  <!-- zh -->
+  全年课可以属于 Program 中的任意学期，中间隔着短学期也不受影响；无论以哪种方式添加，全年课号都会被一致识别。
+- 99a3aaa: <!-- area: grades -->
+  <!-- en -->
+  Every course has a gradebook, and a grade you already know is entered as the course's final grade.
+  <!-- zh -->
+  每门课都有成绩册，已经知道的成绩直接填为最终成绩。
+- 6a7cb6f: <!-- area: grades -->
+  <!-- improved -->
+  <!-- en -->
+  Once a course's final grade is in or the course is over, its grades page no longer shows the forecast, target or plan.
+  <!-- zh -->
+  出了最终成绩或课程结束后，成绩页不再显示预测、目标和规划。
+- 99a3aaa: <!-- area: grades -->
+  <!-- improved -->
+  <!-- en -->
+  The forecast shows one bar from 0 to 100% with your earned and predicted grade and the target.
+  <!-- zh -->
+  预测改为一条 0–100% 的进度条，标出已得、预计再得与目标。
+- 99a3aaa: <!-- area: grades -->
+  <!-- improved -->
+  <!-- en -->
+  Whether a course counts toward GPA is now set in course settings → Grades, next to its grading.
+  <!-- zh -->
+  “计入 GPA”移到了课程设置的“成绩”里，和计分方式放在一起。
+- 6a7cb6f: <!-- area: grades -->
+  <!-- improved -->
+  <!-- en -->
+  Courses that had their gradebook turned off now use the grade you entered for them, or else the grade from their assessments, so some may start counting toward your GPA and credits.
+  <!-- zh -->
+  原来关掉成绩册的课程改用你填过的成绩，没填过的按已有考核计算，所以有些课可能开始计入 GPA 和学分。
+- 99a3aaa: <!-- area: grades -->
+  <!-- en -->
+  Pass/fail courses keep a gradebook: they pass from a pass mark you can set per course, the forecast says whether you're on track to pass, and once every assessment is graded a course without an entered result passes or fails by its grade, which may change your earned credits.
+  <!-- zh -->
+  通过/不通过的课程也能记录考核：按可按课程设置的及格线判定，预测会告诉你是否有望通过；没有填写结果的课程在考核全部出分后按成绩判定通过与否，已获学分可能随之变化。
+- 8851252: <!-- area: general -->
+  <!-- en -->
+  Holidays and the first and last day of a term bring a small greeting and a short animation; turn them off in Settings → Preferences.
+  <!-- zh -->
+  节日和学期的第一天、最后一天会有小问候和简短的动画，可在「设置 → 偏好」中关闭。
+- 9448766: <!-- area: api -->
+  <!-- improved -->
+  <!-- en -->
+  Confirmation forms in MCP clients read like Sem's cards: new tasks and classes show their due dates and class times, and priorities, repeats and weekdays are in words.
+  <!-- zh -->
+  MCP 客户端里的确认表单与 Sem 的确认卡片读起来一样：新建的待办和上课时间会写出截止时间与上课时间，优先级、重复规则、星期也不再是原始值。
+- 0a52744: <!-- area: sem -->
+  <!-- improved -->
+  <!-- en -->
+  Changes Sem asks you to approve are easier to read: several new items are listed one per row, with class times, due times and priorities spelled out.
+  <!-- zh -->
+  Sem 请你批准的修改更容易看懂：一次添加多项时逐条列出，上课时间、截止时间和优先级都写清楚。
+- 6448127: <!-- area: api -->
+  <!-- improved -->
+  <!-- en -->
+  If you use an API token or MCP: a task's priority is none, low, medium or high, as in the app; tasks that were urgent are now high.
+  <!-- zh -->
+  如果你在用 API 令牌或 MCP：待办的优先级与应用里一样只有无、低、中、高，原来为 urgent 的待办改为高。
+- dfb151c: <!-- area: overview -->
+  <!-- improved -->
+  <!-- en -->
+  Cards share one look: list rows, rings and headline numbers line up across cards, larger sizes show more (such as class locations), the habit tracker puts your streak first, and adding courses to a term card moves to its header.
+  <!-- zh -->
+  卡片风格统一：各卡片的列表行、进度环和主数字保持一致，大尺寸显示更多内容（如上课地点），习惯打卡突出连续天数，学期课程卡片的「添加课程」移到标题栏。
+
+### Patch Changes
+
+- ca8ecfa: <!-- area: settings -->
+  <!-- en -->
+  Model and course pickers keep a gap under their search box while the list is scrolled.
+  <!-- zh -->
+  模型、课程等下拉选择器在列表滚动时，搜索框下方不再与选项挤在一起。
+- 7e993c6: <!-- area: calendar -->
+  <!-- en -->
+  Changing a program's time zone no longer moves due dates and all-day events to another day; synced assignments follow the platform's due time.
+  <!-- zh -->
+  更改 Program 时区后，截止日期和全天事件不再挪到另一天；同步来的作业按平台的截止时间换算。
+- 99a3aaa: <!-- area: grades -->
+  <!-- en -->
+  Hidden grades roll in when you point to them, and the figure in the middle of the grade ring can be revealed too.
+  <!-- zh -->
+  隐藏的成绩悬停时以滚动动画显示，成绩环中间的数字也能悬停查看。
+- 99a3aaa: <!-- area: grades -->
+  <!-- en -->
+  The Upcoming deadlines card on a term overview no longer sends you to Today.
+  <!-- zh -->
+  学期概览上的“即将截止”卡片不会再跳到“今天”。
+- f8146a7: <!-- area: plugins -->
+  <!-- en -->
+  A plugin's details now have an Uninstall button at the bottom instead of a menu next to the close button.
+  <!-- zh -->
+  插件详情的底部现在直接有「卸载」按钮，不再是关闭按钮旁边的更多菜单。
+- 9448766: <!-- area: sem -->
+  <!-- en -->
+  When you edit a change before approving it, choices such as priority are shown in words.
+  <!-- zh -->
+  在 Sem 卡片上修改后批准时，优先级等选项显示为文字，不再是原始值。
+- 12c9fca: <!-- area: general -->
+  <!-- en -->
+  The sign-in page loads faster.
+  <!-- zh -->
+  登录页加载更快。
+- 9f2f341: <!-- area: general -->
+  <!-- en -->
+  Pages share one layout: the toolbar, search box, side column and headings now line up across Calendar, Tasks, Files and Announcements.
+  <!-- zh -->
+  各页面布局统一：日历、待办、文件和公告的工具栏、搜索框、侧栏与标题现在对齐一致。
+- @semestra/api-client@2.11.0
+
 ## 2.10.1
 
 ### Patch Changes
