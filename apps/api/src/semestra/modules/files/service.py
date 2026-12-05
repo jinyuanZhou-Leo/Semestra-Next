@@ -339,7 +339,7 @@ async def request_read(
     await withdraw(ctx, stale)
     await ctx.db.flush()
     payload = ProcessPayload(item_id=row.id, version=content.version(row))
-    await enqueue(ctx, kind, payload, dedupe_key=key, subject_id=row.id, again=True)
+    await enqueue(ctx, kind, payload, dedupe_key=key, again=True)
 
 
 async def delete_item(ctx: Ctx, item_id: str) -> None:

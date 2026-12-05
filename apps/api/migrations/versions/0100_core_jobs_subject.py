@@ -25,8 +25,10 @@ def upgrade() -> None:
         "UPDATE core_jobs SET subject_id = json_extract(payload, '$.item_id') "
         "WHERE kind IN ('files.process', 'files.process_synced')"
     )
+    # A copy job stores one file; its payload named it in a list of one.
     op.execute(
-        "UPDATE core_jobs SET subject_id = json_extract(payload, '$.item_ids[0]') "
+        "UPDATE core_jobs SET subject_id = json_extract(payload, '$.item_ids[0]'), "
+        "payload = json_object('item_id', json_extract(payload, '$.item_ids[0]')) "
         "WHERE kind IN ('files.store_copy', 'files.store_synced_copies')"
     )
     op.create_index(
