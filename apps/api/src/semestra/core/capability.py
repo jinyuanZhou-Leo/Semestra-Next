@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal, Protocol, get_args, get_origin, get_
 from fastapi import APIRouter, Body, Depends, FastAPI, Path, Query
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
-from semestra.core import agent_output
+from semestra.core import agent_output, bridge
 from semestra.core.context import (
     Ctx,
     SyncCtx,
@@ -262,11 +262,14 @@ class Registry:
         token's changes."""
         self._token_policy = policy
 
-    async def require_plugin(self, ctx: Ctx, plugin_id: str | None) -> None:
+    def require_plugin(self, ctx: SyncCtx, plugin_id: str | None) -> None:
         """Raises `plugins.not_installed` for a plugin the ctx user has not installed, for data
-        a plugin owns but reaches through a generic capability (its settings)."""
+        a plugin owns but reaches through a generic capability (its settings). Synchronous:
+        asynchronous callers use `await ctx.run(registry.require_plugin, plugin_id)`."""
         gate = self._plugin_gate
-        if plugin_id is not None and gate is not None and plugin_id not in await ctx.call(gate):
+        if plugin_id is None or gate is None:
+            return
+        if plugin_id not in bridge.call_sync(ctx, gate):
             raise AppError("plugins.not_installed", 403, plugin_id=plugin_id)
 
     def register(self, cap: Capability) -> None:
