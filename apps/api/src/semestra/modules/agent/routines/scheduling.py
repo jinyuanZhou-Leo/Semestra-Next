@@ -232,17 +232,17 @@ async def tick(ctx: Ctx) -> None:
     await ctx.db.rollback()  # no read transaction left open while each one is taken
     for run_id, user_id in going:
         try:
-            await run_as_system(ctx.state, user_id, lambda c, r=run_id: watch(c, r))
+            await run_as_system(ctx.state, user_id, watch, run_id)
         except Exception:
             log.exception("agent.routine.watch_failed", run_id=run_id)
     for routine_id, user_id in due:
         try:
-            await run_as_system(ctx.state, user_id, lambda c, r=routine_id: take(c, r))
+            await run_as_system(ctx.state, user_id, take, routine_id)
         except Exception:
             log.exception("agent.routine.take_failed", routine_id=routine_id)
     for run_id, user_id in gathered:
         try:
-            await run_as_system(ctx.state, user_id, lambda c, r=run_id: start(c, r))
+            await run_as_system(ctx.state, user_id, start, run_id)
         except Exception:
             log.exception("agent.routine.start_failed", run_id=run_id)
 

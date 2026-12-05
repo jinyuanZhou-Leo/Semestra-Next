@@ -28,4 +28,4 @@ progress and can be cancelled. Do not use for real requests.""",
     tags=("template",),
 )
 async def countdown_start(ctx: Ctx, inp: CountdownInput) -> JobOut:
-    return JobOut.of(await enqueue(ctx, "template.countdown", inp))
+    return JobOut.of(await ctx.run(enqueue, "template.countdown", inp))

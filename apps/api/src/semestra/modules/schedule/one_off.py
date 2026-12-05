@@ -259,9 +259,9 @@ async def create_events(
     await ctx.db.flush()
     for name, ids in (("schedule.event.created", created), ("schedule.event.updated", updated)):
         for event_id in ids:
-            await events.publish(ctx, name, {"event_id": event_id, "program_id": program.id})
+            events.publish(ctx, name, {"event_id": event_id, "program_id": program.id})
     if created or updated:
-        await events.publish(ctx, "calendar.changed", {"program_id": program.id})
+        events.publish(ctx, "calendar.changed", {"program_id": program.id})
     unique = list({r.id: r for r in rows}.values())
     return EventCreateManyResult(
         items=[event_out(r, program_tz(program)) for r in unique],

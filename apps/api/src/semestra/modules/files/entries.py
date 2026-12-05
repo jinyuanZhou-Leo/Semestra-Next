@@ -60,9 +60,7 @@ async def move_entries(
         row.updated_at = ctx.now
     await ctx.db.flush()
     for row in items:
-        await events.publish(
-            ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
-        )
+        events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
     return len(items) + len(folder_ids)
 
 
@@ -120,7 +118,7 @@ async def delete_entries(
     if tree:
         await ctx.db.execute(delete(FilesFolder).where(FilesFolder.id.in_(tree)))
     for folder in chosen:
-        await events.publish(
+        events.publish(
             ctx, "files.folder.deleted", {"folder_id": folder.id, "course_id": course_id}
         )
 

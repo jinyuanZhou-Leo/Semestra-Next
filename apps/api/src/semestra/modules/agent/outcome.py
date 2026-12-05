@@ -12,6 +12,7 @@ import structlog
 from pydantic import BaseModel
 from starlette.datastructures import State
 
+from semestra.core import bridge
 from semestra.core.capability import Capability, Surface, registry
 from semestra.core.context import AuthInfo, Ctx, ScopeRef, run_after_commit
 from semestra.core.errors import AppError, agent_hint
@@ -86,10 +87,10 @@ async def settle_conflicts(
     if not keep or cap.conflicts is None or cap.resolve_conflicts is None:
         return
     inp = await registry.validate(ctx, cap, args, surface)
-    known = {c.key for c in await cap.conflicts(ctx, inp)}
+    known = {c.key for c in await bridge.call(ctx, cap.conflicts, inp)}
     chosen = {k: v for k, v in keep.items() if k in known}
     if chosen:
-        await cap.resolve_conflicts(ctx, inp, chosen)
+        await bridge.call(ctx, cap.resolve_conflicts, inp, chosen)
 
 
 async def invoke(

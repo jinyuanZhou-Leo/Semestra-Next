@@ -51,9 +51,7 @@ async def create_program(ctx: Ctx, inp: ProgramCreateInput) -> Program:
     )
     ctx.db.add(row)
     await ctx.db.flush()
-    await events.publish(
-        ctx, "academics.program.created", {"program_id": row.id, "setup": inp.setup}
-    )
+    events.publish(ctx, "academics.program.created", {"program_id": row.id, "setup": inp.setup})
     return await program_out(ctx, row)
 
 
@@ -69,8 +67,8 @@ async def update_program(ctx: Ctx, inp: ProgramUpdateInput) -> Program:
         data = {"program_id": row.id, "fields": changed}
         # In the transaction too: what follows the Program's zone (LMS deadlines, M09 §4.1)
         # moves with it.
-        await events.publish_in_transaction(ctx, "academics.program.updated", data)
-        await events.publish(ctx, "academics.program.updated", data)
+        await ctx.run(events.publish_in_transaction, "academics.program.updated", data)
+        events.publish(ctx, "academics.program.updated", data)
     return await program_out(ctx, row)
 
 
@@ -80,7 +78,7 @@ async def set_subject_color(ctx: Ctx, program_id: str, subject: str, color: Colo
     row.subject_colors = {**row.subject_colors, subject: color.model_dump(mode="json")}
     row.updated_at = ctx.now
     await ctx.db.flush()
-    await events.publish(
+    events.publish(
         ctx, "academics.program.updated", {"program_id": row.id, "fields": ["subject_colors"]}
     )
     return await program_out(ctx, row)
@@ -111,10 +109,10 @@ async def delete_program(ctx: Ctx, program_id: str) -> None:
     await announce_courses_deleting(ctx, program_id, courses)
     if terms:
         data = {"term_ids": [t.id for t in terms], "program_id": program_id}
-        await events.publish_in_transaction(ctx, "academics.term.deleting", data)
-        await events.publish(ctx, "academics.term.deleted", data)
+        await ctx.run(events.publish_in_transaction, "academics.term.deleting", data)
+        events.publish(ctx, "academics.term.deleted", data)
     data = {"program_id": program_id}
-    await events.publish_in_transaction(ctx, "academics.program.deleting", data)
+    await ctx.run(events.publish_in_transaction, "academics.program.deleting", data)
     # Rows go by ON DELETE CASCADE; delete them explicitly anyway so the ORM session agrees.
     await ctx.db.execute(delete(AcademicsCourse).where(AcademicsCourse.program_id == program_id))
     await ctx.db.execute(delete(AcademicsTerm).where(AcademicsTerm.program_id == program_id))
@@ -129,4 +127,4 @@ async def delete_program(ctx: Ctx, program_id: str) -> None:
     )
     if not remaining:
         raise AppError("academics.program_last", 409)
-    await events.publish(ctx, "academics.program.deleted", data)
+    events.publish(ctx, "academics.program.deleted", data)

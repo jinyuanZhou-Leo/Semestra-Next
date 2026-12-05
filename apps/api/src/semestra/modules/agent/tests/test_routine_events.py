@@ -45,7 +45,7 @@ async def _synced(agent: Agent, program_id: str, course_id: str, *posts: str) ->
     data = {"program_id": program_id, "course_id": course_id, "notices": notices}
 
     async def publish(ctx: Ctx) -> None:
-        await events.publish(ctx, "lms.course.synced", data)
+        events.publish(ctx, "lms.course.synced", data)
 
     await run_as_system(agent.app.state, me["id"], publish)
     await drain(agent.app.state)
@@ -281,7 +281,7 @@ async def _bound(agent: Agent, program_id: str, *, added: bool = True) -> None:
     me = await agent.call("GET", "/account/me")
 
     async def publish(ctx: Ctx) -> None:
-        await events.publish(ctx, "lms.program.bound", {"program_id": program_id, "added": added})
+        events.publish(ctx, "lms.program.bound", {"program_id": program_id, "added": added})
 
     await run_as_system(agent.app.state, me["id"], publish)
     await drain(agent.app.state)

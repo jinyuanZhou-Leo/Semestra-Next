@@ -4,7 +4,7 @@
   `async def handler(ctx: JobCtx, payload: In) -> Out`. Handlers that take more than a few
   seconds declare weighted stages and call `ctx.stage(...)` / `ctx.skip_stage(...)`; the overall
   percentage is computed here, never by the frontend.
-* `await enqueue(ctx, "files.parse", In(...), dedupe_key=...)` adds a row to `core_jobs` inside
+* `enqueue(ctx, "files.parse", In(...), dedupe_key=...)` adds a row to `core_jobs` inside
   the caller's transaction; workers pick it up after commit. A job with the same key that has
   not started yet stands for the new request; one already running may have read what the request
   is about before it changed, so with `again=True` it runs once more after it ends (succeeded or
@@ -54,7 +54,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Seque
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Annotated, Any, Literal, get_type_hints
+from typing import Annotated, Any, Literal, Protocol, get_type_hints
 
 import structlog
 from pydantic import BaseModel, Field, ValidationError
@@ -84,8 +84,9 @@ from sqlalchemy.orm import Mapped, aliased, mapped_column
 from sqlalchemy.sql import Subquery
 from starlette.datastructures import State
 
+from semestra.core import bridge
 from semestra.core.capability import Http, capability
-from semestra.core.context import Ctx, run_after_commit, run_as_system, system_ctx
+from semestra.core.context import Ctx, SyncCtx, run_after_commit, run_as_system, system_ctx
 from semestra.core.db import Base, OwnedMixin, UTCDateTime, new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import Event, events
@@ -358,7 +359,9 @@ class JobHandler:
     subject: Callable[[Any], str] | None = None
 
 
-OnFailure = Callable[[Ctx, Any, "CoreJob"], Awaitable[None]]
+OnFailure = (
+    Callable[[Ctx, Any, "CoreJob"], Awaitable[None]] | Callable[[SyncCtx, Any, "CoreJob"], None]
+)
 _handlers: dict[str, JobHandler] = {}
 
 
@@ -447,11 +450,11 @@ async def _on_failure(ctx: Ctx, job: CoreJob) -> None:
         payload = handler.payload_model.model_validate(job.payload)
     except ValidationError:
         return  # nothing to clean up for a payload the handler could never have run with
-    await handler.on_failure(ctx, payload, job)
+    await bridge.call(ctx, handler.on_failure, payload, job)
 
 
-async def enqueue(
-    ctx: Ctx,
+def enqueue(
+    ctx: SyncCtx,
     kind: str,
     payload: BaseModel,
     *,
@@ -463,7 +466,7 @@ async def enqueue(
     returned instead of adding a new one; with `again` too, one already running runs once more
     after it ends (see the module docstring). Runs once the caller's transaction commits, or not
     before `run_after`."""
-    [job] = await enqueue_many(ctx, kind, [(payload, dedupe_key)], run_after=run_after, again=again)
+    [job] = enqueue_many(ctx, kind, [(payload, dedupe_key)], run_after=run_after, again=again)
     return job
 
 
@@ -471,8 +474,8 @@ async def enqueue(
 _INSERT_ROWS = 500
 
 
-async def enqueue_many(
-    ctx: Ctx,
+def enqueue_many(
+    ctx: SyncCtx,
     kind: str,
     jobs: Sequence[tuple[BaseModel, str | None]],
     *,
@@ -503,7 +506,7 @@ async def enqueue_many(
     ]
     added = [CoreJob(**v) for v in values if v["dedupe_key"] is None]
     ctx.db.add_all(added)
-    await ctx.db.flush()
+    ctx.db.flush()
     keyed: dict[str, dict[str, Any]] = {}  # the first of each key
     for v in values:
         if v["dedupe_key"] is not None:
@@ -512,7 +515,7 @@ async def enqueue_many(
     rows = list(keyed.values())
     for start in range(0, len(rows), _INSERT_ROWS):
         # Atomic, so two concurrent submissions with one key both get the same job.
-        inserted = await ctx.db.scalars(
+        inserted = ctx.db.scalars(
             sqlite_insert(CoreJob)
             .values(rows[start : start + _INSERT_ROWS])
             .on_conflict_do_nothing(index_elements=["user_id", "dedupe_key"])
@@ -523,7 +526,7 @@ async def enqueue_many(
         by_key.update({job.dedupe_key: job for job in new if job.dedupe_key})
     there = [key for key in keyed if key not in by_key]
     for start in range(0, len(there), _INSERT_ROWS):
-        for existing in await ctx.db.scalars(
+        for existing in ctx.db.scalars(
             select(CoreJob).where(
                 CoreJob.user_id == ctx.user_id,
                 CoreJob.dedupe_key.in_(there[start : start + _INSERT_ROWS]),
@@ -536,9 +539,9 @@ async def enqueue_many(
                 last = next(v for v in reversed(values) if v["dedupe_key"] == existing.dedupe_key)
                 existing.next_payload = last["payload"]
     if there:
-        await ctx.db.flush()
+        ctx.db.flush()
     for job in added:
-        await events.publish(ctx, JOB_PROGRESS, _event(job).data)
+        events.publish(ctx, JOB_PROGRESS, _event(job).data)
     if added:
         state = ctx.state
 
@@ -555,11 +558,18 @@ async def enqueue_many(
 # --- periodic tasks -------------------------------------------------------------------------
 
 
+type PeriodicFn = Callable[[Ctx], Awaitable[None]] | Callable[[SyncCtx], None]
+
+
+class PeriodicDecorator(Protocol):
+    def __call__[F: PeriodicFn](self, fn: F, /) -> F: ...
+
+
 @dataclass(frozen=True)
 class PeriodicTask:
     name: str
     every: timedelta
-    fn: Callable[[Ctx], Awaitable[None]]
+    fn: PeriodicFn
     first_after: timedelta | None = None
 
 
@@ -568,11 +578,12 @@ _periodic: dict[str, PeriodicTask] = {}
 
 def periodic(
     name: str, *, every: timedelta, first_after: timedelta | None = None
-) -> Callable[[Callable[[Ctx], Awaitable[None]]], Callable[[Ctx], Awaitable[None]]]:
+) -> PeriodicDecorator:
     """Run `fn(ctx)` every `every` in a system ctx without a user (first run after one period,
-    or after `first_after` for a task that should not wait a whole period after each start)."""
+    or after `first_after` for a task that should not wait a whole period after each start).
+    `fn` may be synchronous (`def fn(ctx: SyncCtx)`)."""
 
-    def decorate(fn: Callable[[Ctx], Awaitable[None]]) -> Callable[[Ctx], Awaitable[None]]:
+    def decorate[F: PeriodicFn](fn: F) -> F:
         if name in _periodic:
             raise ValueError(f"duplicate periodic task {name!r}")
         _periodic[name] = PeriodicTask(name, every, fn, first_after)
@@ -586,9 +597,9 @@ async def run_periodic(state: State, name: str) -> None:
 
 
 @periodic("core.cleanup", every=timedelta(hours=1))
-async def cleanup_jobs(ctx: Ctx) -> None:
+def cleanup_jobs(ctx: SyncCtx) -> None:
     """Finished jobs are kept for 7 days."""
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(CoreJob).where(
             CoreJob.status.in_(TERMINAL), CoreJob.finished_at < ctx.now - RETENTION
         )
@@ -597,12 +608,12 @@ async def cleanup_jobs(ctx: Ctx) -> None:
 
 # Soon after start too: a local app restarts often and may never stay up for six hours.
 @periodic("core.sqlite_optimize", every=timedelta(hours=6), first_after=timedelta(minutes=1))
-async def optimize_sqlite(ctx: Ctx) -> None:
+def optimize_sqlite(ctx: SyncCtx) -> None:
     """Keeps SQLite's query planner statistics current (what the SQLite docs advise for
     long-lived connections); cheap when nothing changed. 0x10000 looks at every table, not
     only those the pooled connection it happens to get has queried."""
     if ctx.db.get_bind().dialect.name == "sqlite":
-        await ctx.db.execute(text("PRAGMA optimize=0x10002"))
+        ctx.db.execute(text("PRAGMA optimize=0x10002"))
 
 
 # --- worker ---------------------------------------------------------------------------------
@@ -734,7 +745,7 @@ async def _run_again(ctx: Ctx, job: CoreJob, dedupe_key: str | None) -> None:
         payload = handler.payload_model.model_validate(job.next_payload)
     except ValidationError:
         return
-    await enqueue(ctx, job.kind, payload, dedupe_key=dedupe_key)
+    await ctx.run(enqueue, job.kind, payload, dedupe_key=dedupe_key)
 
 
 def _backoff(attempts: int) -> timedelta:
@@ -1126,10 +1137,8 @@ class JobPage(BaseModel):
     next_cursor: str | None
 
 
-async def _own_job(ctx: Ctx, job_id: str) -> CoreJob:
-    job = await ctx.db.scalar(
-        select(CoreJob).where(CoreJob.id == job_id, CoreJob.user_id == ctx.user_id)
-    )
+def _own_job(ctx: SyncCtx, job_id: str) -> CoreJob:
+    job = ctx.db.scalar(select(CoreJob).where(CoreJob.id == job_id, CoreJob.user_id == ctx.user_id))
     if job is None:
         raise not_found("job", job_id)
     return job
@@ -1152,8 +1161,8 @@ another capability started and returned a job id for.""",
     tags=("jobs",),
     agent_output_fields=_JOB_FIELDS,
 )
-async def job_get(ctx: Ctx, inp: JobRef) -> JobOut:
-    return JobOut.of(await _own_job(ctx, inp.job_id))
+def job_get(ctx: SyncCtx, inp: JobRef) -> JobOut:
+    return JobOut.of(_own_job(ctx, inp.job_id))
 
 
 @capability(
@@ -1166,7 +1175,7 @@ Do not use to read the data a job produced; use the capability of the module tha
     tags=("jobs",),
     agent_output_fields=(*(f"items.{f}" for f in _JOB_FIELDS), "next_cursor"),
 )
-async def job_list(ctx: Ctx, inp: JobListInput) -> JobPage:
+def job_list(ctx: SyncCtx, inp: JobListInput) -> JobPage:
     query = select(CoreJob).where(CoreJob.user_id == ctx.user_id)
     if inp.status is not None:
         query = query.where(CoreJob.status == inp.status)
@@ -1176,11 +1185,11 @@ async def job_list(ctx: Ctx, inp: JobListInput) -> JobPage:
         query = query.where(CoreJob.kind.not_in(unlisted))
     if inp.cursor is not None:
         query = query.where(CoreJob.id < inp.cursor)
-    rows = (await ctx.db.scalars(query.order_by(CoreJob.id.desc()).limit(inp.limit + 1))).all()
+    rows = ctx.db.scalars(query.order_by(CoreJob.id.desc()).limit(inp.limit + 1)).all()
     items = [JobOut.of(r) for r in rows[: inp.limit]]
     next_cursor = items[-1].id if len(rows) > inp.limit else None
     if inp.with_active and inp.cursor is None and next_cursor is not None:
-        older = await ctx.db.scalars(
+        older = ctx.db.scalars(
             query.where(CoreJob.id < next_cursor, CoreJob.status.in_(("pending", "running")))
             .order_by(CoreJob.id.desc())
             .limit(100)
@@ -1189,7 +1198,7 @@ async def job_list(ctx: Ctx, inp: JobListInput) -> JobPage:
     return JobPage(items=items, next_cursor=next_cursor)
 
 
-async def withdraw(ctx: Ctx, job_ids: Sequence[str]) -> None:
+def withdraw(ctx: SyncCtx, job_ids: Sequence[str]) -> None:
     """Jobs not started yet that a newer one replaces (the work they would do is queued again):
     they end `cancelled` without their `on_failure`, which would record a stop nobody asked
     for. One a worker claimed meanwhile is left to run: the update only ends jobs still pending
@@ -1197,7 +1206,7 @@ async def withdraw(ctx: Ctx, job_ids: Sequence[str]) -> None:
     if not job_ids:
         return
     ended = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             update(CoreJob)
             .where(
                 CoreJob.user_id == ctx.user_id,
@@ -1211,11 +1220,11 @@ async def withdraw(ctx: Ctx, job_ids: Sequence[str]) -> None:
     )
     if not ended:
         return
-    for job in await ctx.db.scalars(
+    for job in ctx.db.scalars(
         select(CoreJob).where(CoreJob.id.in_(ended)).execution_options(populate_existing=True)
     ):
-        await events.publish(ctx, JOB_PROGRESS, _event(job).data)
-        await events.publish(ctx, JOB_FINISHED, _finished(job).data)
+        events.publish(ctx, JOB_PROGRESS, _event(job).data)
+        events.publish(ctx, JOB_FINISHED, _finished(job).data)
 
 
 @capability(
@@ -1229,7 +1238,7 @@ its next checkpoint, so it may still finish. Cancelling a finished job changes n
     agent_output_fields=("id", "kind", "status", "cancel_requested"),
 )
 async def job_cancel(ctx: Ctx, inp: JobRef) -> JobOut:
-    job = await _own_job(ctx, inp.job_id)
+    job = await ctx.run(_own_job, inp.job_id)
     if job.status == "pending":
         job.status = "cancelled"
         job.cancel_requested = True
@@ -1238,10 +1247,10 @@ async def job_cancel(ctx: Ctx, inp: JobRef) -> JobOut:
         await ctx.db.flush()
         # It never ran: what the handler would have done on cancelling happens here.
         await _on_failure(ctx, job)
-        await events.publish(ctx, JOB_PROGRESS, _event(job).data)
-        await events.publish(ctx, JOB_FINISHED, _finished(job).data)
+        events.publish(ctx, JOB_PROGRESS, _event(job).data)
+        events.publish(ctx, JOB_FINISHED, _finished(job).data)
     elif job.status == "running":
         job.cancel_requested = True
         await ctx.db.flush()
-        await events.publish(ctx, JOB_PROGRESS, _event(job).data)
+        events.publish(ctx, JOB_PROGRESS, _event(job).data)
     return JobOut.of(job)

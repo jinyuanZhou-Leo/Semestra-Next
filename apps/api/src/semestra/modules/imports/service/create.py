@@ -190,7 +190,7 @@ async def create_session(
     elif purpose is not None:
         from semestra.modules.imports.jobs import ExtractPayload
 
-        job = await enqueue(ctx, "imports.extract", ExtractPayload(session_id=row.id))
+        job = await ctx.run(enqueue, "imports.extract", ExtractPayload(session_id=row.id))
         row.job_id = job.id
     else:
         await move(ctx, row, "ready")
@@ -217,7 +217,7 @@ async def retry(ctx: Ctx, session_id: str) -> ImportSessionDetail:
     ]
     row.error_code = None
     row.readings = {}
-    job = await enqueue(ctx, "imports.extract", ExtractPayload(session_id=row.id))
+    job = await ctx.run(enqueue, "imports.extract", ExtractPayload(session_id=row.id))
     row.job_id = job.id
     row.updated_at = ctx.now
     await move(ctx, row, "extracting")

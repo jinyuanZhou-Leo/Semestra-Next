@@ -1,6 +1,6 @@
 """Domain events (M00 §3.8).
 
-`await events.publish(ctx, "academics.course.deleted", {"course_ids": [...]})` queues the event on
+`events.publish(ctx, "academics.course.deleted", {"course_ids": [...]})` queues the event on
 the ctx; it is dispatched only after the transaction commits (`run_after_commit`), in a
 background task so the response does not wait for it (`drain` waits, e.g. at shutdown). Dispatch
 runs every subscriber in its own system ctx and transaction, so one failing subscriber cannot
@@ -26,15 +26,16 @@ not written.
 
 import asyncio
 from collections import defaultdict
-from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 import structlog
 from starlette.datastructures import State
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core import bridge
+from semestra.core.context import Ctx, SyncCtx, run_as_system
 
 log = structlog.get_logger()
 
@@ -52,7 +53,13 @@ class Event:
     origin_module: str | None = None
 
 
-Subscriber = Callable[[Ctx, Event], Awaitable[None]]
+# Synchronous subscribers are entered with `Ctx.run`; asynchronous ones are for work that waits
+# on the network (M00 §3.8).
+type Subscriber = Callable[[Ctx, Event], Awaitable[None]] | Callable[[SyncCtx, Event], None]
+
+
+class SubscriberDecorator(Protocol):
+    def __call__[F: Subscriber](self, fn: F, /) -> F: ...
 
 
 class EventBus:
@@ -66,28 +73,32 @@ class EventBus:
         same data adds nothing."""
         self._coalesced.add(event_type)
 
-    def subscribe(
-        self, event_type: str, *, in_transaction: bool = False
-    ) -> Callable[[Subscriber], Subscriber]:
-        def decorate(fn: Subscriber) -> Subscriber:
+    def subscribe(self, event_type: str, *, in_transaction: bool = False) -> SubscriberDecorator:
+        def decorate[F: Subscriber](fn: F) -> F:
             target = self._in_transaction if in_transaction else self._subscribers
             target[event_type].append(fn)
             return fn
 
         return decorate
 
-    async def publish_in_transaction(
-        self, ctx: Ctx, event_type: str, data: dict[str, Any], *, user_id: str | None = None
+    def publish_in_transaction(
+        self, ctx: SyncCtx, event_type: str, data: dict[str, Any], *, user_id: str | None = None
     ) -> None:
         """Run the `in_transaction` subscribers now, in the caller's transaction. Not pushed
-        over SSE; errors propagate so the caller's operation is rolled back."""
+        over SSE; errors propagate so the caller's operation is rolled back. Asynchronous
+        callers use `await ctx.run(events.publish_in_transaction, ...)`."""
         target = user_id if user_id is not None else (ctx.user.id if ctx.user else None)
         event = Event(event_type, data, target)
         for subscriber in self._in_transaction.get(event_type, []):
-            await subscriber(ctx, event)
+            bridge.call_sync(ctx, subscriber, event)
 
-    async def publish(
-        self, ctx: Ctx, event_type: str, data: dict[str, Any], *, user_id: str | None = None
+    def publish(
+        self,
+        ctx: Ctx | SyncCtx,
+        event_type: str,
+        data: dict[str, Any],
+        *,
+        user_id: str | None = None,
     ) -> None:
         """Queue an event for after commit. `user_id` defaults to the ctx user."""
         target = user_id if user_id is not None else (ctx.user.id if ctx.user else None)
@@ -102,22 +113,30 @@ class EventBus:
                 return
         ctx.after_commit.append(_Dispatcher(self, ctx.state, [event]))
 
-    @asynccontextmanager
-    async def savepoint(self, ctx: Ctx) -> AsyncGenerator[None]:
+    @contextmanager
+    def savepoint(self, ctx: SyncCtx) -> Generator[None]:
         """A savepoint of `ctx`'s transaction (`begin_nested`) that also undoes, when its block
         raises, the events and after-commit callbacks queued inside it; the exception goes on.
         `in_transaction` subscribers run inside it and are rolled back with it. The caller's
         transaction must have begun with a write (pysqlite starts it only then, and a first
         savepoint would be the transaction itself)."""
-        pending = len(ctx.after_commit)
-        queued = [(cb, len(cb.events)) for cb in ctx.after_commit if isinstance(cb, _Dispatcher)]
+        undo = _queued(ctx)
+        try:
+            with ctx.db.begin_nested():
+                yield
+        except BaseException:
+            undo()
+            raise
+
+    @asynccontextmanager
+    async def savepoint_async(self, ctx: Ctx) -> AsyncGenerator[None]:
+        """`savepoint` for code that is still asynchronous; goes away with the sync engine."""
+        undo = _queued(ctx)
         try:
             async with ctx.db.begin_nested():
                 yield
         except BaseException:
-            del ctx.after_commit[pending:]
-            for dispatcher, count in queued:
-                del dispatcher.events[count:]
+            undo()
             raise
 
     async def dispatch(self, state: State, event: Event) -> None:
@@ -126,7 +145,7 @@ class EventBus:
             try:
 
                 async def _run(ctx: Ctx, fn: Subscriber = subscriber) -> None:
-                    await fn(ctx, event)
+                    await bridge.call(ctx, fn, event)
 
                 await run_as_system(state, event.user_id, _run)
             except Exception:
@@ -138,6 +157,19 @@ class EventBus:
                 message["origin"] = event.origin
                 message["origin_module"] = event.origin_module
             realtime.send(event.user_id, message)
+
+
+def _queued(ctx: Ctx | SyncCtx) -> Callable[[], None]:
+    """Forgets, when called, the events and after-commit callbacks queued on `ctx` since."""
+    pending = len(ctx.after_commit)
+    queued = [(cb, len(cb.events)) for cb in ctx.after_commit if isinstance(cb, _Dispatcher)]
+
+    def undo() -> None:
+        del ctx.after_commit[pending:]
+        for dispatcher, count in queued:
+            del dispatcher.events[count:]
+
+    return undo
 
 
 @dataclass

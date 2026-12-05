@@ -154,5 +154,5 @@ async def update_scale(ctx: Ctx, inp: ScaleUpdateInput) -> GradingScale:
         row.round_before_lookup = inp.round_before_lookup
     row.updated_at = ctx.now
     await ctx.db.flush()
-    await events.publish(ctx, "grading.scale.updated", {"program_id": row.program_id})
+    events.publish(ctx, "grading.scale.updated", {"program_id": row.program_id})
     return scale_out(row)

@@ -111,7 +111,7 @@ async def create_feed(ctx: Ctx, inp: FeedCreateInput) -> Feed:
     row = await _active(ctx, inp.program_id)
     assert row is not None
     if created.rowcount:  # pyright: ignore[reportAttributeAccessIssue]
-        await events.publish(
+        events.publish(
             ctx, "schedule.feed.created", {"feed_id": row.id, "program_id": row.program_id}
         )
     return feed_out(ctx, row)
@@ -126,9 +126,7 @@ async def _own_feed(ctx: Ctx, feed_id: str) -> ScheduleFeed:
 
 async def _updated(ctx: Ctx, row: ScheduleFeed) -> Feed:
     await ctx.db.flush()
-    await events.publish(
-        ctx, "schedule.feed.updated", {"feed_id": row.id, "program_id": row.program_id}
-    )
+    events.publish(ctx, "schedule.feed.updated", {"feed_id": row.id, "program_id": row.program_id})
     return feed_out(ctx, row)
 
 
@@ -153,7 +151,7 @@ async def revoke_feed(ctx: Ctx, feed_id: str) -> Feed:
     if row.revoked_at is None:
         row.revoked_at = ctx.now
         await ctx.db.flush()
-        await events.publish(
+        events.publish(
             ctx, "schedule.feed.revoked", {"feed_id": row.id, "program_id": row.program_id}
         )
     return feed_out(ctx, row)

@@ -950,7 +950,7 @@ async def _propose(
             rows.append(row)
         if rows:
             data = {"session_id": session.id, "program_id": session.program_id, "count": len(rows)}
-            await events.publish(ctx, "agent.proposals.created", data)
+            events.publish(ctx, "agent.proposals.created", data)
         await ctx.db.commit()
         await run_after_commit(ctx)
         return [
@@ -1005,6 +1005,6 @@ async def _title(state: State, user_id: str, session_id: str) -> None:
         # the rest (and, after the turn, the chat itself) to read the conversation again.
         live = await state.agent.announce(session_id, sse(event("title", title=title)))
         data = {"session_id": session_id, "during_turn": live}
-        await events.publish(ctx, "agent.session.updated", data)
+        events.publish(ctx, "agent.session.updated", data)
         await ctx.db.commit()
         await run_after_commit(ctx)

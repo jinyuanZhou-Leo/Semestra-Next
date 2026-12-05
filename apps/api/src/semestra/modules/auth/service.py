@@ -495,7 +495,7 @@ async def notify_new_sign_in(ctx: Ctx, signed_in: SignedIn, meta: RequestMeta) -
     user = signed_in.user
     # Pushed to the account's other devices (M18); the email is the instance's choice.
     data = {"session_id": signed_in.session.id, "user_agent": meta.user_agent}
-    await events.publish(ctx, "auth.session.created", data, user_id=user.id)
+    events.publish(ctx, "auth.session.created", data, user_id=user.id)
     if not ctx.settings.notify_new_sign_in:
         return
     await _send_later(

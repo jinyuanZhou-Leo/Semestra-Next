@@ -167,7 +167,7 @@ async def start_export(ctx: Ctx, include_files: bool) -> ExportOut:
     )
     ctx.db.add(row)
     await ctx.db.flush()
-    job = await enqueue(ctx, "portability.export", ExportJobInput(archive_id=row.id))
+    job = await ctx.run(enqueue, "portability.export", ExportJobInput(archive_id=row.id))
     row.job_id = job.id
     await ctx.db.flush()
     return _export_out(row)
@@ -437,8 +437,8 @@ async def start_import(ctx: Ctx, inp: ImportStartInput) -> ImportOut:
         raise AppError("common.quota_exceeded", 413)
     known = {p.id for p in preview.programs}
     program_ids = None if inp.program_ids is None else [p for p in inp.program_ids if p in known]
-    job = await enqueue(
-        ctx,
+    job = await ctx.run(
+        enqueue,
         "portability.import",
         ImportJobInput(
             archive_id=row.id,
@@ -677,8 +677,8 @@ async def delete_account(ctx: Ctx, inp: AccountDeleteInput) -> JobOut:
     # Free the address at once: signing up again must not wait for (or collide with) the job.
     user.email = f"deleted+{user.id}@invalid"
     await auth.revoke_all_for_user(ctx.db, user.id, ctx.now)
-    job = await enqueue(
-        ctx,
+    job = await ctx.run(
+        enqueue,
         "portability.account_delete",
         AccountDeleteJobInput(email=email, locale=user.locale or ctx.locale),
         dedupe_key="portability.account_delete",

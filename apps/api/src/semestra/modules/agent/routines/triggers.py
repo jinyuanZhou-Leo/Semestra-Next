@@ -279,6 +279,6 @@ async def due_soon(ctx: Ctx) -> None:
         if (event or {}).get("kind") != "due_soon":
             continue
         try:
-            await run_as_system(ctx.state, user_id, lambda c, r=routine_id: _due_soon(c, r))
+            await run_as_system(ctx.state, user_id, _due_soon, routine_id)
         except Exception:
             log.exception("agent.routine.due_soon_failed", routine_id=routine_id)

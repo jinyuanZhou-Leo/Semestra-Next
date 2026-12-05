@@ -85,7 +85,7 @@ async def update_preferences(ctx: Ctx, inp: PreferencesUpdateInput) -> Preferenc
     if "locale" in changed:
         set_locale_cache(ctx, row.locale)
     await ctx.db.flush()
-    await events.publish(ctx, "settings.preferences.updated", {"fields": changed})
+    events.publish(ctx, "settings.preferences.updated", {"fields": changed})
     return _preferences_out(row)
 
 
@@ -342,8 +342,8 @@ async def _publish_values_updated(
         "scope": {"type": scope_type, "id": stored_id or None},
         "changed": changed,
     }
-    await events.publish_in_transaction(ctx, "settings.values.updated", data)
-    await events.publish(
+    await ctx.run(events.publish_in_transaction, "settings.values.updated", data)
+    events.publish(
         ctx,
         "settings.values.updated",
         data,

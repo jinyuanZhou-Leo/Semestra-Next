@@ -108,7 +108,7 @@ async def create_course(
         AcademicsCourseTerm(course_id=course.id, term_id=t, user_id=ctx.user_id) for t in ordered
     )
     await ctx.db.flush()
-    await events.publish(
+    events.publish(
         ctx,
         "academics.course.created",
         {"course_id": course.id, "program_id": program.id, "term_ids": ordered},
@@ -313,7 +313,7 @@ async def update_course(ctx: Ctx, inp: CourseUpdateInput) -> Course:
         ensure_subject_color(program, course.subject_code)
         course.updated_at = ctx.now
         await ctx.db.flush()
-        await events.publish(
+        events.publish(
             ctx,
             "academics.course.updated",
             {"course_id": course.id, "program_id": course.program_id, "fields": sorted(changed)},
@@ -340,7 +340,7 @@ async def link_terms(ctx: Ctx, course: AcademicsCourse, added: set[str], removed
     term_ids = [t for t in order if t in linked]
     if removed:
         await announce_terms_removing(ctx, course.id, course.program_id, term_ids, removed)
-    await events.publish(
+    events.publish(
         ctx,
         "academics.course.terms_changed",
         {
@@ -376,7 +376,7 @@ async def set_course_terms(
     elif course.planned_terms != before:
         course.updated_at = ctx.now
         await ctx.db.flush()
-        await events.publish(
+        events.publish(
             ctx,
             "academics.course.updated",
             {"course_id": course.id, "program_id": course.program_id, "fields": ["planned_terms"]},

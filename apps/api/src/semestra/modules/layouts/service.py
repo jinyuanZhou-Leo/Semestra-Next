@@ -267,7 +267,7 @@ async def save_template_from_board(ctx: Ctx, inp: TemplateFromBoardInput) -> Tem
     else:
         row.cards = cards
     await ctx.db.flush()
-    await events.publish(ctx, "layouts.template.updated", {"scope_type": inp.scope_type})
+    events.publish(ctx, "layouts.template.updated", {"scope_type": inp.scope_type})
     return await get_template(ctx, inp.scope_type)
 
 
@@ -277,7 +277,7 @@ async def reset_template(ctx: Ctx, scope_type: BoardScopeType) -> Template:
             LayoutsTemplate.user_id == ctx.user_id, LayoutsTemplate.scope_type == scope_type
         )
     )
-    await events.publish(ctx, "layouts.template.updated", {"scope_type": scope_type})
+    events.publish(ctx, "layouts.template.updated", {"scope_type": scope_type})
     return await get_template(ctx, scope_type)
 
 
@@ -382,7 +382,7 @@ async def get_board(ctx: Ctx, ref: BoardRef) -> Board:
 
 async def _publish_card_deleted(ctx: Ctx, rows: list[LayoutsCardSetting]) -> None:
     for r in rows:
-        await events.publish(
+        events.publish(
             ctx,
             "layouts.card.deleted",
             {
@@ -463,7 +463,7 @@ async def update_board(ctx: Ctx, inp: BoardUpdateInput) -> Board:
     row.updated_at = ctx.now
     ctx.db.add_all(new_rows)
     await _delete_instances(ctx, removed)
-    await events.publish(
+    events.publish(
         ctx, "layouts.board.updated", {"scope_type": inp.scope_type, "scope_id": inp.scope_id}
     )
     return await get_board(ctx, BoardRef(scope_type=inp.scope_type, scope_id=inp.scope_id))
@@ -495,7 +495,7 @@ async def add_card(ctx: Ctx, inp: CardAddInput) -> BoardCard:
         )
     )
     await ctx.db.flush()
-    await events.publish(
+    events.publish(
         ctx, "layouts.board.updated", {"scope_type": inp.scope_type, "scope_id": inp.scope_id}
     )
     return BoardCard(
@@ -674,7 +674,7 @@ async def remove_card(ctx: Ctx, instance_id: str) -> Removed:
     board.cards = [e for e in board.cards if e["instance_id"] != instance_id]
     board.updated_at = ctx.now
     await _delete_instances(ctx, [row])
-    await events.publish(
+    events.publish(
         ctx, "layouts.board.updated", {"scope_type": row.scope_type, "scope_id": row.scope_id}
     )
     return Removed(instance_id=instance_id)
@@ -696,7 +696,7 @@ async def update_card_settings(ctx: Ctx, inp: CardSettingsUpdateInput) -> CardSe
     row.settings = validate_settings(card, dict(inp.settings))
     row.updated_at = ctx.now
     await ctx.db.flush()
-    await events.publish(
+    events.publish(
         ctx,
         "layouts.card.settings_updated",
         {"instance_id": row.instance_id, "scope_type": row.scope_type, "scope_id": row.scope_id},
@@ -727,7 +727,7 @@ async def update_nav(ctx: Ctx, inp: NavUpdateInput) -> Nav:
     row.order = _unique(inp.order)
     row.hidden = _unique(inp.hidden)
     await ctx.db.flush()
-    await events.publish(ctx, "layouts.nav.updated", {"scope_type": inp.scope_type})
+    events.publish(ctx, "layouts.nav.updated", {"scope_type": inp.scope_type})
     return Nav(scope_type=inp.scope_type, order=row.order, hidden=row.hidden)
 
 

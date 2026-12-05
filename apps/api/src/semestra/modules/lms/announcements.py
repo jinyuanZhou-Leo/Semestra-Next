@@ -281,7 +281,7 @@ async def _gone(
 
 
 async def _updated(ctx: Ctx, link: LmsCourseLink) -> None:
-    await events.publish(ctx, UPDATED, {"course_id": link.course_id, "program_id": link.program_id})
+    events.publish(ctx, UPDATED, {"course_id": link.course_id, "program_id": link.program_id})
 
 
 async def _announces(ctx: Ctx, link: LmsCourseLink, b: Bound) -> bool:
@@ -551,9 +551,7 @@ async def mark_read(ctx: Ctx, course_id: str, external_id: str) -> CourseAnnounc
             async def after() -> None:
                 spawn(
                     state,
-                    run_as_system(
-                        state, user_id, lambda sys: _mark_on_platform(sys, course_id, external_id)
-                    ),
+                    run_as_system(state, user_id, _mark_on_platform, course_id, external_id),
                 )
 
             ctx.after_commit.append(after)

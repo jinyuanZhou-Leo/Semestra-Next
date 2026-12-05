@@ -172,7 +172,7 @@ async def extract(ctx: JobCtx, payload: ExtractPayload) -> ExtractResult:
         # A file that became ready between the check above and this commit sent its event while
         # the session did not look waiting yet: look once more after the commit.
         ctx.after_commit.append(
-            lambda: run_as_system(ctx.state, row.user_id, lambda c: _recheck(c, row.id))
+            lambda: run_as_system(ctx.state, row.user_id, _recheck, row.id)
         )
         return ExtractResult(session_id=row.id, items=0, failed_sources=0)
     context = await service.build_context(ctx, row)
@@ -269,8 +269,11 @@ async def on_course_file_done(ctx: Ctx, event: Event) -> None:
 
 
 async def _restart(ctx: Ctx, row: ImportsSession) -> None:
-    job = await enqueue(
-        ctx, "imports.extract", ExtractPayload(session_id=row.id), dedupe_key=f"extract:{row.id}"
+    job = await ctx.run(
+        enqueue,
+        "imports.extract",
+        ExtractPayload(session_id=row.id),
+        dedupe_key=f"extract:{row.id}",
     )
     row.job_id = job.id
     await move(ctx, row, "extracting")

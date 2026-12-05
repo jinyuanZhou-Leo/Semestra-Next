@@ -11,5 +11,5 @@ async def countdown(ctx: JobCtx, payload: CountdownInput) -> CountdownResult:
         # `job_step_template_countdown_counting`.
         await ctx.stage("counting", current=done, total=payload.steps)
     # Delivered after the job's transaction commits, like any other event.
-    await events.publish(ctx, "template.countdown.finished", {"job_id": ctx.job_id})
+    events.publish(ctx, "template.countdown.finished", {"job_id": ctx.job_id})
     return CountdownResult(steps_done=payload.steps)

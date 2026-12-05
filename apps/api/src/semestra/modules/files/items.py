@@ -121,7 +121,7 @@ async def add_staged_files(
     await service.request_reads(
         ctx, [row for row in rows if row.doc_status != "unsupported"], "upload"
     )
-    await events.publish(
+    events.publish(
         ctx,
         "files.item.created",
         {"item_ids": [row.id for row in rows], "course_id": course_id}
@@ -281,7 +281,7 @@ async def create_link(
 ) -> ItemOut:
     """A link the user saves."""
     row = await add_link(ctx, course_id, url, display_name, folder_id)
-    await events.publish(ctx, "files.item.created", {"item_ids": [row.id], "course_id": course_id})
+    events.publish(ctx, "files.item.created", {"item_ids": [row.id], "course_id": course_id})
     return await service.item_out(ctx, row)
 
 
@@ -353,7 +353,7 @@ async def update_item(ctx: Ctx, inp: ItemUpdateInput) -> ItemOut:
         row.pinned = inp.pinned
     row.updated_at = ctx.now
     await ctx.db.flush()
-    await events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
     return await service.item_out(ctx, row)
 
 
@@ -364,9 +364,7 @@ async def reprocess(ctx: Ctx, item_id: str) -> ItemOut:
     if not row.storage_key:
         # Read from its source when the job runs, which also tells what it is.
         await service.request_reads(ctx, [row], "user")
-        await events.publish(
-            ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
-        )
+        events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
         return await service.item_out(ctx, row)
     data = b"".join([chunk async for chunk in get_storage(ctx).open(row.storage_key)])
     detected = await anyio.to_thread.run_sync(detect, data, row.original_name)
@@ -377,5 +375,5 @@ async def reprocess(ctx: Ctx, item_id: str) -> ItemOut:
         await service.request_reads(ctx, [row], "user")
     row.updated_at = ctx.now
     await ctx.db.flush()
-    await events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
     return await service.item_out(ctx, row)

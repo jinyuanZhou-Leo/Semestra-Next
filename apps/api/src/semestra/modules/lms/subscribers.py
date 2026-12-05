@@ -24,7 +24,7 @@ FOLLOWED = {
 
 async def _sync_changed(ctx: Ctx, event: Event) -> None:
     if isinstance(program_id := event.data.get("program_id"), str):
-        await events.publish(ctx, UPDATED, {"program_id": program_id})
+        events.publish(ctx, UPDATED, {"program_id": program_id})
 
 
 @events.subscribe("academics.program.updated", in_transaction=True)
