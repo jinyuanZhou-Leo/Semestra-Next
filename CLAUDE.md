@@ -23,6 +23,7 @@ docs/                设计稿与模块规格
 | `pnpm test` | vitest；pytest |
 | `pnpm test:exhaustive` | LMS 同步的穷举测试（`exhaustive` 标记：不超过两步的全部动作序列与 Hypothesis 长序列，几分钟）。CI 与 `pnpm check` 都不跑（owner 2026-11-23），改到 LMS 同步、导入或课程资料时在本地跑 |
 | `pnpm dev:demo` | 演示环境（`apps/api/devtools/`，不进镜像）：用独立数据目录 `apps/api/data/demo` 起 API、Web、假 Canvas（:8090）和兼容 OpenAI 的假模型接口（:8091），建好演示账户（`demo@example.com` / `semestra-demo-1`，三个学期、课程、成绩册、课表、待办，日期相对今天），连上假 Canvas 并开始首次同步（在后台进行，侧边栏状态行显示进度），AI 各用途指向假模型。`--scenario large` 加一门几百个文件和作业的课；运行中在 `apps/api` 下用 `uv run python -m devtools fake faults/changes/requests …` 注入故障（429、Canvas 403 限流、401、402、5xx、慢、断开）、模拟老师改动、看每个接口的请求次数。详见文档站“开发工具” |
+| `pnpm bench:api` | 后端接口 benchmark（`apps/api/devtools/bench/`，不进 CI，pytest 不收集）：在临时数据目录建好 `pnpm dev:demo` 同一份数据（`--scenario large` 加大课），关掉 AI 预热，进程内按 ASGI 调用、只计服务端耗时，报每个接口的 p50/p95 与 SQL 条数、各页面首屏请求合计（清单在 `cases.py`，与浏览器冷启动实际请求一致，页面改了请求要同步）、典型写操作、LMS 同步一轮、日历订阅与 CalDAV 轮询、空闲 worker CPU。结果 JSON 存 `apps/api/data/bench/`（不提交）；性能优化 PR 用 `--compare <旧结果.json>` 贴前后对比和倍数（同一台机器、同一场景） |
 | `pnpm check` | 本地跑这次改动在 CI 上会跑的检查（`scripts/check.py` 直接读 `ci.yml` 的路径规则和各 job 的步骤，测试只跑受影响的；跳过安装步骤；`--list` 只看计划，`--only api,web` 限定 job）。草稿 PR 推送前用它 |
 | `pnpm gen:api` | 导出 OpenAPI → 重新生成 `packages/api-client`，提交生成结果 |
 | `pnpm --filter @semestra/api migrate` | `alembic upgrade head` |
@@ -39,6 +40,7 @@ docs/                设计稿与模块规格
 - 修 bug 先写一个能复现它的失败测试，再改代码。
 - 从外部行为测：后端通过 capability / HTTP 接口，前端通过用户操作（Testing Library + msw），不测内部函数的调用方式，也不 mock 自己的模块。纯规则（`rules.py`、`engine.py`、前端纯函数）可以直接测。
 - 对所有模块都成立的约束写成一个遍历注册表的全局测试，不要每个模块各写一份。例如 `tests/test_auth_required.py` 检查每个接口都要求登录，`tests/test_capability_names.py` 检查命名；新接口会自动被覆盖，公开接口要写进它的白名单。
+- 页面首屏的读请求，SQL 语句数不能随数据量增长：`tests/test_query_growth.py` 把课程数翻倍，再逐个比较 benchmark 页面清单（`devtools/bench/cases.py` 的 `PAGES`）里每个读请求的语句数。已知按课程读的请求写在它的 `GROWS` 里，并注明哪项修复会去掉它；修好以后必须从 `GROWS` 里删除，否则测试会失败。
 - 不为不会发生的情况、框架或库本身的行为、常量和文案写测试；一个行为只在一处测。
 - 不能为了让 CI 变绿而删除、跳过或放宽已有测试；测试本身错了要在 PR 里说明原因。
 - 本地只跑受影响的测试（`affected_tests.py`，见上），推到 main 才跑全量。
