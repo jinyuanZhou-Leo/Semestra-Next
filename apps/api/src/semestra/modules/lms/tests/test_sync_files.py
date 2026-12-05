@@ -2675,11 +2675,13 @@ async def test_a_page_read_by_an_older_reader_is_read_again_by_the_sync(
 
 
 async def test_a_round_with_nothing_changed_does_not_write_per_item(
-    app: FastAPI, api: Api, fake: FakeProvider, clock: Clock
+    app: FastAPI, api: Api, fake: FakeProvider, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ):
     """A sync round where the platform changed nothing runs as many statements however many
     files and assignments the course has: unchanged items take no savepoint and no query of
     their own (backend perf plan §4.1)."""
+    # Progress is written once per stage only, not as often as the real clock lets it.
+    monkeypatch.setattr(jobs, "PROGRESS_THROTTLE_SECONDS", float("inf"))
     fake.module_list = []
     fake.page_list = []
     fake.course_file_list = []
