@@ -12,6 +12,7 @@ import {
   cloneElement,
   type PointerEvent,
   type ReactElement,
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -38,12 +39,21 @@ import {
   EmptyTitle,
 } from '@/ui/empty'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import type { BoardKind, CardContribution, CardSize, Scope } from '../extensions'
+import {
+  preload,
+  preloadableNamed,
+  type BoardKind,
+  type CardContribution,
+  type CardSize,
+  type Scope,
+} from '../extensions'
 import { useHasHostAction, useHostAction } from '../commands/bus'
 import { formatHotkey, useHotkey } from '../hotkeys'
 import { useCards, useInstalledPluginsReady } from '../registry'
-import { AddCardDialog } from './AddCardDialog'
 import './board.css'
+
+// Only editing adds cards: the dialog loads with the edit mode, not with every board.
+const AddCardDialog = preloadableNamed(() => import('./AddCardDialog'), 'AddCardDialog')
 import { BoardEditActions, useBoardEditHint } from './BoardToolbar'
 import { CardDialog, type CardDialogKind, CardFrame } from './CardFrame'
 import {
@@ -227,6 +237,10 @@ function BoardView({
     open: boolean
   } | null>(null)
   const editing = draft !== null
+  // The add dialog's code is for editing only: it starts loading as editing starts.
+  useEffect(() => {
+    if (editing) void preload(AddCardDialog)
+  }, [editing])
   // The page header (every scope page, Today included) hosts the edit controls; a board rendered without one keeps its own row.
   const headerHostsEdit = useHasHostAction('header.shown')
   const editHint = useBoardEditHint()
@@ -637,14 +651,18 @@ function BoardView({
           ) : null}
         </div>
       )}
-      <AddCardDialog
-        kind={kind}
-        scope={scope}
-        present={new Set(cards.map((c) => c.cardId))}
-        open={adding}
-        onOpenChange={setAdding}
-        onAdd={(card, size) => void addCard(card, size)}
-      />
+      {editing || adding ? (
+        <Suspense fallback={null}>
+          <AddCardDialog
+            kind={kind}
+            scope={scope}
+            present={new Set(cards.map((c) => c.cardId))}
+            open={adding}
+            onOpenChange={setAdding}
+            onAdd={(card, size) => void addCard(card, size)}
+          />
+        </Suspense>
+      ) : null}
       {dialog && dialogContribution ? (
         <CardDialog
           key={dialog.card.id}

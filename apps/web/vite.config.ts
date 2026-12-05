@@ -79,11 +79,16 @@ const vendorGroups = [
     test: nodeModules('lucide-react'),
     minShareCount: 2,
   },
-  // The signed-in shell: sidebar pins, assistant dock and shortcuts.
+  // The desktop shell: sidebar pins and the assistant dock.
   {
     name: 'vendor-shell',
-    test: nodeModules('@dnd-kit[\\\\/][^\\\\/]+|react-resizable-panels|react-hotkeys-hook'),
+    test: nodeModules('@dnd-kit[\\\\/][^\\\\/]+|react-resizable-panels'),
   },
+  // Keyboard shortcuts: the phone shell uses them too, so they stay out of the desktop-only shell group.
+  { name: 'vendor-hotkeys', test: nodeModules('react-hotkeys-hook') },
+  // The pinyin dictionary (command palette and Sem matching): its own chunk, so a release does not
+  // rename it and returning users do not download it again.
+  { name: 'vendor-pinyin', test: nodeModules('pinyin-pro') },
   // Pages with a table; the shell does not load it.
   { name: 'vendor-table', test: nodeModules('@tanstack[\\\\/](?:table-core|react-table)') },
   // The card boards (Today, term and course overview).

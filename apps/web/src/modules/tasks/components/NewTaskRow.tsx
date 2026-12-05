@@ -8,6 +8,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { AiRequired } from '@/components/AiRequired'
 import { toastError } from '@/lib/errors'
 import { startPastedImport } from '@/modules/imports/starting-paste'
+import { preloadPastedView } from './pasted/PastedImports'
 import { importableText, type NewTaskPlace, newTaskBody } from '../new-task'
 import { editorRowProps, focusAt, useEditorExit } from './editor-exit'
 import { useNewTaskDraft } from '../draft'
@@ -113,6 +114,8 @@ function NewTaskEditor({
   })
   useEffect(() => {
     focusAt(titleRef.current)
+    // Text may be pasted into the row: the blocks that read it are ready by then.
+    void preloadPastedView()
   }, [])
   // Not blocked while an earlier add is saving, so tasks can be typed one after another.
   const add = () => {
