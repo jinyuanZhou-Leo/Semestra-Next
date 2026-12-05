@@ -1,11 +1,16 @@
 """The requests a page sends on opening run a fixed number of SQL statements, however much data
 the account holds (a GitLab QueryRecorder-style check, backend perf plan §7).
 
-The account is measured, then given as many courses again (each with a section, a gradebook,
-tasks, an event and a link to a course with assignments on an LMS, synced once), then measured
-again: a request whose statement count changed reads per
-course (N+1). The requests are the benchmark's page lists (`devtools/bench/cases.py`), so a page
-that starts sending a new request is covered here too.
+Two dimensions are doubled, each in its own test, and the account measured before and after:
+
+- courses: as many courses again, each with a section, a gradebook, tasks, an event, files and a
+  link to a course with assignments on an LMS (synced once). A request that grows reads per
+  course (N+1).
+- items per course: the same courses get as many assessments, tasks, events, files and LMS
+  assignments again. A request that grows reads per assessment, task, event, file or assignment.
+
+The requests are the benchmark's page lists (`devtools/bench/cases.py`), so a page that starts
+sending a new request is covered here too.
 
 `GROWS` lists the requests known to read per course, each with the plan item that fixes it. The
 check goes both ways: a listed request that stops growing fails too, so its fix removes it here.
@@ -30,6 +35,9 @@ from semestra.testing import Clock, MakeUser
 
 # label → the plan item (reviews/2026-12-05-后端提速方案.md) that makes it a fixed count.
 GROWS: dict[str, str] = {}
+
+# The same for requests known to read per assessment, task, event, file or assignment.
+GROWS_PER_ITEM: dict[str, str] = {}
 
 # Requests that need something this account does not make (a Sem conversation needs a model).
 NOT_MEASURED = {"GET /agent/sessions/{session}"}
@@ -76,6 +84,8 @@ class Account:
         self.run_jobs = run_jobs
         self.ids: dict[str, str] = {}
         self.made = 0
+        # course id → (its LMS course id, its gradebook category, items added so far)
+        self.courses: dict[str, tuple[str, str, int]] = {}
 
     async def call(self, method: str, path: str, body: Any = None) -> Any:
         response = await self.client.request(method, path, json=body)
@@ -137,60 +147,78 @@ class Account:
             category = await self.call(
                 "POST", f"/courses/{cid}/grading-categories", {"name": "Labs"}
             )
+            external = await self.link(cid, i)
+            self.courses[cid] = (external, category["id"], 0)
+            await self.add_items(cid, 2)
+
+    async def add_items(self, cid: str, n: int) -> None:
+        """`n` more of each kind of item in the course: assessments, tasks, events, files and
+        assignments on the LMS."""
+        pid, term = self.ids["program"], self.ids["term"]
+        external, category, had = self.courses[cid]
+        ks = range(had, had + n)
+        self.courses[cid] = (external, category, had + n)
+        await self.call(
+            "POST",
+            f"/courses/{cid}/assessments:batch",
+            {
+                "assessments": [
+                    {
+                        "title": f"Lab {k}",
+                        "category_id": category,
+                        "weight": 5,
+                        "due_date": (self.today + timedelta(days=k)).isoformat(),
+                        "score_percentage": 80 if k == 0 else None,
+                    }
+                    for k in ks
+                ]
+            },
+        )
+        for k in ks:
             await self.call(
                 "POST",
-                f"/courses/{cid}/assessments:batch",
+                f"/programs/{pid}/tasks",
                 {
-                    "assessments": [
-                        {
-                            "title": f"Lab {k}",
-                            "category_id": category["id"],
-                            "weight": 10,
-                            "due_date": (self.today + timedelta(days=k)).isoformat(),
-                            "score_percentage": 80 if k == 0 else None,
-                        }
-                        for k in range(3)
-                    ]
+                    "title": f"Read chapter {k}",
+                    "course_id": cid,
+                    "due_date": (self.today + timedelta(days=k % 7)).isoformat(),
                 },
             )
-            for k in range(2):
-                await self.call(
-                    "POST",
-                    f"/programs/{pid}/tasks",
-                    {
-                        "title": f"Read chapter {k}",
-                        "course_id": cid,
-                        "due_date": (self.today + timedelta(days=k)).isoformat(),
-                    },
-                )
-            await self.link(cid, i)
-            day = self.today + timedelta(days=2)
+            day = self.today + timedelta(days=k % 7)
             await self.call(
                 "POST",
                 f"/programs/{pid}/events",
                 {
-                    "title": "Midterm",
+                    "title": f"Review {k}",
                     "start_at": f"{day}T18:00:00",
                     "end_at": f"{day}T20:00:00",
                     "course_id": cid,
                     "term_id": term,
                 },
             )
+            response = await self.client.post(
+                f"/courses/{cid}/files",
+                files=[("files", (f"notes-{k}.txt", f"Notes {k}".encode(), "text/plain"))],
+            )
+            assert response.is_success, response.text
+        due = datetime.combine(self.today + timedelta(days=5), datetime.min.time()).astimezone()
+        self.lms.course_assignments[external] += [
+            Assignment(external_id=f"{external}-a{k}", name=f"Problem set {k}", points=10,
+                       due_at=due + timedelta(days=k), group_id="g", group_name="Homework",
+                       group_weight=50)
+            for k in ks
+        ]  # fmt: skip
+        await self.run_jobs()
 
-    async def link(self, course_id: str, i: int) -> None:
+    async def link(self, course_id: str, i: int) -> str:
         external = str(1000 + i)
         self.lms.courses.append(
             LmsCourse(external_id=external, name=f"Course {i}", code=f"ECE{100 + i}H1",
                       term="Winter 2026")
         )  # fmt: skip
-        due = datetime.combine(self.today + timedelta(days=5), datetime.min.time()).astimezone()
-        self.lms.course_assignments[external] = [
-            Assignment(external_id=f"{external}-a{k}", name=f"Problem set {k}", points=10,
-                       due_at=due + timedelta(days=k), group_id="g", group_name="Homework",
-                       group_weight=50)
-            for k in range(3)
-        ]  # fmt: skip
+        self.lms.course_assignments[external] = []
         await self.call("PUT", f"/courses/{course_id}/lms-link", {"external_course_id": external})
+        return external
 
     async def sync(self) -> None:
         await self.call("POST", f"/programs/{self.ids['program']}/lms/sync", {"force": True})
@@ -233,8 +261,16 @@ async def measure(counter: Counter, account: Account) -> dict[str, int]:
     return counts
 
 
-async def test_page_requests_do_not_read_per_course(
-    app: FastAPI,
+def compare(before: dict[str, int], after: dict[str, int], grows: dict[str, str], what: str):
+    grew = {label for label in before if after[label] != before[label]}
+    unexpected = {label: (before[label], after[label]) for label in grew - grows.keys()}
+    fixed = grows.keys() - grew
+    assert not unexpected, f"these requests now run more statements with more {what}: {unexpected}"
+    assert not fixed, f"these no longer read per {what}; remove them from the list: {fixed}"
+
+
+@pytest.fixture
+async def account(
     client: AsyncClient,
     make_user: MakeUser,
     login_as: Any,
@@ -242,25 +278,29 @@ async def test_page_requests_do_not_read_per_course(
     fake: FakeProvider,
     run_jobs: Callable[[], Awaitable[None]],
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
+) -> Account:
     monkeypatch.setattr(sync, "COOLDOWN", timedelta(0))
     await login_as(client, await make_user())
     account = Account(client, clock.now.date(), fake, run_jobs)
     await account.start()
-    counter = Counter(app)
-
     await account.add_courses(2)
     await account.sync()
+    return account
+
+
+async def test_page_requests_do_not_read_per_course(app: FastAPI, account: Account) -> None:
+    counter = Counter(app)
     before = await measure(counter, account)
     await account.add_courses(2)
     await account.sync()
-    after = await measure(counter, account)
-
-    grew = {label for label in before if after[label] != before[label]}
-    unexpected = {label: (before[label], after[label]) for label in grew - GROWS.keys()}
-    fixed = GROWS.keys() - grew
-    assert not unexpected, (
-        f"these requests now run more statements with more courses (2 → 4): {unexpected}"
-    )
-    assert not fixed, f"these no longer read per course; remove them from GROWS: {fixed}"
+    compare(before, await measure(counter, account), GROWS, "courses (2 → 4)")
     assert not NOT_MEASURED - {g.label for g in requests()}, "NOT_MEASURED lists a stale label"
+
+
+async def test_page_requests_do_not_read_per_item(app: FastAPI, account: Account) -> None:
+    counter = Counter(app)
+    before = await measure(counter, account)
+    for cid in list(account.courses):
+        await account.add_items(cid, 2)
+    await account.sync()
+    compare(before, await measure(counter, account), GROWS_PER_ITEM, "items per course (2 → 4)")
