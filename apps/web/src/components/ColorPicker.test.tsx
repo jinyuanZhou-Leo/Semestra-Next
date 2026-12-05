@@ -40,3 +40,10 @@ test('looking at the custom color panel and closing it keeps the color', async (
   await userEvent.keyboard('{Escape}')
   expect(change).not.toHaveBeenCalled()
 })
+
+test('the button that opens the custom color panel has a name', async () => {
+  render(<ColorPicker label="Color" value="#12ab34" onChange={vi.fn()} />)
+
+  await userEvent.click(screen.getByRole('button', { name: 'Choose a custom color' }))
+  expect(await screen.findByRole('textbox', { name: 'Custom color' })).toHaveValue('#12ab34')
+})
