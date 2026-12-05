@@ -4,6 +4,6 @@
 
 <!-- area: canvas -->
 <!-- en -->
-Syncing with Canvas takes much less time when little has changed, especially in courses with many files.
+Faster Canvas sync.
 <!-- zh -->
-Canvas 上变化不多时，同步快了很多，文件多的课程尤其明显。
+优化了 Canvas 同步速度。

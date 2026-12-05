@@ -16,7 +16,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
-from sqlalchemy import event, func, select
+from sqlalchemy import event, func, select, update
 
 from semestra.core import jobs
 from semestra.core.config import Settings, get_settings
@@ -1799,6 +1799,30 @@ async def test_copies_still_waiting_are_dropped_when_the_course_reads_online_aga
     await api.sync(program_id)
     await _materials_setting(api, course, store="local")
     assert await _pending(app, "files.store_synced_copies") > 0
+    await _materials_setting(api, course, store="online")
+    await api.run_jobs()
+    _, items = await _files(api, course)
+    assert not [name for name, item in items.items() if item.get("stored")]
+    assert await _pending(app, "files.store_synced_copies") == 0
+
+
+async def test_copies_waiting_are_dropped_also_for_files_read_again(
+    api: Api, fake: FakeProvider, app: FastAPI
+):
+    """The same, for files the sync reads again this round (the platform did not give them
+    before): their waiting copies are dropped too."""
+    _materials(fake)
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    await _materials_setting(api, course, store="local")
+    assert await _pending(app, "files.store_synced_copies") > 0
+    async with app.state.session_factory() as db:
+        await db.execute(
+            update(FilesItem)
+            .where(FilesItem.course_id == course, FilesItem.kind == "file")
+            .values(doc_status="failed", doc_error_code=sources.SOURCE_UNREAD)
+        )
+        await db.commit()
     await _materials_setting(api, course, store="online")
     await api.run_jobs()
     _, items = await _files(api, course)

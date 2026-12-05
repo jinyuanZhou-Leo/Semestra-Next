@@ -392,18 +392,17 @@ async def apply_copies(
     left = room.left
     unwanted: list[str] = []
     for row in rows:
-        if not content.follows_source(row):
+        if copy_in_line(row, local, release=release):
+            if content.follows_source(row) and not _wants_copy(row, local):
+                unwanted.append(_copy_key(row.id))
             continue
         error = row.copy_error_code
-        want = row.keep_copy if row.keep_copy is not None else local
-        if not want:
+        if not _wants_copy(row, local):
             unwanted.append(_copy_key(row.id))
             row.copy_error_code = None  # not wanted: nothing failed, copy kept or not
             released = release and await _release(ctx, row)
             if released or row.copy_error_code != error:
                 await _updated(ctx, row)
-            continue
-        if not _outdated(row):
             continue
         need = _room_needed(row)
         if _source_size(row) > cap:
@@ -427,14 +426,18 @@ async def apply_copies(
     await _drop_queued_copies(ctx, unwanted)
 
 
+def _wants_copy(row: FilesItem, local: bool) -> bool:
+    """Whether the file is to have a local copy: the user's choice for it, else the setting."""
+    return row.keep_copy if row.keep_copy is not None else local
+
+
 def copy_in_line(row: FilesItem, local: bool, *, release: bool = True) -> bool:
     """Whether `apply_copies` would leave the file as it is: it has the local copy it should,
     or none it shouldn't, and no copy error to clear. A source's sync calls `apply_copies` only
     for the files that are not, and `drop_queued_copies` once for the rest."""
     if not content.follows_source(row):
         return True
-    want = row.keep_copy if row.keep_copy is not None else local
-    if not want:
+    if not _wants_copy(row, local):
         return row.copy_error_code is None and not (release and row.storage_key)
     return not _outdated(row)
 
@@ -447,8 +450,7 @@ async def drop_queued_copies(ctx: Ctx, rows: Sequence[FilesItem], local: bool) -
         [
             _copy_key(row.id)
             for row in rows
-            if content.follows_source(row)
-            and not (row.keep_copy if row.keep_copy is not None else local)
+            if content.follows_source(row) and not _wants_copy(row, local)
         ],
     )
 
@@ -623,8 +625,8 @@ async def _due_again(ctx: Ctx, mime: str | None, document: FilesDocument) -> boo
 
 async def items_to_read_again(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
     """Which of a source's files are to be read again (`_due_again`): the source's sync reads them
-    from its platform again this round even when unchanged there, and `read_again_if_due` then
-    reads their text again."""
+    from its platform again this round even when unchanged there, asks again under its write lock
+    and calls `retry_synced` for those still due, which reads their text again."""
     documents = [row.active_document_id for row in rows if row.doc_status == "ready"]
     if not documents:
         return set()

@@ -107,14 +107,13 @@ async def _create(
     )
 
 
-def _retitle(m: Material, mat: LmsMaterial, row: FilesItem) -> str | None:
-    """The platform's new title for the item, when its name here follows the sync's and would
-    change (not on every new spelling of the title): also mends a name an older sync cut at a
+def _title(m: Material, mat: LmsMaterial, row: FilesItem) -> tuple[str | None, bool]:
+    """The platform's title for the item while its name here is the one the sync gave (None once
+    the user renamed it), and whether the item is named anew: when its name here would change
+    (not on every new spelling of the title), which also mends a name an older sync cut at a
     slash."""
     title = None if row.display_name != mat.name else m.title
-    if title is None or sources.name_from_source(title) in ("", mat.name):
-        return None
-    return title
+    return title, title is not None and sources.name_from_source(title) not in ("", mat.name)
 
 
 async def _follow(
@@ -124,8 +123,7 @@ async def _follow(
     they renamed it, new contents (read again only when the bytes changed, not on a rename; a
     local copy is let go until stored again). True when the contents changed. `mat.name` is
     what the sync named it: the user's own name never takes its place, so it stays theirs."""
-    title = None if row.display_name != mat.name else m.title
-    retitled = _retitle(m, mat, row) is not None
+    title, retitled = _title(m, mat, row)
     changed = sources.source_changed(row, m.version)
     if m.kind == "link":
         if changed or retitled:
@@ -310,7 +308,9 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
                 return True
             added += 1
         if mat is not None and _unchanged(w, m, mat):
-            _keep(w, m, mat)  # nothing to write but the material's record: no savepoint
+            # `_found` would only note what the run saw (`_keep`): it cannot fail, so it needs
+            # no savepoint of its own.
+            _keep(w, m, mat)
             _done(ctx, w, key, True)
             continue
         created = dropped = notice = None
@@ -350,11 +350,11 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
         if item_id in left or key in r.failed:  # a failed one's objects went back expired
             continue
         retry = _retry_due(row, w.now)
-        copy = _copy_due(row, w.now) and not sources.copy_in_line(
-            row, store, release=row.id in there
-        )
+        copy = _copy_due(row, w.now)
+        if copy and sources.copy_in_line(row, store, release=row.id in there):
+            in_line.append(row)  # its queued copies are dropped with the others below
+            copy = False
         if not retry and not copy:
-            in_line.append(row)
             continue
         before = room.left
         async with one_item(ctx, link, result, *key, row.display_name) as item:
@@ -384,15 +384,15 @@ def _done(ctx: Ctx, w: _Batch, key: Key, ok: bool) -> None:
 
 def _unchanged(w: _Batch, m: Material, mat: LmsMaterial) -> bool:
     """A followed item the platform has as before: the same version and title, not to be read
-    again, its folders' names already followed this round. Then `_found` would only note what
-    the run saw (`_keep`), which cannot fail, so it is not written in a savepoint of its own."""
+    again, its folders' names already followed this round. Then all `_found` does is note what
+    the run saw (`_keep`)."""
     if m.is_list or mat.state != "synced":
         return False
     row = w.rows.get(mat.item_id or "")
     return (
         row is not None
         and not sources.source_changed(row, m.version)
-        and _retitle(m, mat, row) is None
+        and not _title(m, mat, row)[1]
         and row.id not in w.reread
         and w.places.names_followed(m.start)
     )
@@ -427,6 +427,9 @@ async def _found(
         if row is not None:  # a page that has become a list of links
             await sources.purge_items(ctx, [row])
         return None, row, None
+    if mat is not None and _unchanged(w, m, mat):
+        _keep(w, m, mat)
+        return None, None, None
     if mat is not None and mat.state in ("synced", "dismissed"):
         enter(mat, "appeared", now)  # kept
         if row is not None:
