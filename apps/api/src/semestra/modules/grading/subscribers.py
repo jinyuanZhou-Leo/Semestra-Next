@@ -27,8 +27,7 @@ async def on_course_created(ctx: Ctx, event: Event) -> None:
 
 @events.subscribe("academics.course.deleting", in_transaction=True)
 async def on_course_deleting(ctx: Ctx, event: Event) -> None:
-    if isinstance(course_id := event.data.get("course_id"), str):
-        await service.delete_course_data(ctx, course_id)
+    await service.delete_course_data(ctx, event.data["course_ids"])
 
 
 @events.subscribe("academics.program.deleting", in_transaction=True)

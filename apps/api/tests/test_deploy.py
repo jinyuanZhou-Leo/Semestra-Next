@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import sqlite3
@@ -175,6 +176,39 @@ def test_cli_backup(
 
 def test_sentry_disabled_without_dsn(settings: Settings) -> None:
     assert init_sentry(settings) is False
+
+
+def test_sentry_starts_and_sends_no_user(tmp_path: Path) -> None:
+    """The options are the SDK's current ones, and an error goes out without who caused it.
+    Runs in its own process: Sentry's client is global."""
+    code = """
+import json, sentry_sdk
+from sentry_sdk.transport import Transport
+from semestra.core.config import Settings
+from semestra.core.observability import init_sentry
+
+sent = []
+class Keep(Transport):
+    def capture_envelope(self, envelope):
+        sent.extend(item.payload.json for item in envelope.items if item.payload.json)
+
+assert init_sentry(Settings(sentry_dsn="https://key@example.invalid/1"))
+sentry_sdk.get_client().transport = Keep(sentry_sdk.get_client().options)
+sentry_sdk.set_user({"id": "u", "email": "a@b.c"})
+try:
+    raise RuntimeError("boom")
+except RuntimeError as exc:
+    sentry_sdk.capture_exception(exc)
+sentry_sdk.flush()
+print(json.dumps(sent))
+"""
+    env = {**os.environ, "SEMESTRA_DATA_DIR": str(tmp_path)}
+    out = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True
+    ).stdout
+    events = [e for e in json.loads(out) if "exception" in e]
+    assert len(events) == 1
+    assert "user" not in events[0]
 
 
 def test_sentry_scrub_drops_request_content_and_user() -> None:

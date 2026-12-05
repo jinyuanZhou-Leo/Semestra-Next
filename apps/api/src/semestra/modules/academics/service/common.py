@@ -189,14 +189,17 @@ def apply_fields(row: Any, inp: Any, nullable: set[str], *, exclude: set[str]) -
     return changed
 
 
-async def announce_course_deleting(
-    ctx: Ctx, course_id: str, program_id: str, term_ids: set[str] | None, order: list[str]
+async def announce_courses_deleting(
+    ctx: Ctx,
+    program_id: str,
+    course_ids: Sequence[str],
 ) -> None:
-    data = {
-        "course_id": course_id,
-        "program_id": program_id,
-        "term_ids": [t for t in order if t in (term_ids or set())],
-    }
+    """Courses of one Program are going: other modules clean up all of them at once, in this
+    transaction (`academics.course.deleting`), and they are announced together after the commit
+    (`academics.course.deleted`), both with `course_ids` (one event per delete, M00 §3.8)."""
+    if not course_ids:
+        return
+    data = {"course_ids": list(course_ids), "program_id": program_id}
     await events.publish_in_transaction(ctx, "academics.course.deleting", data)
     await events.publish(ctx, "academics.course.deleted", data)
 

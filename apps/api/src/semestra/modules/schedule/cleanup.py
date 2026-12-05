@@ -20,45 +20,45 @@ from semestra.modules.schedule.models import (
 )
 
 
-async def delete_for_course(ctx: Ctx, course_id: str, program_id: str) -> None:
+async def delete_for_courses(ctx: Ctx, course_ids: Sequence[str]) -> None:
     section_ids = (
         await ctx.db.scalars(
             select(ScheduleSection.id).where(
-                ScheduleSection.user_id == ctx.user_id, ScheduleSection.course_id == course_id
+                ScheduleSection.user_id == ctx.user_id, ScheduleSection.course_id.in_(course_ids)
             )
         )
     ).all()
     await delete_sections(ctx, list(section_ids))
     await ctx.db.execute(
         delete(ScheduleEvent).where(
-            ScheduleEvent.user_id == ctx.user_id, ScheduleEvent.course_id == course_id
+            ScheduleEvent.user_id == ctx.user_id, ScheduleEvent.course_id.in_(course_ids)
         )
     )
 
 
-async def delete_for_term(ctx: Ctx, term_id: str, program_id: str) -> None:
+async def delete_for_terms(ctx: Ctx, term_ids: Sequence[str]) -> None:
     section_ids = (
         await ctx.db.scalars(
             select(ScheduleSection.id).where(
-                ScheduleSection.user_id == ctx.user_id, ScheduleSection.term_id == term_id
+                ScheduleSection.user_id == ctx.user_id, ScheduleSection.term_id.in_(term_ids)
             )
         )
     ).all()
     await delete_sections(ctx, list(section_ids))
     # Events of courses that stay (a full-year course) stay on the course, as when a course
-    # leaves a term; the deleted courses' events went with them (`delete_for_course`).
+    # leaves a term; the deleted courses' events went with them (`delete_for_courses`).
     await ctx.db.execute(
         update(ScheduleEvent)
         .where(
             ScheduleEvent.user_id == ctx.user_id,
-            ScheduleEvent.term_id == term_id,
+            ScheduleEvent.term_id.in_(term_ids),
             ScheduleEvent.course_id.is_not(None),
         )
         .values(term_id=None, updated_at=ctx.now)
     )
     await ctx.db.execute(
         delete(ScheduleEvent).where(
-            ScheduleEvent.user_id == ctx.user_id, ScheduleEvent.term_id == term_id
+            ScheduleEvent.user_id == ctx.user_id, ScheduleEvent.term_id.in_(term_ids)
         )
     )
 

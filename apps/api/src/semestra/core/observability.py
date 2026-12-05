@@ -20,15 +20,36 @@ def _scrub(event: Any, hint: Any) -> Any:
 def init_sentry(settings: Settings) -> bool:
     if not settings.sentry_dsn:
         return False
+    import logging
+
     import sentry_sdk
+    from sentry_sdk.integrations.logging import LoggingIntegration
 
     sentry_sdk.init(
         dsn=settings.sentry_dsn,
         environment=settings.env,
-        send_default_pii=False,
-        include_local_variables=False,
+        # Collect nothing about the user or the request beyond the error and its stack; every
+        # category defaults to on in sentry-sdk 3.
+        data_collection={
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "http_headers": {"request": {"mode": "off"}},
+            "http_bodies": [],
+            "url_query_params": {"mode": "off"},
+            "graphql": {"document": False, "variables": False},
+            "gen_ai": {"inputs": False, "outputs": False},
+            "mcp": {"inputs": False, "outputs": False},
+            "database_query_data": False,
+            "queues": False,
+            "stack_frame_variables": False,
+        },
         max_request_body_size="never",
         traces_sample_rate=0,
         before_send=_scrub,
+        # Standard-library errors (uvicorn, libraries) become events, as before 3.0 turned the
+        # integration off by default; no Sentry Logs.
+        integrations=[
+            LoggingIntegration(level=None, event_level=logging.ERROR, breadcrumb_level=logging.INFO)
+        ],
     )
     return True

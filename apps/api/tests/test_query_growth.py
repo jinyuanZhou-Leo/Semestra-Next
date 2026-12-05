@@ -304,3 +304,26 @@ async def test_page_requests_do_not_read_per_item(app: FastAPI, account: Account
         await account.add_items(cid, 2)
     await account.sync()
     compare(before, await measure(counter, account), GROWS_PER_ITEM, "items per course (2 → 4)")
+
+
+async def test_deleting_a_program_does_not_clean_up_per_course(
+    app: FastAPI, account: Account
+) -> None:
+    """Deleting a Program, or a term, with twice as many courses runs as many statements: each
+    module cleans up all of the courses at once (`academics.course.deleting` carries their ids).
+    """
+    counter = Counter(app)
+
+    async def delete(kind: str, n: int) -> int:
+        await account.start()  # a Program of its own, so the account keeps the first one
+        await account.add_courses(n)
+        await account.sync()
+        path = f"/programs/{account.ids['program']}"
+        if kind == "term":
+            path = f"/terms/{account.ids['term']}"
+        with counter.counting():
+            await account.call("DELETE", path)
+        return counter.n
+
+    assert await delete("program", 2) == await delete("program", 4)
+    assert await delete("term", 2) == await delete("term", 4)

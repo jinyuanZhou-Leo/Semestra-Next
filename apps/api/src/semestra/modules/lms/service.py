@@ -1080,12 +1080,14 @@ async def refresh_link(ctx: Ctx, link: LmsCourseLink, b: Bound, external: LmsCou
     await events.publish(ctx, "lms.course.link_updated", {"course_id": link.course_id})
 
 
-async def _forget_tracked(ctx: Ctx, link: LmsCourseLink) -> None:
-    """The assignments, materials and announcements the sync kept for the link, and what it read
-    of the platform course."""
+async def _forget_tracked(ctx: Ctx, links: Sequence[LmsCourseLink]) -> None:
+    """The assignments, materials and announcements the sync kept for the links, and what it
+    read of the platform courses."""
+    link_ids = [link.id for link in links]
     for model in (LmsImportedRef, LmsAssignment, LmsMaterial, LmsAnnouncement, LmsItemCheck):
-        await ctx.db.execute(delete(model).where(model.link_id == link.id))
-    link.area_reads = {}
+        await ctx.db.execute(delete(model).where(model.link_id.in_(link_ids)))
+    for link in links:
+        link.area_reads = {}
 
 
 async def _remove_link(ctx: Ctx, link: LmsCourseLink) -> None:
@@ -1098,7 +1100,7 @@ async def _remove_link(ctx: Ctx, link: LmsCourseLink) -> None:
         await assignment_refs.enter(
             ctx, ref, "unlink", link=link, external_id=ref.external_id, hold=True
         )
-    await _forget_tracked(ctx, link)
+    await _forget_tracked(ctx, [link])
     await ctx.db.delete(link)
     await ctx.db.flush()
     await events.publish(ctx, "lms.course.unlinked", data)
@@ -1114,21 +1116,31 @@ async def delete_link(ctx: Ctx, course_id: str) -> CourseLinkState:
 # --- clean-up (subscribers) -----------------------------------------------------------------
 
 
-async def forget_course(ctx: Ctx, course_id: str) -> None:
-    link = await link_row(ctx, course_id)
-    if link is not None:
-        await _forget_tracked(ctx, link)
-        await ctx.db.delete(link)
-        await ctx.db.flush()
+async def forget_courses(ctx: Ctx, course_ids: Sequence[str]) -> None:
+    links = list(
+        await ctx.db.scalars(
+            select(LmsCourseLink).where(
+                LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.course_id.in_(course_ids)
+            )
+        )
+    )
+    await _forget_links(ctx, links)
 
 
 async def forget_program(ctx: Ctx, program_id: str) -> None:
-    for link in await program_links(ctx, program_id):
-        await _forget_tracked(ctx, link)
-        await ctx.db.delete(link)
+    await _forget_links(ctx, await program_links(ctx, program_id))
     row = await binding_row(ctx, program_id)
     if row is not None:
         await ctx.db.delete(row)
+    await ctx.db.flush()
+
+
+async def _forget_links(ctx: Ctx, links: Sequence[LmsCourseLink]) -> None:
+    if not links:
+        return
+    await _forget_tracked(ctx, links)
+    for link in links:
+        await ctx.db.delete(link)
     await ctx.db.flush()
 
 

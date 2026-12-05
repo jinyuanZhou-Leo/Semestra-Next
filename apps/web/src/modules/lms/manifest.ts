@@ -473,10 +473,13 @@ export default defineModule({
       ['files.item.created', 'files.item.updated', 'files.item.deleted'].map((event) => [
         event,
         [
-          (data: { course_id?: unknown }) =>
-            typeof data.course_id === 'string'
-              ? [{ _id: 'lmsCourseLinkGet', path: { course_id: data.course_id } }]
-              : ['lmsCourseLinkGet'],
+          // A delete names every course it took files from (`course_ids`).
+          (data: { course_id?: unknown; course_ids?: unknown }) => {
+            const courses = typeof data.course_id === 'string' ? [data.course_id] : data.course_ids
+            return Array.isArray(courses)
+              ? courses.map((course_id) => ({ _id: 'lmsCourseLinkGet', path: { course_id } }))
+              : ['lmsCourseLinkGet']
+          },
           'lmsMaterialCountLeft',
         ],
       ]),

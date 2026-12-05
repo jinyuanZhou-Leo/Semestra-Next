@@ -375,13 +375,15 @@ def list_schemas(settings: Settings) -> SettingsSchemaList:
 # --- cleanup (event subscribers and tests) ---------------------------------------------------
 
 
-async def purge_scope(ctx: Ctx, user_id: str, scope_type: ScopeType, scope_id: str) -> None:
-    """Remove every value stored for a scope that no longer exists."""
+async def purge_scope(
+    ctx: Ctx, user_id: str, scope_type: ScopeType, scope_ids: Sequence[str]
+) -> None:
+    """Remove every value stored for scopes that no longer exist."""
     await ctx.db.execute(
         delete(SettingsValue).where(
             SettingsValue.user_id == user_id,
             SettingsValue.scope_type == scope_type,
-            SettingsValue.scope_id == scope_id,
+            SettingsValue.scope_id.in_(scope_ids),
         )
     )
 
@@ -396,6 +398,15 @@ async def purge_plugin(ctx: Ctx, user_id: str, plugin_id: str) -> None:
                 SettingsValue.namespace == namespace,
                 SettingsValue.namespace.startswith(f"{namespace}.", autoescape=True),
             ),
+        )
+    )
+
+
+async def forget_ui_state(ctx: Ctx, user_id: str, keys: Sequence[str]) -> None:
+    """Remove these remembered UI state keys (what was kept for files that are gone, say)."""
+    await ctx.db.execute(
+        delete(SettingsUiState).where(
+            SettingsUiState.user_id == user_id, SettingsUiState.key.in_(keys)
         )
     )
 
