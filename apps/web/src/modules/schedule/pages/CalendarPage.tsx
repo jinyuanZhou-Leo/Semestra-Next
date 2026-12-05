@@ -3,7 +3,6 @@ import FullCalendar, {
   type DayHeaderInfo,
   type EventChangeInfo,
   type EventDisplayInfo,
-  type EventInput,
   type FormatterInput,
   type ListDayHeaderInnerInfo,
   type SlotHeaderInfo,
@@ -16,7 +15,7 @@ import '@fullcalendar/react/skeleton.css'
 import classicThemePlugin from '@fullcalendar/react/themes/classic'
 import '@fullcalendar/react/themes/classic/theme.css'
 import timeGridPlugin from '@fullcalendar/react/timegrid'
-import type { Course, EventType, OneOffEvent, Occurrence, Term } from '@semestra/api-client'
+import type { OneOffEvent, Occurrence, Term } from '@semestra/api-client'
 import {
   scheduleEventGetOptions,
   scheduleEventUpdateMutation,
@@ -95,6 +94,7 @@ import {
   useEventTypes,
   useTermSections,
 } from '../queries'
+import { toCalendarEvents } from '../calendar-events'
 import { dayDate, isoDay, isoWeekday, plusDays } from '@/lib/day'
 import { hhmm, toWall, todayIn, wall } from '../time'
 
@@ -362,14 +362,16 @@ function TermCalendar({
 
   const fcEvents = toCalendarEvents(occurrences?.items ?? [], {
     show: wanted.length > 0,
-    hidden: { filters, courses, types },
+    hidden,
     showCancelled,
     view,
     timezone,
-    timeFormat: getFormatPreferences().timeFormat,
+    timeFormat: intl(Intl.DateTimeFormat, TIME_FORMATS[getFormatPreferences().timeFormat]),
     breaks: term.breaks,
     sources,
   })
+
+  const actions = { programId, sources, toggle }
 
   const onChange = (info: EventChangeInfo) => {
     const o = info.event.extendedProps.occurrence as Occurrence | undefined
@@ -649,7 +651,7 @@ function TermCalendar({
               style={{ minWidth }}
             >
               {loadedWeeks ? (
-                <CalendarActionsContext value={{ programId, toggle }}>
+                <CalendarActionsContext value={actions}>
                   <FullCalendar
                     // A new view (the toggle, or the stored one arriving) starts a fresh calendar.
                     key={view}
@@ -845,87 +847,11 @@ function TermCalendar({
 
 type CalendarActions = {
   programId: string
+  sources: CalendarSourceContribution[]
   toggle: (o: Occurrence, completed: boolean) => void
 }
 /** What an item's content needs from the page; kept out of the events so they stay unchanged. */
 const CalendarActionsContext = createContext<CalendarActions | null>(null)
-
-type EventsInput = {
-  show: boolean
-  hidden: { filters: CalendarFilters; courses: readonly Course[]; types: readonly EventType[] }
-  showCancelled: boolean
-  view: CalendarView
-  timezone: string
-  timeFormat: keyof typeof TIME_FORMATS
-  breaks: Term['breaks']
-  sources: CalendarSourceContribution[]
-}
-
-/**
- * The calendar's events from its inputs alone. FullCalendar compares events one by one, so the
- * array must not change unless an input does (opening details must not redraw the calendar):
- * nothing here may close over the page's state.
- */
-function toCalendarEvents(
-  occurrences: readonly Occurrence[],
-  { show, hidden, showCancelled, view, timezone, timeFormat, breaks, sources }: EventsInput,
-): EventInput[] {
-  const format = intl(Intl.DateTimeFormat, TIME_FORMATS[timeFormat])
-  const hiddenItems = hiddenNow(hidden.filters, hidden.courses, hidden.types)
-  const items = show
-    ? occurrences.filter(
-        (o) => passesFilters(hiddenItems, o) && (showCancelled || o.status !== 'cancelled'),
-      )
-    : []
-  return [
-    ...items.map((o): EventInput => {
-      const source = sources.find((s) => s.source === o.source)
-      const resizable = isOneOff(o) || (isMeeting(o) && o.status !== 'cancelled')
-      const editable = resizable || (source?.reschedule?.allowed(o) ?? false)
-      const start = toWall(o.start_at, timezone)
-      // A to-do is a deadline, not a block of time: the week view lists them all in the all-day
-      // row, a timed one with its time in front (one due at 23:59 would otherwise fall below
-      // the hours shown).
-      const dueRow = view === 'week' && o.kind === 'task'
-      return {
-        id: o.id,
-        title: o.title,
-        start: o.all_day || dueRow ? start.slice(0, 10) : start,
-        end:
-          o.end_at && !dueRow
-            ? o.all_day
-              ? toWall(o.end_at, timezone).slice(0, 10)
-              : toWall(o.end_at, timezone)
-            : undefined,
-        allDay: dueRow || (o.all_day ?? false),
-        editable,
-        durationEditable: resizable,
-        // A finished to-do fades but stays readable; a cancelled class is struck through.
-        className:
-          o.status === 'cancelled'
-            ? 'line-through opacity-60'
-            : o.status === 'done'
-              ? 'opacity-55'
-              : undefined,
-        color: occurrenceColor(o),
-        contrastColor: 'var(--foreground)',
-        extendedProps: {
-          occurrence: o,
-          dueAt: o.kind === 'task' ? o.start_at : undefined,
-          dueTime: dueRow && !o.all_day ? format.format(new Date(start)) : undefined,
-        },
-      }
-    }),
-    ...breaks.map((b): EventInput => ({
-      id: `break:${b.id}`,
-      title: b.name,
-      start: b.start_date,
-      end: plusDays(b.end_date, 1),
-      allDay: true,
-      display: 'background',
-    })),
-  ]
-}
 
 const renderEventContent = (arg: EventDisplayInfo) => <EventContent arg={arg} />
 
@@ -973,11 +899,10 @@ function Check({ o, onToggle }: { o: Occurrence; onToggle: (completed: boolean) 
 
 function EventContent({ arg }: { arg: EventDisplayInfo }) {
   const actions = use(CalendarActionsContext)
-  const sources = useCalendarSources()
   const o = arg.event.extendedProps.occurrence as Occurrence | undefined
   if (!o) return <span className="fc-event-title">{arg.event.title}</span>
   const conflict = (o.meta?.conflicts_with?.length ?? 0) > 0
-  const source = sources.find((s) => s.source === o.source)
+  const source = actions?.sources.find((s) => s.source === o.source)
   const toggle = actions?.toggle
   const check =
     toggle && source?.complete ? (
