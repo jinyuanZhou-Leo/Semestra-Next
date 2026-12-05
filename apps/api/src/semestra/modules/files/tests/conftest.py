@@ -411,9 +411,13 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
     async def stops(ctx: Any, purpose: str) -> bool:
         return fake.paused and purpose in fake.enabled
 
+    def limited(ctx: Any, config: Any, purpose: str) -> bool:
+        return purpose in fake.enabled
+
     monkeypatch.setattr(ai, "available", available)
     monkeypatch.setattr(ai.usage_limit, "paused", paused)
     monkeypatch.setattr(ai.usage_limit, "stops", stops)
+    monkeypatch.setattr(ai.usage_limit, "limited", limited)
     monkeypatch.setattr(ai, "resolve_provider", resolve_provider)
     monkeypatch.setattr(ai, "complete", complete)
     monkeypatch.setattr(ai, "complete_with", complete_with)

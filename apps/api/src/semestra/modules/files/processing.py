@@ -294,7 +294,8 @@ async def reread_outdated(ctx: Ctx) -> Retried:
     files" line shows them); a course material is fetched from its source again as with
     `files.item.reprocess`."""
     # Without an engine the pages that need OCR could not be read, so nothing would improve.
-    if await ai.local_ocr.choice(ctx) is None and not await ai.available(ctx, "ocr"):
+    local = ai.local_ocr.choice(ctx.settings, await ai.load_config(ctx))
+    if local is None and not await ai.available(ctx, "ocr"):
         raise AppError("files.ocr_unavailable", 409)
     rows = await _outdated(ctx)
     for row in rows:

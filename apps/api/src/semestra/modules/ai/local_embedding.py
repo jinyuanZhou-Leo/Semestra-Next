@@ -28,11 +28,10 @@ import anyio
 import structlog
 
 from semestra.core.config import Settings
-from semestra.core.context import Ctx
 from semestra.core.errors import AppError
 from semestra.modules.ai import local_download
 from semestra.modules.ai.local_download import Download, Progress
-from semestra.modules.ai.resolve import AiConfig, load_config, resolve
+from semestra.modules.ai.resolve import AiConfig, resolve
 
 log = structlog.get_logger(__name__)
 
@@ -134,18 +133,11 @@ def valid(settings: Settings, model: str) -> bool:
     return model in PRESETS or (settings.local_embedding_custom and bool(_REPO.fullmatch(model)))
 
 
-async def choice(ctx: Ctx) -> str | None:
+def choice(settings: Settings, config: AiConfig) -> str | None:
     """The local model that embeds this user's texts, or None when a provider's model does:
     local embedding is not installed, the user picked a provider's model, or (on automatic) a
     provider or the instance has an embedding model. Automatic only falls back to the local
     model, so turning local embedding on never moves anyone's vectors to a different model."""
-    if not available(ctx.settings):
-        return None
-    return choose(ctx.settings, await load_config(ctx))
-
-
-def choose(settings: Settings, config: AiConfig) -> str | None:
-    """`choice` from the user's AI configuration."""
     if not available(settings):
         return None
     row = config.assignment("embedding")

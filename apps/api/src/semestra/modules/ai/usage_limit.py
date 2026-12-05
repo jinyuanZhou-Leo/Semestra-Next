@@ -125,30 +125,25 @@ async def check(ctx: Ctx, resolved: Resolved) -> None:
 
 
 async def stops(ctx: Ctx, purpose: Purpose) -> bool:
-    """Whether calls for `purpose` stop now at the limit (`check` would raise for them). A model
-    this server runs itself (local OCR or embedding, when chosen) never does."""
-    config = await load_config(ctx)
-    if local_in(ctx.settings, config, purpose) is not None:
+    """Whether calls for `purpose` stop now at the limit (`check` would raise for them)."""
+    return limited(ctx, await load_config(ctx), purpose) and await paused(ctx)
+
+
+def limited(ctx: Ctx, config: AiConfig, purpose: Purpose) -> bool:
+    """Whether calls for `purpose` go to a model that stops at the limit (`counted`). A model this
+    server runs itself (local OCR or embedding, when chosen) never does."""
+    if local_choice(ctx.settings, config, purpose) is not None:
         return False
     resolved = resolve(ctx.settings, config, purpose, with_key=False)
-    return resolved is not None and counted(ctx, resolved) and await paused(ctx)
+    return resolved is not None and counted(ctx, resolved)
 
 
-async def local_choice(ctx: Ctx, purpose: Purpose) -> str | None:
+def local_choice(settings: Settings, config: AiConfig, purpose: Purpose) -> str | None:
     """The model this server runs itself for `purpose` for this user, if any."""
     if purpose == "ocr":
-        return await local_ocr.choice(ctx)
+        return local_ocr.choice(settings, config)
     if purpose == "embedding":
-        return await local_embedding.choice(ctx)
-    return None
-
-
-def local_in(settings: Settings, config: AiConfig, purpose: Purpose) -> str | None:
-    """`local_choice` from the user's AI configuration."""
-    if purpose == "ocr":
-        return local_ocr.choose(settings, config.assignment("ocr"))
-    if purpose == "embedding":
-        return local_embedding.choose(settings, config)
+        return local_embedding.choice(settings, config)
     return None
 
 

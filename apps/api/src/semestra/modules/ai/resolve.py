@@ -176,9 +176,7 @@ def required(resolved: Resolved | None, purpose: Purpose) -> Resolved:
     return resolved
 
 
-async def try_resolve(ctx: Ctx, purpose: Purpose, *, with_key: bool = True) -> Resolved | None:
-    return resolve(ctx.settings, await load_config(ctx), purpose, with_key=with_key)
-
-
 async def resolve_provider(ctx: Ctx, purpose: Purpose) -> Resolved:
-    return required(await try_resolve(ctx, purpose), purpose)
+    """What serves `purpose`, for a module making one call (`ai.not_configured` when nothing
+    does). Code that asks about several purposes loads the config once and calls `resolve`."""
+    return required(resolve(ctx.settings, await load_config(ctx), purpose), purpose)

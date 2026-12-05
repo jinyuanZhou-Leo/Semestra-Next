@@ -382,7 +382,7 @@ async def _ocr(
     if not needed or kind not in ("pdf", "image"):
         await _skip_ocr(ctx)
         return None, 0, done
-    local = await ai.local_ocr.choice(ctx)
+    local = ai.local_ocr.choice(ctx.settings, await ai.load_config(ctx))
 
     if local is None and not await ai.available(ctx, "ocr"):
         await _unread(ctx, work)

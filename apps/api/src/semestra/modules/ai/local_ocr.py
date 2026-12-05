@@ -28,6 +28,7 @@ from semestra.core.context import Ctx
 from semestra.modules.ai import local_download
 from semestra.modules.ai.local_download import Download, Progress
 from semestra.modules.ai.models import AiModelAssignment
+from semestra.modules.ai.resolve import AiConfig
 
 log = structlog.get_logger(__name__)
 
@@ -58,18 +59,12 @@ def default_model(settings: Settings) -> str:
     return settings.local_ocr_model if settings.local_ocr_model in MODELS else "PP-OCRv6_medium"
 
 
-async def choice(ctx: Ctx) -> str | None:
+def choice(settings: Settings, config: AiConfig) -> str | None:
     """The local model that reads this user's scanned pages, or None when they go to an AI
     model: local OCR is not installed, or the user picked a provider's model for OCR."""
-    if not available(ctx.settings):
-        return None
-    return choose(ctx.settings, await ctx.db.get(AiModelAssignment, (ctx.user_id, "ocr")))
-
-
-def choose(settings: Settings, row: AiModelAssignment | None) -> str | None:
-    """`choice` from the user's OCR choice (`row`)."""
     if not available(settings):
         return None
+    row = config.assignment("ocr")
     if row is None or (row.provider_id is None and row.model is None):  # Auto
         return default_model(settings)
     if row.provider_id is not None:

@@ -492,7 +492,7 @@ async def embedding_model(ctx: Ctx) -> tuple[str, str]:
     """`(provider kind, model)` naming the vector space `embed` writes for this user now
     ("local" for a model this server runs). Raises `ai.not_configured` when there is none."""
     config = await load_config(ctx)
-    local = local_embedding.choose(ctx.settings, config)
+    local = local_embedding.choice(ctx.settings, config)
     if local is not None:
         return "local", local_embedding.model_tag(ctx.settings, local)
     resolved = required(resolve(ctx.settings, config, "embedding"), "embedding")
@@ -519,7 +519,7 @@ async def embed(
     one attempt (a search query falls back to keywords rather than wait). The monthly limit as in
     `complete`; a model this server runs itself costs nothing and is never paused."""
     config = await load_config(ctx)
-    local = local_embedding.choose(ctx.settings, config)
+    local = local_embedding.choice(ctx.settings, config)
     if local is not None:
         if not local_embedding.downloaded(ctx.settings, local):
             raise AppError("ai.local_model_missing", 409, model=local)
@@ -595,7 +595,7 @@ async def available(ctx: Ctx, purpose: Purpose) -> bool:
     """Whether a feature that needs `purpose` can run for this user right now. A local embedding
     model counts once it is on this server (`local_jobs.prepare_embedding` fetches it)."""
     config = await load_config(ctx)
-    if purpose == "embedding" and (local := local_embedding.choose(ctx.settings, config)):
+    if purpose == "embedding" and (local := local_embedding.choice(ctx.settings, config)):
         return local_embedding.downloaded(ctx.settings, local)
     return resolve(ctx.settings, config, purpose, with_key=False) is not None
 
