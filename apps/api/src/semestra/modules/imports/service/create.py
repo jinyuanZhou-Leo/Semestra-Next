@@ -26,7 +26,7 @@ from semestra.modules.imports.schemas import (
     SessionCreateInput,
     SessionTarget,
 )
-from semestra.modules.imports.service.context import build_context, revalidate, term_dates_of
+from semestra.modules.imports.service.context import build_context, revalidate, terms_dates
 from semestra.modules.imports.service.rows import (
     AGENT_PAGE,
     detail,
@@ -227,10 +227,7 @@ async def retry(ctx: Ctx, session_id: str) -> ImportSessionDetail:
 async def _ics_items(ctx: Ctx, row: ImportsSession, uploads: Sequence[ImportsUpload]) -> None:
     program = await academics.get_program_row(ctx, row.program_id)
     context = await build_context(ctx, row)
-    program_terms = {
-        t.id: await term_dates_of(ctx, t)
-        for t in await academics.program_terms(ctx, row.program_id)
-    }
+    program_terms = await terms_dates(ctx, await academics.program_terms(ctx, row.program_id))
     terms = build.ics_terms(context, program_terms)
     if not terms:
         raise AppError("import.term_unresolved", 422)
@@ -262,6 +259,26 @@ def validated_data(type_: str, data: dict[str, Any], *, strict: bool = False) ->
         raise validation_error(exc, ("data",)) from exc
 
 
+async def check_course_refs(ctx: Ctx, row: ImportsSession, data: Sequence[dict[str, Any]]) -> None:
+    """A `course:<id>` ref names one of the session's Program courses: the review checks an
+    item against that Program's courses and terms, and the commit writes it there."""
+    refs = {
+        ref
+        for d in data
+        if isinstance(ref := d.get("course_ref"), str) and ref.startswith("course:")
+    }
+    if not refs:
+        return
+    ids = [ref.removeprefix("course:") for ref in refs]
+    found = {
+        f"course:{c.id}"
+        for c in await academics.courses_by_id(ctx, ids)
+        if c.program_id == row.program_id
+    }
+    if missing := sorted(refs - found):
+        raise AppError("import.course_ref_missing", 422, ref=missing[0])
+
+
 async def add_items(ctx: Ctx, row: ImportsSession, new: Sequence[NewItem]) -> list[ImportsItem]:
     """Appends items; `item:<key>` references between them become `item:<id>`."""
     existing = await session_items(ctx, row.id)
@@ -278,6 +295,7 @@ async def add_items(ctx: Ctx, row: ImportsSession, new: Sequence[NewItem]) -> li
                 raise AppError("import.course_ref_missing", 422, ref=ref)
         return ref
 
+    await check_course_refs(ctx, row, [n.data for n in new])
     rows: list[ImportsItem] = []
     for offset, n in enumerate(new):
         data = dict(n.data)
