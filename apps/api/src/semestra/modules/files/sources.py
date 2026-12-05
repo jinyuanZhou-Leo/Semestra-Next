@@ -427,6 +427,32 @@ async def apply_copies(
     await _drop_queued_copies(ctx, unwanted)
 
 
+def copy_in_line(row: FilesItem, local: bool, *, release: bool = True) -> bool:
+    """Whether `apply_copies` would leave the file as it is: it has the local copy it should,
+    or none it shouldn't, and no copy error to clear. A source's sync calls `apply_copies` only
+    for the files that are not, and `drop_queued_copies` once for the rest."""
+    if not content.follows_source(row):
+        return True
+    want = row.keep_copy if row.keep_copy is not None else local
+    if not want:
+        return row.copy_error_code is None and not (release and row.storage_key)
+    return not _outdated(row)
+
+
+async def drop_queued_copies(ctx: Ctx, rows: Sequence[FilesItem], local: bool) -> None:
+    """For the files among `rows` that no longer want a local copy, the copies queued before are
+    not stored (`_drop_queued_copies`): what `apply_copies` does for them, in one query."""
+    await _drop_queued_copies(
+        ctx,
+        [
+            _copy_key(row.id)
+            for row in rows
+            if content.follows_source(row)
+            and not (row.keep_copy if row.keep_copy is not None else local)
+        ],
+    )
+
+
 def current_copy(ctx: Ctx, row: FilesItem) -> AsyncIterator[bytes] | None:
     """The bytes of a followed file's local copy, when it is of the source's current version
     (the source's own view opens it without asking the source); None otherwise."""
@@ -609,20 +635,6 @@ async def items_to_read_again(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
         for document in found
         if await _due_again(ctx, by_document[document.id].mime_type, document)
     }
-
-
-async def read_again_if_due(ctx: Ctx, row: FilesItem) -> bool:
-    """Reads a source's file again when it is due (`_due_again`); True when it does. The source's
-    sync calls it for the files it keeps in step, so the source's platform is read only when the
-    sync reads it, and a platform that fails leaves the file as it was read (the user's own files:
-    `jobs.reread_outdated`, `jobs.read_paused`)."""
-    if row.doc_status != "ready" or row.active_document_id is None:
-        return False
-    document = await ctx.db.get(FilesDocument, row.active_document_id)
-    if document is None or not await _due_again(ctx, row.mime_type, document):
-        return False
-    await retry_synced(ctx, row)
-    return True
 
 
 async def rename_synced(ctx: Ctx, row: FilesItem, name: str) -> None:

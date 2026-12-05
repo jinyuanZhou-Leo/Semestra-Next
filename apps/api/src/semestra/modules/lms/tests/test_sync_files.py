@@ -16,7 +16,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from semestra.core import jobs
 from semestra.core.config import Settings, get_settings
@@ -2648,3 +2648,48 @@ async def test_a_page_read_by_an_older_reader_is_read_again_by_the_sync(
     read = await api.call("GET", f"/files/{item['id']}/document")
     assert read["pages"][0]["latex"]
     assert "$x^2$" in read["pages"][0]["markdown"]
+
+
+async def test_a_round_with_nothing_changed_does_not_write_per_item(
+    app: FastAPI, api: Api, fake: FakeProvider, clock: Clock
+):
+    """A sync round where the platform changed nothing runs as many statements however many
+    files and assignments the course has: unchanged items take no savepoint and no query of
+    their own (backend perf plan §4.1)."""
+    fake.module_list = []
+    fake.page_list = []
+    fake.course_file_list = []
+    program_id, _ = await _course(api)
+    count = {"on": False, "n": 0}
+
+    def counted(*_: Any) -> None:
+        if count["on"]:
+            count["n"] += 1
+
+    event.listen(app.state.engine.sync_engine, "before_cursor_execute", counted)
+
+    async def unchanged_round(n: int) -> int:
+        fake.course_file_list += [
+            _file(str(400 + k), f"Notes {k}.pdf", f"Week {k % 3}")
+            for k in range(len(fake.course_file_list), n)
+        ]
+        assignments = fake.course_assignments["101"]
+        assignments += [
+            a.model_copy(update={"external_id": f"x{k}", "name": f"Set {k}"})
+            for k in range(len(assignments), n)
+            for a in assignments[:1]
+        ]
+        clock.advance(minutes=1)
+        await api.sync(program_id)  # brings the new ones in
+        clock.advance(minutes=1)
+        await api.sync(program_id)
+        clock.advance(minutes=1)
+        count["on"], count["n"] = True, 0
+        # The round itself: queued and run (not the status read after it).
+        body = {"force": True}
+        await api.call("POST", f"/programs/{program_id}/lms/sync", json=body)
+        await api.run_jobs()
+        count["on"] = False
+        return count["n"]
+
+    assert await unchanged_round(6) == await unchanged_round(12)
