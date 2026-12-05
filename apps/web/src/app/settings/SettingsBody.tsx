@@ -144,8 +144,13 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   // Search (M11 §5.2): every section of the level is rendered, the ones without the words hidden.
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
-  const searching = searchWords(deferredQuery).length > 0
+  const searchWanted = searchWords(deferredQuery).length > 0
   const paneKey = path.pending ? '' : `${level}:${scopeIdAt(level, path) ?? ''}`
+  // Search reads the rendered text, so it starts once every section of the level has its code and
+  // data (at most a moment): results then show at once, not filling in and growing. Until then
+  // the group stays on screen. Focusing the field starts the loading earlier.
+  const [searchReadyKey, setSearchReadyKey] = useState<string>()
+  const searching = searchWanted && searchReadyKey === paneKey
   const { ref: searchRef, matched: found } = useSectionSearch(searching ? deferredQuery : '')
   const matched = searching ? found : undefined
   const isHit = (section: { id: string }) => matched?.has(section.id) === true
@@ -213,6 +218,21 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   })
   const shownPane = shown ? `${shown.level}:${shown.scopeId ?? ''}` : undefined
   useEffect(() => (shownPane === undefined ? undefined : whenIdle(preloadOthers)), [shownPane])
+  const allSections = groups.flatMap((group) => group.sections)
+  const loadForSearch = () => void loadSections(allSections, scope, queryClient, modules)
+  const waitForSearch = useEffectEvent((key: string) => {
+    let live = true
+    void sectionsReady(allSections, scope, queryClient, modules).then(() => {
+      if (live) setSearchReadyKey(key)
+    })
+    return () => {
+      live = false
+    }
+  })
+  useEffect(
+    () => (searchWanted && paneKey !== '' ? waitForSearch(paneKey) : undefined),
+    [searchWanted, paneKey],
+  )
   const prepare = (group: NavGroup) =>
     void loadSections(group.sections, scope, queryClient, modules)
 
@@ -238,6 +258,7 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                 aria-label={m.settings_search_label()}
                 placeholder={m.settings_search_label()}
                 value={query}
+                onFocus={loadForSearch}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={clearOnEscape(query, () => setQuery(''))}
               />
