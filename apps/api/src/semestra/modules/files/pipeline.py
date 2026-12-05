@@ -85,6 +85,9 @@ class _Work:
     # OCR stopped at that limit: the document says so (`FilesDocument.ocr_paused`), and the file
     # is read again once the limit lifts.
     ocr_paused: bool = False
+    # The user asked for this reading: nothing is taken over from the earlier one
+    # (`ProcessPayload.fresh`).
+    fresh: bool = False
 
 
 async def _announce(ctx: Ctx, *kinds: tuple[str, dict[str, object]]) -> None:
@@ -211,7 +214,7 @@ async def mark_failed(ctx: Ctx, item_id: str, job: CoreJob) -> None:
     )
 
 
-async def run(ctx: JobCtx, item_id: str, version: str | None = None) -> int:
+async def run(ctx: JobCtx, item_id: str, version: str | None = None, *, fresh: bool = False) -> int:
     """Processes one item at `version` (`service.request_read`); returns its page count. A
     failure ends the job with the reason as its error code, which `mark_failed` records on the
     item. At the user's monthly AI limit (`ai.usage_limit`) the pages for OCR are left unread
@@ -219,6 +222,7 @@ async def run(ctx: JobCtx, item_id: str, version: str | None = None) -> int:
     work = await _begin(ctx, item_id, version)
     if work is None:
         return 0
+    work.fresh = fresh
     try:
         return await _run(ctx, work)
     except JobCancelled:
@@ -526,11 +530,12 @@ async def _ocr(
 
 
 async def _embed(ctx: JobCtx, work: _Work, chunks: Sequence[FilesChunk]) -> tuple[str, int] | None:
-    """Embeds the new chunks; returns their space and dimensions. A chunk with the same text and
-    section titles as one of the version being replaced takes that chunk's vector, if it is in
-    the space the user's model writes now (`_reusable`): reading a file again costs only its
-    changed chunks. Without an embedding model, or if it fails, the document is still searchable
-    by keyword and a later reindex adds the vectors."""
+    """Embeds the new chunks; returns their space and dimensions. Unless the user asked for this
+    reading (`_Work.fresh`), a chunk with the same text and section titles as one of the version
+    being replaced takes that chunk's vector, if it is in the space the user's model writes now
+    (`_reusable`): reading a file again on its own costs only its changed chunks. Without an
+    embedding model, or if it fails, the document is still searchable by keyword and a later
+    reindex adds the vectors."""
     store = get_vector_store()
     if not chunks or not await ai.available(ctx, "embedding"):
         # A local model still to download: fetched in its own job, which then adds the vectors.
@@ -544,7 +549,7 @@ async def _embed(ctx: JobCtx, work: _Work, chunks: Sequence[FilesChunk]) -> tupl
     space: str | None = None
     dim = 0
     try:
-        if reusable := await _reusable(ctx, work, chunks):
+        if not work.fresh and (reusable := await _reusable(ctx, work, chunks)):
             space, dim, reused = reusable
             await _store_vectors(ctx, store, work, space, dim, list(reused.items()))
         else:
