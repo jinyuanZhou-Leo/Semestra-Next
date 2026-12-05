@@ -117,19 +117,6 @@ async def courses_by_id(ctx: Ctx, ids: Sequence[str]) -> list[AcademicsCourse]:
     )
 
 
-async def terms_by_id(ctx: Ctx, ids: Sequence[str]) -> list[AcademicsTerm]:
-    """The ctx user's terms with these ids, in one query (missing ones are left out)."""
-    if not ids:
-        return []
-    return list(
-        await ctx.db.scalars(
-            select(AcademicsTerm).where(
-                AcademicsTerm.user_id == ctx.user_id, AcademicsTerm.id.in_(ids)
-            )
-        )
-    )
-
-
 async def program_terms(ctx: Ctx, program_id: str) -> list[AcademicsTerm]:
     """The Program's terms in chronological order."""
     return list(

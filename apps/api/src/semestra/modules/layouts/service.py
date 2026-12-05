@@ -78,7 +78,7 @@ class CardInstance:
 
 async def check_scope(ctx: Ctx, scope_type: str, scope_id: str) -> None:
     """`common.not_found` unless the Program, term or course exists and is the user's."""
-    from semestra.modules.academics.scopes import resolve_scope
+    from semestra.modules.settings.registry import resolve_scope
 
     await resolve_scope(ctx, "program" if scope_type == "today" else scope_type, scope_id)  # pyright: ignore[reportArgumentType]
 

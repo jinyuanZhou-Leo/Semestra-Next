@@ -13,8 +13,8 @@ from semestra.core.context import Ctx, system_ctx
 from semestra.core.errors import AppError
 from semestra.core.events import Event, events
 from semestra.modules.academics import service
-from semestra.modules.academics.scopes import resolve_scope
 from semestra.modules.settings import ScopeChain
+from semestra.modules.settings.registry import resolve_scope, resolve_scopes
 from semestra.testing import MakeUser, UserHandle, collect_events
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
@@ -504,6 +504,10 @@ async def test_scope_resolver_for_settings(api: Api, app: FastAPI):
         assert await resolve_scope(ctx, "course", single["id"]) == ScopeChain(
             program["id"], fall["id"], single["id"]
         )
+        assert await resolve_scopes(ctx, "course", [year["id"], single["id"]]) == {
+            year["id"]: ScopeChain(program["id"], winter["id"], year["id"]),
+            single["id"]: ScopeChain(program["id"], fall["id"], single["id"]),
+        }
         with pytest.raises(AppError):
             await resolve_scope(ctx, "course", "missing")
     async with system_ctx(app.state, None) as anonymous:

@@ -233,12 +233,12 @@ async def get_values(
 async def get_values_many(
     ctx: Ctx, namespace: str, scope_type: ScopeType, scope_ids: Sequence[str]
 ) -> dict[str, ResolvedSettings]:
-    """`get_values` for several scopes of one type (the LMS status of every linked course), in a
-    fixed number of reads however many there are."""
+    """`get_values` for several scopes of one type (the LMS status of every linked course), by
+    id in the order given, in a fixed number of reads however many there are."""
     definition = settings_registry.get(namespace)
     await registry.require_plugin(ctx, definition.plugin_id)
     chains = await resolve_scopes(ctx, scope_type, scope_ids)
-    ids = list(chains)
+    ids = list(dict.fromkeys(scope_ids))  # in the order asked, once each
     layers = await _layer_rows_many(ctx, definition, [chains[i] for i in ids])
     return {
         i: _resolved_from(definition, rows, scope_type, i)

@@ -157,7 +157,7 @@ async def resolve_scope(ctx: Ctx, scope_type: ScopeType, scope_id: str | None) -
 async def resolve_scopes(
     ctx: Ctx, scope_type: ScopeType, scope_ids: Sequence[str]
 ) -> dict[str, ScopeChain]:
-    """`resolve_scope` for several scopes of one type, in a fixed number of reads."""
+    """`resolve_scope` for several scopes of one type, read together."""
     if scope_type == "account":
         return dict.fromkeys(scope_ids, ScopeChain())
     return await _resolver(ctx, scope_type, list(dict.fromkeys(scope_ids))) if scope_ids else {}
