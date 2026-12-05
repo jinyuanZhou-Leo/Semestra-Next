@@ -1,7 +1,8 @@
 """One-off events: exams, make-up classes, a single extra office hour (M04 §2). Weekly office
 hours are a section (type OH)."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -16,7 +17,7 @@ from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram
 from semestra.modules.schedule import rules
 from semestra.modules.schedule.common import announce, columns, program_tz
-from semestra.modules.schedule.event_types import check_type_code
+from semestra.modules.schedule.event_types import type_rows
 from semestra.modules.schedule.models import (
     ScheduleEvent,
 )
@@ -92,19 +93,54 @@ def _set_span(row: ScheduleEvent, span: Span, all_day: bool) -> None:
     row.all_day = all_day
 
 
-async def _check_event_links(
-    ctx: Ctx, program_id: str, course_id: str | None, term_id: str | None
-) -> None:
-    if course_id is not None:
-        course = await academics.course_out(ctx, await academics.get_course_row(ctx, course_id))
-        if course.program_id != program_id:
-            raise not_found()
-        if term_id is not None and term_id not in course.term_ids:
-            raise AppError("schedule.term_not_in_course", 422)
-    if term_id is not None:
-        term = await academics.get_term_row(ctx, term_id)
-        if term.program_id != program_id:
-            raise not_found()
+@dataclass(frozen=True)
+class _Links:
+    """What events of a Program may link to, read once for a batch of them (`_links`): the
+    courses asked for (their Program and terms), the terms asked for (their Program) and the
+    Program's type codes. `check` then tells each event's links apart without reading."""
+
+    program_id: str
+    courses: dict[str, tuple[str, set[str]]]
+    terms: dict[str, str]
+    type_codes: set[str]
+
+    def check(self, course_id: str | None, term_id: str | None, type_code: str | None) -> None:
+        if course_id is not None:
+            if course_id not in self.courses:
+                raise not_found("course", course_id)
+            program_id, term_ids = self.courses[course_id]
+            if program_id != self.program_id:
+                raise not_found()
+            if term_id is not None and term_id not in term_ids:
+                raise AppError("schedule.term_not_in_course", 422)
+        if term_id is not None:
+            if term_id not in self.terms:
+                raise not_found("term", term_id)
+            if self.terms[term_id] != self.program_id:
+                raise not_found()
+        if type_code is not None and type_code not in self.type_codes:
+            raise AppError(
+                "common.validation", 422, errors=[{"loc": ["type_code"], "code": "unknown_type"}]
+            )
+
+
+async def _links(
+    ctx: Ctx, program_id: str, wanted: Iterable[tuple[str | None, str | None]]
+) -> _Links:
+    """Reads what `_Links.check` needs for these (course_id, term_id) pairs, in four queries
+    however many events there are."""
+    pairs = list(wanted)
+    course_ids = list({c for c, _ in pairs if c is not None})
+    term_ids = {t for _, t in pairs if t is not None}
+    courses = await academics.courses_by_id(ctx, course_ids)
+    links = await academics.course_links(ctx, [c.id for c in courses])
+    terms = {t.id: t.program_id for t in await academics.terms_by_id(ctx, list(term_ids))}
+    return _Links(
+        program_id,
+        {c.id: (c.program_id, links.get(c.id, set())) for c in courses},
+        terms,
+        {t.code for t in await type_rows(ctx, program_id)},
+    )
 
 
 def event_out(row: ScheduleEvent, tz: ZoneInfo) -> OneOffEvent:
@@ -137,19 +173,22 @@ async def get_event(ctx: Ctx, event_id: str) -> OneOffEvent:
     return event_out(row, program_tz(program))
 
 
-async def _write_event(
-    ctx: Ctx, program: AcademicsProgram, inp: EventFields, row: ScheduleEvent | None = None
+def _write_event(
+    ctx: Ctx,
+    program: AcademicsProgram,
+    links: _Links,
+    inp: EventFields,
+    row: ScheduleEvent | None = None,
 ) -> ScheduleEvent:
     """A new event, or `row` updated with what `inp` sets (a repeated import: fields the
     importer leaves out, such as the user's note, stay as they are)."""
     sent = inp.model_fields_set if row is not None else set(EventFields.model_fields)
-    links = {
+    fields = {
         name: getattr(inp, name) if name in sent or row is None else getattr(row, name)
         for name in ("course_id", "term_id", "type_code")
     }
-    course_id, term_id, type_code = links["course_id"], links["term_id"], links["type_code"]
-    await _check_event_links(ctx, program.id, course_id, term_id)
-    await check_type_code(ctx, program.id, type_code)
+    course_id, term_id, type_code = fields["course_id"], fields["term_id"], fields["type_code"]
+    links.check(course_id, term_id, type_code)
     if row is None:
         row = ScheduleEvent(id=new_id(), user_id=ctx.user_id, created_at=ctx.now)
         ctx.db.add(row)
@@ -174,7 +213,8 @@ async def _write_event(
 
 async def create_event(ctx: Ctx, inp: EventCreateInput) -> OneOffEvent:
     program = await academics.get_program_row(ctx, inp.program_id)
-    row = await _write_event(ctx, program, inp)
+    links = await _links(ctx, program.id, [(inp.course_id, inp.term_id)])
+    row = _write_event(ctx, program, links, inp)
     await ctx.db.flush()
     await announce(ctx, program.id, "schedule.event.created", {"event_id": row.id})
     return event_out(row, program_tz(program))
@@ -198,13 +238,20 @@ async def create_events(
             )
         ).all()
     }
+    # What an item keeps of an existing event's links counts too (a repeated import).
+    links = await _links(
+        ctx,
+        program.id,
+        [(i.course_id, i.term_id) for i in items]
+        + [(r.course_id, r.term_id) for r in existing.values()],
+    )
     rows: list[ScheduleEvent] = []
     created: list[str] = []
     updated: list[str] = []
     for item in items:
         key = (item.source_kind, item.source_ref)
         found = existing.get(key) if item.source_ref is not None else None
-        row = await _write_event(ctx, program, item, found)
+        row = _write_event(ctx, program, links, item, found)
         if found is None:
             created.append(row.id)
             if item.source_ref is not None:
@@ -240,9 +287,8 @@ async def update_event(ctx: Ctx, inp: EventUpdateInput) -> OneOffEvent:
         )
     course_id = inp.course_id if "course_id" in sent else row.course_id
     term_id = inp.term_id if "term_id" in sent else row.term_id
-    await _check_event_links(ctx, program.id, course_id, term_id)
-    if "type_code" in sent:
-        await check_type_code(ctx, program.id, inp.type_code)
+    links = await _links(ctx, program.id, [(course_id, term_id)])
+    links.check(course_id, term_id, inp.type_code if "type_code" in sent else None)
     for field in ("title", "course_id", "term_id", "type_code", "location", "note"):
         if field in sent:
             setattr(row, field, getattr(inp, field))

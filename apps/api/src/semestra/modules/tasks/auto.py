@@ -105,11 +105,16 @@ async def sync(ctx: Ctx, assessment_ids: Sequence[str]) -> None:
         )
     }
     same_source = await _same_source(ctx, list(infos.values()))
-    lookups: dict[str, tuple[AcademicsProgram, service.TermLookup]] = {}
+    lookups: dict[str, _Program] = {}
     for program_id in {i.program_id for i in infos.values() if i.due_date is not None}:
         program = await academics.get_program_row(ctx, program_id)
         course_ids = [i.course_id for i in infos.values() if i.program_id == program_id]
-        lookups[program_id] = (program, await service.term_lookup(ctx, program, course_ids))
+        lookups[program_id] = _Program(
+            program,
+            await service.term_lookup(ctx, program, course_ids),
+            service.EndOfLists(ctx, program_id),
+        )
+    created: list[TasksItem] = []
     for assessment_id in ids:
         info = infos.get(assessment_id)
         task = existing.get(assessment_id)
@@ -132,8 +137,22 @@ async def sync(ctx: Ctx, assessment_ids: Sequence[str]) -> None:
             if task is not None:
                 await _drop(ctx, task)
             continue
-        program, terms = lookups[info.program_id]
-        await _apply(ctx, info, task, changed, program, terms)
+        made = await _apply(ctx, info, task, changed, lookups[info.program_id])
+        if made is not None:
+            created.append(made)
+    await ctx.db.flush()
+    for row in created:
+        # Finished ones stay on the calendar too (marked done), so it always changes.
+        await service.announce_item(ctx, "created", row, calendar=True)
+
+
+@dataclass(frozen=True)
+class _Program:
+    """What new and changed tasks of one Program need, read once for the batch."""
+
+    row: AcademicsProgram
+    terms: service.TermLookup
+    ends: service.EndOfLists
 
 
 def _merge(into: TasksItem, other: TasksItem) -> list[str]:
@@ -164,9 +183,11 @@ async def _apply(
     info: AssessmentInfo,
     task: TasksItem | None,
     changed: list[str],
-    program: AcademicsProgram,
-    terms: service.TermLookup,
-) -> None:
+    program: _Program,
+) -> TasksItem | None:
+    """Brings the assessment's task in line; returns the task it makes, if any (announced once
+    the batch is flushed)."""
+    terms = program.terms
     # The same date and time as the assessment's, both in the Program's zone (M03 §2).
     assert info.due_date is not None
     due_date, due_time = info.due_date, info.due_time
@@ -181,21 +202,18 @@ async def _apply(
             source_kind="manual",
         )
         try:
-            row = await service.create_task_row(
+            return await service.create_task_row(
                 ctx,
-                program,
+                program.row,
                 fields,
                 default_priority="medium",
                 completed_at=ctx.now if info.scored else None,
                 terms=terms,
+                ends=program.ends,
+                assessment_id=info.id,
             )
         except AppError:
-            return  # the course vanished meanwhile; its deletion cleans up on its own
-        row.assessment_id = info.id
-        await ctx.db.flush()
-        # Finished ones stay on the calendar too (marked done), so it always changes.
-        await service.announce_item(ctx, "created", row, calendar=True)
-        return
+            return None  # the course vanished meanwhile; its deletion cleans up on its own
     if task.title != title:
         task.title = title
         changed.append("title")
@@ -214,6 +232,7 @@ async def _apply(
         task.updated_at = ctx.now
         await ctx.db.flush()
         await service.announce_item(ctx, "updated", task, calendar=True, changed=changed)
+    return None
 
 
 async def drop(ctx: Ctx, assessment_ids: Sequence[str]) -> None:

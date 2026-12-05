@@ -347,6 +347,22 @@ async def _next_position(
     return rules.position_between(top, None)
 
 
+class EndOfLists:
+    """Positions at the end of a Program's lists for tasks added one after another: each list's
+    last position is read once, the first time a task goes into it (a batch reads it once)."""
+
+    def __init__(self, ctx: Ctx, program_id: str) -> None:
+        self._ctx, self._program_id = ctx, program_id
+        self._last: dict[str | None, float] = {}
+
+    async def next(self, list_id: str | None) -> float:
+        if list_id in self._last:
+            self._last[list_id] = rules.position_between(self._last[list_id], None)
+        else:
+            self._last[list_id] = await _next_position(self._ctx, self._program_id, list_id)
+        return self._last[list_id]
+
+
 @dataclass(frozen=True)
 class TermLookup:
     """A Program's terms and which of them some courses run in, loaded once for a batch."""
@@ -434,9 +450,12 @@ async def create_task_row(
     default_priority: str,
     completed_at: datetime | None = None,
     terms: TermLookup | None = None,
+    ends: EndOfLists | None = None,
+    assessment_id: str | None = None,
 ) -> TasksItem:
-    """Validates and inserts one task (no events). Shared by the capabilities and auto tasks.
-    A batch passes `terms` loaded once for all its courses."""
+    """Validates and adds one task (no events; the caller flushes, once for a batch). Shared by
+    the capabilities and auto tasks. A batch passes `terms` and `ends` made once for all its
+    tasks, so their courses' terms and each list's last position are read once."""
     repeat_rule = repeat_text(fields.repeat, fields.due_date)
     _check_due(fields.due_date, fields.due_time, repeat_rule)
     if repeat_rule is not None and completed_at is not None:
@@ -468,14 +487,14 @@ async def create_task_row(
         completed_at=completed_at,
         repeat_rule=repeat_rule,
         repeat_series=new_id() if repeat_rule is not None else None,
-        position=await _next_position(ctx, program.id, fields.list_id),
+        position=await (ends or EndOfLists(ctx, program.id)).next(fields.list_id),
         source_kind=fields.source_kind,
         source_ref=fields.source_ref,
+        assessment_id=assessment_id,
         created_at=ctx.now,
         updated_at=ctx.now,
     )
     ctx.db.add(row)
-    await ctx.db.flush()
     return row
 
 
@@ -516,6 +535,7 @@ async def create_task(ctx: Ctx, program_id: str, fields: TaskFields) -> Task:
     program = await academics.get_program_row(ctx, program_id)
     defaults = await program_settings(ctx, program.id)
     row = await create_task_row(ctx, program, fields, default_priority=defaults.default_priority)
+    await ctx.db.flush()
     await announce_item(ctx, "created", row, calendar=row.due_date is not None)
     return task_out(row, _now_local(ctx, program))
 
@@ -575,17 +595,24 @@ async def create_tasks(
         ).items()
     }
     terms = await term_lookup(ctx, program, (f.course_id for f in items if f.course_id))
+    ends = EndOfLists(ctx, program.id)
     for index, fields in enumerate(items):
         key = (fields.source_kind, fields.source_ref) if fields.source_ref is not None else None
         if key is not None and key in seen:
             skipped.append(TaskSkipped(index=index, task_id=seen[key]))
             continue
         row = await create_task_row(
-            ctx, program, fields, default_priority=defaults.default_priority, terms=terms
+            ctx,
+            program,
+            fields,
+            default_priority=defaults.default_priority,
+            terms=terms,
+            ends=ends,
         )
         if key is not None:
             seen[key] = row.id
         created.append(row)
+    await ctx.db.flush()
     for row in created:
         await announce_item(ctx, "created", row, calendar=row.due_date is not None)
     return TaskCreateManyResult(created=[task_out(r, now_local) for r in created], skipped=skipped)
