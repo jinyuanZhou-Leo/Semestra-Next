@@ -17,7 +17,7 @@ A write answers without an ETag, so the device reads the task back and shows wha
 import hashlib
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
@@ -29,8 +29,8 @@ from semestra.modules.academics import rules as academic_rules
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram
 from semestra.modules.academics.schemas import Course
-from semestra.modules.caldav import vtodo
-from semestra.modules.caldav.models import CaldavItem
+from semestra.modules.caldav import palette, vtodo
+from semestra.modules.caldav.models import CaldavCollection, CaldavItem
 from semestra.modules.grading.schemas import AssessmentUpdateInput
 from semestra.modules.grading.service import assessments as grading
 from semestra.modules.tasks import rules
@@ -53,11 +53,15 @@ class Forbidden(Exception):
 
 @dataclass(frozen=True)
 class Collection:
+    """A calendar: the inbox (`list_id` empty) or a list. `color` is how the device sees it
+    (`#rrggbb`); `properties` are the dead properties devices set on it (`CaldavCollection`)."""
+
     key: str
     name: str
     list_id: str | None
     color: str | None
     order: int
+    properties: dict[str, str] = field(default_factory=lambda: {})
 
 
 @dataclass(frozen=True)
@@ -99,9 +103,27 @@ class Store:
 
     # --- collections ----------------------------------------------------------------------
 
+    async def records(self) -> list[CaldavCollection]:
+        """What devices stored about this Program's calendars (`CaldavCollection`)."""
+        rows = await self.ctx.db.scalars(
+            select(CaldavCollection).where(
+                CaldavCollection.user_id == self.ctx.user_id,
+                CaldavCollection.program_id == self.program.id,
+            )
+        )
+        return list(rows)
+
     async def collections(self) -> list[Collection]:
         term_id = await self.term_id()
-        inbox = Collection(INBOX, INBOX_NAMES.get(self.ctx.locale, "Inbox"), None, None, 0)
+        records = {r.list_id: r for r in await self.records()}
+        inbox = Collection(
+            INBOX,
+            INBOX_NAMES.get(self.ctx.locale, "Inbox"),
+            None,
+            None,
+            0,
+            records[None].properties if None in records else {},
+        )
         rows = await self.ctx.db.scalars(
             select(TasksList)
             .where(
@@ -112,7 +134,15 @@ class Store:
             .order_by(TasksList.term_id.is_(None), TasksList.position, TasksList.created_at)
         )
         lists = [
-            Collection(r.id, r.name, r.id, _hex(r.color), n) for n, r in enumerate(rows, start=1)
+            Collection(
+                record.key if (record := records.get(r.id)) else r.id,
+                r.name,
+                r.id,
+                palette.to_device(r.color),
+                n,
+                record.properties if record else {},
+            )
+            for n, r in enumerate(rows, start=1)
         ]
         return [inbox, *lists]
 
@@ -444,13 +474,6 @@ def course_for_title(title: str, courses: Sequence[Course]) -> str | None:
         if len(started) == 1:
             return started[0]
     return None
-
-
-_HEX = re.compile(r"#[0-9a-fA-F]{6}")
-
-
-def _hex(color: str | None) -> str | None:
-    return color if color and _HEX.fullmatch(color) else None
 
 
 def _tags(header: str) -> set[str]:

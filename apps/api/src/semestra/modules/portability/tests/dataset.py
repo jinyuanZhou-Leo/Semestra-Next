@@ -29,7 +29,7 @@ from semestra.modules.agent.models import (
 )
 from semestra.modules.ai.models import AiModelAssignment, AiProvider, AiUsageEvent
 from semestra.modules.auth.models import AuthPersonalAccessToken
-from semestra.modules.caldav.models import CaldavConnection, CaldavItem
+from semestra.modules.caldav.models import CaldavCollection, CaldavConnection, CaldavItem
 from semestra.modules.files.models import (
     FilesChunk,
     FilesDocument,
@@ -557,6 +557,7 @@ async def populate(
                 created_at=NOW,
             ),
             CaldavItem(**u, task_id=task_id, uid=f"uid-{task_id}", name=f"{task_id}.ics", ical=""),
+            CaldavCollection(**u, program_id=program.id, key="inbox", properties={}),
         ]
     )
     if singletons:

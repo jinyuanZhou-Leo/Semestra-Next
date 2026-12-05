@@ -6,8 +6,8 @@ without https also HTTP Digest, since Apple devices send no Basic password over 
   /caldav/principal/          the user: points to the calendar home
   /caldav/lists/              the home: one calendar per list (`store.Store.collections`)
   /caldav/lists/<list>/       a list: VTODOs, `<name>.ics`
-Discovery starts at `/.well-known/caldav` (RFC 6764). Collections cannot be made, renamed or
-removed from a device; lists are managed in the app. Without `sync-collection`, devices compare
+Discovery starts at `/.well-known/caldav` (RFC 6764). Devices can make, rename, recolor and remove
+lists (`lists`); the inbox is always there. Without `sync-collection`, devices compare
 `getctag` and the members' ETags, which is plenty for lists this size.
 """
 
@@ -26,7 +26,7 @@ from semestra.core.context import Ctx, get_anonymous_ctx, run_after_commit
 from semestra.core.errors import AppError, not_found
 from semestra.modules.academics import service as academics
 from semestra.modules.auth import service as auth
-from semestra.modules.caldav import connections, dav, digest, vtodo
+from semestra.modules.caldav import connections, dav, digest, lists, vtodo
 from semestra.modules.caldav.connections import HOME, PRINCIPAL, ROOT
 from semestra.modules.caldav.dav import CALDAV, CS, DAV, ICAL, Resource, tag
 from semestra.modules.caldav.models import CaldavConnection
@@ -74,10 +74,11 @@ def _over_limit(connection_id: str) -> bool:
     return count[0] > REQUESTS_PER_HOUR
 
 
-# Making, changing or moving collections is answered 403 (lists are managed in the app).
-METHODS = ["OPTIONS", "PROPFIND", "REPORT", "GET", "HEAD", "PUT", "DELETE", "MOVE"]
-METHODS += ["PROPPATCH", "MKCALENDAR", "MKCOL", "COPY"]
-ALLOW = "OPTIONS, PROPFIND, REPORT, GET, HEAD, PUT, DELETE, MOVE"
+ALLOWED = ["OPTIONS", "PROPFIND", "PROPPATCH", "MKCALENDAR", "REPORT", "GET", "HEAD", "PUT"]
+ALLOWED += ["DELETE", "MOVE"]
+# Answered 403: lists are made with MKCALENDAR, and nothing is copied.
+METHODS = [*ALLOWED, "MKCOL", "COPY"]
+ALLOW = ", ".join(ALLOWED)
 XML = "application/xml; charset=utf-8"
 ICS = "text/calendar; charset=utf-8; component=VTODO"
 BASIC = f'Basic realm="{digest.REALM}", charset="UTF-8"'
@@ -90,7 +91,8 @@ PRIVILEGES = (
     "unbind",
     "read-current-user-privilege-set",
 )
-READ_ONLY = ("read", "read-current-user-privilege-set")
+# The home: lists are made in it and removed from it, but it has no properties to change.
+HOME_PRIVILEGES = ("read", "bind", "unbind", "read-current-user-privilege-set")
 
 
 @router.api_route("/.well-known/caldav", methods=["GET", "PROPFIND"], include_in_schema=False)
@@ -141,6 +143,9 @@ async def caldav(
     except dav.BadRequest, vtodo.InvalidTodo:
         await ctx.db.rollback()
         return Response(status_code=400)
+    except lists.Conflict:
+        await ctx.db.rollback()
+        return Response(status_code=409)
     except PreconditionFailed:
         await ctx.db.rollback()
         return Response(status_code=412)
@@ -224,6 +229,8 @@ class _Handler:
         handlers: dict[str, Callable[[], Awaitable[Response]]] = {
             "OPTIONS": self.options,
             "PROPFIND": self.propfind,
+            "PROPPATCH": self.proppatch,
+            "MKCALENDAR": self.mkcalendar,
             "REPORT": self.report,
             "GET": self.get,
             "HEAD": self.get,
@@ -233,7 +240,6 @@ class _Handler:
         }
         handler = handlers.get(method)
         if handler is None:
-            # Lists are made, renamed and removed in the app.
             return Response(status_code=403)
         return await handler()
 
@@ -341,14 +347,44 @@ class _Handler:
 
     async def delete(self) -> Response:
         collection, name = await self._target() if self.path.startswith(HOME) else (None, None)
-        if collection is None or name is None:
+        if collection is None:
             return Response(status_code=403)
+        if name is None:
+            await lists.remove(self.store, collection)
+            return Response(status_code=204)
         deleted = await self.store.delete(
             collection, name, if_match=self.request.headers.get("if-match")
         )
         if not deleted:
             raise not_found()
         return Response(status_code=204)
+
+    async def proppatch(self) -> Response:
+        """Sets and removes properties of a list (`lists.update`); nothing else has any to set."""
+        root = dav.parse(await self.request.body())
+        updates = dav.prop_updates(root, container=tag(DAV, "propertyupdate"))
+        if not self.path.startswith(HOME) or self.path == HOME:
+            if self.path not in (ROOT, PRINCIPAL, HOME):
+                raise not_found()
+            body = dav.propstat(self.path, dict.fromkeys((u.name for u in updates), 403))
+            return _multistatus(body)
+        collection, name = await self._target()
+        if collection is None or name is not None:
+            return Response(status_code=403)
+        statuses = await lists.update(self.store, collection, updates)
+        return _multistatus(dav.propstat(self._href(collection), statuses))
+
+    async def mkcalendar(self) -> Response:
+        """Makes a list at `<home>/<key>/`, the path the device chose."""
+        key, _, rest = self.path.removeprefix(HOME).partition("/")
+        if not self.path.startswith(HOME) or not key or rest:
+            return Response(status_code=403)
+        if await lists.taken(self.store, key):
+            return Response(status_code=405, headers={"Allow": ALLOW})
+        root = dav.parse(await self.request.body())
+        updates = dav.prop_updates(root, container=tag(CALDAV, "mkcalendar"))
+        await lists.make(self.store, key, updates)
+        return Response(status_code=201, headers={"Content-Length": "0"})
 
     async def move(self) -> Response:
         """Moves a task to another list; collections themselves do not move."""
@@ -414,7 +450,7 @@ class _Handler:
             {
                 **self._common(),
                 tag(DAV, "resourcetype"): dav.elements(tag(DAV, "collection")),
-                tag(DAV, "current-user-privilege-set"): dav.privileges(*READ_ONLY),
+                tag(DAV, "current-user-privilege-set"): dav.privileges(*HOME_PRIVILEGES),
             },
         )
 
@@ -439,6 +475,9 @@ class _Handler:
             tag(ICAL, "calendar-order"): str(collection.order),
             tag(ICAL, "calendar-color"): collection.color,
         }
+        # What devices set and Semestra keeps for them (`lists`): the inbox's color, their own
+        # order of lists, ...
+        props.update({n: dav.restored(xml) for n, xml in collection.properties.items()})
         return Resource(self._href(collection), props)
 
     def _item(self, collection: Collection, item: Item, *, with_data: bool) -> Resource:
