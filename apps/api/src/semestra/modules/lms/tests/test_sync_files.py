@@ -16,7 +16,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select, update
 
 from semestra.core import jobs
 from semestra.core.config import Settings, get_settings
@@ -1806,6 +1806,30 @@ async def test_copies_still_waiting_are_dropped_when_the_course_reads_online_aga
     assert await _pending(app, "files.store_synced_copies") == 0
 
 
+async def test_copies_waiting_are_dropped_also_for_files_read_again(
+    api: Api, fake: FakeProvider, app: FastAPI
+):
+    """The same, for files the sync reads again this round (the platform did not give them
+    before): their waiting copies are dropped too."""
+    _materials(fake)
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    await _materials_setting(api, course, store="local")
+    assert await _pending(app, "files.store_synced_copies") > 0
+    async with app.state.session_factory() as db:
+        await db.execute(
+            update(FilesItem)
+            .where(FilesItem.course_id == course, FilesItem.kind == "file")
+            .values(doc_status="failed", doc_error_code=sources.SOURCE_UNREAD)
+        )
+        await db.commit()
+    await _materials_setting(api, course, store="online")
+    await api.run_jobs()
+    _, items = await _files(api, course)
+    assert not [name for name, item in items.items() if item.get("stored")]
+    assert await _pending(app, "files.store_synced_copies") == 0
+
+
 async def test_sem_looks_at_a_platform_file_through_the_course_files(
     api: Api, fake: FakeProvider, app: FastAPI
 ):
@@ -2648,3 +2672,50 @@ async def test_a_page_read_by_an_older_reader_is_read_again_by_the_sync(
     read = await api.call("GET", f"/files/{item['id']}/document")
     assert read["pages"][0]["latex"]
     assert "$x^2$" in read["pages"][0]["markdown"]
+
+
+async def test_a_round_with_nothing_changed_does_not_write_per_item(
+    app: FastAPI, api: Api, fake: FakeProvider, clock: Clock, monkeypatch: pytest.MonkeyPatch
+):
+    """A sync round where the platform changed nothing runs as many statements however many
+    files and assignments the course has: unchanged items take no savepoint and no query of
+    their own (backend perf plan §4.1)."""
+    # Progress is written once per stage only, not as often as the real clock lets it.
+    monkeypatch.setattr(jobs, "PROGRESS_THROTTLE_SECONDS", float("inf"))
+    fake.module_list = []
+    fake.page_list = []
+    fake.course_file_list = []
+    program_id, _ = await _course(api)
+    count = {"on": False, "n": 0}
+
+    def counted(*_: Any) -> None:
+        if count["on"]:
+            count["n"] += 1
+
+    event.listen(app.state.engine.sync_engine, "before_cursor_execute", counted)
+
+    async def unchanged_round(n: int) -> int:
+        fake.course_file_list += [
+            _file(str(400 + k), f"Notes {k}.pdf", f"Week {k % 3}")
+            for k in range(len(fake.course_file_list), n)
+        ]
+        assignments = fake.course_assignments["101"]
+        assignments += [
+            a.model_copy(update={"external_id": f"x{k}", "name": f"Set {k}"})
+            for k in range(len(assignments), n)
+            for a in assignments[:1]
+        ]
+        clock.advance(minutes=1)
+        await api.sync(program_id)  # brings the new ones in
+        clock.advance(minutes=1)
+        await api.sync(program_id)
+        clock.advance(minutes=1)
+        count["on"], count["n"] = True, 0
+        # The round itself: queued and run (not the status read after it).
+        body = {"force": True}
+        await api.call("POST", f"/programs/{program_id}/lms/sync", json=body)
+        await api.run_jobs()
+        count["on"] = False
+        return count["n"]
+
+    assert await unchanged_round(6) == await unchanged_round(12)
