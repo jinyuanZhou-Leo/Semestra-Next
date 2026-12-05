@@ -269,6 +269,9 @@ export default defineConfig({
       outdir: './src/paraglide',
       emitTsDeclarations: true,
       strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
+      // One file per message, as in Paraglide 2. Its new default for Vite ("virtual-modules")
+      // measured 7 kB gzip more across all chunks and 3 kB more on the first logged-in screen.
+      outputStructure: 'message-modules',
     }),
     // React Compiler runs natively (Oxc's Rust port, `oxc-transform-react`) instead of through Babel.
     // `oxlint-disable … react-hooks/*` comments do not opt a function out: Babel's compiler only
