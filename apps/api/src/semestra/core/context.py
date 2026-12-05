@@ -188,6 +188,11 @@ async def run_after_commit(ctx: Ctx) -> None:
             structlog.get_logger().exception("after_commit_failed")
 
 
+type AnyCtx = Ctx | SyncCtx
+"""Code written synchronously that both kinds of caller reach without a transaction (pure reads
+of the ctx, `after_commit` work), so it needs no `ctx.run`."""
+
+
 def is_async(fn: Callable[..., Any]) -> bool:
     """Written `async def` (also an object whose `__call__` is)."""
     return inspect.iscoroutinefunction(fn) or inspect.iscoroutinefunction(
