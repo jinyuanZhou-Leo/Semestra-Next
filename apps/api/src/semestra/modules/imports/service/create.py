@@ -288,8 +288,11 @@ async def check_new_items(
     for n in new:
         for name in ("course_ref", "category_ref"):
             ref = n.data.get(name)
-            is_item = isinstance(ref, str) and ref.startswith("item:")
-            if is_item and ref.removeprefix("item:") not in known:
+            if (
+                isinstance(ref, str)
+                and ref.startswith("item:")
+                and ref.removeprefix("item:") not in known
+            ):
                 raise AppError("import.course_ref_missing", 422, ref=ref)
     await check_course_refs(ctx, row, [n.data for n in new])
 
