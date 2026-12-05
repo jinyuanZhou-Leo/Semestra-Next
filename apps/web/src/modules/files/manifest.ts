@@ -23,7 +23,7 @@ const courseList = (data: Data): (QueryKeyPrefix | QueryMatch)[] =>
     ? [{ _id: 'filesItemList', path: { course_id: data.course_id } }]
     : ['filesItemList']
 
-/** The lists of the courses a delete took files from (`files.item.deleted` names them all). */
+/** The lists of the courses a delete names (`course_ids`: one event per delete, M00 §3.8). */
 const courseLists = (data: Data): (QueryKeyPrefix | QueryMatch)[] =>
   Array.isArray(data.course_ids)
     ? data.course_ids.map((course_id) => ({ _id: 'filesItemList', path: { course_id } }))
@@ -113,7 +113,7 @@ const INVALIDATIONS = {
     ...PAGES,
   ],
   'academics.course.deleted': [
-    courseList,
+    courseLists,
     'filesItemSearch',
     'filesItemGet',
     'filesUsageGet',

@@ -193,27 +193,15 @@ async def announce_courses_deleting(
     ctx: Ctx,
     program_id: str,
     course_ids: Sequence[str],
-    links: dict[str, set[str]],
-    order: list[str],
 ) -> None:
     """Courses of one Program are going: other modules clean up all of them at once, in this
-    transaction (`academics.course.deleting` with `course_ids`); each is announced after the
-    commit (`academics.course.deleted`)."""
+    transaction (`academics.course.deleting`), and they are announced together after the commit
+    (`academics.course.deleted`), both with `course_ids` (one event per delete, M00 §3.8)."""
     if not course_ids:
         return
-    await events.publish_in_transaction(
-        ctx,
-        "academics.course.deleting",
-        {"course_ids": list(course_ids), "program_id": program_id},
-    )
-    for course_id in course_ids:
-        term_ids = links.get(course_id) or set()
-        data = {
-            "course_id": course_id,
-            "program_id": program_id,
-            "term_ids": [t for t in order if t in term_ids],
-        }
-        await events.publish(ctx, "academics.course.deleted", data)
+    data = {"course_ids": list(course_ids), "program_id": program_id}
+    await events.publish_in_transaction(ctx, "academics.course.deleting", data)
+    await events.publish(ctx, "academics.course.deleted", data)
 
 
 async def announce_terms_removing(

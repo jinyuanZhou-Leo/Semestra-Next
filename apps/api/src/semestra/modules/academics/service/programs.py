@@ -22,7 +22,6 @@ from semestra.modules.academics.service.common import (
     announce_courses_deleting,
     apply_fields,
     get_program_row,
-    program_links,
     program_rows,
     program_terms,
 )
@@ -97,12 +96,11 @@ def ensure_subject_color(program: AcademicsProgram, subject: str) -> None:
 
 async def delete_program(ctx: Ctx, program_id: str) -> None:
     """Deletes the Program with every term and course. Other modules clean up in the same
-    transaction (`*.deleting`); every deleted term and course is announced after commit
-    (`*.deleted`), so scoped data such as settings goes too (M11 §9). A user always keeps one
+    transaction (`*.deleting`); every deleted term, and the courses together, are announced after
+    commit (`*.deleted`), so scoped data such as settings goes too (M11 §9). A user always keeps one
     Program (M02 §2): the last one goes only with the account."""
     row = await get_program_row(ctx, program_id)
     terms = await program_terms(ctx, program_id)
-    links = await program_links(ctx, program_id)
     courses = (
         await ctx.db.scalars(
             select(AcademicsCourse.id).where(
@@ -110,8 +108,7 @@ async def delete_program(ctx: Ctx, program_id: str) -> None:
             )
         )
     ).all()
-    order = [t.id for t in terms]
-    await announce_courses_deleting(ctx, program_id, courses, links, order)
+    await announce_courses_deleting(ctx, program_id, courses)
     for term in terms:
         data = {"term_id": term.id, "program_id": program_id}
         await events.publish_in_transaction(ctx, "academics.term.deleting", data)

@@ -311,8 +311,14 @@ async def test_deleting_a_term_keeps_year_long_courses(api: Api, app: FastAPI):
         events._in_transaction["academics.course.deleting"].remove(_grab)  # pyright: ignore[reportPrivateUsage]
     assert result == {"deleted_course_count": 1, "kept_course_count": 1}
     assert deleting == [only["id"]]
-    types = [(m["type"], m["data"].get("course_id") or m["data"].get("term_id")) for m in pushed]
-    assert ("academics.course.deleted", only["id"]) in types
+    types = [
+        (
+            m["type"],
+            m["data"].get("course_ids") or m["data"].get("course_id") or m["data"]["term_id"],
+        )
+        for m in pushed
+    ]
+    assert ("academics.course.deleted", [only["id"]]) in types
     assert ("academics.course.terms_changed", year["id"]) in types
     assert ("academics.term.deleted", fall["id"]) in types
     kept = await api.call("GET", f"/courses/{year['id']}")
@@ -347,7 +353,7 @@ async def test_deleting_a_program_announces_every_term_and_course(api: Api, app:
     deleted = sorted((m["type"], next(iter(m["data"].values()))) for m in pushed)
     assert deleted == sorted(
         [
-            ("academics.course.deleted", course["id"]),
+            ("academics.course.deleted", [course["id"]]),
             ("academics.term.deleted", fall["id"]),
             ("academics.term.deleted", winter["id"]),
             ("academics.program.deleted", program["id"]),
