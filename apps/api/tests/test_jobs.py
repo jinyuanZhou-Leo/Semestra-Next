@@ -326,6 +326,86 @@ async def test_worker_runs_jobs_in_the_background(
         await runner.stop()
 
 
+class FakeSleep:
+    """Stands in for an idle worker's sleep: a sleep shorter than `IDLE_SECONDS` moves the frozen
+    clock on by its length and returns; the safety net's sleep only ends when woken."""
+
+    def __init__(self, clock: Clock) -> None:
+        self.clock = clock
+        self.slept: list[float] = []
+        self.sleeping = 0
+
+    async def __call__(self, wake: asyncio.Event, seconds: float) -> None:
+        self.slept.append(seconds)
+        if seconds < jobs.IDLE_SECONDS:
+            self.clock.advance(seconds=seconds)
+            return
+        self.sleeping += 1
+        try:
+            await wake.wait()
+        finally:
+            self.sleeping -= 1
+
+
+async def until(check: Any) -> None:
+    for _ in range(200):
+        if await check():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("not reached")
+
+
+async def test_idle_workers_sleep_until_the_next_job_is_due(
+    app: FastAPI, make_user: MakeUser, clock: Clock, monkeypatch: pytest.MonkeyPatch
+):
+    sleep = FakeSleep(clock)
+    monkeypatch.setattr(jobs, "_sleep", sleep)
+    user = await make_user()
+    began = clock.now
+    job_id = await start(app, user.id, "test.flaky", name="sleeps")  # retried 10 s later
+    runner = JobRunner(app.state, concurrency=3)
+    runner.start()
+    try:
+
+        async def succeeded() -> bool:
+            return (await get(app, job_id)).status == "succeeded"
+
+        await until(succeeded)
+
+        async def settled() -> bool:
+            return sleep.sleeping == 2
+
+        # One worker of each set of lanes watches the queue, the other two wait for it.
+        await until(settled)
+    finally:
+        await runner.stop()
+    assert sleep.slept.count(10.0) == 1  # the backoff, slept once by one worker
+    assert clock.now == began + timedelta(seconds=10)
+
+
+async def test_idle_workers_wake_when_a_lease_ends(
+    app: FastAPI, make_user: MakeUser, clock: Clock, monkeypatch: pytest.MonkeyPatch
+):
+    sleep = FakeSleep(clock)
+    monkeypatch.setattr(jobs, "_sleep", sleep)
+    user = await make_user()
+    job_id = await start(app, user.id, "test.ok")
+    assert await JobRunner(app.state)._claim() is not None  # pyright: ignore[reportPrivateUsage]
+    clock.advance(seconds=20)  # the worker that took it died; its lease ends in 40 s
+    runner = JobRunner(app.state)
+    runner.start()
+    try:
+
+        async def retried() -> bool:
+            return (await get(app, job_id)).status == "succeeded"
+
+        await until(retried)
+    finally:
+        await runner.stop()
+    assert sleep.slept.count(40.0) == 1
+    assert (await get(app, job_id)).attempts == 2
+
+
 def test_stage_declarations_are_validated():
     with pytest.raises(ValueError, match="unique and weights positive"):
         job_handler("test.dup", stages=[("a", 1), ("a", 2)])
