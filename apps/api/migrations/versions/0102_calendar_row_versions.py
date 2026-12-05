@@ -5,7 +5,7 @@ and newest `updated_at` (M04 §4), so every table a source reads needs `updated_
 rows get the time of the upgrade, which changes every feed's ETag once.
 
 Revision ID: 0102
-Revises: 0099
+Revises: 0100
 Create Date: 2026-12-05 18:00:00.000000
 
 """
@@ -20,7 +20,7 @@ import semestra.core.db
 
 # revision identifiers, used by Alembic.
 revision: str = "0102"
-down_revision: str | Sequence[str] | None = "0099"
+down_revision: str | Sequence[str] | None = "0100"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

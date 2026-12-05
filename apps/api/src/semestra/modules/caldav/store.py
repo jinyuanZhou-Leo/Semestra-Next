@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.orm import aliased
 
+import semestra
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
 from semestra.modules.academics import rules as academic_rules
@@ -97,7 +98,9 @@ class Item:
     @cached_property
     def etag(self) -> str:
         # Exactly the arguments of `vtodo.render`, which is pure: the same inputs, the same text.
-        inputs = [asdict(self.state), self.uid, self.kept, self.zone.key]
+        # And the release, whose code makes the text: devices read every member again after an
+        # update, as calendar apps do the subscription feed (`schedule.feeds.feed_etag`).
+        inputs = [semestra.__version__, asdict(self.state), self.uid, self.kept, self.zone.key]
         text = json.dumps(inputs, sort_keys=True, default=str)
         return f'"{hashlib.sha256(text.encode()).hexdigest()[:32]}"'
 
