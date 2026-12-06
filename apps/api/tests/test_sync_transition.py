@@ -16,8 +16,14 @@ import semestra
 USERS: dict[str, int] = {
     "core/capability.py": 1,  # require_plugin: the plugin gate is still async
     "core/events.py": 1,  # publish_in_transaction: in-transaction subscribers still async
+    # A session without a ctx (rate limits before sign-in, test login, an agent step's own
+    # session): becomes a plain synchronous session at the engine swap.
+    "modules/agent/runtime.py": 1,
+    "modules/auth/oauth/provider.py": 1,
+    "modules/auth/oauth/routes.py": 1,
+    "testing.py": 2,
     "modules/imports/service/committing.py": 2,
-    "modules/layouts/service.py": 7,
+    "modules/layouts/service.py": 6,
     "modules/lms/announcement_changes.py": 1,
     "modules/lms/sync.py": 1,
     "modules/settings/registry.py": 2,

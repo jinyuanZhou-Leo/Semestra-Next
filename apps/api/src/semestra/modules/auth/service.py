@@ -9,9 +9,9 @@ from typing import Literal
 import structlog
 from sqlalchemy import exists, select, update
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
-from semestra.core.context import AnyCtx, Ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
@@ -40,6 +40,7 @@ from semestra.modules.auth.schemas import (
 
 log = structlog.get_logger()
 
+# Code that only reads the request (settings, clock, user) works with either kind of ctx.
 CODE_TTL = timedelta(minutes=10)
 RESEND_INTERVAL = timedelta(seconds=60)
 # How long a checked code's token stays good for the step after it (profile, new password).
@@ -89,21 +90,21 @@ class SignedIn:
 # --- users ----------------------------------------------------------------------------------
 
 
-async def user_by_id(db: AsyncSession, user_id: str) -> AuthUser | None:
-    return await db.get(AuthUser, user_id)
+def user_by_id(db: Session, user_id: str) -> AuthUser | None:
+    return db.get(AuthUser, user_id)
 
 
-async def active_user_ids(ctx: Ctx, user_ids: list[str], since: datetime) -> set[str]:
+def active_user_ids(ctx: SyncCtx, user_ids: list[str], since: datetime) -> set[str]:
     """Which of these users used Semestra since `since`: a session or an access token of theirs
     was used (background work for an abandoned account can wait until it comes back)."""
     if not user_ids:
         return set()
-    sessions = await ctx.db.scalars(
+    sessions = ctx.db.scalars(
         select(AuthSession.user_id).where(
             AuthSession.user_id.in_(user_ids), AuthSession.last_used_at >= since
         )
     )
-    tokens = await ctx.db.scalars(
+    tokens = ctx.db.scalars(
         select(AuthPersonalAccessToken.user_id).where(
             AuthPersonalAccessToken.user_id.in_(user_ids),
             AuthPersonalAccessToken.last_used_at >= since,
@@ -112,18 +113,16 @@ async def active_user_ids(ctx: Ctx, user_ids: list[str], since: datetime) -> set
     return {*sessions, *tokens}
 
 
-async def user_by_email(db: AsyncSession, email: str) -> AuthUser | None:
+def user_by_email(db: Session, email: str) -> AuthUser | None:
     return (
-        await db.execute(
-            select(AuthUser).where(AuthUser.email == email, AuthUser.deleted_at.is_(None))
-        )
+        db.execute(select(AuthUser).where(AuthUser.email == email, AuthUser.deleted_at.is_(None)))
     ).scalar_one_or_none()
 
 
-async def user_out(db: AsyncSession, user: AuthUser) -> UserOut:
+def user_out(db: Session, user: AuthUser) -> UserOut:
     identities = (
         (
-            await db.execute(
+            db.execute(
                 select(AuthIdentity)
                 .where(AuthIdentity.user_id == user.id)
                 .order_by(AuthIdentity.created_at)
@@ -139,8 +138,7 @@ async def user_out(db: AsyncSession, user: AuthUser) -> UserOut:
         avatar_url=user.avatar_url,
         locale=user.locale,
         has_password=user.password_hash is not None,
-        has_passkey=await db.scalar(select(exists().where(AuthPasskey.user_id == user.id)))
-        or False,
+        has_passkey=db.scalar(select(exists().where(AuthPasskey.user_id == user.id))) or False,
         identities=[
             IdentityOut(provider="google", email=i.email, created_at=i.created_at)
             for i in identities
@@ -149,38 +147,41 @@ async def user_out(db: AsyncSession, user: AuthUser) -> UserOut:
     )
 
 
-async def _create_user(
-    ctx: Ctx,
+def _check_new_user(ctx: SyncCtx, email: str, password: str | None) -> None:
+    if password is not None:
+        crypto.validate_password(password, email)
+    if user_by_email(ctx.db, email) is not None:
+        raise AppError("auth.email_in_use", 409)
+
+
+def _insert_user(
+    ctx: SyncCtx,
     *,
     email: str,
     display_name: str,
-    password: str | None = None,
+    password_hash: str | None,
     avatar_url: str | None = None,
 ) -> AuthUser:
-    if password is not None:
-        crypto.validate_password(password, email)
-    if await user_by_email(ctx.db, email) is not None:
-        raise AppError("auth.email_in_use", 409)
     user = AuthUser(
         email=email,
         email_verified_at=ctx.now,
         display_name=display_name,
         avatar_url=avatar_url,
-        password_hash=await crypto.hash_password(password) if password is not None else None,
+        password_hash=password_hash,
         locale=ctx.locale,
         created_at=ctx.now,
         updated_at=ctx.now,
     )
     ctx.db.add(user)
-    await ctx.db.flush()
+    ctx.db.flush()
     return user
 
 
 # --- email challenges -----------------------------------------------------------------------
 
 
-async def _send_later(
-    ctx: Ctx,
+def _send_later(
+    ctx: SyncCtx,
     to: str,
     template: str,
     locale: str,
@@ -215,8 +216,8 @@ async def _send_later(
     ctx.after_commit.append(deliver)
 
 
-async def start_challenge(
-    ctx: Ctx,
+def start_challenge(
+    ctx: SyncCtx,
     *,
     email: str,
     purpose: ChallengePurpose,
@@ -226,10 +227,10 @@ async def start_challenge(
     """Creates and (after commit) emails a code. Same response whether or not the account exists."""
     s, db = ctx.settings, ctx.db
     count, window = EMAIL_START_PER_EMAIL
-    await ratelimit.hit(db, s, ctx.now, "email_start_email", email, limit=count, window=window)
+    ratelimit.hit(db, s, ctx.now, "email_start_email", email, limit=count, window=window)
     if meta.ip:
         count, window = EMAIL_START_PER_IP
-        await ratelimit.hit(
+        ratelimit.hit(
             db, s, ctx.now, "email_start_ip", ratelimit.network(meta.ip), limit=count, window=window
         )
 
@@ -242,14 +243,14 @@ async def start_challenge(
         # Codes asked for by a signed-in user (`change_email`, `reauth`) are theirs alone:
         # another account asking for the same address must not touch them.
         stmt = stmt.where(AuthEmailChallenge.user_id == user_id)
-    live = (await db.execute(stmt.order_by(AuthEmailChallenge.last_sent_at.desc()))).scalars().all()
+    live = (db.execute(stmt.order_by(AuthEmailChallenge.last_sent_at.desc()))).scalars().all()
     if live and live[0].last_sent_at + RESEND_INTERVAL > ctx.now:
         wait = (live[0].last_sent_at + RESEND_INTERVAL - ctx.now).total_seconds()
         raise AppError("common.rate_limited", 429, retry_after_seconds=math.ceil(wait))
     for old in live:
         old.consumed_at = ctx.now  # only the newest code is valid
 
-    existing = await user_by_email(db, email)
+    existing = user_by_email(db, email)
     code = crypto.new_code()
     challenge = AuthEmailChallenge(
         id=new_id(),
@@ -275,7 +276,7 @@ async def start_challenge(
         if purpose == "reset_password" and existing is None
         else f"verification_code_{purpose}"
     )
-    await _send_later(
+    _send_later(
         ctx,
         email,
         template,
@@ -294,8 +295,8 @@ async def start_challenge(
     )
 
 
-async def _check_code(
-    ctx: Ctx,
+def _check_code(
+    ctx: SyncCtx,
     *,
     email: str,
     purpose: ChallengePurpose,
@@ -312,9 +313,7 @@ async def _check_code(
     if user_id is not None:
         stmt = stmt.where(AuthEmailChallenge.user_id == user_id)
     challenge = (
-        (await ctx.db.execute(stmt.order_by(AuthEmailChallenge.last_sent_at.desc())))
-        .scalars()
-        .first()
+        (ctx.db.execute(stmt.order_by(AuthEmailChallenge.last_sent_at.desc()))).scalars().first()
     )
     if challenge is None:
         raise AppError("auth.invalid_code", 400)
@@ -323,13 +322,13 @@ async def _check_code(
     # Only checks against a live code count, so requests for an address with no pending code
     # cannot lock its owner out without a single email reaching them.
     count, window = CODE_CHECK_PER_EMAIL
-    await ratelimit.hit(
+    ratelimit.hit(
         ctx.db, ctx.settings, ctx.now, "code_check_email", email, limit=count, window=window
     )
     # Every guess is counted by one atomic UPDATE *before* the code is compared, so a burst of
     # parallel guesses cannot get more than `max_attempts` comparisons.
     claimed = (
-        await ctx.db.execute(
+        ctx.db.execute(
             update(AuthEmailChallenge)
             .where(
                 AuthEmailChallenge.id == challenge.id,
@@ -343,13 +342,13 @@ async def _check_code(
     ).first()
     if claimed is None:
         raise AppError("auth.too_many_attempts", 429)
-    await ctx.db.commit()  # the attempt counts even if the request fails later
+    ctx.db.commit()  # the attempt counts even if the request fails later
     expected = crypto.code_hash(ctx.settings, challenge.id, code)
     if not hmac.compare_digest(challenge.code_hash, expected):
         used_up = claimed.attempts >= challenge.max_attempts
         if used_up:
             challenge.consumed_at = ctx.now  # the code is void after the last miss
-            await ctx.db.commit()
+            ctx.db.commit()
         raise AppError(
             "auth.too_many_attempts" if used_up else "auth.invalid_code", 429 if used_up else 400
         )
@@ -359,7 +358,7 @@ async def _check_code(
 # --- sessions -------------------------------------------------------------------------------
 
 
-async def create_session(ctx: Ctx, user: AuthUser, client: Client, meta: RequestMeta) -> SignedIn:
+def create_session(ctx: SyncCtx, user: AuthUser, client: Client, meta: RequestMeta) -> SignedIn:
     s = ctx.settings
     web = client == "web"
     token = crypto.new_token(crypto.SESSION_PREFIX if web else crypto.REFRESH_PREFIX)
@@ -376,11 +375,11 @@ async def create_session(ctx: Ctx, user: AuthUser, client: Client, meta: Request
         expires_at=ctx.now + ttl,
     )
     ctx.db.add(session)
-    await ctx.db.flush()
+    ctx.db.flush()
     return SignedIn(user, session, token, client)
 
 
-def token_pair(ctx: Ctx, signed_in: SignedIn) -> TokenPair:
+def token_pair(ctx: AnyCtx, signed_in: SignedIn) -> TokenPair:
     s = ctx.settings
     return TokenPair(
         access_token=crypto.issue_access_token(s, signed_in.user.id, signed_in.session.id, ctx.now),
@@ -389,8 +388,8 @@ def token_pair(ctx: Ctx, signed_in: SignedIn) -> TokenPair:
     )
 
 
-async def revoke_sessions(
-    db: AsyncSession, user_id: str, now: datetime, *, except_id: str | None = None
+def revoke_sessions(
+    db: Session, user_id: str, now: datetime, *, except_id: str | None = None
 ) -> None:
     stmt = (
         update(AuthSession)
@@ -399,14 +398,14 @@ async def revoke_sessions(
     )
     if except_id is not None:
         stmt = stmt.where(AuthSession.id != except_id)
-    await db.execute(stmt)
+    db.execute(stmt)
 
 
-async def end_session_by_token(ctx: Ctx, cookie_token: str | None) -> None:
+def end_session_by_token(ctx: SyncCtx, cookie_token: str | None) -> None:
     """Ends the web session this cookie value belongs to, whichever account it is."""
     if not cookie_token:
         return
-    await ctx.db.execute(
+    ctx.db.execute(
         update(AuthSession)
         .where(
             AuthSession.refresh_token_hash == crypto.hash_token(cookie_token),
@@ -417,10 +416,10 @@ async def end_session_by_token(ctx: Ctx, cookie_token: str | None) -> None:
     )
 
 
-async def revoke_all_for_user(db: AsyncSession, user_id: str, now: datetime) -> None:
+def revoke_all_for_user(db: Session, user_id: str, now: datetime) -> None:
     """Revokes every session and personal access token (used by account deletion, M13)."""
-    await revoke_sessions(db, user_id, now)
-    await revoke_tokens(db, user_id, now)
+    revoke_sessions(db, user_id, now)
+    revoke_tokens(db, user_id, now)
 
 
 # A rotated-out refresh token presented this soon after its rotation is a concurrent request
@@ -428,12 +427,12 @@ async def revoke_all_for_user(db: AsyncSession, user_id: str, now: datetime) -> 
 REFRESH_REUSE_GRACE = timedelta(seconds=10)
 
 
-async def refresh_native(ctx: Ctx, refresh_token: str, meta: RequestMeta) -> SignedIn:
+def refresh_native(ctx: SyncCtx, refresh_token: str, meta: RequestMeta) -> SignedIn:
     """Rotates a native refresh token. Reusing a rotated token revokes the whole session."""
     digest = crypto.hash_token(refresh_token)
     expired = AppError("auth.session_expired", 401)
     session = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(AuthSession).where(
                 AuthSession.refresh_token_hash == digest, AuthSession.kind == "native"
             )
@@ -441,7 +440,7 @@ async def refresh_native(ctx: Ctx, refresh_token: str, meta: RequestMeta) -> Sig
     ).scalar_one_or_none()
     if session is None:
         replayed = (
-            await ctx.db.execute(
+            ctx.db.execute(
                 select(AuthSession).where(AuthSession.previous_refresh_token_hash == digest)
             )
         ).scalar_one_or_none()
@@ -451,10 +450,10 @@ async def refresh_native(ctx: Ctx, refresh_token: str, meta: RequestMeta) -> Sig
                 # a lost race, not a stolen token.
                 raise expired
             replayed.revoked_at = ctx.now
-            await ctx.db.commit()
+            ctx.db.commit()
             log.warning("refresh_token_replay", session_id=replayed.id, user_id=replayed.user_id)
         raise expired
-    user = await ctx.db.get(AuthUser, session.user_id)
+    user = ctx.db.get(AuthUser, session.user_id)
     if session.revoked_at is not None or session.expires_at <= ctx.now:
         raise expired
     if user is None or user.deleted_at is not None:
@@ -465,7 +464,7 @@ async def refresh_native(ctx: Ctx, refresh_token: str, meta: RequestMeta) -> Sig
     # exactly one rotates it; the rest lose here and get a plain 401 (not a replay revocation).
     try:
         claimed = (
-            await ctx.db.execute(
+            ctx.db.execute(
                 update(AuthSession)
                 .where(AuthSession.id == session.id, AuthSession.refresh_token_hash == digest)
                 .values(
@@ -480,25 +479,25 @@ async def refresh_native(ctx: Ctx, refresh_token: str, meta: RequestMeta) -> Sig
             )
         ).first()
     except OperationalError:  # SQLite refuses the write when a concurrent rotation committed first
-        await ctx.db.rollback()
+        ctx.db.rollback()
         raise expired from None
     if claimed is None:
         raise expired
-    await ctx.db.refresh(session)
+    ctx.db.refresh(session)
     return SignedIn(user, session, new_token, "native")
 
 
 # --- flows ----------------------------------------------------------------------------------
 
 
-async def notify_new_sign_in(ctx: Ctx, signed_in: SignedIn, meta: RequestMeta) -> None:
+def notify_new_sign_in(ctx: SyncCtx, signed_in: SignedIn, meta: RequestMeta) -> None:
     user = signed_in.user
     # Pushed to the account's other devices (M18); the email is the instance's choice.
     data = {"session_id": signed_in.session.id, "user_agent": meta.user_agent}
     events.publish(ctx, "auth.session.created", data, user_id=user.id)
     if not ctx.settings.notify_new_sign_in:
         return
-    await _send_later(
+    _send_later(
         ctx,
         user.email,
         "new_sign_in",
@@ -513,23 +512,23 @@ async def notify_new_sign_in(ctx: Ctx, signed_in: SignedIn, meta: RequestMeta) -
     )
 
 
-async def verify_email_code(
-    ctx: Ctx, email: str, code: str, client: Client, meta: RequestMeta
+def verify_email_code(
+    ctx: SyncCtx, email: str, code: str, client: Client, meta: RequestMeta
 ) -> tuple[SignedIn | None, str | None]:
     """§4.1 step 2: (signed_in, None) for an existing account, (None, token) for a new one."""
-    challenge = await _check_code(ctx, email=email, purpose="continue", code=code)
-    user = await user_by_email(ctx.db, email)
+    challenge = _check_code(ctx, email=email, purpose="continue", code=code)
+    user = user_by_email(ctx.db, email)
     if user is not None:
         challenge.verified_at = challenge.consumed_at = ctx.now
         if user.email_verified_at is None:
             user.email_verified_at = ctx.now
-        signed_in = await create_session(ctx, user, client, meta)
-        await notify_new_sign_in(ctx, signed_in, meta)
+        signed_in = create_session(ctx, user, client, meta)
+        notify_new_sign_in(ctx, signed_in, meta)
         return signed_in, None
     return None, _issue_verified_token(ctx, challenge, crypto.REGISTRATION_PREFIX)
 
 
-def _issue_verified_token(ctx: Ctx, challenge: AuthEmailChallenge, prefix: str) -> str:
+def _issue_verified_token(ctx: SyncCtx, challenge: AuthEmailChallenge, prefix: str) -> str:
     """Marks a checked code as verified and returns the token that carries it to the next step.
 
     The code is spent once here, so whatever the next step rejects (a weak password, a missing
@@ -541,11 +540,11 @@ def _issue_verified_token(ctx: Ctx, challenge: AuthEmailChallenge, prefix: str) 
     return token
 
 
-async def _verified_challenge(
-    ctx: Ctx, token: str, purpose: ChallengePurpose, expired_code: str
+def _verified_challenge(
+    ctx: SyncCtx, token: str, purpose: ChallengePurpose, expired_code: str
 ) -> AuthEmailChallenge:
     challenge = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(AuthEmailChallenge).where(
                 AuthEmailChallenge.verification_token_hash == crypto.hash_token(token),
                 AuthEmailChallenge.purpose == purpose,
@@ -562,6 +561,41 @@ async def _verified_challenge(
     return challenge
 
 
+def _create_user(
+    ctx: SyncCtx, *, email: str, display_name: str, avatar_url: str | None = None
+) -> AuthUser:
+    """A user without a password (signing up with Google)."""
+    _check_new_user(ctx, email, None)
+    return _insert_user(
+        ctx, email=email, display_name=display_name, password_hash=None, avatar_url=avatar_url
+    )
+
+
+def _registration_challenge(
+    ctx: SyncCtx, registration_token: str, password: str | None
+) -> AuthEmailChallenge:
+    challenge = _verified_challenge(
+        ctx, registration_token, "continue", "auth.registration_expired"
+    )
+    _check_new_user(ctx, challenge.email, password)
+    return challenge
+
+
+def _register(
+    ctx: SyncCtx,
+    challenge: AuthEmailChallenge,
+    display_name: str,
+    password_hash: str | None,
+    client: Client,
+    meta: RequestMeta,
+) -> SignedIn:
+    user = _insert_user(
+        ctx, email=challenge.email, display_name=display_name, password_hash=password_hash
+    )
+    challenge.consumed_at = ctx.now
+    return create_session(ctx, user, client, meta)
+
+
 async def complete_registration(
     ctx: Ctx,
     registration_token: str,
@@ -570,40 +604,43 @@ async def complete_registration(
     client: Client,
     meta: RequestMeta,
 ) -> SignedIn:
-    challenge = await _verified_challenge(
-        ctx, registration_token, "continue", "auth.registration_expired"
-    )
-    user = await _create_user(
-        ctx, email=challenge.email, display_name=display_name, password=password
-    )
-    challenge.consumed_at = ctx.now
-    return await create_session(ctx, user, client, meta)
+    challenge = await ctx.run(_registration_challenge, registration_token, password)
+    password_hash = await crypto.hash_password(password) if password is not None else None
+    return await ctx.run(_register, challenge, display_name, password_hash, client, meta)
+
+
+def _login_lookup(ctx: SyncCtx, email: str, meta: RequestMeta) -> AuthUser | None:
+    s, db = ctx.settings, ctx.db
+    count, window = LOGIN_PER_EMAIL
+    ratelimit.hit(db, s, ctx.now, "login_email", email, limit=count, window=window)
+    if meta.ip:
+        count, window = LOGIN_PER_IP
+        ratelimit.hit(
+            db, s, ctx.now, "login_ip", ratelimit.network(meta.ip), limit=count, window=window
+        )
+    return user_by_email(db, email)
+
+
+def _login_session(ctx: SyncCtx, user: AuthUser, client: Client, meta: RequestMeta) -> SignedIn:
+    signed_in = create_session(ctx, user, client, meta)
+    notify_new_sign_in(ctx, signed_in, meta)
+    return signed_in
 
 
 async def login_with_password(
     ctx: Ctx, email: str, password: str, client: Client, meta: RequestMeta
 ) -> SignedIn:
-    s, db = ctx.settings, ctx.db
-    count, window = LOGIN_PER_EMAIL
-    await ratelimit.hit(db, s, ctx.now, "login_email", email, limit=count, window=window)
-    if meta.ip:
-        count, window = LOGIN_PER_IP
-        await ratelimit.hit(
-            db, s, ctx.now, "login_ip", ratelimit.network(meta.ip), limit=count, window=window
-        )
-    user = await user_by_email(db, email)
+    user = await ctx.run(_login_lookup, email, meta)
     ok = await crypto.verify_password(password, user.password_hash if user else None)
     if not ok or user is None or user.password_hash is None:
         raise AppError("auth.invalid_credentials", 401)
     if crypto.needs_rehash(user.password_hash):
         user.password_hash = await crypto.hash_password(password)
-    signed_in = await create_session(ctx, user, client, meta)
-    await notify_new_sign_in(ctx, signed_in, meta)
-    return signed_in
+    return await ctx.run(_login_session, user, client, meta)
 
 
-async def _after_password_change(ctx: Ctx, user: AuthUser) -> None:
-    await _send_later(
+def _after_password_change(ctx: SyncCtx, user: AuthUser) -> None:
+    _send_later(
         ctx,
         user.email,
         "password_changed",
@@ -615,55 +652,67 @@ async def _after_password_change(ctx: Ctx, user: AuthUser) -> None:
     )
 
 
-async def verify_reset_code(ctx: Ctx, email: str, code: str) -> str:
+def verify_reset_code(ctx: SyncCtx, email: str, code: str) -> str:
     """§4.4 step 2: a correct code becomes a reset token for choosing the new password."""
-    challenge = await _check_code(ctx, email=email, purpose="reset_password", code=code)
-    if await user_by_email(ctx.db, email) is None:
+    challenge = _check_code(ctx, email=email, purpose="reset_password", code=code)
+    if user_by_email(ctx.db, email) is None:
         # The account went away after the code was sent: indistinguishable from a bad code.
         challenge.consumed_at = ctx.now
-        await ctx.db.commit()
+        ctx.db.commit()
         raise AppError("auth.invalid_code", 400)
     return _issue_verified_token(ctx, challenge, crypto.RESET_PREFIX)
+
+
+def _reset_challenge(ctx: SyncCtx, reset_token: str, new_password: str) -> AuthUser:
+    challenge = _verified_challenge(ctx, reset_token, "reset_password", "auth.reset_expired")
+    user = user_by_email(ctx.db, challenge.email)
+    if user is None:
+        raise AppError("auth.reset_expired", 400)
+    crypto.validate_password(new_password, user.email)
+    challenge.consumed_at = ctx.now
+    return user
+
+
+def _reset(
+    ctx: SyncCtx, user: AuthUser, password_hash: str, client: Client, meta: RequestMeta
+) -> SignedIn:
+    user.password_hash = password_hash
+    if user.email_verified_at is None:
+        user.email_verified_at = ctx.now
+    # Whoever knew the old password may have left a token behind: everything goes.
+    revoke_all_for_user(ctx.db, user.id, ctx.now)
+    _after_password_change(ctx, user)
+    return create_session(ctx, user, client, meta)
 
 
 async def reset_password(
     ctx: Ctx, reset_token: str, new_password: str, client: Client, meta: RequestMeta
 ) -> SignedIn:
-    challenge = await _verified_challenge(ctx, reset_token, "reset_password", "auth.reset_expired")
-    user = await user_by_email(ctx.db, challenge.email)
-    if user is None:
-        raise AppError("auth.reset_expired", 400)
-    crypto.validate_password(new_password, user.email)
-    challenge.consumed_at = ctx.now
-    user.password_hash = await crypto.hash_password(new_password)
-    if user.email_verified_at is None:
-        user.email_verified_at = ctx.now
-    # Whoever knew the old password may have left a token behind: everything goes.
-    await revoke_all_for_user(ctx.db, user.id, ctx.now)
-    await _after_password_change(ctx, user)
-    return await create_session(ctx, user, client, meta)
+    user = await ctx.run(_reset_challenge, reset_token, new_password)
+    password_hash = await crypto.hash_password(new_password)
+    return await ctx.run(_reset, user, password_hash, client, meta)
 
 
-async def login_with_google(
-    ctx: Ctx, claims: GoogleClaims, client: Client, meta: RequestMeta
+def login_with_google(
+    ctx: SyncCtx, claims: GoogleClaims, client: Client, meta: RequestMeta
 ) -> SignedIn:
     """§4.3: by identity subject, else by verified email (auto-link), else a new account."""
     db = ctx.db
     identity = (
-        await db.execute(
+        db.execute(
             select(AuthIdentity).where(
                 AuthIdentity.provider == "google", AuthIdentity.subject == claims.subject
             )
         )
     ).scalar_one_or_none()
-    user = await db.get(AuthUser, identity.user_id) if identity else None
+    user = db.get(AuthUser, identity.user_id) if identity else None
     if user is not None and user.deleted_at is not None:
         # The Google account belongs to a deleted user: never fall through to provisioning.
         raise AppError("auth.invalid_credentials", 401)
     if user is None:
-        user = await user_by_email(db, claims.email)
+        user = user_by_email(db, claims.email)
         if user is None:
-            user = await _create_user(
+            user = _create_user(
                 ctx,
                 email=claims.email,
                 display_name=claims.name or claims.email.split("@")[0],
@@ -683,21 +732,21 @@ async def login_with_google(
             user.email_verified_at = ctx.now  # Google verified this address
     elif identity is not None:
         identity.email = claims.email  # the Google account's address may have changed
-    signed_in = await create_session(ctx, user, client, meta)
-    await notify_new_sign_in(ctx, signed_in, meta)
+    signed_in = create_session(ctx, user, client, meta)
+    notify_new_sign_in(ctx, signed_in, meta)
     return signed_in
 
 
-async def logout(ctx: Ctx) -> None:
+def logout(ctx: SyncCtx) -> None:
     if ctx.auth and ctx.auth.session_id:
-        await ctx.db.execute(
+        ctx.db.execute(
             update(AuthSession)
             .where(AuthSession.id == ctx.auth.session_id, AuthSession.revoked_at.is_(None))
             .values(revoked_at=ctx.now)
         )
 
 
-async def require_recent_auth(ctx: Ctx) -> None:
+def require_recent_auth(ctx: AnyCtx) -> None:
     """Sensitive account actions need this session to have proved who is using it in the last
     10 minutes: by signing in, or with one of the `reauth_*` checks below (M01 §4.5).
 
@@ -709,7 +758,7 @@ async def require_recent_auth(ctx: Ctx) -> None:
         raise AppError("auth.reauth_required", 403)
 
 
-def reauth_remaining(ctx: Ctx) -> int:
+def reauth_remaining(ctx: AnyCtx) -> int:
     """Seconds left before sensitive actions ask the user to confirm it's them again (0 = now)."""
     verified = ctx.auth.verified_at if ctx.auth else None
     if verified is None:
@@ -717,52 +766,52 @@ def reauth_remaining(ctx: Ctx) -> int:
     return max(0, math.floor((verified + REAUTH_WINDOW - ctx.now).total_seconds()))
 
 
-def current_session_id(ctx: Ctx) -> str:
+def current_session_id(ctx: AnyCtx) -> str:
     # Personal access tokens have no session to verify; they cannot reach these anyway.
     if ctx.auth is None or ctx.auth.session_id is None:
         raise AppError("auth.reauth_required", 403)
     return ctx.auth.session_id
 
 
-async def mark_verified(ctx: Ctx, session_id: str) -> None:
-    await ctx.db.execute(
+def mark_verified(ctx: SyncCtx, session_id: str) -> None:
+    ctx.db.execute(
         update(AuthSession).where(AuthSession.id == session_id).values(verified_at=ctx.now)
+    )
+
+
+def _reauth_password_limit(ctx: SyncCtx, user_id: str) -> None:
+    count, window = REAUTH_PASSWORD_PER_USER
+    ratelimit.hit(
+        ctx.db, ctx.settings, ctx.now, "reauth_password_user", user_id, limit=count, window=window
     )
 
 
 async def reauth_with_password(ctx: Ctx, password: str) -> None:
     user = require_user(ctx)
     session_id = current_session_id(ctx)
-    count, window = REAUTH_PASSWORD_PER_USER
-    await ratelimit.hit(
-        ctx.db, ctx.settings, ctx.now, "reauth_password_user", user.id, limit=count, window=window
-    )
+    await ctx.run(_reauth_password_limit, user.id)
     if not await crypto.verify_password(password, user.password_hash):
         raise AppError("auth.wrong_password", 400)
-    await mark_verified(ctx, session_id)
+    await ctx.run(mark_verified, session_id)
 
 
-async def reauth_email_start(ctx: Ctx) -> EmailStartResult:
+def reauth_email_start(ctx: SyncCtx) -> EmailStartResult:
     """Emails a code to the account's own address; works for every account."""
     user = require_user(ctx)
     current_session_id(ctx)
     meta = RequestMeta(ip=None, user_agent=None)
-    return await start_challenge(
-        ctx, email=user.email, purpose="reauth", meta=meta, user_id=user.id
-    )
+    return start_challenge(ctx, email=user.email, purpose="reauth", meta=meta, user_id=user.id)
 
 
-async def reauth_email_verify(ctx: Ctx, code: str) -> None:
+def reauth_email_verify(ctx: SyncCtx, code: str) -> None:
     user = require_user(ctx)
     session_id = current_session_id(ctx)
-    challenge = await _check_code(
-        ctx, email=user.email, purpose="reauth", code=code, user_id=user.id
-    )
+    challenge = _check_code(ctx, email=user.email, purpose="reauth", code=code, user_id=user.id)
     challenge.verified_at = challenge.consumed_at = ctx.now
-    await mark_verified(ctx, session_id)
+    mark_verified(ctx, session_id)
 
 
-async def reauth_with_google(ctx: Ctx, claims: GoogleClaims) -> None:
+def reauth_with_google(ctx: SyncCtx, claims: GoogleClaims) -> None:
     """The Google account must be the one linked to this user, not just any signed-in one."""
     user = require_user(ctx)
     session_id = current_session_id(ctx)
@@ -772,7 +821,7 @@ async def reauth_with_google(ctx: Ctx, claims: GoogleClaims) -> None:
     ):
         raise AppError("auth.google_invalid_token", 401)
     linked = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(AuthIdentity.id).where(
                 AuthIdentity.user_id == user.id,
                 AuthIdentity.provider == "google",
@@ -782,11 +831,11 @@ async def reauth_with_google(ctx: Ctx, claims: GoogleClaims) -> None:
     ).scalar_one_or_none()
     if linked is None:
         raise AppError("auth.identity_mismatch", 403)
-    await mark_verified(ctx, session_id)
+    mark_verified(ctx, session_id)
 
 
-async def revoke_tokens(db: AsyncSession, user_id: str, now: datetime) -> None:
-    await db.execute(
+def revoke_tokens(db: Session, user_id: str, now: datetime) -> None:
+    db.execute(
         update(AuthPersonalAccessToken)
         .where(
             AuthPersonalAccessToken.user_id == user_id,
@@ -799,17 +848,21 @@ async def revoke_tokens(db: AsyncSession, user_id: str, now: datetime) -> None:
 # --- account management (capabilities) ------------------------------------------------------
 
 
+def _replace_avatar(ctx: SyncCtx, user: AuthUser, new_url: str) -> UserOut:
+    avatar.discard_after_commit(ctx, user.avatar_url)
+    user.avatar_url = new_url
+    ctx.db.flush()
+    return user_out(ctx.db, user)
+
+
 async def upload_avatar(ctx: Ctx, raw: bytes) -> UserOut:
     user = require_user(ctx)
     new_url = await avatar.store(ctx, user.id, raw)
-    avatar.discard_after_commit(ctx, user.avatar_url)
-    user.avatar_url = new_url
-    await ctx.db.flush()
-    return await user_out(ctx.db, user)
+    return await ctx.run(_replace_avatar, user, new_url)
 
 
-async def update_profile(
-    ctx: Ctx, display_name: str | None, avatar_url: str | None, *, set_avatar: bool
+def update_profile(
+    ctx: SyncCtx, display_name: str | None, avatar_url: str | None, *, set_avatar: bool
 ) -> UserOut:
     user = require_user(ctx)
     if display_name is not None:
@@ -817,8 +870,8 @@ async def update_profile(
     if set_avatar and avatar_url != user.avatar_url:
         avatar.discard_after_commit(ctx, user.avatar_url)
         user.avatar_url = avatar_url
-    await ctx.db.flush()
-    return await user_out(ctx.db, user)
+    ctx.db.flush()
+    return user_out(ctx.db, user)
 
 
 def set_locale_cache(ctx: AnyCtx, locale: str | None) -> None:
@@ -832,59 +885,62 @@ def require_user(ctx: AnyCtx) -> AuthUser:
     return ctx.user
 
 
+def _password_change_limit(ctx: SyncCtx, user_id: str) -> None:
+    ratelimit.hit(
+        ctx.db,
+        ctx.settings,
+        ctx.now,
+        "password_change_user",
+        user_id,
+        limit=10,
+        window=timedelta(minutes=15),
+    )
+
+
+def _password_changed(ctx: SyncCtx, user: AuthUser) -> UserOut:
+    revoke_sessions(ctx.db, user.id, ctx.now, except_id=ctx.auth.session_id if ctx.auth else None)
+    revoke_tokens(ctx.db, user.id, ctx.now)
+    _after_password_change(ctx, user)
+    ctx.db.flush()
+    return user_out(ctx.db, user)
+
+
 async def change_password(ctx: Ctx, current_password: str | None, new_password: str) -> UserOut:
     user = require_user(ctx)
-    s = ctx.settings
     if user.password_hash is not None:
-        await ratelimit.hit(
-            ctx.db,
-            s,
-            ctx.now,
-            "password_change_user",
-            user.id,
-            limit=10,
-            window=timedelta(minutes=15),
-        )
+        await ctx.run(_password_change_limit, user.id)
         if current_password is None or not await crypto.verify_password(
             current_password, user.password_hash
         ):
             raise AppError("auth.invalid_credentials", 401)
     else:
-        await require_recent_auth(ctx)
+        require_recent_auth(ctx)
     crypto.validate_password(new_password, user.email)
     user.password_hash = await crypto.hash_password(new_password)
-    await revoke_sessions(
-        ctx.db, user.id, ctx.now, except_id=ctx.auth.session_id if ctx.auth else None
-    )
-    await revoke_tokens(ctx.db, user.id, ctx.now)
-    await _after_password_change(ctx, user)
-    await ctx.db.flush()
-    return await user_out(ctx.db, user)
+    return await ctx.run(_password_changed, user)
 
 
-async def change_email_start(ctx: Ctx, new_email: str, meta: RequestMeta) -> EmailStartResult:
+def change_email_start(ctx: SyncCtx, new_email: str, meta: RequestMeta) -> EmailStartResult:
     user = require_user(ctx)
-    await require_recent_auth(ctx)
+    require_recent_auth(ctx)
     if new_email == user.email:
         raise AppError("auth.email_in_use", 409)
-    if await user_by_email(ctx.db, new_email) is not None:
+    if user_by_email(ctx.db, new_email) is not None:
         raise AppError("auth.email_in_use", 409)
     # Capabilities carry no client IP, so cap the signed-in user instead: otherwise one account
     # could mail arbitrarily many different addresses.
     count, window = CHANGE_EMAIL_PER_USER
-    await ratelimit.hit(
+    ratelimit.hit(
         ctx.db, ctx.settings, ctx.now, "change_email_user", user.id, limit=count, window=window
     )
-    return await start_challenge(
-        ctx, email=new_email, purpose="change_email", meta=meta, user_id=user.id
-    )
+    return start_challenge(ctx, email=new_email, purpose="change_email", meta=meta, user_id=user.id)
 
 
-async def change_email_confirm(ctx: Ctx, code: str) -> UserOut:
+def change_email_confirm(ctx: SyncCtx, code: str) -> UserOut:
     user = require_user(ctx)
     pending = (
         (
-            await ctx.db.execute(
+            ctx.db.execute(
                 select(AuthEmailChallenge)
                 .where(
                     AuthEmailChallenge.user_id == user.id,
@@ -900,36 +956,34 @@ async def change_email_confirm(ctx: Ctx, code: str) -> UserOut:
     )
     if pending is None:
         raise AppError("auth.invalid_code", 400)
-    challenge = await _check_code(
+    challenge = _check_code(
         ctx, email=pending.email, purpose="change_email", code=code, user_id=user.id
     )
-    if await user_by_email(ctx.db, challenge.email) is not None:
+    if user_by_email(ctx.db, challenge.email) is not None:
         raise AppError("auth.email_in_use", 409)
     challenge.verified_at = challenge.consumed_at = ctx.now
     old_email = user.email
     user.email = challenge.email
     user.email_verified_at = ctx.now
-    await revoke_sessions(
-        ctx.db, user.id, ctx.now, except_id=ctx.auth.session_id if ctx.auth else None
-    )
+    revoke_sessions(ctx.db, user.id, ctx.now, except_id=ctx.auth.session_id if ctx.auth else None)
     # The old address is the one place the real owner still hears about a takeover.
-    await _send_later(
+    _send_later(
         ctx,
         old_email,
         "email_changed",
         user.locale or ctx.locale,
         {"name": user.display_name, "new_email": user.email},
     )
-    await ctx.db.flush()
-    return await user_out(ctx.db, user)
+    ctx.db.flush()
+    return user_out(ctx.db, user)
 
 
-async def link_google(ctx: Ctx, claims: GoogleClaims) -> UserOut:
+def link_google(ctx: SyncCtx, claims: GoogleClaims) -> UserOut:
     user = require_user(ctx)
     # A new sign-in method is a way back into the account (and into `reauth_with_google`).
-    await require_recent_auth(ctx)
+    require_recent_auth(ctx)
     identity = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(AuthIdentity).where(
                 AuthIdentity.provider == "google", AuthIdentity.subject == claims.subject
             )
@@ -949,16 +1003,16 @@ async def link_google(ctx: Ctx, claims: GoogleClaims) -> UserOut:
         )
     if user.avatar_url is None and claims.picture:
         user.avatar_url = claims.picture
-    await ctx.db.flush()
-    return await user_out(ctx.db, user)
+    ctx.db.flush()
+    return user_out(ctx.db, user)
 
 
-async def unlink_google(ctx: Ctx) -> UserOut:
+def unlink_google(ctx: SyncCtx) -> UserOut:
     """Always allowed: the email code is a login method that cannot be removed."""
     user = require_user(ctx)
     identities = (
         (
-            await ctx.db.execute(
+            ctx.db.execute(
                 select(AuthIdentity).where(
                     AuthIdentity.user_id == user.id, AuthIdentity.provider == "google"
                 )
@@ -968,16 +1022,16 @@ async def unlink_google(ctx: Ctx) -> UserOut:
         .all()
     )
     for identity in identities:
-        await ctx.db.delete(identity)
-    await ctx.db.flush()
-    return await user_out(ctx.db, user)
+        ctx.db.delete(identity)
+    ctx.db.flush()
+    return user_out(ctx.db, user)
 
 
-async def list_sessions(ctx: Ctx) -> list[SessionOut]:
+def list_sessions(ctx: SyncCtx) -> list[SessionOut]:
     user = require_user(ctx)
     rows = (
         (
-            await ctx.db.execute(
+            ctx.db.execute(
                 select(AuthSession)
                 .where(
                     AuthSession.user_id == user.id,
@@ -1006,20 +1060,18 @@ async def list_sessions(ctx: Ctx) -> list[SessionOut]:
     ]
 
 
-async def revoke_session(ctx: Ctx, session_id: str) -> None:
+def revoke_session(ctx: SyncCtx, session_id: str) -> None:
     user = require_user(ctx)
-    session = await ctx.db.get(AuthSession, session_id)
+    session = ctx.db.get(AuthSession, session_id)
     if session is None or session.user_id != user.id:
         raise not_found("session", session_id)
     if session.revoked_at is None:
         session.revoked_at = ctx.now
 
 
-async def revoke_other_sessions(ctx: Ctx) -> None:
+def revoke_other_sessions(ctx: SyncCtx) -> None:
     user = require_user(ctx)
-    await revoke_sessions(
-        ctx.db, user.id, ctx.now, except_id=ctx.auth.session_id if ctx.auth else None
-    )
+    revoke_sessions(ctx.db, user.id, ctx.now, except_id=ctx.auth.session_id if ctx.auth else None)
 
 
 def _token_out(row: AuthPersonalAccessToken) -> TokenOut:
@@ -1036,11 +1088,11 @@ def _token_out(row: AuthPersonalAccessToken) -> TokenOut:
     )
 
 
-async def list_tokens(ctx: Ctx) -> list[TokenOut]:
+def list_tokens(ctx: SyncCtx) -> list[TokenOut]:
     user = require_user(ctx)
     rows = (
         (
-            await ctx.db.execute(
+            ctx.db.execute(
                 select(AuthPersonalAccessToken)
                 .where(
                     AuthPersonalAccessToken.user_id == user.id,
@@ -1055,9 +1107,9 @@ async def list_tokens(ctx: Ctx) -> list[TokenOut]:
     return [_token_out(r) for r in rows]
 
 
-async def token_name(ctx: Ctx, token_id: str) -> str | None:
+def token_name(ctx: SyncCtx, token_id: str) -> str | None:
     """The name the user gave one of their tokens (revoked ones included)."""
-    return await ctx.db.scalar(
+    return ctx.db.scalar(
         select(AuthPersonalAccessToken.name).where(
             AuthPersonalAccessToken.id == token_id,
             AuthPersonalAccessToken.user_id == ctx.user_id,
@@ -1065,15 +1117,15 @@ async def token_name(ctx: Ctx, token_id: str) -> str | None:
     )
 
 
-async def create_token(
-    ctx: Ctx,
+def create_token(
+    ctx: SyncCtx,
     name: str,
     scopes: list[TokenScope],
     expires_in_days: int | None,
 ) -> TokenCreated:
     user = require_user(ctx)
     # A token outlives the session that made it: a stolen cookie must not be able to mint one.
-    await require_recent_auth(ctx)
+    require_recent_auth(ctx)
     plaintext = crypto.new_token(crypto.PAT_PREFIX)
     # `write` implies `read`; store the canonical set.
     canonical: list[TokenScope] = ["read", "write"] if "write" in scopes else ["read"]
@@ -1087,13 +1139,13 @@ async def create_token(
         created_at=ctx.now,
     )
     ctx.db.add(row)
-    await ctx.db.flush()
+    ctx.db.flush()
     return TokenCreated(**_token_out(row).model_dump(), token=plaintext)
 
 
-async def revoke_token(ctx: Ctx, token_id: str) -> None:
+def revoke_token(ctx: SyncCtx, token_id: str) -> None:
     user = require_user(ctx)
-    row = await ctx.db.get(AuthPersonalAccessToken, token_id)
+    row = ctx.db.get(AuthPersonalAccessToken, token_id)
     if row is None or row.user_id != user.id:
         raise not_found("token", token_id)
     if row.revoked_at is None:

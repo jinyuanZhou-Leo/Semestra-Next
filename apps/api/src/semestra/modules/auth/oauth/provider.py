@@ -211,8 +211,8 @@ class Provider:
         """Counts a document fetch against the requesting address (a /64 for IPv6)."""
         async with self._db() as db:
             try:
-                await ratelimit.hit(
-                    db,
+                await db.run_sync(
+                    ratelimit.hit,
                     self.settings,
                     self._now(),
                     "oauth_client_document",
