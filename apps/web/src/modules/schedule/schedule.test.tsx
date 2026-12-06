@@ -480,13 +480,15 @@ test('a to-do in the calendar is checked off in place, dragged to another day an
 test('the week number beside the days is the term week of the first day shown, west of UTC too', async () => {
   // FullCalendar passes the local midnight of the first day shown; read in UTC it would be the
   // next day, and as a UTC marker the day before in Toronto (the previous term week).
-  const tz = process.env.TZ
-  process.env.TZ = 'America/Toronto'
+  // `vi.unstubAllEnvs` removes TZ again where it was not set: putting back `undefined` would set
+  // it to the string "undefined", which Node reads as UTC, and the later tests' times would be
+  // read in another zone than the formatters already built (the week grid shifted 5 hours).
+  vi.stubEnv('TZ', 'America/Toronto')
   try {
     await openCalendar()
     expect(calendar.props?.weekNumberHeaderContent({ date: new Date(2026, 0, 11) })).toBe('Week 2')
   } finally {
-    process.env.TZ = tz
+    vi.unstubAllEnvs()
   }
 })
 
