@@ -363,7 +363,7 @@ async def _rebuild_if_model_changed(ctx: JobCtx, space: str, dim: int) -> None:
     """The user changed their embedding model while this document was embedded: the rebuild that
     the change started skipped it (it was not active yet), so it is rebuilt now."""
     try:
-        kind, model = await ai.embedding_model(ctx)
+        kind, model = await ctx.run(ai.embedding_model)
     except AppError:
         return  # no model any more: nothing to rebuild with
     if fingerprint(kind, model, dim) == space:
@@ -418,7 +418,7 @@ async def _ocr(
     if not needed or kind not in ("pdf", "image"):
         await _skip_ocr(ctx)
         return None, 0, done
-    config = await ai.load_config(ctx)
+    config = await ctx.run(ai.load_config)
     local = ai.local_ocr.choice(ctx.settings, config)
 
     if local is None and ai.resolve(ctx.settings, config, "ocr", with_key=False) is None:
@@ -434,7 +434,7 @@ async def _ocr(
             return None, len(needed), done
     else:
         await ctx.skip_stage("ocr_model")
-    resolved = None if local is not None else await ai.resolve_provider(ctx, "ocr")
+    resolved = None if local is not None else await ctx.run(ai.resolve_provider, "ocr")
     if resolved is not None:
         engine = f"{resolved.endpoint.kind}:{resolved.model}"
     else:
@@ -616,9 +616,9 @@ async def _embed(ctx: JobCtx, work: _Work, chunks: Sequence[FilesChunk]) -> tupl
     embedding model, or if it fails, the document is still searchable by keyword and a later
     reindex adds the vectors."""
     store = get_vector_store()
-    if not chunks or not await ai.available(ctx, "embedding"):
+    if not chunks or not await ctx.run(ai.available, "embedding"):
         # A local model still to download: fetched in its own job, which then adds the vectors.
-        await ai.local_jobs.prepare_embedding(ctx)
+        await ctx.run(ai.local_jobs.prepare_embedding)
         await ctx.skip_stage("embedding")
         return None
     async with ctx.state.session_factory() as db:
@@ -690,7 +690,7 @@ async def _reusable(
         return None
     dim = len(next(iter(found.values())))
     try:
-        kind, model = await ai.embedding_model(ctx)
+        kind, model = await ctx.run(ai.embedding_model)
     except AppError:
         return None  # the model is told apart by embedding: `_embed` finds out
     if fingerprint(kind, model, dim) != space:
@@ -783,13 +783,13 @@ async def reindex_vectors(ctx: JobCtx, *, retry: bool = False) -> int:
     while this runs, it starts over in the new space. Old spaces are dropped once empty.
     `retry` (the periodic retry) leaves out documents that already failed VECTOR_RETRIES times."""
     store = get_vector_store()
-    if not await ai.available(ctx, "embedding"):
+    if not await ctx.run(ai.available, "embedding"):
         # A local model is fetched only once there is something to embed with it.
         has_text = await ctx.db.scalar(
             select(FilesChunk.id).where(FilesChunk.user_id == ctx.user_id).limit(1)
         )
         if has_text is not None:
-            await ai.local_jobs.prepare_embedding(ctx)
+            await ctx.run(ai.local_jobs.prepare_embedding)
         await ctx.skip_stage("embedding")
         return 0
     async with ctx.state.session_factory() as db:

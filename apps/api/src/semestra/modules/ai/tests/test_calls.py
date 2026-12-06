@@ -108,7 +108,7 @@ async def usage_rows(app: FastAPI) -> list[AiUsageEvent]:
 
 async def test_not_configured_until_a_provider_exists(ai: Ai):
     async with ai.ctx() as ctx:
-        assert await m06.available(ctx, "chat") is False
+        assert await ctx.run(m06.available, "chat") is False
         with pytest.raises(AppError) as exc:
             await m06.complete(ctx, "chat", [Message.user("hi")], source_module="test")
     assert (exc.value.code, exc.value.params) == ("ai.not_configured", {"purpose": "chat"})

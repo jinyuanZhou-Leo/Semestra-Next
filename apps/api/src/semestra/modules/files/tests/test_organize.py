@@ -170,7 +170,7 @@ async def test_at_the_monthly_ai_limit_loose_files_stay(fx: Fx, monkeypatch: pyt
     with respx.mock(assert_all_called=False) as mock:
         route = await sorting_model(fx.client, mock, monkeypatch)
 
-        async def paused(ctx: Any) -> bool:
+        def paused(ctx: Any) -> bool:
             return True
 
         monkeypatch.setattr(usage_limit, "paused", paused)

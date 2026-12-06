@@ -354,10 +354,10 @@ class FakeAi:
 def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
     fake = FakeAi()
 
-    async def available(ctx: Any, purpose: str) -> bool:
+    def available(ctx: Any, purpose: str) -> bool:
         return purpose in fake.enabled
 
-    async def resolve_provider(ctx: Any, purpose: str) -> Any:
+    def resolve_provider(ctx: Any, purpose: str) -> Any:
         return SimpleNamespace(endpoint=SimpleNamespace(kind="fake"), model=fake.model)
 
     async def complete(ctx: Any, purpose: str, messages: Any, **kwargs: Any) -> ai.Completion:
@@ -379,7 +379,7 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
         fake.ocr_requests.append((messages, kwargs))
         return await complete(ctx, "ocr", messages, **kwargs)
 
-    async def embedding_model(ctx: Any) -> tuple[str, str]:
+    def embedding_model(ctx: Any) -> tuple[str, str]:
         return "fake", fake.model
 
     async def embed(
@@ -405,10 +405,10 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
             fake.after_embed(fake)
         return result
 
-    async def paused(ctx: Any) -> bool:
+    def paused(ctx: Any) -> bool:
         return fake.paused
 
-    async def stops(ctx: Any, purpose: str) -> bool:
+    def stops(ctx: Any, purpose: str) -> bool:
         return fake.paused and purpose in fake.enabled
 
     def limited(ctx: Any, config: Any, purpose: str) -> bool:

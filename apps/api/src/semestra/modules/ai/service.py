@@ -10,7 +10,8 @@ import anyio.to_thread
 import httpx
 from sqlalchemy import ColumnElement, and_, case, func, or_, select
 
-from semestra.core.context import Ctx
+from semestra.core.config import Settings
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.core.http import safe_client
@@ -22,6 +23,7 @@ from semestra.modules.ai.adapters.base import Endpoint, ModelInfo
 from semestra.modules.ai.llm import PURPOSE_NEEDS, PURPOSES, Purpose
 from semestra.modules.ai.models import AiModelAssignment, AiProvider, AiUsageEvent
 from semestra.modules.ai.resolve import (
+    AiConfig,
     can_serve,
     endpoint_for,
     instance_endpoint,
@@ -53,6 +55,7 @@ from semestra.modules.ai.schemas import (
     RecommendedModel,
     UsageDay,
     UsageInput,
+    UsageLimit,
     UsageRow,
     UsageSummary,
     UsageTotals,
@@ -81,15 +84,15 @@ def to_schema(row: AiProvider) -> Provider:
     )
 
 
-async def _get_row(ctx: Ctx, provider_id: str) -> AiProvider:
-    row = await ctx.db.get(AiProvider, provider_id)
+def _get_row(ctx: SyncCtx, provider_id: str) -> AiProvider:
+    row = ctx.db.get(AiProvider, provider_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("provider", provider_id)
     return row
 
 
-async def list_providers(ctx: Ctx) -> list[Provider]:
-    rows = await ctx.db.scalars(
+def list_providers(ctx: SyncCtx) -> list[Provider]:
+    rows = ctx.db.scalars(
         select(AiProvider)
         .where(AiProvider.user_id == ctx.user_id)
         .order_by(AiProvider.created_at, AiProvider.id)
@@ -126,10 +129,10 @@ async def _check(ctx: Ctx, ep: Endpoint) -> None:
         raise AppError("ai.provider_check_failed", 400, reason=exc.code) from None
 
 
-async def _effective(ctx: Ctx) -> dict[Purpose, tuple[str | None, str] | None]:
+def _effective(ctx: SyncCtx) -> dict[Purpose, tuple[str | None, str] | None]:
     """Which provider and model each purpose resolves to now, to see what a change affected."""
     out: dict[Purpose, tuple[str | None, str] | None] = {}
-    config = await load_config(ctx)
+    config = load_config(ctx)
     for purpose in PURPOSES:
         local = usage_limit.local_choice(ctx.settings, config, purpose)
         if local is not None:
@@ -140,11 +143,11 @@ async def _effective(ctx: Ctx) -> dict[Purpose, tuple[str | None, str] | None]:
     return out
 
 
-async def _publish_changes(ctx: Ctx, before: dict[Purpose, tuple[str | None, str] | None]) -> None:
+def _publish_changes(ctx: SyncCtx, before: dict[Purpose, tuple[str | None, str] | None]) -> None:
     """`ai.assignment.updated` for every purpose whose effective model changed, so M07 can
     rebuild vectors when the embedding model changes however it changed."""
-    await ctx.db.flush()
-    after = await _effective(ctx)
+    ctx.db.flush()
+    after = _effective(ctx)
     for purpose in PURPOSES:
         if before[purpose] != after[purpose]:
             events.publish(ctx, "ai.assignment.updated", {"purpose": purpose})
@@ -179,19 +182,32 @@ async def create_provider(ctx: Ctx, inp: ProviderCreateInput) -> Provider:
     )
     await _check(ctx, endpoint_for(ctx.settings, row))
     row.last_checked_at = ctx.now
-    before = await _effective(ctx)
+    return await ctx.run(_insert_provider, row)
+
+
+def _insert_provider(ctx: SyncCtx, row: AiProvider) -> Provider:
+    before = _effective(ctx)
     ctx.db.add(row)
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(ctx, "ai.provider.created", {"provider_id": row.id})
-    await _publish_changes(ctx, before)
+    _publish_changes(ctx, before)
     return to_schema(row)
 
 
 async def update_provider(ctx: Ctx, inp: ProviderUpdateInput) -> Provider:
-    row = await _get_row(ctx, inp.id)
+    row, before, recheck = await ctx.run(_apply_provider_update, inp)
+    if recheck:
+        await _check(ctx, endpoint_for(ctx.settings, row))
+    return await ctx.run(_finish_provider_update, row, before, recheck)
+
+
+def _apply_provider_update(
+    ctx: SyncCtx, inp: ProviderUpdateInput
+) -> tuple[AiProvider, dict[Purpose, tuple[str | None, str] | None], bool]:
+    row = _get_row(ctx, inp.id)
     info = catalog.KIND_INFO[row.kind]  # pyright: ignore[reportArgumentType]
     sent = inp.model_fields_set
-    before = await _effective(ctx)
+    before = _effective(ctx)
     recheck = False
     if "display_name" in sent:
         name = (inp.display_name or "").strip()
@@ -219,22 +235,30 @@ async def update_provider(ctx: Ctx, inp: ProviderUpdateInput) -> Provider:
         row.enabled = inp.enabled
     if "max_concurrency" in sent:
         row.max_concurrency = inp.max_concurrency
+    return row, before, recheck
+
+
+def _finish_provider_update(
+    ctx: SyncCtx,
+    row: AiProvider,
+    before: dict[Purpose, tuple[str | None, str] | None],
+    recheck: bool,
+) -> Provider:
     if recheck:
-        await _check(ctx, endpoint_for(ctx.settings, row))
         row.last_checked_at = ctx.now
         row.last_error_code = None
         runtime(ctx.state).forget_provider(row.id)
     row.updated_at = ctx.now
     events.publish(ctx, "ai.provider.updated", {"provider_id": row.id})
-    await _publish_changes(ctx, before)
+    _publish_changes(ctx, before)
     return to_schema(row)
 
 
-async def delete_provider(ctx: Ctx, provider_id: str) -> ProviderDeleted:
-    row = await _get_row(ctx, provider_id)
-    before = await _effective(ctx)
+def delete_provider(ctx: SyncCtx, provider_id: str) -> ProviderDeleted:
+    row = _get_row(ctx, provider_id)
+    before = _effective(ctx)
     cleared = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(AiModelAssignment.purpose).where(
                 AiModelAssignment.user_id == ctx.user_id,
                 AiModelAssignment.provider_id == provider_id,
@@ -242,22 +266,22 @@ async def delete_provider(ctx: Ctx, provider_id: str) -> ProviderDeleted:
         )
     )
     # Its purposes go back to Auto, keeping their parameters.
-    for assignment in await ctx.db.scalars(
+    for assignment in ctx.db.scalars(
         select(AiModelAssignment).where(
             AiModelAssignment.user_id == ctx.user_id,
             AiModelAssignment.provider_id == provider_id,
         )
     ):
-        await _save_assignment(ctx, assignment, assignment.purpose, None, None, assignment.params)  # pyright: ignore[reportArgumentType]
-    await ctx.db.flush()
-    await ctx.db.delete(row)
+        _save_assignment(ctx, assignment, assignment.purpose, None, None, assignment.params)  # pyright: ignore[reportArgumentType]
+    ctx.db.flush()
+    ctx.db.delete(row)
     events.publish(ctx, "ai.provider.deleted", {"provider_id": provider_id})
-    await _publish_changes(ctx, before)
+    _publish_changes(ctx, before)
     return ProviderDeleted(id=provider_id, cleared_purposes=cleared)  # pyright: ignore[reportArgumentType]
 
 
 async def test_provider(ctx: Ctx, provider_id: str) -> ProviderCheck:
-    row = await _get_row(ctx, provider_id)
+    row = await ctx.run(_get_row, provider_id)
     error: str | None = None
     try:
         await _fetch_models(ctx, endpoint_for(ctx.settings, row))
@@ -270,7 +294,7 @@ async def test_provider(ctx: Ctx, provider_id: str) -> ProviderCheck:
 
 
 async def provider_models(ctx: Ctx, provider_id: str) -> ModelList:
-    row = await _get_row(ctx, provider_id)
+    row = await ctx.run(_get_row, provider_id)
     rt = runtime(ctx.state)
     key = (row.id, row.updated_at.isoformat())
     models = rt.cached_models(key, ctx.now)
@@ -286,8 +310,8 @@ async def provider_models(ctx: Ctx, provider_id: str) -> ModelList:
 # --- assignments ----------------------------------------------------------------------------
 
 
-async def _recommended(ctx: Ctx, purpose: Purpose) -> RecommendedModel | None:
-    rows = await ctx.db.scalars(
+def _recommended(ctx: SyncCtx, purpose: Purpose) -> RecommendedModel | None:
+    rows = ctx.db.scalars(
         select(AiProvider)
         .where(AiProvider.user_id == ctx.user_id, AiProvider.enabled.is_(True))
         .order_by(AiProvider.created_at, AiProvider.id)
@@ -299,10 +323,10 @@ async def _recommended(ctx: Ctx, purpose: Purpose) -> RecommendedModel | None:
     return None
 
 
-async def list_assignments(ctx: Ctx) -> AssignmentList:
+def list_assignments(ctx: SyncCtx) -> AssignmentList:
     rows = {
         a.purpose: a
-        for a in await ctx.db.scalars(
+        for a in ctx.db.scalars(
             select(AiModelAssignment).where(AiModelAssignment.user_id == ctx.user_id)
         )
     }
@@ -315,7 +339,7 @@ async def list_assignments(ctx: Ctx) -> AssignmentList:
                 provider_id=row.provider_id if row else None,
                 model=row.model if row else None,
                 params=ModelParams(**row.params) if row else ModelParams(),
-                recommended=await _recommended(ctx, purpose),
+                recommended=_recommended(ctx, purpose),
             )
         )
     return AssignmentList(items=items)
@@ -323,52 +347,89 @@ async def list_assignments(ctx: Ctx) -> AssignmentList:
 
 async def update_assignment(ctx: Ctx, inp: AssignmentUpdateInput) -> AssignmentList:
     """Choose a purpose's model. Its parameters stay unless `params` is sent."""
-    before = await _effective(ctx)
-    row = await ctx.db.get(AiModelAssignment, (ctx.user_id, inp.purpose))
+    if inp.provider_id is None and inp.model is not None and inp.purpose == "embedding":
+        before, row = await ctx.run(_assignment_before, inp.purpose)
+        model = _local_model(ctx.settings, inp.purpose, inp.model)
+        # A Hugging Face model the server cannot use is refused before it is saved.
+        await local_embedding.check(ctx.settings, model)
+        # Not fetched yet: it downloads the first time it is needed, or from the settings row.
+        return await ctx.run(
+            _save_choice, before, row, inp.purpose, None, model, _assignment_params(inp, row)
+        )
+    return await ctx.run(_update_assignment, inp)
+
+
+def _assignment_before(
+    ctx: SyncCtx, purpose: Purpose
+) -> tuple[dict[Purpose, tuple[str | None, str] | None], AiModelAssignment | None]:
+    before = _effective(ctx)
+    return before, ctx.db.get(AiModelAssignment, (ctx.user_id, purpose))
+
+
+def _assignment_params(inp: AssignmentUpdateInput, row: AiModelAssignment | None) -> dict[str, Any]:
     kept: dict[str, Any] = row.params if row is not None else {}
-    params = inp.params.model_dump(exclude_none=True) if inp.params is not None else kept
+    return inp.params.model_dump(exclude_none=True) if inp.params is not None else kept
+
+
+def _local_model(settings: Settings, purpose: Purpose, model: str) -> str:
+    """A model this self-hosted server runs itself, as the user typed it."""
+    model = model.strip()
+    if purpose == "ocr":
+        if not ocr_local.available(settings) or model not in ocr_local.MODELS:
+            raise _invalid("model", "unknown")
+    else:
+        if not local_embedding.available(settings) or not local_embedding.valid(settings, model):
+            raise _invalid("model", "unknown")
+    return model
+
+
+def _update_assignment(ctx: SyncCtx, inp: AssignmentUpdateInput) -> AssignmentList:
+    before, row = _assignment_before(ctx, inp.purpose)
+    params = _assignment_params(inp, row)
     provider_id: str | None = None
     model: str | None = None
     if inp.provider_id is None and inp.model is not None and inp.purpose in ("ocr", "embedding"):
         # A model this self-hosted server runs itself.
-        model = inp.model.strip()
-        if inp.purpose == "ocr":
-            if not ocr_local.available(ctx.settings) or model not in ocr_local.MODELS:
-                raise _invalid("model", "unknown")
-        else:
-            if not local_embedding.available(ctx.settings) or not local_embedding.valid(
-                ctx.settings, model
-            ):
-                raise _invalid("model", "unknown")
-            # A Hugging Face model the server cannot use is refused before it is saved.
-            await local_embedding.check(ctx.settings, model)
+        model = _local_model(ctx.settings, inp.purpose, inp.model)
         # Not fetched yet: it downloads the first time it is needed, or from the settings row.
     elif inp.provider_id is not None:
-        provider = await _get_row(ctx, inp.provider_id)
+        provider = _get_row(ctx, inp.provider_id)
         if not can_serve(provider_capabilities(provider), inp.purpose):
             raise AppError("ai.capability_unsupported", 400, capability=PURPOSE_NEEDS[inp.purpose])
         if not inp.model or not inp.model.strip():
             raise _invalid("model", "missing")
         provider_id, model = provider.id, inp.model.strip()
-    await _save_assignment(ctx, row, inp.purpose, provider_id, model, params)
-    await _publish_changes(ctx, before)
-    return await list_assignments(ctx)
+    return _save_choice(ctx, before, row, inp.purpose, provider_id, model, params)
 
 
-async def update_assignment_params(ctx: Ctx, inp: AssignmentParamsInput) -> AssignmentList:
+def _save_choice(
+    ctx: SyncCtx,
+    before: dict[Purpose, tuple[str | None, str] | None],
+    row: AiModelAssignment | None,
+    purpose: Purpose,
+    provider_id: str | None,
+    model: str | None,
+    params: dict[str, Any],
+) -> AssignmentList:
+    _save_assignment(ctx, row, purpose, provider_id, model, params)
+    _publish_changes(ctx, before)
+    return list_assignments(ctx)
+
+
+def update_assignment_params(ctx: SyncCtx, inp: AssignmentParamsInput) -> AssignmentList:
     """A purpose's model parameters, kept whichever model serves it."""
-    row = await ctx.db.get(AiModelAssignment, (ctx.user_id, inp.purpose))
+    row = ctx.db.get(AiModelAssignment, (ctx.user_id, inp.purpose))
     provider_id = row.provider_id if row is not None else None
     model = row.model if row is not None else None
-    await _save_assignment(
+    _save_assignment(
         ctx, row, inp.purpose, provider_id, model, inp.params.model_dump(exclude_none=True)
     )
-    await ctx.db.flush()
-    return await list_assignments(ctx)
+    ctx.db.flush()
+    return list_assignments(ctx)
 
 
-async def _save_assignment(
-    ctx: Ctx,
+def _save_assignment(
+    ctx: SyncCtx,
     row: AiModelAssignment | None,
     purpose: Purpose,
     provider_id: str | None,
@@ -378,7 +439,7 @@ async def _save_assignment(
     """Writes a purpose's choice; "Auto" with no parameters is no row at all."""
     if provider_id is None and model is None and not params:
         if row is not None:
-            await ctx.db.delete(row)
+            ctx.db.delete(row)
         return
     if row is None:
         ctx.db.add(
@@ -401,10 +462,13 @@ async def _save_assignment(
 PROVIDER_ERRORS = frozenset({"ai.invalid_key", "ai.out_of_credit", "ai.provider_unreachable"})
 
 
+def _limit_and_config(ctx: SyncCtx) -> tuple[UsageLimit, AiConfig]:
+    return usage_limit.state(ctx), load_config(ctx)
+
+
 async def status(ctx: Ctx) -> AiStatusGet:
     items: list[PurposeStatus] = []
-    limit = await usage_limit.state(ctx)
-    config = await load_config(ctx)
+    limit, config = await ctx.run(_limit_and_config)
     by_id = {p.id: p for p in config.providers}
     # Whether anything is connected: then a purpose nothing serves is "unsupported".
     connected = bool(config.providers) or instance_endpoint(ctx.settings) is not None
@@ -469,7 +533,7 @@ async def status(ctx: Ctx) -> AiStatusGet:
                 ),
                 downloading=ocr_local.downloading(),
                 download_job=(
-                    await local_jobs.latest_download(ctx, "ocr", chosen) if chosen else None
+                    await ctx.run(local_jobs.latest_download, "ocr", chosen) if chosen else None
                 ),
             )
         )
@@ -490,7 +554,9 @@ async def status(ctx: Ctx) -> AiStatusGet:
                 ),
                 downloading=local_embedding.downloading(),
                 download_job=(
-                    await local_jobs.latest_download(ctx, "embedding", chosen) if chosen else None
+                    await ctx.run(local_jobs.latest_download, "embedding", chosen)
+                    if chosen
+                    else None
                 ),
                 custom=settings.local_embedding_custom,
             )
@@ -498,9 +564,9 @@ async def status(ctx: Ctx) -> AiStatusGet:
     return AiStatusGet(items=items, usage_limit=limit, local=local_models)
 
 
-async def download_local_model(ctx: Ctx, inp: LocalModelDownloadInput) -> LocalModelDownload:
+def download_local_model(ctx: SyncCtx, inp: LocalModelDownloadInput) -> LocalModelDownload:
     """Starts downloading a model this server runs itself, unless it is already here."""
-    model = inp.model or usage_limit.local_choice(ctx.settings, await load_config(ctx), inp.purpose)
+    model = inp.model or usage_limit.local_choice(ctx.settings, load_config(ctx), inp.purpose)
     if inp.purpose == "ocr":
         ok = ocr_local.available(ctx.settings) and model in ocr_local.MODELS
     else:
@@ -511,7 +577,7 @@ async def download_local_model(ctx: Ctx, inp: LocalModelDownloadInput) -> LocalM
         )
     if not ok or model is None:
         raise _invalid("model", "unknown")
-    job = await local_jobs.start_download(ctx, inp.purpose, model)
+    job = local_jobs.start_download(ctx, inp.purpose, model)
     return LocalModelDownload(job_id=job.id if job is not None else None)
 
 
@@ -623,7 +689,7 @@ def _offset(tz: ZoneInfo, at: datetime) -> int:
     return int(delta.total_seconds() // 60) if delta else 0
 
 
-async def usage_summary(ctx: Ctx, inp: UsageInput) -> UsageSummary:
+def usage_summary(ctx: SyncCtx, inp: UsageInput) -> UsageSummary:
     try:
         tz = ZoneInfo(inp.tz)
     except ZoneInfoNotFoundError, ValueError:
@@ -639,7 +705,7 @@ async def usage_summary(ctx: Ctx, inp: UsageInput) -> UsageSummary:
     ]
     if start_day is not None:
         mine.append(AiUsageEvent.created_at >= datetime.combine(start_day, time.min, tz))
-    first = await ctx.db.scalar(select(func.min(AiUsageEvent.created_at)).where(*mine))
+    first = ctx.db.scalar(select(func.min(AiUsageEvent.created_at)).where(*mine))
     total = _Acc()
     days: defaultdict[tuple[Any, str], _Acc] = defaultdict(_Acc)
     purposes: defaultdict[str, _Acc] = defaultdict(_Acc)
@@ -661,7 +727,7 @@ async def usage_summary(ctx: Ctx, inp: UsageInput) -> UsageSummary:
             AiUsageEvent.cost_usd_estimate.is_(None),
             or_(AiUsageEvent.input_tokens > 0, AiUsageEvent.output_tokens > 0),
         )
-        result = await ctx.db.execute(
+        result = ctx.db.execute(
             select(
                 *keys,
                 func.count().label("calls"),

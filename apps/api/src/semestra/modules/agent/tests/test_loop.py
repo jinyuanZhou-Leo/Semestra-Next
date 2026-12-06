@@ -22,7 +22,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaThinkingPart, FunctionMo
 from sqlalchemy import update
 
 from semestra.core.capability import registry
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import drain
 from semestra.modules.agent import (
@@ -307,7 +307,7 @@ def limit(agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch) -> li
 
     reached: list[bool] = []
 
-    async def paused(ctx: Ctx) -> bool:
+    def paused(ctx: SyncCtx) -> bool:
         return bool(reached)
 
     monkeypatch.setattr(usage_limit, "counted", lambda ctx, r: True)
@@ -315,7 +315,7 @@ def limit(agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch) -> li
 
     @asynccontextmanager
     async def checked(ctx: Ctx) -> AsyncIterator[FakeModel]:
-        await usage_limit.check(ctx, object())  # pyright: ignore[reportArgumentType]
+        await ctx.run(usage_limit.check, object())  # pyright: ignore[reportArgumentType]
         yield model
 
     agent.app.state.agent.chat_model = checked

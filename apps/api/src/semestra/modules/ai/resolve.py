@@ -6,7 +6,7 @@ from cryptography.fernet import InvalidToken
 from sqlalchemy import select
 
 from semestra.core.config import Settings
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.security import decrypt
 from semestra.modules.ai import catalog
@@ -96,18 +96,16 @@ class AiConfig:
         return self.assignments.get(purpose)
 
 
-async def load_config(ctx: Ctx) -> AiConfig:
+def load_config(ctx: SyncCtx) -> AiConfig:
     providers = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(AiProvider)
             .where(AiProvider.user_id == ctx.user_id, AiProvider.enabled.is_(True))
             .order_by(AiProvider.created_at, AiProvider.id)
         )
     ).all()
     assignments = (
-        await ctx.db.scalars(
-            select(AiModelAssignment).where(AiModelAssignment.user_id == ctx.user_id)
-        )
+        ctx.db.scalars(select(AiModelAssignment).where(AiModelAssignment.user_id == ctx.user_id))
     ).all()
     return AiConfig(tuple(providers), {a.purpose: a for a in assignments})
 
@@ -176,7 +174,7 @@ def required(resolved: Resolved | None, purpose: Purpose) -> Resolved:
     return resolved
 
 
-async def resolve_provider(ctx: Ctx, purpose: Purpose) -> Resolved:
+def resolve_provider(ctx: SyncCtx, purpose: Purpose) -> Resolved:
     """What serves `purpose`, for a module making one call (`ai.not_configured` when nothing
     does). Code that asks about several purposes loads the config once and calls `resolve`."""
-    return required(resolve(ctx.settings, await load_config(ctx), purpose), purpose)
+    return required(resolve(ctx.settings, load_config(ctx), purpose), purpose)

@@ -153,7 +153,7 @@ async def create_session(
     if kind == "text" and not (inp.text or "").strip():
         raise AppError("common.validation", 422, errors=[{"loc": ["text"], "code": "missing"}])
     purpose = about.purpose
-    if purpose is not None and not await ai.available(ctx, purpose):
+    if purpose is not None and not await ctx.run(ai.available, purpose):
         raise AppError("ai.not_configured", 409, purpose=purpose)
 
     row = ImportsSession(
@@ -209,7 +209,7 @@ async def retry(ctx: Ctx, session_id: str) -> ImportSessionDetail:
     purpose = source(row.source_kind).purpose
     if purpose is None:
         raise AppError("import.session_closed", 409, state=row.status)
-    if not await ai.available(ctx, purpose):
+    if not await ctx.run(ai.available, purpose):
         raise AppError("ai.not_configured", 409, purpose=purpose)
     from semestra.modules.imports.jobs import ExtractPayload
 

@@ -168,7 +168,7 @@ async def check_usage(ctx: Ctx) -> None:
     §7.1)."""
     from semestra.modules.ai import usage_limit
 
-    if await usage_limit.stops(ctx, "chat"):
+    if await ctx.run(usage_limit.stops, "chat"):
         raise AppError("ai.usage_limit_reached", 429)
 
 

@@ -29,7 +29,7 @@ class ModelCalls(list[str]):
 def model_calls(monkeypatch: pytest.MonkeyPatch) -> ModelCalls:
     calls = ModelCalls()
 
-    async def available(ctx: Any, purpose: str) -> bool:
+    def available(ctx: Any, purpose: str) -> bool:
         return True
 
     async def run_extract(ctx: Any, purpose: str, schema: Any, **kwargs: Any) -> Any:

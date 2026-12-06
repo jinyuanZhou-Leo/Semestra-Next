@@ -59,7 +59,7 @@ def small_model(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[list[Mess
     """The small model is available and words fact 1 and one question from history."""
     calls: list[list[Message]] = []
 
-    async def available(ctx: Ctx, purpose: str) -> bool:
+    def available(ctx: object, purpose: str) -> bool:
         return True
 
     async def suggestion_model(ctx: Ctx, messages: list[Message]) -> SuggestionWording:

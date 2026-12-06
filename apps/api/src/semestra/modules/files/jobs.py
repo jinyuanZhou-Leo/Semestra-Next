@@ -165,8 +165,8 @@ async def retry_vectors(ctx: Ctx) -> None:
 
         async def again(user_ctx: Ctx) -> None:
             # A local model that is not here yet is fetched first; its download rebuilds.
-            await ai.local_jobs.prepare_embedding(user_ctx)
-            if await ai.available(user_ctx, "embedding"):
+            await user_ctx.run(ai.local_jobs.prepare_embedding)
+            if await user_ctx.run(ai.available, "embedding"):
                 await user_ctx.run(
                     enqueue,
                     "files.reindex_vectors",
@@ -200,7 +200,7 @@ async def read_paused(ctx: Ctx) -> None:
     for user_id, item_ids in waiting.items():
 
         async def again(user_ctx: Ctx, item_ids: list[str] = item_ids) -> None:
-            if await ai.usage_limit.stops(user_ctx, "ocr"):
+            if await user_ctx.run(ai.usage_limit.stops, "ocr"):
                 return
             rows = (
                 await user_ctx.db.scalars(select(FilesItem).where(FilesItem.id.in_(item_ids)))

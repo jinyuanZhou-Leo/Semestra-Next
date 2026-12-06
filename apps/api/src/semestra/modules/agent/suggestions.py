@@ -210,7 +210,7 @@ async def _ai_on(ctx: Ctx) -> bool:
     resolved = await ctx.run(settings_service.get_values, "assistant", "account", None)
     if not AssistantSettings.model_validate(resolved.values).ai_suggestions:
         return False
-    return await ai.available(ctx, "title")
+    return await ctx.run(ai.available, "title")
 
 
 async def _row(ctx: Ctx, program_id: str) -> AgentSuggestions | None:

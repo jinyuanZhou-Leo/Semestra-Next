@@ -294,7 +294,7 @@ async def _routines(agent: Agent, program_id: str) -> list[dict[str, Any]]:
 async def _with_model(monkeypatch: pytest.MonkeyPatch, available: bool = True) -> None:
     from semestra.modules import ai
 
-    async def answer(*_: object) -> bool:
+    def answer(*_: object) -> bool:
         return available
 
     monkeypatch.setattr(ai, "available", answer)

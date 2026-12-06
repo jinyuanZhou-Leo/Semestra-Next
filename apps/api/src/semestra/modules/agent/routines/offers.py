@@ -52,7 +52,7 @@ async def on_program_bound(ctx: Ctx, event: Event) -> None:
             AgentPresetOff.user_id == ctx.user_id, AgentPresetOff.preset == ANNOUNCEMENT_PRESET
         )
     )
-    enabled = turned_off is None and await ai.available(ctx, "chat")
+    enabled = turned_off is None and await ctx.run(ai.available, "chat")
     if enabled:
         try:
             await editing.check_limit(ctx, program_id)

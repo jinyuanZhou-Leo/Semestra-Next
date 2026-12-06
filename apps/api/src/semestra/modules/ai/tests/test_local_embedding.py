@@ -73,20 +73,20 @@ async def test_auto_uses_the_default_model_once_it_is_here(
 
     # Not here yet: features that need vectors wait (files are indexed by keyword meanwhile).
     async with ai.ctx() as ctx:
-        assert not await ai_module.available(ctx, "embedding")
+        assert not await ctx.run(ai_module.available, "embedding")
         with pytest.raises(AppError) as missing:
             await ai_module.embed(ctx, ["x"], source_module="test")
         assert missing.value.code == "ai.local_model_missing"
-        await ai_module.local_jobs.prepare_embedding(ctx)
+        await ctx.run(ai_module.local_jobs.prepare_embedding)
         await ctx.db.commit()
     await run_jobs()
     assert local["fetched"] == ["multilingual-e5-small"]
 
     async with ai.ctx() as ctx:
-        assert await ai_module.available(ctx, "embedding")
+        assert await ctx.run(ai_module.available, "embedding")
         result = await ai_module.embed(ctx, ["a", "b"], source_module="test")
         query = await ai_module.embed(ctx, ["q"], source_module="test", query=True)
-        assert await ai_module.embedding_model(ctx) == (
+        assert await ctx.run(ai_module.embedding_model) == (
             "local",
             "local:multilingual-e5-small@model",
         )
@@ -108,7 +108,7 @@ async def test_a_deleted_model_is_gone_until_it_is_needed_again(
     closed: list[bool] = []
     monkeypatch.setattr(local_embedding_runtime, "close", lambda: closed.append(True))
     async with ai.ctx() as ctx:
-        await ai_module.local_jobs.prepare_embedding(ctx)
+        await ctx.run(ai_module.local_jobs.prepare_embedding)
         await ctx.db.commit()
     await run_jobs()
     model = "multilingual-e5-small"
@@ -127,27 +127,27 @@ async def test_a_deleted_model_is_gone_until_it_is_needed_again(
     entry = _entry(await ai.call("GET", "/ai/status"))
     assert (entry["downloaded"], entry["sizes"]) == ([], {})
     async with ai.ctx() as ctx:
-        assert not await ai_module.available(ctx, "embedding")
+        assert not await ctx.run(ai_module.available, "embedding")
     await ai.call("POST", "/ai/local-models/delete", json=body, status=404)
 
     # Search brings it back (files keep their vectors, so nothing else would), unless the last
     # download failed: that one is retried from the settings.
     async with ai.ctx() as ctx:
-        await ai_module.local_jobs.restore_embedding(ctx)
+        await ctx.run(ai_module.local_jobs.restore_embedding)
         await ctx.db.commit()
     await run_jobs()
     assert local["fetched"] == [model, model]
     await ai.call("POST", "/ai/local-models/delete", json=body)
     monkeypatch.setattr(local_embedding, "_fetch", lambda *args: (_ for _ in ()).throw(OSError()))
     async with ai.ctx() as ctx:
-        await ai_module.local_jobs.restore_embedding(ctx)
+        await ctx.run(ai_module.local_jobs.restore_embedding)
         await ctx.db.commit()
     await run_jobs()
     async with ai.ctx() as ctx:
-        failed = await ai_module.local_jobs.latest_download(ctx, "embedding", model)
-        await ai_module.local_jobs.restore_embedding(ctx)
+        failed = await ctx.run(ai_module.local_jobs.latest_download, "embedding", model)
+        await ctx.run(ai_module.local_jobs.restore_embedding)
         await ctx.db.commit()
-        assert await ai_module.local_jobs.latest_download(ctx, "embedding", model) == failed
+        assert await ctx.run(ai_module.local_jobs.latest_download, "embedding", model) == failed
 
 
 async def test_custom_models_are_checked_before_they_are_saved(
@@ -176,7 +176,8 @@ async def test_custom_models_are_checked_before_they_are_saved(
 
     async with ai.ctx() as ctx:
         assert (
-            local_embedding.choice(ctx.settings, await load_config(ctx)) == "BAAI/bge-small-zh-v1.5"
+            local_embedding.choice(ctx.settings, await ctx.run(load_config))
+            == "BAAI/bge-small-zh-v1.5"
         )
 
 
@@ -191,8 +192,8 @@ async def test_auto_keeps_a_providers_embedding_model(
     )
     assert row["source"] != "local"
     async with ai.ctx() as ctx:
-        assert local_embedding.choice(ctx.settings, await load_config(ctx)) is None
-        await ai_module.local_jobs.prepare_embedding(ctx)
+        assert local_embedding.choice(ctx.settings, await ctx.run(load_config)) is None
+        await ctx.run(ai_module.local_jobs.prepare_embedding)
     assert local["fetched"] == []
 
 

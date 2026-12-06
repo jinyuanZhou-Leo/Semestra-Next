@@ -24,7 +24,7 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
-from semestra.core.context import Ctx, system_ctx
+from semestra.core.context import Ctx, SyncCtx, system_ctx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.http import safe_client
@@ -322,7 +322,7 @@ async def complete(
     """A chat completion. Raises `ai.not_configured` when nothing serves `purpose`, and
     `ai.usage_limit_reached` once the month's cost reached the user's limit
     (`usage_limit.check`, before every call)."""
-    resolved = await resolve_provider(ctx, purpose)
+    resolved = await ctx.run(resolve_provider, purpose)
     return await complete_with(
         ctx, resolved, messages, source_module=source_module, source_ref=source_ref,
         rasterize=rasterize,
@@ -343,7 +343,7 @@ async def complete_with(
     With `transcribe` (copying what an image says), the model does not reason first
     (`_no_reasoning`), and a reply cut off at the output limit raises `ai.output_truncated`
     instead of passing for the whole answer."""
-    await usage_limit.check(ctx, resolved)
+    await ctx.run(usage_limit.check, resolved)
     prepared = await _prepare_messages(resolved, messages, rasterize)
     call = _Call(ctx, resolved, source_module, source_ref, time.monotonic(), prepared)
     history = convert.to_messages(prepared)
@@ -439,7 +439,7 @@ async def structured_with[T: BaseModel](
     max_retries: int = 2,
     rasterize: Rasterize | None = None,
 ) -> tuple[T, Usage]:
-    await usage_limit.check(ctx, resolved)
+    await ctx.run(usage_limit.check, resolved)
     prepared = await _prepare_messages(resolved, messages, rasterize)
     call = _Call(ctx, resolved, source_module, source_ref, time.monotonic(), prepared)
     history = convert.to_messages(prepared)
@@ -471,7 +471,7 @@ async def structured[T: BaseModel](
     output where it has one, otherwise the schema in the prompt; invalid output is retried with
     the validation errors shown to the model, then raises `ai.output_invalid`. The monthly limit
     as in `complete`."""
-    resolved = await resolve_provider(ctx, purpose)
+    resolved = await ctx.run(resolve_provider, purpose)
     value, _ = await structured_with(
         ctx,
         resolved,
@@ -488,10 +488,10 @@ async def structured[T: BaseModel](
 # --- embeddings -----------------------------------------------------------------------------
 
 
-async def embedding_model(ctx: Ctx) -> tuple[str, str]:
+def embedding_model(ctx: SyncCtx) -> tuple[str, str]:
     """`(provider kind, model)` naming the vector space `embed` writes for this user now
     ("local" for a model this server runs). Raises `ai.not_configured` when there is none."""
-    config = await load_config(ctx)
+    config = load_config(ctx)
     local = local_embedding.choice(ctx.settings, config)
     if local is not None:
         return "local", local_embedding.model_tag(ctx.settings, local)
@@ -518,8 +518,7 @@ async def embed(
     queries, which most retrieval models embed differently from documents; `retry=False` makes
     one attempt (a search query falls back to keywords rather than wait). The monthly limit as in
     `complete`; a model this server runs itself costs nothing and is never paused."""
-    config = await load_config(ctx)
-    local = local_embedding.choice(ctx.settings, config)
+    local, resolved = await ctx.run(_embedding_target)
     if local is not None:
         if not local_embedding.downloaded(ctx.settings, local):
             raise AppError("ai.local_model_missing", 409, model=local)
@@ -535,9 +534,8 @@ async def embed(
             vectors=vectors,
             provider_kind="local",
         )
-    resolved = required(resolve(ctx.settings, config, "embedding"), "embedding")
+    assert resolved is not None
     ep = resolved.endpoint
-    await usage_limit.check(ctx, resolved)
     rt = runtime(ctx.state)
     key = (ep.base_url, ep.provider_id)
     vectors: list[list[float]] = []
@@ -573,6 +571,18 @@ async def embed(
     )
 
 
+def _embedding_target(ctx: SyncCtx) -> tuple[str | None, Resolved | None]:
+    """The local model that embeds for this user, or else the provider that does (checked
+    against the monthly limit)."""
+    config = load_config(ctx)
+    local = local_embedding.choice(ctx.settings, config)
+    if local is not None:
+        return local, None
+    resolved = required(resolve(ctx.settings, config, "embedding"), "embedding")
+    usage_limit.check(ctx, resolved)
+    return None, resolved
+
+
 def _smaller_batch(error: AppError, size: int) -> tuple[int, bool] | None:
     """After a refused batch: a smaller one, and whether the endpoint's later requests take that
     size too. The size the endpoint says it takes is kept; half of a batch too long in tokens (or
@@ -591,10 +601,10 @@ def _smaller_batch(error: AppError, size: int) -> tuple[int, bool] | None:
 # --- for other modules ----------------------------------------------------------------------
 
 
-async def available(ctx: Ctx, purpose: Purpose) -> bool:
+def available(ctx: SyncCtx, purpose: Purpose) -> bool:
     """Whether a feature that needs `purpose` can run for this user right now. A local embedding
     model counts once it is on this server (`local_jobs.prepare_embedding` fetches it)."""
-    config = await load_config(ctx)
+    config = load_config(ctx)
     if purpose == "embedding" and (local := local_embedding.choice(ctx.settings, config)):
         return local_embedding.downloaded(ctx.settings, local)
     return resolve(ctx.settings, config, purpose, with_key=False) is not None
@@ -645,7 +655,7 @@ async def _check_limit(ctx: Ctx, resolved: Resolved) -> None:
     """The monthly limit check, read in a session of its own: the turn's session is kept without
     an open transaction while the model is called."""
     async with system_ctx(ctx.state, ctx.user_id) as check:
-        await usage_limit.check(check, resolved)
+        await check.run(usage_limit.check, resolved)
 
 
 def _limited(ctx: Ctx, resolved: Resolved, gate: Gate) -> Gate:
@@ -667,7 +677,7 @@ async def agent_model(
     """The model for one assistant turn; the HTTP client it sends through lives for the block.
     The monthly limit (`usage_limit`) is checked before every request, as for any other call:
     the turn ends with `ai.usage_limit_reached` once it is reached."""
-    resolved = await resolve_provider(ctx, purpose)
+    resolved = await ctx.run(resolve_provider, purpose)
     ep = resolved.endpoint
 
     def record(started: float, response: ModelResponse | None, error: AppError | None) -> None:

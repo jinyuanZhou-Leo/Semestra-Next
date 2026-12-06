@@ -87,7 +87,7 @@ async def place_loose(
 ) -> dict[str, Place] | None:
     """Where each loose file would go, by its key (a file left out stays where it is); None
     when no model is set up. The provider's errors (`ai.*`) are raised."""
-    if not items or not await ai.available(ctx, "title"):
+    if not items or not await ctx.run(ai.available, "title"):
         return None
     keys = list(items)
     found: dict[str, Place] = {}
