@@ -92,11 +92,15 @@ def ensure_sqlite_dir(database_url: str) -> None:
         Path(url.database).parent.mkdir(parents=True, exist_ok=True)
 
 
-# Connections kept open, and how many more may be opened under load. `Ctx.run` lets at most
-# `POOL_SIZE + MAX_OVERFLOW` threads run database code at once, so a thread never waits for one.
-POOL_SIZE = 5
-MAX_OVERFLOW = 10
-DB_THREADS = POOL_SIZE + MAX_OVERFLOW
+# Threads that run database code at once (`Ctx.run`), and connections kept open between uses.
+# A session keeps its connection across awaits until it commits, so more sessions than threads
+# can hold one: taking a connection must never wait inside a thread (threads waiting for a
+# connection would hold every slot the sessions that have one need to finish). So the pool has
+# no limit (`max_overflow=-1`): a SQLite connection is a file handle, and the extra ones opened
+# under a burst are closed when they come back.
+DB_THREADS = 15
+POOL_SIZE = DB_THREADS
+MAX_OVERFLOW = -1
 
 
 def make_engine(settings: Settings | None = None) -> Engine:

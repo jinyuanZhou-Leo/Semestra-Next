@@ -199,9 +199,9 @@ class Ctx(_BaseCtx):
 
 async def db_thread[*A, R](state: State, fn: Callable[[*A], R], /, *args: *A) -> R:
     """Runs `fn(*args)` in a worker thread, where database code runs (M00 §3.4): never on the
-    event loop. At most as many threads as the engine has connections (`app.state.db_threads`),
-    so a thread never waits for one. Not abandoned when cancelled: a transaction is never left
-    half done. Code with a ctx uses `Ctx.run`; this is for a session of its own."""
+    event loop. At most `DB_THREADS` at once (`app.state.db_threads`); the pool never makes a
+    thread wait for a connection (`core/db.py`). Not abandoned when cancelled: a transaction is
+    never left half done. Code with a ctx uses `Ctx.run`; this is for a session of its own."""
     return await anyio.to_thread.run_sync(fn, *args, limiter=state.db_threads)
 
 
