@@ -122,6 +122,18 @@ async def test_a_failed_savepoint_takes_back_its_writes_and_events(
     assert seen == [("after commit", "one", 3)]
 
 
+def _savepoint_first(ctx: SyncCtx) -> None:
+    with events.savepoint(ctx):
+        _rename(ctx, "two")
+
+
+async def test_a_savepoint_needs_a_write_before_it(app: FastAPI, make_user: MakeUser):
+    user = await make_user(display_name="Ada")
+    async with system_ctx(app.state, user.id) as ctx:
+        with pytest.raises(RuntimeError, match="first write"):
+            await ctx.run(_savepoint_first)
+
+
 async def test_capabilities_may_be_synchronous(app: FastAPI, make_user: MakeUser):
     reg = Registry()
 

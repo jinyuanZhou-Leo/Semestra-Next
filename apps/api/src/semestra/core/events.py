@@ -125,7 +125,10 @@ class EventBus:
         raises, the events and after-commit callbacks queued inside it; the exception goes on.
         `in_transaction` subscribers run inside it and are rolled back with it. The caller's
         transaction must have begun with a write (pysqlite starts it only then, and a first
-        savepoint would be the transaction itself)."""
+        savepoint would be the transaction itself): refused otherwise."""
+        dbapi = ctx.db.connection().connection.dbapi_connection
+        if not getattr(dbapi, "in_transaction", True):
+            raise RuntimeError("savepoint before the transaction's first write")
         undo = _queued(ctx)
         try:
             with ctx.db.begin_nested():
