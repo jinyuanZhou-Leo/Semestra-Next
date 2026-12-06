@@ -161,7 +161,7 @@ async def facts(ctx: Ctx, scope: _Scope) -> list[Fact]:
                 {"count": str(len(classes))},
             )
         )
-    counts = await scored_counts(ctx, sorted(scope.course_ids))
+    counts = await ctx.run(scored_counts, sorted(scope.course_ids))
     for course_id, label in sorted(scope.labels.items(), key=lambda kv: kv[1]):
         scored, unscored = counts.get(course_id, (0, 0))
         params = {"course": label}

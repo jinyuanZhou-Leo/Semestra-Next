@@ -253,10 +253,10 @@ async def _write_bound_assessment(c: _Commit, item: ImportsItem) -> dict[str, An
     course_id = c.course_id(data.get("course_ref"))
     bound = data["existing_assessment_id"]
     source_ref = data.get("source_ref")
-    row = (await grading.find_assessment_rows(c.ctx, [bound])).get(bound)
+    row = (await c.ctx.run(grading.find_assessment_rows, [bound])).get(bound)
     if not source_ref or row is None or row.course_id != course_id:
         raise not_found("assessment", bound)
-    await grading.set_source(c.ctx, bound, (_assessment_source(c), source_ref))
+    await c.ctx.run(grading.set_source, bound, (_assessment_source(c), source_ref))
     return {"updated_id": bound, "bound": True}
 
 
