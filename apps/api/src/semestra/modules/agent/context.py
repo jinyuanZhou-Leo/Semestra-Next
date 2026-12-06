@@ -9,7 +9,8 @@
    themselves, edits the term, switches the scope or a new term starts.
 4. The history. Each user message carries a `[Sent …]` note made from its own stored time: the
    day, the time and the teaching week, so earlier messages never change (nothing is persisted;
-   see `history.user_request`).
+   see `history.user_request`). A run on a later day than the latest message (a card approved the
+   next morning) ends the request with a `[Now …]` note, also not stored.
 
 Neither the date nor the time of day appears in 1-3: a "today" there would invalidate the whole
 cached conversation at midnight, and a minute-precise "now" every minute. The latest message's
@@ -101,6 +102,17 @@ class WorkContext:
         when = _week_note(self.terms, local.date())
         return f"[Sent {local.strftime('%a %Y-%m-%d %H:%M')}{f', {when}' if when else ''}]"
 
+    def now_note(self, last_sent: datetime | None, now: datetime) -> str | None:
+        """The note at the end of a request when the run is on another day than the latest user
+        message (a card approved the next day, an old answer regenerated): what "today" is, so
+        relative dates are not read from that message's day. None on the same day, where the
+        message's own note already says it."""
+        today = now.astimezone(self.timezone)
+        if last_sent is not None and last_sent.astimezone(self.timezone).date() == today.date():
+            return None
+        when = _week_note(self.terms, today.date())
+        return f"[Now {today.strftime('%a %Y-%m-%d %H:%M')}{f', {when}' if when else ''}]"
+
 
 def _week_note(terms: Sequence[_TermWeeks], day: date) -> str | None:
     term = next((t for t in terms if t.start <= day <= t.end), None)
@@ -191,7 +203,7 @@ def work_context(ctx: SyncCtx, scope: ScopeRef | None) -> WorkContext:
             "# Context (read when this step started)",
             *([f"- The user's name: {_quoted(name)}."] if name else []),
             f"- You work in: {_scope_line(ctx, program, scope, current)}",
-            f"- Time zone: {tz}. Today's date and teaching week are on the latest message's note.",
+            f"- Time zone: {tz}. Today's date and teaching week are on the latest note.",
             f"- {_term_line(program, current)}",
             f"- Answer in the user's interface language: {_LANGUAGES.get(ctx.locale, 'English')}.",
         ]

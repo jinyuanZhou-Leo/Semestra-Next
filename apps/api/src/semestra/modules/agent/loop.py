@@ -42,6 +42,7 @@ from pydantic_ai.messages import (
     ThinkingPartDelta,
     ToolAvailabilityDeltaPart,
     ToolCallPart,
+    UserPromptPart,
 )
 from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.native_tools import SUPPORTED_NATIVE_TOOLS
@@ -553,6 +554,10 @@ async def _messages(
             marks.mark(msg, row.id, typed=history.is_typed(row))
         if msg is not None:
             out.append(msg)
+    # Last, so the stored history before it stays the same prefix; never stored itself.
+    sent = [r.created_at for r in rows if r.role == "user"]
+    if rows and (note := work.now_note(sent[-1] if sent else None, ctx.now)):
+        out.append(ModelRequest(parts=[UserPromptPart(note)]))
     return out
 
 

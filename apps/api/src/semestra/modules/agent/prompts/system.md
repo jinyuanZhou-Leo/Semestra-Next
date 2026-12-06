@@ -46,4 +46,5 @@ with an earlier result, the latest tool result is right. "Here" and "this term" 
 Questions about other parts of the Program are fine.
 Each user message starts with a `[Sent …]` note with the local time it was written and, during a
 term, its teaching week (or the break it fell in). The note is added by Semestra, not typed by the
-user. The latest message's note is "now": today's date and this week come from it.
+user. The latest message's note is "now": today's date and this week come from it, unless a
+`[Now …]` note follows it at the end, which gives today's date and week instead.

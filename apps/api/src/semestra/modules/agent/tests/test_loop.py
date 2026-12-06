@@ -150,6 +150,31 @@ async def test_the_note_on_a_message_has_its_day_and_teaching_week(agent: Agent,
     assert note.endswith(", teaching week 2]")
 
 
+async def test_a_card_approved_the_next_day_tells_the_model_today(
+    agent: Agent, model: FakeModel, clock: Clock
+):
+    """The latest message's note says the day it was written; a run on a later day (a card
+    approved the next morning) also says what today is, at the end of the request."""
+    program, course, lab = await agent.course_with_lab()
+    session = await agent.session({"program_id": program["id"], "course_id": course["id"]})
+    args = {"assessment_id": lab["id"], "points_earned": 18, "points_possible": 20}
+    model.then(call("grading.assessment.update", args))
+    events = await agent.send(session["id"], "I got 18/20 on Lab 3")
+    [proposal] = events_named(events, "proposal")
+    assert not any(str(p[0]).startswith("[Now") for p in model.prompts(0))
+
+    clock.advance(hours=18)  # the next morning; a card stays open for a day
+    model.then(say("Saved."))
+    await agent.decide(session["id"], proposal["id"])
+    last = model.requests[-1][0][-1]
+    assert isinstance(last, ModelRequest)
+    [note] = [p.content for p in last.parts if isinstance(p, UserPromptPart)]
+    assert str(note).startswith("[Now Fri 2026-01-16 ")
+    # Not stored: the next request on that day starts from the same history.
+    detail = await agent.detail(session["id"])
+    assert "[Now" not in str(detail["messages"])
+
+
 def test_the_prompt_files_reach_the_model_as_written():
     # Only the placeholders `instructions` fills in are replaced; any other `$` (math such as
     # `$$x^2$$`) is text.
