@@ -12,16 +12,24 @@ from typing import Any
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 
+# Each may be written either way (`async def` taking `Ctx`, or `def` taking `SyncCtx`); callers
+# use `ctx.call`.
 # (ctx, ids, the call's arguments) → id → label
-Resolver = Callable[[Ctx, list[str], dict[str, Any]], Awaitable[dict[str, str]]]
+type Resolver = (
+    Callable[[Ctx, list[str], dict[str, Any]], Awaitable[dict[str, str]]]
+    | Callable[[SyncCtx, list[str], dict[str, Any]], dict[str, str]]
+)
 # (ctx, id) → the record an update is about, as stored (None when it is not the user's)
-Loader = Callable[[Ctx, str], Awaitable[Any]]
+type Loader = Callable[[Ctx, str], Awaitable[Any]] | Callable[[SyncCtx, str], Any]
 
 # (ctx, the call's arguments so far) → (id, label) for each record the user can pick, best first
-Choices = Callable[[Ctx, dict[str, Any]], Awaitable[list[tuple[str, str]]]]
+type Choices = (
+    Callable[[Ctx, dict[str, Any]], Awaitable[list[tuple[str, str]]]]
+    | Callable[[SyncCtx, dict[str, Any]], list[tuple[str, str]]]
+)
 
 _CHOICES: dict[str, Choices] = {}
 
