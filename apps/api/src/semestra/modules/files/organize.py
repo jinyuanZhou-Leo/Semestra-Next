@@ -119,7 +119,7 @@ async def plan(ctx: JobCtx, payload: OrganizeInput) -> OrganizeDone:
     moves: list[dict[str, Any]] = []
     # Back to their place on their source.
     by_id = {r.id: r for r in rows}
-    for home in await sources.homes(ctx, course.id):
+    for home in await ctx.run(sources.homes, course.id):
         row = by_id.get(home.item_id)
         if row is None:
             continue
@@ -420,7 +420,7 @@ async def apply(ctx: Ctx, course_id: str, item_ids: list[str]) -> OrganizeApplie
     the plan is done with."""
     course, back, moved = await ctx.run(_move_kept, course_id, item_ids)
     for kind, placed in back.items():
-        await sources.moved_back(ctx, kind, placed)
+        await ctx.run(sources.moved_back, kind, placed)
     await ctx.run(_drop_plan, course.id, course.program_id)
     return OrganizeApplied(moved=moved)
 
