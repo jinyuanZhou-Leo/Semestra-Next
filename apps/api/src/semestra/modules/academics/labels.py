@@ -26,7 +26,7 @@ async def scope(ctx: Ctx, ids: list[str], args: dict[str, Any]) -> dict[str, str
         "course": course,
     }
     fn = by_kind.get(args.get("scope_type"))
-    return await fn(ctx, ids, args) if fn is not None else {}
+    return await ctx.call(fn, ids, args) if fn is not None else {}
 
 
 # --- what an MCP client's form lets the user pick (`core.labels.choices`) ---------------------
