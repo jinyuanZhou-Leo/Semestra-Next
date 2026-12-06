@@ -118,8 +118,9 @@ def _task_values(row: TasksItem) -> dict[str, Any]:
 
 async def local_values(ctx: Ctx, refs: list[LmsImportedRef]) -> dict[str, dict[str, Any]]:
     """The Semestra values of each imported ref's object, by ref id (missing objects left out)."""
-    assessments = await grading.find_assessment_rows(
-        ctx, [r.target_id for r in refs if r.target_kind == "assessment" and r.target_id]
+    assessments = await ctx.run(
+        grading.find_assessment_rows,
+        [r.target_id for r in refs if r.target_kind == "assessment" and r.target_id],
     )
     task_ids = [r.target_id for r in refs if r.target_kind == "task" and r.target_id]
     tasks = (
@@ -714,7 +715,7 @@ async def resolve(ctx: Ctx, ref_id: str, choice: str) -> str:
         # The object stays as made by hand; the assignment's content stays with it (§3.2).
         await assignment_refs.enter(ctx, ref, "keep", link=link, external_id=ext, hold=True)
         if kind == "assessment":
-            await grading.set_source(ctx, target_id, None)
+            await ctx.run(grading.set_source, target_id, None)
     # The assignment is gone from the platform: its mirror row waited for this answer.
     row = await ctx.db.scalar(
         select(LmsAssignment).where(

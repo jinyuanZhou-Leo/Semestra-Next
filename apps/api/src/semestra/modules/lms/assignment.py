@@ -167,7 +167,7 @@ async def _places(
             kind, target_id = ref.target_kind, ref.target_id
     assessment = None
     if kind == "assessment" and target_id:
-        row = (await grading.find_assessment_rows(ctx, [target_id])).get(target_id)
+        row = (await ctx.run(grading.find_assessment_rows, [target_id])).get(target_id)
         assessment = InGradebook(id=row.id, weight=row.weight) if row else None
     task = None
     if assessment is not None or (kind == "task" and target_id):

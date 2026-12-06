@@ -4,17 +4,17 @@ from typing import Any
 
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 
 
-async def insert_ignore(ctx: Ctx, model: type[Any], values: dict[str, Any]) -> bool:
+def insert_ignore(ctx: SyncCtx, model: type[Any], values: dict[str, Any]) -> bool:
     """INSERT ... ON CONFLICT DO NOTHING. True when this call created the row.
 
     The event subscribers and the first request after a course appears can both try to create
     its rows; whoever comes second must not fail.
     """
-    result = await ctx.db.execute(sqlite_insert(model).values(**values).on_conflict_do_nothing())
+    result = ctx.db.execute(sqlite_insert(model).values(**values).on_conflict_do_nothing())
     return bool(result.rowcount)  # pyright: ignore[reportAttributeAccessIssue]
 
 

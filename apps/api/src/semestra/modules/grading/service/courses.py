@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 from sqlalchemy import delete
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import not_found
 from semestra.modules.academics import service as academics
@@ -17,9 +17,9 @@ from semestra.modules.grading.service.common import insert_ignore
 from semestra.modules.grading.service.scales import get_scale_row
 
 
-async def course_and_program(ctx: Ctx, course_id: str) -> tuple[AcademicsCourse, AcademicsProgram]:
-    course = await ctx.run(academics.get_course_row, course_id)
-    return course, await ctx.run(academics.get_program_row, course.program_id)
+def course_and_program(ctx: SyncCtx, course_id: str) -> tuple[AcademicsCourse, AcademicsProgram]:
+    course = academics.get_course_row(ctx, course_id)
+    return course, academics.get_program_row(ctx, course.program_id)
 
 
 def _result_out(row: models.GradingCourseResult) -> CourseResult:
@@ -37,17 +37,17 @@ def _result_out(row: models.GradingCourseResult) -> CourseResult:
     )
 
 
-async def ensure_course_setup(
-    ctx: Ctx, course_id: str, program_id: str
+def ensure_course_setup(
+    ctx: SyncCtx, course_id: str, program_id: str
 ) -> models.GradingCourseResult:
     """The course's result row, created together with its default categories on first use."""
-    row = await ctx.db.get(models.GradingCourseResult, course_id)
+    row = ctx.db.get(models.GradingCourseResult, course_id)
     if row is not None:
         if row.user_id != ctx.user_id:
             raise not_found()
         return row
-    scale = await get_scale_row(ctx, program_id)
-    created = await insert_ignore(
+    scale = get_scale_row(ctx, program_id)
+    created = insert_ignore(
         ctx,
         models.GradingCourseResult,
         {
@@ -73,21 +73,21 @@ async def ensure_course_setup(
                     archived=False,
                 )
             )
-        await ctx.db.flush()
-    row = await ctx.db.get(models.GradingCourseResult, course_id)
+        ctx.db.flush()
+    row = ctx.db.get(models.GradingCourseResult, course_id)
     assert row is not None
     return row
 
 
-async def delete_course_data(ctx: Ctx, course_ids: Sequence[str]) -> None:
+def delete_course_data(ctx: SyncCtx, course_ids: Sequence[str]) -> None:
     for model in (models.GradingAssessment, models.GradingCategory, models.GradingCourseResult):
-        await ctx.db.execute(
+        ctx.db.execute(
             delete(model).where(model.user_id == ctx.user_id, model.course_id.in_(course_ids))
         )
 
 
-async def delete_program_data(ctx: Ctx, program_id: str) -> None:
-    await ctx.db.execute(
+def delete_program_data(ctx: SyncCtx, program_id: str) -> None:
+    ctx.db.execute(
         delete(models.GradingScale).where(
             models.GradingScale.user_id == ctx.user_id,
             models.GradingScale.program_id == program_id,

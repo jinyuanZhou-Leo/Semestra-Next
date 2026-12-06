@@ -31,12 +31,13 @@ the migration its database was at (`db_revision`; for backups made before it did
 table with a `user_id` column belongs to one adapter and is empty for the user after `purge`.
 """
 
+import inspect
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 
 
@@ -93,13 +94,25 @@ class ImportReport:
     skipped: dict[str, int] = field(default_factory=lambda: {})
 
 
-ExportFn = Callable[[Ctx, Writer], Awaitable[None]]
+# Each callback may be written either way (`async def f(ctx: Ctx, ...)` or `def f(ctx: SyncCtx,
+# ...)`); portability calls them with `ctx.call`.
+ExportFn = Callable[[Ctx, Writer], Awaitable[None]] | Callable[[SyncCtx, Writer], None]
 # Runs before any row is written, outside the import's write transaction (see `FileSource`).
-PrepareFn = Callable[[Ctx, dict[str, Any], IdMap, ImportOptions], Awaitable[None]]
-ImportFn = Callable[[Ctx, dict[str, Any], Mapping[str, str], Any], Awaitable[Report]]
-PreviewFn = Callable[[dict[str, Any]], Awaitable[dict[str, int]]]
-PurgeFn = Callable[[Ctx], Awaitable[None]]
-PurgeContentFn = Callable[[Ctx, bool], Awaitable[None]]
+PrepareFn = (
+    Callable[[Ctx, dict[str, Any], IdMap, ImportOptions], Awaitable[None]]
+    | Callable[[SyncCtx, dict[str, Any], IdMap, ImportOptions], None]
+)
+ImportFn = (
+    Callable[[Ctx, dict[str, Any], Mapping[str, str], Any], Awaitable[Report]]
+    | Callable[[SyncCtx, dict[str, Any], Mapping[str, str], Any], Report]
+)
+# Takes no ctx; `register_portability` wraps it so that it is always awaited.
+PreviewFn = (
+    Callable[[dict[str, Any]], Awaitable[dict[str, int]]]
+    | Callable[[dict[str, Any]], dict[str, int]]
+)
+PurgeFn = Callable[[Ctx], Awaitable[None]] | Callable[[SyncCtx], None]
+PurgeContentFn = Callable[[Ctx, bool], Awaitable[None]] | Callable[[SyncCtx, bool], None]
 
 
 class OlderArchive(Protocol):
@@ -126,7 +139,7 @@ class Adapter:
     depends_on: tuple[str, ...]
     export: ExportFn
     import_: ImportFn
-    preview: PreviewFn
+    preview: Callable[[dict[str, Any]], Awaitable[dict[str, int]]]
     purge: PurgeFn
     purge_content: PurgeContentFn
     tables: tuple[str, ...]
@@ -177,7 +190,11 @@ def register_portability(
 
     async def purge_all(ctx: Ctx, preferences: bool) -> None:
         del preferences
-        await purge(ctx)
+        await ctx.call(purge)
+
+    async def preview_of(payload: dict[str, Any]) -> dict[str, int]:
+        result = preview(payload)
+        return await result if inspect.isawaitable(result) else result
 
     _adapters[module] = Adapter(
         module=module,
@@ -185,7 +202,7 @@ def register_portability(
         depends_on=tuple(depends_on),
         export=export,
         import_=import_,
-        preview=preview,
+        preview=preview_of,
         purge=purge,
         purge_content=purge_content or purge_all,
         tables=tuple(tables),
