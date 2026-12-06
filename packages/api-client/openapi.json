@@ -6266,7 +6266,7 @@
           "ai"
         ],
         "summary": "List the models a provider offers.",
-        "description": "Cached for an hour. Not for agents.",
+        "description": "Cached for an hour; a provider that cannot list them gives an empty list to type into, asked again after five minutes. Not for agents.",
         "operationId": "aiProviderListModels",
         "security": [
           {
@@ -8972,6 +8972,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Retried"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          }
+        ]
+      }
+    },
+    "/me/files/processing/summary": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Count the files being read in the background.",
+        "description": "What the status line shows of `files.processing.list`, without the files: how\nfar the current round is, whether it waits, and which failures the list holds.",
+        "operationId": "filesProcessingSummary",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingSummary"
                 }
               }
             }
@@ -38581,6 +38621,31 @@
         ],
         "title": "PresetOut"
       },
+      "ProcessingFailure": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "`failed` or `cancelled` (stopped)"
+          },
+          "in_round": {
+            "type": "boolean",
+            "title": "In Round",
+            "description": "Part of the current round (else an earlier failure)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "status",
+          "in_round"
+        ],
+        "title": "ProcessingFailure"
+      },
       "ProcessingFile": {
         "properties": {
           "job": {
@@ -38697,6 +38762,68 @@
           "since"
         ],
         "title": "ProcessingList"
+      },
+      "ProcessingSummary": {
+        "properties": {
+          "active": {
+            "type": "integer",
+            "title": "Active",
+            "description": "Files running or queued, all of them"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done",
+            "description": "Files of the current round that ended"
+          },
+          "succeeded": {
+            "type": "integer",
+            "title": "Succeeded",
+            "description": "Files of the current round that were read"
+          },
+          "own_active": {
+            "type": "boolean",
+            "title": "Own Active",
+            "description": "A running or queued file is one the user added"
+          },
+          "waiting": {
+            "type": "boolean",
+            "title": "Waiting",
+            "description": "Every running or queued file is waiting (queued, or held)"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessingFailure"
+            },
+            "type": "array",
+            "title": "Failures",
+            "description": "The failed or stopped files the panel lists, as in `ProcessingList`"
+          },
+          "last_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last End",
+            "description": "When the last file ended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "active",
+          "done",
+          "succeeded",
+          "own_active",
+          "waiting",
+          "failures",
+          "last_end"
+        ],
+        "title": "ProcessingSummary",
+        "description": "What the status line needs of `ProcessingList`, without the files (the panel reads the\nlist when it opens)."
       },
       "ProfileUpdateInputBody": {
         "properties": {

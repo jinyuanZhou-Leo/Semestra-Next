@@ -1,10 +1,12 @@
 import type { ProcessingFile, ProcessingList } from '@semestra/api-client'
-import { filesProcessingListOptions } from '@semestra/api-client/react-query'
-import { useQuery } from '@tanstack/react-query'
+import {
+  filesProcessingListOptions,
+  filesProcessingSummaryOptions,
+} from '@semestra/api-client/react-query'
+import { type QueryClient, useQuery } from '@tanstack/react-query'
 import { CircleAlert, CircleCheck, CircleStop, Clock3, FileText } from 'lucide-react'
 import { type StatusItem, preloadable } from '@/app/extensions'
 import { endedLately, useDoneClock, useSeenFailures } from '@/app/host/status-lifecycle'
-import { jobIsWaiting } from '@/hooks/use-job'
 import { m } from '@/paraglide/messages'
 
 const ProcessingPanel = preloadable<{ onClose: () => void }>(
@@ -43,39 +45,38 @@ export function shownFiles(list: ProcessingList | undefined, seen: readonly stri
  * The status line of reading files (M07 §3.1): every file being read, uploaded or synced, as
  * one line ("Processing files 3/12"); its panel lists each file with its state, and stops or
  * retries it. The bar under the line shows only while a file the user added is being read: a
- * sync's files are read quietly, with the spinner and the count.
+ * sync's files are read quietly, with the spinner and the count. The line reads the summary,
+ * which a sync refetches as each file starts and ends; the panel reads the files themselves.
  */
 export function useProcessingLine(): StatusItem | null {
-  const list = useQuery(processingOptions()).data
+  const summary = useQuery(filesProcessingSummaryOptions()).data
   const seen = useSeenFailures()
-  const lastEnd = Math.max(
-    0,
-    ...(list?.files ?? []).map((file) =>
-      file.job.finished_at ? new Date(file.job.finished_at).getTime() : 0,
-    ),
-  )
+  const lastEnd = summary?.last_end ? new Date(summary.last_end).getTime() : 0
   const now = useDoneClock([lastEnd])
-  const { active, failed, done } = shownFiles(list, seen)
+  // The failures the panel lists (`shownFiles`).
+  const failed = (summary?.failures ?? []).filter(
+    (failure) => failure.in_round || !seen.includes(failure.job_id),
+  )
   const line = {
     icon: FileText,
     label: m.files_processing_title(),
     Panel: ProcessingPanel,
+    // The line reads the summary; the panel's files are fetched as the pointer reaches the line.
+    prefetch: (queryClient: QueryClient) => queryClient.prefetchQuery(processingOptions()),
     // What the panel lists as failed or stopped is seen once it closes.
-    failures: failed.map((file) => file.job.id),
+    failures: failed.map((failure) => failure.job_id),
   }
-  const unseen = failed.filter((file) => !seen.includes(file.job.id))
-  const unseenFailed = unseen.filter((file) => file.job.status === 'failed')
-  if (list && list.active > 0) {
-    const total = list.active + list.done
-    const own = active.some((file) => !file.synced)
-    const waiting = active.every((file) => jobIsWaiting(file.job))
+  const unseen = failed.filter((failure) => !seen.includes(failure.job_id))
+  const unseenFailed = unseen.filter((failure) => failure.status === 'failed')
+  if (summary && summary.active > 0) {
+    const total = summary.active + summary.done
     return {
       ...line,
       rank: 'running',
-      icon: waiting ? Clock3 : FileText,
-      spin: !waiting,
-      meta: `${list.done}/${total}`,
-      progress: own ? (list.done / total) * 100 : undefined,
+      icon: summary.waiting ? Clock3 : FileText,
+      spin: !summary.waiting,
+      meta: `${summary.done}/${total}`,
+      progress: summary.own_active ? (summary.done / total) * 100 : undefined,
       hint:
         unseenFailed.length > 0
           ? m.files_processing_hint_failed({ count: unseenFailed.length })
@@ -99,7 +100,7 @@ export function useProcessingLine(): StatusItem | null {
       meta: m.files_processing_meta_stopped({ count: unseen.length }),
     }
   }
-  if (done.length > 0 && endedLately(lastEnd, now)) {
+  if (summary && summary.succeeded > 0 && endedLately(lastEnd, now)) {
     return {
       ...line,
       rank: 'running',

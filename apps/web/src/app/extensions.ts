@@ -531,6 +531,12 @@ export type StatusItem = {
    */
   Panel?: ComponentType<{ onClose: () => void }>
   /**
+   * What its panel reads when it opens, when the line itself does not read it: fetched when the
+   * line is hovered or focused, and waited for (at most `PANEL_READY_MS`) before the panel opens,
+   * so the panel opens with its content instead of a spinner that then grows.
+   */
+  prefetch?: (queryClient: QueryClient) => Promise<unknown>
+  /**
    * The failures its panel lists (job ids): once the panel closes they count as seen, and
    * `useSeenFailures()` (`app/host/status-lifecycle.ts`) returns them from then on.
    */

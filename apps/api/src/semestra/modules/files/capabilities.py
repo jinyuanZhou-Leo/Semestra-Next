@@ -561,6 +561,20 @@ def processing_list(ctx: SyncCtx, inp: NoInput) -> processing.ProcessingList:
 
 
 @capability(
+    name="files.processing.summary",
+    summary="Count the files being read in the background.",
+    description="""What the status line shows of `files.processing.list`, without the files: how
+far the current round is, whether it waits, and which failures the list holds.""",
+    effect="read",
+    http=Http("GET", "/me/files/processing/summary"),
+    expose=("http",),
+    tags=TAGS,
+)
+def processing_summary(ctx: SyncCtx, inp: NoInput) -> processing.ProcessingSummary:
+    return processing.processing_summary(ctx)
+
+
+@capability(
     name="files.processing.cancel_all",
     summary="Stop reading every file that is being read or waits to be.",
     description="""Each file is left as not read and can be read again later.""",

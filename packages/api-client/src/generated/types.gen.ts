@@ -9854,6 +9854,28 @@ export type PresetOut = {
 };
 
 /**
+ * ProcessingFailure
+ */
+export type ProcessingFailure = {
+    /**
+     * Job Id
+     */
+    job_id: string;
+    /**
+     * Status
+     *
+     * `failed` or `cancelled` (stopped)
+     */
+    status: string;
+    /**
+     * In Round
+     *
+     * Part of the current round (else an earlier failure)
+     */
+    in_round: boolean;
+};
+
+/**
  * ProcessingFile
  */
 export type ProcessingFile = {
@@ -9931,6 +9953,57 @@ export type ProcessingList = {
      * When the current round started (or the last one, when nothing is left): going back from now, when the queue was last empty
      */
     since: string | null;
+};
+
+/**
+ * ProcessingSummary
+ *
+ * What the status line needs of `ProcessingList`, without the files (the panel reads the
+ * list when it opens).
+ */
+export type ProcessingSummary = {
+    /**
+     * Active
+     *
+     * Files running or queued, all of them
+     */
+    active: number;
+    /**
+     * Done
+     *
+     * Files of the current round that ended
+     */
+    done: number;
+    /**
+     * Succeeded
+     *
+     * Files of the current round that were read
+     */
+    succeeded: number;
+    /**
+     * Own Active
+     *
+     * A running or queued file is one the user added
+     */
+    own_active: boolean;
+    /**
+     * Waiting
+     *
+     * Every running or queued file is waiting (queued, or held)
+     */
+    waiting: boolean;
+    /**
+     * Failures
+     *
+     * The failed or stopped files the panel lists, as in `ProcessingList`
+     */
+    failures: Array<ProcessingFailure>;
+    /**
+     * Last End
+     *
+     * When the last file ended
+     */
+    last_end: string | null;
 };
 
 /**
@@ -22370,6 +22443,31 @@ export type FilesProcessingRetryResponses = {
 };
 
 export type FilesProcessingRetryResponse = FilesProcessingRetryResponses[keyof FilesProcessingRetryResponses];
+
+export type FilesProcessingSummaryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/me/files/processing/summary';
+};
+
+export type FilesProcessingSummaryErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type FilesProcessingSummaryError = FilesProcessingSummaryErrors[keyof FilesProcessingSummaryErrors];
+
+export type FilesProcessingSummaryResponses = {
+    /**
+     * Successful Response
+     */
+    200: ProcessingSummary;
+};
+
+export type FilesProcessingSummaryResponse = FilesProcessingSummaryResponses[keyof FilesProcessingSummaryResponses];
 
 export type FilesUsageBreakdownData = {
     body?: never;

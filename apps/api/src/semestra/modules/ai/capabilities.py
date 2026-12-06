@@ -97,7 +97,10 @@ async def provider_test(ctx: Ctx, inp: ProviderRef) -> ProviderCheck:
 @capability(
     name="ai.provider.list_models",
     summary="List the models a provider offers.",
-    description="Cached for an hour. Not for agents.",
+    description=(
+        "Cached for an hour; a provider that cannot list them gives an empty list to type into,"
+        " asked again after five minutes. Not for agents."
+    ),
     effect="read",
     http=Http("GET", "/ai/providers/{id}/models"),
     expose=HTTP_ONLY,

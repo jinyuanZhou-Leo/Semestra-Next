@@ -13,7 +13,7 @@ from sqlalchemy import or_, select
 from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import events
-from semestra.core.jobs import CoreJob, JobOut, JobRef, job_cancel
+from semestra.core.jobs import CoreJob, JobOut, JobRef, job_cancel, waiting_now
 from semestra.modules import ai
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourse
@@ -65,6 +65,27 @@ class ProcessingList(BaseModel):
         description="When the current round started (or the last one, when nothing is left): "
         "going back from now, when the queue was last empty"
     )
+
+
+class ProcessingFailure(BaseModel):
+    job_id: str
+    status: str = Field(description="`failed` or `cancelled` (stopped)")
+    in_round: bool = Field(description="Part of the current round (else an earlier failure)")
+
+
+class ProcessingSummary(BaseModel):
+    """What the status line needs of `ProcessingList`, without the files (the panel reads the
+    list when it opens)."""
+
+    active: int = Field(description="Files running or queued, all of them")
+    done: int = Field(description="Files of the current round that ended")
+    succeeded: int = Field(description="Files of the current round that were read")
+    own_active: bool = Field(description="A running or queued file is one the user added")
+    waiting: bool = Field(description="Every running or queued file is waiting (queued, or held)")
+    failures: list[ProcessingFailure] = Field(
+        description="The failed or stopped files the panel lists, as in `ProcessingList`"
+    )
+    last_end: datetime | None = Field(description="When the last file ended")
 
 
 class CancelledAll(BaseModel):
@@ -120,7 +141,20 @@ def _round_start(jobs: list[_Job]) -> datetime | None:
     return start
 
 
-def list_processing(ctx: SyncCtx) -> ProcessingList:
+@dataclass(frozen=True)
+class _Round:
+    """The jobs the line and its panel are about, worked out from one query of the columns."""
+
+    since: datetime | None
+    running: list[_Job]
+    queued: list[_Job]  # all of them, in the order they will run
+    shown: list[_Job]  # what the list returns, in its order
+    ended: int  # files of the current round that ended
+    succeeded: int  # of which read
+    last_end: datetime | None
+
+
+def _round(ctx: SyncCtx) -> _Round:
     found = ctx.db.execute(
         select(
             CoreJob.id,
@@ -161,22 +195,61 @@ def list_processing(ctx: SyncCtx) -> ProcessingList:
     running = sorted(of("running"), key=lambda j: (j.started_at or j.created_at, j.id))
     # The order the runner takes them in: the user's own files before synced ones.
     queued = sorted(of("pending"), key=lambda j: (j.kind != PROCESS_KINDS[0], j.run_after, j.id))
-    shown = [
-        *running,
-        *queued[:QUEUED_SHOWN],
-        *newest(of("failed", "cancelled", round_=True), ROUND_FAILED_SHOWN),
-        *newest(of("succeeded", round_=True), ROUND_DONE_SHOWN),
-        *newest(of("failed", round_=False), EARLIER_FAILED_SHOWN),
-    ]
+    return _Round(
+        since=since,
+        running=running,
+        queued=queued,
+        shown=[
+            *running,
+            *queued[:QUEUED_SHOWN],
+            *newest(of("failed", "cancelled", round_=True), ROUND_FAILED_SHOWN),
+            *newest(of("succeeded", round_=True), ROUND_DONE_SHOWN),
+            *newest(of("failed", round_=False), EARLIER_FAILED_SHOWN),
+        ],
+        ended=len(of(*ENDED, round_=True)),
+        succeeded=len(of("succeeded", round_=True)),
+        last_end=max((j.finished_at for j in latest.values() if j.finished_at), default=None),
+    )
+
+
+def list_processing(ctx: SyncCtx) -> ProcessingList:
+    round_ = _round(ctx)
     rows = {
         row.id: row
-        for row in ctx.db.scalars(select(CoreJob).where(CoreJob.id.in_([j.id for j in shown])))
+        for row in ctx.db.scalars(
+            select(CoreJob).where(CoreJob.id.in_([j.id for j in round_.shown]))
+        )
     }
     return ProcessingList(
-        files=_files(ctx, [(rows[j.id], j.item_id) for j in shown if j.id in rows]),
-        active=len(running) + len(queued),
-        done=len(of(*ENDED, round_=True)),
-        since=since,
+        files=_files(ctx, [(rows[j.id], j.item_id) for j in round_.shown if j.id in rows]),
+        active=len(round_.running) + len(round_.queued),
+        done=round_.ended,
+        since=round_.since,
+    )
+
+
+def processing_summary(ctx: SyncCtx) -> ProcessingSummary:
+    """What the status line shows, without the files: the same round as `list_processing`."""
+    round_ = _round(ctx)
+    active = [*round_.running, *round_.queued]
+    in_round = round_.since
+    return ProcessingSummary(
+        active=len(active),
+        done=round_.ended,
+        succeeded=round_.succeeded,
+        own_active=any(j.kind == PROCESS_KINDS[0] for j in active),
+        waiting=bool(active)
+        and all(j.status == "pending" or waiting_now(j.id) is not None for j in active),
+        failures=[
+            ProcessingFailure(
+                job_id=j.id,
+                status=j.status,
+                in_round=in_round is not None and j.created_at >= in_round,
+            )
+            for j in round_.shown
+            if j.status in ("failed", "cancelled")
+        ],
+        last_end=round_.last_end,
     )
 
 
