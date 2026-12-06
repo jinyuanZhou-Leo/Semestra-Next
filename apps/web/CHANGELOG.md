@@ -1,5 +1,19 @@
 # @semestra/web
 
+## 2.13.0
+
+### Minor Changes
+
+- 51b2c94: <!-- area: sem -->
+  <!-- en -->
+  Choose how long Sem conversations stay cached with Anthropic.
+  <!-- zh -->
+  支持设置 Sem 对话在 Anthropic 的缓存时长。
+
+### Patch Changes
+
+- @semestra/api-client@2.13.0
+
 ## 2.12.0
 
 ### Patch Changes

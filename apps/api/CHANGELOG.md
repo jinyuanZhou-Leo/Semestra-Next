@@ -1,5 +1,49 @@
 # @semestra/api
 
+## 2.13.0
+
+### Minor Changes
+
+- 51b2c94: <!-- area: sem -->
+  <!-- en -->
+  Choose how long Sem conversations stay cached with Anthropic.
+  <!-- zh -->
+  支持设置 Sem 对话在 Anthropic 的缓存时长。
+- bbeb9c5: <!-- area: general -->
+  <!-- improved -->
+  <!-- en -->
+  Faster server responses and lower memory use.
+  <!-- zh -->
+  优化了服务器响应速度和内存占用。
+
+### Patch Changes
+
+- 89a4f89: <!-- area: ai -->
+  <!-- en -->
+  Faster opening of the AI models settings.
+  <!-- zh -->
+  优化了 AI 模型设置的打开速度。
+- 4a2c730: <!-- area: ai -->
+  <!-- en -->
+  More accurate AI cost estimates.
+  <!-- zh -->
+  优化了 AI 费用估算的准确性。
+- a4992b0: <!-- area: files -->
+  <!-- en -->
+  Fixed files sometimes failing to be read.
+  <!-- zh -->
+  修复了文件读取偶尔失败的问题。
+- 6a146d3: <!-- area: self-hosting -->
+  <!-- en -->
+  Fixed the server sometimes not stopping when restarted.
+  <!-- zh -->
+  修复了重启服务器时偶尔停不下来的问题。
+- 8d7d66f: <!-- area: self-hosting -->
+  <!-- en -->
+  Faster queries on older SQLite versions.
+  <!-- zh -->
+  优化了较旧 SQLite 上的查询速度。
+
 ## 2.12.0
 
 ### Minor Changes
