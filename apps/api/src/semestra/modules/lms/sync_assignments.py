@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.modules.academics import service as academics
@@ -116,17 +116,16 @@ def _task_values(row: TasksItem) -> dict[str, Any]:
     return {"title": row.title, "due_at": due}
 
 
-async def local_values(ctx: Ctx, refs: list[LmsImportedRef]) -> dict[str, dict[str, Any]]:
+def local_values(ctx: SyncCtx, refs: list[LmsImportedRef]) -> dict[str, dict[str, Any]]:
     """The Semestra values of each imported ref's object, by ref id (missing objects left out)."""
-    assessments = await ctx.run(
-        grading.find_assessment_rows,
-        [r.target_id for r in refs if r.target_kind == "assessment" and r.target_id],
+    assessments = grading.find_assessment_rows(
+        ctx, [r.target_id for r in refs if r.target_kind == "assessment" and r.target_id]
     )
     task_ids = [r.target_id for r in refs if r.target_kind == "task" and r.target_id]
     tasks = (
         {
             t.id: t
-            for t in await ctx.db.scalars(
+            for t in ctx.db.scalars(
                 select(TasksItem).where(
                     TasksItem.user_id == ctx.user_id, TasksItem.id.in_(task_ids)
                 )
@@ -197,14 +196,14 @@ def _args(name: str, value: Any) -> dict[str, Any]:
     return {name: value}
 
 
-async def write(ctx: Ctx, ref: LmsImportedRef, name: str, value: Any) -> None:
+def write(ctx: SyncCtx, ref: LmsImportedRef, name: str, value: Any) -> None:
     """Sets one field of the ref's object, through its module's capability."""
     kind = ref.target_kind
     capability = "grading.assessment.update" if kind == "assessment" else "tasks.item.update"
-    await ctx.run(deps.call, capability, {f"{kind}_id": ref.target_id, **_args(name, value)})
+    deps.call(ctx, capability, {f"{kind}_id": ref.target_id, **_args(name, value)})
 
 
-async def rezone(ctx: Ctx, refs: Iterable[LmsImportedRef], tz: ZoneInfo) -> bool:
+def rezone(ctx: SyncCtx, refs: Iterable[LmsImportedRef], tz: ZoneInfo) -> bool:
     """Reads the imported deadlines again in the Program's new zone (M09 §4.1). Changing the
     zone changes how the platform's moment reads, not the platform: a due date the object holds
     as taken moves to the day and time it reads as now, without a change record or a question,
@@ -213,7 +212,7 @@ async def rezone(ctx: Ctx, refs: Iterable[LmsImportedRef], tz: ZoneInfo) -> bool
     the zone it was taken in, so the next sync asks about it. Returns whether anything changed."""
     refs = [r for r in refs if r.target_id is not None]
     stale = [r for r in refs if r.snapshot.get(ZONE) not in (None, tz.key)]
-    local = await local_values(ctx, stale)
+    local = local_values(ctx, stale)
     changed = False
     for ref in stale:
         raw = ref.snapshot.get("due_at")
@@ -222,7 +221,7 @@ async def rezone(ctx: Ctx, refs: Iterable[LmsImportedRef], tz: ZoneInfo) -> bool
         mine = local.get(ref.id, {}).get("due_at")
         if ref.id in local and same("due_at", mine, before) and not same("due_at", mine, after):
             try:
-                await write(ctx, ref, "due_at", after)
+                write(ctx, ref, "due_at", after)
             except AppError as e:
                 if e.code not in REFUSED_BY_OBJECT:
                     raise
@@ -237,37 +236,37 @@ async def rezone(ctx: Ctx, refs: Iterable[LmsImportedRef], tz: ZoneInfo) -> bool
         if not same("due_at", value, asked.get("value")):
             ref.conflicts = {**ref.conflicts, "due_at": {**asked, "value": value}}
             changed = True
-    await ctx.db.flush()
+    ctx.db.flush()
     return changed
 
 
-async def rezone_program(ctx: Ctx, program_id: str) -> bool:
+def rezone_program(ctx: SyncCtx, program_id: str) -> bool:
     """`rezone` for every imported object of a Program's linked courses."""
-    program = await ctx.run(academics.get_program_row, program_id)
-    refs = await ctx.db.scalars(
+    program = academics.get_program_row(ctx, program_id)
+    refs = ctx.db.scalars(
         select(LmsImportedRef)
         .join(LmsCourseLink, LmsCourseLink.id == LmsImportedRef.link_id)
         .where(LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.program_id == program_id)
     )
-    return await rezone(ctx, list(refs), ZoneInfo(program.timezone))
+    return rezone(ctx, list(refs), ZoneInfo(program.timezone))
 
 
 # --- the stage -------------------------------------------------------------------------------
 
 
-async def _log(ctx: Ctx, ref: LmsImportedRef, name: str, old: Any, new: Any, title: str) -> Applied:
+def _log(ctx: SyncCtx, ref: LmsImportedRef, name: str, old: Any, new: Any, title: str) -> Applied:
     change = LmsSyncChange(
         user_id=ctx.user_id, ref_id=ref.id, field=name, old=old, new=new, at=ctx.now
     )
     ctx.db.add(change)
-    await ctx.db.flush()
+    ctx.db.flush()
     return Applied(
         change_id=change.id, ref_id=ref.id, name=title, field=name, external_id=ref.external_id
     )
 
 
-async def _follow(
-    ctx: Ctx,
+def _follow(
+    ctx: SyncCtx,
     ref: LmsImportedRef,
     platform: dict[str, Any],
     local: dict[str, Any],
@@ -309,7 +308,7 @@ async def _follow(
                 conflicts[name] = {"value": p, "raw": platform[name], "edited": edited}
             case Action.APPLY:
                 try:
-                    await write(ctx, ref, name, p)
+                    write(ctx, ref, name, p)
                 except AppError as e:
                     if e.code not in REFUSED_BY_OBJECT:
                         raise
@@ -322,7 +321,7 @@ async def _follow(
                         "refused": e.code,
                     }
                     continue
-                applied.append(await _log(ctx, ref, name, mine, p, title))
+                applied.append(_log(ctx, ref, name, mine, p, title))
                 advance(snap, name, platform[name], tz)
                 conflicts.pop(name, None)
     if snap != ref.snapshot:
@@ -417,12 +416,9 @@ async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) ->
         # Not read when the list gave nothing: they are read with it (M09 表 5c).
         for part in facts.SIDE_PARTS:
             sync_round.like(part, AREA)
-    stored = list(
-        await ctx.db.scalars(select(LmsImportedRef).where(LmsImportedRef.link_id == link.id))
-    )
     # Only what has a state to change is read on its own (table 3c, row 10): an imported or
     # ignored assignment. The others stay in the mirror until a list read whole leaves them out.
-    rows_before = {r.external_id: r for r in await facts.mirror_rows(ctx, link.id)}
+    stored, rows_before = await ctx.run(_tracked, link)
     tracked = {r.external_id for r in stored}
     presences = await _presences(
         ctx,
@@ -435,15 +431,37 @@ async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) ->
         ],
         listed=by_id,
     )
-    await hold(ctx, link)
-    await sync_round.save(ctx, link, [KIND])
+    return await ctx.run(_apply, link, b, sync_round, listed, side, presences, first, failed)
+
+
+def _tracked(
+    ctx: SyncCtx, link: LmsCourseLink
+) -> tuple[list[LmsImportedRef], dict[str, LmsAssignment]]:
+    """The course's refs, and its mirror rows by external id."""
+    stored = list(ctx.db.scalars(select(LmsImportedRef).where(LmsImportedRef.link_id == link.id)))
+    return stored, {r.external_id: r for r in facts.mirror_rows(ctx, link.id)}
+
+
+def _apply(
+    ctx: SyncCtx,
+    link: LmsCourseLink,
+    b: Bound,
+    sync_round: SyncRound,
+    listed: list[dict[str, Any]],
+    side: Side,
+    presences: dict[str, Presence],
+    first: bool,
+    failed: set[str],
+) -> StageResult:
+    """What the stage read, written under the write lock."""
+    by_id = {str(a["external_id"]): a for a in listed}
+    hold(ctx, link)
+    sync_round.save(ctx, link, [KIND])
     refs = {
         r.external_id: r
-        for r in await ctx.db.scalars(
-            select(LmsImportedRef).where(LmsImportedRef.link_id == link.id)
-        )
+        for r in ctx.db.scalars(select(LmsImportedRef).where(LmsImportedRef.link_id == link.id))
     }
-    rows = {r.external_id: r for r in await facts.mirror_rows(ctx, link.id)}
+    rows = {r.external_id: r for r in facts.mirror_rows(ctx, link.id)}
     result = StageResult()
     # The course total is the stage's own record (table 5b, row 8): what shows it refreshes.
     changed = False
@@ -453,24 +471,23 @@ async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) ->
             link.total_score, link.total_grade = total.get("score"), total.get("grade")
             changed = True
 
-    async def zone() -> ZoneInfo:
-        return ZoneInfo((await ctx.run(academics.get_program_row, link.program_id)).timezone)
+    def zone(c: SyncCtx) -> ZoneInfo:
+        return ZoneInfo(academics.get_program_row(c, link.program_id).timezone)
 
-    async def weights() -> dict[str, Any]:
+    def weights(c: SyncCtx) -> dict[str, Any]:
+        del c
         return weights_of(listed)
 
-    async def follow() -> frozenset[str]:
-        return lms_settings.followed(await lms_settings.account(ctx))
+    def follow(c: SyncCtx) -> frozenset[str]:
+        return lms_settings.followed(lms_settings.account(c))
 
-    s = _Shared(
-        Shared(zone), Shared(weights), Shared(follow), Shared(lambda: completes_submitted(ctx))
-    )
+    s = _Shared(Shared(zone), Shared(weights), Shared(follow), Shared(completes_submitted))
     for ext in dict.fromkeys([*by_id, *refs, *rows]):
         out = _Done()
         title = _title(by_id.get(ext), refs.get(ext), rows.get(ext))
-        async with one_item(ctx, link, result, KIND, ext, title) as item:
-            await _one(ctx, link, b, ext, by_id.get(ext), refs.get(ext), rows.get(ext), side,
-                       presences.get(ext, "unknown"), s, out, first or ext in failed)  # fmt: skip
+        with one_item(ctx, link, result, KIND, ext, title) as item:
+            _one(ctx, link, b, ext, by_id.get(ext), refs.get(ext), rows.get(ext), side,
+                 presences.get(ext, "unknown"), s, out, first or ext in failed)  # fmt: skip
         if item.ok:
             changed |= out.changed
             result.applied += out.applied
@@ -514,8 +531,8 @@ class _Done:
     notices: list[Notice] = field(default_factory=lambda: [])
 
 
-async def _one(
-    ctx: Ctx,
+def _one(
+    ctx: SyncCtx,
     link: LmsCourseLink,
     b: Bound,
     ext: str,
@@ -555,7 +572,7 @@ async def _one(
                         at=ctx.now,
                     )  # fmt: skip
                     ctx.db.add(change)
-                    await ctx.db.flush()
+                    ctx.db.flush()
                     out.applied.append(
                         Applied(
                             change_id=change.id,
@@ -574,9 +591,9 @@ async def _one(
                 out.changed = True
     if ref is not None:
         if verdict == "gone":
-            ref = await assignment_refs.enter(ctx, ref, "gone", link=link, external_id=ext)
+            ref = assignment_refs.enter(ctx, ref, "gone", link=link, external_id=ext)
         elif verdict == "present":
-            ref = await assignment_refs.enter(ctx, ref, "back", link=link, external_id=ext)
+            ref = assignment_refs.enter(ctx, ref, "back", link=link, external_id=ext)
     imported = ref is not None and ref.target_id is not None
     if ref is not None and imported:
         if a is None:
@@ -584,18 +601,18 @@ async def _one(
             # lists it, as a single read gives no group weights.
             out.pending += ref.removed_at is not None
         else:
-            tz = await s.zone.get()
+            tz = s.zone.get(ctx)
             # Normally done when the zone changed (`rezone_program`); here for a sync that read
             # the import record before that.
-            await rezone(ctx, [ref], tz)
-            local = (await local_values(ctx, [ref])).get(ref.id)
+            rezone(ctx, [ref], tz)
+            local = (local_values(ctx, [ref])).get(ref.id)
             if local is not None:  # else its object is being deleted
-                platform = snapshot(a, (await s.weights.get()).get(ext))
+                platform = snapshot(a, s.weights.get(ctx).get(ext))
                 if ref.target_kind != "assessment":
                     platform.pop("score", None)
                     platform.pop("dropped", None)
-                follow = await s.follow.get()
-                out.applied += await _follow(ctx, ref, platform, local, tz, str(a["name"]), follow)
+                follow = s.follow.get(ctx)
+                out.applied += _follow(ctx, ref, platform, local, tz, str(a["name"]), follow)
                 out.pending += len(ref.conflicts)
     # Gone from the platform, its mirror row goes (table 3c), but an imported one waits for the
     # user's answer (table 4b): keeping the object keeps its content (`resolve`).
@@ -605,16 +622,16 @@ async def _one(
         and verdict == "gone"
         and not (ref is not None and imported and ref.removed_at is not None)
     ):
-        await ctx.db.delete(row)
+        ctx.db.delete(row)
         out.changed = True
     handed_in = f is not None and (f.submission or {}).get("submitted_at") is not None
     first_hand_in = ref is not None and imported and handed_in and ref.submitted_at is None
-    if first_hand_in and ref is not None and await s.completes.get():
-        await submissions.complete(ctx, ref)
+    if first_hand_in and ref is not None and s.completes.get(ctx):
+        submissions.complete(ctx, ref)
     offered = ref is None or not (imported or ref.dismissed_at)
     if a is not None and f is not None and offered:
         out.pending += is_new(a, f.submission, imported=False, dismissed=False, now=ctx.now)
-    await ctx.db.flush()
+    ctx.db.flush()
 
 
 async def _presences(
@@ -642,7 +659,7 @@ async def _presences(
     return {e: verdict for (_, e), verdict in judged.verdicts.items()}
 
 
-async def _enabled(ctx: Ctx, link: LmsCourseLink, b: Bound) -> bool:
+def _enabled(ctx: SyncCtx, link: LmsCourseLink, b: Bound) -> bool:
     del ctx, link
     return "assignments" in b.provider.features
 
@@ -680,77 +697,77 @@ register_sync_stage(
 # --- the user's answers ----------------------------------------------------------------------
 
 
-async def _ref(ctx: Ctx, ref_id: str) -> tuple[LmsImportedRef, LmsCourseLink]:
+def _ref(ctx: SyncCtx, ref_id: str) -> tuple[LmsImportedRef, LmsCourseLink]:
     """The item an answer is about, read again once the write lock is held (`hold`), so a sync
     of the course committing meanwhile is seen rather than written over."""
-    ref = await ctx.db.get(LmsImportedRef, ref_id)
+    ref = ctx.db.get(LmsImportedRef, ref_id)
     if ref is None or ref.user_id != ctx.user_id:
         raise not_found("lms_item", ref_id)
-    link = await ctx.db.get(LmsCourseLink, ref.link_id)
+    link = ctx.db.get(LmsCourseLink, ref.link_id)
     assert link is not None
-    await hold(ctx, link)
-    ref = await ctx.db.get(LmsImportedRef, ref_id, populate_existing=True)
+    hold(ctx, link)
+    ref = ctx.db.get(LmsImportedRef, ref_id, populate_existing=True)
     if ref is None:
         raise not_found("lms_item", ref_id)
     return ref, link
 
 
-async def _changed(ctx: Ctx, link: LmsCourseLink) -> None:
+def _changed(ctx: SyncCtx, link: LmsCourseLink) -> None:
     events.publish(ctx, UPDATED, {"program_id": link.program_id})
     events.publish(ctx, "lms.course.imports_recorded", {"course_id": link.course_id})
 
 
-async def resolve(ctx: Ctx, ref_id: str, choice: str) -> str:
+def resolve(ctx: SyncCtx, ref_id: str, choice: str) -> str:
     """Settles an imported item gone from the platform: `delete` deletes its object, `keep`
     keeps it as made by hand."""
-    ref, link = await _ref(ctx, ref_id)
+    ref, link = _ref(ctx, ref_id)
     if ref.target_id is None or ref.removed_at is None or choice not in ("delete", "keep"):
         raise lms_error("lms.sync_nothing_to_resolve")
     kind, target_id, ext = ref.target_kind, ref.target_id, ref.external_id
     if choice == "delete":
         name = "grading.assessment.delete" if kind == "assessment" else "tasks.item.delete"
-        await assignment_refs.enter(ctx, ref, "delete", link=link, external_id=ext)
-        await ctx.run(deps.call, name, {f"{kind}_id": target_id})
+        assignment_refs.enter(ctx, ref, "delete", link=link, external_id=ext)
+        deps.call(ctx, name, {f"{kind}_id": target_id})
     else:
         # The object stays as made by hand; the assignment's content stays with it (§3.2).
-        await assignment_refs.enter(ctx, ref, "keep", link=link, external_id=ext, hold=True)
+        assignment_refs.enter(ctx, ref, "keep", link=link, external_id=ext, hold=True)
         if kind == "assessment":
-            await ctx.run(grading.set_source, target_id, None)
+            grading.set_source(ctx, target_id, None)
     # The assignment is gone from the platform: its mirror row waited for this answer.
-    row = await ctx.db.scalar(
+    row = ctx.db.scalar(
         select(LmsAssignment).where(
             LmsAssignment.link_id == link.id, LmsAssignment.external_id == ext
         )
     )
     if row is not None:
-        await ctx.db.delete(row)
-    await ctx.db.flush()
+        ctx.db.delete(row)
+    ctx.db.flush()
     events.publish(
         ctx, ASSIGNMENTS_UPDATED, {"course_id": link.course_id, "program_id": link.program_id}
     )
-    await _changed(ctx, link)
+    _changed(ctx, link)
     return link.program_id
 
 
-async def answer(ctx: Ctx, ref_id: str, name: str, choice: str) -> str:
+def answer(ctx: SyncCtx, ref_id: str, name: str, choice: str) -> str:
     """Answers about one field of an imported item. Asked about (a conflict): `platform` takes
     the platform's value, `mine` keeps the user's (the platform's next change asks again). Set
     apart from the platform (`differences`): `platform` takes the platform's value back.
     A value taken from the platform is logged like a sync change, so it can be put back."""
-    ref, link = await _ref(ctx, ref_id)
+    ref, link = _ref(ctx, ref_id)
     if ref.target_id is None or ref.removed_at is not None:
         raise lms_error("lms.sync_nothing_to_resolve")
-    program = await ctx.run(academics.get_program_row, link.program_id)
+    program = academics.get_program_row(ctx, link.program_id)
     tz = ZoneInfo(program.timezone)
-    local = (await local_values(ctx, [ref])).get(ref.id)
+    local = (local_values(ctx, [ref])).get(ref.id)
     if local is None:
         raise lms_error("lms.sync_nothing_to_resolve")
     title = str(ref.snapshot.get("title") or "")
     conflict = ref.conflicts.get(name)
     if conflict is not None:
         if choice == "platform":
-            await write(ctx, ref, name, conflict["value"])
-            await _log(ctx, ref, name, local.get(name), conflict["value"], title)
+            write(ctx, ref, name, conflict["value"])
+            _log(ctx, ref, name, local.get(name), conflict["value"], title)
         snap = dict(ref.snapshot)
         advance(snap, name, conflict["raw"], tz)
         ref.snapshot = snap
@@ -760,14 +777,14 @@ async def answer(ctx: Ctx, ref_id: str, name: str, choice: str) -> str:
         if choice != "platform" or name not in found:
             raise lms_error("lms.sync_nothing_to_resolve")
         mine, p = found[name].mine, found[name].platform
-        await write(ctx, ref, name, p)
-        await _log(ctx, ref, name, mine, p, title)
-    await ctx.db.flush()
-    await _changed(ctx, link)
+        write(ctx, ref, name, p)
+        _log(ctx, ref, name, mine, p, title)
+    ctx.db.flush()
+    _changed(ctx, link)
     return link.program_id
 
 
-async def toggleable(ctx: Ctx, changes: list[tuple[LmsSyncChange, LmsImportedRef]]) -> set[str]:
+def toggleable(ctx: SyncCtx, changes: list[tuple[LmsSyncChange, LmsImportedRef]]) -> set[str]:
     """The changes that can still be put back, or applied again once put back: a field's value
     (not new feedback, `sync_kept`), the newest of their field, no question open about the
     field, and the field still holding what the change (or putting it back) left there, so no
@@ -780,7 +797,7 @@ async def toggleable(ctx: Ctx, changes: list[tuple[LmsSyncChange, LmsImportedRef
     refs = {ref.id: ref for _, ref in changes if ref.target_id is not None}
     if not refs:
         return set()
-    local = await local_values(ctx, list(refs.values()))
+    local = local_values(ctx, list(refs.values()))
     return {
         change.id
         for change in newest.values()
@@ -795,59 +812,59 @@ async def toggleable(ctx: Ctx, changes: list[tuple[LmsSyncChange, LmsImportedRef
     }
 
 
-async def revert(ctx: Ctx, change_id: str, *, undone: bool = True) -> str:
+def revert(ctx: SyncCtx, change_id: str, *, undone: bool = True) -> str:
     """Puts back what the sync changed (`undone`), or applies it again. Put back, the field
     counts as the user's own: the platform's next change to it asks instead of replacing it.
     Only the newest change of a field, while the field still holds what the last step left."""
-    change = await ctx.db.get(LmsSyncChange, change_id)
+    change = ctx.db.get(LmsSyncChange, change_id)
     if change is None or change.user_id != ctx.user_id:
         raise not_found("lms_change", change_id)
-    ref, link = await _ref(ctx, change.ref_id)
-    change = await ctx.db.get(LmsSyncChange, change_id, populate_existing=True)
+    ref, link = _ref(ctx, change.ref_id)
+    change = ctx.db.get(LmsSyncChange, change_id, populate_existing=True)
     if change is None:
         raise not_found("lms_change", change_id)
     if (change.reverted_at is not None) == undone:
         return link.program_id
     if ref.target_id is None:
         raise lms_error("lms.sync_nothing_to_resolve")
-    later = await ctx.db.scalar(
+    later = ctx.db.scalar(
         select(LmsSyncChange.id).where(
             LmsSyncChange.ref_id == ref.id,
             LmsSyncChange.field == change.field,
             LmsSyncChange.at > change.at,
         )
     )
-    if later is not None or change.id not in await toggleable(ctx, [(change, ref)]):
+    if later is not None or change.id not in toggleable(ctx, [(change, ref)]):
         raise lms_error("lms.sync_change_outdated")
-    await write(ctx, ref, change.field, change.old if undone else change.new)
+    write(ctx, ref, change.field, change.old if undone else change.new)
     change.reverted_at = ctx.now if undone else None
-    await ctx.db.flush()
-    await _changed(ctx, link)
+    ctx.db.flush()
+    _changed(ctx, link)
     return link.program_id
 
 
-async def dismiss(ctx: Ctx, program_id: str, assignment_ids: list[str], dismissed: bool) -> None:
+def dismiss(ctx: SyncCtx, program_id: str, assignment_ids: list[str], dismissed: bool) -> None:
     """Ignores new assignments, by mirror row (no longer offered, still listed as ignored), or
     offers them again (M09 table 3e, 4b)."""
     changed = False
     for row_id in assignment_ids:
-        row = await ctx.db.get(LmsAssignment, row_id)
+        row = ctx.db.get(LmsAssignment, row_id)
         if row is None or row.user_id != ctx.user_id or row.link_id is None:
             raise not_found("lms_assignment", row_id)
-        link = await ctx.db.get(LmsCourseLink, row.link_id)
+        link = ctx.db.get(LmsCourseLink, row.link_id)
         assert link is not None
         if link.program_id != program_id:
             continue  # another Program's
-        await hold(ctx, link)
-        ref = await assignment_refs.ref_of(ctx, link.id, row.external_id)
+        hold(ctx, link)
+        ref = assignment_refs.ref_of(ctx, link.id, row.external_id)
         state = assignment_refs.state_of(ref)
         if state in ("imported", "removed"):
             continue  # imported meanwhile
         if dismissed == (state == "ignored"):
             continue
         event = "ignore" if dismissed else "remind"
-        await assignment_refs.enter(ctx, ref, event, link=link, external_id=row.external_id)
+        assignment_refs.enter(ctx, ref, event, link=link, external_id=row.external_id)
         changed = True
     if changed:
-        await ctx.db.flush()
+        ctx.db.flush()
         events.publish(ctx, UPDATED, {"program_id": program_id})

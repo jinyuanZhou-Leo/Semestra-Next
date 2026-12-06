@@ -59,7 +59,8 @@ async def message(
     # Imported here: the LMS sync sends notifications, so the modules import each other.
     from semestra.modules.lms import assignment as lms_assignment
 
-    done = {k for k, v in (await lms_assignment.hand_in(ctx, program.id)).items() if v == "done"}
+    states = await ctx.run(lms_assignment.hand_in, program.id)
+    done = {k for k, v in states.items() if v == "done"}
     rows = [r for r in rows if r.id not in done and r.assessment_id not in done]
     categories = await ctx.run(
         grading.category_keys, [r.assessment_id for r in rows if r.assessment_id is not None]

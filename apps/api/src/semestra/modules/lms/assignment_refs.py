@@ -16,7 +16,7 @@ from typing import Literal
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.lms.models import LmsAssignment, LmsCourseLink, LmsImportedRef
 
 RefState = Literal["ignored", "imported", "removed"]
@@ -70,8 +70,8 @@ class Impossible(RuntimeError):
     """An event table 4b says cannot happen in the ref's state."""
 
 
-async def enter(
-    ctx: Ctx,
+def enter(
+    ctx: SyncCtx,
     ref: LmsImportedRef | None,
     event: RefEvent,
     *,
@@ -94,9 +94,9 @@ async def enter(
     if after is None:
         if ref is not None:
             if hold and ref.target_id is not None and ref.target_kind is not None:
-                await hold_for(ctx, link.id, external_id, ref.target_kind, ref.target_id)
-            await ctx.db.delete(ref)
-            await ctx.db.flush()
+                hold_for(ctx, link.id, external_id, ref.target_kind, ref.target_id)
+            ctx.db.delete(ref)
+            ctx.db.flush()
         return None
     if ref is None:
         ref = LmsImportedRef(user_id=ctx.user_id, link_id=link.id, external_id=external_id)
@@ -107,12 +107,12 @@ async def enter(
         case "imported" if event in ("import", "move"):
             assert target is not None
             _track(ref, target, snapshot or {}, ctx.now)
-            await release(ctx, *target)
+            release(ctx, *target)
         case "imported":
             ref.removed_at = None
         case "removed":
             ref.removed_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     return ref
 
 
@@ -128,18 +128,18 @@ def _track(
     ref.conflicts = {}
 
 
-async def hold_for(ctx: Ctx, link_id: str, external_id: str, kind: str, target_id: str) -> None:
+def hold_for(ctx: SyncCtx, link_id: str, external_id: str, kind: str, target_id: str) -> None:
     """Copies the assignment's mirror row into a row held for the object (§3.2), replacing what
     was held for it before. Nothing to copy when the sync never read the assignment."""
-    row = await ctx.db.scalar(
+    row = ctx.db.scalar(
         select(LmsAssignment).where(
             LmsAssignment.link_id == link_id, LmsAssignment.external_id == external_id
         )
     )
-    await release(ctx, kind, target_id)
+    release(ctx, kind, target_id)
     if row is None:
         return
-    link = await ctx.db.get(LmsCourseLink, link_id)
+    link = ctx.db.get(LmsCourseLink, link_id)
     read_at = ((link.area_reads if link else {}).get("assignments") or {}).get("read_at")
     ctx.db.add(
         LmsAssignment(
@@ -156,12 +156,12 @@ async def hold_for(ctx: Ctx, link_id: str, external_id: str, kind: str, target_i
             seen_at=datetime.fromisoformat(read_at) if read_at else row.seen_at,
         )
     )
-    await ctx.db.flush()
+    ctx.db.flush()
 
 
-async def release(ctx: Ctx, kind: str, target_id: str) -> None:
+def release(ctx: SyncCtx, kind: str, target_id: str) -> None:
     """Drops what is held for an object: it follows an assignment again, or it is gone."""
-    held = await ctx.db.scalar(
+    held = ctx.db.scalar(
         select(LmsAssignment).where(
             LmsAssignment.user_id == ctx.user_id,
             LmsAssignment.held_for_kind == kind,
@@ -169,12 +169,12 @@ async def release(ctx: Ctx, kind: str, target_id: str) -> None:
         )
     )
     if held is not None:
-        await ctx.db.delete(held)
-        await ctx.db.flush()
+        ctx.db.delete(held)
+        ctx.db.flush()
 
 
-async def ref_of(ctx: Ctx, link_id: str, external_id: str) -> LmsImportedRef | None:
-    return await ctx.db.scalar(
+def ref_of(ctx: SyncCtx, link_id: str, external_id: str) -> LmsImportedRef | None:
+    return ctx.db.scalar(
         select(LmsImportedRef).where(
             LmsImportedRef.link_id == link_id, LmsImportedRef.external_id == external_id
         )

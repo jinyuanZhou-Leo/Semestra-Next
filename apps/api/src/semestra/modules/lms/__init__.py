@@ -10,7 +10,7 @@ from datetime import timedelta
 
 from fastapi import FastAPI
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.jobs import periodic
 from semestra.modules.academics.service import register_course_source
 from semestra.modules.lms import (  # noqa: F401  (registers on import)
@@ -52,8 +52,8 @@ register_settings(namespace="lms.materials", schema=MaterialSettings, levels=("a
 
 
 @periodic("lms.cleanup", every=timedelta(hours=6))
-async def _cleanup(ctx: Ctx) -> None:
-    await forget_old_changes(ctx)
+def _cleanup(ctx: SyncCtx) -> None:
+    forget_old_changes(ctx)
 
 
 def register(app: FastAPI) -> None:

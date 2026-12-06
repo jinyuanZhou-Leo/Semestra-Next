@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import service as academics
 from semestra.modules.lms import answers, cache, html, rules, service, sync_state
@@ -63,7 +63,7 @@ async def _read(
     `linked` is the course's link when the caller looked it up already. `area` marks a read of a
     whole area (the pages, the quizzes...): the platform refusing it means the instructor hid
     that area (`lms.area_hidden`), not that something is missing."""
-    link, b = linked or await service.require_link(ctx, course_id)
+    link, b = linked or await ctx.run(service.require_link, course_id)
     service.require_feature(b, feature)
     ext = link.external_course_id
     try:
@@ -100,9 +100,9 @@ async def _nav_closed(ctx: Ctx, course_id: str, area: NavKind, *, refresh: bool)
     return answers.nav_closed(found.navigation, area)
 
 
-async def course_zone(ctx: Ctx, course_id: str) -> tzinfo:
-    course = await ctx.run(academics.get_course_row, course_id)
-    return ZoneInfo((await ctx.run(academics.get_program_row, course.program_id)).timezone)
+def course_zone(ctx: SyncCtx, course_id: str) -> tzinfo:
+    course = academics.get_course_row(ctx, course_id)
+    return ZoneInfo((academics.get_program_row(ctx, course.program_id)).timezone)
 
 
 def aware(value: datetime | None, zone: tzinfo) -> datetime | None:
@@ -129,7 +129,7 @@ def lock_text(item: Any) -> Any:
 
 
 async def overview(ctx: Ctx, course_id: str, refresh: bool) -> CourseOverview:
-    link, b = await service.require_link(ctx, course_id)
+    link, b = await ctx.run(service.require_link, course_id)
     ext = link.external_course_id
 
     async def fetch(i: Any) -> dict[str, Any]:
@@ -153,7 +153,7 @@ async def overview(ctx: Ctx, course_id: str, refresh: bool) -> CourseOverview:
     return CourseOverview.model_validate(
         {
             "link": service.link_out(
-                link, b.row.provider, (await sync_state.states(ctx, [link]))[link.id]
+                link, b.row.provider, (await ctx.run(sync_state.states, [link]))[link.id]
             ),
             "provider": b.row.provider,
             "provider_name": b.provider.display_name,
@@ -167,17 +167,17 @@ async def overview(ctx: Ctx, course_id: str, refresh: bool) -> CourseOverview:
     )
 
 
-async def imported_targets(ctx: Ctx, link_id: str) -> dict[str, dict[str, str]]:
+def imported_targets(ctx: SyncCtx, link_id: str) -> dict[str, dict[str, str]]:
     """What each imported assignment of the course became: `{kind, id}` by external id."""
-    return (await _imported_targets(ctx, [link_id])).get(link_id, {})
+    return (_imported_targets(ctx, [link_id])).get(link_id, {})
 
 
-async def _imported_targets(
-    ctx: Ctx, link_ids: Sequence[str]
+def _imported_targets(
+    ctx: SyncCtx, link_ids: Sequence[str]
 ) -> dict[str, dict[str, dict[str, str]]]:
     """`imported_targets` of several links in one query, by link id."""
     out: dict[str, dict[str, dict[str, str]]] = {}
-    refs = await ctx.db.scalars(
+    refs = ctx.db.scalars(
         select(LmsImportedRef).where(
             LmsImportedRef.link_id.in_(link_ids),
             LmsImportedRef.target_id.is_not(None),
@@ -246,7 +246,7 @@ def _with_due(ctx: Ctx, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 async def module_items(ctx: Ctx, course_id: str, module_id: str, refresh: bool) -> ModuleItemList:
-    linked = await service.require_link(ctx, course_id)
+    linked = await ctx.run(service.require_link, course_id)
     link, b = linked
     service.require_feature(b, "modules")
     if not refresh:
@@ -531,7 +531,7 @@ async def open_file(
     """Metadata plus a byte stream that keeps its own HTTP client open until it is consumed or
     closed. Errors before the first byte (forbidden, blocked redirect) are raised here. The
     metadata (with the download address) comes from the cache unless the caller has it."""
-    linked = linked or await service.require_link(ctx, course_id)
+    linked = linked or await ctx.run(service.require_link, course_id)
     link, b = linked
     ext = link.external_course_id
     if meta is None:
@@ -684,8 +684,8 @@ async def search_files(ctx: Ctx, course_id: str, term: str, refresh: bool) -> Fi
 # --- writes ---------------------------------------------------------------------------------
 
 
-async def refresh_course(ctx: Ctx, course_id: str) -> None:
+def refresh_course(ctx: SyncCtx, course_id: str) -> None:
     """Forgets everything cached about one course ("Refresh" in the Canvas tab); the next reads
     ask the platform."""
-    link, b = await service.require_link(ctx, course_id)
+    link, b = service.require_link(ctx, course_id)
     cache.drop_scope(ctx, b.row.id, cache.course_scope(link.external_course_id))

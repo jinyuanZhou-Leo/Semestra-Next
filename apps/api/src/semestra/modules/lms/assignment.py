@@ -8,12 +8,12 @@ itself says.
 """
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from typing import Any, Literal
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourse
 from semestra.modules.grading import service as grading
@@ -58,13 +58,11 @@ def item(f: Facts, imported_as: dict[str, str] | None, now: datetime) -> dict[st
     }
 
 
-async def imported(ctx: Ctx, link_id: str) -> dict[str, LmsImportedRef]:
+def imported(ctx: SyncCtx, link_id: str) -> dict[str, LmsImportedRef]:
     """The course's refs by external id (imported or ignored)."""
     return {
         r.external_id: r
-        for r in await ctx.db.scalars(
-            select(LmsImportedRef).where(LmsImportedRef.link_id == link_id)
-        )
+        for r in ctx.db.scalars(select(LmsImportedRef).where(LmsImportedRef.link_id == link_id))
     }
 
 
@@ -90,13 +88,20 @@ def _due(f: Facts) -> datetime | None:
     return datetime.fromisoformat(raw) if raw else None
 
 
+def _refs_and_zone(
+    ctx: SyncCtx, link_id: str, inp: AssignmentsInput
+) -> tuple[dict[str, LmsImportedRef], tzinfo]:
+    refs = imported(ctx, link_id)
+    zone = reads.course_zone(ctx, inp.course_id) if inp.due_after or inp.due_before else UTC
+    return refs, zone
+
+
 async def course_list(ctx: Ctx, inp: AssignmentsInput) -> AssignmentList:
     """The course's assignments with what each was imported as (and the course total when
     asked). The filters narrow `items` only: `new_ids` is about the whole list."""
-    linked = await service.require_link(ctx, inp.course_id)
+    linked = await ctx.run(service.require_link, inp.course_id)
     got = await facts.course(ctx, inp.course_id, refresh=inp.refresh, linked=linked)
-    refs = await imported(ctx, linked[0].id)
-    zone = await reads.course_zone(ctx, inp.course_id) if inp.due_after or inp.due_before else UTC
+    refs, zone = await ctx.run(_refs_and_zone, linked[0].id, inp)
     after, before = reads.aware(inp.due_after, zone), reads.aware(inp.due_before, zone)
     items: list[dict[str, Any]] = []
     for f in got.items:
@@ -156,22 +161,22 @@ def _practice(provider: str, quiz: Quiz) -> AssignmentDetail:
     )
 
 
-async def _places(
-    ctx: Ctx, link: LmsCourseLink | None, f: Facts
+def _places(
+    ctx: SyncCtx, link: LmsCourseLink | None, f: Facts
 ) -> tuple[InGradebook | None, InTasks | None]:
     """Where the assignment is in Semestra: what it is imported as, else what it is held for."""
     kind, target_id = f.held_for or (None, None)
     if link is not None and f.held_for is None:
-        ref = await facts_ref(ctx, link.id, f.external_id)
+        ref = facts_ref(ctx, link.id, f.external_id)
         if ref is not None and ref.target_id is not None:
             kind, target_id = ref.target_kind, ref.target_id
     assessment = None
     if kind == "assessment" and target_id:
-        row = (await ctx.run(grading.find_assessment_rows, [target_id])).get(target_id)
+        row = (grading.find_assessment_rows(ctx, [target_id])).get(target_id)
         assessment = InGradebook(id=row.id, weight=row.weight) if row else None
     task = None
     if assessment is not None or (kind == "task" and target_id):
-        task = await ctx.db.scalar(
+        task = ctx.db.scalar(
             select(TasksItem).where(
                 TasksItem.user_id == ctx.user_id,
                 TasksItem.assessment_id == assessment.id
@@ -184,21 +189,21 @@ async def _places(
     )
 
 
-async def facts_ref(ctx: Ctx, link_id: str, external_id: str) -> LmsImportedRef | None:
-    return await ctx.db.scalar(
+def facts_ref(ctx: SyncCtx, link_id: str, external_id: str) -> LmsImportedRef | None:
+    return ctx.db.scalar(
         select(LmsImportedRef).where(
             LmsImportedRef.link_id == link_id, LmsImportedRef.external_id == external_id
         )
     )
 
 
-async def detail(ctx: Ctx, f: Facts, link: LmsCourseLink | None) -> AssignmentDetail:
+def detail(ctx: SyncCtx, f: Facts, link: LmsCourseLink | None) -> AssignmentDetail:
     """The whole of one assignment (§7.3)."""
-    assessment, task = await _places(ctx, link, f)
+    assessment, task = _places(ctx, link, f)
     st = state(f)
     mirror = f.source.kind == "mirror" and f.held_for is None
     stale, submission_as_of = (
-        await sync_state.assignment_behind(ctx, link, f.external_id)
+        sync_state.assignment_behind(ctx, link, f.external_id)
         if mirror and link is not None
         else (False, None)
     )
@@ -217,7 +222,7 @@ async def detail(ctx: Ctx, f: Facts, link: LmsCourseLink | None) -> AssignmentDe
             "assessment": assessment,
             "task": task,
             "targets": (
-                await announcements.link_targets(ctx, link, f.assignment.get("html"))
+                announcements.link_targets(ctx, link, f.assignment.get("html"))
                 if link is not None
                 else []
             ),
@@ -228,14 +233,16 @@ async def detail(ctx: Ctx, f: Facts, link: LmsCourseLink | None) -> AssignmentDe
     )
 
 
-async def get(
-    ctx: Ctx, course_id: str, ref: str, refresh: bool, *, held_for: str | None = None
-) -> AssignmentDetail:
-    await ctx.run(academics.get_course_row, course_id)  # owned, or not found
-    link = await service.link_row(ctx, course_id)
+def _kept_detail(
+    ctx: SyncCtx, course_id: str, ref: str, refresh: bool, held_for: str | None
+) -> tuple[LmsCourseLink | None, AssignmentDetail | None]:
+    """`get` from what Semestra keeps, when it can be: the row held for an object, or a quiz
+    as last read (not `refresh`). The course's link either way."""
+    academics.get_course_row(ctx, course_id)  # owned, or not found
+    link = service.link_row(ctx, course_id)
     if held_for is not None:
         kind, target_id = held_for.split(":", 1)
-        row = await ctx.db.scalar(
+        row = ctx.db.scalar(
             select(LmsAssignment).where(
                 LmsAssignment.user_id == ctx.user_id,
                 LmsAssignment.course_id == course_id,
@@ -245,12 +252,22 @@ async def get(
             )
         )
         if row is not None:
-            return await detail(ctx, facts.from_row(row, link), link)
+            return link, detail(ctx, facts.from_row(row, link), link)
+    if ref.startswith(QUIZ) and not refresh:
+        kept = facts.by_quiz(ctx, course_id, ref.removeprefix(QUIZ))
+        if kept is not None:
+            return link, detail(ctx, kept, link)
+    return link, None
+
+
+async def get(
+    ctx: Ctx, course_id: str, ref: str, refresh: bool, *, held_for: str | None = None
+) -> AssignmentDetail:
+    link, done = await ctx.run(_kept_detail, course_id, ref, refresh, held_for)
+    if done is not None:
+        return done
     if ref.startswith(QUIZ):
         quiz_id = ref.removeprefix(QUIZ)
-        kept = None if refresh else await facts.by_quiz(ctx, course_id, quiz_id)
-        if kept is not None:
-            return await detail(ctx, kept, link)
         if link is None:
             raise lms_error("lms.course_not_linked")
         found = await reads.quizzes(ctx, course_id, refresh)
@@ -258,10 +275,10 @@ async def get(
         if quiz is None:
             raise lms_error("lms.not_found")
         if quiz.assignment_id is None:
-            _, b = await service.require_link(ctx, course_id)
+            _, b = await ctx.run(service.require_link, course_id)
             return _practice(b.row.provider, quiz)
         ref = quiz.assignment_id
-    return await detail(ctx, await facts.one(ctx, course_id, ref, refresh=refresh), link)
+    return await ctx.run(detail, await facts.one(ctx, course_id, ref, refresh=refresh), link)
 
 
 # --- the gradebook ---------------------------------------------------------------------------
@@ -291,15 +308,15 @@ def _target(f: Facts, course_id: str, kind: str, target_id: str, now: datetime) 
     )
 
 
-async def targets(ctx: Ctx, program_id: str) -> AssignmentTargets:
+def targets(ctx: SyncCtx, program_id: str) -> AssignmentTargets:
     """The Program's assessments and to-dos that are an assignment of the platform (imported:
     with the mirror's facts; held for them: as last read), from the database only."""
-    await ctx.run(academics.get_program_row, program_id)  # owned, or not found
+    academics.get_program_row(ctx, program_id)  # owned, or not found
     courses = select(AcademicsCourse.id).where(
         AcademicsCourse.user_id == ctx.user_id, AcademicsCourse.program_id == program_id
     )
     refs = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(LmsImportedRef, LmsCourseLink)
             .join(LmsCourseLink, LmsCourseLink.id == LmsImportedRef.link_id)
             .where(
@@ -310,7 +327,7 @@ async def targets(ctx: Ctx, program_id: str) -> AssignmentTargets:
         )
     ).all()
     rows = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LmsAssignment).where(
                 LmsAssignment.user_id == ctx.user_id, LmsAssignment.course_id.in_(courses)
             )
@@ -362,14 +379,14 @@ HandIn = Literal["pending", "done"]
 (graded and excused included)."""
 
 
-async def hand_in(ctx: Ctx, program_id: str) -> dict[str, HandIn]:
+def hand_in(ctx: SyncCtx, program_id: str) -> dict[str, HandIn]:
     """By to-do and assessment id, where the platform assignment it follows stands (M18's
     reminders and daily summary), by its state (`rules.assignment_state`): `pending` while it is
     unsubmitted or missing, `done` once handed in, graded or excused. Left out: assignments not
     handed in on the platform (offline), not read by the sync yet, or no longer followed
     (held)."""
     out: dict[str, HandIn] = {}
-    for t in (await targets(ctx, program_id)).items:
+    for t in (targets(ctx, program_id)).items:
         target_id = t.task_id or t.assessment_id
         if t.held or t.status is None or target_id is None:
             continue

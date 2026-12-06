@@ -38,7 +38,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx
 from semestra.modules.files import sources
 from semestra.modules.files.models import FilesItem
 from semestra.modules.files.source_folders import SourceFolders
@@ -50,6 +50,7 @@ from semestra.modules.lms.models import LmsCourseLink, LmsMaterial
 from semestra.modules.lms.providers import Call
 from semestra.modules.lms.rules import Presence
 from semestra.modules.lms.service import Bound
+from semestra.modules.lms.settings import MaterialSettings
 from semestra.modules.lms.settings import materials as material_settings
 from semestra.modules.lms.sync import (
     Notice,
@@ -57,6 +58,7 @@ from semestra.modules.lms.sync import (
     StageResult,
     hold,
     one_item,
+    one_item_async,
     register_sync_stage,
 )
 from semestra.modules.lms.sync_round import SyncRound
@@ -70,8 +72,8 @@ RETRY_AFTER = timedelta(hours=1)
 REFUSED = frozenset(("lms.not_found", "lms.forbidden"))
 
 
-async def _create(
-    ctx: Ctx,
+def _create(
+    ctx: SyncCtx,
     link: LmsCourseLink,
     b: Bound,
     m: Material,
@@ -80,16 +82,11 @@ async def _create(
     unseen: bool,
 ) -> FilesItem:
     if m.kind == "link":
-        return await ctx.run(
-            sources.add_remote_link,
-            link.course_id,
-            folder_id,
-            url=m.url or "",
-            title=m.title,
-            version=m.version,
+        return sources.add_remote_link(
+            ctx, link.course_id, folder_id, url=m.url or "", title=m.title, version=m.version
         )
-    return await ctx.run(
-        sources.add_remote_file,
+    return sources.add_remote_file(
+        ctx,
         link.course_id,
         folder_id,
         name=m.title,
@@ -111,9 +108,7 @@ def _title(m: Material, mat: LmsMaterial, row: FilesItem) -> tuple[str | None, b
     return title, title is not None and sources.name_from_source(title) not in ("", mat.name)
 
 
-async def _follow(
-    ctx: Ctx, m: Material, mat: LmsMaterial, row: FilesItem, reread: set[str]
-) -> bool:
+def _follow(ctx: SyncCtx, m: Material, mat: LmsMaterial, row: FilesItem, reread: set[str]) -> bool:
     """The item follows the platform's, except where the user changed it: a new name unless
     they renamed it, new contents (read again only when the bytes changed, not on a rename; a
     local copy is let go until stored again). True when the contents changed. `mat.name` is
@@ -122,12 +117,10 @@ async def _follow(
     changed = sources.source_changed(row, m.version)
     if m.kind == "link":
         if changed or retitled:
-            await ctx.run(
-                sources.update_link, row, url=m.url or row.url or "", name=title, version=m.version
-            )
+            sources.update_link(ctx, row, url=m.url or row.url or "", name=title, version=m.version)
     elif changed:
-        await ctx.run(
-            sources.update_remote_file,
+        sources.update_remote_file(
+            ctx,
             row,
             name=title,
             mime=m.mime,
@@ -137,12 +130,12 @@ async def _follow(
             modified_at=m.modified_at,
         )
     elif retitled and title is not None:
-        await ctx.run(sources.rename_synced, row, title)
+        sources.rename_synced(ctx, row, title)
     if not changed and row.id in reread:
         # Read again when M07's reader changed since (a page's formulas) or its scanned pages
         # waited out the monthly AI limit (`Found.reread` had the platform read it this round);
         # not a change of the platform's, so not told as one.
-        await ctx.run(sources.retry_synced, row)
+        sources.retry_synced(ctx, row)
     if title is not None:
         mat.name = row.display_name  # as named now (made unique in its folder)
     if m.modified_at is not None and row.source_modified_at != m.modified_at:
@@ -184,7 +177,7 @@ def _copy_due(row: FilesItem, now: datetime) -> bool:
     return row.copy_error_code not in REFUSED or now - row.updated_at >= RETRY_AFTER
 
 
-def _material(ctx: Ctx, link: LmsCourseLink, m: Material) -> LmsMaterial:
+def _material(ctx: SyncCtx, link: LmsCourseLink, m: Material) -> LmsMaterial:
     mat = LmsMaterial(user_id=ctx.user_id, link_id=link.id, kind=m.kind, external_id=m.external_id)
     ctx.db.add(mat)
     return mat
@@ -204,16 +197,15 @@ class _Run:
     failed: set[Key] = field(default_factory=lambda: set[Key]())
 
 
-async def _known(ctx: Ctx, link: LmsCourseLink, *, again: bool = False) -> dict[Key, LmsMaterial]:
+def _known(ctx: SyncCtx, link: LmsCourseLink, *, again: bool = False) -> dict[Key, LmsMaterial]:
     query = select(LmsMaterial).where(LmsMaterial.link_id == link.id)
     if again:
         query = query.execution_options(populate_existing=True)
-    return {(r.kind, r.external_id): r for r in await ctx.db.scalars(query)}
+    return {(r.kind, r.external_id): r for r in ctx.db.scalars(query)}
 
 
 async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) -> StageResult:
-    known = await _known(ctx, link)
-    cfg = await material_settings(ctx, link.course_id)
+    known, cfg = await ctx.run(_known_and_settings, link)
     found = await material_reads.read(ctx, link, b, sync_round, known, cfg)
     verdicts = await material_reads.judge(ctx, link, b, sync_round, found)
     r = _Run(link, b, sync_round, found, verdicts)
@@ -222,6 +214,12 @@ async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) ->
     while await _write(ctx, r):
         await ctx.db.commit()
     return r.result
+
+
+def _known_and_settings(
+    ctx: SyncCtx, link: LmsCourseLink
+) -> tuple[dict[Key, LmsMaterial], MaterialSettings]:
+    return _known(ctx, link), material_settings(ctx, link.course_id)
 
 
 @dataclass
@@ -245,21 +243,94 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
     one is in) what left the platform and the local copies. Each material on its own
     (`one_item`): one that fails is left as it was and skipped for the rest of the run. True
     when items are left for another batch."""
+    batch = await ctx.run(_bring, r)
+    if batch is None:
+        return False
+    more, w, cfg, known, keys, there, left = batch
+    if more:
+        return True
+    link, result, rows = r.link, r.result, w.rows
+
+    # Gone from the platform (table 3c): one saved in Semestra stays as the user's own file, one
+    # read online goes. Either comes in again if the platform shows it again.
+    for key, mat in known.items():
+        if r.verdicts.get(key) != "gone" or key in r.failed:
+            continue
+        restored_at = mat.state_at if mat.state == "absent" and mat.quiet else None
+        if restored_at is not None and restored_at > (r.sync_round.started or w.now):
+            continue  # restored after this run read: left to the run after it
+        row = rows.get(mat.item_id or "") if mat.state == "synced" else None
+        async with one_item_async(ctx, link, result, mat.kind, mat.external_id, mat.title) as item:
+            await _gone(ctx, w, mat, row)
+        _done(ctx, w, key, item.ok)
+        if item.ok and row is not None:
+            left.add(row.id)
+
+    # Files read again, local copies: each with its material.
+    store = cfg.store == "local"
+    room = await sources.room(ctx)
+    in_line: list[FilesItem] = []
+    for item_id, row in rows.items():
+        key = keys[item_id]
+        if item_id in left or key in r.failed:  # a failed one's objects went back expired
+            continue
+        retry = _retry_due(row, w.now)
+        copy = _copy_due(row, w.now)
+        if copy and sources.copy_in_line(row, store, release=row.id in there):
+            in_line.append(row)  # its queued copies are dropped with the others below
+            copy = False
+        if not retry and not copy:
+            continue
+        before = room.left
+        async with one_item_async(ctx, link, result, *key, row.display_name) as item:
+            if retry:
+                await ctx.run(sources.retry_synced, row)
+            if copy:
+                await sources.apply_copies(ctx, [row], store, release=row.id in there, room=room)
+        if not item.ok:
+            r.failed.add(key)
+            room.left = before  # its copy went back: so does the room it took
+    # The rest are in line with the setting: only copies queued before for them are dropped.
+    await ctx.run(_settle, w, in_line, store)
+    return False
+
+
+def _settle(ctx: SyncCtx, w: _Batch, in_line: list[FilesItem], store: bool) -> None:
+    sources.drop_queued_copies(ctx, in_line, store)
+    if not w.settled and not w.r.sync_round.out_of_budget:
+        w.r.link.materials_settled_at = w.now
+    ctx.db.flush()
+
+
+type _Brought = tuple[
+    bool,
+    _Batch,
+    MaterialSettings,
+    dict[Key, LmsMaterial],
+    dict[str | None, Key],
+    set[str | None],
+    set[str],
+]
+
+
+def _bring(ctx: SyncCtx, r: _Run) -> _Brought | None:
+    """`_write`'s first part, under the write lock: up to `BATCH` new items (first: whether
+    new items are left for another batch), and what `_write` goes on with. None when the sync
+    was turned off meanwhile."""
     link, b, found, result = r.link, r.b, r.found, r.result
-    await hold(ctx, link)
-    await r.sync_round.save(ctx, link, material_reads.READABLE)
+    hold(ctx, link)
+    r.sync_round.save(ctx, link, material_reads.READABLE)
     # Under the lock: the user may have turned the sync off (and removed what it left) while the
     # platform was read; bringing it all back now would undo that.
-    cfg = await material_settings(ctx, link.course_id)
+    cfg = material_settings(ctx, link.course_id)
     if not cfg.sync:
-        return False
+        return None
     # Read again under the write lock: the user may have answered (deleted, moved) meanwhile.
-    known = await _known(ctx, link, again=True)
+    known = _known(ctx, link, again=True)
     rows = {
         x.id: x
-        for x in await ctx.run(
-            sources.find_items,
-            [x.item_id for x in known.values() if x.state == "synced" and x.item_id],
+        for x in sources.find_items(
+            ctx, [x.item_id for x in known.values() if x.state == "synced" and x.item_id]
         )
     }
     course_id = link.course_id
@@ -267,13 +338,12 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
         r,
         rows,
         SourceFolders(course_id, "lms", b.provider.display_name),
-        Shared(lambda: ctx.run(sources.own_files, course_id)),
+        Shared(lambda c: sources.own_files(c, course_id)),
         # What came in before the course settled is not news.
         settled=link.materials_settled_at is not None,
         now=ctx.now,
-        reread=await ctx.run(
-            sources.items_to_read_again,
-            [row for item_id, row in rows.items() if item_id in found.reread],
+        reread=sources.items_to_read_again(
+            ctx, [row for item_id, row in rows.items() if item_id in found.reread]
         ),
     )
 
@@ -312,8 +382,8 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
             _done(ctx, w, key, True)
             continue
         created = dropped = notice = None
-        async with one_item(ctx, link, result, m.kind, m.external_id, m.title) as item:
-            created, dropped, notice = await _found(ctx, w, m, mat)
+        with one_item(ctx, link, result, m.kind, m.external_id, m.title) as item:
+            created, dropped, notice = _found(ctx, w, m, mat)
         _done(ctx, w, key, item.ok)
         if not item.ok:
             continue  # what it made went back with it, its notice too
@@ -324,58 +394,11 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
             left.add(dropped.id)
         if notice is not None:
             result.notices.append(notice)
-    await ctx.run(sources.added, brought)
-    if more:
-        return True
-
-    # Gone from the platform (table 3c): one saved in Semestra stays as the user's own file, one
-    # read online goes. Either comes in again if the platform shows it again.
-    for key, mat in known.items():
-        if r.verdicts.get(key) != "gone" or key in r.failed:
-            continue
-        restored_at = mat.state_at if mat.state == "absent" and mat.quiet else None
-        if restored_at is not None and restored_at > (r.sync_round.started or w.now):
-            continue  # restored after this run read: left to the run after it
-        row = rows.get(mat.item_id or "") if mat.state == "synced" else None
-        async with one_item(ctx, link, result, mat.kind, mat.external_id, mat.title) as item:
-            await _gone(ctx, w, mat, row)
-        _done(ctx, w, key, item.ok)
-        if item.ok and row is not None:
-            left.add(row.id)
-
-    # Files read again, local copies: each with its material.
-    store = cfg.store == "local"
-    room = await sources.room(ctx)
-    in_line: list[FilesItem] = []
-    for item_id, row in rows.items():
-        key = keys[item_id]
-        if item_id in left or key in r.failed:  # a failed one's objects went back expired
-            continue
-        retry = _retry_due(row, w.now)
-        copy = _copy_due(row, w.now)
-        if copy and sources.copy_in_line(row, store, release=row.id in there):
-            in_line.append(row)  # its queued copies are dropped with the others below
-            copy = False
-        if not retry and not copy:
-            continue
-        before = room.left
-        async with one_item(ctx, link, result, *key, row.display_name) as item:
-            if retry:
-                await ctx.run(sources.retry_synced, row)
-            if copy:
-                await sources.apply_copies(ctx, [row], store, release=row.id in there, room=room)
-        if not item.ok:
-            r.failed.add(key)
-            room.left = before  # its copy went back: so does the room it took
-    # The rest are in line with the setting: only copies queued before for them are dropped.
-    await ctx.run(sources.drop_queued_copies, in_line, store)
-    if not w.settled and not r.sync_round.out_of_budget:
-        link.materials_settled_at = w.now
-    await ctx.db.flush()
-    return False
+    sources.added(ctx, brought)
+    return more, w, cfg, known, keys, there, left
 
 
-def _done(ctx: Ctx, w: _Batch, key: Key, ok: bool) -> None:
+def _done(ctx: AnyCtx, w: _Batch, key: Key, ok: bool) -> None:
     if ok:
         w.r.applied.add(key)
         return
@@ -409,8 +432,8 @@ def _keep(w: _Batch, m: Material, mat: LmsMaterial) -> None:
     _seen(mat, m)
 
 
-async def _found(
-    ctx: Ctx, w: _Batch, m: Material, mat: LmsMaterial | None
+def _found(
+    ctx: SyncCtx, w: _Batch, m: Material, mat: LmsMaterial | None
 ) -> tuple[FilesItem | None, FilesItem | None, Notice | None]:
     """A material the platform has this round: table 4a's `appeared` or `list`. The item it
     brought in, the one it no longer follows, and its notice for the user: the caller keeps
@@ -427,7 +450,7 @@ async def _found(
         enter(mat, "list", now)
         _seen(mat, m)
         if row is not None:  # a page that has become a list of links
-            await ctx.run(sources.purge_items, [row])
+            sources.purge_items(ctx, [row])
         return None, row, None
     if mat is not None and _unchanged(w, m, mat):
         _keep(w, m, mat)
@@ -435,14 +458,14 @@ async def _found(
     if mat is not None and mat.state in ("synced", "dismissed"):
         enter(mat, "appeared", now)  # kept
         if row is not None:
-            if await _follow(ctx, m, mat, row, w.reread) and w.settled:
+            if _follow(ctx, m, mat, row, w.reread) and w.settled:
                 note(mat, "updated", now)
-            await ctx.run(w.places.follow_names, m.start)
+            w.places.follow_names(ctx, m.start)
         _seen(mat, m)  # a dismissed one: what it links to is known without reading it every run
         return None, None, None
     news = w.settled and not (mat is not None and mat.quiet)
-    folder_id = await ctx.run(w.places.folder_at, m.start)
-    row = await _create(ctx, link, w.r.b, m, folder_id, unseen=news)
+    folder_id = w.places.folder_at(ctx, m.start)
+    row = _create(ctx, link, w.r.b, m, folder_id, unseen=news)
     if mat is None:
         mat = _material(ctx, link, m)
     enter(mat, "appeared", now, item_id=row.id)
@@ -450,7 +473,7 @@ async def _found(
     mat.name, mat.placed_folder_id = row.display_name, folder_id
     # Most likely one of the user's own files: listed, so they can keep just one.
     if m.kind == "file" and any(
-        sources.same_file((row.display_name, m.size, None), f) for f in await w.own.get()
+        sources.same_file((row.display_name, m.size, None), f) for f in w.own.get(ctx)
     ):
         note(mat, "duplicate", now)
     elif news:
@@ -481,10 +504,10 @@ async def _gone(ctx: Ctx, w: _Batch, mat: LmsMaterial, row: FilesItem | None) ->
     enter(mat, "gone", now)  # a list page
 
 
-async def _enabled(ctx: Ctx, link: LmsCourseLink, b: Bound) -> bool:
+def _enabled(ctx: SyncCtx, link: LmsCourseLink, b: Bound) -> bool:
     if not {"modules", "pages", "folders", "syllabus"} & b.provider.features:
         return False
-    return (await material_settings(ctx, link.course_id)).sync
+    return (material_settings(ctx, link.course_id)).sync
 
 
 def _reads(link: LmsCourseLink, b: Bound, sync_round: SyncRound) -> list[Call]:

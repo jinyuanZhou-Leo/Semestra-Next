@@ -43,7 +43,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.files import sources
 from semestra.modules.files.models import FilesItem
@@ -226,10 +226,10 @@ class _Reader:
     round: SyncRound
     found: Found
 
-    async def resting(self, key: Key) -> bool:
+    def resting(self, ctx: SyncCtx, key: Key) -> bool:
         """Read on its own within a day, so not read again now (table 3c, rows 7-8): as it was
         (an item kept in the files, or a list page), or its area closed."""
-        last = await self.round.last(self.ctx, self.link, *key)
+        last = self.round.last(ctx, self.link, *key)
         if last is None or self.ctx.now - last.at >= CHECK_EVERY:
             return False
         if last.result == "unavailable":
@@ -237,10 +237,10 @@ class _Reader:
         mat = self.found.known.get(key)
         return last.result == "present" and mat is not None and mat.state in FOLLOWED
 
-    async def closed_lately(self, key: Key) -> bool:
+    def closed_lately(self, ctx: SyncCtx, key: Key) -> bool:
         """Its last single read, within a day, was refused for its area closed: not read again
         now (table 3c, row 8)."""
-        last = await self.round.last(self.ctx, self.link, *key)
+        last = self.round.last(ctx, self.link, *key)
         return (
             last is not None
             and self.ctx.now - last.at < CHECK_EVERY
@@ -269,6 +269,12 @@ class _Reader:
         )
 
 
+def _followed_items(ctx: SyncCtx, followed: list[str]) -> tuple[dict[str, FilesItem], set[str]]:
+    """The items the known materials follow, and those of them to read again."""
+    items = {row.id: row for row in sources.find_items(ctx, followed)}
+    return items, sources.items_to_read_again(ctx, list(items.values()))
+
+
 async def read(
     ctx: Ctx,
     link: LmsCourseLink,
@@ -279,9 +285,9 @@ async def read(
 ) -> Found:
     """The course's materials on the platform, with their places."""
     followed = [m.item_id for m in known.values() if m.state == "synced" and m.item_id]
-    items = {row.id: row for row in await ctx.run(sources.find_items, followed)}
+    items, reread = await ctx.run(_followed_items, followed)
     found = Found(known, items, names=names(ctx.locale), cfg=cfg)
-    found.reread = await ctx.run(sources.items_to_read_again, list(items.values()))
+    found.reread = reread
     r = _Reader(ctx, link, b, sync_round, found)
     features = b.provider.features
     for area, feature in {**AREAS, SYLLABUS_AREA: SYLLABUS_AREA}.items():
@@ -291,7 +297,7 @@ async def read(
         await _modules(r)
     if SYLLABUS_AREA in features:
         await _syllabus(r)
-    await _entries(r)
+    await ctx.run(_entries, r)
     if "pages" in features:
         await _pages(r)
     await _files(r)
@@ -443,11 +449,7 @@ async def _files(r: _Reader) -> None:
             and f not in r.found.attachments
             and not (_attached_only(r.found, f) and f not in elsewhere)
         ]
-        todo = [
-            key[1]
-            for key in await r.round.oldest_first(r.ctx, r.link, wanted)
-            if not await r.resting(key)
-        ]
+        todo = await r.ctx.run(_not_resting, r, wanted)
         for file_id, answer in (await r.read_many("file", todo)).items():
             if isinstance(answer, Present):
                 metas[file_id] = answer.data
@@ -492,11 +494,7 @@ async def _pages(r: _Reader) -> None:
     # pages of one round that are to be read are read side by side; a page the pages list shows
     # changed is read whatever the budget, one only linked to within it (table 3c, note).
     while todo := [("page", slug) for slug in r.found.pages if slug not in done]:
-        unread: list[str] = []
-        for _, slug in await r.round.oldest_first(r.ctx, r.link, todo):
-            done.add(slug)
-            if not await _page_as_known(r, slug):
-                unread.append(slug)
+        unread = await r.ctx.run(_pages_to_read, r, todo, done)
         changed = [slug for slug in unread if r.found.pages[slug][1] is not None]
         linked = [slug for slug in unread if r.found.pages[slug][1] is None]
         answers = await r.read_many("page", changed, budgeted=False)
@@ -510,7 +508,22 @@ async def _pages(r: _Reader) -> None:
                 r.found.pages_short = True
 
 
-async def _page_as_known(r: _Reader, slug: str) -> bool:
+def _not_resting(ctx: SyncCtx, r: _Reader, wanted: list[Key]) -> list[str]:
+    """Of these files, oldest first, those not read on their own lately (`_Reader.resting`)."""
+    return [key[1] for key in r.round.oldest_first(ctx, r.link, wanted) if not r.resting(ctx, key)]
+
+
+def _pages_to_read(ctx: SyncCtx, r: _Reader, todo: list[Key], done: set[str]) -> list[str]:
+    """Of these pages, oldest first, those to read (not `_page_as_known`); all are done."""
+    unread: list[str] = []
+    for _, slug in r.round.oldest_first(ctx, r.link, todo):
+        done.add(slug)
+        if not _page_as_known(ctx, r, slug):
+            unread.append(slug)
+    return unread
+
+
+def _page_as_known(ctx: SyncCtx, r: _Reader, slug: str) -> bool:
     """A page unchanged since it was last read (its version in the pages list the same), or
     refused for its closed area within a day: taken as it was, what it links to still holds.
     False when it is to be read (a page no list gives a version of is read every round)."""
@@ -518,7 +531,7 @@ async def _page_as_known(r: _Reader, slug: str) -> bool:
     title, version, _ = found.pages[slug]
     key = ("page", slug)
     mat = found.known.get(key)
-    if not (found.unchanged(key, version) or (version is None and await r.closed_lately(key))):
+    if not (found.unchanged(key, version) or (version is None and r.closed_lately(ctx, key))):
         return False
     if mat is None:
         return True  # its area closed: not read again today
@@ -656,26 +669,22 @@ async def _syllabus(r: _Reader) -> None:
     )
 
 
-async def _entries(r: _Reader) -> None:
+def _entries(ctx: SyncCtx, r: _Reader) -> None:
     """The texts the stages before this one kept (M09 table 4d, rows 6-8): what they link to of
     the course comes in. No request: their last reads, as the mirrors hold them."""
     link_id = r.link.id
     texts: dict[str, list[str | None]] = {
         "assignments": [
             (row.get("html") if isinstance(row, dict) else None)
-            for row in await r.ctx.db.scalars(
+            for row in ctx.db.scalars(
                 select(LmsAssignment.assignment).where(LmsAssignment.link_id == link_id)
             )
         ],
         "announcements": list(
-            await r.ctx.db.scalars(
-                select(LmsAnnouncement.html).where(LmsAnnouncement.link_id == link_id)
-            )
+            ctx.db.scalars(select(LmsAnnouncement.html).where(LmsAnnouncement.link_id == link_id))
         ),
         "calendar": list(
-            await r.ctx.db.scalars(
-                select(LmsCalendarEvent.html).where(LmsCalendarEvent.link_id == link_id)
-            )
+            ctx.db.scalars(select(LmsCalendarEvent.html).where(LmsCalendarEvent.link_id == link_id))
         ),
     }
     off = {"calendar": not r.found.cfg.calendar_links}
@@ -685,9 +694,7 @@ async def _entries(r: _Reader) -> None:
                 _links(r, page_shape(html).links, ("entry", name), known_only=off.get(name, False))
     # The files attached to the announcements (table 4d row 7): turned off, only those that came
     # in already keep coming.
-    for row in await r.ctx.db.scalars(
-        select(LmsAnnouncement).where(LmsAnnouncement.link_id == link_id)
-    ):
+    for row in ctx.db.scalars(select(LmsAnnouncement).where(LmsAnnouncement.link_id == link_id)):
         for meta in announcements.attachment_files(row):
             key = ("file", meta.external_id)
             if r.found.cfg.announcement_attachments or key in r.found.known:

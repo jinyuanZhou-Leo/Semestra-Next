@@ -12,7 +12,7 @@ from html import escape
 from sqlalchemy import select
 
 from semestra.core import jobs
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import not_found
 from semestra.core.events import Event, events
 from semestra.modules.academics import service as academics
@@ -34,16 +34,16 @@ from semestra.modules.lms.sync import queue as sync_queue
 from semestra.modules.settings import service as settings_service
 
 
-async def synced_items(ctx: Ctx, link_id: str) -> list[FilesItem]:
+def synced_items(ctx: SyncCtx, link_id: str) -> list[FilesItem]:
     """The items of the course's files that follow its materials."""
-    ids = await ctx.db.scalars(
+    ids = ctx.db.scalars(
         select(LmsMaterial.item_id).where(
             LmsMaterial.link_id == link_id,
             LmsMaterial.state == "synced",
             LmsMaterial.item_id.is_not(None),
         )
     )
-    return list(await ctx.run(sources.find_items, [i for i in ids if i]))
+    return list(sources.find_items(ctx, [i for i in ids if i]))
 
 
 def has_copy(row: FilesItem) -> bool:
@@ -52,16 +52,16 @@ def has_copy(row: FilesItem) -> bool:
     return row.kind == "file" and bool(row.storage_key)
 
 
-async def homes(ctx: Ctx, course_id: str) -> list[sources.Home]:
+def homes(ctx: SyncCtx, course_id: str) -> list[sources.Home]:
     """The course's materials still where the sync put them but away from their place on the
     platform now (filed by type before places were kept, or moved on the platform since): for
     the course's "Organize" to offer moving back."""
-    link = await service.link_row(ctx, course_id)
+    link = service.link_row(ctx, course_id)
     if link is None:
         return []
     mats = [
         m
-        for m in await ctx.db.scalars(
+        for m in ctx.db.scalars(
             select(LmsMaterial).where(
                 LmsMaterial.link_id == link.id,
                 LmsMaterial.state == "synced",
@@ -70,10 +70,8 @@ async def homes(ctx: Ctx, course_id: str) -> list[sources.Home]:
             )
         )
     ]
-    rows = {
-        r.id: r for r in await ctx.run(sources.find_items, [m.item_id for m in mats if m.item_id])
-    }
-    name = (await source_names(ctx, [course_id])).get(course_id, "LMS")
+    rows = {r.id: r for r in sources.find_items(ctx, [m.item_id for m in mats if m.item_id])}
+    name = (source_names(ctx, [course_id])).get(course_id, "LMS")
     places: SourceFolders | None = None
     found: list[sources.Home] = []
     for mat in mats:
@@ -82,7 +80,7 @@ async def homes(ctx: Ctx, course_id: str) -> list[sources.Home]:
             continue  # the user moved it, or it is theirs now
         if places is None:
             places = SourceFolders(course_id, "lms", name)
-        folder_id, complete = await ctx.run(places.existing, mat.path or [])
+        folder_id, complete = places.existing(ctx, mat.path or [])
         if complete and folder_id == row.folder_id:
             continue
         place = tuple((str(key), str(n)) for key, n in mat.path or [])
@@ -90,10 +88,10 @@ async def homes(ctx: Ctx, course_id: str) -> list[sources.Home]:
     return found
 
 
-async def moved_back(ctx: Ctx, placed: Mapping[str, str | None]) -> None:
+def moved_back(ctx: SyncCtx, placed: Mapping[str, str | None]) -> None:
     """Items "Organize" moved back to their platform folder: that is where the sync put them now,
     so a later move on the platform is offered again."""
-    for mat in await ctx.db.scalars(
+    for mat in ctx.db.scalars(
         select(LmsMaterial).where(
             LmsMaterial.user_id == ctx.user_id,
             LmsMaterial.state == "synced",
@@ -109,9 +107,9 @@ sources.register_homes("lms", homes, moved_back)
 # --- reading the bytes (M07's content source) -----------------------------------------------
 
 
-async def _material_of(ctx: Ctx, item: FilesItem) -> tuple[LmsMaterial, LmsCourseLink]:
+def _material_of(ctx: SyncCtx, item: FilesItem) -> tuple[LmsMaterial, LmsCourseLink]:
     found = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(LmsMaterial, LmsCourseLink)
             .join(LmsCourseLink, LmsCourseLink.id == LmsMaterial.link_id)
             .where(
@@ -128,6 +126,16 @@ async def _material_of(ctx: Ctx, item: FilesItem) -> tuple[LmsMaterial, LmsCours
     return mat, link
 
 
+def _source_of(ctx: SyncCtx, item: FilesItem) -> tuple[LmsMaterial, LmsCourseLink, FileMeta | None]:
+    mat, link = _material_of(ctx, item)
+    meta = None
+    if mat.kind == "file":
+        # An announcement carrying it gives the way that opens it where the files are hidden
+        # (M09 §4.6, "公告附件"); else it is read by its id.
+        meta = announcements.attachment_meta(ctx, link.course_id, mat.external_id)
+    return mat, link, meta
+
+
 async def _once(data: bytes) -> AsyncIterator[bytes]:
     yield data
 
@@ -141,11 +149,8 @@ def page_document(title: str, html: str | None) -> bytes:
 async def open_source(ctx: Ctx, item: FilesItem) -> AsyncIterator[bytes]:
     """The bytes of an item the sync made: the platform's file, or its page as an HTML
     document (read fresh, so a changed page is read as it is now)."""
-    mat, link = await _material_of(ctx, item)
+    mat, link, meta = await ctx.run(_source_of, item)
     if mat.kind == "file":
-        # An announcement carrying it gives the way that opens it where the files are hidden
-        # (M09 §4.6, "公告附件"); else it is read by its id.
-        meta = await announcements.attachment_meta(ctx, link.course_id, mat.external_id)
         if meta is None and mat.download_url and jobs.in_background():
             # The sync's own downloads, right after this round listed it: by the address the
             # listing gave, not read on its own again first. What the user opens is read first
@@ -166,10 +171,10 @@ async def open_source(ctx: Ctx, item: FilesItem) -> AsyncIterator[bytes]:
     raise lms_error("lms.not_found")
 
 
-async def source_names(ctx: Ctx, course_ids: Sequence[str]) -> dict[str, str]:
+def source_names(ctx: SyncCtx, course_ids: Sequence[str]) -> dict[str, str]:
     """The platform each course is linked to, by name: what its synced items are shown as
     coming from (`ItemOut.source_name`)."""
-    found = await ctx.db.execute(
+    found = ctx.db.execute(
         select(LmsCourseLink.course_id, LmsConnection.provider)
         .join(LmsConnection, LmsConnection.id == LmsCourseLink.connection_id)
         .where(LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.course_id.in_(course_ids))
@@ -188,22 +193,28 @@ async def on_unlinking(ctx: Ctx, event: Event) -> None:
     link_id = event.data.get("link_id")
     if not isinstance(link_id, str):
         return
+    kept = await ctx.run(_unlink, link_id)
+    await sources.detach_from_source(ctx, kept)
+
+
+def _unlink(ctx: SyncCtx, link_id: str) -> list[FilesItem]:
+    """`on_unlinking` but for the files with a local copy, which it returns."""
     mats = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LmsMaterial).where(LmsMaterial.link_id == link_id, LmsMaterial.state == "synced")
         )
     )
-    rows = await ctx.run(sources.find_items, [m.item_id for m in mats if m.item_id])
+    rows = sources.find_items(ctx, [m.item_id for m in mats if m.item_id])
     # Moved on before the items go, so `on_item_deleting` does not take them as the user's
     # deletes; the rows go with the link right after.
     for mat in mats:
         enter(mat, "unlinked", ctx.now)
-    await ctx.run(sources.purge_items, [r for r in rows if not has_copy(r)])
-    await sources.detach_from_source(ctx, [r for r in rows if has_copy(r)])
+    sources.purge_items(ctx, [r for r in rows if not has_copy(r)])
+    return [r for r in rows if has_copy(r)]
 
 
 @events.subscribe("files.item.deleting", in_transaction=True)
-async def on_item_deleting(ctx: Ctx, event: Event) -> None:
+def on_item_deleting(ctx: SyncCtx, event: Event) -> None:
     """Followed items are being deleted, in this transaction. The sync's own deletes move the
     material on first, so one still `synced` is the user's: it is not brought back
     (`dismissed`), and the status panel lists it under the removed materials at once, where it
@@ -211,7 +222,7 @@ async def on_item_deleting(ctx: Ctx, event: Event) -> None:
     if event.data.get("source_kind") != "lms":
         return
     found = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(LmsMaterial, LmsCourseLink.program_id)
             .join(LmsCourseLink, LmsCourseLink.id == LmsMaterial.link_id)
             .where(
@@ -227,41 +238,39 @@ async def on_item_deleting(ctx: Ctx, event: Event) -> None:
         events.publish(ctx, UPDATED, {"program_id": program_id})
 
 
-async def _restorable(ctx: Ctx, link: LmsCourseLink) -> bool:
+def _restorable(ctx: SyncCtx, link: LmsCourseLink) -> bool:
     """Only where the materials sync: elsewhere nothing would bring a removed one back."""
-    return link.sync_enabled and (await material_settings(ctx, link.course_id)).sync
+    return link.sync_enabled and (material_settings(ctx, link.course_id)).sync
 
 
-async def restore(ctx: Ctx, material_id: str) -> str:
+def restore(ctx: SyncCtx, material_id: str) -> str:
     """A material the user deleted comes in again, quietly, with a sync queued now. Returns its
     Program."""
-    mat = await ctx.db.get(LmsMaterial, material_id)
+    mat = ctx.db.get(LmsMaterial, material_id)
     if mat is None or mat.user_id != ctx.user_id:
         raise not_found("lms_material", material_id)
-    link = await ctx.db.get(LmsCourseLink, mat.link_id)
+    link = ctx.db.get(LmsCourseLink, mat.link_id)
     assert link is not None
-    await hold(ctx, link)
-    await ctx.db.refresh(mat)
-    if mat.state != "dismissed" or not await _restorable(ctx, link):
+    hold(ctx, link)
+    ctx.db.refresh(mat)
+    if mat.state != "dismissed" or not _restorable(ctx, link):
         raise lms_error("lms.sync_nothing_to_resolve")
     enter(mat, "restored", ctx.now)
-    await sync_queue(ctx, [link], manual=True)
+    sync_queue(ctx, [link], manual=True)
     return link.program_id
 
 
-async def restore_all(ctx: Ctx, program_id: str) -> None:
+def restore_all(ctx: SyncCtx, program_id: str) -> None:
     """Every material the user deleted in the Program's syncing courses comes in again, as with
     `restore`: all in this transaction, one sync queued per course."""
-    await ctx.run(academics.get_program_row, program_id)  # owned, or not found
-    links = [
-        li for li in await service.program_links(ctx, program_id) if await _restorable(ctx, li)
-    ]
+    academics.get_program_row(ctx, program_id)  # owned, or not found
+    links = [li for li in service.program_links(ctx, program_id) if _restorable(ctx, li)]
     if not links:
         return
-    await hold(ctx, links[0])  # the database's write lock: one for every course
+    hold(ctx, links[0])  # the database's write lock: one for every course
     by_id = {li.id: li for li in links}
     restored: dict[str, LmsCourseLink] = {}
-    for mat in await ctx.db.scalars(
+    for mat in ctx.db.scalars(
         select(LmsMaterial)
         .where(
             LmsMaterial.user_id == ctx.user_id,
@@ -273,13 +282,13 @@ async def restore_all(ctx: Ctx, program_id: str) -> None:
         enter(mat, "restored", ctx.now)
         restored[mat.link_id] = by_id[mat.link_id]
     if restored:
-        await sync_queue(ctx, list(restored.values()), manual=True)
+        sync_queue(ctx, list(restored.values()), manual=True)
 
 
-async def removable(ctx: Ctx, links: list[LmsCourseLink]) -> list[tuple[LmsMaterial, FilesItem]]:
+def removable(ctx: SyncCtx, links: list[LmsCourseLink]) -> list[tuple[LmsMaterial, FilesItem]]:
     """The materials "Not syncing for now" offers to remove (M09 表 5c, row 9): followed, read
     from the platform (no copy), refused or hidden by it (`sync_state.Item.removable`)."""
-    syncs = await sync_state.course_syncs(ctx, links)
+    syncs = sync_state.course_syncs(ctx, links)
     return [
         (i.material, i.file)
         for c in syncs.values()
@@ -288,67 +297,67 @@ async def removable(ctx: Ctx, links: list[LmsCourseLink]) -> list[tuple[LmsMater
     ]
 
 
-async def _remove(ctx: Ctx, mat: LmsMaterial, row: FilesItem) -> None:
+def _remove(ctx: SyncCtx, mat: LmsMaterial, row: FilesItem) -> None:
     """Table 4a, "remove in Not syncing for now": dismissed first, so `on_item_deleting` finds
     nothing left to dismiss; then the course file goes."""
     enter(mat, "removed", ctx.now)
-    await ctx.run(sources.purge_items, [row])
+    sources.purge_items(ctx, [row])
 
 
-async def remove_unreadable(ctx: Ctx, material_id: str) -> str:
+def remove_unreadable(ctx: SyncCtx, material_id: str) -> str:
     """Removes one material listed under "Not syncing for now" that has no local copy. Returns
     its Program."""
-    mat = await ctx.db.get(LmsMaterial, material_id)
+    mat = ctx.db.get(LmsMaterial, material_id)
     if mat is None or mat.user_id != ctx.user_id:
         raise not_found("lms_material", material_id)
-    link = await ctx.db.get(LmsCourseLink, mat.link_id)
+    link = ctx.db.get(LmsCourseLink, mat.link_id)
     assert link is not None
-    await hold(ctx, link)
-    row = dict((m.id, row) for m, row in await removable(ctx, [link])).get(mat.id)
+    hold(ctx, link)
+    row = dict((m.id, row) for m, row in removable(ctx, [link])).get(mat.id)
     if row is None:
         raise lms_error("lms.sync_nothing_to_resolve")
-    await _remove(ctx, mat, row)
+    _remove(ctx, mat, row)
     events.publish(ctx, UPDATED, {"program_id": link.program_id})
     return link.program_id
 
 
-async def remove_all_unreadable(ctx: Ctx, program_id: str) -> None:
+def remove_all_unreadable(ctx: SyncCtx, program_id: str) -> None:
     """Removes every such material of the Program, in one transaction."""
-    await ctx.run(academics.get_program_row, program_id)  # owned, or not found
-    links = await service.program_links(ctx, program_id)
+    academics.get_program_row(ctx, program_id)  # owned, or not found
+    links = service.program_links(ctx, program_id)
     if links:
-        await hold(ctx, links[0])  # the database's write lock: one for every course
-    found = await removable(ctx, links)
+        hold(ctx, links[0])  # the database's write lock: one for every course
+    found = removable(ctx, links)
     if not found:
         raise lms_error("lms.sync_nothing_to_resolve")
     for mat, row in found:
-        await _remove(ctx, mat, row)
+        _remove(ctx, mat, row)
     events.publish(ctx, UPDATED, {"program_id": program_id})
 
 
-async def _scope_links(ctx: Ctx, course_id: str | None) -> list[LmsCourseLink]:
+def _scope_links(ctx: SyncCtx, course_id: str | None) -> list[LmsCourseLink]:
     if course_id is None:
-        return await service.user_links(ctx)
-    await ctx.run(academics.get_course_row, course_id)  # owned, or not found
-    link = await service.link_row(ctx, course_id)
+        return service.user_links(ctx)
+    academics.get_course_row(ctx, course_id)  # owned, or not found
+    link = service.link_row(ctx, course_id)
     if link is None:
         raise lms_error("lms.course_not_linked")
     return [link]
 
 
-async def _held_links(links: list[LmsCourseLink], ctx: Ctx) -> list[LmsCourseLink]:
+def _held_links(links: list[LmsCourseLink], ctx: SyncCtx) -> list[LmsCourseLink]:
     """Of `links`, the courses whose materials no longer sync."""
-    settings = await materials_of(ctx, [li.course_id for li in links])
+    settings = materials_of(ctx, [li.course_id for li in links])
     return [li for li in links if not settings[li.course_id].sync]
 
 
-async def _left(ctx: Ctx, link: LmsCourseLink) -> tuple[list[LmsMaterial], list[FilesItem]]:
+def _left(ctx: SyncCtx, link: LmsCourseLink) -> tuple[list[LmsMaterial], list[FilesItem]]:
     """The materials the sync left in the course files and their items, without the ones the
     user chose to keep for themselves (saved from the Canvas tab, or "Save in Semestra" on the
     file): those are the user's own decision, and are neither counted nor removed."""
     mats = [
         m
-        for m in await ctx.db.scalars(
+        for m in ctx.db.scalars(
             select(LmsMaterial)
             .where(LmsMaterial.link_id == link.id, LmsMaterial.state == "synced")
             .execution_options(populate_existing=True)
@@ -357,19 +366,19 @@ async def _left(ctx: Ctx, link: LmsCourseLink) -> tuple[list[LmsMaterial], list[
     ]
     rows = {
         r.id: r
-        for r in await ctx.run(sources.find_items, [m.item_id for m in mats if m.item_id])
+        for r in sources.find_items(ctx, [m.item_id for m in mats if m.item_id])
         if r.keep_copy is not True
     }
     mats = [m for m in mats if m.item_id in rows]
     return mats, [rows[m.item_id] for m in mats if m.item_id]
 
 
-async def held(ctx: Ctx, course_id: str | None) -> HeldMaterials:
+def held(ctx: SyncCtx, course_id: str | None) -> HeldMaterials:
     """What turning the materials sync off left in the course files (they stay, no longer
     updated), so the user can take it out (`remove_held`)."""
     out = HeldMaterials(courses=0, local=0, online=0)
-    for link in await _held_links(await _scope_links(ctx, course_id), ctx):
-        _, rows = await _left(ctx, link)
+    for link in _held_links(_scope_links(ctx, course_id), ctx):
+        _, rows = _left(ctx, link)
         if not rows:
             continue
         local = sum(1 for r in rows if has_copy(r))
@@ -379,33 +388,33 @@ async def held(ctx: Ctx, course_id: str | None) -> HeldMaterials:
     return out
 
 
-async def remove_held(ctx: Ctx, course_id: str | None) -> HeldMaterials:
+def remove_held(ctx: SyncCtx, course_id: str | None) -> HeldMaterials:
     """Deletes the materials left in the course files after their sync was turned off, local
     copies too, except the ones the user kept for themselves (`_left`). They are not dismissed:
     turning the sync on again brings them back (`absent`), unlike a material the user deleted by
     hand."""
-    scope = await _scope_links(ctx, course_id)
+    scope = _scope_links(ctx, course_id)
     if not scope:
         raise lms_error("lms.sync_nothing_to_resolve")
-    await hold(ctx, scope[0])  # the database's write lock: one for every course
+    hold(ctx, scope[0])  # the database's write lock: one for every course
     # The settings are read under the lock, like a sync stage does (`run`).
-    links = await _held_links(scope, ctx)
+    links = _held_links(scope, ctx)
     if not links:
         raise lms_error("lms.sync_nothing_to_resolve")
     for link in links:
-        mats, rows = await _left(ctx, link)
+        mats, rows = _left(ctx, link)
         if not mats:
             continue
         # Before the items go, so `on_item_deleting` does not take them as the user's deletes.
         for mat in mats:
             enter(mat, "released", ctx.now)
-        await ctx.run(sources.purge_items, rows)
+        sources.purge_items(ctx, rows)
         events.publish(ctx, UPDATED, {"program_id": link.program_id})
-    return await held(ctx, course_id)
+    return held(ctx, course_id)
 
 
 @events.subscribe("settings.values.updated", in_transaction=True)
-async def on_store_changing(ctx: Ctx, event: Event) -> None:
+def on_store_changing(ctx: SyncCtx, event: Event) -> None:
     """The way a course keeps its materials changed (its own value, or the account's it
     follows): the choices made for single files there are cleared, so every file follows the
     new setting (owner 2026-11-19: the last change the user made wins). In the settings'
@@ -419,21 +428,18 @@ async def on_store_changing(ctx: Ctx, event: Event) -> None:
     ):
         return
     if scope.get("type") == "account":
-        every = await service.user_links(ctx)
-        resolved = await ctx.run(
-            settings_service.get_values_many,
-            "lms.materials",
-            "course",
-            [li.course_id for li in every],
+        every = service.user_links(ctx)
+        resolved = settings_service.get_values_many(
+            ctx, "lms.materials", "course", [li.course_id for li in every]
         )
         links = [li for li in every if resolved[li.course_id].sources.get("store") != "course"]
     elif scope.get("type") == "course" and isinstance(scope_id := scope.get("id"), str):
-        link = await service.link_row(ctx, scope_id)
+        link = service.link_row(ctx, scope_id)
         links = [link] if link is not None else []
     else:
         return
     for link in links:
-        await ctx.run(sources.reset_copy_choices, await synced_items(ctx, link.id))
+        sources.reset_copy_choices(ctx, synced_items(ctx, link.id))
 
 
 # The settings that change what the course's materials bring in (M09 §4.6, "设置").
@@ -454,9 +460,9 @@ async def on_settings_changed(ctx: Ctx, event: Event) -> None:
     if data.get("namespace") != "lms.materials" or not isinstance(scope, dict):
         return
     if scope.get("type") == "account":
-        links = await service.user_links(ctx)
+        links = await ctx.run(service.user_links)
     elif scope.get("type") == "course" and isinstance(scope_id := scope.get("id"), str):
-        link = await service.link_row(ctx, scope_id)
+        link = await ctx.run(service.link_row, scope_id)
         links = [link] if link is not None else []
     else:
         return
@@ -465,7 +471,7 @@ async def on_settings_changed(ctx: Ctx, event: Event) -> None:
     for link in links:
         if not link.sync_enabled:
             continue
-        cfg = await material_settings(ctx, link.course_id)
+        cfg = await ctx.run(material_settings, link.course_id)
         if "sync" in changed and cfg.sync:
             # What the platform added while off is not news: the next run is quiet again.
             link.materials_settled_at = None
@@ -480,11 +486,11 @@ async def on_settings_changed(ctx: Ctx, event: Event) -> None:
         if "store" in changed and cfg.store == "local":
             await sources.apply_copies(
                 ctx,
-                await synced_items(ctx, link.id),
+                await ctx.run(synced_items, link.id),
                 True,
             )
         elif "store" in changed and cfg.sync:
             # Read from the platform again: the copies go with the next run, once it has read
             # the course whole (they may be the only ones left of a course closed there).
             again.append(link)
-    await sync_queue(ctx, [*turned_on, *(li for li in again if li not in turned_on)])
+    await ctx.run(sync_queue, [*turned_on, *(li for li in again if li not in turned_on)])

@@ -20,12 +20,13 @@ from sqlalchemy import delete, func, select, update
 from starlette.datastructures import State
 
 from semestra.core.config import Settings
-from semestra.core.context import Ctx, system_ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, system_ctx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.core.http import safe_client
 from semestra.core.security import decrypt, encrypt
 from semestra.modules.academics import service as academics
+from semestra.modules.academics.models import AcademicsProgram
 from semestra.modules.lms import assignment_refs, cache, html
 from semestra.modules.lms.answers import BUG
 from semestra.modules.lms.errors import BROKEN_ON_READ, CONNECTION_ERRORS, lms_error
@@ -103,7 +104,7 @@ def _sign_in_enabled(provider: LmsProvider, settings: Settings) -> bool:
     return support is not None and support.sign_in_enabled(settings)
 
 
-def _sign_in(ctx: Ctx, provider: LmsProvider) -> SignInProvider:
+def _sign_in(ctx: AnyCtx, provider: LmsProvider) -> SignInProvider:
     support = sign_in_support(provider)
     if support is None or not support.sign_in_enabled(ctx.settings):
         raise lms_error("lms.sign_in_disabled")
@@ -140,7 +141,7 @@ async def _new_credentials(
         return await support.finish_sign_in(i, cfg, pasted.get_secret_value(), ctx.now)
 
 
-def _seal(ctx: Ctx, creds: BaseModel) -> str:
+def _seal(ctx: AnyCtx, creds: BaseModel) -> str:
     dumped = {
         k: v.get_secret_value() if isinstance(v, SecretStr) else v for k, v in dict(creds).items()
     }
@@ -148,7 +149,7 @@ def _seal(ctx: Ctx, creds: BaseModel) -> str:
     return f"{CREDENTIALS_VERSION}:{encrypt(ctx.settings, plain)}"
 
 
-def _open(ctx: Ctx, provider: LmsProvider, row: LmsConnection) -> BaseModel:
+def _open(ctx: AnyCtx, provider: LmsProvider, row: LmsConnection) -> BaseModel:
     sealed = row.credentials_encrypted
     if not sealed:
         raise lms_error("lms.credentials_missing")
@@ -189,32 +190,30 @@ async def io(ctx: Ctx, b: Bound | None = None) -> AsyncIterator[Io]:
         )
 
 
-def gate(ctx: Ctx, b: Bound | None) -> Gate | None:
+def gate(ctx: AnyCtx, b: Bound | None) -> Gate | None:
     return None if b is None else cache.runtime(ctx.state).gate(b.row.id)
 
 
 # --- connections ----------------------------------------------------------------------------
 
 
-async def get_connection_row(ctx: Ctx, connection_id: str) -> LmsConnection:
-    row = await ctx.db.get(LmsConnection, connection_id)
+def get_connection_row(ctx: SyncCtx, connection_id: str) -> LmsConnection:
+    row = ctx.db.get(LmsConnection, connection_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("connection", connection_id)
     return row
 
 
-async def _usage(
-    ctx: Ctx, connection_ids: list[str]
-) -> tuple[dict[str, list[str]], dict[str, int]]:
+def _usage(ctx: SyncCtx, connection_ids: list[str]) -> tuple[dict[str, list[str]], dict[str, int]]:
     bindings: dict[str, list[str]] = {c: [] for c in connection_ids}
-    for b in await ctx.db.scalars(
+    for b in ctx.db.scalars(
         select(LmsProgramBinding).where(
             LmsProgramBinding.user_id == ctx.user_id,
             LmsProgramBinding.connection_id.in_(connection_ids),
         )
     ):
         bindings[b.connection_id].append(b.program_id)
-    result = await ctx.db.execute(
+    result = ctx.db.execute(
         select(LmsCourseLink.connection_id, func.count())
         .where(
             LmsCourseLink.user_id == ctx.user_id,
@@ -247,20 +246,20 @@ def _connection_out(
     )
 
 
-async def connection_out(ctx: Ctx, row: LmsConnection) -> Connection:
-    bindings, counts = await _usage(ctx, [row.id])
+def connection_out(ctx: SyncCtx, row: LmsConnection) -> Connection:
+    bindings, counts = _usage(ctx, [row.id])
     return _connection_out(row, bindings[row.id], counts.get(row.id, 0))
 
 
-async def list_connections(ctx: Ctx) -> list[Connection]:
+def list_connections(ctx: SyncCtx) -> list[Connection]:
     rows = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LmsConnection)
             .where(LmsConnection.user_id == ctx.user_id)
             .order_by(LmsConnection.created_at, LmsConnection.id)
         )
     )
-    bindings, counts = await _usage(ctx, [r.id for r in rows])
+    bindings, counts = _usage(ctx, [r.id for r in rows])
     return [_connection_out(r, bindings[r.id], counts.get(r.id, 0)) for r in rows]
 
 
@@ -298,18 +297,20 @@ async def create_connection(ctx: Ctx, inp: ConnectionCreateInput) -> Connection:
         created_at=ctx.now,
         updated_at=ctx.now,
     )
-    ctx.db.add(row)
-    await ctx.db.flush()
-    events.publish(ctx, "lms.connection.created", {"connection_id": row.id})
+    await ctx.run(_add_connection, row)
     return _connection_out(row)
 
 
+def _add_connection(ctx: SyncCtx, row: LmsConnection) -> None:
+    ctx.db.add(row)
+    ctx.db.flush()
+    events.publish(ctx, "lms.connection.created", {"connection_id": row.id})
+
+
 async def update_connection(ctx: Ctx, inp: ConnectionUpdateInput) -> Connection:
-    row = await get_connection_row(ctx, inp.id)
+    row = await ctx.run(get_connection_row, inp.id)
     provider = get_provider(row.provider)
     sent = inp.model_fields_set
-    if "display_name" in sent and inp.display_name is not None:
-        row.display_name = inp.display_name.strip()
     cfg = _config(provider, row)
     changed = False
     if "config" in sent and inp.config is not None:
@@ -324,8 +325,25 @@ async def update_connection(ctx: Ctx, inp: ConnectionUpdateInput) -> Connection:
         raise lms_error("lms.credentials_missing")
     else:
         creds = None
+    checked = None
     if changed and creds is not None:
-        summary = await _check(ctx, provider, cfg, creds)
+        checked = (creds, await _check(ctx, provider, cfg, creds))
+    return await ctx.run(_save_update, row, provider, inp, cfg, checked)
+
+
+def _save_update(
+    ctx: SyncCtx,
+    row: LmsConnection,
+    provider: LmsProvider,
+    inp: ConnectionUpdateInput,
+    cfg: BaseModel,
+    checked: tuple[BaseModel, ConnectionSummary] | None,
+) -> Connection:
+    """`update_connection`'s writes, once the platform accepted new credentials (`checked`)."""
+    if "display_name" in inp.model_fields_set and inp.display_name is not None:
+        row.display_name = inp.display_name.strip()
+    if checked is not None:
+        creds, summary = checked
         _revoke_later(ctx, provider, row)
         row.config_json = cfg.model_dump(mode="json")
         row.credentials_encrypted = _seal(ctx, creds)
@@ -336,13 +354,13 @@ async def update_connection(ctx: Ctx, inp: ConnectionUpdateInput) -> Connection:
         row.status, row.last_error_code = "connected", None
         cache.drop_connection(ctx, row.id)
         if before != row.status:
-            await _status_changed(ctx, row)
+            _status_changed(ctx, row)
     row.updated_at = ctx.now
     events.publish(ctx, "lms.connection.updated", {"connection_id": row.id})
-    return await connection_out(ctx, row)
+    return connection_out(ctx, row)
 
 
-async def _status_changed(ctx: Ctx, row: LmsConnection) -> None:
+def _status_changed(ctx: SyncCtx, row: LmsConnection) -> None:
     events.publish(
         ctx,
         "lms.connection.status_changed",
@@ -351,22 +369,20 @@ async def _status_changed(ctx: Ctx, row: LmsConnection) -> None:
     )
 
 
-async def delete_connection(ctx: Ctx, connection_id: str, detach_all: bool) -> ConnectionDeleted:
-    row = await get_connection_row(ctx, connection_id)
-    bindings, _ = await _usage(ctx, [row.id])
+def delete_connection(ctx: SyncCtx, connection_id: str, detach_all: bool) -> ConnectionDeleted:
+    row = get_connection_row(ctx, connection_id)
+    bindings, _ = _usage(ctx, [row.id])
     programs = bindings[row.id]
     if programs and not detach_all:
         raise lms_error("lms.connection_in_use", programs=programs)
-    links = list(
-        await ctx.db.scalars(select(LmsCourseLink).where(LmsCourseLink.connection_id == row.id))
-    )
+    links = list(ctx.db.scalars(select(LmsCourseLink).where(LmsCourseLink.connection_id == row.id)))
     for link in links:
-        await _remove_link(ctx, link)
-    await ctx.db.execute(delete(LmsProgramBinding).where(LmsProgramBinding.connection_id == row.id))
+        _remove_link(ctx, link)
+    ctx.db.execute(delete(LmsProgramBinding).where(LmsProgramBinding.connection_id == row.id))
     cache.drop_connection(ctx, row.id)
     _revoke_later(ctx, get_provider(row.provider), row)
-    await ctx.db.delete(row)
-    await ctx.db.flush()
+    ctx.db.delete(row)
+    ctx.db.flush()
     events.publish(ctx, "lms.connection.deleted", {"connection_id": connection_id})
     return ConnectionDeleted(
         id=connection_id, unbound_programs=len(programs), unlinked_courses=len(links)
@@ -375,11 +391,12 @@ async def delete_connection(ctx: Ctx, connection_id: str, detach_all: bool) -> C
 
 async def validate(ctx: Ctx, inp: ConnectionValidateInput) -> ConnectionCheck:
     """Tests settings before saving, or re-checks a saved connection (and records the result)."""
-    row = await get_connection_row(ctx, inp.connection_id) if inp.connection_id else None
+    row = await ctx.run(get_connection_row, inp.connection_id) if inp.connection_id else None
     kind = row.provider if row is not None else inp.provider
     if kind is None:
         raise AppError("common.validation", 422, errors=[{"loc": ["provider"], "code": "missing"}])
     provider = get_provider(kind)
+    record = row is not None and inp.config is None and inp.credentials is None
     try:
         cfg = (
             provider.normalize_config(inp.config, ctx.settings)
@@ -390,27 +407,41 @@ async def validate(ctx: Ctx, inp: ConnectionValidateInput) -> ConnectionCheck:
             creds = provider.normalize_credentials(_plain(inp.credentials))
             summary = await _check(ctx, provider, cfg, creds)
         elif row is not None and cfg == _config(provider, row):
-            summary = await _check_saved(ctx, await bound(ctx, row))
+            summary = await _check_saved(ctx, bound(ctx, row))
         else:
             raise lms_error("lms.credentials_missing")
     except AppError as exc:
-        if row is not None and inp.config is None and inp.credentials is None:
-            await _record(ctx, row, exc.code)
+        return await ctx.run(_checked, row, record, exc, None)
+    return await ctx.run(_checked, row, record, None, summary)
+
+
+def _checked(
+    ctx: SyncCtx,
+    row: LmsConnection | None,
+    record: bool,
+    error: AppError | None,
+    summary: ConnectionSummary | None,
+) -> ConnectionCheck:
+    """`validate`'s answer, recording it on a saved connection checked as saved (`record`)."""
+    if error is not None:
+        if row is not None and record:
+            _record(ctx, row, error.code)
         return ConnectionCheck(
             ok=False,
-            error_code=exc.code,
-            error_params=_jsonable(exc.params),
+            error_code=error.code,
+            error_params=_jsonable(error.params),
             summary=None,
-            connection=await connection_out(ctx, row) if row is not None else None,
+            connection=connection_out(ctx, row) if row is not None else None,
         )
-    if row is not None and inp.config is None and inp.credentials is None:
+    assert summary is not None
+    if row is not None and record:
         row.account_name = summary.account_name or row.account_name
-        await _record(ctx, row, None)
+        _record(ctx, row, None)
     return ConnectionCheck(
         ok=True,
         error_code=None,
         summary=summary,
-        connection=await connection_out(ctx, row) if row is not None else None,
+        connection=connection_out(ctx, row) if row is not None else None,
     )
 
 
@@ -418,7 +449,7 @@ def _jsonable(params: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in params.items() if isinstance(v, str | int | float | bool | list)}
 
 
-async def _record(ctx: Ctx, row: LmsConnection, error_code: str | None) -> None:
+def _record(ctx: SyncCtx, row: LmsConnection, error_code: str | None) -> None:
     # Same-status changes count too: a transient error appearing or clearing shows on the row.
     before = (row.status, row.last_error_code)
     row.last_checked_at = ctx.now
@@ -429,7 +460,7 @@ async def _record(ctx: Ctx, row: LmsConnection, error_code: str | None) -> None:
     else:  # unreachable, rate limited: the connection itself may be fine
         row.last_error_code = error_code
     if before != (row.status, row.last_error_code):
-        await _status_changed(ctx, row)
+        _status_changed(ctx, row)
 
 
 async def _record_failure(ctx: Ctx, connection_id: str, code: str) -> None:
@@ -440,7 +471,7 @@ async def _record_failure(ctx: Ctx, connection_id: str, code: str) -> None:
             row = await sys.db.get(LmsConnection, connection_id)
             if row is None:
                 return
-            await _record(sys, row, code)
+            await sys.run(_record, row, code)
             await sys.db.commit()
         from semestra.core.context import run_after_commit
 
@@ -484,7 +515,7 @@ class Bound:
         )
 
 
-async def bound(ctx: Ctx, row: LmsConnection) -> Bound:
+def bound(ctx: AnyCtx, row: LmsConnection) -> Bound:
     provider = get_provider(row.provider)
     renewed = cache.runtime(ctx.state).renewed(row.id, row.credentials_encrypted)
     creds = renewed if renewed is not None else _open(ctx, provider, row)
@@ -560,7 +591,7 @@ class _StoreRenewed:
             log.warning("lms_credentials_store_failed", exc_info=True)
 
 
-def _revoke_later(ctx: Ctx, provider: LmsProvider, row: LmsConnection) -> None:
+def _revoke_later(ctx: AnyCtx, provider: LmsProvider, row: LmsConnection) -> None:
     """Ends a sign-in on the platform once the connection dropping it is committed: the user
     no longer sees it listed under the platform's approved integrations. Best effort, so a
     failure is only logged."""
@@ -694,14 +725,14 @@ def dump(value: Any) -> Any:
 # --- Program bindings -----------------------------------------------------------------------
 
 
-async def binding_row(ctx: Ctx, program_id: str) -> LmsProgramBinding | None:
-    row = await ctx.db.get(LmsProgramBinding, program_id)
+def binding_row(ctx: SyncCtx, program_id: str) -> LmsProgramBinding | None:
+    row = ctx.db.get(LmsProgramBinding, program_id)
     return row if row is not None and row.user_id == ctx.user_id else None
 
 
-async def _program_link_count(ctx: Ctx, program_id: str) -> int:
+def _program_link_count(ctx: SyncCtx, program_id: str) -> int:
     return int(
-        await ctx.db.scalar(
+        ctx.db.scalar(
             select(func.count()).where(
                 LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.program_id == program_id
             )
@@ -710,29 +741,29 @@ async def _program_link_count(ctx: Ctx, program_id: str) -> int:
     )
 
 
-async def get_binding(ctx: Ctx, program_id: str) -> ProgramBinding:
-    await ctx.run(academics.get_program_row, program_id)
-    row = await binding_row(ctx, program_id)
+def get_binding(ctx: SyncCtx, program_id: str) -> ProgramBinding:
+    academics.get_program_row(ctx, program_id)
+    row = binding_row(ctx, program_id)
     connection = None
     if row is not None:
-        connection = await connection_out(ctx, await get_connection_row(ctx, row.connection_id))
+        connection = connection_out(ctx, get_connection_row(ctx, row.connection_id))
     return ProgramBinding(
         program_id=program_id,
         connection_id=row.connection_id if row else None,
         connection=connection,
-        link_count=await _program_link_count(ctx, program_id),
+        link_count=_program_link_count(ctx, program_id),
     )
 
 
-async def set_binding(ctx: Ctx, inp: BindingSetInput) -> ProgramBinding:
-    await ctx.run(academics.get_program_row, inp.program_id)
-    await get_connection_row(ctx, inp.connection_id)
-    row = await binding_row(ctx, inp.program_id)
+def set_binding(ctx: SyncCtx, inp: BindingSetInput) -> ProgramBinding:
+    academics.get_program_row(ctx, inp.program_id)
+    get_connection_row(ctx, inp.connection_id)
+    row = binding_row(ctx, inp.program_id)
     if row is not None and row.connection_id == inp.connection_id:
-        return await get_binding(ctx, inp.program_id)
+        return get_binding(ctx, inp.program_id)
     added = row is None
     if row is not None:
-        count = await _program_link_count(ctx, inp.program_id)
+        count = _program_link_count(ctx, inp.program_id)
         if count:
             raise lms_error("lms.program_has_links", count=count)
         row.connection_id = inp.connection_id
@@ -747,34 +778,34 @@ async def set_binding(ctx: Ctx, inp: BindingSetInput) -> ProgramBinding:
                 updated_at=ctx.now,
             )
         )
-    await ctx.db.flush()
+    ctx.db.flush()
     # `added`: the Program had no platform before (M12 adds its announcement routine).
     events.publish(ctx, "lms.program.bound", {"program_id": inp.program_id, "added": added})
-    return await get_binding(ctx, inp.program_id)
+    return get_binding(ctx, inp.program_id)
 
 
-async def clear_binding(ctx: Ctx, program_id: str) -> ProgramBinding:
-    await ctx.run(academics.get_program_row, program_id)
-    row = await binding_row(ctx, program_id)
+def clear_binding(ctx: SyncCtx, program_id: str) -> ProgramBinding:
+    academics.get_program_row(ctx, program_id)
+    row = binding_row(ctx, program_id)
     if row is not None:
-        count = await _program_link_count(ctx, program_id)
+        count = _program_link_count(ctx, program_id)
         if count:
             raise lms_error("lms.program_has_links", count=count)
         from semestra.modules.lms import announcement_changes  # it reads the sync, which reads here
 
-        await announcement_changes.discard_waiting(ctx, program_id)
-        await ctx.db.delete(row)
-        await ctx.db.flush()
+        announcement_changes.discard_waiting(ctx, program_id)
+        ctx.db.delete(row)
+        ctx.db.flush()
         events.publish(ctx, "lms.program.bound", {"program_id": program_id})
-    return await get_binding(ctx, program_id)
+    return get_binding(ctx, program_id)
 
 
-async def program_connection(ctx: Ctx, program_id: str) -> LmsConnection:
+def program_connection(ctx: SyncCtx, program_id: str) -> LmsConnection:
     """The Program's bound connection, or `lms.program_not_configured`."""
-    row = await binding_row(ctx, program_id)
+    row = binding_row(ctx, program_id)
     if row is None:
         raise lms_error("lms.program_not_configured")
-    return await get_connection_row(ctx, row.connection_id)
+    return get_connection_row(ctx, row.connection_id)
 
 
 # --- external courses and links -------------------------------------------------------------
@@ -811,15 +842,13 @@ def provider_features(kind: str) -> list[LmsFeature]:
         return []
 
 
-async def user_links(ctx: Ctx) -> list[LmsCourseLink]:
-    return list(
-        await ctx.db.scalars(select(LmsCourseLink).where(LmsCourseLink.user_id == ctx.user_id))
-    )
+def user_links(ctx: SyncCtx) -> list[LmsCourseLink]:
+    return list(ctx.db.scalars(select(LmsCourseLink).where(LmsCourseLink.user_id == ctx.user_id)))
 
 
-async def program_links(ctx: Ctx, program_id: str) -> list[LmsCourseLink]:
+def program_links(ctx: SyncCtx, program_id: str) -> list[LmsCourseLink]:
     return list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LmsCourseLink).where(
                 LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.program_id == program_id
             )
@@ -827,29 +856,29 @@ async def program_links(ctx: Ctx, program_id: str) -> list[LmsCourseLink]:
     )
 
 
-async def term_links(ctx: Ctx, term_id: str) -> list[LmsCourseLink]:
+def term_links(ctx: SyncCtx, term_id: str) -> list[LmsCourseLink]:
     """The links of a term's courses."""
-    term = await ctx.run(academics.get_term_row, term_id)
-    links = await program_links(ctx, term.program_id)
-    in_term = set(await ctx.run(academics.term_course_ids, term_id))
+    term = academics.get_term_row(ctx, term_id)
+    links = program_links(ctx, term.program_id)
+    in_term = set(academics.term_course_ids(ctx, term_id))
     return [li for li in links if li.course_id in in_term]
 
 
-async def link_list(ctx: Ctx, program_id: str, term_id: str | None = None) -> CourseLinkList:
-    await ctx.run(academics.get_program_row, program_id)
+def link_list(ctx: SyncCtx, program_id: str, term_id: str | None = None) -> CourseLinkList:
+    academics.get_program_row(ctx, program_id)
     query = (
         select(LmsCourseLink, LmsConnection.provider)
         .join(LmsConnection, LmsConnection.id == LmsCourseLink.connection_id)
         .where(LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.program_id == program_id)
     )
     if term_id is not None:
-        await ctx.run(academics.get_term_row, term_id)
-        ids = await ctx.run(academics.term_course_ids, term_id)
+        academics.get_term_row(ctx, term_id)
+        ids = academics.term_course_ids(ctx, term_id)
         query = query.where(LmsCourseLink.course_id.in_(ids))
-    rows = (await ctx.db.execute(query)).all()
+    rows = (ctx.db.execute(query)).all()
     from semestra.modules.lms import sync_state  # imports this module
 
-    states = await sync_state.states(ctx, [link for link, _ in rows])
+    states = sync_state.states(ctx, [link for link, _ in rows])
     return CourseLinkList(
         items=[link_out(link, provider, states[link.id]) for link, provider in rows]
     )
@@ -858,8 +887,8 @@ async def link_list(ctx: Ctx, program_id: str, term_id: str | None = None) -> Co
 async def external_courses(
     ctx: Ctx, program_id: str, *, include_past: bool, refresh: bool = False
 ) -> ExternalCourseList:
-    program = await ctx.run(academics.get_program_row, program_id)
-    b = await bound(ctx, await program_connection(ctx, program_id))
+    program, connection = await ctx.run(_program_and_connection, program_id)
+    b = bound(ctx, connection)
     require_feature(b, "courses")
     data, truncated = await cached(
         ctx,
@@ -869,14 +898,7 @@ async def external_courses(
         lambda i: b.provider.list_courses(i, b.cfg, b.creds, include_past=include_past),
         refresh=refresh,
     )
-    links = {link.external_course_id: link for link in await program_links(ctx, program_id)}
-    titles: dict[str, str] = {}
-    if links:
-        rows = await ctx.run(academics.courses_by_id, [li.course_id for li in links.values()])
-        titles = {
-            c.id: c.alias or c.code or c.title
-            for c in await ctx.run(academics.courses_out, program, rows)
-        }
+    links, titles = await ctx.run(_linked_titles, program)
     items = []
     for course in data:
         link = links.get(course["external_id"])
@@ -894,9 +916,29 @@ async def external_courses(
     )
 
 
-async def linked_course_ids(ctx: Ctx, course_ids: list[str]) -> set[str]:
+def _program_and_connection(
+    ctx: SyncCtx, program_id: str
+) -> tuple[AcademicsProgram, LmsConnection]:
+    return academics.get_program_row(ctx, program_id), program_connection(ctx, program_id)
+
+
+def _linked_titles(
+    ctx: SyncCtx, program: AcademicsProgram
+) -> tuple[dict[str, LmsCourseLink], dict[str, str]]:
+    """The Program's links by platform course, and the names of their courses."""
+    links = {link.external_course_id: link for link in program_links(ctx, program.id)}
+    titles: dict[str, str] = {}
+    if links:
+        rows = academics.courses_by_id(ctx, [li.course_id for li in links.values()])
+        titles = {
+            c.id: c.alias or c.code or c.title for c in academics.courses_out(ctx, program, rows)
+        }
+    return links, titles
+
+
+def linked_course_ids(ctx: SyncCtx, course_ids: list[str]) -> set[str]:
     """Which of the courses are linked (academics' `sources` of a course: `lms`)."""
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(LmsCourseLink.course_id).where(
             LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.course_id.in_(course_ids)
         )
@@ -904,26 +946,26 @@ async def linked_course_ids(ctx: Ctx, course_ids: list[str]) -> set[str]:
     return set(rows)
 
 
-async def link_row(ctx: Ctx, course_id: str) -> LmsCourseLink | None:
-    return await ctx.db.scalar(
+def link_row(ctx: SyncCtx, course_id: str) -> LmsCourseLink | None:
+    return ctx.db.scalar(
         select(LmsCourseLink).where(
             LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.course_id == course_id
         )
     )
 
 
-async def require_link(ctx: Ctx, course_id: str) -> tuple[LmsCourseLink, Bound]:
-    await ctx.run(academics.get_course_row, course_id)
-    link = await link_row(ctx, course_id)
+def require_link(ctx: SyncCtx, course_id: str) -> tuple[LmsCourseLink, Bound]:
+    academics.get_course_row(ctx, course_id)
+    link = link_row(ctx, course_id)
     if link is None:
         raise lms_error("lms.course_not_linked")
-    return link, await bound(ctx, await get_connection_row(ctx, link.connection_id))
+    return link, bound(ctx, get_connection_row(ctx, link.connection_id))
 
 
-async def link_state(ctx: Ctx, course_id: str) -> CourseLinkState:
-    course = await ctx.run(academics.get_course_row, course_id)
-    link = await link_row(ctx, course_id)
-    binding = await binding_row(ctx, course.program_id)
+def link_state(ctx: SyncCtx, course_id: str) -> CourseLinkState:
+    course = academics.get_course_row(ctx, course_id)
+    link = link_row(ctx, course_id)
+    binding = binding_row(ctx, course.program_id)
     out = counts = None
     if link is not None:
         from semestra.modules.lms import sync_state  # imports this module
@@ -932,9 +974,9 @@ async def link_state(ctx: Ctx, course_id: str) -> CourseLinkState:
             synced_items,
         )  # imports this module
 
-        conn = await get_connection_row(ctx, link.connection_id)
-        out = link_out(link, conn.provider, (await sync_state.states(ctx, [link]))[link.id])
-        rows = await synced_items(ctx, link.id)
+        conn = get_connection_row(ctx, link.connection_id)
+        out = link_out(link, conn.provider, (sync_state.states(ctx, [link]))[link.id])
+        rows = synced_items(ctx, link.id)
         local = sum(1 for r in rows if has_copy(r))
         counts = MaterialCounts(local=local, online=len(rows) - local)
     return CourseLinkState(
@@ -952,8 +994,8 @@ def _apply_meta(link: LmsCourseLink, course: dict[str, Any]) -> None:
     link.web_url = course.get("web_url")
 
 
-async def create_link(
-    ctx: Ctx,
+def create_link(
+    ctx: SyncCtx,
     *,
     course_id: str,
     connection: LmsConnection,
@@ -961,8 +1003,8 @@ async def create_link(
     sync_enabled: bool = True,
 ) -> LmsCourseLink:
     """Links a course through the Program's current connection; used by imports too."""
-    course = await ctx.run(academics.get_course_row, course_id)
-    taken = await ctx.db.scalar(
+    course = academics.get_course_row(ctx, course_id)
+    taken = ctx.db.scalar(
         select(LmsCourseLink).where(
             LmsCourseLink.program_id == course.program_id,
             LmsCourseLink.connection_id == connection.id,
@@ -971,11 +1013,11 @@ async def create_link(
     )
     if taken is not None and taken.course_id != course_id:
         raise lms_error("lms.course_already_linked", course_id=taken.course_id)
-    link = await link_row(ctx, course_id)
+    link = link_row(ctx, course_id)
     if link is not None and (
         link.connection_id != connection.id or link.external_course_id != external["external_id"]
     ):
-        await _remove_link(ctx, link)
+        _remove_link(ctx, link)
         link = None
     if link is None:
         link = LmsCourseLink(
@@ -994,11 +1036,11 @@ async def create_link(
     # Not synced yet: the scheduler's next round picks it up first.
     link.synced_at, link.sync_problems = None, {}
     link.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     # The link is written first, so this transaction holds the write lock: a binding change
     # that slipped in while the platform was being asked has committed and shows up here, and
     # none can commit after. Re-read rather than trust the session's copy.
-    binding = await ctx.db.scalar(
+    binding = ctx.db.scalar(
         select(LmsProgramBinding)
         .where(LmsProgramBinding.program_id == course.program_id)
         .execution_options(populate_existing=True)
@@ -1011,10 +1053,10 @@ async def create_link(
     return link
 
 
-async def check_link(ctx: Ctx, inp: LinkSetInput) -> None:
+def check_link(ctx: SyncCtx, inp: LinkSetInput) -> None:
     """Refuses replacing an existing link unless asked to (also before the agent's card)."""
-    await ctx.run(academics.get_course_row, inp.course_id)
-    current = await link_row(ctx, inp.course_id)
+    academics.get_course_row(ctx, inp.course_id)
+    current = link_row(ctx, inp.course_id)
     if (
         current is not None
         and not inp.replace
@@ -1031,31 +1073,42 @@ async def check_link(ctx: Ctx, inp: LinkSetInput) -> None:
 
 
 async def set_link(ctx: Ctx, inp: LinkSetInput) -> CourseLinkState:
-    await check_link(ctx, inp)
-    course = await ctx.run(academics.get_course_row, inp.course_id)
-    connection = await program_connection(ctx, course.program_id)
-    b = await bound(ctx, connection)
+    connection = await ctx.run(_link_connection, inp)
+    b = bound(ctx, connection)
     external, _ = await call(
         ctx, b, lambda i: b.provider.get_course(i, b.cfg, b.creds, inp.external_course_id)
     )
-    await create_link(
+    return await ctx.run(_save_link, inp, connection, external)
+
+
+def _link_connection(ctx: SyncCtx, inp: LinkSetInput) -> LmsConnection:
+    """`set_link`'s checks; the connection of the course's Program."""
+    check_link(ctx, inp)
+    course = academics.get_course_row(ctx, inp.course_id)
+    return program_connection(ctx, course.program_id)
+
+
+def _save_link(
+    ctx: SyncCtx, inp: LinkSetInput, connection: LmsConnection, external: LmsCourse
+) -> CourseLinkState:
+    create_link(
         ctx,
         course_id=inp.course_id,
         connection=connection,
         external=external.model_dump(mode="json"),
         sync_enabled=inp.sync_enabled,
     )
-    return await link_state(ctx, inp.course_id)
+    return link_state(ctx, inp.course_id)
 
 
-async def update_link(ctx: Ctx, course_id: str, sync_enabled: bool | None) -> CourseLinkState:
-    link, _ = await require_link(ctx, course_id)
+def update_link(ctx: SyncCtx, course_id: str, sync_enabled: bool | None) -> CourseLinkState:
+    link, _ = require_link(ctx, course_id)
     if sync_enabled is not None and link.sync_enabled != sync_enabled:
         link.sync_enabled = sync_enabled
         link.updated_at = ctx.now
         events.publish(ctx, "calendar.changed", {"program_id": link.program_id})
         events.publish(ctx, "lms.course.link_updated", {"course_id": course_id})
-    return await link_state(ctx, course_id)
+    return link_state(ctx, course_id)
 
 
 async def read_course(ctx: Ctx, link: LmsCourseLink, b: Bound) -> LmsCourse:
@@ -1067,7 +1120,7 @@ async def read_course(ctx: Ctx, link: LmsCourseLink, b: Bound) -> LmsCourse:
     return external
 
 
-async def refresh_link(ctx: Ctx, link: LmsCourseLink, b: Bound, external: LmsCourse) -> None:
+def refresh_link(ctx: SyncCtx, link: LmsCourseLink, b: Bound, external: LmsCourse) -> None:
     """The course stage of the sync, its write: the external course's code, name, term and
     address (the course itself is untouched), and the connection known to work."""
     _apply_meta(link, external.model_dump(mode="json"))
@@ -1076,79 +1129,77 @@ async def refresh_link(ctx: Ctx, link: LmsCourseLink, b: Bound, external: LmsCou
     key = cache.cache_key(ctx.user_id, b.row.id, "overview", {"course": link.external_course_id})
     cache.drop(ctx, key)
     if b.row.status != "connected" or b.row.last_error_code is not None:
-        await _record(ctx, b.row, None)
+        _record(ctx, b.row, None)
     events.publish(ctx, "lms.course.link_updated", {"course_id": link.course_id})
 
 
-async def _forget_tracked(ctx: Ctx, links: Sequence[LmsCourseLink]) -> None:
+def _forget_tracked(ctx: SyncCtx, links: Sequence[LmsCourseLink]) -> None:
     """The assignments, materials and announcements the sync kept for the links, and what it
     read of the platform courses."""
     link_ids = [link.id for link in links]
     for model in (LmsImportedRef, LmsAssignment, LmsMaterial, LmsAnnouncement, LmsItemCheck):
-        await ctx.db.execute(delete(model).where(model.link_id.in_(link_ids)))
+        ctx.db.execute(delete(model).where(model.link_id.in_(link_ids)))
     for link in links:
         link.area_reads = {}
 
 
-async def _remove_link(ctx: Ctx, link: LmsCourseLink) -> None:
+def _remove_link(ctx: SyncCtx, link: LmsCourseLink) -> None:
     data = {"course_id": link.course_id, "program_id": link.program_id, "link_id": link.id}
     # While the refs are still there: what was only read from the platform course goes too.
-    await ctx.run(events.publish_in_transaction, "lms.course.unlinking", data)
+    events.publish_in_transaction(ctx, "lms.course.unlinking", data)
     # The objects stay: each keeps its assignment's content as last read (M09 table 4b, §3.2).
-    refs = await ctx.db.scalars(select(LmsImportedRef).where(LmsImportedRef.link_id == link.id))
+    refs = ctx.db.scalars(select(LmsImportedRef).where(LmsImportedRef.link_id == link.id))
     for ref in list(refs):
-        await assignment_refs.enter(
-            ctx, ref, "unlink", link=link, external_id=ref.external_id, hold=True
-        )
-    await _forget_tracked(ctx, [link])
-    await ctx.db.delete(link)
-    await ctx.db.flush()
+        assignment_refs.enter(ctx, ref, "unlink", link=link, external_id=ref.external_id, hold=True)
+    _forget_tracked(ctx, [link])
+    ctx.db.delete(link)
+    ctx.db.flush()
     events.publish(ctx, "lms.course.unlinked", data)
     events.publish(ctx, "calendar.changed", {"program_id": link.program_id})
 
 
-async def delete_link(ctx: Ctx, course_id: str) -> CourseLinkState:
-    link, _ = await require_link(ctx, course_id)
-    await _remove_link(ctx, link)
-    return await link_state(ctx, course_id)
+def delete_link(ctx: SyncCtx, course_id: str) -> CourseLinkState:
+    link, _ = require_link(ctx, course_id)
+    _remove_link(ctx, link)
+    return link_state(ctx, course_id)
 
 
 # --- clean-up (subscribers) -----------------------------------------------------------------
 
 
-async def forget_courses(ctx: Ctx, course_ids: Sequence[str]) -> None:
+def forget_courses(ctx: SyncCtx, course_ids: Sequence[str]) -> None:
     links = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LmsCourseLink).where(
                 LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.course_id.in_(course_ids)
             )
         )
     )
-    await _forget_links(ctx, links)
+    _forget_links(ctx, links)
 
 
-async def forget_program(ctx: Ctx, program_id: str) -> None:
-    await _forget_links(ctx, await program_links(ctx, program_id))
-    row = await binding_row(ctx, program_id)
+def forget_program(ctx: SyncCtx, program_id: str) -> None:
+    _forget_links(ctx, program_links(ctx, program_id))
+    row = binding_row(ctx, program_id)
     if row is not None:
-        await ctx.db.delete(row)
-    await ctx.db.flush()
+        ctx.db.delete(row)
+    ctx.db.flush()
 
 
-async def _forget_links(ctx: Ctx, links: Sequence[LmsCourseLink]) -> None:
+def _forget_links(ctx: SyncCtx, links: Sequence[LmsCourseLink]) -> None:
     if not links:
         return
-    await _forget_tracked(ctx, links)
+    _forget_tracked(ctx, links)
     for link in links:
-        await ctx.db.delete(link)
-    await ctx.db.flush()
+        ctx.db.delete(link)
+    ctx.db.flush()
 
 
-async def forget_targets(ctx: Ctx, target_kind: str, target_ids: Sequence[str]) -> bool:
+def forget_targets(ctx: SyncCtx, target_kind: str, target_ids: Sequence[str]) -> bool:
     """Forgets what was imported as these deleted objects, and what was held for them; whether
     anything was imported."""
     refs = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LmsImportedRef).where(
                 LmsImportedRef.user_id == ctx.user_id,
                 LmsImportedRef.target_kind == target_kind,
@@ -1157,9 +1208,9 @@ async def forget_targets(ctx: Ctx, target_kind: str, target_ids: Sequence[str]) 
         )
     )
     for ref in refs:
-        link = await ctx.db.get_one(LmsCourseLink, ref.link_id)
-        await assignment_refs.enter(ctx, ref, "detach", link=link, external_id=ref.external_id)
-    await ctx.db.execute(
+        link = ctx.db.get_one(LmsCourseLink, ref.link_id)
+        assignment_refs.enter(ctx, ref, "detach", link=link, external_id=ref.external_id)
+    ctx.db.execute(
         delete(LmsAssignment).where(
             LmsAssignment.user_id == ctx.user_id,
             LmsAssignment.held_for_kind == target_kind,
@@ -1169,9 +1220,9 @@ async def forget_targets(ctx: Ctx, target_kind: str, target_ids: Sequence[str]) 
     return bool(refs)
 
 
-async def any_imported(ctx: Ctx, target_kind: str, target_ids: Sequence[str]) -> bool:
+def any_imported(ctx: SyncCtx, target_kind: str, target_ids: Sequence[str]) -> bool:
     return (
-        await ctx.db.scalar(
+        ctx.db.scalar(
             select(LmsImportedRef.id)
             .where(
                 LmsImportedRef.user_id == ctx.user_id,

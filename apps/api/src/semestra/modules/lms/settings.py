@@ -7,7 +7,7 @@ from typing import Any, Literal, get_args
 from pydantic import BaseModel, Field
 
 from semestra.core.config import Settings
-from semestra.core.context import Ctx
+from semestra.core.context import AnyCtx, SyncCtx
 from semestra.modules.settings import service as settings_service
 
 SyncInterval = Literal["15m", "30m", "1h", "6h", "1d"]
@@ -55,8 +55,8 @@ def offered(settings: Settings, schema: dict[str, Any]) -> dict[str, Any]:
     return schema
 
 
-async def account(ctx: Ctx) -> LmsSettings:
-    resolved = await ctx.run(settings_service.get_values, "lms", "account", None)
+def account(ctx: SyncCtx) -> LmsSettings:
+    resolved = settings_service.get_values(ctx, "lms", "account", None)
     return LmsSettings.model_validate(resolved.values)
 
 
@@ -67,22 +67,22 @@ def followed(cfg: LmsSettings) -> frozenset[str]:
     return frozenset(names | ({"dropped"} if cfg.follow_score else set()))
 
 
-def floor(ctx: Ctx) -> timedelta:
+def floor(ctx: AnyCtx) -> timedelta:
     """The server's shortest sync interval: no course syncs on its own more often."""
     return INTERVALS[ctx.settings.lms_sync_min_interval]
 
 
-def interval(ctx: Ctx, cfg: LmsSettings) -> timedelta:
+def interval(ctx: AnyCtx, cfg: LmsSettings) -> timedelta:
     """How often the user's courses are synced: their choice, never below the server's floor."""
     return max(INTERVALS[cfg.sync_every], floor(ctx))
 
 
-async def writes_allowed(ctx: Ctx) -> bool:
-    return (await account(ctx)).allow_writes
+def writes_allowed(ctx: SyncCtx) -> bool:
+    return (account(ctx)).allow_writes
 
 
-async def completes_submitted(ctx: Ctx) -> bool:
-    return (await account(ctx)).complete_submitted
+def completes_submitted(ctx: SyncCtx) -> bool:
+    return (account(ctx)).complete_submitted
 
 
 MaterialStore = Literal["online", "local"]
@@ -117,14 +117,12 @@ class MaterialSettings(BaseModel):
     )
 
 
-async def materials(ctx: Ctx, course_id: str) -> MaterialSettings:
-    resolved = await ctx.run(settings_service.get_values, "lms.materials", "course", course_id)
+def materials(ctx: SyncCtx, course_id: str) -> MaterialSettings:
+    resolved = settings_service.get_values(ctx, "lms.materials", "course", course_id)
     return MaterialSettings.model_validate(resolved.values)
 
 
-async def materials_of(ctx: Ctx, course_ids: Sequence[str]) -> dict[str, MaterialSettings]:
+def materials_of(ctx: SyncCtx, course_ids: Sequence[str]) -> dict[str, MaterialSettings]:
     """`materials` of several courses, read together."""
-    resolved = await ctx.run(
-        settings_service.get_values_many, "lms.materials", "course", course_ids
-    )
+    resolved = settings_service.get_values_many(ctx, "lms.materials", "course", course_ids)
     return {cid: MaterialSettings.model_validate(r.values) for cid, r in resolved.items()}

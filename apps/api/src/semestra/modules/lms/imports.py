@@ -17,11 +17,12 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.modules.academics import rules as academics_rules
 from semestra.modules.academics import service as academics
+from semestra.modules.academics.models import AcademicsProgram
 from semestra.modules.grading import service as grading
 from semestra.modules.grading.models import GradingAssessment
 from semestra.modules.imports import build, register_commit_hook
@@ -42,6 +43,7 @@ from semestra.modules.lms.schemas.io import (
     ExternalCourse,
     ImportStarted,
 )
+from semestra.modules.lms.service import Bound
 
 MAX_TEXT = 100_000
 CODE = re.compile(r"\b([A-Z]{2,5}\s?\d{2,4}[A-Z0-9]{0,3})\b")
@@ -72,8 +74,8 @@ async def _session(
     return await ctx.run(imports.get_session_row, detail.id)
 
 
-async def _fill(
-    ctx: Ctx,
+def _fill(
+    ctx: SyncCtx,
     row: ImportsSession,
     new: list[NewItem],
     refs: list[dict[str, Any]],
@@ -81,7 +83,7 @@ async def _fill(
 ) -> ImportStarted:
     if not new:
         raise AppError("import.no_content", 422)
-    items = await ctx.run(imports.add_items, row, new)
+    items = imports.add_items(ctx, row, new)
     ids = {n.key: item.id for item, n in zip(items, new, strict=True) if n.key}
     meta = dict(row.source_meta)
     lms = dict(meta.get("lms", {}))
@@ -92,14 +94,14 @@ async def _fill(
     meta["lms"] = lms
     row.source_meta = meta
     row.source_refs = [*row.source_refs, *refs][:50]
-    await ctx.db.flush()
+    ctx.db.flush()
     return ImportStarted(session_id=row.id, program_id=row.program_id, count=len(items))
 
 
-async def _unfinished(ctx: Ctx, link_id: str, course_id: str) -> ImportsSession | None:
+def _unfinished(ctx: SyncCtx, link_id: str, course_id: str) -> ImportsSession | None:
     """The course's assignment import still waiting for review: importing again resumes it
     (M08 §6.2), so an import the user closed is never left behind next to a new one."""
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(ImportsSession)
         .where(
             ImportsSession.user_id == ctx.user_id,
@@ -184,7 +186,7 @@ async def import_courses(ctx: Ctx, inp: CoursesImportInput) -> ImportStarted:
         refs.append(
             {"lms_course_id": course.external_id, "filename": course.name, "status": "done"}
         )
-    return await _fill(ctx, row, new, refs, by_key)
+    return await ctx.run(_fill, row, new, refs, by_key)
 
 
 # --- assignments ----------------------------------------------------------------------------
@@ -254,11 +256,11 @@ async def add_to_gradebook(ctx: Ctx, inp: AssignmentsImportInput) -> ImportStart
 async def _import(
     ctx: Ctx, course_id: str, external_ids: list[str], *, gradebook: bool
 ) -> ImportStarted:
-    link, b = await service.require_link(ctx, course_id)
+    link, b = await ctx.run(service.require_link, course_id)
     service.require_feature(b, "assignments")
     data, _ = await reads.raw_assignments(ctx, course_id, refresh=True)
     by_id = {a["external_id"]: a for a in data}
-    done = await reads.imported_targets(ctx, link.id)
+    done, row = await ctx.run(_done_and_unfinished, link.id, course_id)
     picked = (
         [(a, "assessment") for a in to_gradebook(by_id, external_ids, done)]
         if gradebook
@@ -269,7 +271,6 @@ async def _import(
     )
     if not picked:
         raise AppError("import.no_content", 422)
-    row = await _unfinished(ctx, link.id, course_id)
     if row is not None:
         lms = row.source_meta.get("lms") or {}
         have = {str(v["external_id"]) for v in (lms.get("items") or {}).values()}
@@ -287,7 +288,9 @@ async def _import(
                 "lms": {"kind": "assignments", "link_id": link.id, "groups": {}},
             },
         )
-    program = await ctx.run(academics.get_program_row, link.program_id)
+    program, category_of = await ctx.run(
+        _program_categories, link.program_id, course_id, data, done
+    )
     tz = ZoneInfo(program.timezone)
     weights = weights_of(data)
     course_ref = f"course:{course_id}"
@@ -296,7 +299,6 @@ async def _import(
     by_key: dict[str, dict[str, Any]] = {}
     # Canvas group id -> its category: an item key here, or the id of one a resumed session has.
     groups: dict[str, str] = dict((row.source_meta.get("lms") or {}).get("groups") or {})
-    category_of = await _group_categories(ctx, link.program_id, course_id, data, done)
     for a, kind in picked:
         external_id = str(a["external_id"])
         due_date, due_time = _local(a.get("due_at"), tz)
@@ -377,11 +379,28 @@ async def _import(
         )
     lms = dict(row.source_meta.get("lms") or {})
     row.source_meta = {**row.source_meta, "lms": {**lms, "groups": groups}}
-    return await _fill(ctx, row, new, refs[:50], by_key)
+    return await ctx.run(_fill, row, new, refs[:50], by_key)
 
 
-async def _group_categories(
-    ctx: Ctx,
+def _done_and_unfinished(
+    ctx: SyncCtx, link_id: str, course_id: str
+) -> tuple[dict[str, dict[str, str]], ImportsSession | None]:
+    return reads.imported_targets(ctx, link_id), _unfinished(ctx, link_id, course_id)
+
+
+def _program_categories(
+    ctx: SyncCtx,
+    program_id: str,
+    course_id: str,
+    data: list[dict[str, Any]],
+    done: dict[str, dict[str, str]],
+) -> tuple[AcademicsProgram, Callable[[str, str], str | None]]:
+    program = academics.get_program_row(ctx, program_id)
+    return program, _group_categories(ctx, program_id, course_id, data, done)
+
+
+def _group_categories(
+    ctx: SyncCtx,
     program_id: str,
     course_id: str,
     data: list[dict[str, Any]],
@@ -389,13 +408,13 @@ async def _group_categories(
 ) -> Callable[[str, str], str | None]:
     """Which course category each assignment group goes into (`build.match_category`): where
     its assignments imported before are now, else by its name or what its assignments are."""
-    categories = await ctx.run(grading.course_categories, program_id, course_id)
+    categories = grading.course_categories(ctx, program_id, course_id)
     members: dict[str, list[dict[str, Any]]] = {}
     for a in data:
         if a.get("group_name"):
             members.setdefault(str(a.get("group_id") or a["group_name"]), []).append(a)
-    earlier = await ctx.run(
-        grading.category_keys, [t["id"] for t in done.values() if t["kind"] == "assessment"]
+    earlier = grading.category_keys(
+        ctx, [t["id"] for t in done.values() if t["kind"] == "assessment"]
     )
 
     def category_of(group_key: str, name: str) -> str | None:
@@ -479,15 +498,15 @@ def platform_score(a: dict[str, Any]) -> dict[str, float] | None:
 # --- binding --------------------------------------------------------------------------------
 
 
-async def _assessment(ctx: Ctx, assessment_id: str) -> GradingAssessment:
-    row = (await ctx.run(grading.find_assessment_rows, [assessment_id])).get(assessment_id)
+def _assessment(ctx: SyncCtx, assessment_id: str) -> GradingAssessment:
+    row = (grading.find_assessment_rows(ctx, [assessment_id])).get(assessment_id)
     if row is None:
         raise not_found("assessment", assessment_id)
     return row
 
 
-async def _item_ref(ctx: Ctx, link_id: str, external_id: str) -> LmsImportedRef | None:
-    return await ctx.db.scalar(
+def _item_ref(ctx: SyncCtx, link_id: str, external_id: str) -> LmsImportedRef | None:
+    return ctx.db.scalar(
         select(LmsImportedRef).where(
             LmsImportedRef.link_id == link_id,
             LmsImportedRef.external_id == external_id,
@@ -495,8 +514,8 @@ async def _item_ref(ctx: Ctx, link_id: str, external_id: str) -> LmsImportedRef 
     )
 
 
-async def _ref_of(ctx: Ctx, assessment_id: str) -> LmsImportedRef | None:
-    return await ctx.db.scalar(
+def _ref_of(ctx: SyncCtx, assessment_id: str) -> LmsImportedRef | None:
+    return ctx.db.scalar(
         select(LmsImportedRef).where(
             LmsImportedRef.user_id == ctx.user_id,
             LmsImportedRef.target_kind == "assessment",
@@ -510,8 +529,7 @@ async def bind_assignment(ctx: Ctx, inp: AssignmentBindInput) -> AssignmentBindi
     it becomes that assignment's one Semestra object, as if imported, and follows it from then
     on. Binding changes nothing of the assessment; the next sync fills in what it lacks and asks
     where its due date, weight or grade differs from the platform's (`bound_snapshot`)."""
-    row = await _assessment(ctx, inp.assessment_id)
-    link, b = await service.require_link(ctx, row.course_id)
+    row, (link, b) = await ctx.run(_bind_target, inp)
     service.require_feature(b, "assignments")
     if row.source_kind == "lms":
         raise lms_error("lms.assessment_already_bound")
@@ -519,13 +537,32 @@ async def bind_assignment(ctx: Ctx, inp: AssignmentBindInput) -> AssignmentBindi
     a = next((x for x in data if str(x["external_id"]) == inp.assignment_id), None)
     if a is None:
         raise lms_error("lms.not_found")
-    if inp.assignment_id in await reads.imported_targets(ctx, link.id):
+    return await ctx.run(_bind, inp, row, link, a, data)
+
+
+def _bind_target(
+    ctx: SyncCtx, inp: AssignmentBindInput
+) -> tuple[GradingAssessment, tuple[LmsCourseLink, Bound]]:
+    row = _assessment(ctx, inp.assessment_id)
+    return row, service.require_link(ctx, row.course_id)
+
+
+def _bind(
+    ctx: SyncCtx,
+    inp: AssignmentBindInput,
+    row: GradingAssessment,
+    link: LmsCourseLink,
+    a: dict[str, Any],
+    data: list[dict[str, Any]],
+) -> AssignmentBinding:
+    """`bind_assignment`'s writes, once the platform listed the assignment."""
+    if inp.assignment_id in reads.imported_targets(ctx, link.id):
         raise lms_error("lms.assignment_already_imported", title=a["name"])
-    await ctx.run(grading.set_source, row.id, ("lms", source_ref(row.course_id, inp.assignment_id)))
+    grading.set_source(ctx, row.id, ("lms", source_ref(row.course_id, inp.assignment_id)))
     snap = bound_snapshot(snapshot(a, weights_of(data).get(inp.assignment_id)))
-    await assignment_refs.enter(
+    assignment_refs.enter(
         ctx,
-        await _item_ref(ctx, link.id, inp.assignment_id),  # none, or ignored until now
+        _item_ref(ctx, link.id, inp.assignment_id),
         "import",
         link=link,
         external_id=inp.assignment_id,
@@ -538,22 +575,20 @@ async def bind_assignment(ctx: Ctx, inp: AssignmentBindInput) -> AssignmentBindi
     )
 
 
-async def unbind_assignment(ctx: Ctx, inp: AssessmentRef) -> AssignmentBinding:
+def unbind_assignment(ctx: SyncCtx, inp: AssessmentRef) -> AssignmentBinding:
     """The assessment stops following its platform assignment, imported or bound: it stays as it
     is, as one made by hand, and the assignment can be imported or bound again."""
-    row = await _assessment(ctx, inp.assessment_id)
-    ref = await _ref_of(ctx, row.id)
+    row = _assessment(ctx, inp.assessment_id)
+    ref = _ref_of(ctx, row.id)
     if ref is None and row.source_kind != "lms":
         raise lms_error("lms.assessment_not_bound")
     if ref is not None:
         # The assessment stays: it keeps the assignment's content as last read (§3.2).
-        link = await ctx.db.get_one(LmsCourseLink, ref.link_id)
-        await assignment_refs.enter(
-            ctx, ref, "detach", link=link, external_id=ref.external_id, hold=True
-        )
+        link = ctx.db.get_one(LmsCourseLink, ref.link_id)
+        assignment_refs.enter(ctx, ref, "detach", link=link, external_id=ref.external_id, hold=True)
     # Also when the course was unlinked meanwhile (its import records went with the link).
-    await ctx.run(grading.set_source, row.id, None)
-    await ctx.db.flush()
+    grading.set_source(ctx, row.id, None)
+    ctx.db.flush()
     events.publish(ctx, "lms.course.imports_recorded", {"course_id": row.course_id})
     return AssignmentBinding(assessment_id=row.id, course_id=row.course_id, assignment_id=None)
 
@@ -562,7 +597,7 @@ async def unbind_assignment(ctx: Ctx, inp: AssessmentRef) -> AssignmentBinding:
 
 
 async def import_syllabus(ctx: Ctx, course_id: str) -> ImportStarted:
-    link, b = await service.require_link(ctx, course_id)
+    link, b = await ctx.run(service.require_link, course_id)
     service.require_feature(b, "syllabus")
     text = (await reads.syllabus(ctx, course_id, refresh=True)).html
     plain = html.to_text(text)
@@ -588,15 +623,15 @@ async def import_syllabus(ctx: Ctx, course_id: str) -> ImportStarted:
 # --- commit hook ----------------------------------------------------------------------------
 
 
-async def on_commit(ctx: Ctx, row: ImportsSession, created: dict[str, str]) -> None:
+def on_commit(ctx: SyncCtx, row: ImportsSession, created: dict[str, str]) -> None:
     """Runs in the M08 commit's transaction: links imported courses and records imported
     assignments (M09 §5)."""
     lms = row.source_meta.get("lms") or {}
     kind = lms.get("kind")
     meta: dict[str, dict[str, Any]] = lms.get("items") or {}
     if kind == "courses":
-        connection = await service.get_connection_row(ctx, row.source_meta["connection_id"])
-        binding = await service.binding_row(ctx, row.program_id)
+        connection = service.get_connection_row(ctx, row.source_meta["connection_id"])
+        binding = service.binding_row(ctx, row.program_id)
         if binding is None or binding.connection_id != connection.id:
             # The Program moved to another connection since the session started: its courses
             # are still created, but links must use the Program's current connection.
@@ -605,7 +640,7 @@ async def on_commit(ctx: Ctx, row: ImportsSession, created: dict[str, str]) -> N
             course_id = created.get(item_id)
             if course_id is None:
                 continue
-            taken = await ctx.db.scalar(
+            taken = ctx.db.scalar(
                 select(LmsCourseLink).where(
                     LmsCourseLink.program_id == row.program_id,
                     LmsCourseLink.connection_id == connection.id,
@@ -616,15 +651,13 @@ async def on_commit(ctx: Ctx, row: ImportsSession, created: dict[str, str]) -> N
                 # Another session linked this platform course meanwhile: the course just
                 # created would be a duplicate, so roll the commit back.
                 raise lms_error("lms.course_already_linked")
-            if taken is not None or await service.link_row(ctx, course_id) is not None:
+            if taken is not None or service.link_row(ctx, course_id) is not None:
                 continue  # an existing course that is linked already: keep that link
-            await service.create_link(
-                ctx, course_id=course_id, connection=connection, external=external
-            )
+            service.create_link(ctx, course_id=course_id, connection=connection, external=external)
         return
     if kind != "assignments":
         return
-    items = {i.id: i for i in await ctx.run(imports.session_items, row.id)}
+    items = {i.id: i for i in imports.session_items(ctx, row.id)}
     bound = {
         str(i.data["existing_assessment_id"])
         for i in items.values()
@@ -632,7 +665,7 @@ async def on_commit(ctx: Ctx, row: ImportsSession, created: dict[str, str]) -> N
     }
     links: dict[str, LmsCourseLink] = {}
     for link_id in {info["link_id"] for info in meta.values()}:
-        link = await ctx.db.get(LmsCourseLink, link_id)
+        link = ctx.db.get(LmsCourseLink, link_id)
         if link is None or link.user_id != ctx.user_id:
             # Unlinked or linked to another platform course since the session started (a
             # relink replaces the row): roll the whole commit back rather than write untracked
@@ -640,7 +673,7 @@ async def on_commit(ctx: Ctx, row: ImportsSession, created: dict[str, str]) -> N
             raise lms_error("lms.course_not_linked")
         links[link_id] = link
     zones = {
-        li.program_id: ZoneInfo((await ctx.run(academics.get_program_row, li.program_id)).timezone)
+        li.program_id: ZoneInfo((academics.get_program_row(ctx, li.program_id)).timezone)
         for li in links.values()
     }
     for item_id, info in meta.items():
@@ -662,7 +695,7 @@ async def on_commit(ctx: Ctx, row: ImportsSession, created: dict[str, str]) -> N
             snap = bound_snapshot(info["snapshot"])
         # A platform number out of what the object takes went in as the field's default.
         snap = snapshot_for(item.type, snap)
-        ref = await _item_ref(ctx, link.id, info["external_id"])
+        ref = _item_ref(ctx, link.id, info["external_id"])
         # New or ignored before ("import"), or added to the gradebook ("move": the assessment
         # took the to-do over, M05, and is now the one Semestra object of this assignment).
         state = assignment_refs.state_of(ref)
@@ -678,7 +711,7 @@ async def on_commit(ctx: Ctx, row: ImportsSession, created: dict[str, str]) -> N
             # Imported by another session meanwhile: table 4b refuses importing it again, and
             # this commit rolls back.
             raise lms_error("lms.assignment_already_imported", title=item.data.get("title", ""))
-        await assignment_refs.enter(
+        assignment_refs.enter(
             ctx,
             ref,
             "move" if moved else "import",
@@ -687,7 +720,7 @@ async def on_commit(ctx: Ctx, row: ImportsSession, created: dict[str, str]) -> N
             target=(item.type, target_id),
             snapshot=snap,
         )
-    await ctx.db.flush()
+    ctx.db.flush()
     # What each course reports as new or imported has changed.
     for link in links.values():
         events.publish(ctx, "lms.course.imports_recorded", {"course_id": link.course_id})
