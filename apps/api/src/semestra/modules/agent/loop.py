@@ -74,7 +74,7 @@ from semestra.modules.agent import (
     view,
 )
 from semestra.modules.agent.compaction import compact, compact_in_turn, compact_now
-from semestra.modules.agent.context import STATIC_PROMPT, WorkContext, sent_note, work_context
+from semestra.modules.agent.context import STATIC_PROMPT, WorkContext, work_context
 from semestra.modules.agent.decisions import close_calls, edited
 from semestra.modules.agent.display import make_preview
 from semestra.modules.agent.models import (
@@ -531,7 +531,7 @@ async def _messages(
     attachments: Sequence[AgentAttachment],
     rows: Sequence[AgentMessage],
     model: ChatLike,
-    tz: Any,
+    work: WorkContext,
     marks: Rows,
 ) -> list[ModelMessage]:
     atts = {a.id: a for a in attachments}
@@ -542,7 +542,7 @@ async def _messages(
                 ctx,
                 row,
                 attachments=atts,
-                stamp=lambda at: sent_note(at, tz),
+                stamp=work.sent_note,
                 vision=model.vision,
             )
         else:
@@ -590,7 +590,7 @@ async def _prepare(
     rows, stored_props, work, atts = await ctx.run(_history_rows, session, proposals=True)
     props = history.open_proposals(rows, stored_props or [])
     marks = Rows()
-    messages = await _messages(ctx, atts, rows, model, work.timezone, marks)
+    messages = await _messages(ctx, atts, rows, model, work, marks)
     resume: DeferredToolResults | None = None
     changed: dict[str, dict[str, Any]] = {}
     calls = history.open_calls(messages)
@@ -761,7 +761,7 @@ async def compact_session(
         async with state.agent.chat_model(ctx) as model:
             rows, _, work, atts = await ctx.run(_history_rows, session, proposals=False)
             marks = Rows()
-            messages = await _messages(ctx, atts, rows, model, work.timezone, marks)
+            messages = await _messages(ctx, atts, rows, model, work, marks)
             memo = dict(session.state or {})
             await ctx.commit()  # no transaction open during the call
             done = await compact_now(

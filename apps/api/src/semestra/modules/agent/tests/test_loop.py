@@ -116,7 +116,7 @@ async def test_a_call_id_reused_in_a_later_turn_still_stores_its_result(
     assert "interrupted" not in str(model.results(-1))
 
 
-async def test_system_prompt_has_the_scope_and_today(agent: Agent, model: FakeModel):
+async def test_system_prompt_has_the_scope_and_not_the_day(agent: Agent, model: FakeModel):
     program, course, _ = await agent.course_with_lab()
     term_id = course["term_ids"][0]
     session = await agent.session({"program_id": program["id"], "term_id": term_id})
@@ -128,9 +128,26 @@ async def test_system_prompt_has_the_scope_and_today(agent: Agent, model: FakeMo
     work = instructions[len(STATIC_PROMPT) :]
     assert f"term_id {term_id}" in work
     assert "Fall 2026" in work
-    assert "Today: " in work
+    # The day is on each message's note (prompt caching: no date in the instructions).
+    assert "Today:" not in work
+    assert "2026-01-15" not in work
     assert '- The user\'s name: "Test Student".' in work
     assert work.index("# Context") < work.index("record-grades")
+
+
+async def test_the_note_on_a_message_has_its_day_and_teaching_week(agent: Agent, model: FakeModel):
+    program = await agent.program()
+    await agent.call(
+        "POST",
+        f"/programs/{program['id']}/terms",
+        json={"name": "Winter 2026", "start_date": "2026-01-05", "end_date": "2026-04-20"},
+    )
+    session = await agent.session({"program_id": program["id"]})
+    model.then(say("Hi"))
+    await agent.send(session["id"], "hello")
+    note = str(model.prompts(0)[0][0])
+    assert note.startswith("[Sent Thu 2026-01-15 ")
+    assert note.endswith(", teaching week 2]")
 
 
 def test_the_prompt_files_reach_the_model_as_written():
@@ -209,13 +226,14 @@ async def test_a_blank_name_is_left_out(agent: Agent, model: FakeModel):
 async def test_the_prompt_prefix_is_stable_across_turns(
     agent: Agent, model: FakeModel, clock: Clock
 ):
-    """Instructions, tools and earlier messages read the same later (prompt caching); the time
-    of day is only on each user message, taken from when it was sent."""
+    """Instructions, tools and earlier messages read the same later, also on the next day (prompt
+    caching); the day and the time of day are only on each user message, taken from when it was
+    sent."""
     program = await agent.program()
     session = await agent.session({"program_id": program["id"]})
     model.then(call(SEARCH, {"queries": ["section list"]}), say("First."), say("Second."))
     await agent.send(session["id"], "one")
-    clock.advance(minutes=7)
+    clock.advance(days=1)
     await agent.send(session["id"], "two")
 
     first, second, third = (model.requests[i][1] for i in range(3))
