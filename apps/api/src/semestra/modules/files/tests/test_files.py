@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from semestra.core.config import Settings
+from semestra.core.context import system_ctx
 from semestra.modules.files import pipeline, transcribe
 from semestra.modules.files.parse import ParsedPage
 from semestra.modules.files.parse.render import OcrLine
@@ -186,7 +187,7 @@ async def read_again_on_its_own(fx: Fx, item_id: str) -> None:
     from semestra.modules.files import service
 
     async with system_ctx(fx.app.state, fx.user.id) as ctx:
-        await service.request_reads(ctx, [await service.get_item(ctx, item_id)], "upgrade")
+        await ctx.run(lambda c: service.request_reads(c, [service.get_item(c, item_id)], "upgrade"))
         await ctx.db.commit()
     await fx.run_jobs()
 
@@ -909,7 +910,9 @@ async def test_reading_a_file_again_reuses_vectors_of_unchanged_chunks(fx: Fx, f
 
     async def read_again_on_its_own() -> None:  # as when a newer reader came out
         async with system_ctx(fx.app.state, fx.user.id) as ctx:
-            await service.request_reads(ctx, [await service.get_item(ctx, item["id"])], "upgrade")
+            await ctx.run(
+                lambda c: service.request_reads(c, [service.get_item(c, item["id"])], "upgrade")
+            )
             await ctx.db.commit()
         await fx.run_jobs()
 
@@ -951,7 +954,7 @@ async def test_a_fresh_reading_asked_for_while_one_runs_stays_fresh(fx: Fx):
 
     async def request(by: service.Reader) -> None:
         async with system_ctx(fx.app.state, fx.user.id) as ctx:
-            await service.request_reads(ctx, [await service.get_item(ctx, item["id"])], by)
+            await ctx.run(lambda c: service.request_reads(c, [service.get_item(c, item["id"])], by))
             await ctx.db.commit()
 
     await request("user")
@@ -980,7 +983,9 @@ async def test_a_reread_of_a_file_not_read_yet_follows_its_course(fx: Fx):
     item = await fx.upload("notes.txt", b"week 1")
     assert item["doc_status"] == "pending"
     async with system_ctx(fx.app.state, fx.user.id) as ctx:
-        await service.request_reads(ctx, [await service.get_item(ctx, item["id"])], "upgrade")
+        await ctx.run(
+            lambda c: service.request_reads(c, [service.get_item(c, item["id"])], "upgrade")
+        )
         await ctx.db.commit()
     assert (await fx.call("GET", f"/files/{item['id']}"))["doc_status"] == "pending"
 
@@ -1089,9 +1094,10 @@ async def test_embedding_failure_keeps_keyword_search_and_is_retried(
     assert item["doc_status"] == "ready"
     assert (await fx.search("midterm"))["results"]
     store = get_vector_store()
-    async with fx.app.state.session_factory() as db:
+    async with system_ctx(fx.app.state) as vctx:
         # The batch stored before the failure is not left behind.
-        assert [await store.count(db, s) for s in await store.spaces(db)] in ([], [0])
+        counts = await vctx.run(lambda c: [store.count(c.db, s) for s in store.spaces(c.db)])
+        assert counts in ([], [0])
 
     fake_ai.fail_embedding, fake_ai.after_embed = False, None
     await run_periodic(fx.app.state, "files.retry_vectors")
@@ -1190,8 +1196,8 @@ async def test_changing_embedding_model_reindexes(fx: Fx, fake_ai: FakeAi):
     fake_ai.enabled.add("embedding")
     await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
     store = get_vector_store()
-    async with fx.app.state.session_factory() as db:
-        before = await store.spaces(db)
+    async with system_ctx(fx.app.state) as vctx:
+        before = await vctx.run(lambda c: store.spaces(c.db))
     assert len(before) == 1
 
     fake_ai.model = "embed-2"
@@ -1202,8 +1208,8 @@ async def test_changing_embedding_model_reindexes(fx: Fx, fake_ai: FakeAi):
         Event("ai.assignment.updated", {"purpose": "embedding"}, fx.user.id),
     )
     await fx.run_jobs()
-    async with fx.app.state.session_factory() as db:
-        after = await store.spaces(db)
+    async with system_ctx(fx.app.state) as vctx:
+        after = await vctx.run(lambda c: store.spaces(c.db))
     assert len(after) == 1
     assert after != before
     assert (await fx.search("grading midterm", mode="semantic"))["mode_used"] == "semantic"
@@ -1293,9 +1299,10 @@ async def test_deleting_a_course_purges_its_files(fx: Fx, fake_ai: FakeAi):
     await fx.call("GET", f"/files/{item['id']}", status=404)
     from semestra.modules.files.vectors import get_vector_store
 
-    async with fx.app.state.session_factory() as db:
+    async with system_ctx(fx.app.state) as vctx:
         store = get_vector_store()
-        assert all([await store.count(db, s) == 0 for s in await store.spaces(db)])
+        counts = await vctx.run(lambda c: [store.count(c.db, s) for s in store.spaces(c.db)])
+        assert all(n == 0 for n in counts)
 
 
 async def test_agent_capabilities_are_registered():
@@ -1474,8 +1481,8 @@ async def test_a_document_embedded_while_the_model_changed_is_rebuilt(fx: Fx, fa
     fake_ai.after_embed = switch
     await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
     store = get_vector_store()
-    async with fx.app.state.session_factory() as db:
-        assert await store.spaces(db) == [fingerprint("fake", "embed-2", DIM)]
+    async with system_ctx(fx.app.state) as vctx:
+        assert await vctx.run(lambda c: store.spaces(c.db)) == [fingerprint("fake", "embed-2", DIM)]
 
 
 async def test_reindex_starts_over_when_the_model_changes_midway(fx: Fx, fake_ai: FakeAi):
@@ -1498,10 +1505,10 @@ async def test_reindex_starts_over_when_the_model_changes_midway(fx: Fx, fake_ai
     )
     await fx.run_jobs()
     store = get_vector_store()
-    async with fx.app.state.session_factory() as db:
-        spaces = await store.spaces(db)
+    async with system_ctx(fx.app.state) as vctx:
+        spaces = await vctx.run(lambda c: store.spaces(c.db))
         assert len(spaces) == 1
-        counts = [await store.count(db, s) for s in spaces]
+        counts = await vctx.run(lambda c: [store.count(c.db, s) for s in spaces])
     assert counts[0] > 0
     assert (await fx.search("midterm", mode="semantic"))["mode_used"] == "semantic"
 
@@ -1717,14 +1724,16 @@ async def test_nearest_among_chunks_is_exact_whatever_their_number(fx: Fx):
         dot = sum(a * b for a, b in zip(v, query, strict=True))
         return 1 - dot / (math.hypot(*v) * math.hypot(*query))
 
-    async with fx.app.state.session_factory() as db:
-        if not await store.available(db):
+    async with system_ctx(fx.app.state) as vctx:
+        if not await vctx.run(lambda c: store.available(c.db)):
             pytest.skip("sqlite-vec is not available")
-        await store.upsert(db, space, 4, rows)
+        await vctx.run(lambda c: store.upsert(c.db, space, 4, rows))
         for size in (1, 2, 40, 1500):
             among = [r.chunk_id for r in rows[:size]]
-            got = await store.nearest_of(
-                db, space, user_id="me", vector=query, chunk_ids=among, k=10
+            got = await vctx.run(
+                lambda c, among=among: store.nearest_of(
+                    c.db, space, user_id="me", vector=query, chunk_ids=among, k=10
+                )
             )
             mine = [r for r in rows[:size] if r.user_id == "me"]
             exact = sorted(mine, key=lambda r: distance(list(r.embedding)))[:10]

@@ -2,7 +2,7 @@
 
 from semestra.core.agent_output import CHANGED
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import agent_hints
 from semestra.core.events import events
 from semestra.core.jobs import JobOut
@@ -120,8 +120,8 @@ files.document.search for that.""",
         "next_cursor",
     ),
 )
-async def files_list(ctx: Ctx, inp: FilesItemListInput) -> FilesItemList:
-    return await listing.list_files(ctx, inp)
+def files_list(ctx: SyncCtx, inp: FilesItemListInput) -> FilesItemList:
+    return listing.list_files(ctx, inp)
 
 
 @capability(
@@ -134,10 +134,10 @@ async def files_list(ctx: Ctx, inp: FilesItemListInput) -> FilesItemList:
     expose=("http",),  # the upload dialog asks before sending
     tags=TAGS,
 )
-async def item_check_duplicates(ctx: Ctx, inp: DuplicateCheckInput) -> DuplicateCheck:
-    await ctx.run(academics.get_course_row, inp.course_id)
+def item_check_duplicates(ctx: SyncCtx, inp: DuplicateCheckInput) -> DuplicateCheck:
+    academics.get_course_row(ctx, inp.course_id)
     return DuplicateCheck(
-        duplicates=await items.check_duplicates(ctx, inp.course_id, inp.files, inp.pending)
+        duplicates=items.check_duplicates(ctx, inp.course_id, inp.files, inp.pending)
     )
 
 
@@ -151,8 +151,8 @@ async def item_check_duplicates(ctx: Ctx, inp: DuplicateCheckInput) -> Duplicate
     tags=TAGS,
     agent_output_fields=_FILE_FIELDS,
 )
-async def item_get(ctx: Ctx, inp: ItemRef) -> ItemOut:
-    return await service.item_out(ctx, await service.get_item(ctx, inp.item_id))
+def item_get(ctx: SyncCtx, inp: ItemRef) -> ItemOut:
+    return service.item_out(ctx, service.get_item(ctx, inp.item_id))
 
 
 @capability(
@@ -168,8 +168,8 @@ change.""",
     tags=TAGS,
     agent_output_fields=("id", "display_name", CHANGED),
 )
-async def item_update(ctx: Ctx, inp: ItemUpdateInput) -> ItemOut:
-    return await items.update_item(ctx, inp)
+def item_update(ctx: SyncCtx, inp: ItemUpdateInput) -> ItemOut:
+    return items.update_item(ctx, inp)
 
 
 @capability(
@@ -182,8 +182,8 @@ and everything derived from it (text, search index) is removed and cannot be res
     preview=service.preview_item_delete,
     tags=TAGS,
 )
-async def item_delete(ctx: Ctx, inp: ItemRef) -> Deleted:
-    await service.delete_item(ctx, inp.item_id)
+def item_delete(ctx: SyncCtx, inp: ItemRef) -> Deleted:
+    service.delete_item(ctx, inp.item_id)
     return Deleted()
 
 
@@ -197,8 +197,8 @@ the course files. Do not use to save a file; uploads are done by the user in the
     tags=TAGS,
     agent_output_fields=("id", "display_name", "url"),
 )
-async def link_create(ctx: Ctx, inp: LinkCreateInput) -> ItemOut:
-    return await items.create_link(ctx, inp.course_id, inp.url, inp.display_name, inp.folder_id)
+def link_create(ctx: SyncCtx, inp: LinkCreateInput) -> ItemOut:
+    return items.create_link(ctx, inp.course_id, inp.url, inp.display_name, inp.folder_id)
 
 
 @capability(
@@ -211,8 +211,8 @@ a file into the new folder with files.item.update (`folder_id`).""",
     tags=TAGS,
     agent_output_fields=("id", "name", "parent_id"),
 )
-async def folder_create(ctx: Ctx, inp: FolderCreateInput) -> FolderOut:
-    return await folders.create_folder(ctx, inp.course_id, inp.name, inp.parent_id)
+def folder_create(ctx: SyncCtx, inp: FolderCreateInput) -> FolderOut:
+    return folders.create_folder(ctx, inp.course_id, inp.name, inp.parent_id)
 
 
 @capability(
@@ -226,8 +226,8 @@ Folders are listed by name. Only send the fields to change.""",
     tags=TAGS,
     agent_output_fields=("id", "name", "parent_id"),
 )
-async def folder_update(ctx: Ctx, inp: FolderUpdateInput) -> FolderOut:
-    return await folders.update_folder(
+def folder_update(ctx: SyncCtx, inp: FolderUpdateInput) -> FolderOut:
+    return folders.update_folder(
         ctx, inp.folder_id, set(inp.model_fields_set), inp.name, inp.parent_id
     )
 
@@ -243,8 +243,8 @@ unless recursive=true, which permanently deletes all its files, links and subfol
     check=folders.check_folder_delete,
     tags=TAGS,
 )
-async def folder_delete(ctx: Ctx, inp: FolderDeleteInput) -> Deleted:
-    await folders.delete_folder(ctx, inp.folder_id, inp.recursive)
+def folder_delete(ctx: SyncCtx, inp: FolderDeleteInput) -> Deleted:
+    folders.delete_folder(ctx, inp.folder_id, inp.recursive)
     return Deleted()
 
 
@@ -260,10 +260,8 @@ do.""",
     http=Http("POST", "/courses/{course_id}/files:move"),
     tags=TAGS,
 )
-async def entries_move(ctx: Ctx, inp: EntriesMoveInput) -> EntriesMoved:
-    moved = await entries.move_entries(
-        ctx, inp.course_id, inp.item_ids, inp.folder_ids, inp.to_folder_id
-    )
+def entries_move(ctx: SyncCtx, inp: EntriesMoveInput) -> EntriesMoved:
+    moved = entries.move_entries(ctx, inp.course_id, inp.item_ids, inp.folder_ids, inp.to_folder_id)
     return EntriesMoved(moved=moved)
 
 
@@ -278,8 +276,8 @@ not found.""",
     preview=entries.preview_entries_delete,
     tags=TAGS,
 )
-async def entries_delete(ctx: Ctx, inp: EntriesDeleteInput) -> Deleted:
-    await entries.delete_entries(ctx, inp.course_id, inp.item_ids, inp.folder_ids)
+def entries_delete(ctx: SyncCtx, inp: EntriesDeleteInput) -> Deleted:
+    entries.delete_entries(ctx, inp.course_id, inp.item_ids, inp.folder_ids)
     return Deleted()
 
 
@@ -315,9 +313,9 @@ failed save shows in the app's status bar).""",
     agent_output_fields=("id", "display_name", "stored"),
 )
 async def keep_copy(ctx: Ctx, inp: ItemRef) -> ItemOut:
-    row = await service.get_item(ctx, inp.item_id)
+    row = await ctx.run(service.get_item, inp.item_id)
     await sources.keep_copy(ctx, row)
-    return await service.item_out(ctx, row)
+    return await ctx.run(service.item_out, row)
 
 
 @capability(
@@ -333,9 +331,9 @@ file (its saved copy is then the only one left).""",
     agent_output_fields=("id", "display_name", "stored"),
 )
 async def drop_copy(ctx: Ctx, inp: ItemRef) -> ItemOut:
-    row = await service.get_item(ctx, inp.item_id)
+    row = await ctx.run(service.get_item, inp.item_id)
     await sources.drop_copy(ctx, row)
-    return await service.item_out(ctx, row)
+    return await ctx.run(service.item_out, row)
 
 
 @capability(
@@ -347,13 +345,13 @@ async def drop_copy(ctx: Ctx, inp: ItemRef) -> ItemOut:
     expose=("http",),
     tags=TAGS,
 )
-async def mark_seen(ctx: Ctx, inp: ItemRef) -> ItemOut:
-    row = await service.get_item(ctx, inp.item_id)
+def mark_seen(ctx: SyncCtx, inp: ItemRef) -> ItemOut:
+    row = service.get_item(ctx, inp.item_id)
     if row.unseen:
         row.unseen = False
-        await ctx.db.flush()
+        ctx.db.flush()
         events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
-    return await service.item_out(ctx, row)
+    return service.item_out(ctx, row)
 
 
 @capability(
@@ -393,8 +391,8 @@ the user once that those pages are handwritten or drawn and the answer may be in
     http=Http("GET", "/files/{item_id}/document"),
     tags=TAGS,
 )
-async def document_read(ctx: Ctx, inp: DocumentReadInput) -> DocumentRead:
-    return await documents.read_document(ctx, inp.item_id, inp.page_from, inp.page_to)
+def document_read(ctx: SyncCtx, inp: DocumentReadInput) -> DocumentRead:
+    return documents.read_document(ctx, inp.item_id, inp.page_from, inp.page_to)
 
 
 @capability(
@@ -406,8 +404,8 @@ async def document_read(ctx: Ctx, inp: DocumentReadInput) -> DocumentRead:
     http=Http("GET", "/files/{item_id}/outline"),
     tags=TAGS,
 )
-async def document_outline(ctx: Ctx, inp: ItemRef) -> DocumentOutline:
-    return await documents.outline(ctx, inp.item_id)
+def document_outline(ctx: SyncCtx, inp: ItemRef) -> DocumentOutline:
+    return documents.outline(ctx, inp.item_id)
 
 
 @capability(
@@ -434,9 +432,9 @@ other), largest first. Shown on the account's data settings.""",
     expose=("http",),
     tags=TAGS,
 )
-async def usage_breakdown(ctx: Ctx, inp: NoInput) -> FilesUsageBreakdown:
+def usage_breakdown(ctx: SyncCtx, inp: NoInput) -> FilesUsageBreakdown:
     del inp
-    return await quota.usage_breakdown(ctx)
+    return quota.usage_breakdown(ctx)
 
 
 @capability(
@@ -449,8 +447,8 @@ courses.""",
     expose=("http",),
     tags=TAGS,
 )
-async def pinned(ctx: Ctx, inp: PinnedInput) -> PinnedFiles:
-    return PinnedFiles(items=await listing.pinned(ctx, inp.program_id))
+def pinned(ctx: SyncCtx, inp: PinnedInput) -> PinnedFiles:
+    return PinnedFiles(items=listing.pinned(ctx, inp.program_id))
 
 
 @capability(
@@ -464,8 +462,8 @@ menu.""",
     expose=("http",),
     tags=TAGS,
 )
-async def search_names(ctx: Ctx, inp: FileSearchInput) -> FileMatches:
-    return FileMatches(items=await listing.search_names(ctx, inp))
+def search_names(ctx: SyncCtx, inp: FileSearchInput) -> FileMatches:
+    return FileMatches(items=listing.search_names(ctx, inp))
 
 
 @capability(
@@ -484,8 +482,8 @@ of starting again, unless the user asks to.""",
     preview=organize.preview_start,
     tags=TAGS,
 )
-async def organization_start(ctx: Ctx, inp: OrganizeInput) -> JobOut:
-    return await organize.start(ctx, inp.course_id)
+def organization_start(ctx: SyncCtx, inp: OrganizeInput) -> JobOut:
+    return organize.start(ctx, inp.course_id)
 
 
 @capability(
@@ -514,8 +512,8 @@ review, with how many files its plan would still move.""",
     expose=("http",),
     tags=TAGS,
 )
-async def organization_list(ctx: Ctx, inp: ProgramInput) -> PendingOrganizeList:
-    return await organize.pending(ctx, inp.program_id)
+def organization_list(ctx: SyncCtx, inp: ProgramInput) -> PendingOrganizeList:
+    return organize.pending(ctx, inp.program_id)
 
 
 @capability(
@@ -543,8 +541,8 @@ async def organization_apply(ctx: Ctx, inp: OrganizeApplyInput) -> OrganizeAppli
     expose=("http",),
     tags=TAGS,
 )
-async def organization_discard(ctx: Ctx, inp: OrganizeInput) -> Deleted:
-    await organize.discard(ctx, inp.course_id)
+def organization_discard(ctx: SyncCtx, inp: OrganizeInput) -> Deleted:
+    organize.discard(ctx, inp.course_id)
     return Deleted()
 
 
@@ -558,8 +556,8 @@ materials), with its job, plus the ones that ended in the last days.""",
     expose=("http",),
     tags=TAGS,
 )
-async def processing_list(ctx: Ctx, inp: NoInput) -> processing.ProcessingList:
-    return await processing.list_processing(ctx)
+def processing_list(ctx: SyncCtx, inp: NoInput) -> processing.ProcessingList:
+    return processing.list_processing(ctx)
 
 
 @capability(
@@ -571,8 +569,8 @@ async def processing_list(ctx: Ctx, inp: NoInput) -> processing.ProcessingList:
     expose=("http",),
     tags=TAGS,
 )
-async def processing_cancel_all(ctx: Ctx, inp: NoInput) -> processing.CancelledAll:
-    return await processing.cancel_all(ctx)
+def processing_cancel_all(ctx: SyncCtx, inp: NoInput) -> processing.CancelledAll:
+    return processing.cancel_all(ctx)
 
 
 @capability(
@@ -585,8 +583,8 @@ files.item.reprocess.""",
     expose=("http",),
     tags=TAGS,
 )
-async def processing_retry(ctx: Ctx, inp: processing.RetryInput) -> processing.Retried:
-    return await processing.retry(ctx, inp)
+def processing_retry(ctx: SyncCtx, inp: processing.RetryInput) -> processing.Retried:
+    return processing.retry(ctx, inp)
 
 
 @capability(
@@ -599,8 +597,8 @@ can have them read again with files.outdated.reread.""",
     expose=("http",),
     tags=TAGS,
 )
-async def outdated_count(ctx: Ctx, inp: NoInput) -> processing.Outdated:
-    return await processing.count_outdated(ctx)
+def outdated_count(ctx: SyncCtx, inp: NoInput) -> processing.Outdated:
+    return processing.count_outdated(ctx)
 
 
 @capability(
@@ -613,5 +611,5 @@ model.""",
     expose=("http",),
     tags=TAGS,
 )
-async def outdated_reread(ctx: Ctx, inp: NoInput) -> processing.Retried:
-    return await processing.reread_outdated(ctx)
+def outdated_reread(ctx: SyncCtx, inp: NoInput) -> processing.Retried:
+    return processing.reread_outdated(ctx)

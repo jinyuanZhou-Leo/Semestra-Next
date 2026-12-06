@@ -8,7 +8,7 @@ the index is an indexed lookup instead of a scan.
 from collections.abc import Sequence
 
 from sqlalchemy import bindparam, delete, select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from semestra.core.db import new_id
 from semestra.modules.files.chunking import Chunk
@@ -26,8 +26,8 @@ def heading_text(path: Sequence[str]) -> str:
     return " > ".join(path)
 
 
-async def insert_chunks(
-    db: AsyncSession,
+def insert_chunks(
+    db: Session,
     *,
     user_id: str,
     document_id: str,
@@ -38,7 +38,7 @@ async def insert_chunks(
     """Stores the chunks and indexes their text in FTS5."""
     rows: list[FilesChunk] = []
     for chunk in chunks:
-        result = await db.execute(
+        result = db.execute(
             text("INSERT INTO files_chunks_fts(text, heading_path) VALUES (:text, :heading)"),
             {"text": chunk.text, "heading": heading_text(chunk.heading_path)},
         )
@@ -59,13 +59,11 @@ async def insert_chunks(
         )
         db.add(row)
         rows.append(row)
-    await db.flush()
+    db.flush()
     return rows
 
 
-async def delete_documents(
-    db: AsyncSession, store: VectorStore, document_ids: Sequence[str]
-) -> list[str]:
+def delete_documents(db: Session, store: VectorStore, document_ids: Sequence[str]) -> list[str]:
     """Removes documents with their pages, chunks and index entries.
 
     Returns the storage keys of their page images; the caller deletes those objects once the
@@ -75,7 +73,7 @@ async def delete_documents(
         return []
     ids = list(document_ids)
     chunk_rows = (
-        await db.execute(
+        db.execute(
             select(FilesChunk.id, FilesChunk.fts_rowid).where(FilesChunk.document_id.in_(ids))
         )
     ).all()
@@ -83,16 +81,16 @@ async def delete_documents(
         part = chunk_rows[start : start + BATCH]
         rowids = [r[1] for r in part if r[1] is not None]
         if rowids:
-            await db.execute(
+            db.execute(
                 text("DELETE FROM files_chunks_fts WHERE rowid IN :rowids").bindparams(
                     bindparam("rowids", expanding=True)
                 ),
                 {"rowids": rowids},
             )
-        await store.delete(db, [r[0] for r in part])
+        store.delete(db, [r[0] for r in part])
     keys = list(
         (
-            await db.scalars(
+            db.scalars(
                 select(FilesDocumentPage.image_storage_key).where(
                     FilesDocumentPage.document_id.in_(ids),
                     FilesDocumentPage.image_storage_key.is_not(None),
@@ -100,7 +98,7 @@ async def delete_documents(
             )
         ).all()
     )
-    await db.execute(delete(FilesChunk).where(FilesChunk.document_id.in_(ids)))
-    await db.execute(delete(FilesDocumentPage).where(FilesDocumentPage.document_id.in_(ids)))
-    await db.execute(delete(FilesDocument).where(FilesDocument.id.in_(ids)))
+    db.execute(delete(FilesChunk).where(FilesChunk.document_id.in_(ids)))
+    db.execute(delete(FilesDocumentPage).where(FilesDocumentPage.document_id.in_(ids)))
+    db.execute(delete(FilesDocument).where(FilesDocument.id.in_(ids)))
     return [k for k in keys if k]

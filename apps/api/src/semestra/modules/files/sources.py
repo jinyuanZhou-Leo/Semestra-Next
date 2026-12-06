@@ -29,12 +29,13 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, run_as_system
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.core.jobs import CoreJob, enqueue, withdraw
 from semestra.core.storage import (
+    StoredObject,
     charge,
     delete_after_commit,
     get_storage,
@@ -114,7 +115,7 @@ def _readable(name: str, mime: str | None) -> bool:
     )
 
 
-def _remote_status(ctx: Ctx, name: str, mime: str | None, size: int) -> tuple[str, str | None]:
+def _remote_status(ctx: SyncCtx, name: str, mime: str | None, size: int) -> tuple[str, str | None]:
     if not _readable(name, mime):
         return "unsupported", "files.unsupported_type"
     if size > ctx.settings.files_max_upload_bytes:
@@ -123,8 +124,8 @@ def _remote_status(ctx: Ctx, name: str, mime: str | None, size: int) -> tuple[st
     return "none", None  # readable: `service.request_reads` says when
 
 
-async def add_remote_file(
-    ctx: Ctx,
+def add_remote_file(
+    ctx: SyncCtx,
     course_id: str,
     folder_id: str | None,
     *,
@@ -166,12 +167,12 @@ async def add_remote_file(
         updated_at=ctx.now,
     )
     ctx.db.add(row)
-    await ctx.db.flush()
+    ctx.db.flush()
     return row
 
 
-async def add_remote_link(
-    ctx: Ctx,
+def add_remote_link(
+    ctx: SyncCtx,
     course_id: str,
     folder_id: str | None,
     *,
@@ -182,18 +183,18 @@ async def add_remote_link(
 ) -> FilesItem:
     """An item for a link kept by another module (`version`: the source's version of it,
     `update_link`); its address must pass `normalize_url`. Told of with the rest (`added`)."""
-    return await items.add_link(
+    return items.add_link(
         ctx, course_id, url, title, folder_id, source_kind=source_kind, version=version
     )
 
 
-async def added(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
+def added(ctx: SyncCtx, rows: Sequence[FilesItem]) -> None:
     """What the source added in this transaction (`add_remote_file`, `add_remote_link`): one
     `files.item.created` per course with their `item_ids` (M00 §3.8: one event per operation),
     and the files' text read as their courses' `auto_index` says, together. A source calls it
     once, with what it added and kept (not what a failed item's savepoint took back)."""
     readable = [row for row in rows if row.kind == "file" and row.doc_status != "unsupported"]
-    await service.request_reads(ctx, readable, "source")
+    service.request_reads(ctx, readable, "source")
     by_course: dict[str, list[str]] = {}
     for row in rows:
         by_course.setdefault(row.course_id, []).append(row.id)
@@ -201,8 +202,8 @@ async def added(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
         events.publish(ctx, "files.item.created", {"item_ids": item_ids, "course_id": course_id})
 
 
-async def update_remote_file(
-    ctx: Ctx,
+def update_remote_file(
+    ctx: SyncCtx,
     row: FilesItem,
     *,
     name: str | None,
@@ -224,14 +225,14 @@ async def update_remote_file(
     row.source_mime, row.source_size = mime, size
     row.updated_at = ctx.now
     if row.storage_key:  # opens as its copy until the new bytes replace it
-        await _updated(ctx, row)
+        _updated(ctx, row)
         return
     row.mime_type, row.size_bytes = mime, size
     status, error = _remote_status(ctx, row.original_name or row.display_name, mime, size)
     row.doc_status, row.doc_error_code = status, error
     if status != "unsupported":
-        await service.request_reads(ctx, [row], "source")
-    await ctx.db.flush()
+        service.request_reads(ctx, [row], "source")
+    ctx.db.flush()
     events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
 
 
@@ -243,9 +244,9 @@ async def update_remote_file(
 # text again when the version the file opens as (`content.version`) changes.
 
 
-async def _reread_if_changed(ctx: Ctx, row: FilesItem, before: str | None) -> None:
+def _reread_if_changed(ctx: SyncCtx, row: FilesItem, before: str | None) -> None:
     if content.version(row) != before and row.doc_status != "unsupported":
-        await service.request_reads(ctx, [row], "source")
+        service.request_reads(ctx, [row], "source")
 
 
 def _take_copy(row: FilesItem, key: str, sha256: str, size: int, version: str | None) -> None:
@@ -257,7 +258,7 @@ def _take_copy(row: FilesItem, key: str, sha256: str, size: int, version: str | 
     row.copy_modified_at = row.source_modified_at if current else None
 
 
-async def _release(ctx: Ctx, row: FilesItem) -> bool:
+def _release(ctx: SyncCtx, row: FilesItem) -> bool:
     """Lets the local copy go (deleted once the transaction commits): the item opens as the
     source's current version again. False when it had none."""
     row.copy_error_code = None
@@ -270,7 +271,7 @@ async def _release(ctx: Ctx, row: FilesItem) -> bool:
         row.mime_type = row.source_mime
     row.size_bytes = _source_size(row)
     row.updated_at = ctx.now
-    await _reread_if_changed(ctx, row, before)
+    _reread_if_changed(ctx, row, before)
     return True
 
 
@@ -307,20 +308,24 @@ async def _check_room(ctx: Ctx, row: FilesItem) -> None:
         )
 
 
-async def _store(ctx: Ctx, row: FilesItem) -> None:
+def _store(ctx: SyncCtx, row: FilesItem) -> None:
     from semestra.modules.files.jobs import KeepPayload
 
-    await ctx.run(
-        enqueue,
+    enqueue(
+        ctx,
         "files.store_copy",
         KeepPayload(item_id=row.id),
         dedupe_key=f"files.store_copy:{row.id}",
     )
 
 
-async def _updated(ctx: Ctx, row: FilesItem) -> None:
-    await ctx.db.flush()
+def _updated(ctx: SyncCtx, row: FilesItem) -> None:
+    ctx.db.flush()
     events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+
+
+def _get_item(ctx: SyncCtx, item_id: str) -> FilesItem | None:
+    return ctx.db.get(FilesItem, item_id)
 
 
 async def _check_source(ctx: Ctx, row: FilesItem) -> None:
@@ -330,14 +335,14 @@ async def _check_source(ctx: Ctx, row: FilesItem) -> None:
     opened: list[AsyncIterator[bytes]] = []
 
     async def open_(sys_ctx: Ctx) -> None:
-        found = await sys_ctx.db.get(FilesItem, row.id)
+        found = await sys_ctx.run(_get_item, row.id)
         if found is not None:
             opened.append(await content.open_source(sys_ctx, found))
 
     try:
         await run_as_system(ctx.state, ctx.user_id, open_)
     except AppError as exc:
-        names = await content.source_names(ctx, [row])
+        names = await ctx.run(content.source_names, [row])
         raise AppError("files.source_unreachable", 409, source=names.get(row.id, "")) from exc
     for stream in opened:
         await stream.aclose()  # pyright: ignore[reportAttributeAccessIssue]
@@ -352,8 +357,14 @@ async def keep_copy(ctx: Ctx, row: FilesItem) -> None:
     row.keep_copy = True
     if _outdated(row):
         await _check_room(ctx, row)
-        await _store(ctx, row)
-    await _updated(ctx, row)
+        await ctx.run(_store_and_update, row)
+    else:
+        await ctx.run(_updated, row)
+
+
+def _store_and_update(ctx: SyncCtx, row: FilesItem) -> None:
+    _store(ctx, row)
+    _updated(ctx, row)
 
 
 async def drop_copy(ctx: Ctx, row: FilesItem) -> None:
@@ -364,18 +375,22 @@ async def drop_copy(ctx: Ctx, row: FilesItem) -> None:
         return
     if row.storage_key:
         await _check_source(ctx, row)
+    await ctx.run(_let_go, row)
+
+
+def _let_go(ctx: SyncCtx, row: FilesItem) -> None:
     row.keep_copy = False
-    await _release(ctx, row)
-    await _updated(ctx, row)
+    _release(ctx, row)
+    _updated(ctx, row)
 
 
-async def reset_copy_choices(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
+def reset_copy_choices(ctx: SyncCtx, rows: Sequence[FilesItem]) -> None:
     """The source's setting for these files changed: the user's choices for single files are
     cleared, so each follows the setting (`apply_copies`)."""
     for row in rows:
         if content.follows_source(row) and row.keep_copy is not None:
             row.keep_copy = None
-            await _updated(ctx, row)
+            _updated(ctx, row)
 
 
 @dataclass
@@ -406,11 +421,17 @@ async def apply_copies(
     in the background as far as the quota goes (by the source's sizes, so a full quota
     downloads nothing): the rest stay read from the source. `room`: what is left of the quota
     when the caller brings its files in line a few at a time."""
-    from semestra.modules.files.jobs import KeepPayload
-
     cap = ctx.settings.files_max_upload_bytes
     if room is None:
         room = Room(await remaining_quota(ctx))
+    await ctx.run(_apply_copies, rows, local, release, room, cap)
+
+
+def _apply_copies(
+    ctx: SyncCtx, rows: Sequence[FilesItem], local: bool, release: bool, room: Room, cap: int
+) -> None:
+    from semestra.modules.files.jobs import KeepPayload
+
     left = room.left
     unwanted: list[str] = []
     for row in rows:
@@ -422,9 +443,9 @@ async def apply_copies(
         if not _wants_copy(row, local):
             unwanted.append(_copy_key(row.id))
             row.copy_error_code = None  # not wanted: nothing failed, copy kept or not
-            released = release and await _release(ctx, row)
+            released = release and _release(ctx, row)
             if released or row.copy_error_code != error:
-                await _updated(ctx, row)
+                _updated(ctx, row)
             continue
         need = _room_needed(row)
         if _source_size(row) > cap:
@@ -435,17 +456,17 @@ async def apply_copies(
             left = None if left is None else left - max(need, 0)
             # A job per file: the one background worker takes a sync queued meanwhile between
             # two of them, and a file added while others wait is queued with them.
-            await ctx.run(
-                enqueue,
+            enqueue(
+                ctx,
                 "files.store_synced_copies",
                 KeepPayload(item_id=row.id),
                 dedupe_key=_copy_key(row.id),
                 again=True,
             )
         if row.copy_error_code != error:
-            await _updated(ctx, row)
+            _updated(ctx, row)
     room.left = left
-    await _drop_queued_copies(ctx, unwanted)
+    _drop_queued_copies(ctx, unwanted)
 
 
 def _wants_copy(row: FilesItem, local: bool) -> bool:
@@ -464,10 +485,10 @@ def copy_in_line(row: FilesItem, local: bool, *, release: bool = True) -> bool:
     return not _outdated(row)
 
 
-async def drop_queued_copies(ctx: Ctx, rows: Sequence[FilesItem], local: bool) -> None:
+def drop_queued_copies(ctx: SyncCtx, rows: Sequence[FilesItem], local: bool) -> None:
     """For the files among `rows` that no longer want a local copy, the copies queued before are
     not stored (`_drop_queued_copies`): what `apply_copies` does for them, in one query."""
-    await _drop_queued_copies(
+    _drop_queued_copies(
         ctx,
         [
             _copy_key(row.id)
@@ -477,7 +498,7 @@ async def drop_queued_copies(ctx: Ctx, rows: Sequence[FilesItem], local: bool) -
     )
 
 
-def current_copy(ctx: Ctx, row: FilesItem) -> AsyncIterator[bytes] | None:
+def current_copy(ctx: AnyCtx, row: FilesItem) -> AsyncIterator[bytes] | None:
     """The bytes of a followed file's local copy, when it is of the source's current version
     (the source's own view opens it without asking the source); None otherwise."""
     if not content.follows_source(row) or _outdated(row) or not row.storage_key:
@@ -485,15 +506,15 @@ def current_copy(ctx: Ctx, row: FilesItem) -> AsyncIterator[bytes] | None:
     return get_storage(ctx).open(row.storage_key)
 
 
-async def document_pages(ctx: Ctx, row: FilesItem) -> list[str] | None:
+def document_pages(ctx: SyncCtx, row: FilesItem) -> list[str] | None:
     """The text of a followed file page by page (Markdown), as the course files read it, when
     it has been read for the version it opens as; None otherwise."""
     if row.doc_status != "ready" or row.active_document_id is None:
         return None
-    doc = await ctx.db.get(FilesDocument, row.active_document_id)
+    doc = ctx.db.get(FilesDocument, row.active_document_id)
     if doc is None or doc.status != "ready":
         return None
-    pages = await ctx.db.scalars(
+    pages = ctx.db.scalars(
         select(FilesDocumentPage.markdown)
         .where(FilesDocumentPage.document_id == doc.id)
         .order_by(FilesDocumentPage.page_no)
@@ -505,14 +526,14 @@ def _copy_key(item_id: str) -> str:
     return f"files.store_synced_copies:{item_id}"
 
 
-async def _drop_queued_copies(ctx: Ctx, keys: Sequence[str]) -> None:
+def _drop_queued_copies(ctx: SyncCtx, keys: Sequence[str]) -> None:
     """Copies queued for files that no longer want one (the course reads from its source again
     before they ran) are not stored: one not started is withdrawn, one storing now is not run
     again. A course sync runs before the copy jobs, so this comes before they do."""
     if not keys:
         return
     found = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(CoreJob).where(
                 CoreJob.user_id == ctx.user_id,
                 CoreJob.dedupe_key.in_(list(keys)),
@@ -522,7 +543,33 @@ async def _drop_queued_copies(ctx: Ctx, keys: Sequence[str]) -> None:
     ).all()
     for job in found:
         job.next_payload = None
-    await ctx.run(withdraw, [job.id for job in found if job.status == "pending"])
+    withdraw(ctx, [job.id for job in found if job.status == "pending"])
+
+
+def _wanted(row: FilesItem | None, quiet: bool) -> bool:
+    return (
+        row is not None and content.follows_source(row) and not (quiet and row.keep_copy is False)
+    )
+
+
+def _swap_in(
+    ctx: SyncCtx, item_id: str, quiet: bool, stored: StoredObject, version: str | None
+) -> tuple[FilesItem | None, bool]:
+    """The item takes the bytes just stored (the first short transaction of `take`)."""
+    row = ctx.db.get(FilesItem, item_id)
+    if row is None or not _wanted(row, quiet):
+        return None, False
+    took = False
+    # Else the same version was stored meanwhile: these bytes are not needed.
+    if not row.storage_key or row.copy_version != version:
+        older, before = row.storage_key, content.version(row)
+        _take_copy(row, stored.key, stored.sha256, stored.size, version)
+        took = True
+        if older:
+            delete_after_commit(ctx, [older])
+        _reread_if_changed(ctx, row, before)
+    row.updated_at = ctx.now
+    return row, took
 
 
 async def store_from_source(ctx: Ctx, item_id: str, *, quiet: bool) -> bool:
@@ -536,16 +583,9 @@ async def store_from_source(ctx: Ctx, item_id: str, *, quiet: bool) -> bool:
     version: list[str | None] = []  # of the bytes opened
     replaces: list[int] = []  # the size of the copy they replace (counted in the quota now)
 
-    def wanted(row: FilesItem | None) -> bool:
-        return (
-            row is not None
-            and content.follows_source(row)
-            and not (quiet and row.keep_copy is False)
-        )
-
     async def open_(sys_ctx: Ctx) -> None:
-        row = await sys_ctx.db.get(FilesItem, item_id)
-        if row is None or not wanted(row):
+        row = await sys_ctx.run(_get_item, item_id)
+        if row is None or not _wanted(row, quiet):
             return
         if _outdated(row):
             version.append(row.source_version)
@@ -574,21 +614,13 @@ async def store_from_source(ctx: Ctx, item_id: str, *, quiet: bool) -> bool:
     taken: list[bool] = []
 
     async def take(sys_ctx: Ctx) -> None:
-        row = await sys_ctx.db.get(FilesItem, item_id)
-        if row is None or not wanted(row):
-            return
-        # Else the same version was stored meanwhile: these bytes are not needed.
-        if not row.storage_key or row.copy_version != version[0]:
-            older, before = row.storage_key, content.version(row)
-            stored = staged.stored
-            _take_copy(row, stored.key, stored.sha256, stored.size, version[0])
+        row, took = await sys_ctx.run(_swap_in, item_id, quiet, staged.stored, version[0])
+        if took:
             taken.append(True)
-            if older:
-                delete_after_commit(sys_ctx, [older])
-            await _reread_if_changed(sys_ctx, row, before)
-        row.updated_at = sys_ctx.now
+        if row is None:
+            return
         await charge(sys_ctx)
-        await _updated(sys_ctx, row)
+        await sys_ctx.run(_updated, row)
 
     try:
         await run_as_system(ctx.state, ctx.user_id, take)
@@ -603,23 +635,23 @@ async def store_from_source(ctx: Ctx, item_id: str, *, quiet: bool) -> bool:
     return True
 
 
+def _note(sys_ctx: SyncCtx, item_id: str, code: str) -> None:
+    row = sys_ctx.db.get(FilesItem, item_id)
+    if (
+        row is not None
+        and content.follows_source(row)
+        and row.keep_copy is not False
+        and row.copy_error_code != code
+    ):
+        row.copy_error_code = code
+        _updated(sys_ctx, row)
+
+
 async def _note_failure(ctx: Ctx, item_id: str, code: str) -> None:
     """Why the copy could not be stored, shown with the file until a later attempt stores it
     (the source's next sync, or the user asking again) or the copy is no longer wanted: not
     noted for a file the user chose to read from its source meanwhile."""
-
-    async def note(sys_ctx: Ctx) -> None:
-        row = await sys_ctx.db.get(FilesItem, item_id)
-        if (
-            row is not None
-            and content.follows_source(row)
-            and row.keep_copy is not False
-            and row.copy_error_code != code
-        ):
-            row.copy_error_code = code
-            await _updated(sys_ctx, row)
-
-    await run_as_system(ctx.state, ctx.user_id, note)
+    await run_as_system(ctx.state, ctx.user_id, _note, item_id, code)
 
 
 async def _hash_stored(ctx: Ctx, key: str) -> str:
@@ -629,23 +661,23 @@ async def _hash_stored(ctx: Ctx, key: str) -> str:
     return digest.hexdigest()
 
 
-async def retry_synced(ctx: Ctx, row: FilesItem) -> None:
+def retry_synced(ctx: SyncCtx, row: FilesItem) -> None:
     """Reads a file from its source again after the source failed (or was never read); the
     source's sync decides when (M09 retries once its platform answers again)."""
-    await service.request_reads(ctx, [row], "source")
+    service.request_reads(ctx, [row], "source")
     events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
 
 
-async def _due_again(ctx: Ctx, mime: str | None, document: FilesDocument) -> bool:
+def _due_again(ctx: SyncCtx, mime: str | None, document: FilesDocument) -> bool:
     """Whether a source's file read into `document` is to be read again: by an older version of
     a reader that needs no model (`readers.outdated`), or with scanned pages left at the user's
     monthly AI limit (`ocr_paused`) that no longer holds."""
     if outdated(mime, document.parser_fingerprint):
         return True
-    return document.ocr_paused and not await ctx.run(ai.usage_limit.stops, "ocr")
+    return document.ocr_paused and not ai.usage_limit.stops(ctx, "ocr")
 
 
-async def items_to_read_again(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
+def items_to_read_again(ctx: SyncCtx, rows: Sequence[FilesItem]) -> set[str]:
     """Which of a source's files are to be read again (`_due_again`): the source's sync reads them
     from its platform again this round even when unchanged there, asks again under its write lock
     and calls `retry_synced` for those still due, which reads their text again."""
@@ -653,19 +685,19 @@ async def items_to_read_again(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
     if not documents:
         return set()
     by_document = {row.active_document_id: row for row in rows}
-    found = await ctx.db.scalars(select(FilesDocument).where(FilesDocument.id.in_(documents)))
+    found = ctx.db.scalars(select(FilesDocument).where(FilesDocument.id.in_(documents)))
     return {
         by_document[document.id].id
         for document in found
-        if await _due_again(ctx, by_document[document.id].mime_type, document)
+        if _due_again(ctx, by_document[document.id].mime_type, document)
     }
 
 
-async def rename_synced(ctx: Ctx, row: FilesItem, name: str) -> None:
+def rename_synced(ctx: SyncCtx, row: FilesItem, name: str) -> None:
     """The source renamed its file (the bytes are the same)."""
     row.display_name = row.original_name = service.name_from_source(name, "file")
     row.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
 
 
@@ -675,29 +707,34 @@ async def detach_from_source(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
     cleared, and the source's address with it), never updated or removed by the source."""
     for row in rows:
         assert row.storage_key
-        before = service.process_key(row)
+        hashed = None
         if row.sha256 is None:  # a copy stored before copies kept their hash (migration 0062)
-            row.sha256 = await _hash_stored(ctx, row.storage_key)
-        row.source_kind = row.url = row.keep_copy = None
-        row.source_version = row.source_mime = row.source_size = None
-        row.copy_version = row.copy_modified_at = row.copy_error_code = None
-        row.updated_at = ctx.now
-        if row.doc_status in ("pending", "processing") and service.process_key(row) != before:
-            # Its read was queued under the source's version: queued again under its own.
-            await service.request_reads(ctx, [row], "source")
-        await _updated(ctx, row)
+            hashed = await _hash_stored(ctx, row.storage_key)
+        await ctx.run(_detach_one, row, hashed)
 
 
-async def update_link(
-    ctx: Ctx, row: FilesItem, *, url: str, name: str | None, version: str
-) -> None:
+def _detach_one(ctx: SyncCtx, row: FilesItem, hashed: str | None) -> None:
+    before = service.process_key(row)
+    if hashed is not None:
+        row.sha256 = hashed
+    row.source_kind = row.url = row.keep_copy = None
+    row.source_version = row.source_mime = row.source_size = None
+    row.copy_version = row.copy_modified_at = row.copy_error_code = None
+    row.updated_at = ctx.now
+    if row.doc_status in ("pending", "processing") and service.process_key(row) != before:
+        # Its read was queued under the source's version: queued again under its own.
+        service.request_reads(ctx, [row], "source")
+    _updated(ctx, row)
+
+
+def update_link(ctx: SyncCtx, row: FilesItem, *, url: str, name: str | None, version: str) -> None:
     """Another module's link moved (and, unless None, was renamed); its place stays."""
     row.url = clean = items.normalize_url(url)
     row.source_version = content.version_hash(version)
     if name is not None:
         row.display_name = service.name_from_source(name, urlsplit(clean).hostname or clean)
     row.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
 
 
@@ -715,9 +752,12 @@ class Home:
     source_name: str
 
 
-HomeFinder = Callable[[Ctx, str], Awaitable[list[Home]]]
+HomeFinder = Callable[[Ctx, str], Awaitable[list[Home]]] | Callable[[SyncCtx, str], list[Home]]
 # Told the folder each item was moved back to: it is where the source put it now.
-MovedBack = Callable[[Ctx, Mapping[str, str | None]], Awaitable[None]]
+MovedBack = (
+    Callable[[Ctx, Mapping[str, str | None]], Awaitable[None]]
+    | Callable[[SyncCtx, Mapping[str, str | None]], None]
+)
 _home_finders: dict[str, tuple[HomeFinder, MovedBack]] = {}
 
 
@@ -729,9 +769,11 @@ def register_homes(source_kind: str, finder: HomeFinder, moved_back: MovedBack) 
 
 
 async def homes(ctx: Ctx, course_id: str) -> list[Home]:
-    return [home for finder, _ in _home_finders.values() for home in await finder(ctx, course_id)]
+    return [
+        home for finder, _ in _home_finders.values() for home in await ctx.call(finder, course_id)
+    ]
 
 
 async def moved_back(ctx: Ctx, source_kind: str, placed: Mapping[str, str | None]) -> None:
     if (known := _home_finders.get(source_kind)) is not None:
-        await known[1](ctx, placed)
+        await ctx.call(known[1], placed)

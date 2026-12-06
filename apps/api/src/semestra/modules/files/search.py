@@ -10,7 +10,7 @@ import structlog
 from sqlalchemy import ColumnElement, and_, bindparam, or_, select, text
 from sqlalchemy.orm import InstrumentedAttribute
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, run_as_system
 from semestra.core.errors import AppError
 from semestra.core.jobs import enqueue
 from semestra.modules import ai
@@ -100,8 +100,8 @@ def _contains(
     return column.like(f"%{_like_escape(term)}%", escape="\\")
 
 
-async def _keyword(
-    ctx: Ctx, terms: Terms, course_ids: Sequence[str], item_ids: Sequence[str] | None
+def _keyword(
+    ctx: SyncCtx, terms: Terms, course_ids: Sequence[str], item_ids: Sequence[str] | None
 ) -> list[str]:
     """Chunk ids, best match first."""
     if terms.fts:
@@ -123,7 +123,7 @@ async def _keyword(
             params["items"] = list(item_ids)
             stmt_binds.append(bindparam("items", expanding=True))
         sql += " ORDER BY bm25(files_chunks_fts) LIMIT :limit"
-        rows = await ctx.db.execute(text(sql).bindparams(*stmt_binds), params)
+        rows = ctx.db.execute(text(sql).bindparams(*stmt_binds), params)
         found = [r[0] for r in rows.all()]
     else:
         found = []
@@ -131,14 +131,12 @@ async def _keyword(
     # the scope finds them, ranked after the index's matches.
     if terms.short:
         seen = set(found)
-        found += [
-            c for c in await _substring(ctx, terms.short, course_ids, item_ids) if c not in seen
-        ]
+        found += [c for c in _substring(ctx, terms.short, course_ids, item_ids) if c not in seen]
     return found
 
 
-async def _substring(
-    ctx: Ctx, terms: Sequence[str], course_ids: Sequence[str], item_ids: Sequence[str] | None
+def _substring(
+    ctx: SyncCtx, terms: Sequence[str], course_ids: Sequence[str], item_ids: Sequence[str] | None
 ) -> list[str]:
     """Chunk ids containing any of `terms` (like the index's OR), those with the most of the
     terms first, then the most occurrences; the best `LIKE_LIMIT`.
@@ -174,13 +172,13 @@ async def _substring(
         return -sum(1 for n in counts if n), -sum(counts), chunk_id
 
     best: list[tuple[int, int, str]] = []
-    result = await ctx.db.stream(stmt)
-    async for rows in result.partitions(STREAM_ROWS):
+    result = ctx.db.execute(stmt, execution_options={"stream_results": True})
+    for rows in result.partitions(STREAM_ROWS):
         best = heapq.nsmallest(LIKE_LIMIT, [*best, *(rank(i, b) for i, b in rows)])
     return [chunk_id for _, _, chunk_id in best]
 
 
-async def _rebuild_if_stale(ctx: Ctx, space: str) -> None:
+def _rebuild_if_stale(ctx: SyncCtx, space: str) -> None:
     """The user's vectors are in another space than their model writes now (the way a provider's
     model is called changed with an update, or a local model's file did): rebuild them, after
     this request, as when the model is changed in the settings. Only documents with retries
@@ -191,7 +189,7 @@ async def _rebuild_if_stale(ctx: Ctx, space: str) -> None:
     from semestra.modules.files.jobs import ReindexPayload
     from semestra.modules.files.pipeline import retries_left
 
-    stale = await ctx.db.scalar(
+    stale = ctx.db.scalar(
         select(FilesIndexState.item_id)
         .where(
             FilesIndexState.user_id == user_id,
@@ -204,9 +202,9 @@ async def _rebuild_if_stale(ctx: Ctx, space: str) -> None:
     if stale is None:
         return
 
-    async def rebuild(system: Ctx) -> None:
+    def rebuild(system: SyncCtx) -> None:
         payload = ReindexPayload(retry=True)
-        await system.run(enqueue, "files.reindex_vectors", payload, dedupe_key="reindex")
+        enqueue(system, "files.reindex_vectors", payload, dedupe_key="reindex")
 
     async def later() -> None:
         await run_as_system(ctx.state, user_id, rebuild)
@@ -214,7 +212,7 @@ async def _rebuild_if_stale(ctx: Ctx, space: str) -> None:
     ctx.after_commit.append(later)
 
 
-def _restore_local_model(ctx: Ctx) -> None:
+def _restore_local_model(ctx: AnyCtx) -> None:
     """After this request, downloads the user's local embedding model again if it was deleted:
     files already have their vectors, so nothing else would bring it back until a new file."""
     assert ctx.user_id is not None
@@ -226,16 +224,20 @@ def _restore_local_model(ctx: Ctx) -> None:
     ctx.after_commit.append(later)
 
 
+def _semantic_ready(ctx: SyncCtx) -> bool:
+    store = get_vector_store()
+    if not ai.available(ctx, "embedding"):
+        _restore_local_model(ctx)
+        return False
+    return store.available(ctx.db)
+
+
 async def _semantic(
     ctx: Ctx, query: str, course_ids: Sequence[str], item_ids: Sequence[str] | None, top_k: int
 ) -> list[str] | None:
     """Chunk ids by meaning, or None when semantic search is not available right now."""
-    store = get_vector_store()
     try:
-        if not await ctx.run(ai.available, "embedding"):
-            _restore_local_model(ctx)
-            return None
-        if not await store.available(ctx.db):
+        if not await ctx.run(_semantic_ready):
             return None
         space, vector = await embed_query(ctx, query)
     except AppError as exc:
@@ -243,13 +245,25 @@ async def _semantic(
             raise  # said in the result (`usage_limited`)
         log.info("files_semantic_unavailable", code=exc.code)
         return None
-    if space not in await store.spaces(ctx.db):
-        await _rebuild_if_stale(ctx, space)
+    return await ctx.run(_nearest, space, vector, course_ids, item_ids, top_k)
+
+
+def _nearest(
+    ctx: SyncCtx,
+    space: str,
+    vector: list[float],
+    course_ids: Sequence[str],
+    item_ids: Sequence[str] | None,
+    top_k: int,
+) -> list[str] | None:
+    store = get_vector_store()
+    if space not in store.spaces(ctx.db):
+        _rebuild_if_stale(ctx, space)
         return None
     k = min(MAX_K, max(top_k * 8, 40))
     if item_ids is not None:
         # The nearest chunks of the whole course may all be in other files: search these only.
-        chunk_ids = await ctx.db.scalars(
+        chunk_ids = ctx.db.scalars(
             select(FilesChunk.id)
             .join(
                 FilesItem,
@@ -264,16 +278,16 @@ async def _semantic(
                 FilesChunk.item_id.in_(item_ids),
             )
         )
-        hits = await store.nearest_of(
+        hits = store.nearest_of(
             ctx.db, space, user_id=ctx.user_id, vector=vector, chunk_ids=list(chunk_ids), k=k
         )
     else:
-        hits = await store.knn(
+        hits = store.knn(
             ctx.db, space, user_id=ctx.user_id, vector=vector, k=k, course_ids=course_ids
         )
     ordered = [chunk_id for chunk_id, _ in hits]
     if not ordered:
-        await _rebuild_if_stale(ctx, space)
+        _rebuild_if_stale(ctx, space)
         return []
     stmt = (
         select(FilesChunk.id)
@@ -288,7 +302,7 @@ async def _semantic(
     )
     if item_ids is not None:
         stmt = stmt.where(FilesChunk.item_id.in_(item_ids))
-    live = set((await ctx.db.scalars(stmt)).all())
+    live = set((ctx.db.scalars(stmt)).all())
     return [c for c in ordered if c in live]
 
 
@@ -332,8 +346,8 @@ def make_snippet(chunk_text: str, needles: Sequence[str]) -> str:
     return f"{prefix}{_mark(piece, needles)}{suffix}"
 
 
-async def _pending(
-    ctx: Ctx,
+def _pending(
+    ctx: SyncCtx,
     course_ids: Sequence[str],
     item_ids: Sequence[str] | None,
     statuses: Sequence[str] = ("pending", "processing"),
@@ -347,12 +361,12 @@ async def _pending(
         stmt = stmt.where(FilesItem.id.in_(item_ids))
     return [
         PendingItem(item_id=i, display_name=n, course_id=c)
-        for i, n, c in (await ctx.db.execute(stmt.order_by(FilesItem.display_name))).all()
+        for i, n, c in (ctx.db.execute(stmt.order_by(FilesItem.display_name))).all()
     ]
 
 
-async def _unreadable(
-    ctx: Ctx, course_ids: Sequence[str], item_ids: Sequence[str] | None
+def _unreadable(
+    ctx: SyncCtx, course_ids: Sequence[str], item_ids: Sequence[str] | None
 ) -> list[UnreadableItem]:
     """Files whose text could not be read and that have no earlier readable version."""
     stmt = select(
@@ -379,7 +393,7 @@ async def _unreadable(
                 "doc_error_code": code,
             }
         )
-        for i, n, c, st, code in (await ctx.db.execute(stmt.order_by(FilesItem.display_name))).all()
+        for i, n, c, st, code in (ctx.db.execute(stmt.order_by(FilesItem.display_name))).all()
     ]
 
 
@@ -394,12 +408,10 @@ def citation(hit: SearchHit) -> Citation:
     )
 
 
-async def _scope(ctx: Ctx, inp: SearchInput) -> list[str]:
+def _scope(ctx: SyncCtx, inp: SearchInput) -> list[str]:
     """The courses to search; course ids outside the Program (or term) are an error, not an
     empty result."""
-    course_ids = [
-        c.id for c in await ctx.run(academics.program_courses, inp.program_id, inp.term_id)
-    ]
+    course_ids = [c.id for c in academics.program_courses(ctx, inp.program_id, inp.term_id)]
     if inp.course_ids is None:
         return course_ids
     known = set(course_ids)
@@ -413,12 +425,12 @@ async def _scope(ctx: Ctx, inp: SearchInput) -> list[str]:
     return [c for c in course_ids if c in set(inp.course_ids)]
 
 
-async def _in_folder(
-    ctx: Ctx, folder_id: str, course_ids: list[str], item_ids: list[str] | None
+def _in_folder(
+    ctx: SyncCtx, folder_id: str, course_ids: list[str], item_ids: list[str] | None
 ) -> tuple[list[str], list[str]]:
     """The folder's course and the files in it or its subfolders (of `item_ids` when given); a
     folder outside the searched courses is an error, like a course outside them."""
-    folder = await service.get_folder(ctx, folder_id)
+    folder = service.get_folder(ctx, folder_id)
     if folder.course_id not in course_ids:
         raise AppError(
             "common.validation",
@@ -426,7 +438,7 @@ async def _in_folder(
             errors=[{"loc": ["folder_id"], "code": "not_in_scope", "ids": [folder_id]}],
         )
     course_folders = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(FilesFolder).where(
                 FilesFolder.user_id == ctx.user_id, FilesFolder.course_id == folder.course_id
             )
@@ -434,7 +446,7 @@ async def _in_folder(
     ).all()
     inside = {folder_id} | descendants(folder_id, course_folders)
     found = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(FilesItem.id).where(
                 FilesItem.user_id == ctx.user_id,
                 FilesItem.course_id == folder.course_id,
@@ -446,12 +458,24 @@ async def _in_folder(
     return [folder.course_id], [i for i in found if wanted is None or i in wanted]
 
 
-async def search(ctx: Ctx, inp: SearchInput) -> SearchResult:
-    await ctx.run(academics.get_program_row, inp.program_id)
-    course_ids = await _scope(ctx, inp)
+@dataclass(frozen=True)
+class _Scope:
+    """What a search looks in, and what is still unread there (the start of `search`)."""
+
+    course_ids: list[str]
+    item_ids: list[str] | None
+    terms: Terms
+    pending: list[PendingItem]
+    unindexed: list[PendingItem]
+    unreadable: list[UnreadableItem]
+
+
+def _begin(ctx: SyncCtx, inp: SearchInput) -> _Scope | SearchResult:
+    academics.get_program_row(ctx, inp.program_id)
+    course_ids = _scope(ctx, inp)
     item_ids = inp.item_ids
     if inp.folder_id is not None:
-        course_ids, item_ids = await _in_folder(ctx, inp.folder_id, course_ids, item_ids)
+        course_ids, item_ids = _in_folder(ctx, inp.folder_id, course_ids, item_ids)
     mode: SearchMode = inp.mode
     if not course_ids or item_ids == []:
         return SearchResult(
@@ -463,40 +487,39 @@ async def search(ctx: Ctx, inp: SearchInput) -> SearchResult:
             citations=[],
         )
     terms = query_terms(inp.query)
-    pending = await _pending(ctx, course_ids, item_ids)
-    unindexed = await _pending(ctx, course_ids, item_ids, ("none",))
-    unreadable = await _unreadable(ctx, course_ids, item_ids)
+    pending = _pending(ctx, course_ids, item_ids)
+    unindexed = _pending(ctx, course_ids, item_ids, ("none",))
+    unreadable = _unreadable(ctx, course_ids, item_ids)
+    return _Scope(course_ids, item_ids, terms, pending, unindexed, unreadable)
 
+
+def _finish(
+    ctx: SyncCtx, inp: SearchInput, found: _Scope, semantic: list[str] | None, limited: bool
+) -> SearchResult:
+    mode: SearchMode = inp.mode
+    course_ids, item_ids, terms = found.course_ids, found.item_ids, found.terms
     rankings: list[list[str]] = []
     mode_used: SearchMode = "keyword"
-    limited = False
-    if mode in ("hybrid", "semantic"):
-        try:
-            semantic = await _semantic(ctx, inp.query, course_ids, item_ids, inp.top_k)
-        except AppError as exc:
-            if exc.code != "ai.usage_limit_reached":
-                raise
-            semantic, limited = None, True
-        if semantic is not None:
-            rankings.append(semantic)
-            mode_used = mode
+    if semantic is not None:
+        rankings.append(semantic)
+        mode_used = mode
     if mode_used != "semantic":
-        rankings.append(await _keyword(ctx, terms, course_ids, item_ids))
+        rankings.append(_keyword(ctx, terms, course_ids, item_ids))
     scores = reciprocal_rank_fusion(rankings)
     top = sorted(scores, key=lambda c: -scores[c])[: inp.top_k * CANDIDATE_FACTOR]
     if not top:
         return SearchResult(
             results=[],
-            pending_items=pending,
-            unindexed_items=unindexed,
-            unreadable_items=unreadable,
+            pending_items=found.pending,
+            unindexed_items=found.unindexed,
+            unreadable_items=found.unreadable,
             mode_used=mode_used,
             usage_limited=limited,
             citations=[],
         )
 
     rows = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(FilesChunk, FilesItem.display_name)
             .join(FilesItem, FilesItem.id == FilesChunk.item_id)
             .where(FilesChunk.id.in_(top), FilesChunk.user_id == ctx.user_id)
@@ -505,23 +528,46 @@ async def search(ctx: Ctx, inp: SearchInput) -> SearchResult:
     hits = merge_adjacent([(chunk, name, scores[chunk.id]) for chunk, name in rows], terms.needles)
     hits.sort(key=lambda h: -h.score)
     hits = hits[: inp.top_k]
-    await _mark_visual(ctx, hits)
+    _mark_visual(ctx, hits)
     return SearchResult(
         results=hits,
-        pending_items=pending,
-        unindexed_items=unindexed,
-        unreadable_items=unreadable,
+        pending_items=found.pending,
+        unindexed_items=found.unindexed,
+        unreadable_items=found.unreadable,
         mode_used=mode_used,
         usage_limited=limited,
         citations=[citation(h) for h in hits],
     )
 
 
-async def _mark_visual(ctx: Ctx, hits: list[SearchHit]) -> None:
+def _search_by_keyword(ctx: SyncCtx, inp: SearchInput) -> SearchResult:
+    found = _begin(ctx, inp)
+    if isinstance(found, SearchResult):
+        return found
+    return _finish(ctx, inp, found, None, False)
+
+
+async def search(ctx: Ctx, inp: SearchInput) -> SearchResult:
+    if inp.mode not in ("hybrid", "semantic"):
+        return await ctx.run(_search_by_keyword, inp)
+    found = await ctx.run(_begin, inp)
+    if isinstance(found, SearchResult):
+        return found
+    limited = False
+    try:
+        semantic = await _semantic(ctx, inp.query, found.course_ids, found.item_ids, inp.top_k)
+    except AppError as exc:
+        if exc.code != "ai.usage_limit_reached":
+            raise
+        semantic, limited = None, True
+    return await ctx.run(_finish, inp, found, semantic, limited)
+
+
+def _mark_visual(ctx: SyncCtx, hits: list[SearchHit]) -> None:
     """Fills in each hit's `visual_pages` from its file's active document."""
     if not hits:
         return
-    rows = await ctx.db.execute(
+    rows = ctx.db.execute(
         select(FilesItem.id, FilesDocumentPage.page_no)
         .join(FilesDocumentPage, FilesDocumentPage.document_id == FilesItem.active_document_id)
         .where(

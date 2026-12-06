@@ -43,7 +43,7 @@ async def synced_items(ctx: Ctx, link_id: str) -> list[FilesItem]:
             LmsMaterial.item_id.is_not(None),
         )
     )
-    return list(await sources.find_items(ctx, [i for i in ids if i]))
+    return list(await ctx.run(sources.find_items, [i for i in ids if i]))
 
 
 def has_copy(row: FilesItem) -> bool:
@@ -70,7 +70,9 @@ async def homes(ctx: Ctx, course_id: str) -> list[sources.Home]:
             )
         )
     ]
-    rows = {r.id: r for r in await sources.find_items(ctx, [m.item_id for m in mats if m.item_id])}
+    rows = {
+        r.id: r for r in await ctx.run(sources.find_items, [m.item_id for m in mats if m.item_id])
+    }
     name = (await source_names(ctx, [course_id])).get(course_id, "LMS")
     places: SourceFolders | None = None
     found: list[sources.Home] = []
@@ -79,8 +81,8 @@ async def homes(ctx: Ctx, course_id: str) -> list[sources.Home]:
         if row is None or row.source_kind is None or row.folder_id != mat.placed_folder_id:
             continue  # the user moved it, or it is theirs now
         if places is None:
-            places = SourceFolders(ctx, course_id, "lms", name)
-        folder_id, complete = await places.existing(mat.path or [])
+            places = SourceFolders(course_id, "lms", name)
+        folder_id, complete = await ctx.run(places.existing, mat.path or [])
         if complete and folder_id == row.folder_id:
             continue
         place = tuple((str(key), str(n)) for key, n in mat.path or [])
@@ -191,12 +193,12 @@ async def on_unlinking(ctx: Ctx, event: Event) -> None:
             select(LmsMaterial).where(LmsMaterial.link_id == link_id, LmsMaterial.state == "synced")
         )
     )
-    rows = await sources.find_items(ctx, [m.item_id for m in mats if m.item_id])
+    rows = await ctx.run(sources.find_items, [m.item_id for m in mats if m.item_id])
     # Moved on before the items go, so `on_item_deleting` does not take them as the user's
     # deletes; the rows go with the link right after.
     for mat in mats:
         enter(mat, "unlinked", ctx.now)
-    await sources.purge_items(ctx, [r for r in rows if not has_copy(r)])
+    await ctx.run(sources.purge_items, [r for r in rows if not has_copy(r)])
     await sources.detach_from_source(ctx, [r for r in rows if has_copy(r)])
 
 
@@ -290,7 +292,7 @@ async def _remove(ctx: Ctx, mat: LmsMaterial, row: FilesItem) -> None:
     """Table 4a, "remove in Not syncing for now": dismissed first, so `on_item_deleting` finds
     nothing left to dismiss; then the course file goes."""
     enter(mat, "removed", ctx.now)
-    await sources.purge_items(ctx, [row])
+    await ctx.run(sources.purge_items, [row])
 
 
 async def remove_unreadable(ctx: Ctx, material_id: str) -> str:
@@ -355,7 +357,7 @@ async def _left(ctx: Ctx, link: LmsCourseLink) -> tuple[list[LmsMaterial], list[
     ]
     rows = {
         r.id: r
-        for r in await sources.find_items(ctx, [m.item_id for m in mats if m.item_id])
+        for r in await ctx.run(sources.find_items, [m.item_id for m in mats if m.item_id])
         if r.keep_copy is not True
     }
     mats = [m for m in mats if m.item_id in rows]
@@ -397,7 +399,7 @@ async def remove_held(ctx: Ctx, course_id: str | None) -> HeldMaterials:
         # Before the items go, so `on_item_deleting` does not take them as the user's deletes.
         for mat in mats:
             enter(mat, "released", ctx.now)
-        await sources.purge_items(ctx, rows)
+        await ctx.run(sources.purge_items, rows)
         events.publish(ctx, UPDATED, {"program_id": link.program_id})
     return await held(ctx, course_id)
 
@@ -431,7 +433,7 @@ async def on_store_changing(ctx: Ctx, event: Event) -> None:
     else:
         return
     for link in links:
-        await sources.reset_copy_choices(ctx, await synced_items(ctx, link.id))
+        await ctx.run(sources.reset_copy_choices, await synced_items(ctx, link.id))
 
 
 # The settings that change what the course's materials bring in (M09 §4.6, "设置").

@@ -9,11 +9,12 @@ The version stayed 1 since 2.0 (owner 2026-11-18): backups made before a migrati
 what is exported are read as it changed the tables, by the step of the same number below.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.db import new_id
 from semestra.core.storage import get_storage
 from semestra.modules.files import content, service, sources
@@ -105,15 +106,19 @@ register_reshape("0062", "files", _0062)
 
 
 class FilesAdapter(TableAdapter):
-    async def _items(self, ctx: Ctx) -> list[FilesItem]:
+    def _items(self, ctx: SyncCtx) -> list[FilesItem]:
         return list(
-            (await ctx.db.scalars(select(FilesItem).where(FilesItem.user_id == ctx.user_id))).all()
+            (ctx.db.scalars(select(FilesItem).where(FilesItem.user_id == ctx.user_id))).all()
         )
 
+    def _export_files(self, ctx: SyncCtx, writer: Writer) -> list[FilesItem]:
+        self._export(ctx, writer)
+        return self._items(ctx)
+
     async def export(self, ctx: Ctx, writer: Writer) -> None:
-        await super().export(ctx, writer)
+        items = await ctx.run(self._export_files, writer)
         storage = get_storage(ctx)
-        for item in await self._items(ctx):
+        for item in items:
             if item.kind == "file" and item.storage_key:
                 await writer.add_file(item.id, storage.open(item.storage_key))
 
@@ -144,17 +149,17 @@ class FilesAdapter(TableAdapter):
                 mime if isinstance(mime, str) and mime else "application/octet-stream",
             )
 
-    async def import_(
-        self, ctx: Ctx, payload: dict[str, Any], id_map: Any, options: Any
+    def _import(
+        self, ctx: SyncCtx, payload: dict[str, Any], id_map: Mapping[str, str], options: Any
     ) -> ImportReport:
         assert isinstance(id_map, IdMap)
         opts: ImportOptions = options
-        report = await super().import_(ctx, payload, id_map, opts)
+        report = super()._import(ctx, payload, id_map, opts)
         assert ctx.user_id
         to_read: list[FilesItem] = []
         for old_id, _ in self._file_items(payload):
             new = id_map.get(old_id)
-            row = await ctx.db.get(FilesItem, new) if new else None
+            row = ctx.db.get(FilesItem, new) if new else None
             if row is None:
                 continue
             key = service.storage_key(ctx.user_id, row.id)
@@ -167,7 +172,7 @@ class FilesAdapter(TableAdapter):
                     row.doc_status, row.doc_error_code = "failed", sources.SOURCE_UNREAD
                 continue
             if size is None:
-                await ctx.db.delete(row)
+                ctx.db.delete(row)
                 report.imported["items"] -= 1
                 report.skipped["items"] = report.skipped.get("items", 0) + 1
                 continue
@@ -175,18 +180,18 @@ class FilesAdapter(TableAdapter):
             row.storage_key = key
             if row.doc_status != "unsupported":
                 to_read.append(row)
-        await service.request_reads(ctx, to_read, "restore")
-        await ctx.db.flush()
+        service.request_reads(ctx, to_read, "restore")
+        ctx.db.flush()
         return report
 
-    async def purge(self, ctx: Ctx) -> None:
+    def _purge(self, ctx: SyncCtx) -> None:
         # Removes the search index entries and stored objects with the rows.
-        await service.purge_items(ctx, await self._items(ctx))
-        await super().purge(ctx)
+        service.purge_items(ctx, self._items(ctx))
+        super()._purge(ctx)
 
-    async def purge_content(self, ctx: Ctx, preferences: bool) -> None:
-        await service.purge_items(ctx, await self._items(ctx))
-        await super().purge_content(ctx, preferences)
+    def _purge_content(self, ctx: SyncCtx, preferences: bool) -> None:
+        service.purge_items(ctx, self._items(ctx))
+        super()._purge_content(ctx, preferences)
 
 
 ADAPTER = FilesAdapter(

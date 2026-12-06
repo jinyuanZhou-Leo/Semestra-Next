@@ -179,7 +179,7 @@ async def preview_file_save(ctx: Ctx, inp: FileSaveInput) -> dict[str, Any]:
     folder = None
     if inp.folder_id is not None:
         with suppress(AppError):
-            folder = (await sources.get_folder(ctx, inp.folder_id)).name
+            folder = (await ctx.run(sources.get_folder, inp.folder_id)).name
     changes.append({"field": "folder", "after": folder})
     return {"target": await _course(ctx, inp.course_id), "changes": changes}
 

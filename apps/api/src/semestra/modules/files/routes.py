@@ -17,13 +17,21 @@ from sqlalchemy import select
 from starlette.datastructures import State
 from stream_zip import ZIP_64, Method, async_stream_zip
 
-from semestra.core.context import DEFAULT_LOCALE, SUPPORTED_LOCALES, Ctx, get_ctx, run_after_commit
+from semestra.core.context import (
+    DEFAULT_LOCALE,
+    SUPPORTED_LOCALES,
+    Ctx,
+    SyncCtx,
+    get_ctx,
+    run_after_commit,
+)
 from semestra.core.errors import AppError, ErrorResponse, not_found
 from semestra.core.storage import CHUNK_SIZE, get_storage, usage
 from semestra.modules.academics import service as academics
+from semestra.modules.academics.models import AcademicsCourse
 from semestra.modules.files import content as files_content
 from semestra.modules.files import downloads, entries, items, service
-from semestra.modules.files.models import FilesDocumentPage
+from semestra.modules.files.models import FilesDocumentPage, FilesItem
 from semestra.modules.files.parse.detect import INLINE_SAFE
 from semestra.modules.files.schemas import DownloadInput, DownloadPrepared, UploadResult
 from semestra.modules.files.upload import MAX_FILES_PER_REQUEST
@@ -56,7 +64,7 @@ async def upload(
     if not files or len(files) > MAX_FILES_PER_REQUEST:
         raise AppError("common.validation", 422, errors=[{"loc": ["files"], "code": "count"}])
     folder = folder_id or None
-    await items.check_upload_target(ctx, course_id, folder)
+    await ctx.run(items.check_upload_target, course_id, folder)
     staged: list[items.StagedFile] = []
     try:
         # Every file is in storage before the first row is written, so the database's write
@@ -71,7 +79,7 @@ async def upload(
                 )
             )
         rows = await items.add_staged_files(ctx, course_id, folder, staged, uploaded=True)
-        result = UploadResult(items=await service.item_outs(ctx, rows))
+        result = UploadResult(items=await ctx.run(service.item_outs, rows))
         await ctx.db.commit()
     except BaseException:
         await ctx.db.rollback()
@@ -122,7 +130,7 @@ async def content(
         Query(pattern="^(inline|attachment)$", description="inline previews, attachment downloads"),
     ] = "attachment",
 ) -> Response:
-    item = await service.get_item(ctx, item_id)
+    item = await ctx.run(service.get_item, item_id)
     if not files_content.has_content(item):
         raise not_found()
     mime = item.mime_type or "application/octet-stream"
@@ -196,6 +204,13 @@ async def _open(state: State, user_id: str, item_id: str) -> AsyncIterator[bytes
         return None
 
 
+def _course_and_entries(
+    ctx: SyncCtx, course_id: str, body: DownloadInput
+) -> tuple[AcademicsCourse, list[tuple[str, FilesItem | None]]]:
+    course = academics.get_course_row(ctx, course_id)
+    return course, entries.download_entries(ctx, course_id, body.item_ids, body.folder_ids)
+
+
 @router.post(
     "/courses/{course_id}/files:download",
     operation_id="filesPrepareDownload",
@@ -213,8 +228,7 @@ async def prepare_download(
     `files.download_unavailable`. Otherwise the answer is an id to fetch the archive with, once,
     within a minute (`GET /file-downloads/{download_id}`), which goes on from the file opened
     here, so no file is opened twice."""
-    course = await ctx.run(academics.get_course_row, course_id)
-    picked = await entries.download_entries(ctx, course_id, body.item_ids, body.folder_ids)
+    course, picked = await ctx.run(_course_and_entries, course_id, body)
     if not picked:
         raise not_found()
     now = ctx.now.replace(tzinfo=None)
@@ -300,6 +314,19 @@ async def download_many(
     )
 
 
+def _page_image_key(ctx: SyncCtx, item_id: str, page: int) -> tuple[FilesItem, str | None]:
+    item = service.get_item(ctx, item_id)
+    if item.active_document_id is None:
+        raise not_found()
+    key = ctx.db.scalar(
+        select(FilesDocumentPage.image_storage_key).where(
+            FilesDocumentPage.document_id == item.active_document_id,
+            FilesDocumentPage.page_no == page,
+        )
+    )
+    return item, key
+
+
 @router.get(
     "/files/{item_id}/pages/{page}.png",
     operation_id="filesPageImage",
@@ -313,15 +340,7 @@ async def page_image(
     request: Request,
     ctx: CurrentCtx,
 ) -> Response:
-    item = await service.get_item(ctx, item_id)
-    if item.active_document_id is None:
-        raise not_found()
-    key = await ctx.db.scalar(
-        select(FilesDocumentPage.image_storage_key).where(
-            FilesDocumentPage.document_id == item.active_document_id,
-            FilesDocumentPage.page_no == page,
-        )
-    )
+    item, key = await ctx.run(_page_image_key, item_id, page)
     if not key:
         raise not_found()
     # Tied to the document: after a reprocess the same URL gives the new page, so the browser

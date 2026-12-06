@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.files import service
 from semestra.modules.files.chunking import heading
@@ -23,8 +23,8 @@ from semestra.modules.files.schemas import (
 )
 
 
-async def _active_document(ctx: Ctx, item_id: str) -> tuple[FilesItem, FilesDocument]:
-    item = await service.get_item(ctx, item_id)
+def _active_document(ctx: SyncCtx, item_id: str) -> tuple[FilesItem, FilesDocument]:
+    item = service.get_item(ctx, item_id)
     if item.kind != "file":
         raise AppError("files.unsupported_type", 422)
     # While a file is processed again, or after that failed, the previous version is still the
@@ -33,24 +33,22 @@ async def _active_document(ctx: Ctx, item_id: str) -> tuple[FilesItem, FilesDocu
         if item.doc_status == "none":  # auto-indexing was off when it was added
             raise AppError("files.not_indexed", 409)
         raise AppError("files.not_ready", 409, doc_status=item.doc_status)
-    document = await ctx.db.get(FilesDocument, item.active_document_id)
+    document = ctx.db.get(FilesDocument, item.active_document_id)
     if document is None:
         raise AppError("files.not_ready", 409, doc_status=item.doc_status)
     return item, document
 
 
-async def read_document(
-    ctx: Ctx, item_id: str, page_from: int, page_to: int | None
-) -> DocumentRead:
+def read_document(ctx: SyncCtx, item_id: str, page_from: int, page_to: int | None) -> DocumentRead:
     if page_to is not None and page_to < page_from:
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["page_to"], "code": "before_page_from"}]
         )
-    item, document = await _active_document(ctx, item_id)
+    item, document = _active_document(ctx, item_id)
     last = min(page_to or page_from + MAX_READ_PAGES - 1, page_from + MAX_READ_PAGES - 1)
     last = min(last, document.page_count)
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(FilesDocumentPage)
             .where(
                 FilesDocumentPage.document_id == document.id,
@@ -106,22 +104,22 @@ async def read_document(
     return result
 
 
-async def active_document_id(ctx: Ctx, item_id: str) -> str:
+def active_document_id(ctx: SyncCtx, item_id: str) -> str:
     """The version of a processed file that reads return; raises like `files.document.read`
     when the file has no readable text."""
-    _, document = await _active_document(ctx, item_id)
+    _, document = _active_document(ctx, item_id)
     return document.id
 
 
-async def snapshot(
-    ctx: Ctx, item_id: str
+def snapshot(
+    ctx: SyncCtx, item_id: str
 ) -> tuple[FilesItem, FilesDocument, list[FilesDocumentPage]]:
     """A processed file, its active document and every page of it, for other modules to copy (the
     assistant keeps a referenced file as it was when the message was sent). Raises like
     `files.document.read` when the file has no readable text."""
-    item, document = await _active_document(ctx, item_id)
+    item, document = _active_document(ctx, item_id)
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(FilesDocumentPage)
             .where(FilesDocumentPage.document_id == document.id)
             .order_by(FilesDocumentPage.page_no)
@@ -160,8 +158,8 @@ def outline_of(pages: Iterable[tuple[int, str]]) -> list[OutlineEntry]:
     return entries
 
 
-async def outline(ctx: Ctx, item_id: str) -> DocumentOutline:
-    item, document = await _active_document(ctx, item_id)
+def outline(ctx: SyncCtx, item_id: str) -> DocumentOutline:
+    item, document = _active_document(ctx, item_id)
     return DocumentOutline(
         item_id=item.id,
         display_name=item.display_name,

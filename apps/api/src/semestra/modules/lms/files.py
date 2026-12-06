@@ -35,7 +35,7 @@ async def save_to_course(ctx: Ctx, inp: FileSaveInput) -> SavedFile:
         )
     )
     if mat is not None and mat.state == "synced":
-        found = await sources.find_items(ctx, [mat.item_id or ""])
+        found = await ctx.run(sources.find_items, [mat.item_id or ""])
         if not found:
             raise Impossible(f"lms material {mat.id}: synced, its item not found")
         enter(mat, "saved", ctx.now)  # kept: the item it follows keeps a copy now
@@ -92,7 +92,7 @@ async def course_item(ctx: Ctx, link: LmsCourseLink, ref: str) -> FilesItem | No
             LmsMaterial.item_id.is_not(None),
         )
     )
-    found = await sources.find_items(ctx, [item_id] if item_id else [])
+    found = await ctx.run(sources.find_items, [item_id] if item_id else [])
     return found[0] if found else None
 
 
@@ -116,7 +116,7 @@ async def _read_here(ctx: Ctx, link: LmsCourseLink, file_id: str) -> FilePreview
     kind = _KINDS.get(item.mime_type or "") if item is not None else None
     if item is None or kind is None:
         return None
-    pages = await sources.document_pages(ctx, item)
+    pages = await ctx.run(sources.document_pages, item)
     if pages is None:
         return None
     return FilePreview(

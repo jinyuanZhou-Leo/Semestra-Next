@@ -153,7 +153,7 @@ async def _source(ctx: Ctx, inp: ViewInput) -> tuple[str, bytes]:
         if att.storage_key:
             return att.name, await service.read_attachment(ctx, att)
         item_id = att.file_item_id  # a course file picked with `@`: the attachment is its text
-    row = await files.get_item(ctx, item_id or "")
+    row = await ctx.run(files.get_item, item_id or "")
     if row.kind != "file":
         raise AppError("agent.view_unsupported", 422)
     limit = ctx.settings.files_max_upload_bytes
