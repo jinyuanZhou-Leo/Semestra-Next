@@ -63,7 +63,7 @@ def _out(row: CaldavConnection) -> CaldavConnectionOut:
 
 
 async def list_connections(ctx: Ctx, program_id: str) -> CaldavConnections:
-    await academics.get_program_row(ctx, program_id)
+    await ctx.run(academics.get_program_row, program_id)
     rows = await ctx.db.scalars(
         select(CaldavConnection)
         .where(CaldavConnection.user_id == ctx.user_id, CaldavConnection.program_id == program_id)
@@ -82,7 +82,7 @@ async def list_connections(ctx: Ctx, program_id: str) -> CaldavConnections:
 
 async def create_connection(ctx: Ctx, program_id: str) -> CaldavNewConnection:
     _require_available(ctx)
-    await academics.get_program_row(ctx, program_id)
+    await ctx.run(academics.get_program_row, program_id)
     token = secrets.token_urlsafe(24)
     row = CaldavConnection(id=new_id(), user_id=ctx.user_id, program_id=program_id)
     _set_password(ctx, row, token)

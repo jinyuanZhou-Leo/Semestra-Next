@@ -48,7 +48,7 @@ async def move_entries(
 ) -> int:
     """Moves files and folders of one course into `to_folder_id` (None = its top level). All in
     the request's transaction: if one cannot move (a name taken, too deep), none do."""
-    await academics.get_course_row(ctx, course_id)
+    await ctx.run(academics.get_course_row, course_id)
     await folders.check_in_course(ctx, course_id, to_folder_id)
     items = await _course_items(ctx, course_id, item_ids)
     folder_ids = list(dict.fromkeys(folder_ids))
@@ -69,7 +69,7 @@ async def _entries_to_delete(
 ) -> tuple[list[FilesFolder], set[str], list[FilesItem]]:
     """(the chosen folders, every folder that goes, every item that goes): a chosen folder takes
     its subfolders and files with it, even ones that were chosen as well."""
-    await academics.get_course_row(ctx, course_id)
+    await ctx.run(academics.get_course_row, course_id)
     all_folders = await folders.course_folders(ctx, course_id)
     by_id = {f.id: f for f in all_folders}
     chosen: list[FilesFolder] = []
@@ -130,7 +130,7 @@ async def download_entries(
     chosen folder under its name, with its subfolders and files (a folder is an entry of its own,
     None, so an empty one is kept too). Links have no bytes and are left out; names that repeat
     get a number."""
-    await academics.get_course_row(ctx, course_id)
+    await ctx.run(academics.get_course_row, course_id)
     all_folders = await folders.course_folders(ctx, course_id)
     by_id = {f.id: f for f in all_folders}
     picked: list[tuple[str, FilesItem]] = [

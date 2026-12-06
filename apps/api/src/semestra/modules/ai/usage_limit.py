@@ -71,7 +71,7 @@ async def _limit(ctx: Ctx) -> float | None:
 async def _zone(ctx: Ctx) -> ZoneInfo:
     from semestra.modules.academics.zone import home_zone
 
-    return await home_zone(ctx)
+    return await ctx.run(home_zone)
 
 
 async def _spent(db: AsyncSession, user_id: str, month: _Month) -> float:

@@ -708,7 +708,7 @@ async def flagged(ctx: Ctx, inp: LmsFlaggedInput) -> LmsFlaggedList:
     )
     courses = {
         c.id: c.code or c.title
-        for c in await academics.courses_by_id(ctx, [li.course_id for li in links])
+        for c in await ctx.run(academics.courses_by_id, [li.course_id for li in links])
     }
     return LmsFlaggedList(
         items=[

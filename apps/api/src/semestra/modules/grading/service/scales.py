@@ -95,7 +95,7 @@ async def create_scale(ctx: Ctx, program_id: str, preset: str | None = None) -> 
 
 async def get_scale_row(ctx: Ctx, program_id: str) -> models.GradingScale:
     """The Program's scale, created with the default preset if it is missing."""
-    await academics.get_program_row(ctx, program_id)  # not_found for other people's Programs
+    await ctx.run(academics.get_program_row, program_id)  # not_found for other people's Programs
     row = await ctx.db.scalar(
         select(models.GradingScale).where(
             models.GradingScale.user_id == ctx.user_id,
@@ -132,7 +132,7 @@ async def update_scale(ctx: Ctx, inp: ScaleUpdateInput) -> GradingScale:
     row.bands = sorted(bands, key=lambda b: -b["min"])
     if max_points < row.max_points:
         # A target above the new maximum could no longer be set; drop the ones that now exceed it.
-        course_ids = [c.id for c in await academics.program_courses(ctx, row.program_id)]
+        course_ids = [c.id for c in await ctx.run(academics.program_courses, row.program_id)]
         if course_ids:
             await ctx.db.execute(
                 update(models.GradingCourseResult)

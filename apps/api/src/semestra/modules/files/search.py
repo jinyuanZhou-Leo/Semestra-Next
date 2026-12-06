@@ -397,7 +397,9 @@ def citation(hit: SearchHit) -> Citation:
 async def _scope(ctx: Ctx, inp: SearchInput) -> list[str]:
     """The courses to search; course ids outside the Program (or term) are an error, not an
     empty result."""
-    course_ids = [c.id for c in await academics.program_courses(ctx, inp.program_id, inp.term_id)]
+    course_ids = [
+        c.id for c in await ctx.run(academics.program_courses, inp.program_id, inp.term_id)
+    ]
     if inp.course_ids is None:
         return course_ids
     known = set(course_ids)
@@ -445,7 +447,7 @@ async def _in_folder(
 
 
 async def search(ctx: Ctx, inp: SearchInput) -> SearchResult:
-    await academics.get_program_row(ctx, inp.program_id)
+    await ctx.run(academics.get_program_row, inp.program_id)
     course_ids = await _scope(ctx, inp)
     item_ids = inp.item_ids
     if inp.folder_id is not None:

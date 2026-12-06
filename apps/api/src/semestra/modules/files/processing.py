@@ -198,15 +198,17 @@ async def _files(ctx: Ctx, jobs: list[tuple[CoreJob, str]]) -> list[ProcessingFi
     }
     courses = {
         row.id: row
-        for row in await academics.courses_by_id(ctx, list({i.course_id for i in items.values()}))
+        for row in await ctx.run(
+            academics.courses_by_id, list({i.course_id for i in items.values()})
+        )
     }
     colors: dict[str, str] = {}
     by_program: dict[str, list[AcademicsCourse]] = {}
     for course in courses.values():
         by_program.setdefault(course.program_id, []).append(course)
     for program_id, rows in by_program.items():
-        program = await academics.get_program_row(ctx, program_id)
-        for out_course in await academics.courses_out(ctx, program, rows):
+        program = await ctx.run(academics.get_program_row, program_id)
+        for out_course in await ctx.run(academics.courses_out, program, rows):
             colors[out_course.id] = out_course.resolved_color
     out: list[ProcessingFile] = []
     for job, item_id in jobs:

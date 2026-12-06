@@ -20,7 +20,7 @@ async def _program(ctx: Ctx, args: dict[str, Any]) -> str | None:
     course_id = args.get("course_id")
     if isinstance(course_id, str):
         try:
-            return (await academics.get_course_row(ctx, course_id)).program_id
+            return (await ctx.run(academics.get_course_row, course_id)).program_id
         except AppError:
             return None
     return None

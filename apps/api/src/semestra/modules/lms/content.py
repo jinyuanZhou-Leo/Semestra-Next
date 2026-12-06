@@ -503,7 +503,7 @@ async def _search_kept(ctx: Ctx, inp: LmsSearchInput, docs: _Docs, wanted: set[s
     }
     if not items:
         return
-    course = await academics.get_course_row(ctx, inp.course_id)
+    course = await ctx.run(academics.get_course_row, inp.course_id)
     found = await file_search.search(
         ctx,
         SearchInput(
@@ -678,7 +678,7 @@ def _dt(value: Any) -> datetime | None:
 async def read(ctx: Ctx, inp: LmsReadInput) -> LmsContentDetail:
     detail = await _read(ctx, inp)
     if detail.kind in ("assignment", "quiz"):
-        course = await academics.get_course_row(ctx, inp.course_id)
+        course = await ctx.run(academics.get_course_row, inp.course_id)
         kind, item_id = refs.parse(detail.ref)
         detail.app_url = pages.assignment_path(
             course.program_id, course.id, item_id if kind == "assignment" else f"quiz:{item_id}"
@@ -1015,11 +1015,11 @@ async def activity(ctx: Ctx, inp: LmsActivityInput) -> LmsActivityList:
         course_ids = [inp.course_id]
         zone = await reads.course_zone(ctx, inp.course_id)
     else:
-        term = await academics.get_term_row(ctx, inp.term_id or "")
+        term = await ctx.run(academics.get_term_row, inp.term_id or "")
         course_ids = await _term_courses(ctx, term.id)
-        zone = ZoneInfo((await academics.get_program_row(ctx, term.program_id)).timezone)
+        zone = ZoneInfo((await ctx.run(academics.get_program_row, term.program_id)).timezone)
     since = reads.aware(inp.since, zone) or ctx.now - ACTIVITY_WINDOW
-    rows = {c.id: c for c in await academics.courses_by_id(ctx, course_ids)}
+    rows = {c.id: c for c in await ctx.run(academics.courses_by_id, course_ids)}
     labels = {c.id: c.code or c.title for c in rows.values()}
     # Kept here by the sync: listed even when the platform can't be reached now.
     items = await _material_activity(ctx, course_ids, labels, since)
@@ -1070,11 +1070,11 @@ async def _material_activity(
 
 
 async def _term_courses(ctx: Ctx, term_id: str) -> list[str]:
-    term = await academics.get_term_row(ctx, term_id)
+    term = await ctx.run(academics.get_term_row, term_id)
     links = await service.program_links(ctx, term.program_id)
-    program = await academics.get_program_row(ctx, term.program_id)
-    rows = await academics.courses_by_id(ctx, [li.course_id for li in links])
-    courses = await academics.courses_out(ctx, program, rows)
+    program = await ctx.run(academics.get_program_row, term.program_id)
+    rows = await ctx.run(academics.courses_by_id, [li.course_id for li in links])
+    courses = await ctx.run(academics.courses_out, program, rows)
     ordered = sorted(courses, key=lambda c: (c.code or c.title).lower())
     return [c.id for c in ordered if term_id in c.term_ids]
 

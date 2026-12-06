@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.modules.academics import rules
@@ -20,30 +20,30 @@ from semestra.modules.academics.models import (
 )
 
 
-async def default_program_id(ctx: Ctx) -> str | None:
+def default_program_id(ctx: SyncCtx) -> str | None:
     """The Program an agent call without `program_id` means: the one the user is in, else their
     only one."""
     if ctx.scope is not None:
         return ctx.scope.program_id
-    only = await only_program_row(ctx)
+    only = only_program_row(ctx)
     return only.id if only else None
 
 
-async def only_program_row(ctx: Ctx) -> AcademicsProgram | None:
+def only_program_row(ctx: SyncCtx) -> AcademicsProgram | None:
     """The user's Program if they have exactly one."""
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(AcademicsProgram).where(AcademicsProgram.user_id == ctx.user_id).limit(2)
         )
     ).all()
     return rows[0] if len(rows) == 1 else None
 
 
-async def program_rows(ctx: Ctx) -> list[AcademicsProgram]:
+def program_rows(ctx: SyncCtx) -> list[AcademicsProgram]:
     """The user's Programs in sidebar order."""
     return list(
         (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(AcademicsProgram)
                 .where(AcademicsProgram.user_id == ctx.user_id)
                 .order_by(
@@ -54,33 +54,33 @@ async def program_rows(ctx: Ctx) -> list[AcademicsProgram]:
     )
 
 
-async def get_program_row(ctx: Ctx, program_id: str) -> AcademicsProgram:
-    row = await ctx.db.get(AcademicsProgram, program_id)
+def get_program_row(ctx: SyncCtx, program_id: str) -> AcademicsProgram:
+    row = ctx.db.get(AcademicsProgram, program_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("program", program_id)
     return row
 
 
-async def get_term_row(ctx: Ctx, term_id: str) -> AcademicsTerm:
-    row = await ctx.db.get(AcademicsTerm, term_id)
+def get_term_row(ctx: SyncCtx, term_id: str) -> AcademicsTerm:
+    row = ctx.db.get(AcademicsTerm, term_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("term", term_id)
     return row
 
 
-async def get_course_row(ctx: Ctx, course_id: str) -> AcademicsCourse:
-    row = await ctx.db.get(AcademicsCourse, course_id)
+def get_course_row(ctx: SyncCtx, course_id: str) -> AcademicsCourse:
+    row = ctx.db.get(AcademicsCourse, course_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("course", course_id)
     return row
 
 
-async def terms_by_id(ctx: Ctx, ids: Sequence[str]) -> list[AcademicsTerm]:
+def terms_by_id(ctx: SyncCtx, ids: Sequence[str]) -> list[AcademicsTerm]:
     """The ctx user's terms with these ids, in one query (missing ones are left out)."""
     if not ids:
         return []
     return list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(AcademicsTerm).where(
                 AcademicsTerm.user_id == ctx.user_id, AcademicsTerm.id.in_(ids)
             )
@@ -88,12 +88,12 @@ async def terms_by_id(ctx: Ctx, ids: Sequence[str]) -> list[AcademicsTerm]:
     )
 
 
-async def courses_by_id(ctx: Ctx, ids: Sequence[str]) -> list[AcademicsCourse]:
+def courses_by_id(ctx: SyncCtx, ids: Sequence[str]) -> list[AcademicsCourse]:
     """The ctx user's courses with these ids, in one query (missing ones are left out)."""
     if not ids:
         return []
     return list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(AcademicsCourse).where(
                 AcademicsCourse.user_id == ctx.user_id, AcademicsCourse.id.in_(ids)
             )
@@ -101,10 +101,10 @@ async def courses_by_id(ctx: Ctx, ids: Sequence[str]) -> list[AcademicsCourse]:
     )
 
 
-async def program_terms(ctx: Ctx, program_id: str) -> list[AcademicsTerm]:
+def program_terms(ctx: SyncCtx, program_id: str) -> list[AcademicsTerm]:
     """The Program's terms in chronological order."""
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(AcademicsTerm).where(
                 AcademicsTerm.user_id == ctx.user_id, AcademicsTerm.program_id == program_id
             )
@@ -113,10 +113,10 @@ async def program_terms(ctx: Ctx, program_id: str) -> list[AcademicsTerm]:
     return sorted(rows, key=rules.term_sort_key)
 
 
-async def course_ids_active_since(ctx: Ctx, since: date) -> set[str]:
+def course_ids_active_since(ctx: SyncCtx, since: date) -> set[str]:
     """The user's courses with a term that ends on or after `since` (running, upcoming or just
     over): what background checks of outside platforms look at."""
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(AcademicsCourseTerm.course_id)
         .join(AcademicsTerm, AcademicsTerm.id == AcademicsCourseTerm.term_id)
         .where(AcademicsCourseTerm.user_id == ctx.user_id, AcademicsTerm.end_date >= since)
@@ -125,12 +125,12 @@ async def course_ids_active_since(ctx: Ctx, since: date) -> set[str]:
     return set(rows)
 
 
-async def course_links(ctx: Ctx, course_ids: Iterable[str]) -> dict[str, set[str]]:
+def course_links(ctx: SyncCtx, course_ids: Iterable[str]) -> dict[str, set[str]]:
     ids = list(course_ids)
     if not ids:
         return {}
     rows = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(AcademicsCourseTerm.course_id, AcademicsCourseTerm.term_id).where(
                 AcademicsCourseTerm.user_id == ctx.user_id,
                 AcademicsCourseTerm.course_id.in_(ids),
@@ -143,9 +143,9 @@ async def course_links(ctx: Ctx, course_ids: Iterable[str]) -> dict[str, set[str
     return links
 
 
-async def program_links(ctx: Ctx, program_id: str) -> dict[str, set[str]]:
+def program_links(ctx: SyncCtx, program_id: str) -> dict[str, set[str]]:
     rows = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(AcademicsCourseTerm.course_id, AcademicsCourseTerm.term_id)
             .join(AcademicsCourse, AcademicsCourse.id == AcademicsCourseTerm.course_id)
             .where(
@@ -160,7 +160,7 @@ async def program_links(ctx: Ctx, program_id: str) -> dict[str, set[str]]:
     return links
 
 
-def program_today(ctx: Ctx, program: AcademicsProgram) -> date:
+def program_today(ctx: Ctx | SyncCtx, program: AcademicsProgram) -> date:
     return ctx.now.astimezone(ZoneInfo(program.timezone)).date()
 
 
@@ -189,8 +189,8 @@ def apply_fields(row: Any, inp: Any, nullable: set[str], *, exclude: set[str]) -
     return changed
 
 
-async def announce_courses_deleting(
-    ctx: Ctx,
+def announce_courses_deleting(
+    ctx: SyncCtx,
     program_id: str,
     course_ids: Sequence[str],
 ) -> None:
@@ -200,17 +200,17 @@ async def announce_courses_deleting(
     if not course_ids:
         return
     data = {"course_ids": list(course_ids), "program_id": program_id}
-    await ctx.run(events.publish_in_transaction, "academics.course.deleting", data)
+    events.publish_in_transaction(ctx, "academics.course.deleting", data)
     events.publish(ctx, "academics.course.deleted", data)
 
 
-async def announce_terms_removing(
-    ctx: Ctx, course_id: str, program_id: str, term_ids: list[str], removed: set[str]
+def announce_terms_removing(
+    ctx: SyncCtx, course_id: str, program_id: str, term_ids: list[str], removed: set[str]
 ) -> None:
     """In the same transaction, like `*.deleting`: what the course has in the terms it leaves goes
     with the change or not at all (M02 §3)."""
-    await ctx.run(
-        events.publish_in_transaction,
+    events.publish_in_transaction(
+        ctx,
         "academics.course.terms_removing",
         {
             "course_id": course_id,

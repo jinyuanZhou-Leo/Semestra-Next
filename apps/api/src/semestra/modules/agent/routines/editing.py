@@ -67,7 +67,7 @@ async def _check_event(ctx: Ctx, program_id: str, event: EventTrigger) -> None:
     from semestra.modules.academics import service as academics
 
     for course_id in event.course_ids or []:
-        course = await academics.get_course_row(ctx, course_id)
+        course = await ctx.run(academics.get_course_row, course_id)
         if course.program_id != program_id:
             raise not_found("course", course_id)
 
@@ -75,7 +75,7 @@ async def _check_event(ctx: Ctx, program_id: str, event: EventTrigger) -> None:
 async def check_create(ctx: Ctx, inp: RoutineCreateInput) -> None:
     from semestra.modules.academics import service as academics
 
-    await academics.get_program_row(ctx, inp.program_id)
+    await ctx.run(academics.get_program_row, inp.program_id)
     if inp.enabled:
         await check_limit(ctx, inp.program_id)
     if inp.event is not None:

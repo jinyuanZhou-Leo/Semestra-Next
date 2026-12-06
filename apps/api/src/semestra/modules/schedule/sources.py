@@ -310,7 +310,7 @@ def calendar_query(
 async def occurrences(
     ctx: Ctx, inp: OccurrencesInput, *, max_days: int = MAX_RANGE_DAYS
 ) -> Occurrences:
-    frame = await academics.load_frame(ctx, inp.program_id)
+    frame = await ctx.run(academics.load_frame, inp.program_id)
     program = frame.program
     if inp.term_id is not None and frame.term(inp.term_id) is None:
         raise not_found()
@@ -328,7 +328,7 @@ async def occurrences(
 
 
 async def today(ctx: Ctx, program_id: str) -> Today:
-    frame = await academics.load_frame(ctx, program_id)
+    frame = await ctx.run(academics.load_frame, program_id)
     program, tz = frame.program, frame.tz
     day = frame.today(ctx)
     q = OccurrenceQuery(

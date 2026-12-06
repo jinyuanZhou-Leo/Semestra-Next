@@ -134,7 +134,7 @@ def new_courses(listed: dict[str, ExternalCourse], external_ids: list[str]) -> l
 
 
 async def import_courses(ctx: Ctx, inp: CoursesImportInput) -> ImportStarted:
-    await academics.get_program_row(ctx, inp.program_id)
+    await ctx.run(academics.get_program_row, inp.program_id)
     if inp.term_wizard and ctx.delegated:
         # The app's wizard creates the term afterwards; an assistant creates it first.
         raise AppError(
@@ -143,7 +143,7 @@ async def import_courses(ctx: Ctx, inp: CoursesImportInput) -> ImportStarted:
     if inp.term_wizard:
         target = SessionTarget(kind="term_wizard", start_date=inp.start_date, end_date=inp.end_date)
     elif inp.term_id is not None:
-        term = await academics.get_term_row(ctx, inp.term_id)
+        term = await ctx.run(academics.get_term_row, inp.term_id)
         if term.program_id != inp.program_id:
             raise AppError("common.not_found", 404)
         target = SessionTarget(kind="term", term_id=inp.term_id)
@@ -287,7 +287,7 @@ async def _import(
                 "lms": {"kind": "assignments", "link_id": link.id, "groups": {}},
             },
         )
-    program = await academics.get_program_row(ctx, link.program_id)
+    program = await ctx.run(academics.get_program_row, link.program_id)
     tz = ZoneInfo(program.timezone)
     weights = weights_of(data)
     course_ref = f"course:{course_id}"
@@ -640,7 +640,7 @@ async def on_commit(ctx: Ctx, row: ImportsSession, created: dict[str, str]) -> N
             raise lms_error("lms.course_not_linked")
         links[link_id] = link
     zones = {
-        li.program_id: ZoneInfo((await academics.get_program_row(ctx, li.program_id)).timezone)
+        li.program_id: ZoneInfo((await ctx.run(academics.get_program_row, li.program_id)).timezone)
         for li in links.values()
     }
     for item_id, info in meta.items():

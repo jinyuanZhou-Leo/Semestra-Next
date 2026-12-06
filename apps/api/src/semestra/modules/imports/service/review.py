@@ -250,10 +250,10 @@ async def _ref_name(ctx: Ctx, items: Sequence[ImportsItem], ref: Any) -> str | N
             found = next((i for i in items if i.id == id_), None)
             return _label(found.data) if found is not None else None
         if kind == "course":
-            course = await academics.get_course_row(ctx, id_)
+            course = await ctx.run(academics.get_course_row, id_)
             return course.code or course.title
         if kind == "term":
-            return (await academics.get_term_row(ctx, id_)).name
+            return (await ctx.run(academics.get_term_row, id_)).name
     return None
 
 
@@ -277,7 +277,7 @@ UNFINISHED = ("extracting", "waiting_files", "ready", "failed")
 async def list_sessions(
     ctx: Ctx, program_id: str, cursor: str | None, limit: int, *, unfinished: bool = False
 ) -> ImportSessionPage:
-    await academics.get_program_row(ctx, program_id)
+    await ctx.run(academics.get_program_row, program_id)
     query = select(ImportsSession).where(
         ImportsSession.user_id == ctx.user_id, ImportsSession.program_id == program_id
     )
@@ -336,10 +336,10 @@ async def commit_preview(ctx: Ctx, session_id: str) -> dict[str, Any]:
     into: str | None = None
     with contextlib.suppress(AppError):
         if target.course_id is not None:
-            course = await academics.get_course_row(ctx, target.course_id)
+            course = await ctx.run(academics.get_course_row, target.course_id)
             into = course.code or course.title
         elif target.term_id is not None:
-            into = (await academics.get_term_row(ctx, target.term_id)).name
+            into = (await ctx.run(academics.get_term_row, target.term_id)).name
     target_text = " → ".join(p for p in (_files(row), into) if p)
     return {"target": target_text, "changes": changes}
 
@@ -368,7 +368,7 @@ async def commit_conflicts(
             subject = item.data.get("label")
             if item.type == "course_patch":
                 try:
-                    course = await academics.get_course_row(ctx, item.data["course_id"])
+                    course = await ctx.run(academics.get_course_row, item.data["course_id"])
                 except AppError:
                     continue
                 subject = course.code or course.title

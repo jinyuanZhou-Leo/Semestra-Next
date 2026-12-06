@@ -148,7 +148,7 @@ async def _check_free_name(
 
 
 async def create_folder(ctx: Ctx, course_id: str, name: str, parent_id: str | None) -> FolderOut:
-    await academics.get_course_row(ctx, course_id)
+    await ctx.run(academics.get_course_row, course_id)
     name = service.clean_name(name)
     folders = await course_folders(ctx, course_id)
     by_id = {f.id: f for f in folders}

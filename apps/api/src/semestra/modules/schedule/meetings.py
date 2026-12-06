@@ -141,7 +141,7 @@ def check_section_weeks(row: ScheduleSection) -> None:
 
 
 async def course_with_term(ctx: Ctx, course_id: str, term_id: str) -> Course:
-    course = await academics.course_out(ctx, await academics.get_course_row(ctx, course_id))
+    course = await ctx.run(academics.course_out, await ctx.run(academics.get_course_row, course_id))
     if term_id not in course.term_ids:
         raise AppError("schedule.term_not_in_course", 422)
     return course
@@ -162,8 +162,8 @@ async def meeting_dates(
     ctx: Ctx, section: ScheduleSection, meeting: ScheduleMeeting, info: TermInfo | None = None
 ) -> list[rules.MeetingDate]:
     if info is None:
-        term = await academics.get_term_row(ctx, section.term_id)
-        info = term_info(term, await academics.weeks_of(ctx, term))
+        term = await ctx.run(academics.get_term_row, section.term_id)
+        info = term_info(term, await ctx.run(academics.weeks_of, term))
     return rules.meeting_dates(
         recurrence(section, meeting),
         info.term.start_date,
@@ -180,8 +180,8 @@ async def drop_stale_exceptions(
     its list and come back if the edit is undone."""
     if not meetings:
         return
-    term = await academics.get_term_row(ctx, section.term_id)
-    info = term_info(term, await academics.weeks_of(ctx, term))
+    term = await ctx.run(academics.get_term_row, section.term_id)
+    info = term_info(term, await ctx.run(academics.weeks_of, term))
     for row in meetings:
         days = [d.day for d in await meeting_dates(ctx, section, row, info)]
         await ctx.db.execute(
@@ -256,7 +256,7 @@ def new_meeting_row(ctx: Ctx, section: ScheduleSection, **values: Any) -> Schedu
 
 async def create_meeting(ctx: Ctx, inp: MeetingCreateInput) -> Meeting:
     section = await section_row(ctx, inp.section_id)
-    course = await academics.get_course_row(ctx, section.course_id)
+    course = await ctx.run(academics.get_course_row, section.course_id)
     row = new_meeting_row(ctx, section, **inp.model_dump(exclude={"section_id"}))
     section.updated_at = ctx.now
     await ctx.db.flush()
@@ -284,7 +284,7 @@ async def update_meeting(ctx: Ctx, inp: MeetingUpdateInput) -> Meeting:
     if changed:
         row.updated_at = ctx.now
         await ctx.db.flush()
-        course = await academics.get_course_row(ctx, section.course_id)
+        course = await ctx.run(academics.get_course_row, section.course_id)
         await announce_sections(ctx, course, updated=[section.id])
     return (await meetings_out(ctx, [row]))[0]
 
@@ -292,7 +292,7 @@ async def update_meeting(ctx: Ctx, inp: MeetingUpdateInput) -> Meeting:
 async def delete_meeting(ctx: Ctx, meeting_id: str) -> None:
     """Deletes one weekly time; a section's last time goes with the section."""
     row, section = await meeting_row(ctx, meeting_id)
-    course = await academics.get_course_row(ctx, section.course_id)
+    course = await ctx.run(academics.get_course_row, section.course_id)
     others = (await meetings_of(ctx, [section.id]))[section.id]
     if len(others) <= 1:
         await delete_sections(ctx, [section.id])
@@ -314,7 +314,7 @@ async def set_enabled(
 ) -> list[Meeting]:
     """The meetings whose state changed (none when they all already were). `other_ids` get the
     opposite state in the same change ("keep only this section")."""
-    course = await academics.get_course_row(ctx, course_id)
+    course = await ctx.run(academics.get_course_row, course_id)
     wanted = {**{i: not enabled for i in other_ids}, **{i: enabled for i in meeting_ids}}
     rows = (
         await ctx.db.scalars(
@@ -344,7 +344,7 @@ async def set_enabled(
 
 async def upsert_exception(ctx: Ctx, inp: ExceptionUpsertInput) -> Meeting:
     row, section = await meeting_row(ctx, inp.meeting_id)
-    course = await academics.get_course_row(ctx, section.course_id)
+    course = await ctx.run(academics.get_course_row, section.course_id)
     if inp.original_date not in {d.day for d in await meeting_dates(ctx, section, row)}:
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["original_date"], "code": "no_class"}]
@@ -381,7 +381,7 @@ async def upsert_exception(ctx: Ctx, inp: ExceptionUpsertInput) -> Meeting:
 
 async def delete_exception(ctx: Ctx, meeting_id: str, original_date: date) -> Meeting:
     row, section = await meeting_row(ctx, meeting_id)
-    course = await academics.get_course_row(ctx, section.course_id)
+    course = await ctx.run(academics.get_course_row, section.course_id)
     result = await ctx.db.execute(
         delete(ScheduleMeetingException).where(
             ScheduleMeetingException.user_id == ctx.user_id,
@@ -419,8 +419,8 @@ async def _announce_exception(
 
 async def conflicts(ctx: Ctx, term_id: str) -> list[ConflictPair]:
     """Pairs of enabled meetings of the term that share at least one date and overlap in time."""
-    term = await academics.get_term_row(ctx, term_id)
-    info = term_info(term, await academics.weeks_of(ctx, term))
+    term = await ctx.run(academics.get_term_row, term_id)
+    info = term_info(term, await ctx.run(academics.weeks_of, term))
     pairs = (
         await ctx.db.execute(
             select(ScheduleMeeting, ScheduleSection)
@@ -457,7 +457,7 @@ async def conflicts(ctx: Ctx, term_id: str) -> list[ConflictPair]:
 async def section_label(ctx: Ctx, section: ScheduleSection) -> str:
     """A section as people name it: its type and code, then its course ("LEC 0101 · APS105
     Intro")."""
-    course = await academics.get_course_row(ctx, section.course_id)
+    course = await ctx.run(academics.get_course_row, section.course_id)
     name = " ".join(p for p in (section.type_code, section.section_code) if p)
     label = f"{course.code} {course.title}" if course.code else course.title
     return f"{name} · {label}" if name else label

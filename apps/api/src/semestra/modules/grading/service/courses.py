@@ -18,8 +18,8 @@ from semestra.modules.grading.service.scales import get_scale_row
 
 
 async def course_and_program(ctx: Ctx, course_id: str) -> tuple[AcademicsCourse, AcademicsProgram]:
-    course = await academics.get_course_row(ctx, course_id)
-    return course, await academics.get_program_row(ctx, course.program_id)
+    course = await ctx.run(academics.get_course_row, course_id)
+    return course, await ctx.run(academics.get_program_row, course.program_id)
 
 
 def _result_out(row: models.GradingCourseResult) -> CourseResult:

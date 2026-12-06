@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.labels import Resolver, choices, owned_names, resolver
 from semestra.modules.academics import service
 from semestra.modules.academics.models import AcademicsCourse, AcademicsProgram, AcademicsTerm
@@ -32,42 +32,54 @@ async def scope(ctx: Ctx, ids: list[str], args: dict[str, Any]) -> dict[str, str
 # --- what an MCP client's form lets the user pick (`core.labels.choices`) ---------------------
 
 
-async def _programs(ctx: Ctx, args: dict[str, Any]) -> list[AcademicsProgram]:
+def _programs(ctx: SyncCtx, args: dict[str, Any]) -> list[AcademicsProgram]:
     """The Program the call names, else all of the user's."""
-    rows = await service.program_rows(ctx)
+    rows = service.program_rows(ctx)
     named = [r for r in rows if r.id == args.get("program_id")]
     return named or rows
 
 
 @choices("program")
 async def program_choices(ctx: Ctx, args: dict[str, Any]) -> list[tuple[str, str]]:
-    return [(row.id, row.name) for row in await service.program_rows(ctx)]
+    return await ctx.run(_program_choices)
+
+
+def _program_choices(ctx: SyncCtx) -> list[tuple[str, str]]:
+    return [(row.id, row.name) for row in service.program_rows(ctx)]
 
 
 @choices("term")
 async def term_choices(ctx: Ctx, args: dict[str, Any]) -> list[tuple[str, str]]:
+    return await ctx.run(_term_choices, args)
+
+
+def _term_choices(ctx: SyncCtx, args: dict[str, Any]) -> list[tuple[str, str]]:
     """Newest first; with more than one Program, each term says whose it is."""
-    programs = await _programs(ctx, args)
+    programs = _programs(ctx, args)
     out: list[tuple[str, str]] = []
     for program in programs:
-        for row in reversed(await service.program_terms(ctx, program.id)):
+        for row in reversed(service.program_terms(ctx, program.id)):
             out.append((row.id, row.name if len(programs) == 1 else f"{row.name} · {program.name}"))
     return out
 
 
 @choices("course")
 async def course_choices(ctx: Ctx, args: dict[str, Any]) -> list[tuple[str, str]]:
+    return await ctx.run(_course_choices, args)
+
+
+def _course_choices(ctx: SyncCtx, args: dict[str, Any]) -> list[tuple[str, str]]:
     """`CODE · Title (terms)`, the latest terms first; with more than one Program, each course
     says whose it is."""
-    programs = await _programs(ctx, args)
+    programs = _programs(ctx, args)
     out: list[tuple[str, str]] = []
     for program in programs:
-        terms = await service.program_terms(ctx, program.id)
+        terms = service.program_terms(ctx, program.id)
         order = {t.id: i for i, t in enumerate(terms)}
         names = {t.id: t.name for t in terms}
-        links = await service.program_links(ctx, program.id)
+        links = service.program_links(ctx, program.id)
         rows = (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(AcademicsCourse).where(
                     AcademicsCourse.user_id == ctx.user_id,
                     AcademicsCourse.program_id == program.id,

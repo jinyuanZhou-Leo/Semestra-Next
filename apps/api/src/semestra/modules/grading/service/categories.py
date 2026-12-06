@@ -146,7 +146,7 @@ async def reorder_categories(
 
 
 async def announce_course(ctx: Ctx, course_id: str) -> None:
-    course = await academics.get_course_row(ctx, course_id)
+    course = await ctx.run(academics.get_course_row, course_id)
     events.publish(
         ctx,
         "grading.course_result.updated",

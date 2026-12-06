@@ -147,7 +147,7 @@ def task_out(row: TasksItem, now_local: datetime) -> Task:
 
 
 async def item_out(ctx: Ctx, row: TasksItem) -> Task:
-    program = await academics.get_program_row(ctx, row.program_id)
+    program = await ctx.run(academics.get_program_row, row.program_id)
     return task_out(row, _now_local(ctx, program))
 
 
@@ -195,7 +195,7 @@ async def _program_lists(ctx: Ctx, program_id: str) -> list[TasksList]:
 
 
 async def list_lists(ctx: Ctx, program_id: str) -> TaskListOut:
-    await academics.get_program_row(ctx, program_id)
+    await ctx.run(academics.get_program_row, program_id)
     return TaskListOut(items=[_list_out(r) for r in await _program_lists(ctx, program_id)])
 
 
@@ -213,9 +213,9 @@ async def _ensure_unique_name(
 
 
 async def create_list(ctx: Ctx, inp: TaskListCreateInput) -> TaskList:
-    program = await academics.get_program_row(ctx, inp.program_id)
+    program = await ctx.run(academics.get_program_row, inp.program_id)
     if inp.term_id is not None:
-        term = await academics.get_term_row(ctx, inp.term_id)
+        term = await ctx.run(academics.get_term_row, inp.term_id)
         if term.program_id != program.id:
             raise not_found()
     await _ensure_unique_name(ctx, program.id, inp.term_id, inp.name)
@@ -317,7 +317,7 @@ async def _to_inbox(ctx: Ctx, items: Iterable[TasksItem]) -> None:
 
 
 async def reorder_lists(ctx: Ctx, program_id: str, list_ids: Sequence[str]) -> TaskListOut:
-    await academics.get_program_row(ctx, program_id)
+    await ctx.run(academics.get_program_row, program_id)
     rows = await _program_lists(ctx, program_id)
     by_id = {r.id: r for r in rows}
     missing = next((i for i in list_ids if i not in by_id), None)
@@ -392,10 +392,10 @@ class TermLookup:
 
 
 async def term_lookup(ctx: Ctx, program: AcademicsProgram, course_ids: Iterable[str]) -> TermLookup:
-    rows = await academics.courses_by_id(ctx, list(dict.fromkeys(course_ids)))
-    courses = await academics.courses_out(ctx, program, rows)
+    rows = await ctx.run(academics.courses_by_id, list(dict.fromkeys(course_ids)))
+    courses = await ctx.run(academics.courses_out, program, rows)
     return TermLookup(
-        terms=await academics.program_terms(ctx, program.id),
+        terms=await ctx.run(academics.program_terms, program.id),
         course_terms={c.id: set(c.term_ids) for c in courses},
         today=academics.program_today(ctx, program),
     )
@@ -417,11 +417,11 @@ async def _check_refs(
 ) -> TasksList | None:
     """Every referenced entity must exist and belong to the Program. Returns the list row."""
     if term_id is not None:
-        term = await academics.get_term_row(ctx, term_id)
+        term = await ctx.run(academics.get_term_row, term_id)
         if term.program_id != program.id:
             raise not_found()
     if course_id is not None:
-        course = await academics.get_course_row(ctx, course_id)
+        course = await ctx.run(academics.get_course_row, course_id)
         if course.program_id != program.id:
             raise AppError("tasks.course_not_in_program", 422, course_id=course_id)
     if list_id is None:
@@ -537,7 +537,7 @@ async def check_update(ctx: Ctx, inp: TaskUpdateInput) -> None:
 
 async def create_task(ctx: Ctx, program_id: str, fields: TaskFields) -> Task:
     fields = _caller_source(ctx, fields, [])
-    program = await academics.get_program_row(ctx, program_id)
+    program = await ctx.run(academics.get_program_row, program_id)
     defaults = await program_settings(ctx, program.id)
     row = await create_task_row(ctx, program, fields, default_priority=defaults.default_priority)
     await ctx.db.flush()
@@ -584,7 +584,7 @@ async def create_tasks(
     ctx: Ctx, program_id: str, items: Sequence[TaskFields]
 ) -> TaskCreateManyResult:
     items = [_caller_source(ctx, f, ["items", i]) for i, f in enumerate(items)]
-    program = await academics.get_program_row(ctx, program_id)
+    program = await ctx.run(academics.get_program_row, program_id)
     defaults = await program_settings(ctx, program.id)
     now_local = _now_local(ctx, program)
     created: list[TasksItem] = []
@@ -629,7 +629,7 @@ _EDITABLE = {"title", "notes", "location", "due_date", "due_time", "priority", "
 
 async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
     row = await get_item_row(ctx, inp.task_id)
-    program = await academics.get_program_row(ctx, row.program_id)
+    program = await ctx.run(academics.get_program_row, row.program_id)
     sent = inp.model_fields_set - {"task_id"}
     bad = sorted(f for f in sent & _REQUIRED if getattr(inp, f) is None)
     if bad:
@@ -812,7 +812,7 @@ async def _next_occurrence(ctx: Ctx, row: TasksItem, text: str) -> TasksItem | N
     rule = rules.parse_rule(text)
     if rule is None or row.due_date is None:
         return None
-    program = await academics.get_program_row(ctx, row.program_id)
+    program = await ctx.run(academics.get_program_row, row.program_id)
     due = rules.next_due(rule, row.due_date, _now_local(ctx, program).date())
     if due is None:
         return None
@@ -868,7 +868,7 @@ async def complete_open(
 
 async def move_task(ctx: Ctx, inp: TaskMoveInput) -> Task:
     row = await get_item_row(ctx, inp.task_id)
-    program = await academics.get_program_row(ctx, row.program_id)
+    program = await ctx.run(academics.get_program_row, row.program_id)
     list_id = inp.list_id if "list_id" in inp.model_fields_set else row.list_id
     list_row = await _check_refs(ctx, program, term_id=None, course_id=None, list_id=list_id)
     siblings = sorted(
@@ -942,7 +942,7 @@ async def _completed_rows(ctx: Ctx, inp: TaskClearInput) -> list[TasksItem]:
 
 async def preview_clear_completed(ctx: Ctx, inp: TaskClearInput) -> dict[str, Any]:
     """The assistant's confirmation card (M12 §3.5): how many tasks go, the latest by title."""
-    await academics.get_program_row(ctx, inp.program_id)
+    await ctx.run(academics.get_program_row, inp.program_id)
     titles = [r.title for r in await _completed_rows(ctx, inp)]
     return {
         "changes": [{"field": "tasks", "before": titles[:10], "after": None, "count": len(titles)}]
@@ -950,7 +950,7 @@ async def preview_clear_completed(ctx: Ctx, inp: TaskClearInput) -> dict[str, An
 
 
 async def clear_completed(ctx: Ctx, inp: TaskClearInput) -> TaskClearResult:
-    program = await academics.get_program_row(ctx, inp.program_id)
+    program = await ctx.run(academics.get_program_row, inp.program_id)
     rows = await _completed_rows(ctx, inp)
     await delete_rows(ctx, program.id, rows)
     return TaskClearResult(deleted=len(rows))
@@ -1082,7 +1082,7 @@ def _sorted(rows: list[TasksItem], sort: str, view: View) -> list[TasksItem]:
 async def query_tasks(ctx: Ctx, inp: TaskQueryInput) -> TaskPage:
     """Filters, orders and pages in SQL; only a fuzzy search or the title order (both
     normalized in Python) read every matching row."""
-    program = await academics.get_program_row(ctx, inp.program_id)
+    program = await ctx.run(academics.get_program_row, inp.program_id)
     now_local = _now_local(ctx, program)
     term_id = await _term_for_view(ctx, inp.term_id, inp.list_id)
     stmt = _program_query(
@@ -1138,7 +1138,7 @@ async def find_tasks(ctx: Ctx, inp: TaskFindInput) -> TaskCandidates:
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["program_id"], "code": "missing"}]
         )
-    await academics.get_program_row(ctx, program_id)
+    await ctx.run(academics.get_program_row, program_id)
     scored = [
         (rules.match_score(inp.query, r.title, r.notes), r)
         for r in await program_rows(ctx, program_id, open_only=not inp.include_completed)
@@ -1166,7 +1166,7 @@ async def find_tasks(ctx: Ctx, inp: TaskFindInput) -> TaskCandidates:
 async def counts(
     ctx: Ctx, program_id: str, term_id: str | None, course_id: str | None = None
 ) -> TaskCounts:
-    program = await academics.get_program_row(ctx, program_id)
+    program = await ctx.run(academics.get_program_row, program_id)
     now_local = _now_local(ctx, program)
     today = now_local.date()
     open_ = TasksItem.completed_at.is_(None)
