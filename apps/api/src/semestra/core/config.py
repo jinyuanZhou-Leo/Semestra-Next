@@ -166,8 +166,12 @@ class Settings(BaseSettings):
     def _synchronous_driver(cls, value: str) -> str:
         # Earlier versions named the asynchronous driver (`sqlite+aiosqlite://`), and
         # self-hosted `.env` files still do: the same database through the standard driver.
+        # URL schemes are case-insensitive, and stray spaces are easy to leave in a `.env`.
+        value = value.strip()
         prefix = "sqlite+aiosqlite:"
-        return "sqlite:" + value.removeprefix(prefix) if value.startswith(prefix) else value
+        if value[: len(prefix)].lower() == prefix:
+            return "sqlite:" + value[len(prefix) :]
+        return value
 
     @model_validator(mode="after")
     def _require_real_secrets_in_prod(self) -> Settings:

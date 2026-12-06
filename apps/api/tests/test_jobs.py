@@ -500,7 +500,14 @@ async def test_an_idle_worker_only_reads(app: FastAPI, client: AsyncClient):
     assert all(s.lstrip().upper().startswith("SELECT") for s in statements)
 
 
-async def test_sqlite_statistics_are_refreshed(app: FastAPI, make_user: MakeUser):
+@pytest.mark.parametrize("linked_sqlite", ["this", "before 3.46"])
+async def test_sqlite_statistics_are_refreshed(
+    app: FastAPI, make_user: MakeUser, monkeypatch: pytest.MonkeyPatch, linked_sqlite: str
+):
+    # Older SQLite (Ubuntu 24.04's system 3.45) never analyzes a table without statistics
+    # through `PRAGMA optimize`, so the planner would never get any.
+    if linked_sqlite == "before 3.46":
+        monkeypatch.setattr(jobs, "OPTIMIZE_ANALYZES_ALL_TABLES", False)
     user = await make_user()
     for n in range(300):
         await start(app, user.id, "test.ok", name=f"stats {n}")

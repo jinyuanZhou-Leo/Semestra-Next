@@ -279,3 +279,19 @@ def test_invalid_encryption_key_fails_at_startup_without_echoing_it() -> None:
         Settings(encryption_key="not-a-key-abc=")  # pyright: ignore[reportCallIssue]
     assert "not-a-key-abc" not in str(err.value)
     Settings(encryption_key=_FERNET_KEY)  # pyright: ignore[reportCallIssue]
+
+
+@pytest.mark.parametrize(
+    ("configured", "used"),
+    [
+        ("sqlite+aiosqlite:////data/semestra.db", "sqlite:////data/semestra.db"),
+        ("  SQLite+AioSQLite:///./data/semestra.db \n", "sqlite:///./data/semestra.db"),
+        ("sqlite:////data/semestra.db", "sqlite:////data/semestra.db"),
+    ],
+)
+def test_old_asynchronous_database_urls_keep_working(
+    monkeypatch: pytest.MonkeyPatch, configured: str, used: str
+) -> None:
+    # Self-hosted `.env` files written for earlier versions name the asynchronous driver.
+    monkeypatch.setenv("SEMESTRA_DATABASE_URL", configured)
+    assert Settings().database_url == used
