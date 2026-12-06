@@ -159,8 +159,13 @@ def recurrence(section: ScheduleSection, meeting: ScheduleMeeting) -> rules.Recu
 
 
 def meeting_dates(
-    ctx: SyncCtx, section: ScheduleSection, meeting: ScheduleMeeting, info: TermInfo | None = None
+    ctx: SyncCtx,
+    section: ScheduleSection,
+    meeting: ScheduleMeeting,
+    info: TermInfo | None = None,
+    within: tuple[date, date] | None = None,
 ) -> list[rules.MeetingDate]:
+    """The meeting's dates (`rules.meeting_dates`); `within` limits them to those days."""
     if info is None:
         term = academics.get_term_row(ctx, section.term_id)
         info = term_info(term, academics.weeks_of(ctx, term))
@@ -170,6 +175,7 @@ def meeting_dates(
         info.term.end_date,
         info.weeks,
         info.breaks,
+        within,
     )
 
 
