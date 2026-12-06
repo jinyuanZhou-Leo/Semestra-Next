@@ -8,11 +8,14 @@
 * `collect_events(app, user_id)` — the SSE messages a user would have received.
 
 SQL run on the event loop fails the test: database code runs in a thread (`Ctx.run`, M00 §3.4).
-A test sets up or checks rows itself with `direct_session(app)`, the one exception.
+A test sets up or checks rows itself with `direct_session(app)`, the one exception. So does
+waiting on the network while a ctx up the call stack holds a database connection
+(`network_wait`).
 """
 
 import asyncio
 import shutil
+import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -21,6 +24,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -155,6 +159,66 @@ def sql_stayed_off_the_event_loop() -> Generator[None]:
     _on_the_loop.clear()
     yield
     assert not _on_the_loop, f"SQL ran on the event loop: {_on_the_loop}"
+
+
+_held_across_network: list[str] = []
+
+
+def _holds_connection(value: object) -> bool:
+    session = value if isinstance(value, Session) else getattr(value, "db", None)
+    if not isinstance(session, Session):
+        return False
+    transaction = session.get_transaction()
+    # A transaction can begin without a connection (an `add` before any statement); only one
+    # that ran a statement holds a pooled connection, and the write lock once it wrote.
+    return transaction is not None and bool(transaction._connections)  # pyright: ignore[reportPrivateUsage]
+
+
+def network_wait(what: str) -> None:
+    """Fails the test when the code that calls this, on the event loop, has a ctx (or session)
+    up its call stack that holds a database connection: it is about to wait on the network
+    with a connection checked out, and with the write lock if it wrote. Read → network →
+    write instead (M00 §3.4). Every outgoing httpx request checks this; test doubles that
+    stand in for the network (a fake provider, a fake model) call it too.
+
+    Only the frames of the waiting coroutine chain count: other tasks may hold connections
+    meanwhile, between their own statements."""
+    frame = sys._getframe(1)  # pyright: ignore[reportPrivateUsage]
+    while frame is not None:
+        for name, value in frame.f_locals.items():
+            if _holds_connection(value):
+                code = frame.f_code
+                _held_across_network.append(
+                    f"{what}: {code.co_qualname} ({code.co_filename}:{frame.f_lineno}) "
+                    f"holds a connection in `{name}`"
+                )
+                return
+        frame = frame.f_back
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_connection_across_requests() -> Generator[None]:
+    """Every outgoing httpx request (providers, models, push services, OAuth) is a network
+    wait: `network_wait` checks it."""
+    send = httpx.AsyncClient.send
+
+    async def checked_send(self: httpx.AsyncClient, request: httpx.Request, **kwargs: Any) -> Any:
+        network_wait(f"{request.method} {request.url}")
+        return await send(self, request, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(httpx.AsyncClient, "send", checked_send)
+        yield
+
+
+@pytest.fixture(autouse=True)
+def no_connection_held_across_network() -> Generator[None]:
+    """`network_wait` only records, so the code under test runs on unchanged; what it recorded
+    fails the test here."""
+    _held_across_network.clear()
+    yield
+    held, _held_across_network[:] = list(_held_across_network), []
+    assert not held, "Waited on the network holding a database connection:\n" + "\n".join(held)
 
 
 @contextmanager

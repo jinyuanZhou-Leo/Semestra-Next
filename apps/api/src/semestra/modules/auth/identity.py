@@ -150,7 +150,18 @@ def _from_cookie(
 async def authenticate(
     request: Request, response: Response, db: Session, now: datetime
 ) -> Identity | None:
-    return await db_thread(request.app.state, _authenticate, request, response, db, now)
+    return await db_thread(request.app.state, _authenticate_and_commit, request, response, db, now)
+
+
+def _authenticate_and_commit(
+    request: Request, response: Response, db: Session, now: datetime
+) -> Identity | None:
+    """Authenticates in a transaction of its own: what it notes (a renewed session, a token's
+    last use) is kept whatever the request does next, and the request's own work starts with no
+    connection held, so a handler that waits on the network first holds none (M00 §3.4)."""
+    identity = _authenticate(request, response, db, now)
+    db.commit()
+    return identity
 
 
 def _authenticate(

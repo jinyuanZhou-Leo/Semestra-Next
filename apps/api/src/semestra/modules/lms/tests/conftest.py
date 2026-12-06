@@ -1,6 +1,8 @@
 """A fake provider (module logic without any platform), a fake Canvas API (respx) and HTTP helpers
 for the LMS tests (M09 §11)."""
 
+import functools
+import inspect
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from datetime import datetime, timedelta
 from typing import Any, ClassVar, Literal, cast
@@ -49,7 +51,7 @@ from semestra.modules.lms.schemas.dto import (
     SubmissionComment,
     SubmissionDetail,
 )
-from semestra.testing import MakeUser, UserHandle
+from semestra.testing import MakeUser, UserHandle, network_wait
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 
@@ -419,6 +421,7 @@ class FakeProvider:
             raise lms_error("lms.forbidden")
         if self.fail_downloads:
             raise lms_error("lms.unreachable")
+        network_wait("lms open_file")
         self.downloads_open.append(file.external_id)
         try:
             if file.external_id in self.file_bytes:
@@ -520,6 +523,23 @@ class FakeProvider:
             raise lms_error(self.calendar_error)
         io.truncated |= self.calendar_truncated
         return [e for e in self.events if e.external_course_id in course_ids]
+
+
+def _over_the_network[**P, R](
+    fn: Callable[P, Awaitable[R]],
+) -> Callable[P, Awaitable[R]]:
+    @functools.wraps(fn)
+    async def call(*args: P.args, **kwargs: P.kwargs) -> R:
+        network_wait(f"lms {fn.__name__}")
+        return await fn(*args, **kwargs)
+
+    return call
+
+
+# Each read stands for a request to the platform: no database connection may be held meanwhile.
+for _name, _read in list(vars(FakeProvider).items()):
+    if inspect.iscoroutinefunction(_read):
+        setattr(FakeProvider, _name, _over_the_network(_read))
 
 
 # What the sync logs when it skipped a part (M09 table 5b): a test that meets one without

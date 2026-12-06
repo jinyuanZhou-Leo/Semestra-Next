@@ -36,7 +36,7 @@ from semestra.core.context import Ctx
 from semestra.modules.agent import tools
 from semestra.modules.agent.models import AgentMessage
 from semestra.modules.ai import Message
-from semestra.testing import MakeUser, UserHandle, direct_session
+from semestra.testing import MakeUser, UserHandle, direct_session, network_wait
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 
@@ -140,6 +140,7 @@ class FakeModel:
         return self
 
     async def _stream(self, messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[Any]:
+        network_wait("model request")
         self._check_tools_kept(messages, info)
         self.requests.append((list(messages), info))
         assert self.script, "the model was called more often than scripted"
