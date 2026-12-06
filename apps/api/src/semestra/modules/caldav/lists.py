@@ -142,14 +142,14 @@ class _Changes:
         return 200
 
 
-async def _record(store: Store, collection: Collection) -> CaldavCollection | None:
-    return next((r for r in await store.records() if r.list_id == collection.list_id), None)
+def _record(store: Store, collection: Collection) -> CaldavCollection | None:
+    return next((r for r in store.records() if r.list_id == collection.list_id), None)
 
 
-async def _keep(store: Store, collection: Collection, dead: dict[str, str]) -> None:
+def _keep(store: Store, collection: Collection, dead: dict[str, str]) -> None:
     if dead == collection.properties:
         return
-    record = await _record(store, collection)
+    record = _record(store, collection)
     if record is None:
         record = CaldavCollection(
             user_id=store.ctx.user_id,
@@ -159,10 +159,10 @@ async def _keep(store: Store, collection: Collection, dead: dict[str, str]) -> N
         )
         store.ctx.db.add(record)
     record.properties = dead  # a new dict: JSON columns see reassignment, not mutation
-    await store.ctx.db.flush()
+    store.ctx.db.flush()
 
 
-async def update(store: Store, collection: Collection, updates: list[PropUpdate]) -> dict[str, int]:
+def update(store: Store, collection: Collection, updates: list[PropUpdate]) -> dict[str, int]:
     """PROPPATCH of a calendar: every property is set or none is. Each property's status."""
     changes = _Changes(collection)
     changes.read(updates)
@@ -175,31 +175,31 @@ async def update(store: Store, collection: Collection, updates: list[PropUpdate]
         if changes.color is not None:
             fields["color"] = changes.color[0]
         try:
-            await store.ctx.run(tasks.update_list, TaskListUpdateInput.model_validate(fields))
+            tasks.update_list(store.ctx, TaskListUpdateInput.model_validate(fields))
         except AppError as e:
             if e.code != "tasks.list_name_conflict":
                 raise
             return changes.failed(DISPLAYNAME, 409)
     if changes.order is not None:
-        await _move(store, collection, changes.order)
-    await _keep(store, collection, changes.dead)
+        _move(store, collection, changes.order)
+    _keep(store, collection, changes.dead)
     return changes.statuses
 
 
-async def _move(store: Store, collection: Collection, order: int) -> None:
+def _move(store: Store, collection: Collection, order: int) -> None:
     """Puts a list at `order` among the calendars, kept within its group (a term's lists come
     before the Program-wide ones and the inbox is 0, `Store.collections`)."""
-    lists = [c for c in await store.collections() if c.list_id is not None]
+    lists = [c for c in store.collections() if c.list_id is not None]
     group = [c.list_id for c in lists if c.term_id == collection.term_id]
     others = [i for i in group if i != collection.list_id]
     start = 0 if collection.term_id is not None else len(lists) - len(group)
     at = min(max(order - 1 - start, 0), len(others))
     wanted = [*others[:at], collection.list_id, *others[at:]]
     if wanted != group:
-        await store.ctx.run(tasks.reorder_lists, store.program.id, [i for i in wanted if i])
+        tasks.reorder_lists(store.ctx, store.program.id, [i for i in wanted if i])
 
 
-async def make(store: Store, key: str, updates: list[PropUpdate]) -> None:
+def make(store: Store, key: str, updates: list[PropUpdate]) -> None:
     """MKCALENDAR of `<home>/<key>/`: a Program-wide list named and colored as asked."""
     components = next((u.element for u in updates if u.name == COMPONENTS), None)
     if components is not None and not any(
@@ -212,8 +212,8 @@ async def make(store: Store, key: str, updates: list[PropUpdate]) -> None:
         raise Forbidden
     name = changes.name or NEW_LIST_NAMES.get(store.ctx.locale, "New list")
     try:
-        made = await store.ctx.run(
-            tasks.create_list,
+        made = tasks.create_list(
+            store.ctx,
             TaskListCreateInput(
                 program_id=store.program.id,
                 name=name,
@@ -233,18 +233,18 @@ async def make(store: Store, key: str, updates: list[PropUpdate]) -> None:
             properties=changes.dead,
         )
     )
-    await store.ctx.db.flush()
-    if changes.order is not None and (collection := await store.collection(key)) is not None:
-        await _move(store, collection, changes.order)
+    store.ctx.db.flush()
+    if changes.order is not None and (collection := store.collection(key)) is not None:
+        _move(store, collection, changes.order)
 
 
-async def taken(store: Store, key: str) -> bool:
+def taken(store: Store, key: str) -> bool:
     """Whether `key` names a calendar already."""
-    return key == INBOX or await store.collection(key) is not None
+    return key == INBOX or store.collection(key) is not None
 
 
-async def remove(store: Store, collection: Collection) -> None:
+def remove(store: Store, collection: Collection) -> None:
     """DELETE of a calendar: the list and its tasks (the inbox stays)."""
     if collection.list_id is None:
         raise Forbidden
-    await store.ctx.run(tasks.delete_list, collection.list_id, delete_tasks=True)
+    tasks.delete_list(store.ctx, collection.list_id, delete_tasks=True)

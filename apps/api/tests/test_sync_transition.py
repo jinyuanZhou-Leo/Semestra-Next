@@ -24,10 +24,12 @@ USERS: dict[str, int] = {
     "modules/auth/oauth/routes.py": 1,
     "testing.py": 2,
     "modules/academics/service/courses.py": 2,  # callbacks other modules register
+    "modules/caldav/connections.py": 2,  # notifications
     "modules/imports/service/committing.py": 2,
     "modules/lms/announcement_changes.py": 1,
     "modules/lms/sync.py": 1,
     "modules/portability/tables.py": 1,
+    "modules/schedule/calendar.py": 1,  # calendar sources' versions other modules register
     "modules/settings/registry.py": 2,
 }
 

@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
@@ -32,15 +32,15 @@ from semestra.modules.schedule.schemas import (
 )
 
 
-async def _event_row(ctx: Ctx, event_id: str) -> ScheduleEvent:
-    row = await ctx.db.get(ScheduleEvent, event_id)
+def _event_row(ctx: SyncCtx, event_id: str) -> ScheduleEvent:
+    row = ctx.db.get(ScheduleEvent, event_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("event", event_id)
     return row
 
 
-async def preview_event_delete(ctx: Ctx, inp: EventRef) -> dict[str, Any]:
-    row = await _event_row(ctx, inp.event_id)
+def preview_event_delete(ctx: SyncCtx, inp: EventRef) -> dict[str, Any]:
+    row = _event_row(ctx, inp.event_id)
     return {"target": row.title, "changes": []}
 
 
@@ -121,22 +121,22 @@ class _Links:
         require_known_type(type_code, self.type_codes)
 
 
-async def _links(
-    ctx: Ctx, program_id: str, wanted: Iterable[tuple[str | None, str | None]]
+def _links(
+    ctx: SyncCtx, program_id: str, wanted: Iterable[tuple[str | None, str | None]]
 ) -> _Links:
     """Reads what `_Links.check` needs for these (course_id, term_id) pairs, in four queries
     however many events there are."""
     pairs = list(wanted)
     course_ids = list({c for c, _ in pairs if c is not None})
     term_ids = {t for _, t in pairs if t is not None}
-    courses = await ctx.run(academics.courses_by_id, course_ids)
-    links = await ctx.run(academics.course_links, [c.id for c in courses])
-    terms = {t.id: t.program_id for t in await ctx.run(academics.terms_by_id, list(term_ids))}
+    courses = academics.courses_by_id(ctx, course_ids)
+    links = academics.course_links(ctx, [c.id for c in courses])
+    terms = {t.id: t.program_id for t in academics.terms_by_id(ctx, list(term_ids))}
     return _Links(
         program_id,
         {c.id: (c.program_id, links.get(c.id, set())) for c in courses},
         terms,
-        {t.code for t in await type_rows(ctx, program_id)},
+        {t.code for t in type_rows(ctx, program_id)},
     )
 
 
@@ -145,8 +145,8 @@ def event_out(row: ScheduleEvent, tz: ZoneInfo) -> OneOffEvent:
     return OneOffEvent.model_validate({**columns(row), "start_at": start_at, "end_at": end_at})
 
 
-async def list_events(ctx: Ctx, inp: EventListInput) -> list[OneOffEvent]:
-    program = await ctx.run(academics.get_program_row, inp.program_id)
+def list_events(ctx: SyncCtx, inp: EventListInput) -> list[OneOffEvent]:
+    program = academics.get_program_row(ctx, inp.program_id)
     tz = program_tz(program)
     q = select(ScheduleEvent).where(
         ScheduleEvent.user_id == ctx.user_id, ScheduleEvent.program_id == inp.program_id
@@ -160,18 +160,18 @@ async def list_events(ctx: Ctx, inp: EventListInput) -> list[OneOffEvent]:
             ScheduleEvent.source_kind == inp.source_kind,
             ScheduleEvent.source_ref.in_(inp.source_refs),
         )
-    outs = [event_out(r, tz) for r in await ctx.db.scalars(q)]
+    outs = [event_out(r, tz) for r in ctx.db.scalars(q)]
     return sorted(outs, key=lambda e: (e.start_at, e.id))
 
 
-async def get_event(ctx: Ctx, event_id: str) -> OneOffEvent:
-    row = await _event_row(ctx, event_id)
-    program = await ctx.run(academics.get_program_row, row.program_id)
+def get_event(ctx: SyncCtx, event_id: str) -> OneOffEvent:
+    row = _event_row(ctx, event_id)
+    program = academics.get_program_row(ctx, row.program_id)
     return event_out(row, program_tz(program))
 
 
 def _write_event(
-    ctx: Ctx,
+    ctx: SyncCtx,
     program: AcademicsProgram,
     links: _Links,
     inp: EventFields,
@@ -208,25 +208,25 @@ def _write_event(
     return row
 
 
-async def create_event(ctx: Ctx, inp: EventCreateInput) -> OneOffEvent:
-    program = await ctx.run(academics.get_program_row, inp.program_id)
-    links = await _links(ctx, program.id, [(inp.course_id, inp.term_id)])
+def create_event(ctx: SyncCtx, inp: EventCreateInput) -> OneOffEvent:
+    program = academics.get_program_row(ctx, inp.program_id)
+    links = _links(ctx, program.id, [(inp.course_id, inp.term_id)])
     row = _write_event(ctx, program, links, inp)
-    await ctx.db.flush()
-    await announce(ctx, program.id, "schedule.event.created", {"event_id": row.id})
+    ctx.db.flush()
+    announce(ctx, program.id, "schedule.event.created", {"event_id": row.id})
     return event_out(row, program_tz(program))
 
 
-async def create_events(
-    ctx: Ctx, program_id: str, items: Sequence[EventFields]
+def create_events(
+    ctx: SyncCtx, program_id: str, items: Sequence[EventFields]
 ) -> EventCreateManyResult:
     """Import: an item whose (source_kind, source_ref) is already in the Program updates it."""
-    program = await ctx.run(academics.get_program_row, program_id)
+    program = academics.get_program_row(ctx, program_id)
     refs = [i.source_ref for i in items if i.source_ref is not None]
     existing = {
         (r.source_kind, r.source_ref): r
         for r in (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(ScheduleEvent).where(
                     ScheduleEvent.user_id == ctx.user_id,
                     ScheduleEvent.program_id == program.id,
@@ -236,7 +236,7 @@ async def create_events(
         ).all()
     }
     # What an item keeps of an existing event's links counts too (a repeated import).
-    links = await _links(
+    links = _links(
         ctx,
         program.id,
         [(i.course_id, i.term_id) for i in items]
@@ -256,7 +256,7 @@ async def create_events(
         elif row.id not in created and row.id not in updated:
             updated.append(row.id)
         rows.append(row)
-    await ctx.db.flush()
+    ctx.db.flush()
     for name, ids in (("schedule.event.created", created), ("schedule.event.updated", updated)):
         for event_id in ids:
             events.publish(ctx, name, {"event_id": event_id, "program_id": program.id})
@@ -273,9 +273,9 @@ async def create_events(
 _NULLABLE_EVENT = {"course_id", "term_id", "type_code", "location", "note"}
 
 
-async def update_event(ctx: Ctx, inp: EventUpdateInput) -> OneOffEvent:
-    row = await _event_row(ctx, inp.event_id)
-    program = await ctx.run(academics.get_program_row, row.program_id)
+def update_event(ctx: SyncCtx, inp: EventUpdateInput) -> OneOffEvent:
+    row = _event_row(ctx, inp.event_id)
+    program = academics.get_program_row(ctx, row.program_id)
     sent = inp.model_fields_set - {"event_id"}
     bad = sorted(f for f in sent if getattr(inp, f) is None and f not in _NULLABLE_EVENT)
     if bad:
@@ -284,7 +284,7 @@ async def update_event(ctx: Ctx, inp: EventUpdateInput) -> OneOffEvent:
         )
     course_id = inp.course_id if "course_id" in sent else row.course_id
     term_id = inp.term_id if "term_id" in sent else row.term_id
-    links = await _links(ctx, program.id, [(course_id, term_id)])
+    links = _links(ctx, program.id, [(course_id, term_id)])
     links.check(course_id, term_id, inp.type_code if "type_code" in sent else None)
     for field in ("title", "course_id", "term_id", "type_code", "location", "note"):
         if field in sent:
@@ -294,8 +294,8 @@ async def update_event(ctx: Ctx, inp: EventUpdateInput) -> OneOffEvent:
         all_day = inp.all_day if inp.all_day is not None else row.all_day
         _set_span(row, _updated_span(row, inp, all_day, tz), all_day)
     row.updated_at = ctx.now
-    await ctx.db.flush()
-    await announce(
+    ctx.db.flush()
+    announce(
         ctx, program.id, "schedule.event.updated", {"event_id": row.id, "fields": sorted(sent)}
     )
     return event_out(row, tz)
@@ -330,8 +330,8 @@ def _updated_span(row: ScheduleEvent, inp: EventUpdateInput, all_day: bool, tz: 
     return _timed(inp.start_at, inp.end_at, tz)
 
 
-async def delete_event(ctx: Ctx, event_id: str) -> None:
-    row = await _event_row(ctx, event_id)
-    await ctx.db.delete(row)
-    await ctx.db.flush()
-    await announce(ctx, row.program_id, "schedule.event.deleted", {"event_id": row.id})
+def delete_event(ctx: SyncCtx, event_id: str) -> None:
+    row = _event_row(ctx, event_id)
+    ctx.db.delete(row)
+    ctx.db.flush()
+    announce(ctx, row.program_id, "schedule.event.deleted", {"event_id": row.id})

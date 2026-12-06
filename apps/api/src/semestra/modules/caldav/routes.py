@@ -14,7 +14,7 @@ lists (`lists`); the inbox is always there. Without `sync-collection`, devices c
 import base64
 import binascii
 import xml.etree.ElementTree as ET
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import Annotated
 from urllib.parse import unquote, urlsplit
 
@@ -22,9 +22,10 @@ from cachetools import TTLCache
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 
-from semestra.core.context import Ctx, get_anonymous_ctx, run_after_commit
+from semestra.core.context import Ctx, SyncCtx, get_anonymous_ctx, run_after_commit
 from semestra.core.errors import AppError, not_found
 from semestra.modules.academics import service as academics
+from semestra.modules.academics.models import AcademicsProgram
 from semestra.modules.auth import service as auth
 from semestra.modules.caldav import connections, dav, digest, lists, vtodo
 from semestra.modules.caldav.connections import HOME, PRINCIPAL, ROOT
@@ -105,7 +106,7 @@ async def well_known(ctx: Annotated[Ctx, Depends(get_anonymous_ctx)]) -> Respons
 @router.get("/caldav-setup/{code}.mobileconfig", include_in_schema=False)
 async def setup_profile(code: str, ctx: Annotated[Ctx, Depends(get_anonymous_ctx)]) -> Response:
     """Public: the code is short-lived and encrypted (`connections.setup_link`)."""
-    row, password = await connections.connection_by_setup_code(ctx, code)
+    row, password = await ctx.run(connections.connection_by_setup_code, code)
     user = await ctx.run(lambda c: auth.user_by_id(c.db, row.user_id))
     if user is None:
         raise not_found()
@@ -137,9 +138,9 @@ async def caldav(
     if _over_limit(connection.id):
         return Response(status_code=429, headers={"Retry-After": "600"})
     program = await ctx.run(academics.get_program_row, connection.program_id)
-    handler = _Handler(ctx, Store(ctx, program), request, f"{ROOT}{path}")
+    body = await request.body() if request.method.upper() in _READS_BODY else b""
     try:
-        response = await handler.handle()
+        response = await ctx.run(_handle, program, request, f"{ROOT}{path}", body)
     except dav.BadRequest, vtodo.InvalidTodo:
         await ctx.db.rollback()
         return Response(status_code=400)
@@ -156,7 +157,7 @@ async def caldav(
         await ctx.db.rollback()
         return Response(status_code=e.status if e.status in (404, 409, 422) else 400)
     if connections.mark_seen(ctx, connection, request.headers.get("user-agent", "")):
-        await connections.announce_seen(ctx, connection)
+        connections.announce_seen(ctx, connection)
     await ctx.db.commit()
     await run_after_commit(ctx)
     return response
@@ -172,7 +173,7 @@ async def _sign_in(ctx: Ctx, request: Request) -> tuple[CaldavConnection | None,
                 _, _, password = base64.b64decode(value, validate=True).decode().partition(":")
             except binascii.Error, UnicodeDecodeError:
                 return None, False
-            connection = await connections.authenticate(ctx, password)
+            connection = await ctx.run(connections.authenticate, password)
         case "digest":
             credentials = digest.parse(value)
             if credentials is None or not _same_target(credentials.uri, request):
@@ -180,8 +181,8 @@ async def _sign_in(ctx: Ctx, request: Request) -> tuple[CaldavConnection | None,
             state = digest.nonce_state(ctx.settings.secret_key, credentials.nonce, ctx.now)
             if state == "invalid":
                 return None, False
-            connection = await connections.authenticate_digest(
-                ctx, credentials, request.method.upper()
+            connection = await ctx.run(
+                connections.authenticate_digest, credentials, request.method.upper()
             )
             if connection is not None and (
                 state == "stale" or _replayed(connection.id, credentials)
@@ -215,18 +216,31 @@ def _unauthorized(ctx: Ctx, *, stale: bool = False) -> Response:
     return response
 
 
+# What a request's body is read for: the other methods have none to read.
+_READS_BODY = frozenset({"PROPFIND", "PROPPATCH", "MKCALENDAR", "REPORT", "PUT"})
+
+
+def _handle(
+    ctx: SyncCtx, program: AcademicsProgram, request: Request, path: str, body: bytes
+) -> Response:
+    return _Handler(ctx, Store(ctx, program), request, path, body).handle()
+
+
 class _Handler:
-    def __init__(self, ctx: Ctx, store: Store, request: Request, path: str) -> None:
+    def __init__(
+        self, ctx: SyncCtx, store: Store, request: Request, path: str, body: bytes
+    ) -> None:
         self.ctx = ctx
         self.store = store
         self.request = request
+        self.body = body
         self.path = path if path.endswith((".ics", "/")) else f"{path}/"
         self.user = ctx.user
         assert self.user is not None
 
-    async def handle(self) -> Response:
+    def handle(self) -> Response:
         method = self.request.method.upper()
-        handlers: dict[str, Callable[[], Awaitable[Response]]] = {
+        handlers: dict[str, Callable[[], Response]] = {
             "OPTIONS": self.options,
             "PROPFIND": self.propfind,
             "PROPPATCH": self.proppatch,
@@ -241,26 +255,26 @@ class _Handler:
         handler = handlers.get(method)
         if handler is None:
             return Response(status_code=403)
-        return await handler()
+        return handler()
 
     # --- addressing -----------------------------------------------------------------------
 
-    async def _target(self) -> tuple[Collection | None, str | None]:
+    def _target(self) -> tuple[Collection | None, str | None]:
         """The collection and item name a path under the home names (404 if none)."""
         rest = self.path.removeprefix(HOME)
         key, _, name = rest.partition("/")
-        collection = await self.store.collection(key)
+        collection = self.store.collection(key)
         if collection is None:
             raise not_found()
         return collection, name or None
 
     # --- methods --------------------------------------------------------------------------
 
-    async def options(self) -> Response:
+    def options(self) -> Response:
         return Response(status_code=200, headers={**DAV_HEADERS, "Content-Length": "0"})
 
-    async def propfind(self) -> Response:
-        request = dav.prop_request(dav.parse(await self.request.body()))
+    def propfind(self) -> Response:
+        request = dav.prop_request(dav.parse(self.body))
         depth = self.request.headers.get("depth", "1")
         deep = depth != "0"
         resources: list[Resource]
@@ -271,18 +285,18 @@ class _Handler:
         elif self.path == HOME:
             resources = [self._home()]
             if deep:
-                for collection in await self.store.collections():
-                    resources.append(await self._collection(collection))
+                for collection in self.store.collections():
+                    resources.append(self._collection(collection))
         elif self.path.startswith(HOME):
-            collection, name = await self._target()
+            collection, name = self._target()
             assert collection is not None
             if name is None:
-                items = await self.store.items(collection)
-                resources = [await self._collection(collection, items)]
+                items = self.store.items(collection)
+                resources = [self._collection(collection, items)]
                 if deep:
                     resources += [self._item(collection, i, with_data=False) for i in items]
             else:
-                item = await self.store.item(collection, name)
+                item = self.store.item(collection, name)
                 if item is None:
                     raise not_found()
                 resources = [self._item(collection, item, with_data=_wants_data(request))]
@@ -290,20 +304,18 @@ class _Handler:
             raise not_found()
         return _multistatus(dav.multistatus(resources, request))
 
-    async def report(self) -> Response:
-        root = dav.parse(await self.request.body())
+    def report(self) -> Response:
+        root = dav.parse(self.body)
         if root is None:
             raise dav.BadRequest("empty report")
         if not self.path.startswith(HOME) or self.path == HOME:
             return _error(403, DAV, "supported-report")
-        collection, name = await self._target()
+        collection, name = self._target()
         assert collection is not None
         request = dav.prop_request(root)
         if root.tag == tag(CALDAV, "calendar-multiget"):
             wanted = dav.hrefs(root)
-            by_href = {
-                self._href(collection, i.name): i for i in await self.store.items(collection)
-            }
+            by_href = {self._href(collection, i.name): i for i in self.store.items(collection)}
             found = [
                 self._item(collection, by_href[h], with_data=_wants_data(request))
                 for h in wanted
@@ -315,7 +327,7 @@ class _Handler:
         if root.tag == tag(CALDAV, "calendar-query"):
             items = [] if name is not None or _asks_for_events(root) else None
             if items is None:
-                items = await self.store.items(collection)
+                items = self.store.items(collection)
             return _multistatus(
                 dav.multistatus(
                     [self._item(collection, i, with_data=_wants_data(request)) for i in items],
@@ -326,82 +338,80 @@ class _Handler:
             return _error(403, DAV, "valid-sync-token")
         return _error(403, DAV, "supported-report")
 
-    async def get(self) -> Response:
-        collection, name = await self._target() if self.path.startswith(HOME) else (None, None)
+    def get(self) -> Response:
+        collection, name = self._target() if self.path.startswith(HOME) else (None, None)
         if collection is None or name is None:
             return Response(status_code=405, headers={"Allow": ALLOW})
-        item = await self.store.item(collection, name)
+        item = self.store.item(collection, name)
         if item is None:
             raise not_found()
         body = b"" if self.request.method.upper() == "HEAD" else item.body
         return Response(body, media_type=ICS, headers={"ETag": item.etag})
 
-    async def put(self) -> Response:
-        collection, name = await self._target() if self.path.startswith(HOME) else (None, None)
+    def put(self) -> Response:
+        collection, name = self._target() if self.path.startswith(HOME) else (None, None)
         if collection is None or name is None or not name.endswith(".ics") or "/" in name:
             return Response(status_code=403)
-        created = await self.store.put(
+        created = self.store.put(
             collection,
             name,
-            await self.request.body(),
+            self.body,
             if_match=self.request.headers.get("if-match"),
             if_none_match=self.request.headers.get("if-none-match"),
         )
         # No ETag: what is stored differs from what was sent, so the device reads it back.
         return Response(status_code=201 if created else 204)
 
-    async def delete(self) -> Response:
-        collection, name = await self._target() if self.path.startswith(HOME) else (None, None)
+    def delete(self) -> Response:
+        collection, name = self._target() if self.path.startswith(HOME) else (None, None)
         if collection is None:
             return Response(status_code=403)
         if name is None:
-            await lists.remove(self.store, collection)
+            lists.remove(self.store, collection)
             return Response(status_code=204)
-        deleted = await self.store.delete(
-            collection, name, if_match=self.request.headers.get("if-match")
-        )
+        deleted = self.store.delete(collection, name, if_match=self.request.headers.get("if-match"))
         if not deleted:
             raise not_found()
         return Response(status_code=204)
 
-    async def proppatch(self) -> Response:
+    def proppatch(self) -> Response:
         """Sets and removes properties of a list (`lists.update`); nothing else has any to set."""
-        root = dav.parse(await self.request.body())
+        root = dav.parse(self.body)
         updates = dav.prop_updates(root, container=tag(DAV, "propertyupdate"))
         if not self.path.startswith(HOME) or self.path == HOME:
             if self.path not in (ROOT, PRINCIPAL, HOME):
                 raise not_found()
             body = dav.propstat(self.path, dict.fromkeys((u.name for u in updates), 403))
             return _multistatus(body)
-        collection, name = await self._target()
+        collection, name = self._target()
         if collection is None or name is not None:
             return Response(status_code=403)
-        statuses = await lists.update(self.store, collection, updates)
+        statuses = lists.update(self.store, collection, updates)
         return _multistatus(dav.propstat(self._href(collection), statuses))
 
-    async def mkcalendar(self) -> Response:
+    def mkcalendar(self) -> Response:
         """Makes a list at `<home>/<key>/`, the path the device chose."""
         key, _, rest = self.path.removeprefix(HOME).partition("/")
         if not self.path.startswith(HOME) or not key or rest:
             return Response(status_code=403)
-        if await lists.taken(self.store, key):
+        if lists.taken(self.store, key):
             return Response(status_code=405, headers={"Allow": ALLOW})
-        root = dav.parse(await self.request.body())
+        root = dav.parse(self.body)
         updates = dav.prop_updates(root, container=tag(CALDAV, "mkcalendar"))
-        await lists.make(self.store, key, updates)
+        lists.make(self.store, key, updates)
         return Response(status_code=201, headers={"Content-Length": "0"})
 
-    async def move(self) -> Response:
+    def move(self) -> Response:
         """Moves a task to another list; collections themselves do not move."""
-        source, name = await self._target() if self.path.startswith(HOME) else (None, None)
+        source, name = self._target() if self.path.startswith(HOME) else (None, None)
         destination = unquote(urlsplit(self.request.headers.get("destination", "")).path)
         if source is None or name is None or not destination.startswith(HOME):
             return Response(status_code=403)
         key, _, new_name = destination.removeprefix(HOME).partition("/")
-        target = await self.store.collection(key)
+        target = self.store.collection(key)
         if target is None or not new_name.endswith(".ics") or "/" in new_name:
             return Response(status_code=403 if target else 409)
-        moved = await self.store.move(
+        moved = self.store.move(
             source,
             name,
             target,
@@ -462,11 +472,9 @@ class _Handler:
     def _href(self, collection: Collection, name: str | None = None) -> str:
         return f"{HOME}{collection.key}/{name or ''}"
 
-    async def _collection(
-        self, collection: Collection, items: list[Item] | None = None
-    ) -> Resource:
+    def _collection(self, collection: Collection, items: list[Item] | None = None) -> Resource:
         if items is None:
-            items = await self.store.items(collection)
+            items = self.store.items(collection)
         props: dict[str, dav.PropValue] = {
             **self._common(),
             tag(DAV, "resourcetype"): dav.elements(tag(DAV, "collection"), tag(CALDAV, "calendar")),

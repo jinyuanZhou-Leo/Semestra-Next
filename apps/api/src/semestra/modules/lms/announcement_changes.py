@@ -228,7 +228,7 @@ async def _candidates(ctx: Ctx, c: Course) -> None:
             t.due_date,
         ))  # fmt: skip
     classes: list[Candidate] = []
-    for section in await list_sections(ctx, c.course_id, None):
+    for section in await ctx.run(list_sections, c.course_id, None):
         name = section.section_code or section.type_code
         for m in section.meetings:
             day = WEEKDAYS[m.weekday - 1]
@@ -247,7 +247,9 @@ async def _candidates(ctx: Ctx, c: Course) -> None:
                     exceptions=list(m.exceptions),
                 )
             )  # fmt: skip
-    events = await list_events(ctx, EventListInput(program_id=c.program_id, course_id=c.course_id))
+    events = await ctx.run(
+        list_events, EventListInput(program_id=c.program_id, course_id=c.course_id)
+    )
     for e in events:
         c.known.add(_key(e.title, e.start_at.astimezone(c.tz).date()))
         if e.end_at.astimezone(c.tz).date() < since:

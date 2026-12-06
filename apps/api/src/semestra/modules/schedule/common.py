@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.events import events
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram, AcademicsTerm
@@ -24,7 +24,7 @@ def columns(row: Any) -> dict[str, Any]:
     return {c.key: getattr(row, c.key) for c in row.__table__.columns}
 
 
-async def announce(ctx: Ctx, program_id: str, event_type: str, data: dict[str, Any]) -> None:
+def announce(ctx: SyncCtx, program_id: str, event_type: str, data: dict[str, Any]) -> None:
     """Every schedule write announces itself and that the Program's calendar changed."""
     events.publish(ctx, event_type, {**data, "program_id": program_id})
     events.publish(ctx, "calendar.changed", {"program_id": program_id})

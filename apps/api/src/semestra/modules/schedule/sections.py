@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.modules.academics import service as academics
@@ -43,10 +43,10 @@ _WEEK_FIELDS = ("recurrence", "anchor_week", "start_week", "end_week", "skip_bre
 _DATE_FIELDS = {"term_id", *_WEEK_FIELDS}
 
 
-async def _sorted(ctx: Ctx, program_id: str, rows: Sequence[ScheduleSection]) -> list[Section]:
+def _sorted(ctx: SyncCtx, program_id: str, rows: Sequence[ScheduleSection]) -> list[Section]:
     """By term, then the Program's type order, then section code."""
-    terms = {t.id: i for i, t in enumerate(await ctx.run(academics.program_terms, program_id))}
-    types = {t.code: t.position for t in await type_rows(ctx, program_id)}
+    terms = {t.id: i for i, t in enumerate(academics.program_terms(ctx, program_id))}
+    types = {t.code: t.position for t in type_rows(ctx, program_id)}
     ordered = sorted(
         rows,
         key=lambda r: (
@@ -57,30 +57,30 @@ async def _sorted(ctx: Ctx, program_id: str, rows: Sequence[ScheduleSection]) ->
             r.created_at,
         ),
     )
-    return await sections_out(ctx, ordered)
+    return sections_out(ctx, ordered)
 
 
-async def list_sections(ctx: Ctx, course_id: str, term_id: str | None) -> list[Section]:
-    course = await ctx.run(academics.get_course_row, course_id)
+def list_sections(ctx: SyncCtx, course_id: str, term_id: str | None) -> list[Section]:
+    course = academics.get_course_row(ctx, course_id)
     q = select(ScheduleSection).where(
         ScheduleSection.user_id == ctx.user_id, ScheduleSection.course_id == course.id
     )
     if term_id is not None:
         q = q.where(ScheduleSection.term_id == term_id)
-    return await _sorted(ctx, course.program_id, (await ctx.db.scalars(q)).all())
+    return _sorted(ctx, course.program_id, (ctx.db.scalars(q)).all())
 
 
-async def list_term_sections(ctx: Ctx, term_id: str) -> list[Section]:
+def list_term_sections(ctx: SyncCtx, term_id: str) -> list[Section]:
     """Every section of the term's courses (the term timetable)."""
-    term = await ctx.run(academics.get_term_row, term_id)
+    term = academics.get_term_row(ctx, term_id)
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(ScheduleSection).where(
                 ScheduleSection.user_id == ctx.user_id, ScheduleSection.term_id == term.id
             )
         )
     ).all()
-    return await _sorted(ctx, term.program_id, rows)
+    return _sorted(ctx, term.program_id, rows)
 
 
 def _weeks_values(weeks: SectionWeeks) -> dict[str, Any]:
@@ -102,7 +102,7 @@ def _apply_weeks(row: ScheduleSection, weeks: SectionWeeks) -> list[str]:
     return changed
 
 
-async def _new_section(ctx: Ctx, course_id: str, **values: Any) -> ScheduleSection:
+def _new_section(ctx: SyncCtx, course_id: str, **values: Any) -> ScheduleSection:
     """A new section, written at once: its meetings point at it."""
     row = ScheduleSection(
         id=new_id(),
@@ -113,18 +113,18 @@ async def _new_section(ctx: Ctx, course_id: str, **values: Any) -> ScheduleSecti
         **values,
     )
     ctx.db.add(row)
-    await ctx.db.flush()
+    ctx.db.flush()
     return row
 
 
-async def _code_holder(
-    ctx: Ctx, course_id: str, term_id: str, type_code: str, code: str, own_id: str | None
+def _code_holder(
+    ctx: SyncCtx, course_id: str, term_id: str, type_code: str, code: str, own_id: str | None
 ) -> ScheduleSection | None:
     """The other section of the course in the term that has the code, if any."""
     if not code:
         return None
     with ctx.db.no_autoflush:  # the edited row may already hold the taken code
-        return await ctx.db.scalar(
+        return ctx.db.scalar(
             select(ScheduleSection).where(
                 ScheduleSection.user_id == ctx.user_id,
                 ScheduleSection.course_id == course_id,
@@ -136,11 +136,11 @@ async def _code_holder(
         )
 
 
-async def _check_code_free(
-    ctx: Ctx, course_id: str, term_id: str, type_code: str, code: str, own_id: str | None
+def _check_code_free(
+    ctx: SyncCtx, course_id: str, term_id: str, type_code: str, code: str, own_id: str | None
 ) -> None:
     """A section code names one section of the course in a term."""
-    if await _code_holder(ctx, course_id, term_id, type_code, code, own_id) is not None:
+    if _code_holder(ctx, course_id, term_id, type_code, code, own_id) is not None:
         raise AppError("schedule.section_exists", 409, section_code=code)
 
 
@@ -160,21 +160,21 @@ def _code_of(row: ScheduleSection) -> tuple[str, str, str, str, str]:
     return row.course_id, row.term_id, row.type_code, row.section_code, row.id
 
 
-async def _course_section(ctx: Ctx, course: Course, section_id: str) -> ScheduleSection:
-    row = await section_row(ctx, section_id)
+def _course_section(ctx: SyncCtx, course: Course, section_id: str) -> ScheduleSection:
+    row = section_row(ctx, section_id)
     if row.course_id != course.id:
         raise not_found("section", section_id)
     return row
 
 
-async def create_sections(
-    ctx: Ctx, course_id: str, items: Sequence[NewSection]
+def create_sections(
+    ctx: SyncCtx, course_id: str, items: Sequence[NewSection]
 ) -> SectionCreateManyResult:
     """Sections with their times (see `SectionCreateManyInput`)."""
-    course = await ctx.run(academics.course_out, await ctx.run(academics.get_course_row, course_id))
-    types = {t.code for t in await type_rows(ctx, course.program_id)}
+    course = academics.course_out(ctx, academics.get_course_row(ctx, course_id))
+    types = {t.code for t in type_rows(ctx, course.program_id)}
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(ScheduleSection).where(
                 ScheduleSection.user_id == ctx.user_id, ScheduleSection.course_id == course.id
             )
@@ -185,7 +185,7 @@ async def create_sections(
     by_source = {
         (m.source_kind, m.source_ref): m
         for m in (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(ScheduleMeeting).where(
                     ScheduleMeeting.user_id == ctx.user_id,
                     ScheduleMeeting.section_id.in_(list(by_id)),
@@ -194,7 +194,7 @@ async def create_sections(
             )
         ).all()
     }
-    members = {sid: {m.id for m in ms} for sid, ms in (await meetings_of(ctx, list(by_id))).items()}
+    members = {sid: {m.id for m in ms} for sid, ms in (meetings_of(ctx, list(by_id))).items()}
     written: dict[str, ScheduleSection] = {}
     new_sections: list[str] = []
     stale: dict[str, set[str]] = {}  # section id -> meetings whose dates may have moved
@@ -268,7 +268,7 @@ async def create_sections(
                 None,
             )
         if section is None:
-            section = await _new_section(
+            section = _new_section(
                 ctx,
                 course.id,
                 **item.model_dump(include={"term_id", "type_code", "instructor"}),
@@ -318,17 +318,17 @@ async def create_sections(
                 stale.setdefault(section.id, set()).add(row.id)
             if row.id not in created and row.id not in updated:
                 updated.append(row.id)
-    await ctx.db.flush()
-    meetings = await meetings_of(ctx, [*written, *left])
+    ctx.db.flush()
+    meetings = meetings_of(ctx, [*written, *left])
     for section_id, ids in stale.items():
         own = meetings[section_id]
-        await drop_stale_exceptions(
+        drop_stale_exceptions(
             ctx, written[section_id], own if "*" in ids else [m for m in own if m.id in ids]
         )
     emptied = [s for s in left - set(written) if not meetings[s]]
-    await delete_sections(ctx, emptied)
-    await ctx.db.flush()
-    await announce_sections(
+    delete_sections(ctx, emptied)
+    ctx.db.flush()
+    announce_sections(
         ctx,
         course,
         created=new_sections,
@@ -340,7 +340,7 @@ async def create_sections(
         deleted=emptied,
     )
     return SectionCreateManyResult(
-        items=await sections_out(ctx, list(written.values())),
+        items=sections_out(ctx, list(written.values())),
         created_ids=created,
         updated_ids=updated,
     )
@@ -349,8 +349,8 @@ async def create_sections(
 _NULLABLE_SECTION = {"instructor", "end_week"}
 
 
-async def update_section(ctx: Ctx, inp: SectionUpdateInput) -> Section:
-    row = await section_row(ctx, inp.section_id)
+def update_section(ctx: SyncCtx, inp: SectionUpdateInput) -> Section:
+    row = section_row(ctx, inp.section_id)
     sent = inp.model_fields_set - {"section_id"}
     if "anchor_week" in sent and inp.anchor_week is None:
         # As on create: no anchor means the first week (weekly sections ignore it).
@@ -360,54 +360,54 @@ async def update_section(ctx: Ctx, inp: SectionUpdateInput) -> Section:
         raise AppError(
             "common.validation", 422, errors=[{"loc": [f], "code": "none_not_allowed"} for f in bad]
         )
-    course = await course_with_term(ctx, row.course_id, inp.term_id or row.term_id)
+    course = course_with_term(ctx, row.course_id, inp.term_id or row.term_id)
     if "type_code" in sent:
-        await check_type_code(ctx, course.program_id, inp.type_code)
+        check_type_code(ctx, course.program_id, inp.type_code)
     changed = sorted(f for f in sent if getattr(row, f) != getattr(inp, f))
     for field in changed:
         setattr(row, field, getattr(inp, field))
     if "start_week" in changed and "anchor_week" not in sent and row.recurrence == "biweekly":
         row.anchor_week = max(row.anchor_week, row.start_week)
     check_section_weeks(row)
-    await _check_code_free(ctx, *_code_of(row))
+    _check_code_free(ctx, *_code_of(row))
     if changed:
         if _DATE_FIELDS & set(changed):
-            await drop_stale_exceptions(ctx, row, (await meetings_of(ctx, [row.id]))[row.id])
+            drop_stale_exceptions(ctx, row, (meetings_of(ctx, [row.id]))[row.id])
         row.updated_at = ctx.now
-        await ctx.db.flush()
-        await announce_sections(ctx, course, updated=[row.id])
-    return (await sections_out(ctx, [row]))[0]
+        ctx.db.flush()
+        announce_sections(ctx, course, updated=[row.id])
+    return (sections_out(ctx, [row]))[0]
 
 
-async def delete_section(ctx: Ctx, section_id: str) -> None:
-    row = await section_row(ctx, section_id)
-    course = await ctx.run(academics.get_course_row, row.course_id)
-    await delete_sections(ctx, [row.id])
-    await ctx.db.flush()
-    await announce_sections(ctx, course, deleted=[row.id])
+def delete_section(ctx: SyncCtx, section_id: str) -> None:
+    row = section_row(ctx, section_id)
+    course = academics.get_course_row(ctx, row.course_id)
+    delete_sections(ctx, [row.id])
+    ctx.db.flush()
+    announce_sections(ctx, course, deleted=[row.id])
 
 
-async def preview_section_delete(ctx: Ctx, inp: SectionRef) -> dict[str, Any]:
-    row = await section_row(ctx, inp.section_id)
-    return {"target": await section_label(ctx, row), "changes": []}
+def preview_section_delete(ctx: SyncCtx, inp: SectionRef) -> dict[str, Any]:
+    row = section_row(ctx, inp.section_id)
+    return {"target": section_label(ctx, row), "changes": []}
 
 
-async def save_section(ctx: Ctx, inp: SectionSaveInput) -> Section:
+def save_section(ctx: SyncCtx, inp: SectionSaveInput) -> Section:
     """One transaction for a section edited as a whole (see `SectionSaveInput`)."""
-    course = await course_with_term(ctx, inp.course_id, inp.term_id)
-    await check_type_code(ctx, course.program_id, inp.type_code)
-    source = await _course_section(ctx, course, inp.section_id) if inp.section_id else None
+    course = course_with_term(ctx, inp.course_id, inp.term_id)
+    check_type_code(ctx, course.program_id, inp.type_code)
+    source = _course_section(ctx, course, inp.section_id) if inp.section_id else None
     # Checked before anything is written: the unique code index would fail the flush.
-    holder = await _code_holder(
+    holder = _code_holder(
         ctx, course.id, inp.term_id, inp.type_code, inp.section_code, inp.section_id
     )
     if holder is not None:
         if not inp.merge:
             raise AppError("schedule.section_exists", 409, section_code=inp.section_code)
-        return await _merge_into(ctx, course, holder, source, inp)
+        return _merge_into(ctx, course, holder, source, inp)
     fields = inp.model_dump(include={"term_id", "type_code", "section_code", "instructor"})
     if source is None:
-        row = await _new_section(ctx, course.id, **fields, **_weeks_values(inp.weeks))
+        row = _new_section(ctx, course.id, **fields, **_weeks_values(inp.weeks))
         changed = list(fields)
         existing: list[ScheduleMeeting] = []
     else:
@@ -415,7 +415,7 @@ async def save_section(ctx: Ctx, inp: SectionSaveInput) -> Section:
         changed = [k for k, v in fields.items() if getattr(row, k) != v]
         for key in changed:
             setattr(row, key, fields[key])
-        existing = (await meetings_of(ctx, [row.id]))[row.id]
+        existing = (meetings_of(ctx, [row.id]))[row.id]
     changed += _apply_weeks(row, inp.weeks)
     by_id = {m.id: m for m in existing}
     # New times are off when the whole section is.
@@ -427,22 +427,22 @@ async def save_section(ctx: Ctx, inp: SectionSaveInput) -> Section:
     removed = [m.id for m in existing if m.id not in keep_ids]
     if removed:
         changed.append("times")
-    await delete_meetings(ctx, removed)
+    delete_meetings(ctx, removed)
     if source is not None:
         stale = [m for m in kept if m.id in by_id]
-        await drop_stale_exceptions(ctx, row, stale if _DATE_FIELDS & set(changed) else moved)
+        drop_stale_exceptions(ctx, row, stale if _DATE_FIELDS & set(changed) else moved)
     if changed:
         row.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     if source is None:
-        await announce_sections(ctx, course, created=[row.id])
+        announce_sections(ctx, course, created=[row.id])
     elif changed:
-        await announce_sections(ctx, course, updated=[row.id])
-    return (await sections_out(ctx, [row]))[0]
+        announce_sections(ctx, course, updated=[row.id])
+    return (sections_out(ctx, [row]))[0]
 
 
 def _write_times(
-    ctx: Ctx,
+    ctx: SyncCtx,
     row: ScheduleSection,
     inp: SectionSaveInput,
     by_id: dict[str, ScheduleMeeting],
@@ -477,8 +477,8 @@ def _write_times(
     return kept, moved, edited
 
 
-async def _merge_into(
-    ctx: Ctx,
+def _merge_into(
+    ctx: SyncCtx,
     course: Course,
     target: ScheduleSection,
     source: ScheduleSection | None,
@@ -487,9 +487,9 @@ async def _merge_into(
     """The editor's times join the section that already has the code (M04 §5.3): they take its
     weeks, and the edited section, left without times, goes. The target keeps its instructor
     unless it has none."""
-    existing = (await meetings_of(ctx, [source.id]))[source.id] if source else []
+    existing = (meetings_of(ctx, [source.id]))[source.id] if source else []
     by_id = {m.id: m for m in existing}
-    own = (await meetings_of(ctx, [target.id]))[target.id]
+    own = (meetings_of(ctx, [target.id]))[target.id]
     # A time the target already has (same day, hours and room) is not added twice: merging a
     # duplicated section would otherwise show each class twice. Its old row goes below.
     same = {(m.weekday, m.start_time, m.end_time, m.location) for m in own}
@@ -498,15 +498,15 @@ async def _merge_into(
         ctx, target, inp.model_copy(update={"times": times}), by_id, any(m.enabled for m in own)
     )
     keep_ids = {m.id for m in kept}
-    await delete_meetings(ctx, [m.id for m in existing if m.id not in keep_ids])
+    delete_meetings(ctx, [m.id for m in existing if m.id not in keep_ids])
     if not target.instructor and inp.instructor:
         target.instructor = inp.instructor
     target.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     # The moved times now run in the target's weeks.
-    await drop_stale_exceptions(ctx, target, [m for m in kept if m.id in by_id])
+    drop_stale_exceptions(ctx, target, [m for m in kept if m.id in by_id])
     if source is not None:
-        await delete_sections(ctx, [source.id])
-    await ctx.db.flush()
-    await announce_sections(ctx, course, updated=[target.id], deleted=[source.id] if source else [])
-    return (await sections_out(ctx, [target]))[0]
+        delete_sections(ctx, [source.id])
+    ctx.db.flush()
+    announce_sections(ctx, course, updated=[target.id], deleted=[source.id] if source else [])
+    return (sections_out(ctx, [target]))[0]

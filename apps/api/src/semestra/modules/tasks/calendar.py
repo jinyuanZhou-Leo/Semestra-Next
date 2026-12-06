@@ -2,11 +2,11 @@
 tasks of assessments (an assessment's due date is shown only through its task). Finished ones
 stay on their day marked `done`, so checking one off in the calendar does not make it vanish."""
 
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import Select
 
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import SyncCtx
 from semestra.modules.academics import service as academics
 from semestra.modules.schedule.calendar import (
     Occurrence,
@@ -20,7 +20,9 @@ from semestra.modules.tasks import rules, service
 from semestra.modules.tasks.models import TasksItem
 
 
-def due_version(ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame) -> list[Select[str]]:
+def due_version(
+    ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame
+) -> list[Select[str]]:
     return [
         stamp(TasksItem).where(
             TasksItem.user_id == ctx.user_id, TasksItem.program_id == q.program_id
@@ -28,22 +30,8 @@ def due_version(ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame) -> 
     ]
 
 
-def _rows(
-    ctx: SyncCtx, program_id: str, q: OccurrenceQuery, first: date, last: date
-) -> list[TasksItem]:
-    rows = service.program_rows(ctx, program_id, term_id=q.term_id, due_from=first, due_to=last)
-    if q.include_overdue:
-        # Unfinished ones due any time before; finished ones pile up, so they are not loaded.
-        rows += service.program_rows(
-            ctx, program_id, term_id=q.term_id, open_only=True, due_to=first - timedelta(days=1)
-        )
-    return rows
-
-
 @calendar_source("tasks.due", kinds=("task",), version=due_version)
-async def due_source(
-    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
-) -> list[Occurrence]:
+def due_source(ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame) -> list[Occurrence]:
     """A task with a time is a point in time; one with only a date is an all-day item. With
     `include_overdue` the unfinished ones before the range come along, marked `overdue`."""
     program = frame.program
@@ -52,7 +40,12 @@ async def due_source(
     # A day either side of the range covers the zone.
     first = (q.range_start.astimezone(zone) - timedelta(days=1)).date()
     last = (q.range_end.astimezone(zone) + timedelta(days=1)).date()
-    rows = await ctx.run(_rows, program.id, q, first, last)
+    rows = service.program_rows(ctx, program.id, term_id=q.term_id, due_from=first, due_to=last)
+    if q.include_overdue:
+        # Unfinished ones due any time before; finished ones pile up, so they are not loaded.
+        rows += service.program_rows(
+            ctx, program.id, term_id=q.term_id, open_only=True, due_to=first - timedelta(days=1)
+        )
     rows = [r for r in rows if q.wants_course(r.course_id)]
     out: list[Occurrence] = []
     for r in rows:
