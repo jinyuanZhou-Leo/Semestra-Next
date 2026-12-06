@@ -26,7 +26,6 @@ USERS: dict[str, int] = {
     "modules/imports/service/committing.py": 2,
     "modules/lms/announcement_changes.py": 1,
     "modules/lms/sync.py": 1,
-    "modules/settings/registry.py": 2,
 }
 
 # A call through the module, a name imported from it, the async savepoint, or a session's
