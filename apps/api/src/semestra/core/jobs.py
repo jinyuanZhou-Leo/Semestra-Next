@@ -48,6 +48,7 @@ import contextlib
 import inspect
 import os
 import socket
+import sqlite3
 import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Sequence
@@ -613,14 +614,35 @@ def cleanup_jobs(ctx: SyncCtx) -> None:
     )
 
 
+# Since SQLite 3.46 `PRAGMA optimize` also analyzes tables that have no statistics yet,
+# checks every table (0x10000) and limits its own work; before that it only re-analyzes
+# tables this connection queried, so a database never analyzed would never get statistics.
+# Self-hosters outside Docker may link an older system SQLite (Ubuntu 24.04 has 3.45).
+OPTIMIZE_ANALYZES_ALL_TABLES = sqlite3.sqlite_version_info >= (3, 46)
+# Rows examined per index by the plain ANALYZE on older SQLite (what the docs suggest for
+# large databases); `PRAGMA optimize` sets a similar temporary limit by itself.
+ANALYSIS_LIMIT = 1000
+
+
 # Soon after start too: a local app restarts often and may never stay up for six hours.
 @periodic("core.sqlite_optimize", every=timedelta(hours=6), first_after=timedelta(minutes=1))
 def optimize_sqlite(ctx: SyncCtx) -> None:
     """Keeps SQLite's query planner statistics current (what the SQLite docs advise for
     long-lived connections); cheap when nothing changed. 0x10000 looks at every table, not
     only those the pooled connection it happens to get has queried."""
-    if ctx.db.get_bind().dialect.name == "sqlite":
+    if ctx.db.get_bind().dialect.name != "sqlite":
+        return
+    if OPTIMIZE_ANALYZES_ALL_TABLES:
         ctx.db.execute(text("PRAGMA optimize=0x10002"))
+        return
+    # Older SQLite: an approximate ANALYZE of everything, which also covers tables added
+    # by later migrations. The limit is per connection, and this one goes back to the pool.
+    previous = ctx.db.execute(text("PRAGMA analysis_limit")).scalar_one()
+    ctx.db.execute(text(f"PRAGMA analysis_limit={ANALYSIS_LIMIT}"))
+    try:
+        ctx.db.execute(text("ANALYZE"))
+    finally:
+        ctx.db.execute(text(f"PRAGMA analysis_limit={int(previous)}"))
 
 
 # --- worker ---------------------------------------------------------------------------------
