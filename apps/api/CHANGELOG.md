@@ -1,5 +1,34 @@
 # @semestra/api
 
+## 2.13.0
+
+### Minor Changes
+
+- 51b2c94: <!-- area: sem -->
+  <!-- en -->
+  Choose how long Sem conversations stay cached with Anthropic, to save when you often come back to a chat later.
+  <!-- zh -->
+  可以设置 Sem 对话在 Anthropic 的缓存时长，常隔一阵再接着聊时更省。
+- bbeb9c5: <!-- area: general -->
+  <!-- improved -->
+  <!-- en -->
+  Faster server responses.
+  <!-- zh -->
+  优化了服务器响应速度。
+
+### Patch Changes
+
+- 89a4f89: <!-- area: ai -->
+  <!-- en -->
+  Faster opening of the AI models settings when a provider can't list its models.
+  <!-- zh -->
+  优化了服务商无法列出模型时“模型”设置的打开速度。
+- 4a2c730: <!-- area: ai -->
+  <!-- en -->
+  More accurate AI cost estimates.
+  <!-- zh -->
+  优化了 AI 费用估算的准确性。
+
 ## 2.12.0
 
 ### Minor Changes

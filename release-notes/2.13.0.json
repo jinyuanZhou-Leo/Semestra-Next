@@ -1,0 +1,31 @@
+{
+  "version": "2.13.0",
+  "date": "2026-12-06",
+  "level": "minor",
+  "items": [
+    {
+      "kind": "new",
+      "area": "sem",
+      "en": "Choose how long Sem conversations stay cached with Anthropic, to save when you often come back to a chat later.",
+      "zh": "可以设置 Sem 对话在 Anthropic 的缓存时长，常隔一阵再接着聊时更省。"
+    },
+    {
+      "kind": "improved",
+      "area": "general",
+      "en": "Faster server responses.",
+      "zh": "优化了服务器响应速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "ai",
+      "en": "Faster opening of the AI models settings when a provider can't list its models.",
+      "zh": "优化了服务商无法列出模型时“模型”设置的打开速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "ai",
+      "en": "More accurate AI cost estimates.",
+      "zh": "优化了 AI 费用估算的准确性。"
+    }
+  ]
+}

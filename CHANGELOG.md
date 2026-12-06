@@ -3,6 +3,21 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.13.0 (2026-12-06)
+
+### New
+
+- **Sem:** Choose how long Sem conversations stay cached with Anthropic, to save when you often come back to a chat later.
+
+### Improved
+
+- **General:** Faster server responses.
+
+### Fixed
+
+- **AI:** Faster opening of the AI models settings when a provider can't list its models.
+- **AI:** More accurate AI cost estimates.
+
 ## 2.12.0 (2026-12-05)
 
 ### Improved
