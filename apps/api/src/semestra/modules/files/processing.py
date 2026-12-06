@@ -245,7 +245,7 @@ async def cancel_all(ctx: Ctx) -> CancelledAll:
         )
     ).all()
     for job_id in ids:
-        await job_cancel(ctx, JobRef(job_id=job_id))
+        await ctx.run(job_cancel, JobRef(job_id=job_id))
     return CancelledAll(cancelled=len(ids))
 
 
