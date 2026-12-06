@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel, Field, model_validator
 
 from semestra.core.capability import registry as capabilities
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.settings import registry
 from semestra.modules.settings.registry import (
@@ -62,8 +62,8 @@ CHAINS = {
 }
 
 
-async def _fake_resolver(
-    ctx: Ctx, scope_type: ScopeType, scope_ids: Sequence[str]
+def _fake_resolver(
+    ctx: SyncCtx, scope_type: ScopeType, scope_ids: Sequence[str]
 ) -> dict[str, ScopeChain]:
     try:
         return {i: CHAINS[(scope_type, i)] for i in scope_ids}

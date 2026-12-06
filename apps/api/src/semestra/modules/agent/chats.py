@@ -61,7 +61,7 @@ resolver("id", module="agent.session")(owned_names(AgentSession, lambda row: row
 
 
 async def enabled(ctx: Ctx) -> bool:
-    resolved = await settings_service.get_values(ctx, "memory", "account", None)
+    resolved = await ctx.run(settings_service.get_values, "memory", "account", None)
     return MemorySettings.model_validate(resolved.values).search_chats
 
 

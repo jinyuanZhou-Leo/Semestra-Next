@@ -418,8 +418,11 @@ async def on_store_changing(ctx: Ctx, event: Event) -> None:
         return
     if scope.get("type") == "account":
         every = await service.user_links(ctx)
-        resolved = await settings_service.get_values_many(
-            ctx, "lms.materials", "course", [li.course_id for li in every]
+        resolved = await ctx.run(
+            settings_service.get_values_many,
+            "lms.materials",
+            "course",
+            [li.course_id for li in every],
         )
         links = [li for li in every if resolved[li.course_id].sources.get("store") != "course"]
     elif scope.get("type") == "course" and isinstance(scope_id := scope.get("id"), str):

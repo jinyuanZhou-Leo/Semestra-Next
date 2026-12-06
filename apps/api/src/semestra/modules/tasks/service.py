@@ -92,7 +92,7 @@ async def preview_list_delete(ctx: Ctx, inp: TaskListDeleteInput) -> dict[str, A
 
 
 async def program_settings(ctx: Ctx, program_id: str) -> TasksSettings:
-    resolved = await settings_service.get_values(ctx, "tasks", "program", program_id)
+    resolved = await ctx.run(settings_service.get_values, "tasks", "program", program_id)
     return TasksSettings.model_validate(resolved.values)
 
 

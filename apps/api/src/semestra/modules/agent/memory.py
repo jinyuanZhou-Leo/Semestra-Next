@@ -193,7 +193,7 @@ def memory_out(row: AgentMemory) -> MemoryOut:
 
 
 async def enabled(ctx: Ctx) -> bool:
-    resolved = await settings_service.get_values(ctx, "memory", "account", None)
+    resolved = await ctx.run(settings_service.get_values, "memory", "account", None)
     return MemorySettings.model_validate(resolved.values).enabled
 
 
@@ -533,7 +533,7 @@ async def dream(ctx: Ctx) -> bool:
     # even when memory is turned back on later.
     skipped = [s for s in sessions if (s.state or {}).get("memory") is None]
     sessions = [s for s in sessions if (s.state or {}).get("memory") is not None]
-    settings = await settings_service.get_values(ctx, "memory", "account", None)
+    settings = await ctx.run(settings_service.get_values, "memory", "account", None)
     if len(sessions) < DREAM_SESSIONS[MemorySettings.model_validate(settings.values).auto_dream]:
         return False
     words = [(session, *await _new_words(ctx, session)) for session in sessions]

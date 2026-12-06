@@ -1,7 +1,7 @@
 """Settings capabilities (M11 §4)."""
 
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import agent_hints
 from semestra.modules.settings import service
 from semestra.modules.settings.schemas import (
@@ -45,8 +45,8 @@ use settings.value.get.""",
     tags=("settings",),
     agent_output_fields=("locale", "time_format", "week_start"),
 )
-async def preferences_get(ctx: Ctx, inp: NoInput) -> Preferences:
-    return await service.get_preferences(ctx)
+def preferences_get(ctx: SyncCtx, inp: NoInput) -> Preferences:
+    return service.get_preferences(ctx)
 
 
 @capability(
@@ -58,8 +58,8 @@ async def preferences_get(ctx: Ctx, inp: NoInput) -> Preferences:
     expose=HTTP_ONLY,
     tags=("settings",),
 )
-async def preferences_update(ctx: Ctx, inp: PreferencesUpdateInput) -> Preferences:
-    return await service.update_preferences(ctx, inp)
+def preferences_update(ctx: SyncCtx, inp: PreferencesUpdateInput) -> Preferences:
+    return service.update_preferences(ctx, inp)
 
 
 @capability(
@@ -72,7 +72,7 @@ Do not use to read current values; use settings.value.get.""",
     http=Http("GET", "/me/settings-schemas"),
     tags=("settings",),
 )
-async def schemas_list(ctx: Ctx, inp: NoInput) -> SettingsSchemaList:
+def schemas_list(ctx: SyncCtx, inp: NoInput) -> SettingsSchemaList:
     return service.list_schemas(ctx.settings)
 
 
@@ -87,8 +87,8 @@ Do not use for personal preferences such as language or theme; use settings.pref
     http=Http("GET", "/me/settings/{namespace}"),
     tags=("settings",),
 )
-async def values_get(ctx: Ctx, inp: ValuesGetInput) -> ResolvedSettings:
-    return await service.get_values(ctx, inp.namespace, inp.scope_type, inp.scope_id)
+def values_get(ctx: SyncCtx, inp: ValuesGetInput) -> ResolvedSettings:
+    return service.get_values(ctx, inp.namespace, inp.scope_type, inp.scope_id)
 
 
 @capability(
@@ -106,8 +106,8 @@ Do not use to change language, theme or other personal preferences.""",
     check=service.check_update,
     agent_output_fields=("namespace", "scope_type", "scope_id", "values"),
 )
-async def values_update(ctx: Ctx, inp: ValuesUpdateInput) -> ResolvedSettings:
-    return await service.update_values(ctx, inp.namespace, inp.scope_type, inp.scope_id, inp.values)
+def values_update(ctx: SyncCtx, inp: ValuesUpdateInput) -> ResolvedSettings:
+    return service.update_values(ctx, inp.namespace, inp.scope_type, inp.scope_id, inp.values)
 
 
 @capability(
@@ -120,8 +120,8 @@ Not available to agents.""",
     expose=HTTP_ONLY,
     tags=("settings",),
 )
-async def values_reset(ctx: Ctx, inp: ValuesResetInput) -> ResolvedSettings:
-    return await service.reset_value(ctx, inp.namespace, inp.key, inp.scope_type, inp.scope_id)
+def values_reset(ctx: SyncCtx, inp: ValuesResetInput) -> ResolvedSettings:
+    return service.reset_value(ctx, inp.namespace, inp.key, inp.scope_type, inp.scope_id)
 
 
 @capability(
@@ -134,8 +134,8 @@ Not available to agents.""",
     expose=HTTP_ONLY,
     tags=("settings",),
 )
-async def ui_state_get_many(ctx: Ctx, inp: UiStateGetManyInput) -> UiStateItems:
-    return await service.get_ui_state(ctx, inp.keys, inp.prefixes)
+def ui_state_get_many(ctx: SyncCtx, inp: UiStateGetManyInput) -> UiStateItems:
+    return service.get_ui_state(ctx, inp.keys, inp.prefixes)
 
 
 @capability(
@@ -147,6 +147,6 @@ async def ui_state_get_many(ctx: Ctx, inp: UiStateGetManyInput) -> UiStateItems:
     expose=HTTP_ONLY,
     tags=("settings",),
 )
-async def ui_state_set(ctx: Ctx, inp: UiStateSetInput) -> UiStateEntry:
-    await service.set_ui_state(ctx, inp.key, inp.value)
+def ui_state_set(ctx: SyncCtx, inp: UiStateSetInput) -> UiStateEntry:
+    service.set_ui_state(ctx, inp.key, inp.value)
     return UiStateEntry(key=inp.key, value=inp.value)
