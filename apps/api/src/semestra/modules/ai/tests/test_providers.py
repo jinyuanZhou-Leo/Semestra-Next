@@ -324,11 +324,17 @@ async def test_models_a_provider_cannot_list_are_typed_and_not_asked_for_again(
     assert models == {"items": [], "manual_entry": True}
     await ai.call("GET", f"/ai/providers/{created['id']}/models")
     assert route.call_count == count + 1
+    await ai.drain()
+    listed = (await ai.call("GET", "/ai/providers"))["items"][0]
+    assert listed["last_error_code"] == "ai.invalid_key"
 
     clock.advance(minutes=6)
     route.mock(return_value=Response(200, json={"data": [{"id": "claude-x", "display_name": "X"}]}))
     models = await ai.call("GET", f"/ai/providers/{created['id']}/models")
     assert models["items"] == [{"id": "claude-x", "display_name": "X"}]
+    await ai.drain()
+    listed = (await ai.call("GET", "/ai/providers"))["items"][0]
+    assert listed["last_error_code"] is None
 
 
 async def test_capabilities_are_http_only():

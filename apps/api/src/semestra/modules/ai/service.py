@@ -315,13 +315,19 @@ async def provider_models(ctx: Ctx, provider_id: str) -> ModelList:
     if cached is not None:
         models = cached.models
     else:
+        error_code: str | None = None
         try:
             models = await _fetch_models(ctx, endpoint_for(ctx.settings, row))
-        except AppError:
+        except AppError as exc:
             # Not an error of this request: the model is typed by name, and the provider is not
-            # asked again for a few minutes, so opening the models page never waits on it.
+            # asked again for a few minutes, so opening the models page never waits on it. Why
+            # it failed shows on the provider (an invalid key, ...).
             models = None
+            error_code = exc.code
         rt.cache_models(key, ctx.now, models)
+        rt.mark_provider(
+            ctx.state, row.id, user_id=ctx.user_id, error_code=error_code, checked_at=ctx.now
+        )
     return ModelList(
         items=[ModelOption(id=m.id, display_name=m.display_name) for m in models or []],
         manual_entry=not models and (models is None or row.kind in catalog.COMPATIBLE_KINDS),
