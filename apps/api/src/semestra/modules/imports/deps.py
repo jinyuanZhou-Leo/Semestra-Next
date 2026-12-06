@@ -9,6 +9,7 @@ missing piece fails its item or file, not the whole app.
 import importlib
 import mimetypes
 from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import aclosing
 from types import ModuleType
 from typing import Any, cast
 
@@ -136,10 +137,12 @@ async def read_upload(
     try:
         detected = parse.detect(data, filename)
         parsed = None
-        async for message in isolated.parse_isolated(
+        messages = isolated.parse_isolated(
             data, detected, max_pages=MAX_READ_PAGES, thumbnail_pages=0, **limits
-        ):
-            parsed = message.document
+        )
+        async with aclosing(messages):
+            async for message in messages:
+                parsed = message.document
         if parsed is None:
             raise parse.ParseError("files.parse_failed")
         texts = [

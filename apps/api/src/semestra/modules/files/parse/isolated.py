@@ -6,7 +6,8 @@ instead of tying up a job worker or the API's memory. macOS does not enforce the
 limit: there only the deadline applies.
 
 At most `MAX_CHILDREN` children run at once (per event loop), so the file pipeline, imports and
-chat attachments together cannot stack up their memory limits.
+chat attachments together cannot stack up their memory limits. Callers close the generators here
+with `contextlib.aclosing`, so a child ends (and its slot frees) when the caller stops reading.
 """
 
 import asyncio
@@ -266,18 +267,20 @@ class OcrSession:
         """The `Digest` of each page, by its position in `pages` (a page that did not render is
         missing), without reading them. Raises like `read`."""
         found: dict[int, str] = {}
-        async for message in self._ask(True, pages, page_limit):
-            if isinstance(message, Digest):
-                found[message.index] = message.digest
+        async with aclosing(self._ask(True, pages, page_limit)) as messages:
+            async for message in messages:
+                if isinstance(message, Digest):
+                    found[message.index] = message.digest
         return found
 
     async def read(self, pages: Sequence[int], *, page_limit: float) -> AsyncGenerator[Recognized]:
         """Text of the pages, in order; `Recognized.index` is the position in `pages`, and a
         page that did not render is missing. Raises `ParseError` when the child fails or a page
         runs out of time (the session cannot be used after that)."""
-        async for message in self._ask(False, pages, page_limit):
-            if isinstance(message, Recognized):
-                yield message
+        async with aclosing(self._ask(False, pages, page_limit)) as messages:
+            async for message in messages:
+                if isinstance(message, Recognized):
+                    yield message
 
     async def _ask(
         self, digest_only: bool, pages: Sequence[int], page_limit: float
@@ -315,7 +318,7 @@ async def ocr_session(
     """A local OCR child for one document (a PDF, or an image when not `pdf`); one at a time on
     the server (each holds a gigabyte or more), and it counts as one of the `MAX_CHILDREN`. The
     first page read gets `load_limit` more to load the model."""
-    async with _ocr_limiter(), _limiter():
+    async with _slot(_ocr_limiter()), _slot(_limiter()):
         ours, theirs = multiprocessing.Pipe()
         args = (theirs, model, data, pdf)
         process = _context().Process(target=_ocr_child, args=args, daemon=True)
@@ -402,9 +405,23 @@ async def _run(
     """Runs `target(conn, *args)` in a child process and yields what it sends until `None`.
     With `step_limit`, each message moves the deadline to that long after it."""
     child = _child_messages(target, args, time_limit, step_limit)
-    async with _limiter(), aclosing(child) as messages:
+    async with _slot(_limiter()), aclosing(child) as messages:
         async for message in messages:
             yield message
+
+
+@asynccontextmanager
+async def _slot(limiter: anyio.CapacityLimiter) -> AsyncGenerator[None]:
+    """One of `limiter`'s tokens, held for one child rather than for the task that asked: a
+    generator holding it may still be closed from another task (the garbage collector's, when a
+    caller forgot `aclosing`), which must give it back. Held for a task, the token would stay
+    with it, and that task could never start another child."""
+    child = object()
+    await limiter.acquire_on_behalf_of(child)
+    try:
+        yield
+    finally:
+        limiter.release_on_behalf_of(child)
 
 
 def _limiter() -> anyio.CapacityLimiter:
