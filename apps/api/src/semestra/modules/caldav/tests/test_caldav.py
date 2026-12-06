@@ -848,7 +848,7 @@ async def _release(
     """Start the next release: another version, maybe another way of writing VTODOs, and a new
     process (nothing remembered from the old one)."""
     monkeypatch.setattr(semestra, "__version__", version)
-    monkeypatch.setattr(caldav_store, "_ETAGS", {})
+    monkeypatch.setattr(caldav_store, "_ETAGS", caldav_store._Etags())
     if render is not None:
         monkeypatch.setattr(caldav_vtodo, "render", render)
 
