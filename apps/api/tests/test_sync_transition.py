@@ -14,7 +14,6 @@ from pathlib import Path
 import semestra
 
 USERS: dict[str, int] = {
-    "core/capability.py": 1,  # require_plugin: the plugin gate is still async
     "core/events.py": 1,  # publish_in_transaction: in-transaction subscribers still async
     "modules/imports/service/committing.py": 2,
     "modules/layouts/service.py": 6,
