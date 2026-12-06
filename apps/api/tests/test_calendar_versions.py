@@ -15,7 +15,7 @@ from httpx import AsyncClient
 from sqlalchemy import event, text
 from sqlalchemy.dialects import sqlite
 
-from semestra.core.context import system_ctx
+from semestra.core.context import SyncCtx, system_ctx
 from semestra.modules.academics import service as academics
 from semestra.modules.lms.models import LmsCalendarEvent, LmsConnection, LmsCourseLink
 from semestra.modules.schedule.calendar import OccurrenceQuery, sources
@@ -91,6 +91,11 @@ async def _seed(client: AsyncClient) -> tuple[str, str]:
     return pid, course["id"]
 
 
+def _triggers(ctx: SyncCtx, table: str) -> list[str]:
+    sql = "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = :t"
+    return list(ctx.db.execute(text(sql), {"t": table}).scalars())
+
+
 async def test_every_source_version_covers_the_tables_it_reads(
     app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: Any
 ):
@@ -159,14 +164,7 @@ async def test_every_source_version_covers_the_tables_it_reads(
             # A stamp sees a table's changes through its change-count triggers (core/changes.py):
             # without them, or after a migration rebuilt the table, the count stays put.
             for table in stamped:
-                triggers = (
-                    await ctx.db.execute(
-                        text(
-                            "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = :t"
-                        ),
-                        {"t": table},
-                    )
-                ).scalars()
+                triggers = await ctx.run(_triggers, table)
                 counted = {
                     op
                     for sql in triggers

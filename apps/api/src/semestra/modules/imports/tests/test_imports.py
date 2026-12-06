@@ -1980,7 +1980,7 @@ async def test_a_course_ref_names_a_course_of_the_import_program(app: FastAPI, a
             ctx, "imports.item.add_many", {"session_id": session["id"], "items": [quiz(mine)]},
             "agent",
         )  # fmt: skip
-        await ctx.db.commit()
+        await ctx.commit()
     assert isinstance(added, dict)
     item = added["items"][0]
     refused = await api.call(
@@ -2021,7 +2021,7 @@ async def test_a_deleted_course_is_an_item_problem_not_a_blocked_edit(app: FastA
                  "data": {"course_ref": f"course:{gone['id']}", "title": "Quiz"}}]},
             "agent",
         )  # fmt: skip
-        await ctx.db.commit()
+        await ctx.commit()
     assert isinstance(added, dict)
     item = added["items"][0]
     await api.call("DELETE", f"/courses/{gone['id']}")

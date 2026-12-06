@@ -220,7 +220,7 @@ async def test_import_review_edit_reads_courses_once(
                 {"session_id": session["id"], "ready": True, "items": items},
                 "agent",
             )
-            await ctx.db.commit()
+            await ctx.commit()
         assert isinstance(added, dict)
         item_id = added["items"][0]["id"]
         with counter.counting():

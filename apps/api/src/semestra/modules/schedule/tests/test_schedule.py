@@ -965,7 +965,7 @@ async def test_the_feed_etag_follows_a_change_committed_after_a_later_one(
         await registry.invoke(
             job, "tasks.item.update", {"task_id": first["id"], "due_date": "2026-01-27"}
         )
-        await job.db.commit()
+        await job.commit()
     r = await client.get(path, headers={"If-None-Match": etag})
     assert r.status_code == 200
     assert "20260127" in r.text
