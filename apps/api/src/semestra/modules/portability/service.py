@@ -3,7 +3,7 @@
 import contextlib
 import os
 import tempfile
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Iterable, Sequence
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -17,7 +17,7 @@ from starlette.datastructures import State
 
 from semestra import __version__
 from semestra.core.config import Settings
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.db import Base, new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.jobs import CoreJob, JobCtx, JobOut, enqueue
@@ -105,8 +105,8 @@ def _storage_key(user_id: str, archive_id: str) -> str:
     return f"users/{user_id}/portability/{archive_id}"
 
 
-async def _own(ctx: Ctx, archive_id: str, kind: str) -> PortabilityArchive:
-    row = await ctx.db.scalar(
+def _own(ctx: SyncCtx, archive_id: str, kind: str) -> PortabilityArchive:
+    row = ctx.db.scalar(
         select(PortabilityArchive).where(
             PortabilityArchive.id == archive_id,
             PortabilityArchive.user_id == ctx.user_id,
@@ -133,9 +133,9 @@ def _export_out(row: PortabilityArchive) -> ExportOut:
     )
 
 
-async def start_export(ctx: Ctx, include_files: bool) -> ExportOut:
+def start_export(ctx: SyncCtx, include_files: bool) -> ExportOut:
     """Starts a backup, or returns the one of the same kind still being built."""
-    running = await ctx.db.scalar(
+    running = ctx.db.scalar(
         select(PortabilityArchive)
         .where(
             PortabilityArchive.user_id == ctx.user_id,
@@ -148,16 +148,14 @@ async def start_export(ctx: Ctx, include_files: bool) -> ExportOut:
     )
     if running is not None:
         return _export_out(running)
-    await ctx.run(
-        lambda c: ratelimit.hit(
-            c.db,
-            ctx.settings,
-            ctx.now,
-            "portability_export_user",
-            ctx.user_id,
-            limit=ARCHIVES_PER_HOUR,
-            window=timedelta(hours=1),
-        )
+    ratelimit.hit(
+        ctx.db,
+        ctx.settings,
+        ctx.now,
+        "portability_export_user",
+        ctx.user_id,
+        limit=ARCHIVES_PER_HOUR,
+        window=timedelta(hours=1),
     )
     row = PortabilityArchive(
         user_id=ctx.user_id,
@@ -168,15 +166,15 @@ async def start_export(ctx: Ctx, include_files: bool) -> ExportOut:
         expires_at=ctx.now + EXPORT_TTL,
     )
     ctx.db.add(row)
-    await ctx.db.flush()
-    job = await ctx.run(enqueue, "portability.export", ExportJobInput(archive_id=row.id))
+    ctx.db.flush()
+    job = enqueue(ctx, "portability.export", ExportJobInput(archive_id=row.id))
     row.job_id = job.id
-    await ctx.db.flush()
+    ctx.db.flush()
     return _export_out(row)
 
 
-async def list_exports(ctx: Ctx) -> list[ExportOut]:
-    rows = await ctx.db.scalars(
+def list_exports(ctx: SyncCtx) -> list[ExportOut]:
+    rows = ctx.db.scalars(
         select(PortabilityArchive)
         .where(
             PortabilityArchive.user_id == ctx.user_id,
@@ -189,15 +187,15 @@ async def list_exports(ctx: Ctx) -> list[ExportOut]:
     return [_export_out(r) for r in rows]
 
 
-async def _db_revision(ctx: Ctx) -> str | None:
+def _db_revision(ctx: SyncCtx) -> str | None:
     """The database's migration (Alembic's `alembic_version`), which says the shape of what the
     adapters export (`upgrade.revision_of`)."""
-    return await ctx.db.scalar(text("SELECT version_num FROM alembic_version"))
+    return ctx.db.scalar(text("SELECT version_num FROM alembic_version"))
 
 
 async def build_export(ctx: JobCtx, archive_id: str) -> int:
     """Runs every adapter's export into a zip and stores it; returns its size."""
-    row = await _own(ctx, archive_id, "export")
+    row = await ctx.run(_own, archive_id, "export")
     path = await _tempfile(ctx.state)
     try:
         writer = ArchiveWriter(path, include_files=row.include_files)
@@ -208,18 +206,19 @@ async def build_export(ctx: JobCtx, archive_id: str) -> int:
             await ctx.check_cancelled()
             await ctx.stage("collecting", current=index, total=len(ordered))
             writer.module = adapter.module
-            await adapter.export(ctx, writer)
+            await ctx.call(adapter.export, writer)
             modules[adapter.module] = adapter.schema_version
             if adapter.module in writer.payloads:
                 for entity, n in (await adapter.preview(writer.payloads[adapter.module])).items():
                     counts[f"{adapter.module}.{entity}"] = n
+        db_revision = await ctx.run(_db_revision)
         writer.finish(
             Manifest(
                 format="semestra-backup",
                 version=VERSION,
                 exported_at=ctx.now,
                 app_version=__version__,
-                db_revision=await _db_revision(ctx),
+                db_revision=db_revision,
                 modules=modules,
                 include_files=row.include_files,
                 counts=counts,
@@ -235,13 +234,15 @@ async def build_export(ctx: JobCtx, archive_id: str) -> int:
     row.size_bytes = stored.size
     row.expires_at = ctx.now + EXPORT_TTL
     await ctx.db.flush()
-    await _drop_old_exports(ctx)
+    delete_after_commit(ctx, await ctx.run(_drop_old_exports))
     return stored.size
 
 
-async def _drop_old_exports(ctx: Ctx) -> None:
+def _drop_old_exports(ctx: SyncCtx) -> list[str | None]:
+    """Deletes the finished exports beyond `KEPT_EXPORTS`; returns their stored objects, to be
+    deleted after the commit."""
     ready = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(PortabilityArchive)
             .where(
                 PortabilityArchive.user_id == ctx.user_id,
@@ -251,19 +252,20 @@ async def _drop_old_exports(ctx: Ctx) -> None:
             .order_by(PortabilityArchive.created_at.desc(), PortabilityArchive.id.desc())
         )
     ).all()
-    await _delete_archives(ctx, ready[KEPT_EXPORTS:])
+    return _delete_archives(ctx, ready[KEPT_EXPORTS:])
 
 
-async def _delete_archives(ctx: Ctx, rows: Iterable[PortabilityArchive]) -> None:
+def _delete_archives(ctx: SyncCtx, rows: Iterable[PortabilityArchive]) -> list[str | None]:
+    """Deletes the rows; returns the objects they stored, for `delete_after_commit`."""
     rows = list(rows)
     for old in rows:
-        await ctx.db.delete(old)
-    await ctx.db.flush()
-    delete_after_commit(ctx, [old.storage_key for old in rows])
+        ctx.db.delete(old)
+    ctx.db.flush()
+    return [old.storage_key for old in rows]
 
 
 async def export_download(ctx: Ctx, archive_id: str) -> tuple[AsyncIterator[bytes], str, int]:
-    row = await _own(ctx, archive_id, "export")
+    row = await ctx.run(_own, archive_id, "export")
     if row.status != "ready" or row.storage_key is None or row.expires_at <= ctx.now:
         raise not_found("archive", archive_id)
     filename = f"semestra-backup-{row.created_at.date().isoformat()}.zip"
@@ -289,17 +291,7 @@ limit_upload("/me/imports", _upload_limit_error)
 async def upload(ctx: Ctx, file: UploadFile) -> ImportOut:
     """Validates an uploaded backup, keeps it for the import and returns its preview. It
     replaces earlier uploads that were not imported: only the latest one can be started."""
-    await ctx.run(
-        lambda c: ratelimit.hit(
-            c.db,
-            ctx.settings,
-            ctx.now,
-            "portability_upload_user",
-            ctx.user_id,
-            limit=ARCHIVES_PER_HOUR,
-            window=timedelta(hours=1),
-        )
-    )
+    await ctx.run(_hit_upload_limit)
     limit = upload_limit(ctx.settings)
     path = await _tempfile(ctx.state)
     try:
@@ -330,28 +322,49 @@ async def upload(ctx: Ctx, file: UploadFile) -> ImportOut:
     finally:
         await anyio.Path(path).unlink(missing_ok=True)
     async with discard_on_error(ctx, [staged.key]):
-        earlier = await ctx.db.scalars(
-            select(PortabilityArchive).where(
-                PortabilityArchive.user_id == ctx.user_id,
-                PortabilityArchive.kind == "import",
-                PortabilityArchive.status.in_(("uploaded", "failed")),
-            )
-        )
-        await _delete_archives(ctx, earlier.all())
-        row = PortabilityArchive(
-            id=archive_id,
-            user_id=ctx.user_id,
-            kind="import",
-            status="uploaded",
-            preview=preview.model_dump(mode="json"),
-            size_bytes=size,
-            storage_key=staged.key,
-            created_at=ctx.now,
-            expires_at=ctx.now + UPLOAD_TTL,
-        )
-        ctx.db.add(row)
-        await ctx.db.flush()
+        replaced, row = await ctx.run(_save_upload, archive_id, preview, size, staged.key)
+        delete_after_commit(ctx, replaced)
     return _import_out(row)
+
+
+def _hit_upload_limit(ctx: SyncCtx) -> None:
+    ratelimit.hit(
+        ctx.db,
+        ctx.settings,
+        ctx.now,
+        "portability_upload_user",
+        ctx.user_id,
+        limit=ARCHIVES_PER_HOUR,
+        window=timedelta(hours=1),
+    )
+
+
+def _save_upload(
+    ctx: SyncCtx, archive_id: str, preview: ImportPreview, size: int, storage_key: str
+) -> tuple[list[str | None], PortabilityArchive]:
+    """Replaces the earlier uploads with this one; returns the objects of the replaced."""
+    earlier = ctx.db.scalars(
+        select(PortabilityArchive).where(
+            PortabilityArchive.user_id == ctx.user_id,
+            PortabilityArchive.kind == "import",
+            PortabilityArchive.status.in_(("uploaded", "failed")),
+        )
+    )
+    replaced = _delete_archives(ctx, earlier.all())
+    row = PortabilityArchive(
+        id=archive_id,
+        user_id=ctx.user_id,
+        kind="import",
+        status="uploaded",
+        preview=preview.model_dump(mode="json"),
+        size_bytes=size,
+        storage_key=storage_key,
+        created_at=ctx.now,
+        expires_at=ctx.now + UPLOAD_TTL,
+    )
+    ctx.db.add(row)
+    ctx.db.flush()
+    return replaced, row
 
 
 async def _preview(ctx: Ctx, reader: ArchiveReader) -> ImportPreview:
@@ -422,16 +435,16 @@ def _import_out(row: PortabilityArchive) -> ImportOut:
     )
 
 
-async def _own_import(ctx: Ctx, archive_id: str) -> PortabilityArchive:
-    return await _own(ctx, archive_id, "import")
+def _own_import(ctx: SyncCtx, archive_id: str) -> PortabilityArchive:
+    return _own(ctx, archive_id, "import")
 
 
-async def get_import(ctx: Ctx, archive_id: str) -> ImportOut:
-    return _import_out(await _own_import(ctx, archive_id))
+def get_import(ctx: SyncCtx, archive_id: str) -> ImportOut:
+    return _import_out(_own_import(ctx, archive_id))
 
 
-async def start_import(ctx: Ctx, inp: ImportStartInput) -> ImportOut:
-    row = await _own_import(ctx, inp.id)
+def start_import(ctx: SyncCtx, inp: ImportStartInput) -> ImportOut:
+    row = _own_import(ctx, inp.id)
     if row.status not in ("uploaded", "failed") or row.storage_key is None:
         raise AppError("portability.import_not_ready", 409)
     if inp.mode == "replace" and not _matches(inp.confirmation, REPLACE_DATA_PHRASES):
@@ -441,8 +454,8 @@ async def start_import(ctx: Ctx, inp: ImportStartInput) -> ImportOut:
         raise AppError("common.quota_exceeded", 413)
     known = {p.id for p in preview.programs}
     program_ids = None if inp.program_ids is None else [p for p in inp.program_ids if p in known]
-    job = await ctx.run(
-        enqueue,
+    job = enqueue(
+        ctx,
         "portability.import",
         ImportJobInput(
             archive_id=row.id,
@@ -455,7 +468,7 @@ async def start_import(ctx: Ctx, inp: ImportStartInput) -> ImportOut:
     row.job_id = job.id
     row.error_code = None
     row.report = None
-    await ctx.db.flush()
+    ctx.db.flush()
     return _import_out(row)
 
 
@@ -522,7 +535,7 @@ class _StagedFiles:
 async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> None:
     """Two phases, so the write lock is held only while rows are written: first every file is
     copied in (adapters' `prepare`, no transaction open), then the rows go in one transaction."""
-    row = await _own(ctx, archive_id, "import")
+    row = await ctx.run(_own, archive_id, "import")
     if row.storage_key is None:
         raise invalid()
     path = await _tempfile(ctx.state)
@@ -552,13 +565,13 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
                 payload = payloads.payload(adapter.module)
                 if adapter.prepare is not None and payload is not None:
                     await ctx.check_cancelled()
-                    await adapter.prepare(ctx, payload, id_map, options)
+                    await ctx.call(adapter.prepare, payload, id_map, options)
             # The last progress report: it is written in a separate transaction, which SQLite
             # would block once this job's transaction has started writing.
             await ctx.stage("importing")
             if options.mode == "replace":
                 for adapter in reversed(adapters()):
-                    await adapter.purge_content(ctx, options.include_preferences)
+                    await ctx.call(adapter.purge_content, options.include_preferences)
                 await ctx.db.flush()
             # What the rows may keep, now that a replace has removed the old files.
             staged.limit = await _import_room(ctx, replacing=False)
@@ -569,7 +582,7 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
                 payload = payloads.payload(adapter.module)
                 if payload is None:
                     continue
-                report = await adapter.import_(ctx, payload, id_map, options)
+                report = await ctx.call(adapter.import_, payload, id_map, options)
                 imported[adapter.module] = dict(report.imported)
                 if report.skipped:
                     skipped[adapter.module] = dict(report.skipped)
@@ -617,37 +630,42 @@ async def _fail(ctx: JobCtx, staged: _StagedFiles | None) -> None:
         await staged.discard()
 
 
-async def job_stopped(ctx: Ctx, archive_id: str, job: CoreJob) -> None:
+def job_stopped(ctx: SyncCtx, archive_id: str, job: CoreJob) -> None:
     """An export or import job ended failed or cancelled (in its handler, cancelled before it
     ran, or its worker died), so the archive does not stay pending or importing. Failed: it says
     why. Cancelled: an export made nothing and goes; an import was rolled back and can start
     again."""
-    row = await ctx.db.get(PortabilityArchive, archive_id)
+    row = ctx.db.get(PortabilityArchive, archive_id)
     if row is None or row.job_id != job.id or row.status not in ("pending", "importing"):
         return
     if job.status != "cancelled":
         row.status = "failed"
         row.error_code = job.error_code or "common.internal"
     elif row.kind == "export":
-        await ctx.db.delete(row)
+        ctx.db.delete(row)
     else:
         row.status = "uploaded"
         row.error_code = None
 
 
 async def discard_import(ctx: Ctx, archive_id: str) -> None:
-    row = await _own_import(ctx, archive_id)
+    row = await ctx.run(_discard_import, archive_id)
+    delete_after_commit(ctx, [row.storage_key])
+
+
+def _discard_import(ctx: SyncCtx, archive_id: str) -> PortabilityArchive:
+    row = _own_import(ctx, archive_id)
     if row.status == "importing":
         raise AppError("portability.import_running", 409)
-    await ctx.db.delete(row)
-    await ctx.db.flush()
-    delete_after_commit(ctx, [row.storage_key])
+    ctx.db.delete(row)
+    ctx.db.flush()
+    return row
 
 
 # --- counts ---------------------------------------------------------------------------------
 
 
-async def data_counts(ctx: Ctx) -> DataCounts:
+def data_counts(ctx: SyncCtx) -> DataCounts:
     """How many rows the user has in every table the adapters cover, exported or not (the user
     data purged with the account), in one query; for the data overview (M13 §7)."""
     every = adapters()
@@ -657,7 +675,7 @@ async def data_counts(ctx: Ctx) -> DataCounts:
         .where(table.c.user_id == ctx.user_id)
         for name, table in ((n, Base.metadata.tables[n]) for a in every for n in a.tables)
     ]
-    rows = (await ctx.db.execute(union_all(*parts))).all() if parts else []
+    rows = ctx.db.execute(union_all(*parts)).all() if parts else []
     return DataCounts(
         tables={name: n for name, n in rows},
         limits={name: cap for a in every for name, cap in a.limits.items()},
@@ -667,7 +685,7 @@ async def data_counts(ctx: Ctx) -> DataCounts:
 # --- account deletion -----------------------------------------------------------------------
 
 
-async def delete_account(ctx: Ctx, inp: AccountDeleteInput) -> JobOut:
+def delete_account(ctx: SyncCtx, inp: AccountDeleteInput) -> JobOut:
     """Locks the account at once (signed out everywhere, tokens revoked, sign-in refused) and
     leaves deleting the data to a job."""
     user = ctx.user
@@ -680,9 +698,9 @@ async def delete_account(ctx: Ctx, inp: AccountDeleteInput) -> JobOut:
     user.deleted_at = ctx.now
     # Free the address at once: signing up again must not wait for (or collide with) the job.
     user.email = f"deleted+{user.id}@invalid"
-    await ctx.run(lambda c: auth.revoke_all_for_user(c.db, user.id, ctx.now))
-    job = await ctx.run(
-        enqueue,
+    auth.revoke_all_for_user(ctx.db, user.id, ctx.now)
+    job = enqueue(
+        ctx,
         "portability.account_delete",
         AccountDeleteJobInput(email=email, locale=user.locale or ctx.locale),
         dedupe_key="portability.account_delete",
@@ -694,11 +712,13 @@ async def delete_account(ctx: Ctx, inp: AccountDeleteInput) -> JobOut:
 async def purge_account(ctx: Ctx) -> None:
     """Every module's purge, dependants first, plus this module's own rows."""
     for adapter in reversed(adapters()):
-        await adapter.purge(ctx)
-    await ctx.db.execute(
-        delete(PortabilityArchive).where(PortabilityArchive.user_id == ctx.user_id)
-    )
-    await ctx.db.flush()
+        await ctx.call(adapter.purge)
+    await ctx.run(_purge_own_rows)
+
+
+def _purge_own_rows(ctx: SyncCtx) -> None:
+    ctx.db.execute(delete(PortabilityArchive).where(PortabilityArchive.user_id == ctx.user_id))
+    ctx.db.flush()
 
 
 async def finish_account_deletion(state: State, user_id: str) -> None:
@@ -731,25 +751,33 @@ async def send_deleted_email(state: State, email: str, locale: str) -> None:
 async def cleanup(ctx: Ctx) -> None:
     """Expired exports and uploads, and deletions whose job never finished."""
     storage = get_storage(ctx)
-    expired = (
-        await ctx.db.scalars(
-            select(PortabilityArchive).where(PortabilityArchive.expires_at <= ctx.now)
-        )
-    ).all()
+    expired = await ctx.run(_expired_archives)
     for row in expired:
         if row.status == "importing":
             continue
         if row.storage_key:
             with contextlib.suppress(Exception):
                 await storage.delete(row.storage_key)
-        await ctx.db.delete(row)
+        await ctx.run(_delete_row, row)
     await ctx.db.commit()
-    stuck = (
-        await ctx.db.scalars(
-            select(AuthUser.id).where(
-                AuthUser.deleted_at.is_not(None), AuthUser.deleted_at <= ctx.now - DELETION_GRACE
-            )
-        )
-    ).all()
+    stuck = await ctx.run(_stuck_deletions)
     for user_id in stuck:
         await finish_account_deletion(ctx.state, user_id)
+
+
+def _expired_archives(ctx: SyncCtx) -> Sequence[PortabilityArchive]:
+    return ctx.db.scalars(
+        select(PortabilityArchive).where(PortabilityArchive.expires_at <= ctx.now)
+    ).all()
+
+
+def _delete_row(ctx: SyncCtx, row: PortabilityArchive) -> None:
+    ctx.db.delete(row)
+
+
+def _stuck_deletions(ctx: SyncCtx) -> Sequence[str]:
+    return ctx.db.scalars(
+        select(AuthUser.id).where(
+            AuthUser.deleted_at.is_not(None), AuthUser.deleted_at <= ctx.now - DELETION_GRACE
+        )
+    ).all()

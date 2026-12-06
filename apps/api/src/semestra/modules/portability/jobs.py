@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.jobs import CoreJob, JobCtx, job_handler, periodic
 from semestra.modules.portability import service
 from semestra.modules.portability.registry import ImportOptions
@@ -14,12 +14,12 @@ from semestra.modules.portability.schemas import (
 )
 
 
-async def _export_stopped(ctx: Ctx, payload: ExportJobInput, job: CoreJob) -> None:
-    await service.job_stopped(ctx, payload.archive_id, job)
+def _export_stopped(ctx: SyncCtx, payload: ExportJobInput, job: CoreJob) -> None:
+    service.job_stopped(ctx, payload.archive_id, job)
 
 
-async def _import_stopped(ctx: Ctx, payload: ImportJobInput, job: CoreJob) -> None:
-    await service.job_stopped(ctx, payload.archive_id, job)
+def _import_stopped(ctx: SyncCtx, payload: ImportJobInput, job: CoreJob) -> None:
+    service.job_stopped(ctx, payload.archive_id, job)
 
 
 @job_handler(

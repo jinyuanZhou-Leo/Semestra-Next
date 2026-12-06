@@ -148,13 +148,13 @@ async def test_every_user_table_has_an_adapter_and_purge_empties_it(
         assert await _count(app, table, user.id) > 0, f"the dataset leaves {table.name} empty"
     # The data overview counts every covered table, and only the user's own rows.
     async with system_ctx(app.state, user.id) as ctx:
-        counts = await service.data_counts(ctx)
+        counts = await ctx.run(service.data_counts)
     assert counts.tables == {t.name: await _count(app, t, user.id) for t in tables}
     assert counts.limits == {"agent_memories": 60}
 
     async with system_ctx(app.state, user.id) as ctx:
         for adapter in reversed(registry.adapters()):
-            await adapter.purge(ctx)
+            await ctx.call(adapter.purge)
         await ctx.db.commit()
     for table in tables:
         assert await _count(app, table, user.id) == 0, table.name
