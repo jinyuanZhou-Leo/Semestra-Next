@@ -265,12 +265,13 @@ def login_as(app: FastAPI, clock: Clock) -> Callable[[AsyncClient, UserHandle], 
         async with app.state.session_factory() as db:
             row = await db.get(AuthUser, user.id)
             assert row is not None
-            ctx_like = _MinimalCtx(db, app, clock)
-            signed_in = await service.create_session(
-                ctx_like,  # pyright: ignore[reportArgumentType]
-                row,
-                "web",
-                service.RequestMeta(ip="127.0.0.1", user_agent="pytest"),
+            signed_in = await db.run_sync(
+                lambda session: service.create_session(
+                    _MinimalCtx(session, app, clock),  # pyright: ignore[reportArgumentType]
+                    row,
+                    "web",
+                    service.RequestMeta(ip="127.0.0.1", user_agent="pytest"),
+                )
             )
             await db.commit()
         client.cookies.set(SESSION_COOKIE, signed_in.token)
@@ -299,11 +300,13 @@ def bearer_for(app: FastAPI, clock: Clock) -> Callable[[UserHandle], Awaitable[d
         async with app.state.session_factory() as db:
             row = await db.get(AuthUser, user.id)
             assert row is not None
-            signed_in = await service.create_session(
-                _MinimalCtx(db, app, clock),  # pyright: ignore[reportArgumentType]
-                row,
-                "native",
-                service.RequestMeta(ip=None, user_agent="pytest-native"),
+            signed_in = await db.run_sync(
+                lambda session: service.create_session(
+                    _MinimalCtx(session, app, clock),  # pyright: ignore[reportArgumentType]
+                    row,
+                    "native",
+                    service.RequestMeta(ip=None, user_agent="pytest-native"),
+                )
             )
             await db.commit()
         token = crypto.issue_access_token(

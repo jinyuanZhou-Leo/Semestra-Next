@@ -148,14 +148,16 @@ async def start_export(ctx: Ctx, include_files: bool) -> ExportOut:
     )
     if running is not None:
         return _export_out(running)
-    await ratelimit.hit(
-        ctx.db,
-        ctx.settings,
-        ctx.now,
-        "portability_export_user",
-        ctx.user_id,
-        limit=ARCHIVES_PER_HOUR,
-        window=timedelta(hours=1),
+    await ctx.run(
+        lambda c: ratelimit.hit(
+            c.db,
+            ctx.settings,
+            ctx.now,
+            "portability_export_user",
+            ctx.user_id,
+            limit=ARCHIVES_PER_HOUR,
+            window=timedelta(hours=1),
+        )
     )
     row = PortabilityArchive(
         user_id=ctx.user_id,
@@ -287,14 +289,16 @@ limit_upload("/me/imports", _upload_limit_error)
 async def upload(ctx: Ctx, file: UploadFile) -> ImportOut:
     """Validates an uploaded backup, keeps it for the import and returns its preview. It
     replaces earlier uploads that were not imported: only the latest one can be started."""
-    await ratelimit.hit(
-        ctx.db,
-        ctx.settings,
-        ctx.now,
-        "portability_upload_user",
-        ctx.user_id,
-        limit=ARCHIVES_PER_HOUR,
-        window=timedelta(hours=1),
+    await ctx.run(
+        lambda c: ratelimit.hit(
+            c.db,
+            ctx.settings,
+            ctx.now,
+            "portability_upload_user",
+            ctx.user_id,
+            limit=ARCHIVES_PER_HOUR,
+            window=timedelta(hours=1),
+        )
     )
     limit = upload_limit(ctx.settings)
     path = await _tempfile(ctx.state)
@@ -671,12 +675,12 @@ async def delete_account(ctx: Ctx, inp: AccountDeleteInput) -> JobOut:
         raise AppError("common.unauthenticated", 401)
     if not inp.acknowledged or not _matches(inp.confirmation, DELETE_ACCOUNT_PHRASES):
         raise AppError("portability.confirmation_mismatch", 400)
-    await auth.require_recent_auth(ctx)
+    auth.require_recent_auth(ctx)
     email = user.email
     user.deleted_at = ctx.now
     # Free the address at once: signing up again must not wait for (or collide with) the job.
     user.email = f"deleted+{user.id}@invalid"
-    await auth.revoke_all_for_user(ctx.db, user.id, ctx.now)
+    await ctx.run(lambda c: auth.revoke_all_for_user(c.db, user.id, ctx.now))
     job = await ctx.run(
         enqueue,
         "portability.account_delete",

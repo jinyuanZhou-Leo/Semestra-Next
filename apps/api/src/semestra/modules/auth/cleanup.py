@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from sqlalchemy import delete, or_, select, update
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.jobs import periodic
 from semestra.modules.auth.models import (
     AuthEmailChallenge,
@@ -25,25 +25,25 @@ ENDED_KEPT = timedelta(days=30)
 
 
 @periodic("auth.cleanup", every=timedelta(hours=6), first_after=timedelta(minutes=5))
-async def cleanup(ctx: Ctx) -> None:
+def cleanup(ctx: SyncCtx) -> None:
     short = ctx.now - SHORT_LIVED
     ended = ctx.now - ENDED_KEPT
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(AuthRateLimit).where(
             AuthRateLimit.window_started_at < short,
             or_(AuthRateLimit.blocked_until.is_(None), AuthRateLimit.blocked_until < ctx.now),
         )
     )
-    await ctx.db.execute(delete(AuthEmailChallenge).where(AuthEmailChallenge.expires_at < short))
-    await ctx.db.execute(
+    ctx.db.execute(delete(AuthEmailChallenge).where(AuthEmailChallenge.expires_at < short))
+    ctx.db.execute(
         delete(AuthUsedWebAuthnChallenge).where(AuthUsedWebAuthnChallenge.expires_at < ctx.now)
     )
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(AuthSession).where(
             or_(AuthSession.expires_at < ended, AuthSession.revoked_at < ended)
         )
     )
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(AuthPersonalAccessToken).where(
             or_(
                 AuthPersonalAccessToken.expires_at < ended,
@@ -52,7 +52,7 @@ async def cleanup(ctx: Ctx) -> None:
         )
     )
     # Apps that stopped refreshing can no longer get in; their connection ends visibly too.
-    await ctx.db.execute(
+    ctx.db.execute(
         update(AuthPersonalAccessToken)
         .where(
             AuthPersonalAccessToken.revoked_at.is_(None),
@@ -66,12 +66,12 @@ async def cleanup(ctx: Ctx) -> None:
         .execution_options(synchronize_session=False)
     )
     # Approvals the app never redeemed, and registered apps that never got a connection.
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(AuthOAuthGrant).where(
             AuthOAuthGrant.token_id.is_(None), AuthOAuthGrant.created_at < short
         )
     )
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(AuthOAuthClient).where(
             AuthOAuthClient.created_at < short,
             AuthOAuthClient.id.not_in(select(AuthOAuthGrant.client_id)),

@@ -5,7 +5,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import Ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx
 from semestra.modules.auth import passkeys, service
 from semestra.modules.auth.schemas import (
     Code,
@@ -26,7 +26,7 @@ from semestra.modules.auth.schemas import (
 HTTP_ONLY = ("http",)
 
 
-def _meta(ctx: Ctx) -> service.RequestMeta:
+def _meta(ctx: AnyCtx) -> service.RequestMeta:
     # Capabilities have no request object; the security-relevant IP is only needed for sign-in.
     return service.RequestMeta(ip=None, user_agent=None)
 
@@ -41,9 +41,9 @@ Do not use to read academic data; use the academics, grading or schedule capabil
     tags=("account",),
     agent_output_fields=("display_name", "email", "locale"),
 )
-async def me_get(ctx: Ctx, inp: NoInput) -> UserOut:
+def me_get(ctx: SyncCtx, inp: NoInput) -> UserOut:
     assert ctx.user is not None
-    return await service.user_out(ctx.db, ctx.user)
+    return service.user_out(ctx.db, ctx.user)
 
 
 class ProfileUpdateInput(BaseModel):
@@ -65,8 +65,8 @@ class ProfileUpdateInput(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def profile_update(ctx: Ctx, inp: ProfileUpdateInput) -> UserOut:
-    return await service.update_profile(
+def profile_update(ctx: SyncCtx, inp: ProfileUpdateInput) -> UserOut:
+    return service.update_profile(
         ctx, inp.display_name, inp.avatar_url, set_avatar="avatar_url" in inp.model_fields_set
     )
 
@@ -104,8 +104,8 @@ class EmailChangeStartInput(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def email_change_start(ctx: Ctx, inp: EmailChangeStartInput) -> EmailStartResult:
-    return await service.change_email_start(ctx, inp.new_email, _meta(ctx))
+def email_change_start(ctx: SyncCtx, inp: EmailChangeStartInput) -> EmailStartResult:
+    return service.change_email_start(ctx, inp.new_email, _meta(ctx))
 
 
 class EmailChangeConfirmInput(BaseModel):
@@ -121,8 +121,8 @@ class EmailChangeConfirmInput(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def email_change_confirm(ctx: Ctx, inp: EmailChangeConfirmInput) -> UserOut:
-    return await service.change_email_confirm(ctx, inp.code)
+def email_change_confirm(ctx: SyncCtx, inp: EmailChangeConfirmInput) -> UserOut:
+    return service.change_email_confirm(ctx, inp.code)
 
 
 class GoogleLinkInput(BaseModel):
@@ -140,7 +140,7 @@ class GoogleLinkInput(BaseModel):
 )
 async def google_link(ctx: Ctx, inp: GoogleLinkInput) -> UserOut:
     claims = await ctx.state.auth_runtime.google.verify(inp.id_token)
-    return await service.link_google(ctx, claims)
+    return await ctx.run(service.link_google, claims)
 
 
 @capability(
@@ -152,8 +152,8 @@ async def google_link(ctx: Ctx, inp: GoogleLinkInput) -> UserOut:
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def google_unlink(ctx: Ctx, inp: NoInput) -> UserOut:
-    return await service.unlink_google(ctx)
+def google_unlink(ctx: SyncCtx, inp: NoInput) -> UserOut:
+    return service.unlink_google(ctx)
 
 
 @capability(
@@ -165,8 +165,8 @@ async def google_unlink(ctx: Ctx, inp: NoInput) -> UserOut:
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def sessions_list(ctx: Ctx, inp: NoInput) -> SessionList:
-    return SessionList(items=await service.list_sessions(ctx))
+def sessions_list(ctx: SyncCtx, inp: NoInput) -> SessionList:
+    return SessionList(items=service.list_sessions(ctx))
 
 
 class SessionRevokeInput(BaseModel):
@@ -186,8 +186,8 @@ class Revoked(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def sessions_revoke(ctx: Ctx, inp: SessionRevokeInput) -> Revoked:
-    await service.revoke_session(ctx, inp.session_id)
+def sessions_revoke(ctx: SyncCtx, inp: SessionRevokeInput) -> Revoked:
+    service.revoke_session(ctx, inp.session_id)
     return Revoked()
 
 
@@ -200,8 +200,8 @@ async def sessions_revoke(ctx: Ctx, inp: SessionRevokeInput) -> Revoked:
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def sessions_revoke_others(ctx: Ctx, inp: NoInput) -> Revoked:
-    await service.revoke_other_sessions(ctx)
+def sessions_revoke_others(ctx: SyncCtx, inp: NoInput) -> Revoked:
+    service.revoke_other_sessions(ctx)
     return Revoked()
 
 
@@ -214,8 +214,8 @@ async def sessions_revoke_others(ctx: Ctx, inp: NoInput) -> Revoked:
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def tokens_list(ctx: Ctx, inp: NoInput) -> TokenList:
-    return TokenList(items=await service.list_tokens(ctx))
+def tokens_list(ctx: SyncCtx, inp: NoInput) -> TokenList:
+    return TokenList(items=service.list_tokens(ctx))
 
 
 class TokenCreateInput(BaseModel):
@@ -239,8 +239,8 @@ class TokenCreateInput(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def tokens_create(ctx: Ctx, inp: TokenCreateInput) -> TokenCreated:
-    return await service.create_token(ctx, inp.name.strip(), inp.scopes, inp.expires_in_days)
+def tokens_create(ctx: SyncCtx, inp: TokenCreateInput) -> TokenCreated:
+    return service.create_token(ctx, inp.name.strip(), inp.scopes, inp.expires_in_days)
 
 
 class TokenRevokeInput(BaseModel):
@@ -256,8 +256,8 @@ class TokenRevokeInput(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def tokens_revoke(ctx: Ctx, inp: TokenRevokeInput) -> Revoked:
-    await service.revoke_token(ctx, inp.id)
+def tokens_revoke(ctx: SyncCtx, inp: TokenRevokeInput) -> Revoked:
+    service.revoke_token(ctx, inp.id)
     return Revoked()
 
 
@@ -285,11 +285,11 @@ class ReauthStatus(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def reauth_status(ctx: Ctx, inp: NoInput) -> ReauthStatus:
+def reauth_status(ctx: SyncCtx, inp: NoInput) -> ReauthStatus:
     return ReauthStatus(remaining_seconds=service.reauth_remaining(ctx))
 
 
-def _verified(ctx: Ctx) -> ReauthStatus:
+def _verified(ctx: AnyCtx) -> ReauthStatus:
     # The check just stamped the session; the window starts now.
     return ReauthStatus(remaining_seconds=int(service.REAUTH_WINDOW.total_seconds()))
 
@@ -321,8 +321,8 @@ async def reauth_password(ctx: Ctx, inp: ReauthPasswordInput) -> ReauthStatus:
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def reauth_email_start(ctx: Ctx, inp: NoInput) -> EmailStartResult:
-    return await service.reauth_email_start(ctx)
+def reauth_email_start(ctx: SyncCtx, inp: NoInput) -> EmailStartResult:
+    return service.reauth_email_start(ctx)
 
 
 class ReauthEmailVerifyInput(BaseModel):
@@ -338,8 +338,8 @@ class ReauthEmailVerifyInput(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def reauth_email_verify(ctx: Ctx, inp: ReauthEmailVerifyInput) -> ReauthStatus:
-    await service.reauth_email_verify(ctx, inp.code)
+def reauth_email_verify(ctx: SyncCtx, inp: ReauthEmailVerifyInput) -> ReauthStatus:
+    service.reauth_email_verify(ctx, inp.code)
     return _verified(ctx)
 
 
@@ -354,7 +354,7 @@ async def reauth_email_verify(ctx: Ctx, inp: ReauthEmailVerifyInput) -> ReauthSt
 )
 async def reauth_google(ctx: Ctx, inp: GoogleLinkInput) -> ReauthStatus:
     claims = await ctx.state.auth_runtime.google.verify(inp.id_token)
-    await service.reauth_with_google(ctx, claims)
+    await ctx.run(service.reauth_with_google, claims)
     return _verified(ctx)
 
 
@@ -373,8 +373,8 @@ class ReauthPasskeyInput(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def reauth_passkey_options(ctx: Ctx, inp: NoInput) -> WebAuthnOptions:
-    return await passkeys.reauth_options(ctx)
+def reauth_passkey_options(ctx: SyncCtx, inp: NoInput) -> WebAuthnOptions:
+    return passkeys.reauth_options(ctx)
 
 
 @capability(
@@ -386,8 +386,8 @@ async def reauth_passkey_options(ctx: Ctx, inp: NoInput) -> WebAuthnOptions:
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def reauth_passkey(ctx: Ctx, inp: ReauthPasskeyInput) -> ReauthStatus:
-    await passkeys.reauth(ctx, inp.credential)
+def reauth_passkey(ctx: SyncCtx, inp: ReauthPasskeyInput) -> ReauthStatus:
+    passkeys.reauth(ctx, inp.credential)
     return _verified(ctx)
 
 
@@ -400,8 +400,8 @@ async def reauth_passkey(ctx: Ctx, inp: ReauthPasskeyInput) -> ReauthStatus:
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def passkey_list(ctx: Ctx, inp: NoInput) -> PasskeyList:
-    return await passkeys.list_passkeys(ctx)
+def passkey_list(ctx: SyncCtx, inp: NoInput) -> PasskeyList:
+    return passkeys.list_passkeys(ctx)
 
 
 @capability(
@@ -414,8 +414,8 @@ async def passkey_list(ctx: Ctx, inp: NoInput) -> PasskeyList:
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def passkey_register_options(ctx: Ctx, inp: NoInput) -> WebAuthnOptions:
-    return await passkeys.register_options(ctx)
+def passkey_register_options(ctx: SyncCtx, inp: NoInput) -> WebAuthnOptions:
+    return passkeys.register_options(ctx)
 
 
 class PasskeyRegisterInput(BaseModel):
@@ -439,8 +439,8 @@ class PasskeyRegisterInput(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def passkey_register(ctx: Ctx, inp: PasskeyRegisterInput) -> PasskeyOut:
-    return await passkeys.register(ctx, inp.credential, inp.device)
+def passkey_register(ctx: SyncCtx, inp: PasskeyRegisterInput) -> PasskeyOut:
+    return passkeys.register(ctx, inp.credential, inp.device)
 
 
 class PasskeyRenameInput(BaseModel):
@@ -457,8 +457,8 @@ class PasskeyRenameInput(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def passkey_rename(ctx: Ctx, inp: PasskeyRenameInput) -> PasskeyOut:
-    return await passkeys.rename(ctx, inp.passkey_id, inp.name)
+def passkey_rename(ctx: SyncCtx, inp: PasskeyRenameInput) -> PasskeyOut:
+    return passkeys.rename(ctx, inp.passkey_id, inp.name)
 
 
 class PasskeyDeleteInput(BaseModel):
@@ -474,6 +474,6 @@ class PasskeyDeleteInput(BaseModel):
     expose=HTTP_ONLY,
     tags=("account",),
 )
-async def passkey_delete(ctx: Ctx, inp: PasskeyDeleteInput) -> Revoked:
-    await passkeys.delete_passkey(ctx, inp.passkey_id)
+def passkey_delete(ctx: SyncCtx, inp: PasskeyDeleteInput) -> Revoked:
+    passkeys.delete_passkey(ctx, inp.passkey_id)
     return Revoked()

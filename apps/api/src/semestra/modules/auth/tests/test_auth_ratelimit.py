@@ -14,8 +14,14 @@ from semestra.testing import Clock
 
 async def _hit(app: FastAPI, clock: Clock, limit: int = 100) -> None:
     async with app.state.session_factory() as db:
-        await ratelimit.hit(
-            db, app.state.settings, clock.now, "t", "k", limit=limit, window=timedelta(hours=1)
+        await db.run_sync(
+            ratelimit.hit,
+            app.state.settings,
+            clock.now,
+            "t",
+            "k",
+            limit=limit,
+            window=timedelta(hours=1),
         )
 
 

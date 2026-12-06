@@ -44,7 +44,7 @@ class McpTokenPolicy:
     ) -> Any:
         token_id = ctx.auth.token_id if ctx.auth is not None else None
         assert token_id is not None
-        client = await auth_service.token_name(ctx, token_id) or ""
+        client = await ctx.run(auth_service.token_name, token_id) or ""
         target = await _target(ctx, cap, inp.model_dump(mode="json"))
         out = await run()
         own = display.named(out.model_dump(mode="json") if isinstance(out, BaseModel) else out)
