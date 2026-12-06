@@ -649,20 +649,16 @@ test('Sem opens beside the file, gives way to search results, and is open for th
   const dialog = await openPreview()
   const ask = within(dialog).getByRole('button', { name: 'Ask Sem about this file' })
   await userEvent.click(ask)
-  const sem = await within(dialog).findByRole('region', { name: 'Sem' }, { timeout: 5000 })
+  const sem = await within(dialog).findByRole('region', { name: 'Sem' })
   expect(ask).toHaveAttribute('aria-pressed', 'true')
   // Opened by the user just now: the caret is in its input.
-  const first = await within(sem).findByRole('textbox', { name: 'Message' }, { timeout: 5000 })
+  const first = await within(sem).findByRole('textbox', { name: 'Message' })
   await waitFor(() => expect(first).toHaveFocus())
 
   // Search results take the right side while there is a search; Sem stays, only hidden.
   const search = within(dialog).getByRole('searchbox', { name: 'Search this file' })
   await userEvent.type(search, 'midterm')
-  // The search waits for typing to stop, then renders beside Sem's conversation: on a busy
-  // runner that takes longer than findBy's default second.
-  expect(
-    await within(dialog).findByRole('button', { name: /^Grading\s*p\. 3/ }, { timeout: 5000 }),
-  ).toBeVisible()
+  expect(await within(dialog).findByRole('button', { name: /^Grading\s*p\. 3/ })).toBeVisible()
   expect(sem).not.toBeVisible()
   await userEvent.clear(search)
   await waitFor(() => expect(sem).toBeVisible())
@@ -687,9 +683,7 @@ test('Sem waits until a file has been read, and says why', async () => {
   expect(ask).toHaveAttribute('aria-disabled', 'true')
   await userEvent.hover(ask)
   expect(
-    await screen.findByText('Sem can answer about this file once it has been read', undefined, {
-      timeout: 3000,
-    }),
+    await screen.findByText('Sem can answer about this file once it has been read'),
   ).toBeInTheDocument()
 })
 

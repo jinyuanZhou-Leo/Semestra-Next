@@ -136,7 +136,7 @@ test('an older tab never moves the seen version back', async () => {
 test('shows the dialog with confetti, and closing it remembers the version', async () => {
   const state = backend({ 'release.last_seen': '1.1.0', 'onboarding.tour_done': true })
   renderWithRouter(<WhatsNew version="1.2.0" />)
-  const dialog = await screen.findByRole('dialog', {}, { timeout: 3000 })
+  const dialog = await screen.findByRole('dialog')
   expect(dialog).toHaveTextContent("What's new in Semestra 1.2")
   // Grouped "New" before "Fixed", whatever the order in the file.
   const headings = [...dialog.querySelectorAll('section[aria-label]')].map((section) =>

@@ -1,6 +1,12 @@
 import '@testing-library/jest-dom/vitest'
+import { configure } from '@testing-library/react'
 import { vi } from 'vitest'
 import { FakeEventSource } from './test-event-source'
+
+// How long `findBy…` and `waitFor` wait. The default second is too short when a CI runner's
+// cores are shared by several test files, each loading lazy pages and dialogs for the first
+// time; a test that passes is not slower for it. Tests don't set their own.
+configure({ asyncUtilTimeout: 5000 })
 
 // jsdom gaps used by input-otp and Base UI.
 Element.prototype.getAnimations ??= () => []

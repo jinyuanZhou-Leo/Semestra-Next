@@ -128,9 +128,7 @@ test('connecting a client creates a token named after it and fills it into the c
   // It says connected once the client has used the token.
   expect(screen.getByText('Waiting for Claude Code to connect…')).toBeInTheDocument()
   items[0] = { ...token, last_used_at: '2026-11-08T00:01:00Z' }
-  expect(
-    await screen.findByText('Claude Code is connected', undefined, { timeout: 5000 }),
-  ).toBeInTheDocument()
+  expect(await screen.findByText('Claude Code is connected', undefined)).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Done' }))
   await waitFor(() => expect(screen.queryByText(/spat_SECRET/)).not.toBeInTheDocument())
   expect(await screen.findByText('Claude Code')).toBeInTheDocument() // listed by its prefix only
@@ -265,9 +263,7 @@ test('an app that signs in gets the address and its steps, and shows once it has
   expect(within(dialog).getByText('Waiting for ChatGPT to connect…')).toBeInTheDocument()
   // Signing in on the consent page adds a connection.
   items.push({ ...token, id: 't2', kind: 'oauth', app: 'chatgpt', name: 'ChatGPT', prefix: null })
-  expect(
-    await within(dialog).findByText('ChatGPT is connected', undefined, { timeout: 5000 }),
-  ).toBeInTheDocument()
+  expect(await within(dialog).findByText('ChatGPT is connected', undefined)).toBeInTheDocument()
 })
 
 test('an app that signed in is listed as such and disconnected after confirming', async () => {

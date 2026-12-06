@@ -95,9 +95,6 @@ vi.mock('modern-screenshot', () => ({
   },
 }))
 
-// The first test loads the calendar page and FullCalendar's plugins lazily, which is slow in CI.
-vi.setConfig({ testTimeout: 20_000 })
-
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
   server.resetHandlers()
@@ -518,16 +515,14 @@ test('hiding a course in the filters hides its classes and is remembered per ter
   await waitFor(() =>
     expect(screen.queryByText('APS105H1', { selector: '[data-testid=calendar] li' })).toBeNull(),
   )
-  await waitFor(
-    () =>
-      expect(log.requests).toContainEqual({
-        method: 'PUT',
-        path: '/me/ui-state/calendar.filters.t2',
-        body: {
-          value: { sources: {}, hiddenCourses: ['c1'], hiddenTypes: [], showCancelled: null },
-        },
-      }),
-    { timeout: 2000 },
+  await waitFor(() =>
+    expect(log.requests).toContainEqual({
+      method: 'PUT',
+      path: '/me/ui-state/calendar.filters.t2',
+      body: {
+        value: { sources: {}, hiddenCourses: ['c1'], hiddenTypes: [], showCancelled: null },
+      },
+    }),
   )
 })
 

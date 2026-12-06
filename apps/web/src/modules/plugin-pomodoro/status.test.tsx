@@ -152,5 +152,5 @@ test('a session whose record fails on the server is tried again', async () => {
       runStartedAt: startedAt,
     },
   })
-  await waitFor(() => expect(attempts).toBe(2), { timeout: 4000 })
+  await waitFor(() => expect(attempts).toBe(2))
 })

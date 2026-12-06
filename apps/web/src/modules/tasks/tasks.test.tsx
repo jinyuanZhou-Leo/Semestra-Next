@@ -757,8 +757,15 @@ test('Enter opens the selected task, but a focused button keeps Enter for itself
   expect(await screen.findByRole('menuitem', { name: 'Edit details' })).toBeTruthy()
   expect(screen.queryByRole('dialog', { name: 'Details' })).toBeNull()
   await userEvent.keyboard('{Escape}')
+  // The menu gives focus back to its button once it has closed; blurring before that would
+  // leave the button focused again.
+  const more = screen.getByRole('button', { name: 'More actions for Read chapter 3' })
+  await waitFor(() => {
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(more)
+  })
   // Nothing focused: Enter opens the selected task.
-  ;(document.activeElement as HTMLElement | null)?.blur()
+  more.blur()
   await userEvent.keyboard('{Enter}')
   expect(await screen.findByRole('dialog', { name: 'Details' })).toBeTruthy()
 })
