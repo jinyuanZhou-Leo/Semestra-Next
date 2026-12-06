@@ -361,8 +361,8 @@ class Store:
             repeat_changed = not fields.completed and repeat != tasks.repeat_out(task.repeat_rule)
         elif fields.due_date is not None and due != (task.due_date, task.due_time):
             # The assessment's deadline is the task's due date (auto.py brings the task along).
-            await grading.update_assessment(
-                self.ctx,
+            await self.ctx.run(
+                grading.update_assessment,
                 AssessmentUpdateInput.model_validate(
                     {
                         "assessment_id": task.assessment_id,
