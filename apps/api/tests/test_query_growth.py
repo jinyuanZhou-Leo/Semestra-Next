@@ -55,7 +55,7 @@ class Counter:
     def __init__(self, app: FastAPI) -> None:
         self.on = False
         self.n = 0
-        event.listen(app.state.engine.sync_engine, "before_cursor_execute", self._count)
+        event.listen(app.state.engine, "before_cursor_execute", self._count)
 
     def _count(self, *_: Any) -> None:
         if self.on:

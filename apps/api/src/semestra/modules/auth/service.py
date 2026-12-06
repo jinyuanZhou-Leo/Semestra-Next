@@ -11,7 +11,7 @@ from sqlalchemy import exists, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from semestra.core.context import AnyCtx, Ctx, SyncCtx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, own_session
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
@@ -197,19 +197,22 @@ def _send_later(
         idempotency_key=challenge_id,
         tags=(("category", category), ("purpose", template)),
     )
-    session_factory = ctx.state.session_factory
+    state = ctx.state
 
     async def deliver() -> None:
         try:
             message_id = await runtime.mailer.send(message)
             if challenge_id is not None and message_id:
-                async with session_factory() as db:
-                    await db.execute(
+
+                def note(db: Session) -> None:
+                    db.execute(
                         update(AuthEmailChallenge)
                         .where(AuthEmailChallenge.id == challenge_id)
                         .values(provider_message_id=message_id)
                     )
-                    await db.commit()
+                    db.commit()
+
+                await own_session(state, note)
         except Exception:
             log.exception("email_send_failed", template=template)
 

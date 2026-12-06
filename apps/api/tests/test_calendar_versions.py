@@ -15,7 +15,7 @@ from httpx import AsyncClient
 from sqlalchemy import event, text
 from sqlalchemy.dialects import sqlite
 
-from semestra.core.context import system_ctx
+from semestra.core.context import SyncCtx, system_ctx
 from semestra.modules.academics import service as academics
 from semestra.modules.lms.models import LmsCalendarEvent, LmsConnection, LmsCourseLink
 from semestra.modules.schedule.calendar import OccurrenceQuery, sources
@@ -91,6 +91,11 @@ async def _seed(client: AsyncClient) -> tuple[str, str]:
     return pid, course["id"]
 
 
+def _triggers(ctx: SyncCtx, table: str) -> list[str]:
+    sql = "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = :t"
+    return list(ctx.db.execute(text(sql), {"t": table}).scalars())
+
+
 async def test_every_source_version_covers_the_tables_it_reads(
     app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: Any
 ):
@@ -100,7 +105,7 @@ async def test_every_source_version_covers_the_tables_it_reads(
     async with system_ctx(app.state, user.id) as ctx:
         connection = LmsConnection(user_id=user.id, provider="canvas", display_name="Canvas")
         ctx.db.add(connection)
-        await ctx.db.flush()
+        await ctx.run(lambda c: c.db.flush())
         link = LmsCourseLink(
             user_id=user.id,
             course_id=course_id,
@@ -109,14 +114,14 @@ async def test_every_source_version_covers_the_tables_it_reads(
             external_course_id="101",
         )
         ctx.db.add(link)
-        await ctx.db.flush()
+        await ctx.run(lambda c: c.db.flush())
         when = datetime(2026, 2, 6, 15, tzinfo=UTC)
         ctx.db.add(
             LmsCalendarEvent(
                 user_id=user.id, link_id=link.id, external_id="e1", title="Review", start_at=when
             )
         )
-        await ctx.db.commit()
+        await ctx.commit()
 
     async with system_ctx(app.state, user.id) as ctx:
         frame = await ctx.run(academics.load_frame, pid)
@@ -140,11 +145,11 @@ async def test_every_source_version_covers_the_tables_it_reads(
             version = sources.version_of(name)
             assert fn is not None
             assert version is not None
-            event.listen(app.state.engine.sync_engine, "before_cursor_execute", record)
+            event.listen(app.state.engine, "before_cursor_execute", record)
             try:
                 found = await ctx.call(fn, q, frame)
             finally:
-                event.remove(app.state.engine.sync_engine, "before_cursor_execute", record)
+                event.remove(app.state.engine, "before_cursor_execute", record)
             assert found, f"{name} returned nothing: seed a row it shows"
             read = {t for s in statements for t in _TABLE.findall(s)}
             stamped: set[str] = set()
@@ -159,14 +164,7 @@ async def test_every_source_version_covers_the_tables_it_reads(
             # A stamp sees a table's changes through its change-count triggers (core/changes.py):
             # without them, or after a migration rebuilt the table, the count stays put.
             for table in stamped:
-                triggers = (
-                    await ctx.db.execute(
-                        text(
-                            "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = :t"
-                        ),
-                        {"t": table},
-                    )
-                ).scalars()
+                triggers = await ctx.run(_triggers, table)
                 counted = {
                     op
                     for sql in triggers

@@ -6,14 +6,14 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 
-from semestra.core.context import Ctx, system_ctx
+from semestra.core.context import SyncCtx, system_ctx
 from semestra.core.errors import AppError
 from semestra.core.storage import LocalStorage, remaining_quota, storage_usage_provider, user_key
 from semestra.testing import MakeUser
 
 
 @storage_usage_provider("test")
-async def _usage(ctx: Ctx) -> int:
+def _usage(ctx: SyncCtx) -> int:
     return 1000
 
 
@@ -74,6 +74,6 @@ async def test_usage_sums_module_providers(
 async def test_remaining_quota(app: FastAPI, make_user: MakeUser):
     user = await make_user()
     async with system_ctx(app.state, user.id) as ctx:
-        assert await remaining_quota(ctx) == 52_428_800 - 1000
+        assert await ctx.run(remaining_quota) == 52_428_800 - 1000
         app.state.settings.user_storage_quota_bytes = 0  # self-hosting: unlimited
-        assert await remaining_quota(ctx) is None
+        assert await ctx.run(remaining_quota) is None

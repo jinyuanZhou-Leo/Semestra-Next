@@ -115,7 +115,7 @@ async def claim(state: State, user_id: str, session_id: str, decisions: Sequence
         scope = service.scope_ref(session)
         for row in rows:
             if row.status == "expired":
-                await ctx.db.commit()
+                await ctx.commit()
             service.check_pending(row)
         cap_by_id = {r.id: _capability(r) for r in rows}
         for d, row in zip(decisions, rows, strict=True):
@@ -131,7 +131,7 @@ async def claim(state: State, user_id: str, session_id: str, decisions: Sequence
                     )
                 edited_preview[row.id] = await make_preview(ctx, cap, d.args)  # validates
         await ctx.run(_take, decisions, rows)
-        await ctx.db.commit()
+        await ctx.commit()
     return Claimed(decisions, rows, cap_by_id, edited_preview, scope, {r.message_id for r in rows})
 
 
@@ -210,13 +210,13 @@ async def run(
         if d.remember and cap is not None and cap.effect == "write" and result.ok:
             async with agent_ctx(state, user_id, scope=None) as ctx:
                 await ctx.run(service.remember_auto_approve, cap.name)
-                await ctx.db.commit()
+                await ctx.commit()
 
     async with agent_ctx(state, user_id, scope=None) as ctx:
         out, still_pending = await ctx.run(
             _results, session_id, results, cap_by_id, message_ids, out
         )
-        await ctx.db.commit()
+        await ctx.commit()
     return out, not still_pending
 
 
@@ -296,7 +296,7 @@ async def _record(
 
     async with agent_ctx(state, user_id, scope=None) as ctx:
         await ctx.run(write)
-        await ctx.db.commit()
+        await ctx.commit()
 
 
 async def continue_turn(state: State, user_id: str, session_id: str) -> None:
@@ -313,4 +313,4 @@ async def continue_turn(state: State, user_id: str, session_id: str) -> None:
 
     async with agent_ctx(state, user_id, scope=None) as ctx:
         await ctx.run(write)
-        await ctx.db.commit()
+        await ctx.commit()

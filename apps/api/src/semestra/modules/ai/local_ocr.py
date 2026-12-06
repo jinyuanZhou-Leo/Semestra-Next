@@ -24,7 +24,7 @@ import anyio
 import structlog
 
 from semestra.core.config import Settings
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.ai import local_download
 from semestra.modules.ai.local_download import Download, Progress
 from semestra.modules.ai.models import AiModelAssignment
@@ -72,9 +72,9 @@ def choice(settings: Settings, config: AiConfig) -> str | None:
     return row.model if row.model in MODELS else default_model(settings)
 
 
-async def picked(ctx: Ctx) -> bool:
+def picked(ctx: SyncCtx) -> bool:
     """Whether the user chose a local model for OCR themselves, rather than leaving it on Auto."""
-    row = await ctx.db.get(AiModelAssignment, (ctx.user_id, "ocr"))
+    row = ctx.db.get(AiModelAssignment, (ctx.user_id, "ocr"))
     return row is not None and row.provider_id is None and row.model is not None
 
 

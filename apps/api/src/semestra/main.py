@@ -3,6 +3,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Literal
 
+import anyio
+import anyio.to_thread
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -13,7 +15,8 @@ from semestra.core import events, jobs, openapi_models, storage
 from semestra.core.backup import backup_loop
 from semestra.core.capability import mount_http
 from semestra.core.config import Settings, get_settings
-from semestra.core.db import make_engine, make_sessionmaker, utcnow
+from semestra.core.context import own_session
+from semestra.core.db import DB_THREADS, make_engine, make_sessionmaker, utcnow
 from semestra.core.errors import AppError, ErrorResponse, install_error_handlers
 from semestra.core.http import close_shared_transports
 from semestra.core.logging import configure_logging
@@ -50,6 +53,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = make_engine(settings)
         app.state.engine = engine
         app.state.session_factory = make_sessionmaker(engine)
+        # Database code runs in these threads, one per connection (`core.context.db_thread`).
+        app.state.db_threads = anyio.CapacityLimiter(DB_THREADS)
         runner = jobs.JobRunner(
             app.state,
             settings.job_concurrency,
@@ -77,7 +82,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if (ai := getattr(app.state, "ai", None)) is not None:
             await ai.drain()
         await close_shared_transports()
-        await engine.dispose()
+        await anyio.to_thread.run_sync(engine.dispose)
 
     # No Swagger UI or ReDoc: /docs belongs to the docs site on the same origin, which has the API
     # reference. The schema stays at /openapi.json.
@@ -114,8 +119,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tags=["system"],
     )
     async def readyz(request: Request) -> Ready:  # pyright: ignore[reportUnusedFunction]
-        async with request.app.state.session_factory() as session:
-            await session.execute(text("SELECT 1"))
+        await own_session(request.app.state, lambda db: db.execute(text("SELECT 1")))
         runner: jobs.JobRunner = request.app.state.jobs
         if settings.jobs_autostart and not runner.running:
             raise AppError("common.unavailable", 503, component="worker")

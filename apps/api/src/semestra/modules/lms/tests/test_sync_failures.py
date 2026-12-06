@@ -109,20 +109,28 @@ class Seen:
 async def _seen(app: FastAPI, api: Api) -> Seen:
     user_id = (await api.call("GET", "/account/me"))["id"]
     async with system_ctx(app.state, user_id) as ctx:
-        link = await ctx.db.scalar(select(LmsCourseLink))
+        link = await ctx.run(lambda c: c.db.scalar(select(LmsCourseLink)))
         assert link is not None
         return Seen(
             {
                 r.external_id: r.assignment.get("name", "")
-                for r in await ctx.db.scalars(
-                    select(LmsAssignment).where(LmsAssignment.link_id == link.id)
+                for r in await ctx.run(
+                    lambda c: c.db.scalars(
+                        select(LmsAssignment).where(LmsAssignment.link_id == link.id)
+                    ).all()
                 )
             },
-            {r.external_id: r.title for r in await ctx.db.scalars(select(LmsAnnouncement))},
-            {r.external_id: r.title for r in await ctx.db.scalars(select(LmsCalendarEvent))},
+            {
+                r.external_id: r.title
+                for r in await ctx.run(lambda c: c.db.scalars(select(LmsAnnouncement)).all())
+            },
+            {
+                r.external_id: r.title
+                for r in await ctx.run(lambda c: c.db.scalars(select(LmsCalendarEvent)).all())
+            },
             {
                 f"{r.kind}:{r.external_id}": r.state
-                for r in await ctx.db.scalars(select(LmsMaterial))
+                for r in await ctx.run(lambda c: c.db.scalars(select(LmsMaterial)).all())
             },
             link,
         )

@@ -76,10 +76,10 @@ def choices_for(field: str) -> Choices | None:
 def owned_names(model: type[Any], name: Callable[[Any], str | None]) -> Resolver:
     """Names of the user's own rows of `model`, read in one query."""
 
-    async def resolve(ctx: Ctx, ids: list[str], args: dict[str, Any]) -> dict[str, str]:
+    def resolve(ctx: SyncCtx, ids: list[str], args: dict[str, Any]) -> dict[str, str]:
         if not ids:
             return {}
-        rows = await ctx.db.scalars(
+        rows = ctx.db.scalars(
             select(model).where(model.id.in_(set(ids)), model.user_id == ctx.user_id)
         )
         return {row.id: label for row in rows if (label := name(row))}
@@ -90,8 +90,8 @@ def owned_names(model: type[Any], name: Callable[[Any], str | None]) -> Resolver
 def owned_row(model: type[Any]) -> Loader:
     """The user's own row of `model` by id."""
 
-    async def load(ctx: Ctx, id_: str) -> Any:
-        row = await ctx.db.get(model, id_)
+    def load(ctx: SyncCtx, id_: str) -> Any:
+        row = ctx.db.get(model, id_)
         return row if row is not None and row.user_id == ctx.user_id else None
 
     return load

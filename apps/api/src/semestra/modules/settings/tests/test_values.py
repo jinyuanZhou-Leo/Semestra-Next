@@ -12,7 +12,7 @@ from semestra.core.capability import registry
 from semestra.core.context import SyncCtx, run_as_system
 from semestra.core.events import Event, events
 from semestra.modules.settings.models import SettingsValue
-from semestra.testing import MakeUser, UserHandle, collect_events
+from semestra.testing import MakeUser, UserHandle, collect_events, direct_session
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 NS = "/me/settings/demo_calendar"
@@ -153,8 +153,8 @@ async def test_reset_only_removes_the_given_key(
     assert body["sources"]["start_hour"] == "term"
     assert body["sources"]["default_view"] == "default"
     await client.delete(f"{NS}/keys/start_hour", params={"scope_type": "term", "scope_id": "T1"})
-    async with app.state.session_factory() as db:
-        assert (await db.scalars(select(SettingsValue))).all() == []
+    with direct_session(app) as db:
+        assert (db.scalars(select(SettingsValue))).all() == []
 
 
 async def test_invalid_values_are_rejected(
@@ -251,7 +251,7 @@ async def test_stale_stored_data_falls_back_to_defaults(
     app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs
 ):
     user = await signed_in(client, make_user, login_as)
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         db.add(
             SettingsValue(
                 user_id=user.id,
@@ -262,7 +262,7 @@ async def test_stale_stored_data_falls_back_to_defaults(
                 data={"removed_field": 1, "default_view": "agenda", "start_hour": 7},
             )
         )
-        await db.commit()
+        db.commit()
     body = await get(client)
     assert body["values"] == {"default_view": "week", "show_weekends": True, "start_hour": 7}
     assert body["sources"]["default_view"] == "default"
@@ -318,8 +318,8 @@ async def test_scope_deletion_and_plugin_purge_remove_values(
     )
 
     async def rows() -> set[tuple[str, str, str]]:
-        async with app.state.session_factory() as db:
-            found = (await db.scalars(select(SettingsValue))).all()
+        with direct_session(app) as db:
+            found = (db.scalars(select(SettingsValue))).all()
             return {(r.namespace, r.scope_type, r.scope_id) for r in found}
 
     assert len(await rows()) == 4

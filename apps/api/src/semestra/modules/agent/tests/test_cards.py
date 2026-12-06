@@ -311,7 +311,7 @@ async def test_adding_a_term_keeps_the_others_and_shows_them_on_its_card(agent: 
         ctx.actor = "agent"
         args = {"course_id": course["id"], "term_ids": [winter]}
         await registry.invoke(ctx, "academics.course.add_terms", args, surface="agent")
-        await ctx.db.commit()
+        await ctx.commit()
     assert (await agent.call("GET", f"/courses/{course['id']}"))["term_ids"] == [fall, winter]
 
 

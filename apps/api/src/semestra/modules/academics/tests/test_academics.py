@@ -9,13 +9,13 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 
 from semestra.core.capability import registry
-from semestra.core.context import Ctx, system_ctx
+from semestra.core.context import Ctx, SyncCtx, system_ctx
 from semestra.core.errors import AppError
 from semestra.core.events import Event, events
 from semestra.modules.academics import service
 from semestra.modules.settings import ScopeChain
 from semestra.modules.settings.registry import resolve_scope, resolve_scopes
-from semestra.testing import MakeUser, UserHandle, collect_events
+from semestra.testing import MakeUser, UserHandle, collect_events, direct_session
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 
@@ -300,7 +300,7 @@ async def test_deleting_a_term_keeps_year_long_courses(api: Api, app: FastAPI):
     deleting: list[str] = []
 
     @events.subscribe("academics.course.deleting", in_transaction=True)
-    async def _grab(ctx: Ctx, event: Event) -> None:  # pyright: ignore[reportUnusedFunction]
+    def _grab(ctx: SyncCtx, event: Event) -> None:  # pyright: ignore[reportUnusedFunction]
         deleting.extend(event.data["course_ids"])
 
     try:
@@ -331,7 +331,7 @@ async def test_deleting_a_program_announces_every_term_and_course(api: Api, app:
     course = await api.course(program["id"], [fall["id"], winter["id"]])
     in_tx: list[str] = []
 
-    async def _grab(ctx: Ctx, event: Event) -> None:
+    def _grab(ctx: SyncCtx, event: Event) -> None:
         in_tx.append(event.type)
 
     for kind in ("course", "term", "program"):
@@ -372,7 +372,7 @@ async def test_a_failing_cleanup_rolls_the_deletion_back(api: Api):
     course = await api.course(program["id"], [fall["id"]])
 
     @events.subscribe("academics.course.deleting", in_transaction=True)
-    async def _fail(ctx: Ctx, event: Event) -> None:  # pyright: ignore[reportUnusedFunction]
+    def _fail(ctx: SyncCtx, event: Event) -> None:  # pyright: ignore[reportUnusedFunction]
         raise RuntimeError("cleanup failed")
 
     try:
@@ -525,10 +525,10 @@ async def test_scope_resolver_for_settings(api: Api, app: FastAPI):
 async def make_other(app: FastAPI) -> Ctx:
     from semestra.modules.auth.models import AuthUser
 
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         other = AuthUser(email="other@example.com", display_name="Other")
         db.add(other)
-        await db.commit()
+        db.commit()
     async with system_ctx(app.state, other.id) as ctx:
         return ctx
 

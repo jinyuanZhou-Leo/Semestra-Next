@@ -186,7 +186,7 @@ async def events_stream(
 ) -> EventSourceResponse:
     user_id = ctx.user_id
     # Release the database connection; the stream can stay open for minutes.
-    await ctx.db.close()
+    await ctx.close()
     broadcaster: Broadcaster = request.app.state.realtime
     return EventSourceResponse(
         stream(broadcaster, user_id, STREAM_MAX_SECONDS, last_event_id), ping=PING_SECONDS

@@ -17,7 +17,7 @@ def test_urgent_becomes_high(tmp_path: Path):
     path = tmp_path / "m.db"
     cfg = Config(str(API_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
-    cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
+    cfg.attributes["database_url"] = f"sqlite:///{path}"
     command.upgrade(cfg, "0098")
     db = sqlite3.connect(path)  # foreign keys are off: only the rows read are needed
     for tid, priority in (("u", "urgent"), ("h", "high"), ("l", "low")):

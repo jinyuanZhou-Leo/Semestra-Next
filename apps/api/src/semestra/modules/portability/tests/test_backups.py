@@ -41,7 +41,7 @@ from semestra.modules.portability.tests.dataset import (
 from semestra.modules.schedule.models import ScheduleEvent
 from semestra.modules.settings.models import SettingsPreferences
 from semestra.modules.tasks.models import TasksItem
-from semestra.testing import API_DIR, TEST_ORIGIN, Clock, MakeUser, UserHandle
+from semestra.testing import API_DIR, TEST_ORIGIN, Clock, MakeUser, UserHandle, direct_session
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 RunJobs = Callable[[], Awaitable[None]]
@@ -61,10 +61,9 @@ def _user_tables() -> list[Table]:
 
 
 async def _count(app: FastAPI, table: Table, user_id: str) -> int:
-    async with app.state.session_factory() as db:
-        return await db.scalar(
-            select(func.count()).select_from(table).where(table.c.user_id == user_id)
-        )
+    with direct_session(app) as db:
+        query = select(func.count()).select_from(table).where(table.c.user_id == user_id)
+        return db.execute(query).scalar_one()
 
 
 @asynccontextmanager
@@ -76,8 +75,8 @@ async def _client(app: FastAPI) -> AsyncIterator[AsyncClient]:
 async def _seed(
     app: FastAPI, user: UserHandle, name: str = "Engineering", *, singletons: bool = True
 ) -> dict[str, Any]:
-    async with app.state.session_factory() as db:
-        return await populate(db, user.id, name=name, singletons=singletons)
+    with direct_session(app) as db:
+        return populate(db, user.id, name=name, singletons=singletons)
 
 
 async def _export(client: AsyncClient, run_jobs: RunJobs, include_files: bool = False) -> bytes:
@@ -155,7 +154,7 @@ async def test_every_user_table_has_an_adapter_and_purge_empties_it(
     async with system_ctx(app.state, user.id) as ctx:
         for adapter in reversed(registry.adapters()):
             await ctx.call(adapter.purge)
-        await ctx.db.commit()
+        await ctx.commit()
     for table in tables:
         assert await _count(app, table, user.id) == 0, table.name
         assert await _count(app, table, other.id) > 0, f"purge touched {table.name} of others"
@@ -222,64 +221,54 @@ async def test_round_trip_into_another_account(
     after[routine][0].update(enabled=True, next_run_at=before[routine][0]["next_run_at"])
     assert after == before
 
-    async with app.state.session_factory() as db:
-        prefs = await db.get(SettingsPreferences, bob.id)
-        program = await db.scalar(
-            select(AcademicsProgram).where(AcademicsProgram.user_id == bob.id)
-        )
+    with direct_session(app) as db:
+        prefs = db.get(SettingsPreferences, bob.id)
+        program = db.scalar(select(AcademicsProgram).where(AcademicsProgram.user_id == bob.id))
         assert prefs is not None
         assert program is not None
         assert prefs.theme == "dark"
         assert prefs.active_program_id == program.id
-        key = await db.scalar(
-            select(AiProvider.api_key_encrypted).where(AiProvider.user_id == bob.id)
-        )
+        key = db.scalar(select(AiProvider.api_key_encrypted).where(AiProvider.user_id == bob.id))
         assert key is None
         # A task made from an assessment points at the imported assessment.
-        assessment = await db.scalar(
+        assessment = db.scalar(
             select(GradingAssessment.id).where(GradingAssessment.user_id == bob.id)
         )
-        task_ref = await db.scalar(
+        task_ref = db.scalar(
             select(TasksItem.source_ref).where(
                 TasksItem.user_id == bob.id, TasksItem.source_kind == "assessment"
             )
         )
         assert task_ref == assessment
         # A to-do made from an announcement names it in the imported course.
-        course_id = await db.scalar(
-            select(AcademicsCourse.id).where(AcademicsCourse.user_id == bob.id)
-        )
-        made = await db.scalar(
+        course_id = db.scalar(select(AcademicsCourse.id).where(AcademicsCourse.user_id == bob.id))
+        made = db.scalar(
             select(TasksItem.source_ref).where(
                 TasksItem.user_id == bob.id, TasksItem.source_kind == "lms_announcement"
             )
         )
         assert made == f"lms:{course_id}:announcement:501"
         # A routine's @course points at the imported course.
-        refs = await db.scalar(
-            select(AgentRoutine.references).where(AgentRoutine.user_id == bob.id)
-        )
+        refs = db.scalar(select(AgentRoutine.references).where(AgentRoutine.user_id == bob.id))
         assert refs is not None
         assert [r["id"] for r in refs] == [course_id]
         # The tasks of a repeat still share one (new) series, so the done one cannot start it
         # over.
-        series = await db.scalars(
+        series = db.scalars(
             select(TasksItem.repeat_series).where(
                 TasksItem.user_id == bob.id, TasksItem.title == "Weekly reading"
             )
         )
         assert len(set(series)) == 1
         # The LMS connection comes without its token; the link and import record follow the ids.
-        lms = await db.scalar(select(LmsConnection).where(LmsConnection.user_id == bob.id))
+        lms = db.scalar(select(LmsConnection).where(LmsConnection.user_id == bob.id))
         assert lms is not None
         assert lms.credentials_encrypted is None
         assert lms.last_error_code == "lms.credentials_missing"
-        course_link = await db.scalar(select(LmsCourseLink).where(LmsCourseLink.user_id == bob.id))
+        course_link = db.scalar(select(LmsCourseLink).where(LmsCourseLink.user_id == bob.id))
         assert course_link is not None
         assert course_link.program_id == program.id
-        ref = await db.scalar(
-            select(LmsImportedRef.target_id).where(LmsImportedRef.user_id == bob.id)
-        )
+        ref = db.scalar(select(LmsImportedRef.target_id).where(LmsImportedRef.user_id == bob.id))
         assert ref == assessment
 
 
@@ -358,8 +347,8 @@ async def test_reading_announcements_turned_off_in_an_older_backup_stays_off(
         done = (await bob_client.get(f"/me/imports/{upload_id}")).json()
         assert done["status"] == "imported", done
         lms = (await bob_client.get("/me/settings/lms")).json()
-    async with app.state.session_factory() as db:
-        off = (await db.scalars(select(AgentPresetOff.preset).where(
+    with direct_session(app) as db:
+        off = (db.scalars(select(AgentPresetOff.preset).where(
             AgentPresetOff.user_id == bob.id
         ))).all()  # fmt: skip
     assert off == ["announcement_changes"]
@@ -417,23 +406,23 @@ async def test_deadlines_of_an_older_backup_keep_the_days_they_read_as(
         await run_jobs()
         done = (await bob_client.get(f"/me/imports/{upload_id}")).json()
         assert done["status"] == "imported", done
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         dues = (
-            await db.execute(
+            db.execute(
                 select(GradingAssessment.due_date, GradingAssessment.due_time).where(
                     GradingAssessment.user_id == bob.id
                 )
             )
         ).all()
         days = (
-            await db.execute(
+            db.execute(
                 select(ScheduleEvent.start_date, ScheduleEvent.end_date).where(
                     ScheduleEvent.user_id == bob.id, ScheduleEvent.all_day.is_(True)
                 )
             )
         ).all()
         snaps = (
-            await db.scalars(
+            db.scalars(
                 select(LmsImportedRef.snapshot).where(
                     LmsImportedRef.user_id == bob.id, LmsImportedRef.target_kind == "assessment"
                 )
@@ -477,9 +466,9 @@ async def test_a_hand_entered_grade_of_an_older_backup_becomes_the_final_grade(
         await run_jobs()
         done = (await bob_client.get(f"/me/imports/{upload_id}")).json()
         assert done["status"] == "imported", done
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         finals = (
-            await db.scalars(
+            db.scalars(
                 select(GradingCourseResult.final_override_percentage).where(
                     GradingCourseResult.user_id == bob.id
                 )
@@ -511,11 +500,9 @@ async def test_merge_into_the_same_account_renames_and_selects_programs(
     assert report["skipped"] == {}
     assert report["imported"]["academics"]["programs"] == 1
     assert report["imported"]["grading"]["assessments"] == 1
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         names = set(
-            await db.scalars(
-                select(AcademicsProgram.name).where(AcademicsProgram.user_id == user.id)
-            )
+            db.scalars(select(AcademicsProgram.name).where(AcademicsProgram.user_id == user.id))
         )
     assert names == {"Engineering", "Minor", "Engineering (imported)"}
 
@@ -545,16 +532,12 @@ async def test_replace_requires_the_sentence_and_replaces_everything(
     )
     assert ok.status_code == 200, ok.text
     await run_jobs()
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         names = list(
-            await db.scalars(
-                select(AcademicsProgram.name).where(AcademicsProgram.user_id == user.id)
-            )
+            db.scalars(select(AcademicsProgram.name).where(AcademicsProgram.user_id == user.id))
         )
-        prefs = await db.get(SettingsPreferences, user.id)
-        providers = (
-            await db.scalars(select(AiProvider).where(AiProvider.user_id == user.id))
-        ).all()
+        prefs = db.get(SettingsPreferences, user.id)
+        providers = (db.scalars(select(AiProvider).where(AiProvider.user_id == user.id))).all()
     assert names == ["From backup"]
     # Preferences were not imported, so the account's own stay (with its AI key).
     assert prefs is not None
@@ -593,11 +576,9 @@ async def test_a_failed_replace_rolls_back_everything(
     done = (await client.get(f"/me/imports/{upload_id}")).json()
     assert done["status"] == "failed"
     assert done["error_code"] == "portability.invalid_archive"
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         names = list(
-            await db.scalars(
-                select(AcademicsProgram.name).where(AcademicsProgram.user_id == user.id)
-            )
+            db.scalars(select(AcademicsProgram.name).where(AcademicsProgram.user_id == user.id))
         )
     assert names == ["Kept"]
     for table in _user_tables():
@@ -719,12 +700,15 @@ async def test_course_files_travel_with_their_contents(
 ) -> None:
     alice = await make_user(email="alice@example.com")
     ids = await _seed(app, alice)
-    async with app.state.session_factory() as db:
-        # One file read, one left unread (the course reads files only when asked).
-        for name, status in (("notes.txt", "ready"), ("draft.txt", "none")):
-            item_id = new_id()
-            key = files_service.storage_key(alice.id, item_id)
-            await app.state.storage.put(key, _one(b"week 1 notes"), "text/plain")
+    # One file read, one left unread (the course reads files only when asked).
+    stored: list[tuple[str, str, str, str]] = []
+    for name, status in (("notes.txt", "ready"), ("draft.txt", "none")):
+        item_id = new_id()
+        key = files_service.storage_key(alice.id, item_id)
+        await app.state.storage.put(key, _one(b"week 1 notes"), "text/plain")
+        stored.append((name, status, item_id, key))
+    with direct_session(app) as db:
+        for name, status, item_id, key in stored:
             db.add(
                 FilesItem(
                     id=item_id,
@@ -739,7 +723,7 @@ async def test_course_files_travel_with_their_contents(
                     doc_status=status,
                 )
             )
-        await db.commit()
+        db.commit()
     await login_as(client, alice)
     values = {"scope_type": "program", "scope_id": ids["program"], "values": {"auto_index": False}}
     assert (await client.patch("/me/settings/files", json=values)).status_code == 200
@@ -759,18 +743,18 @@ async def test_course_files_travel_with_their_contents(
     bob, done = await restore("bob@example.com", with_files)
     assert done["status"] == "imported", done
     assert done["report"]["imported"]["files"] == {"folders": 1, "items": 3, "source_folders": 1}
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         copies = {
             row.display_name: row
-            for row in await db.scalars(
+            for row in db.scalars(
                 select(FilesItem).where(FilesItem.user_id == bob.id, FilesItem.kind == "file")
             )
         }
     copy = copies["notes.txt"]
     assert copy.storage_key == files_service.storage_key(bob.id, copy.id)
     assert copy.size_bytes == 12
-    stored = b"".join([c async for c in app.state.storage.open(copy.storage_key)])
-    assert stored == b"week 1 notes"
+    contents = b"".join([c async for c in app.state.storage.open(copy.storage_key)])
+    assert contents == b"week 1 notes"
     # What was read is read again (the parsed document is not in the backup); the rest waits
     # to be asked for, as the course's setting says.
     assert copy.doc_status != "none"
@@ -790,7 +774,7 @@ async def test_replacing_counts_the_quota_without_the_files_it_removes(
     item_id = new_id()
     key = files_service.storage_key(alice.id, item_id)
     await app.state.storage.put(key, _one(b"week 1 notes"), "text/plain")
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         db.add(
             FilesItem(
                 id=item_id,
@@ -805,7 +789,7 @@ async def test_replacing_counts_the_quota_without_the_files_it_removes(
                 doc_status="ready",
             )
         )
-        await db.commit()
+        db.commit()
     await login_as(client, alice)
     archive = await _export(client, run_jobs, include_files=True)
     # 8 bytes are left, but the restore replaces the file's 12 bytes with the backup's 12.
@@ -820,9 +804,9 @@ async def test_replacing_counts_the_quota_without_the_files_it_removes(
     await run_jobs()
     done = (await client.get(f"/me/imports/{upload_id}")).json()
     assert done["status"] == "imported", done["error_code"]
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         sizes = list(
-            await db.scalars(
+            db.scalars(
                 select(FilesItem.size_bytes).where(
                     FilesItem.user_id == alice.id, FilesItem.kind == "file"
                 )
@@ -898,7 +882,7 @@ async def test_files_are_copied_before_the_import_takes_the_write_lock(
     item_id = new_id()
     key = files_service.storage_key(alice.id, item_id)
     await app.state.storage.put(key, _one(b"week 1 notes"), "text/plain")
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         db.add(
             FilesItem(
                 id=item_id,
@@ -913,7 +897,7 @@ async def test_files_are_copied_before_the_import_takes_the_write_lock(
                 doc_status="ready",
             )
         )
-        await db.commit()
+        db.commit()
     await login_as(client, alice)
     archive = await _export(client, run_jobs, include_files=True)
 
@@ -925,14 +909,12 @@ async def test_files_are_copied_before_the_import_takes_the_write_lock(
     async def put_while_someone_saves(target: str, *args: Any, **kwargs: Any) -> Any:
         if target.startswith(f"users/{bob.id}/files/"):
             # Another user's save while the file is copied: it must not wait for the import.
-            async with app.state.session_factory() as db:
-                await db.execute(
-                    text("PRAGMA busy_timeout = 100")
-                )  # fail fast instead of waiting 5 s
-                await db.execute(
+            with direct_session(app) as db:
+                db.execute(text("PRAGMA busy_timeout = 100"))  # fail fast instead of waiting 5 s
+                db.execute(
                     update(AuthUser).where(AuthUser.id == alice.id).values(display_name="Saved")
                 )
-                await db.commit()
+                db.commit()
             saved_meanwhile.append(target)
         return await put(target, *args, **kwargs)
 
@@ -1105,8 +1087,8 @@ async def test_backups_do_not_pile_up(
     archive = await _export(client, run_jobs)
 
     async def archives(kind: str) -> list[PortabilityArchive]:
-        async with app.state.session_factory() as db:
-            rows = await db.scalars(
+        with direct_session(app) as db:
+            rows = db.scalars(
                 select(PortabilityArchive).where(
                     PortabilityArchive.user_id == user.id, PortabilityArchive.kind == kind
                 )
@@ -1214,8 +1196,8 @@ async def test_account_deletion(
         assert (await fresh.get("/account/me", headers=native)).status_code == 401
         pat_headers = {"Authorization": f"Bearer {pat}"}
         assert (await fresh.get("/programs", headers=pat_headers)).status_code == 401
-    async with app.state.session_factory() as db:  # the address is free to sign up again
-        locked = await db.get(AuthUser, user.id)
+    with direct_session(app) as db:  # the address is free to sign up again
+        locked = db.get(AuthUser, user.id)
         assert locked is not None
         assert locked.email == f"deleted+{user.id}@invalid"
 
@@ -1223,9 +1205,9 @@ async def test_account_deletion(
     for table in _user_tables():
         assert await _count(app, table, user.id) == 0, table.name
         assert await _count(app, table, other.id) > 0, table.name
-    async with app.state.session_factory() as db:
-        assert await db.get(AuthUser, user.id) is None
-        assert await db.get(AuthUser, other.id) is not None
+    with direct_session(app) as db:
+        assert db.get(AuthUser, user.id) is None
+        assert db.get(AuthUser, other.id) is not None
     assert not await storage.exists(f"users/{user.id}/avatar/abc")
     assert await storage.exists(f"users/{other.id}/avatar/abc")
     assert mailer.outbox[-1].to == user.email
@@ -1258,9 +1240,9 @@ async def test_cleanup_finishes_a_deletion_whose_job_never_ran(
     assert (await client.post("/me:delete", json=body)).status_code == 200
     clock.advance(hours=2)
     await run_periodic(app.state, "portability.cleanup")
-    async with app.state.session_factory() as db:
-        assert await db.get(AuthUser, user.id) is None
-        terms = await db.scalar(
+    with direct_session(app) as db:
+        assert db.get(AuthUser, user.id) is None
+        terms = db.scalar(
             select(func.count()).select_from(AcademicsTerm).where(AcademicsTerm.user_id == user.id)
         )
     assert terms == 0

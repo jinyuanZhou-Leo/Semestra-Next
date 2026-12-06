@@ -84,7 +84,7 @@ async def test_editing_keeps_the_skill_and_forgets_a_stale_summary(
 
     async with agent_ctx(app.state, user_id, scope=None) as ctx:
         first = await ctx.run(write)
-        await ctx.db.commit()
+        await ctx.commit()
         first_id = first.id
 
     model.then(say("Done."))
@@ -303,7 +303,7 @@ async def test_an_edit_keeps_a_skill_that_is_no_longer_available(
 
     async with agent_ctx(app.state, user_id, scope=None) as ctx:
         first = await ctx.run(write)
-        await ctx.db.commit()
+        await ctx.commit()
         first_id = first.id
 
     model.then(say("Done."))

@@ -99,7 +99,7 @@ async def feed(
     q, names = feeds.feed_query(ctx, frame, row)
     etag = await ctx.run(feeds.feed_etag, frame, q, names)
     feeds.mark_fetched(ctx, row)
-    await ctx.db.commit()
+    await ctx.commit()
     await run_after_commit(ctx)
     headers = {"ETag": etag, "Cache-Control": FEED_CACHE}
     if etag in request.headers.get("if-none-match", ""):

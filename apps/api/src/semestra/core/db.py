@@ -4,15 +4,9 @@ from pathlib import Path
 from typing import Any
 
 import structlog
-from sqlalchemy import DateTime, ForeignKey, String, event
+from sqlalchemy import DateTime, Engine, ForeignKey, String, create_engine, event
 from sqlalchemy.engine import Dialect, make_url
-from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.types import TypeDecorator
 
 from semestra.core.config import Settings, get_settings
@@ -67,14 +61,11 @@ def load_sqlite_vec(dbapi_connection: Any) -> None:
     try:
         import sqlite_vec  # pyright: ignore[reportMissingTypeStubs]
 
-        async def load(conn: Any) -> None:
-            await conn.enable_load_extension(True)
-            try:
-                await conn.load_extension(sqlite_vec.loadable_path())
-            finally:
-                await conn.enable_load_extension(False)
-
-        dbapi_connection.run_async(load)
+        dbapi_connection.enable_load_extension(True)
+        try:
+            dbapi_connection.load_extension(sqlite_vec.loadable_path())
+        finally:
+            dbapi_connection.enable_load_extension(False)
     except Exception:  # extension missing or loading disabled in this SQLite build
         structlog.get_logger().warning("sqlite_vec_unavailable")
 
@@ -101,17 +92,38 @@ def ensure_sqlite_dir(database_url: str) -> None:
         Path(url.database).parent.mkdir(parents=True, exist_ok=True)
 
 
-def make_engine(settings: Settings | None = None) -> AsyncEngine:
+# Threads that run database code at once (`Ctx.run`), and connections kept open between uses.
+# A session keeps its connection across awaits until it commits, so more sessions than threads
+# can hold one: taking a connection must never wait inside a thread (threads waiting for a
+# connection would hold every slot the sessions that have one need to finish). So the pool has
+# no limit (`max_overflow=-1`): a SQLite connection is a file handle, and the extra ones opened
+# under a burst are closed when they come back.
+DB_THREADS = 15
+POOL_SIZE = DB_THREADS
+MAX_OVERFLOW = -1
+
+
+def make_engine(settings: Settings | None = None) -> Engine:
+    """The synchronous engine (M00 §3.4). pysqlite keeps its default transaction handling: a
+    transaction begins before the first write, so code that only reads holds no snapshot and
+    no lock. Connections move between the worker threads `Ctx.run` uses, one at a time."""
     settings = settings or get_settings()
     ensure_sqlite_dir(settings.database_url)
-    engine = create_async_engine(settings.database_url)
-    if engine.dialect.name == "sqlite":
-        event.listen(engine.sync_engine, "connect", _set_sqlite_pragmas)
+    url = make_url(settings.database_url)
+    if url.get_backend_name() != "sqlite":
+        return create_engine(url, pool_size=POOL_SIZE, max_overflow=MAX_OVERFLOW)
+    engine = create_engine(
+        url,
+        pool_size=POOL_SIZE,
+        max_overflow=MAX_OVERFLOW,
+        connect_args={"check_same_thread": False},
+    )
+    event.listen(engine, "connect", _set_sqlite_pragmas)
     return engine
 
 
-def make_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
-    return async_sessionmaker(engine, expire_on_commit=False)
+def make_sessionmaker(engine: Engine) -> sessionmaker[Session]:
+    return sessionmaker(engine, expire_on_commit=False)
 
 
 def import_all_models() -> None:

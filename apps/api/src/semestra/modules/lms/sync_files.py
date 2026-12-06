@@ -58,7 +58,6 @@ from semestra.modules.lms.sync import (
     StageResult,
     hold,
     one_item,
-    one_item_async,
     register_sync_stage,
 )
 from semestra.modules.lms.sync_round import SyncRound
@@ -211,8 +210,8 @@ async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) ->
     r = _Run(link, b, sync_round, found, verdicts)
     # Written a batch at a time, each in a transaction of its own: a large course comes in whole
     # in one run without holding the write lock all the while.
-    while await _write(ctx, r):
-        await ctx.db.commit()
+    while await ctx.run(_write, r):
+        await ctx.commit()
     return r.result
 
 
@@ -238,12 +237,12 @@ class _Batch:
     reread: set[str]
 
 
-async def _write(ctx: Ctx, r: _Run) -> bool:
+def _write(ctx: SyncCtx, r: _Run) -> bool:
     """Applies what the run found, under the write lock: up to `BATCH` new items, then (once every
     one is in) what left the platform and the local copies. Each material on its own
     (`one_item`): one that fails is left as it was and skipped for the rest of the run. True
     when items are left for another batch."""
-    batch = await ctx.run(_bring, r)
+    batch = _bring(ctx, r)
     if batch is None:
         return False
     more, w, cfg, known, keys, there, left = batch
@@ -260,15 +259,15 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
         if restored_at is not None and restored_at > (r.sync_round.started or w.now):
             continue  # restored after this run read: left to the run after it
         row = rows.get(mat.item_id or "") if mat.state == "synced" else None
-        async with one_item_async(ctx, link, result, mat.kind, mat.external_id, mat.title) as item:
-            await _gone(ctx, w, mat, row)
+        with one_item(ctx, link, result, mat.kind, mat.external_id, mat.title) as item:
+            _gone(ctx, w, mat, row)
         _done(ctx, w, key, item.ok)
         if item.ok and row is not None:
             left.add(row.id)
 
     # Files read again, local copies: each with its material.
     store = cfg.store == "local"
-    room = await sources.room(ctx)
+    room = sources.room(ctx)
     in_line: list[FilesItem] = []
     for item_id, row in rows.items():
         key = keys[item_id]
@@ -282,16 +281,16 @@ async def _write(ctx: Ctx, r: _Run) -> bool:
         if not retry and not copy:
             continue
         before = room.left
-        async with one_item_async(ctx, link, result, *key, row.display_name) as item:
+        with one_item(ctx, link, result, *key, row.display_name) as item:
             if retry:
-                await ctx.run(sources.retry_synced, row)
+                sources.retry_synced(ctx, row)
             if copy:
-                await sources.apply_copies(ctx, [row], store, release=row.id in there, room=room)
+                sources.apply_copies(ctx, [row], store, release=row.id in there, room=room)
         if not item.ok:
             r.failed.add(key)
             room.left = before  # its copy went back: so does the room it took
     # The rest are in line with the setting: only copies queued before for them are dropped.
-    await ctx.run(_settle, w, in_line, store)
+    _settle(ctx, w, in_line, store)
     return False
 
 
@@ -482,7 +481,7 @@ def _found(
     return row, None, notice
 
 
-async def _gone(ctx: Ctx, w: _Batch, mat: LmsMaterial, row: FilesItem | None) -> None:
+def _gone(ctx: SyncCtx, w: _Batch, mat: LmsMaterial, row: FilesItem | None) -> None:
     """A known material gone from the platform (table 3c): table 4a's `gone`."""
     now = w.now
     if mat.state == "synced":
@@ -491,11 +490,11 @@ async def _gone(ctx: Ctx, w: _Batch, mat: LmsMaterial, row: FilesItem | None) ->
         if has_copy(row):
             enter(mat, "gone", now, item_id=row.id)
             note(mat, "handed_over", now)
-            await sources.detach_from_source(ctx, [row])
+            sources.detach_from_source(ctx, [row])
         else:
             enter(mat, "gone", now)
             note(mat, "gone", now)
-            await ctx.run(sources.purge_items, [row])
+            sources.purge_items(ctx, [row])
         return
     if mat.state == "absent":  # restored, but the platform no longer has it: told, not left waiting
         enter(mat, "gone", now)

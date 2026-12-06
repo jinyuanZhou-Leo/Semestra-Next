@@ -205,9 +205,13 @@ async def snapshot_file(ctx: Ctx, session_id: str, item_id: str) -> AgentAttachm
     text counts in `size`, so it is held to the storage quota. None when the file is not the
     user's (any more). A file without readable text yet is kept with the reason in
     `parse_error`."""
-    row, new = await ctx.run(_snapshot, session_id, item_id)
+    return await ctx.run(_snapshot_charged, session_id, item_id)
+
+
+def _snapshot_charged(ctx: SyncCtx, session_id: str, item_id: str) -> AgentAttachment | None:
+    row, new = _snapshot(ctx, session_id, item_id)
     if new:
-        await charge(ctx)
+        charge(ctx)
     return row
 
 

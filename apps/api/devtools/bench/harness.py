@@ -55,7 +55,7 @@ class Response:
 @dataclass
 class Sample:
     ms: float  # wall time of the measured part
-    cpu_ms: float  # process CPU time over it (all threads: the event loop and aiosqlite's)
+    cpu_ms: float  # process CPU time over it (all threads: the event loop and the database threads)
     stmts: int
     bg_ms: float = 0.0  # event subscribers that ran after the response (`core.events`)
     bg_stmts: int = 0
@@ -103,7 +103,7 @@ class Driver:
         self.csrf = cookies.get("semestra_csrf", "").encode()
         self.counting = False
         self.stmts = 0
-        event.listen(app.state.engine.sync_engine, "before_cursor_execute", self._count)
+        event.listen(app.state.engine, "before_cursor_execute", self._count)
 
     def _count(self, *_: Any) -> None:
         if self.counting:

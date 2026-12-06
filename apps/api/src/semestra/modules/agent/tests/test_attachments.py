@@ -54,7 +54,7 @@ class Chat:
         async with system_ctx(self.app.state, self.user_id) as ctx:
             ctx.actor = "agent"
             out = await registry.invoke(ctx, name, args, "agent")
-            await ctx.db.commit()
+            await ctx.commit()
         return out.model_dump(mode="json") if isinstance(out, BaseModel) else out
 
 
@@ -312,7 +312,7 @@ async def test_a_lost_race_on_the_client_key_returns_the_winner(
 async def given(chat: Chat, attachment_id: str, *, vision: bool = True) -> list[Any]:
     """What the model gets for the attachment; rendered twice to check it does not change."""
     async with system_ctx(chat.app.state, chat.user_id) as ctx:
-        att = await ctx.db.get(AgentAttachment, attachment_id)
+        att = await ctx.run(lambda c: c.db.get(AgentAttachment, attachment_id))
         assert att is not None
         first = await attachment_context.render(ctx, att, vision=vision)
         again = await attachment_context.render(ctx, att, vision=vision)

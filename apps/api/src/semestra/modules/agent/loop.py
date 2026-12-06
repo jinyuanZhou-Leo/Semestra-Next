@@ -325,7 +325,7 @@ async def _note_skipped(turn: Turn, name: str) -> None:
 
     async with agent_ctx(turn.state, turn.user_id, scope=None) as c:
         if await c.run(add):
-            await c.db.commit()
+            await c.commit()
 
 
 class _Hooks(AbstractCapability[Turn]):
@@ -744,7 +744,7 @@ async def _generate(
         ctx.scope = service.scope_ref(session)
         async with state.agent.chat_model(ctx) as model:
             prepared = await _prepare(ctx, session, model, cancel)
-            await ctx.db.commit()
+            await ctx.commit()
             async for item in _run(prepared):
                 yield item
 
@@ -763,7 +763,7 @@ async def compact_session(
             marks = Rows()
             messages = await _messages(ctx, atts, rows, model, work.timezone, marks)
             memo = dict(session.state or {})
-            await ctx.db.commit()  # no transaction open during the call
+            await ctx.commit()  # no transaction open during the call
             done = await compact_now(
                 state, user_id, session_id, cancel, messages, marks, model, memo, focus
             )
@@ -780,7 +780,7 @@ async def compact_session(
 
     async with agent_ctx(state, user_id, scope=None) as ctx:
         await ctx.run(keep)
-        await ctx.db.commit()
+        await ctx.commit()
 
 
 async def _run(prepared: Prepared) -> AsyncIterator[Event]:
@@ -904,7 +904,7 @@ async def _keep(store: Store, answer: Answer | None, run: AgentRun[Turn, Any] | 
 async def _save_memo(turn: Turn) -> None:
     async with agent_ctx(turn.state, turn.user_id, scope=None) as ctx:
         await ctx.run(lambda c: save_state(service.get_session_row(c, turn.session_id), turn))
-        await ctx.db.commit()
+        await ctx.commit()
 
 
 async def _close(prepared: Prepared, messages: list[ModelMessage]) -> AsyncIterator[Event]:
@@ -922,7 +922,7 @@ async def _close(prepared: Prepared, messages: list[ModelMessage]) -> AsyncItera
 
     async with agent_ctx(turn.state, turn.user_id, scope=None) as ctx:
         row = await ctx.run(add)
-        await ctx.db.commit()
+        await ctx.commit()
         note = history.note_request(PAUSE_NOTES[reason])
         turn.rows.mark(note, row.id)
     answer = Answer(new_id())
@@ -1005,7 +1005,7 @@ async def _propose(
 
     async with agent_ctx(turn.state, turn.user_id, scope=turn.scope) as ctx:
         rows = await ctx.run(add)
-        await ctx.db.commit()
+        await ctx.commit()
         await run_after_commit(ctx)
         return [
             {"event": "proposal", "data": service.proposal_out(p).model_dump(mode="json")}
@@ -1031,7 +1031,7 @@ async def _title(state: State, user_id: str, session_id: str) -> None:
         if not first:
             return
         language = "Simplified Chinese" if ctx.locale == "zh-CN" else "English"
-        await ctx.db.commit()  # no transaction open during the call
+        await ctx.commit()  # no transaction open during the call
         try:
             title = await state.agent.small_complete(
                 ctx,
@@ -1060,5 +1060,5 @@ async def _title(state: State, user_id: str, session_id: str) -> None:
         live = await state.agent.announce(session_id, sse(event("title", title=title)))
         data = {"session_id": session_id, "during_turn": live}
         events.publish(ctx, "agent.session.updated", data)
-        await ctx.db.commit()
+        await ctx.commit()
         await run_after_commit(ctx)

@@ -14,6 +14,7 @@ from semestra.modules.imports.service.create import (
     add_items,
     add_items_capability,
     create_session,
+    open_session,
     read_upload_bytes,
     retry,
 )
@@ -73,6 +74,7 @@ __all__ = [
     "get_upload",
     "list_sessions",
     "module_sessions",
+    "open_session",
     "patch_imported",
     "preview_add_items",
     "preview_bulk_decide",

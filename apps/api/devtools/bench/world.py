@@ -31,6 +31,7 @@ from sqlalchemy import func, select
 from devtools import catalog
 from devtools.seed import Account, Session, _course, seed
 from semestra.core.config import Settings
+from semestra.core.context import own_session
 from semestra.core.db import utcnow
 from semestra.core.events import drain
 from semestra.core.jobs import CoreJob
@@ -152,15 +153,17 @@ async def _idle_jobs(app: FastAPI, notes: list[str], limit: float = 1800) -> Non
     while time.monotonic() < deadline:
         await drain(app.state)
         now = app.state.now() + timedelta(seconds=1)
-        async with app.state.session_factory() as db:
-            busy = await db.scalar(
+        busy = await own_session(
+            app.state,
+            lambda db, now=now: db.scalar(
                 select(func.count())
                 .select_from(CoreJob)
                 .where(
                     (CoreJob.status == "running")
                     | ((CoreJob.status == "pending") & (CoreJob.run_after <= now))
                 )
-            )
+            ),
+        )
         quiet = quiet + 1 if not busy else 0
         if quiet >= 3:
             break
@@ -170,14 +173,14 @@ async def _idle_jobs(app: FastAPI, notes: list[str], limit: float = 1800) -> Non
         await asyncio.sleep(0.5)
     else:
         notes.append(f"jobs still running after {limit:.0f} s of seeding")
-    async with app.state.session_factory() as db:
-        failed = (
-            await db.execute(
-                select(CoreJob.kind, func.count())
-                .where(CoreJob.status == "failed")
-                .group_by(CoreJob.kind)
-            )
-        ).all()
+    failed = await own_session(
+        app.state,
+        lambda db: db.execute(
+            select(CoreJob.kind, func.count())
+            .where(CoreJob.status == "failed")
+            .group_by(CoreJob.kind)
+        ).all(),
+    )
     if failed:
         notes.append("jobs that failed while seeding: " + ", ".join(f"{k} ×{n}" for k, n in failed))
 
@@ -198,7 +201,7 @@ async def build(scenario: str, keep: bool) -> AsyncIterator[World]:
             env="dev",
             log_level="WARNING",
             data_dir=data,
-            database_url=f"sqlite+aiosqlite:///{data}/semestra.db",
+            database_url=f"sqlite:///{data}/semestra.db",
             storage_local_root=data / "storage",
             email_backend="console",
             public_api_origin=origin,

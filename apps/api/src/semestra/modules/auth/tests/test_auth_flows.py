@@ -7,7 +7,7 @@ import pytest
 from httpx import AsyncClient
 
 from semestra.modules.auth.mailer import MemoryMailer
-from semestra.testing import Clock, FakeGoogle, MakeUser, last_code
+from semestra.testing import Clock, FakeGoogle, MakeUser, direct_session, last_code
 
 PASSWORD = "correct horse battery"
 
@@ -506,10 +506,11 @@ async def test_deleted_users_cannot_sign_in(
     from semestra.modules.auth.models import AuthUser
 
     user = await make_user(email="gone@example.com", password=PASSWORD)
-    async with app.state.session_factory() as db:
-        row = await db.get(AuthUser, user.id)
+    with direct_session(app) as db:
+        row = db.get(AuthUser, user.id)
+        assert row is not None
         row.deleted_at = clock.now
-        await db.commit()
+        db.commit()
     r = await client.post(
         "/auth/password/login", json={"email": "gone@example.com", "password": PASSWORD}
     )
@@ -523,10 +524,11 @@ async def test_google_identity_of_a_deleted_user_is_rejected(
 
     google.add("tok", subject="g-del", email="gone@gmail.com")
     first = await client.post("/auth/google", json={"id_token": "tok"})
-    async with app.state.session_factory() as db:
-        row = await db.get(AuthUser, first.json()["user"]["id"])
+    with direct_session(app) as db:
+        row = db.get(AuthUser, first.json()["user"]["id"])
+        assert row is not None
         row.deleted_at = clock.now
-        await db.commit()
+        db.commit()
     # Same subject again: no 500 from re-provisioning, no sign-in as anyone else.
     again = await client.post("/auth/google", json={"id_token": "tok"})
     assert again.status_code == 401

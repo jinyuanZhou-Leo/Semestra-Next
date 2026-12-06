@@ -3,7 +3,7 @@ breakdown by course and file type."""
 
 from sqlalchemy import func, select
 
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import SyncCtx
 from semestra.core.storage import storage_usage_provider
 from semestra.core.storage import usage as core_usage
 from semestra.modules.academics import service as academics
@@ -29,9 +29,7 @@ def _usage_bytes(ctx: SyncCtx) -> int:
     return int(total or 0)
 
 
-@storage_usage_provider("files")
-async def files_usage_bytes(ctx: Ctx) -> int:
-    return await ctx.run(_usage_bytes)
+storage_usage_provider("files")(_usage_bytes)
 
 
 def _vector_files(ctx: SyncCtx) -> int:
@@ -48,14 +46,14 @@ def _vector_files(ctx: SyncCtx) -> int:
     )
 
 
-async def usage(ctx: Ctx) -> FilesUsageGet:
-    total = await core_usage(ctx)
+def usage(ctx: SyncCtx) -> FilesUsageGet:
+    total = core_usage(ctx)
     return FilesUsageGet(
         used_bytes=total.used_bytes,
         files_bytes=total.by_module.get("files", 0),
         quota_bytes=total.quota_bytes,
         max_upload_bytes=ctx.settings.files_max_upload_bytes,
-        vector_files=await ctx.run(_vector_files),
+        vector_files=_vector_files(ctx),
     )
 
 

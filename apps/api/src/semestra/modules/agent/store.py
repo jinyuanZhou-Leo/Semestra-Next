@@ -125,7 +125,7 @@ class Store:
 
         async with agent_ctx(self.turn.state, self.turn.user_id, scope=None) as ctx:
             await ctx.run(write)
-            await ctx.db.commit()
+            await ctx.commit()
 
     async def partial(self, answer: Answer) -> None:
         """What was streamed before a stop or an error: the text goes back to the model, the
@@ -156,7 +156,7 @@ class Store:
 
         async with agent_ctx(self.turn.state, self.turn.user_id, scope=None) as ctx:
             await ctx.run(write)
-            await ctx.db.commit()
+            await ctx.commit()
 
     def _new_results(self, message: ModelRequest) -> list[ToolReturnPart]:
         """Results in `message` not stored yet. Returns Pydantic AI made up for calls an earlier
@@ -206,7 +206,7 @@ class Store:
             return
         async with agent_ctx(self.turn.state, self.turn.user_id, scope=None) as ctx:
             await ctx.run(self._write_rows, new, late)
-            await ctx.db.commit()
+            await ctx.commit()
 
     def _write_rows(
         self,

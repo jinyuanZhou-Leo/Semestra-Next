@@ -23,7 +23,7 @@ from semestra.modules.files.tests.conftest import (
     make_pdf,
     make_png,
 )
-from semestra.testing import MakeUser, collect_events
+from semestra.testing import MakeUser, collect_events, direct_session
 
 
 async def storage_keys(fx: Fx) -> list[str]:
@@ -188,7 +188,7 @@ async def read_again_on_its_own(fx: Fx, item_id: str) -> None:
 
     async with system_ctx(fx.app.state, fx.user.id) as ctx:
         await ctx.run(lambda c: service.request_reads(c, [service.get_item(c, item_id)], "upgrade"))
-        await ctx.db.commit()
+        await ctx.commit()
     await fx.run_jobs()
 
 
@@ -913,7 +913,7 @@ async def test_reading_a_file_again_reuses_vectors_of_unchanged_chunks(fx: Fx, f
             await ctx.run(
                 lambda c: service.request_reads(c, [service.get_item(c, item["id"])], "upgrade")
             )
-            await ctx.db.commit()
+            await ctx.commit()
         await fx.run_jobs()
 
     def embedded() -> list[str]:
@@ -955,18 +955,16 @@ async def test_a_fresh_reading_asked_for_while_one_runs_stays_fresh(fx: Fx):
     async def request(by: service.Reader) -> None:
         async with system_ctx(fx.app.state, fx.user.id) as ctx:
             await ctx.run(lambda c: service.request_reads(c, [service.get_item(c, item["id"])], by))
-            await ctx.db.commit()
+            await ctx.commit()
 
     await request("user")
-    async with fx.app.state.session_factory() as db:  # its worker has taken it
-        await db.execute(
-            update(CoreJob).where(CoreJob.subject_id == item["id"]).values(status="running")
-        )
-        await db.commit()
+    with direct_session(fx.app) as db:  # its worker has taken it
+        db.execute(update(CoreJob).where(CoreJob.subject_id == item["id"]).values(status="running"))
+        db.commit()
     await request("user")  # asked again while it runs: it runs once more, afresh
     await request("upgrade")  # a read on its own meanwhile does not make that one lesser
-    async with fx.app.state.session_factory() as db:
-        job = await db.scalar(
+    with direct_session(fx.app) as db:
+        job = db.scalar(
             select(CoreJob).where(CoreJob.subject_id == item["id"], CoreJob.dedupe_key.is_not(None))
         )
     assert job is not None
@@ -986,7 +984,7 @@ async def test_a_reread_of_a_file_not_read_yet_follows_its_course(fx: Fx):
         await ctx.run(
             lambda c: service.request_reads(c, [service.get_item(c, item["id"])], "upgrade")
         )
-        await ctx.db.commit()
+        await ctx.commit()
     assert (await fx.call("GET", f"/files/{item['id']}"))["doc_status"] == "pending"
 
 
@@ -1069,10 +1067,8 @@ async def test_search_stops_rebuilding_a_document_that_keeps_failing(fx: Fx, fak
     for _ in range(pipeline.VECTOR_RETRIES + 2):
         await fx.search("photosynthesis", mode="semantic")
         await fx.run_jobs()
-    async with fx.app.state.session_factory() as db:
-        rebuilds = await db.scalar(
-            select(func.count()).where(CoreJob.kind == "files.reindex_vectors")
-        )
+    with direct_session(fx.app) as db:
+        rebuilds = db.scalar(select(func.count()).where(CoreJob.kind == "files.reindex_vectors"))
     assert rebuilds == pipeline.VECTOR_RETRIES
 
 
@@ -1183,11 +1179,14 @@ async def test_one_document_failing_to_embed_does_not_hold_up_the_others(fx: Fx,
     fake_ai.fail_embedding, fake_ai.fail_embedding_on = False, "midterm"
     await run_periodic(fx.app.state, "files.retry_vectors")
     await fx.run_jobs()
-    async with fx.app.state.session_factory() as db:
-        states = {i: await db.get(FilesIndexState, i) for i in (bad["id"], good["id"])}
-    assert states[good["id"]].vector_document_id is not None  # embedded in the same run
-    assert states[bad["id"]].vector_document_id is None
-    assert states[bad["id"]].vector_failures == 1
+    with direct_session(fx.app) as db:
+        good_state = db.get(FilesIndexState, good["id"])
+        bad_state = db.get(FilesIndexState, bad["id"])
+    assert good_state is not None
+    assert bad_state is not None
+    assert good_state.vector_document_id is not None  # embedded in the same run
+    assert bad_state.vector_document_id is None
+    assert bad_state.vector_failures == 1
 
 
 async def test_changing_embedding_model_reindexes(fx: Fx, fake_ai: FakeAi):
@@ -1380,7 +1379,7 @@ async def test_short_terms_rank_by_terms_then_occurrences_ignoring_case(fx: Fx):
 
 
 async def test_two_uploads_cannot_both_take_the_last_free_bytes(fx: Fx, settings: Settings):
-    from semestra.core.context import Ctx
+    from semestra.core.context import Ctx, db_thread
     from semestra.core.errors import AppError
     from semestra.core.storage import usage
     from semestra.modules.auth.models import AuthUser
@@ -1389,35 +1388,30 @@ async def test_two_uploads_cannot_both_take_the_last_free_bytes(fx: Fx, settings
     async def chunks():
         yield b"x" * 60
 
-    factory = fx.app.state.session_factory
-    async with factory() as db_a, factory() as db_b:
-        ctxs = [
-            Ctx(
-                db,
-                await db.get(AuthUser, fx.user.id),
-                "en",
-                fx.app.state.now(),
-                None,
-                "user",
-                "req",
-                state=fx.app.state,
-            )
-            for db in (db_a, db_b)
-        ]
+    state = fx.app.state
+    ctxs: list[Ctx] = []
+    for _ in range(2):
+        db = state.session_factory()
+        user = await db_thread(state, db.get, AuthUser, fx.user.id)
+        ctxs.append(Ctx(db, user, "en", state.now(), None, "user", "req", state=state))
+    try:
         # Other modules' usage (and test stand-ins) count too; leave exactly 100 bytes free.
         settings.user_storage_quota_bytes = 10**9
-        settings.user_storage_quota_bytes = (await usage(ctxs[0])).used_bytes + 100
+        settings.user_storage_quota_bytes = (await ctxs[0].run(usage)).used_bytes + 100
         # Both check the quota before either has written: each sees 100 bytes free.
         staged = [
             await items.stage_file(ctx, filename=f"{n}.txt", stream=chunks())
             for n, ctx in enumerate(ctxs)
         ]
         await items.add_staged_files(ctxs[0], fx.course_id, None, [staged[0]])
-        await db_a.commit()
+        await ctxs[0].commit()
         with pytest.raises(AppError) as exc:
             await items.add_staged_files(ctxs[1], fx.course_id, None, [staged[1]])
         assert exc.value.code == "common.quota_exceeded"
-        await db_b.rollback()
+        await ctxs[1].rollback()
+    finally:
+        for ctx in ctxs:
+            await ctx.close()
     listing = await fx.call("GET", f"/courses/{fx.course_id}/files")
     assert [i["display_name"] for i in listing["items"]] == ["0.txt"]
 
@@ -1665,16 +1659,16 @@ async def test_own_files_read_by_an_older_reader_are_read_again(fx: Fx):
 
     page = await fx.upload_ready("page.html", b"<html><body><p>Week 1</p></body></html>")
     notes = await fx.upload_ready("notes.md", b"# Week 1")
-    async with fx.app.state.session_factory() as db:
+    with direct_session(fx.app) as db:
         # Read before reader versions were recorded: version 1, older than the HTML reader's.
         for item_id in (page["id"], notes["id"]):
-            item = await db.get(FilesItem, item_id)
+            item = db.get(FilesItem, item_id)
             assert item is not None
             assert item.active_document_id is not None
-            document = await db.get(FilesDocument, item.active_document_id)
+            document = db.get(FilesDocument, item.active_document_id)
             assert document is not None
             document.parser_fingerprint = "0123456789abcdef"
-        await db.commit()
+        db.commit()
 
     await run_periodic(fx.app.state, "files.reread_outdated")
     assert (await fx.call("GET", f"/files/{page['id']}"))["doc_status"] == "pending"

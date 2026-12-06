@@ -19,7 +19,6 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from semestra.core.config import Settings
@@ -148,12 +147,13 @@ def local_choice(settings: Settings, config: AiConfig, purpose: Purpose) -> str 
     return None
 
 
-async def crossed(ctx: Ctx, db: AsyncSession, cost: float, at: datetime) -> bool:
-    """Whether a call that cost `cost` at `at`, just written in `db` (which holds the write lock,
-    so the sum counts every call saved before it and none after), took the month to the limit."""
-    limit = await ctx.run(_limit)
+def crossed(ctx: SyncCtx, cost: float, at: datetime) -> bool:
+    """Whether a call that cost `cost` at `at`, just written in `ctx`'s transaction (which holds
+    the write lock, so the sum counts every call saved before it and none after), took the month
+    to the limit."""
+    limit = _limit(ctx)
     if limit is None or ctx.user_id is None:
         return False
-    month = _month(at, await ctx.run(_zone))
-    spent = await db.run_sync(_spent, ctx.user_id, month)
+    month = _month(at, _zone(ctx))
+    spent = _spent(ctx.db, ctx.user_id, month)
     return spent - cost < limit <= spent

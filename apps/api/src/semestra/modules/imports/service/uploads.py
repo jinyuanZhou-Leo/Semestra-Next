@@ -51,11 +51,15 @@ async def store_upload(
             sha256=staged.stored.sha256,
             created_at=ctx.now,
         )
-        ctx.db.add(upload)
-        await charge(ctx)
+        await ctx.run(_insert, upload)
     return Upload(
         id=upload.id, filename=upload.filename, mime_type=mime, size_bytes=staged.stored.size
     )
+
+
+def _insert(ctx: SyncCtx, upload: ImportsUpload) -> None:
+    ctx.db.add(upload)
+    charge(ctx)
 
 
 def get_upload(ctx: SyncCtx, upload_id: str) -> ImportsUpload:

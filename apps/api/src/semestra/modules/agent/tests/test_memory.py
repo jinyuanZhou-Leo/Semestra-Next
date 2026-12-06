@@ -23,7 +23,7 @@ from semestra.modules.agent.portability import (  # pyright: ignore[reportPrivat
 )
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, events_named, say
 from semestra.modules.ai import Message
-from semestra.testing import API_DIR, Clock, MakeUser
+from semestra.testing import API_DIR, Clock, MakeUser, direct_session
 
 REMEMBER = "agent__memory__remember"
 FORGET = "agent__memory__forget"
@@ -339,7 +339,7 @@ async def test_two_calls_saving_one_new_name_do_not_crash(
         await ctx.run(
             memory.save, name="major", type="user", description="Majors in ECE.", body=None
         )
-        await ctx.db.commit()
+        await ctx.commit()
 
         def missed(ctx: Any, name: str) -> None:  # the other call has not saved it yet
             return None
@@ -360,7 +360,7 @@ def test_migration_turns_old_memories_into_named_records(tmp_path: Path):
     path = tmp_path / "m.db"
     cfg = Config(str(API_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
-    cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
+    cfg.attributes["database_url"] = f"sqlite:///{path}"
     command.upgrade(cfg, "0018")
     db = sqlite3.connect(path)  # foreign keys are off: no user row needed
     long = ("Works Wednesday nights at the campus library, " * 4).strip()  # 183 characters
@@ -549,8 +549,10 @@ async def test_a_dream_writes_nothing_until_the_model_answers(
 
     async def failing(ctx: Any, messages: list[Message]) -> MemoryUpdates:
         # A pending write here would hold SQLite's write lock for the whole model call.
-        raw = await (await ctx.db.connection()).get_raw_connection()
-        calls.append(raw.driver_connection.in_transaction)
+        def pending(c: Any) -> bool:
+            return c.db.connection().connection.driver_connection.in_transaction
+
+        calls.append(await ctx.run(pending))
         raise AppError("ai.provider_unreachable", 502)
 
     app.state.agent.memory_model = failing
@@ -722,7 +724,7 @@ async def test_a_body_is_replaced_only_after_it_was_read(agent: Agent, model: Fa
 
 
 async def _stored(app: FastAPI, session_id: str) -> tuple[Any, ...]:
-    async with app.state.session_factory() as db:
-        row = await db.get(AgentSession, session_id)
+    with direct_session(app) as db:
+        row = db.get(AgentSession, session_id)
         assert row is not None
         return (row.state, row.memory_processed_at, row.updated_at)

@@ -20,7 +20,7 @@ router = APIRouter(tags=["portability"])
 )
 async def import_upload(file: UploadFile, ctx: Annotated[Ctx, Depends(get_ctx)]) -> ImportOut:
     out = await service.upload(ctx, file)
-    await ctx.db.commit()
+    await ctx.commit()
     await run_after_commit(ctx)
     return out
 

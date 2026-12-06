@@ -32,7 +32,7 @@ from semestra.modules.ai.tests.conftest import (
     Ai,
     models_ok,
 )
-from semestra.testing import collect_events
+from semestra.testing import collect_events, direct_session
 
 PDF = b"%PDF-1.7 fake"
 PNG = b"\x89PNG fake"
@@ -99,8 +99,8 @@ def ollama_reply(text: str, prompt_tokens: int = 5, completion_tokens: int = 1) 
 
 
 async def usage_rows(app: FastAPI) -> list[AiUsageEvent]:
-    async with app.state.session_factory() as db:
-        return list((await db.scalars(select(AiUsageEvent).order_by(AiUsageEvent.id))).all())
+    with direct_session(app) as db:
+        return list((db.scalars(select(AiUsageEvent).order_by(AiUsageEvent.id))).all())
 
 
 # --- resolution ------------------------------------------------------------------------------
@@ -312,8 +312,8 @@ async def test_an_account_without_credit_is_not_retried_and_flags_the_provider(
                 await m06.complete(ctx, "chat", [Message.user("hi")], source_module="test")
     assert exc.value.code == "ai.out_of_credit"
     assert route.call_count == 1
-    async with app.state.session_factory() as db:  # the provider's card says so
-        row = await db.get(AiProvider, created["id"])
+    with direct_session(app) as db:  # the provider's card says so
+        row = db.get(AiProvider, created["id"])
         assert row is not None
         assert row.last_error_code == "ai.out_of_credit"
     # Open pages learn of it at once (the AI status says the provider has a problem).
@@ -352,8 +352,8 @@ async def test_invalid_key_is_not_retried_and_flags_the_provider(
             await m06.complete(ctx, "chat", [Message.user("hi")], source_module="test")
     assert exc.value.code == "ai.invalid_key"
     assert route.call_count == 1
-    async with app.state.session_factory() as db:
-        row = await db.get(AiProvider, created["id"])
+    with direct_session(app) as db:
+        row = db.get(AiProvider, created["id"])
         assert row is not None
         assert row.last_error_code == "ai.invalid_key"
     [usage] = await usage_rows(app)
@@ -380,8 +380,8 @@ async def test_calls_update_provider_health_without_refetching_its_models(
         await m06.complete(ctx, "chat", [Message.user("hi")], source_module="test")
         await m06.complete(ctx, "chat", [Message.user("hi")], source_module="test")
     await ai.drain()
-    async with app.state.session_factory() as db:  # the card recovers once a call works
-        row = await db.get(AiProvider, created["id"])
+    with direct_session(app) as db:  # the card recovers once a call works
+        row = db.get(AiProvider, created["id"])
         assert row is not None
         assert row.last_error_code is None
     await ai.call("GET", f"/ai/providers/{created['id']}/models")

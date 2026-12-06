@@ -25,7 +25,7 @@ from semestra.modules.lms.schemas.dto import (
 from semestra.modules.lms.tests.conftest import Api, FakeProvider, report
 from semestra.modules.lms.tests.test_sync import _assessments, _course
 from semestra.modules.tasks.models import TasksItem
-from semestra.testing import API_DIR, Clock
+from semestra.testing import API_DIR, Clock, direct_session
 
 pytestmark = pytest.mark.usefixtures("fake")
 
@@ -166,13 +166,17 @@ async def test_unbound_after_an_upgrade_keeps_when_the_row_was_read(
     await api.sync(program_id)
     read = clock.now
     async with system_ctx(app.state) as ctx:  # as the upgrade leaves it
-        link = await ctx.db.scalar(select(LmsCourseLink).where(LmsCourseLink.course_id == course))
+        link = await ctx.run(
+            lambda c: c.db.scalar(select(LmsCourseLink).where(LmsCourseLink.course_id == course))
+        )
         assert link is not None
         link.area_reads = {k: v for k, v in link.area_reads.items() if k != "assignments"}
-        row = await ctx.db.scalar(select(LmsAssignment).where(LmsAssignment.external_id == "a1"))
+        row = await ctx.run(
+            lambda c: c.db.scalar(select(LmsAssignment).where(LmsAssignment.external_id == "a1"))
+        )
         assert row is not None
         row.seen_at = read
-        await ctx.db.commit()
+        await ctx.commit()
     clock.advance(days=2)
     await api.call("DELETE", f"/assessments/{lab['id']}/lms-assignment")
     held = await _open(api, course, "a1", held_for=f"assessment:{lab['id']}")
@@ -272,9 +276,9 @@ async def test_a_to_do_deleted_a_moment_ago_does_not_fail_the_sync(
     )
     program_id, _ = await _course(api, "a9")
     # As between the delete's commit and M05 telling about it: the to-do is gone, its ref not.
-    async with app.state.session_factory() as db:
-        await db.execute(delete(TasksItem))
-        await db.commit()
+    with direct_session(app) as db:
+        db.execute(delete(TasksItem))
+        db.commit()
     status = await api.sync(program_id)
     assert report(status) == set()
     assert (await api.call("GET", f"/programs/{program_id}/lms/assignment-targets"))["items"]
@@ -309,7 +313,7 @@ def test_migration_moves_what_was_kept_into_the_mirror(tmp_path: Path):
     path = tmp_path / "m.db"
     cfg = Config(str(API_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
-    cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
+    cfg.attributes["database_url"] = f"sqlite:///{path}"
     command.upgrade(cfg, "0071")
     db = sqlite3.connect(path)  # foreign keys are off: no other rows needed
     reads = {"assignments": {"result": "whole", "read_at": "2026-01-10T00:00:00+00:00"},

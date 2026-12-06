@@ -241,9 +241,9 @@ async def _saved_sign_in(api: Api, app, expires_in: timedelta = timedelta(minute
             updated_at=ctx.now,
         )
         ctx.db.add(row)
-        await ctx.db.flush()
+        await ctx.run(lambda c: c.db.flush())
         connection_id = row.id
-        await ctx.db.commit()
+        await ctx.commit()
     return connection_id
 
 
@@ -336,7 +336,7 @@ async def test_opening_a_file_renews_a_refused_token(
     me = await api.call("GET", "/account/me")
 
     async with system_ctx(app.state, me["id"]) as ctx:
-        row = await ctx.db.get_one(LmsConnection, connection_id)
+        row = await ctx.run(lambda c: c.db.get_one(LmsConnection, connection_id))
         link = SimpleNamespace(external_course_id="101")
         _, chunks = await reads.open_file(
             ctx,

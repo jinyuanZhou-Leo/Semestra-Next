@@ -271,7 +271,7 @@ def notify_after_commit(
                     return
                 if await own.run(_route, message, exclude_session):
                     await deliver(own, message, exclude_session=exclude_session)
-                await own.db.commit()
+                await own.commit()
         except Exception:
             log.exception("notification_failed", kind=message.kind)
 

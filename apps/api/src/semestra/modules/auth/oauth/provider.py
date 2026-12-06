@@ -10,6 +10,7 @@ we fetch (ChatGPT and Claude prefer this), or by registering (RFC 7591), stored 
 import asyncio
 import json
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
@@ -29,10 +30,11 @@ from mcp.server.auth.provider import (
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyUrl, ValidationError
 from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from semestra.core.config import Settings
+from semestra.core.context import own_session
 from semestra.core.errors import AppError
 from semestra.core.http import safe_client
 from semestra.modules.auth import crypto, ratelimit
@@ -177,16 +179,15 @@ class Provider:
     def _now(self) -> datetime:
         return self.state.now()
 
-    def _db(self) -> AsyncSession:
-        return self.state.session_factory()
+    async def _in_db[R](self, work: Callable[[Session], R]) -> R:
+        return await own_session(self.state, work)
 
     # --- clients --------------------------------------------------------------------------
 
     async def get_client(self, client_id: str) -> Client | None:
         if client_id.startswith("https://"):
             return await self._document_client(client_id)
-        async with self._db() as db:
-            row = await db.get(AuthOAuthClient, client_id)
+        row = await self._in_db(lambda db: db.get(AuthOAuthClient, client_id))
         return Client.model_validate(row.info) if row is not None else None
 
     async def _document_client(self, url: str) -> Client | None:
@@ -209,19 +210,23 @@ class Provider:
 
     async def _may_fetch(self) -> bool:
         """Counts a document fetch against the requesting address (a /64 for IPv6)."""
-        async with self._db() as db:
-            try:
-                await db.run_sync(
-                    ratelimit.hit,
-                    self.settings,
-                    self._now(),
-                    "oauth_client_document",
-                    ratelimit.network(common.request_ip.get()),
-                    limit=CIMD_FETCH_LIMIT,
-                    window=CIMD_FETCH_WINDOW,
-                )
-            except AppError:
-                return False
+        settings, now, network = self.settings, self._now(), common.request_ip.get()
+
+        def hit(db: Session) -> None:
+            ratelimit.hit(
+                db,
+                settings,
+                now,
+                "oauth_client_document",
+                ratelimit.network(network),
+                limit=CIMD_FETCH_LIMIT,
+                window=CIMD_FETCH_WINDOW,
+            )
+
+        try:
+            await self._in_db(hit)
+        except AppError:
+            return False
         return True
 
     async def _fetch_document(self, url: str) -> tuple[Client | None, int] | None:
@@ -258,18 +263,20 @@ class Provider:
                 f"up to {MAX_REDIRECT_URIS} redirect URIs, https or http://localhost",
             )
         name = (client_info.client_name or "").strip()[:MAX_CLIENT_NAME] or None
-        async with self._db() as db:
-            db.add(
-                AuthOAuthClient(
-                    id=client_info.client_id,
-                    # Only what the server uses; the rest of what a client sends is not kept.
-                    info=client_info.model_copy(update={"client_name": name}).model_dump(
-                        mode="json", exclude_none=True, include=STORED_CLIENT_FIELDS
-                    ),
-                    created_at=self._now(),
-                )
-            )
-            await db.commit()
+        row = AuthOAuthClient(
+            id=client_info.client_id,
+            # Only what the server uses; the rest of what a client sends is not kept.
+            info=client_info.model_copy(update={"client_name": name}).model_dump(
+                mode="json", exclude_none=True, include=STORED_CLIENT_FIELDS
+            ),
+            created_at=self._now(),
+        )
+
+        def insert(db: Session) -> None:
+            db.add(row)
+            db.commit()
+
+        await self._in_db(insert)
 
     # --- authorization --------------------------------------------------------------------
 
@@ -296,12 +303,10 @@ class Provider:
     async def load_authorization_code(
         self, client: OAuthClientInformationFull, authorization_code: str
     ) -> AuthorizationCode | None:
-        async with self._db() as db:
-            grant = await db.scalar(
-                select(AuthOAuthGrant).where(
-                    AuthOAuthGrant.code_hash == crypto.hash_token(authorization_code)
-                )
-            )
+        digest = crypto.hash_token(authorization_code)
+        grant = await self._in_db(
+            lambda db: db.scalar(select(AuthOAuthGrant).where(AuthOAuthGrant.code_hash == digest))
+        )
         if (
             grant is None
             or grant.client_id != client.client_id
@@ -327,9 +332,10 @@ class Provider:
         self, client: OAuthClientInformationFull, authorization_code: AuthorizationCode
     ) -> OAuthToken:
         now = self._now()
-        async with self._db() as db:
+
+        def exchange(db: Session) -> OAuthToken:
             # Claimed in one statement, so a code is redeemed once even when sent twice at once.
-            grant_id = await db.scalar(
+            grant_id = db.scalar(
                 update(AuthOAuthGrant)
                 .where(
                     AuthOAuthGrant.code_hash == crypto.hash_token(authorization_code.code),
@@ -338,7 +344,7 @@ class Provider:
                 .values(code_hash=None, code_challenge=None, code_expires_at=None)
                 .returning(AuthOAuthGrant.id)
             )
-            grant = await db.get(AuthOAuthGrant, grant_id) if grant_id else None
+            grant = db.get(AuthOAuthGrant, grant_id) if grant_id else None
             if grant is None:
                 raise TokenError("invalid_grant", "authorization code does not exist")
             row = AuthPersonalAccessToken(
@@ -349,19 +355,21 @@ class Provider:
                 scopes=list(grant.scopes),
                 created_at=now,
             )
-            await self._replace_earlier(db, grant, row.app, now)
+            self._replace_earlier(db, grant, row.app, now)
             db.add(row)
-            await db.flush()
+            db.flush()
             refresh = crypto.new_token(REFRESH_PREFIX)
             grant.token_id = row.id
             grant.refresh_token_hash = crypto.hash_token(refresh)
             grant.refreshed_at = now
             token = self._tokens(grant, list(row.scopes), refresh, now)
-            await db.commit()
-        return token
+            db.commit()
+            return token
 
-    async def _replace_earlier(
-        self, db: AsyncSession, grant: AuthOAuthGrant, app: str | None, now: datetime
+        return await self._in_db(exchange)
+
+    def _replace_earlier(
+        self, db: Session, grant: AuthOAuthGrant, app: str | None, now: datetime
     ) -> None:
         """Connecting an app again replaces its earlier connection, so the list has one row per
         app: a known app's earlier connections, or else the same client's. Never by name, which
@@ -379,7 +387,7 @@ class Provider:
                 AuthOAuthGrant.token_id.is_not(None),
             )
         )
-        await db.execute(
+        db.execute(
             update(AuthPersonalAccessToken)
             .where(
                 AuthPersonalAccessToken.id.in_(earlier),
@@ -412,14 +420,21 @@ class Provider:
     ) -> RefreshToken | None:
         digest = crypto.hash_token(refresh_token)
         now = self._now()
-        async with self._db() as db:
-            grant = await db.scalar(
+
+        def read(db: Session) -> tuple[AuthOAuthGrant, AuthPersonalAccessToken | None] | None:
+            grant = db.scalar(
                 select(AuthOAuthGrant).where(AuthOAuthGrant.refresh_token_hash == digest)
             )
             if grant is None:
-                await self._check_reuse(db, digest, now)
+                self._check_reuse(db, digest, now)
                 return None
-            row = await db.get(AuthPersonalAccessToken, grant.token_id) if grant.token_id else None
+            row = db.get(AuthPersonalAccessToken, grant.token_id) if grant.token_id else None
+            return grant, row
+
+        found = await self._in_db(read)
+        if found is None:
+            return None
+        grant, row = found
         if (
             row is None
             or row.revoked_at is not None
@@ -436,17 +451,17 @@ class Provider:
             subject=grant.user_id,
         )
 
-    async def _check_reuse(self, db: AsyncSession, digest: str, now: datetime) -> None:
+    def _check_reuse(self, db: Session, digest: str, now: datetime) -> None:
         """A refresh token already rotated out, presented again after the grace an app's own
         retry needs, was copied: the connection ends."""
-        grant = await db.scalar(
+        grant = db.scalar(
             select(AuthOAuthGrant).where(AuthOAuthGrant.previous_refresh_token_hash == digest)
         )
         if grant is None or grant.token_id is None or grant.refreshed_at is None:
             return
         if now - grant.refreshed_at <= REUSE_GRACE:
             return
-        await db.execute(
+        db.execute(
             update(AuthPersonalAccessToken)
             .where(
                 AuthPersonalAccessToken.id == grant.token_id,
@@ -454,7 +469,7 @@ class Provider:
             )
             .values(revoked_at=now)
         )
-        await db.commit()
+        db.commit()
         log.warning("oauth_refresh_token_reused", grant_id=grant.id)
 
     async def exchange_refresh_token(
@@ -463,8 +478,9 @@ class Provider:
         now = self._now()
         old = crypto.hash_token(refresh_token.token)
         new = crypto.new_token(REFRESH_PREFIX)
-        async with self._db() as db:
-            grant_id = await db.scalar(
+
+        def exchange(db: Session) -> OAuthToken:
+            grant_id = db.scalar(
                 update(AuthOAuthGrant)
                 .where(AuthOAuthGrant.refresh_token_hash == old)
                 .values(
@@ -474,13 +490,15 @@ class Provider:
                 )
                 .returning(AuthOAuthGrant.id)
             )
-            grant = await db.get(AuthOAuthGrant, grant_id) if grant_id else None
-            row = await db.get(AuthPersonalAccessToken, grant.token_id) if grant else None
+            grant = db.get(AuthOAuthGrant, grant_id) if grant_id else None
+            row = db.get(AuthPersonalAccessToken, grant.token_id) if grant else None
             if grant is None or row is None:
                 raise TokenError("invalid_grant", "refresh token does not exist")
             token = self._tokens(grant, list(row.scopes), new, now)
-            await db.commit()
-        return token
+            db.commit()
+            return token
+
+        return await self._in_db(exchange)
 
     async def exchange_identity_assertion(
         self, client: OAuthClientInformationFull, params: IdentityAssertionParams
@@ -490,12 +508,12 @@ class Provider:
     # --- access tokens and revocation -----------------------------------------------------
 
     async def load_access_token(self, token: str) -> AccessToken | None:
-        async with self._db() as db:
-            grant = await db.scalar(
-                select(AuthOAuthGrant).where(
-                    AuthOAuthGrant.access_token_hash == crypto.hash_token(token)
-                )
+        digest = crypto.hash_token(token)
+        grant = await self._in_db(
+            lambda db: db.scalar(
+                select(AuthOAuthGrant).where(AuthOAuthGrant.access_token_hash == digest)
             )
+        )
         if (
             grant is None
             or grant.access_expires_at is None
@@ -513,24 +531,28 @@ class Provider:
         )
 
     async def revoke_token(self, token: AccessToken | RefreshToken) -> None:
-        async with self._db() as db:
+        now = self._now()
+
+        def revoke(db: Session) -> None:
             if isinstance(token, AccessToken):
                 token_id = (token.claims or {}).get("tid")
             else:
-                token_id = await db.scalar(
+                token_id = db.scalar(
                     select(AuthOAuthGrant.token_id).where(
                         AuthOAuthGrant.refresh_token_hash == crypto.hash_token(token.token)
                     )
                 )
             if not token_id:
                 return
-            await db.execute(
+            db.execute(
                 update(AuthPersonalAccessToken)
                 .where(
                     AuthPersonalAccessToken.id == token_id,
                     AuthPersonalAccessToken.kind == "oauth",
                     AuthPersonalAccessToken.revoked_at.is_(None),
                 )
-                .values(revoked_at=self._now())
+                .values(revoked_at=now)
             )
-            await db.commit()
+            db.commit()
+
+        await self._in_db(revoke)

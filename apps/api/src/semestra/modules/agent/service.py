@@ -679,8 +679,8 @@ async def read_attachment(ctx: Ctx, row: AgentAttachment) -> bytes:
 
 
 @storage_usage_provider("agent")
-async def _storage_used(ctx: Ctx) -> int:
-    total = await ctx.db.scalar(
+def _storage_used(ctx: SyncCtx) -> int:
+    total = ctx.db.scalar(
         select(func.coalesce(func.sum(AgentAttachment.size), 0)).where(
             AgentAttachment.user_id == ctx.user_id
         )

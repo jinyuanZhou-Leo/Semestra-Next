@@ -14,7 +14,7 @@ def test_a_location_set_on_a_device_becomes_the_todos(tmp_path: Path):
     path = tmp_path / "m.db"
     cfg = Config(str(API_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
-    cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
+    cfg.attributes["database_url"] = f"sqlite:///{path}"
     command.upgrade(cfg, "0090")
     db = sqlite3.connect(path)  # foreign keys are off: only the rows read are needed
 

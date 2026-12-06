@@ -406,7 +406,7 @@ async def _send_for(state: State, user_id: str, ids: list[str]) -> None:
                 await service.deliver(ctx, message)
             # Each push's cleanup (gone devices) is committed before the next push waits on a
             # push service, so no write is held meanwhile.
-            await ctx.db.commit()
+            await ctx.commit()
 
 
 @periodic("notifications.reminders.send", every=timedelta(minutes=1))
@@ -419,7 +419,7 @@ async def replan_user(state: State, user_id: str, program_ids: list[str] | None 
         if ctx.user is None:
             return
         await plan(ctx, program_ids)
-        await ctx.db.commit()
+        await ctx.commit()
 
 
 def _users_with_live_devices(ctx: SyncCtx) -> list[str]:

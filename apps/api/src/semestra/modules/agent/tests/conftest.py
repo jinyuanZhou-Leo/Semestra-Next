@@ -36,7 +36,7 @@ from semestra.core.context import Ctx
 from semestra.modules.agent import tools
 from semestra.modules.agent.models import AgentMessage
 from semestra.modules.ai import Message
-from semestra.testing import MakeUser, UserHandle
+from semestra.testing import MakeUser, UserHandle, direct_session
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 
@@ -306,8 +306,8 @@ class Agent:
 async def report_input_tokens(app: FastAPI, session_id: str, input_tokens: int) -> None:
     """Sets what the provider reported as the prompt size of the conversation's last answer
     (`FunctionModel` reports a fixed guess)."""
-    async with app.state.session_factory() as db:
-        row = await db.scalar(
+    with direct_session(app) as db:
+        row = db.scalar(
             select(AgentMessage)
             .where(AgentMessage.session_id == session_id, AgentMessage.role == "assistant")
             .order_by(AgentMessage.created_at.desc(), AgentMessage.id.desc())
@@ -318,7 +318,7 @@ async def report_input_tokens(app: FastAPI, session_id: str, input_tokens: int) 
         parts = [dict(p) for p in row.model_parts]
         parts[0]["usage"] = {**parts[0].get("usage", {}), "input_tokens": input_tokens}
         row.model_parts = parts
-        await db.commit()
+        db.commit()
 
 
 @asynccontextmanager

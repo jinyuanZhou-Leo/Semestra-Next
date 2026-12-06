@@ -8,8 +8,9 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
-from semestra.core.context import AnyCtx, Ctx, SyncCtx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, own_session
 from semestra.core.errors import not_found
 from semestra.modules.imports.models import ImportsItem, ImportsSession
 from semestra.modules.imports.schemas import (
@@ -37,14 +38,15 @@ async def wait_while_extracting(ctx: Ctx, row: ImportsSession, seconds: int) -> 
     status = row.status
     while status in READING and time_.monotonic() < deadline:
         await asyncio.sleep(WAIT_POLL_SECONDS)
-        async with ctx.state.session_factory() as db:
-            status = await db.scalar(
-                select(ImportsSession.status).where(ImportsSession.id == row.id)
-            )
+        status = await own_session(ctx.state, _status, row.id)
     if status != row.status:
         # No rollback first: the driver opens a transaction only for writes, so this read sees the
         # job's commit, and a rollback would expire what the request already loaded (the user).
         await ctx.run(_refresh, row)
+
+
+def _status(db: Session, session_id: str) -> str | None:
+    return db.scalar(select(ImportsSession.status).where(ImportsSession.id == session_id))
 
 
 def _refresh(ctx: SyncCtx, row: ImportsSession) -> None:

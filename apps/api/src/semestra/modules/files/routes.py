@@ -70,7 +70,7 @@ async def upload(
         # Every file is in storage before the first row is written, so the database's write
         # lock is held only for the inserts, not while the bytes arrive. Nothing is written
         # meanwhile, so the storage used is read once for them all.
-        used = await usage(ctx)
+        used = await ctx.run(usage)
         for file in files:
             reserved = sum(f.stored.size for f in staged)
             staged.append(
@@ -80,9 +80,9 @@ async def upload(
             )
         rows = await items.add_staged_files(ctx, course_id, folder, staged, uploaded=True)
         result = UploadResult(items=await ctx.run(service.item_outs, rows))
-        await ctx.db.commit()
+        await ctx.commit()
     except BaseException:
-        await ctx.db.rollback()
+        await ctx.rollback()
         for file in staged:
             await get_storage(ctx).delete(file.stored.key)
         raise
@@ -161,7 +161,7 @@ async def content(
         if _matches(request, headers["ETag"]):
             return _not_modified(headers)
         stream = await files_content.open_content(ctx, item)
-        await ctx.db.commit()  # what the source wrote on the way (renewed credentials)
+        await ctx.commit()  # what the source wrote on the way (renewed credentials)
         return StreamingResponse(stream, media_type=mime, headers=headers)
     if not span and _matches(request, headers["ETag"]):
         return _not_modified(headers)

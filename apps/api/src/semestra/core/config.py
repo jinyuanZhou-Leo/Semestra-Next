@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     data_dir: Path = Path("./data")
-    database_url: str = "sqlite+aiosqlite:///./data/semestra.db"
+    database_url: str = "sqlite:///./data/semestra.db"
 
     # SECRET_KEY signs tokens; ENCRYPTION_KEY (Fernet key) encrypts user-provided secrets.
     secret_key: str = "dev-only-secret-change-me-0123456789abcdef"  # noqa: S105
@@ -160,6 +160,14 @@ class Settings(BaseSettings):
     sentry_dsn: str = ""  # empty disables error tracking
     backup_dir: str = ""  # non-empty enables the built-in daily backup into this directory
     backup_keep: int = 7  # database snapshots to keep per database
+
+    @field_validator("database_url")
+    @classmethod
+    def _synchronous_driver(cls, value: str) -> str:
+        # Earlier versions named the asynchronous driver (`sqlite+aiosqlite://`), and
+        # self-hosted `.env` files still do: the same database through the standard driver.
+        prefix = "sqlite+aiosqlite:"
+        return "sqlite:" + value.removeprefix(prefix) if value.startswith(prefix) else value
 
     @model_validator(mode="after")
     def _require_real_secrets_in_prod(self) -> Settings:

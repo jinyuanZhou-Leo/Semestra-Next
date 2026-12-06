@@ -6,11 +6,16 @@
 * `clock` — move time forward to test expiry and rate-limit windows.
 * `run_jobs` — run every due background job now (no worker runs in tests).
 * `collect_events(app, user_id)` — the SSE messages a user would have received.
+
+SQL run on the event loop fails the test: database code runs in a thread (`Ctx.run`, M00 §3.4).
+A test sets up or checks rows itself with `direct_session(app)`, the one exception.
 """
 
+import asyncio
 import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable, Generator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,9 +28,13 @@ from argon2 import PasswordHasher
 from fastapi import FastAPI
 from fastapi import routing as fastapi_routing
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import Engine, event
+from sqlalchemy.orm import Session
+from starlette.datastructures import State
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from semestra.core.config import Settings
+from semestra.core.context import db_thread
 from semestra.core.events import drain
 from semestra.main import create_app
 from semestra.modules.auth import crypto, service
@@ -113,13 +122,64 @@ def reuse_route_handlers() -> Generator[None]:
         yield
 
 
+_on_the_loop: list[str] = []
+# Set while a test's own `direct_session` block runs (it awaits nothing inside, so no code under
+# test runs meanwhile).
+_direct: ContextVar[bool] = ContextVar("semestra_test_direct_session", default=False)
+
+
+def _refuse_sql_on_the_event_loop(*args: Any) -> None:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return  # a database thread (or a test's own synchronous code)
+    if _direct.get():
+        return
+    statement = str(args[2])[:200]
+    _on_the_loop.append(statement)
+    raise AssertionError(f"SQL on the event loop (enter it with ctx.run): {statement}")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_sql_on_the_event_loop() -> Generator[None]:
+    """Every engine refuses SQL on the event loop thread, where it would block every request."""
+    event.listen(Engine, "before_cursor_execute", _refuse_sql_on_the_event_loop)
+    yield
+    event.remove(Engine, "before_cursor_execute", _refuse_sql_on_the_event_loop)
+
+
+@pytest.fixture(autouse=True)
+def sql_stayed_off_the_event_loop() -> Generator[None]:
+    """Fails the test even when the code under test caught the error (a worker logs and goes
+    on)."""
+    _on_the_loop.clear()
+    yield
+    assert not _on_the_loop, f"SQL ran on the event loop: {_on_the_loop}"
+
+
+@contextmanager
+def direct_session(app: FastAPI | State) -> Generator[Session]:
+    """A session of its own for a test to set up or check rows directly, on the event loop
+    (blocking it, which a test may do): `with direct_session(app) as db: db.get(...)`, awaiting
+    nothing inside. The test commits what it writes. Code under test never runs SQL on the
+    loop."""
+    state: State = app.state if isinstance(app, FastAPI) else app
+    session: Session = state.session_factory()
+    token = _direct.set(True)
+    try:
+        with session:
+            yield session
+    finally:
+        _direct.reset(token)
+
+
 @pytest.fixture(scope="session")
 def migrated_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """One database with every migration applied; each test gets a copy (M00 §3.13)."""
     path = tmp_path_factory.mktemp("template") / "template.db"
     cfg = Config(str(API_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
-    cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
+    cfg.attributes["database_url"] = f"sqlite:///{path}"
     command.upgrade(cfg, "head")
     return path
 
@@ -131,7 +191,7 @@ def settings(tmp_path: Path, migrated_template: Path) -> Settings:
     return Settings(
         env="test",
         data_dir=tmp_path,
-        database_url=f"sqlite+aiosqlite:///{db_path}",
+        database_url=f"sqlite:///{db_path}",
         cors_origins=["http://localhost:5173"],
         public_api_origin=TEST_ORIGIN,
         public_web_origin="https://web.test",
@@ -237,19 +297,23 @@ def make_user(app: FastAPI, clock: Clock, client: AsyncClient) -> MakeUser:
         display_name: str = "Test Student",
         locale: str | None = "en",
     ) -> UserHandle:
-        async with app.state.session_factory() as db:
-            user = AuthUser(
-                email=email.lower(),
-                email_verified_at=clock.now,
-                display_name=display_name,
-                password_hash=await crypto.hash_password(password) if password else None,
-                locale=locale,
-                created_at=clock.now,
-                updated_at=clock.now,
-            )
-            db.add(user)
-            await db.commit()
-            return UserHandle(user.id, user.email, password)
+        user = AuthUser(
+            email=email.lower(),
+            email_verified_at=clock.now,
+            display_name=display_name,
+            password_hash=await crypto.hash_password(password) if password else None,
+            locale=locale,
+            created_at=clock.now,
+            updated_at=clock.now,
+        )
+
+        def insert() -> None:
+            with app.state.session_factory() as db:
+                db.add(user)
+                db.commit()
+
+        await db_thread(app.state, insert)
+        return UserHandle(user.id, user.email, password)
 
     return _make
 
@@ -262,18 +326,15 @@ def login_as(app: FastAPI, clock: Clock) -> Callable[[AsyncClient, UserHandle], 
     """
 
     async def _login(client: AsyncClient, user: UserHandle) -> str:
-        async with app.state.session_factory() as db:
-            row = await db.get(AuthUser, user.id)
-            assert row is not None
-            signed_in = await db.run_sync(
-                lambda session: service.create_session(
-                    _MinimalCtx(session, app, clock),  # pyright: ignore[reportArgumentType]
-                    row,
-                    "web",
-                    service.RequestMeta(ip="127.0.0.1", user_agent="pytest"),
-                )
-            )
-            await db.commit()
+        signed_in = await db_thread(
+            app.state,
+            _sign_in,
+            app,
+            clock,
+            user,
+            "web",
+            service.RequestMeta(ip="127.0.0.1", user_agent="pytest"),
+        )
         client.cookies.set(SESSION_COOKIE, signed_in.token)
         csrf = crypto.csrf_token_for(app.state.settings, signed_in.token)
         client.cookies.set(CSRF_COOKIE, csrf)
@@ -292,23 +353,37 @@ class _MinimalCtx:
         self.now = clock.now
 
 
+def _sign_in(
+    app: FastAPI, clock: Clock, user: UserHandle, kind: service.Client, meta: service.RequestMeta
+) -> service.SignedIn:
+    db: Session
+    with app.state.session_factory() as db:
+        row = db.get(AuthUser, user.id)
+        assert row is not None
+        signed_in = service.create_session(
+            _MinimalCtx(db, app, clock),  # pyright: ignore[reportArgumentType]
+            row,
+            kind,
+            meta,
+        )
+        db.commit()
+        return signed_in
+
+
 @pytest.fixture
 def bearer_for(app: FastAPI, clock: Clock) -> Callable[[UserHandle], Awaitable[dict[str, str]]]:
     """Authorization header with a fresh JWT access token (native session)."""
 
     async def _bearer(user: UserHandle) -> dict[str, str]:
-        async with app.state.session_factory() as db:
-            row = await db.get(AuthUser, user.id)
-            assert row is not None
-            signed_in = await db.run_sync(
-                lambda session: service.create_session(
-                    _MinimalCtx(session, app, clock),  # pyright: ignore[reportArgumentType]
-                    row,
-                    "native",
-                    service.RequestMeta(ip=None, user_agent="pytest-native"),
-                )
-            )
-            await db.commit()
+        signed_in = await db_thread(
+            app.state,
+            _sign_in,
+            app,
+            clock,
+            user,
+            "native",
+            service.RequestMeta(ip=None, user_agent="pytest-native"),
+        )
         token = crypto.issue_access_token(
             app.state.settings, user.id, signed_in.session.id, clock.now
         )

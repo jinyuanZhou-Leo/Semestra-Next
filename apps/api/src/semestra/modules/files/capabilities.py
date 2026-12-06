@@ -312,10 +312,10 @@ failed save shows in the app's status bar).""",
     tags=TAGS,
     agent_output_fields=("id", "display_name", "stored"),
 )
-async def keep_copy(ctx: Ctx, inp: ItemRef) -> ItemOut:
-    row = await ctx.run(service.get_item, inp.item_id)
-    await sources.keep_copy(ctx, row)
-    return await ctx.run(service.item_out, row)
+def keep_copy(ctx: SyncCtx, inp: ItemRef) -> ItemOut:
+    row = service.get_item(ctx, inp.item_id)
+    sources.keep_copy(ctx, row)
+    return service.item_out(ctx, row)
 
 
 @capability(
@@ -417,9 +417,9 @@ def document_outline(ctx: SyncCtx, inp: ItemRef) -> DocumentOutline:
     expose=("http",),
     tags=TAGS,
 )
-async def usage(ctx: Ctx, inp: NoInput) -> FilesUsageGet:
+def usage(ctx: SyncCtx, inp: NoInput) -> FilesUsageGet:
     del inp
-    return await quota.usage(ctx)
+    return quota.usage(ctx)
 
 
 @capability(

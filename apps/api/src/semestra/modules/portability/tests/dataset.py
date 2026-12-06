@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from semestra.core.db import new_id
 from semestra.modules.academics.models import (
@@ -86,8 +86,8 @@ LMS_CREDENTIALS = "v1:sealed-canvas-token-xyz"
 NOW = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
 
 
-async def populate(
-    db: AsyncSession, user_id: str, *, name: str = "Engineering", singletons: bool = True
+def populate(
+    db: Session, user_id: str, *, name: str = "Engineering", singletons: bool = True
 ) -> dict[str, Any]:
     """Returns the ids of the main rows. `singletons=False` leaves out the rows a user has only
     one of (preferences, tab bars, ...), to add a second Program to the same user."""
@@ -97,7 +97,7 @@ async def populate(
     repeat_series = new_id()
     program = AcademicsProgram(**u, name=name, timezone="America/Toronto", subject_colors={})
     db.add(program)
-    await db.flush()
+    db.flush()
     term = AcademicsTerm(
         **u,
         program_id=program.id,
@@ -120,11 +120,11 @@ async def populate(
         scopes=["read", "write"],
     )
     db.add_all([term, course, token])
-    await db.flush()
+    db.flush()
     category = GradingCategory(**u, course_id=course.id, key="exam", name="Exams", color="red")
     section = ScheduleSection(**u, course_id=course.id, term_id=term.id, type_code="LEC")
     db.add(section)
-    await db.flush()
+    db.flush()
     meeting = ScheduleMeeting(
         **u, section_id=section.id, weekday=1, start_time=time(9), end_time=time(10)
     )
@@ -168,7 +168,7 @@ async def populate(
     db.add_all(
         [category, meeting, card, provider, task_list, folder, import_session, connection, chat]
     )
-    await db.flush()
+    db.flush()
     db.add(
         FilesSourceFolder(
             **u,
@@ -213,11 +213,11 @@ async def populate(
             ),
         ]
     )
-    await db.flush()
+    db.flush()
     # Derived rows: purged with the account, never exported.
     document = FilesDocument(**u, item_id=link.id, parser_fingerprint="html-1", created_at=NOW)
     db.add(document)
-    await db.flush()
+    db.flush()
     db.add_all(
         [
             FilesDocumentPage(**u, document_id=document.id, page_no=1, markdown="# Syllabus"),
@@ -236,7 +236,7 @@ async def populate(
             FilesIndexState(**u, item_id=link.id, fts_document_id=document.id, updated_at=NOW),
         ]
     )
-    await db.flush()
+    db.flush()
     assessment_id = new_id()
     attachment_id = new_id()
     pomodoro_card = LayoutsCardSetting(
@@ -506,7 +506,7 @@ async def populate(
             ),
         ]
     )
-    await db.flush()
+    db.flush()
     db.add(
         LmsSyncChange(**u, ref_id=lms_ref.id, field="title", old="Midterm", new="Midterm 1", at=NOW)
     )
@@ -577,5 +577,5 @@ async def populate(
                 AgentPresetOff(**u, preset="announcement_changes", created_at=NOW),
             ]
         )
-    await db.commit()
+    db.commit()
     return {"program": program.id, "term": term.id, "course": course.id}

@@ -144,14 +144,18 @@ async def test_cell(
     assert set(cells) <= allowed("4a") | allowed("4b")
     async with system_ctx(app.state, world.user_id) as ctx:
         if flow.cell[0] == "4a":
-            mat = await ctx.db.scalar(
-                select(LmsMaterial).where(
-                    LmsMaterial.kind == flow.of[0], LmsMaterial.external_id == flow.of[1]
+            mat = await ctx.run(
+                lambda c: c.db.scalar(
+                    select(LmsMaterial).where(
+                        LmsMaterial.kind == flow.of[0], LmsMaterial.external_id == flow.of[1]
+                    )
                 )
             )
             assert (mat.state if mat is not None else "gone") == flow.then
         else:
-            ref = await ctx.db.scalar(
-                select(LmsImportedRef).where(LmsImportedRef.external_id == "a1")
+            ref = await ctx.run(
+                lambda c: c.db.scalar(
+                    select(LmsImportedRef).where(LmsImportedRef.external_id == "a1")
+                )
             )
             assert str(assignment_refs.state_of(ref)) == flow.then

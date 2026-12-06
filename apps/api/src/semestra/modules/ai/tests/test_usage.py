@@ -9,7 +9,7 @@ from semestra.core.db import new_id
 from semestra.modules.ai import catalog
 from semestra.modules.ai.models import AiUsageEvent
 from semestra.modules.ai.tests.conftest import Ai, LoginAs
-from semestra.testing import MakeUser
+from semestra.testing import MakeUser, direct_session
 
 
 async def add_event(app: FastAPI, user_id: str, at: datetime, **fields: object) -> None:
@@ -25,9 +25,9 @@ async def add_event(app: FastAPI, user_id: str, at: datetime, **fields: object) 
         "status": "ok",
         **fields,
     }
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         db.add(AiUsageEvent(id=new_id(), user_id=user_id, created_at=at, **values))
-        await db.commit()
+        db.commit()
 
 
 async def test_summary_groups_by_local_day_purpose_module_and_model(

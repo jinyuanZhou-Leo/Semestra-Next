@@ -56,7 +56,7 @@ from semestra.modules.agent.tests.conftest import (
 )
 from semestra.modules.agent.turn import Rows
 from semestra.modules.auth.models import AuthUser
-from semestra.testing import Clock, collect_events
+from semestra.testing import Clock, collect_events, direct_session
 
 SEARCH = "search_tools"
 
@@ -175,9 +175,9 @@ async def test_the_context_gives_the_terms_dates_and_breaks(agent: Agent, model:
 
 
 async def _rename(agent: Agent, name: str) -> None:
-    async with agent.app.state.session_factory() as db:
-        await db.execute(update(AuthUser).values(display_name=name))
-        await db.commit()
+    with direct_session(agent.app) as db:
+        db.execute(update(AuthUser).values(display_name=name))
+        db.commit()
 
 
 def _work(model: FakeModel, index: int = 0) -> str:
@@ -501,7 +501,7 @@ async def test_a_write_cut_off_before_its_result_blocks_regenerate(app: FastAPI,
 
     async with agent_ctx(app.state, await _me(agent), scope=None) as ctx:
         answer = await ctx.run(write)
-        await ctx.db.commit()
+        await ctx.commit()
         answer_id = answer.id
     out = await agent.stream(
         f"/agent/sessions/{session['id']}/messages/{answer_id}:regenerate", {}, status=409
@@ -538,7 +538,7 @@ async def _note(app: FastAPI, agent: Agent, session_id: str) -> None:
 
     async with agent_ctx(app.state, await _me(agent), scope=None) as ctx:
         await ctx.run(write)
-        await ctx.db.commit()
+        await ctx.commit()
 
 
 async def test_results_are_stored_after_merged_requests_in_the_history(
@@ -812,13 +812,13 @@ async def test_remember_auto_approves_later_calls(agent: Agent, model: FakeModel
 
 async def test_auto_approvals_of_renamed_tools_are_dropped(agent: Agent):
     await _auto_approve(agent, "grading.assessment.update")
-    async with agent.app.state.session_factory() as db:
-        await db.execute(
+    with direct_session(agent.app) as db:
+        db.execute(
             update(AgentPreferences).values(
                 auto_approve=["grading.assessment.update", "imports." + "items.add"]
             )
         )
-        await db.commit()
+        db.commit()
     prefs = await agent.call("GET", "/agent/preferences")
     assert prefs["auto_approve"] == ["grading.assessment.update"]
     prefs = await agent.call(
@@ -1136,7 +1136,7 @@ async def test_the_regenerable_answer_skips_notes(agent: Agent, model: FakeModel
 
     async with agent_ctx(agent.app.state, user, scope=None) as ctx:
         await ctx.run(write)
-        await ctx.db.commit()
+        await ctx.commit()
     detail = await agent.detail(session["id"])
     assert detail["regenerable"] == detail["messages"][1]["id"]
 
@@ -1153,7 +1153,7 @@ async def _add_user(app: FastAPI, agent: Agent, session_id: str, text: str = "hi
 
     async with agent_ctx(app.state, user, scope=None) as ctx:
         await ctx.run(write)
-        await ctx.db.commit()
+        await ctx.commit()
     return user
 
 

@@ -186,15 +186,14 @@ register_content_source("lms", open_source, source_names)
 
 
 @events.subscribe("lms.course.unlinking", in_transaction=True)
-async def on_unlinking(ctx: Ctx, event: Event) -> None:
+def on_unlinking(ctx: SyncCtx, event: Event) -> None:
     """The course is no longer linked to this platform course: its materials with a local copy
     become the user's own files, those read online go. Its type folders stay: they are the
     user's."""
     link_id = event.data.get("link_id")
     if not isinstance(link_id, str):
         return
-    kept = await ctx.run(_unlink, link_id)
-    await sources.detach_from_source(ctx, kept)
+    sources.detach_from_source(ctx, _unlink(ctx, link_id))
 
 
 def _unlink(ctx: SyncCtx, link_id: str) -> list[FilesItem]:
@@ -449,7 +448,7 @@ BRINGING = frozenset({"announcement_attachments", "calendar_links"})
 
 
 @events.subscribe("settings.values.updated")
-async def on_settings_changed(ctx: Ctx, event: Event) -> None:
+def on_settings_changed(ctx: SyncCtx, event: Event) -> None:
     """The materials settings of the account or a course changed: turned on, the courses sync
     now and quietly, as at first (what came meanwhile is not told as new); a new way of keeping
     them applies at once (local copies let go, or stored). A course with its own value is left
@@ -460,9 +459,9 @@ async def on_settings_changed(ctx: Ctx, event: Event) -> None:
     if data.get("namespace") != "lms.materials" or not isinstance(scope, dict):
         return
     if scope.get("type") == "account":
-        links = await ctx.run(service.user_links)
+        links = service.user_links(ctx)
     elif scope.get("type") == "course" and isinstance(scope_id := scope.get("id"), str):
-        link = await ctx.run(service.link_row, scope_id)
+        link = service.link_row(ctx, scope_id)
         links = [link] if link is not None else []
     else:
         return
@@ -471,7 +470,7 @@ async def on_settings_changed(ctx: Ctx, event: Event) -> None:
     for link in links:
         if not link.sync_enabled:
             continue
-        cfg = await ctx.run(material_settings, link.course_id)
+        cfg = material_settings(ctx, link.course_id)
         if "sync" in changed and cfg.sync:
             # What the platform added while off is not news: the next run is quiet again.
             link.materials_settled_at = None
@@ -484,13 +483,9 @@ async def on_settings_changed(ctx: Ctx, event: Event) -> None:
                 link.materials_settled_at = None
             again.append(link)
         if "store" in changed and cfg.store == "local":
-            await sources.apply_copies(
-                ctx,
-                await ctx.run(synced_items, link.id),
-                True,
-            )
+            sources.apply_copies(ctx, synced_items(ctx, link.id), True)
         elif "store" in changed and cfg.sync:
             # Read from the platform again: the copies go with the next run, once it has read
             # the course whole (they may be the only ones left of a course closed there).
             again.append(link)
-    await ctx.run(sync_queue, [*turned_on, *(li for li in again if li not in turned_on)])
+    sync_queue(ctx, [*turned_on, *(li for li in again if li not in turned_on)])

@@ -23,7 +23,7 @@ from semestra.modules.schedule.models import (
 )
 from semestra.modules.settings.models import SettingsValue
 from semestra.modules.tasks.models import TasksItem
-from semestra.testing import MakeUser, UserHandle
+from semestra.testing import MakeUser, UserHandle, direct_session
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 RunJobs = Callable[[], Awaitable[None]]
@@ -63,16 +63,16 @@ async def test_a_1_15_backup_restores(
     assert done["status"] == "imported", done
     assert done["report"]["skipped"] == {}
 
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         assessments = {
             a.title: a.id
-            for a in await db.scalars(
+            for a in db.scalars(
                 select(GradingAssessment).where(GradingAssessment.user_id == user.id)
             )
         }
         tasks = {
             t.assessment_id: t
-            for t in await db.scalars(
+            for t in db.scalars(
                 select(TasksItem).where(
                     TasksItem.user_id == user.id, TasksItem.assessment_id.is_not(None)
                 )
@@ -103,7 +103,7 @@ async def test_a_1_15_backup_restores(
             None,
         )
         assert project.term_id is not None
-        titles = list(await db.scalars(select(TasksItem.title).where(TasksItem.user_id == user.id)))
+        titles = list(db.scalars(select(TasksItem.title).where(TasksItem.user_id == user.id)))
         assert sorted(titles) == sorted(
             [
                 "Study for the midterm",
@@ -113,14 +113,12 @@ async def test_a_1_15_backup_restores(
             ]
         )
         assert set(
-            await db.scalars(
-                select(TasksItem.source_kind).where(TasksItem.user_id == user.id).distinct()
-            )
+            db.scalars(select(TasksItem.source_kind).where(TasksItem.user_id == user.id).distinct())
         ) == {"manual", "lms"}
 
         # Where the platform item was both an assessment and a to-do, the assessment's ref stays.
         refs = list(
-            await db.execute(
+            db.execute(
                 select(LmsImportedRef.external_id, LmsImportedRef.target_kind).where(
                     LmsImportedRef.user_id == user.id
                 )
@@ -135,14 +133,12 @@ async def test_a_1_15_backup_restores(
         # No class moves: of a code's times in different weeks, the first (Monday) keeps the
         # code and the Wednesday one becomes a section of its own, titled with the code.
         sections = list(
-            await db.scalars(select(ScheduleSection).where(ScheduleSection.user_id == user.id))
+            db.scalars(select(ScheduleSection).where(ScheduleSection.user_id == user.id))
         )
         assert sorted(s.section_code for s in sections) == ["", "", "LEC0101"]
         by_meeting = {
             (m.weekday, m.start_time): (m, s)
-            for m, s in await db.execute(
-                select(ScheduleMeeting, ScheduleSection).join(ScheduleSection)
-            )
+            for m, s in db.execute(select(ScheduleMeeting, ScheduleSection).join(ScheduleSection))
             if s.user_id == user.id
         }
         mon, lec = by_meeting[(1, time(14))]
@@ -160,7 +156,7 @@ async def test_a_1_15_backup_restores(
             "Dr. Lee",
         )
         assert (mon.title, wed.title) == (None, "LEC0101")
-        cancelled = await db.scalar(
+        cancelled = db.scalar(
             select(ScheduleMeeting.weekday)
             .join(ScheduleMeetingException)
             .where(
@@ -170,15 +166,13 @@ async def test_a_1_15_backup_restores(
         )
         assert cancelled == 3
 
-        task_settings = await db.scalar(
+        task_settings = db.scalar(
             select(SettingsValue.data).where(
                 SettingsValue.user_id == user.id, SettingsValue.namespace == "tasks"
             )
         )
         assert task_settings == {"default_priority": "high"}
-        hidden = await db.scalar(
-            select(GradingScale.hide_grades).where(GradingScale.user_id == user.id)
-        )
+        hidden = db.scalar(select(GradingScale.hide_grades).where(GradingScale.user_id == user.id))
         assert hidden is True  # `hide_gpa` before 2.0
 
     # What it restored exports in the current format.

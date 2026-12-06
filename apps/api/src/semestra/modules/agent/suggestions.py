@@ -318,7 +318,7 @@ async def _rewrite(state: State, user_id: str, program_id: str, locale: str) -> 
         scope = await ctx.run(_scope, program_id, None)
         found = (await facts(ctx, scope))[:MAX_FACTS]
         titles = await ctx.run(_titles, program_id)
-        await ctx.db.commit()  # no transaction open during the call
+        await ctx.commit()  # no transaction open during the call
         if not found and not titles:
             items = []  # nothing to word
         else:
@@ -331,7 +331,7 @@ async def _rewrite(state: State, user_id: str, program_id: str, locale: str) -> 
     async with agent_ctx(state, user_id, scope=None) as ctx:
         if not await ctx.run(_store, program_id, locale, items):
             return  # deleted meanwhile
-        await ctx.db.commit()
+        await ctx.commit()
         await run_after_commit(ctx)
 
 

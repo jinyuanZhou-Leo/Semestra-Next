@@ -115,7 +115,7 @@ async def invoke(
             if before is not None:
                 await before(ctx)
             out = await registry.invoke(ctx, name, args, surface)
-            await ctx.db.commit()
+            await ctx.commit()
             payload = out.model_dump(mode="json") if isinstance(out, BaseModel) else out
             shown = await _display(ctx, name, args, payload) if surface == "agent" else {}
             if card.get("changes"):
@@ -123,13 +123,13 @@ async def invoke(
             if isinstance(card.get("link"), dict):
                 shown["link"] = card["link"]
         except AppError as exc:
-            await ctx.db.rollback()
+            await ctx.rollback()
             return Outcome(False, error_payload(exc), exc.code)
         except Exception:
             # A bug in one capability fails that call, not the whole turn. The model is told it
             # is not its fault (the hint) and the id the log line carries, for the user to report.
             log.exception("agent_capability_failed", capability=name, request_id=ctx.request_id)
-            await ctx.db.rollback()
+            await ctx.rollback()
             return error("common.internal", request_id=ctx.request_id)
     await run_after_commit(ctx)
     return Outcome(True, payload, citations=citations(payload), display=shown)

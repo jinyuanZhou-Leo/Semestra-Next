@@ -59,7 +59,7 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     SEMESTRA_ENV=prod \
     SEMESTRA_DATA_DIR=/data \
-    SEMESTRA_DATABASE_URL=sqlite+aiosqlite:////data/semestra.db \
+    SEMESTRA_DATABASE_URL=sqlite:////data/semestra.db \
     SEMESTRA_STORAGE_LOCAL_ROOT=/data/storage
 WORKDIR /app
 USER semestra

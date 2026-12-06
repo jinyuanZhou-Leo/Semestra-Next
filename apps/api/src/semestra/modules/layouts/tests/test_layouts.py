@@ -75,7 +75,7 @@ def layout(board: dict[str, Any]) -> list[tuple[str, str, int, int]]:
 
 async def stored_boards(app: FastAPI) -> int:
     async with system_ctx(app.state) as ctx:
-        return len((await ctx.db.scalars(LayoutsBoard.__table__.select())).all())
+        return await ctx.run(lambda c: len(c.db.scalars(LayoutsBoard.__table__.select()).all()))
 
 
 async def test_the_remove_card_of_a_generated_card_stores_nothing(app: FastAPI, api: Api):

@@ -8,7 +8,7 @@ from httpx import AsyncClient
 from pydantic import BaseModel, Field
 
 from semestra.core.capability import Http, Registry, capability, mount_http, registry
-from semestra.core.context import Ctx, system_ctx
+from semestra.core.context import Ctx, SyncCtx, system_ctx
 from semestra.core.events import Event, events
 from semestra.modules.plugins import catalog
 from semestra.modules.plugins.service import installed_ids
@@ -98,7 +98,7 @@ async def test_purge_publishes_purge_event(app: FastAPI, client: AsyncClient, us
 async def test_a_failing_purge_keeps_the_plugin_installed(
     app: FastAPI, client: AsyncClient, user: UserHandle
 ):
-    async def broken(ctx: Ctx, event: Event) -> None:
+    def broken(ctx: SyncCtx, event: Event) -> None:
         raise RuntimeError("cleanup failed")
 
     events.subscribe("plugins.purge", in_transaction=True)(broken)

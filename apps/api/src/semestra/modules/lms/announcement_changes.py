@@ -622,9 +622,9 @@ def _add_items(ctx: SyncCtx, session_id: str, new: Sequence[NewItem]) -> None:
     imports.add_items(ctx, imports.get_session_row(ctx, session_id), new)
 
 
-async def _save(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement, new: Sequence[NewItem]) -> str:
+def _save(ctx: SyncCtx, link: LmsCourseLink, row: LmsAnnouncement, new: Sequence[NewItem]) -> str:
     """The import of one announcement's changes, ready for review."""
-    detail = await imports.create_session(
+    detail = imports.open_session(
         ctx,
         SessionCreateInput(
             program_id=link.program_id,
@@ -640,8 +640,28 @@ async def _save(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement, new: Sequen
             },
         },
     )
-    await ctx.run(_add_items, detail.id, new)
+    _add_items(ctx, detail.id, new)
     return detail.id
+
+
+def _save_all(
+    ctx: SyncCtx,
+    link: LmsCourseLink,
+    found: Sequence[tuple[FoundChanges, LmsAnnouncement, list[NewItem]]],
+) -> None:
+    """Each announcement's changes as its own import, in a savepoint of its own: one that cannot
+    be saved leaves the others."""
+    hold(ctx, link)  # the first write, before the savepoints (`events.savepoint`)
+    for one, row, new in found:
+        try:
+            with events.savepoint(ctx):
+                session_id = _save(ctx, link, row, new)
+        except Exception:
+            log.exception("lms_announcement_not_saved", announcement_id=row.id)
+            one.status, one.error_code = "failed", "common.internal"
+            continue
+        one.status, one.changes = "changes", len(new)
+        one.import_id, one.review_url = session_id, _review_url(link, session_id)
 
 
 def waiting(ctx: SyncCtx, program_id: str) -> list[imports.ModuleSession]:
@@ -718,15 +738,5 @@ async def find_changes(ctx: Ctx, course_id: str, refs: Sequence[str]) -> FindCha
         if new:
             found.append((one, row, new))
     if found:
-        await ctx.run(hold, link)  # the first write, before the savepoints (`events.savepoint`)
-    for one, row, new in found:
-        try:
-            async with events.savepoint_async(ctx):
-                session_id = await _save(ctx, link, row, new)
-        except Exception:
-            log.exception("lms_announcement_not_saved", announcement_id=row.id)
-            one.status, one.error_code = "failed", "common.internal"
-            continue
-        one.status, one.changes = "changes", len(new)
-        one.import_id, one.review_url = session_id, _review_url(link, session_id)
+        await ctx.run(_save_all, link, found)
     return FindChangesResult(announcements=out)
