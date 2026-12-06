@@ -22,7 +22,7 @@ from semestra.modules import ai
 from semestra.modules.ai.adapters import base
 from semestra.modules.ai.tests.conftest import ANTHROPIC, ANTHROPIC_KEY, models_ok
 from semestra.modules.ai.tests.test_calls import anthropic_reply
-from semestra.testing import MakeUser, UserHandle
+from semestra.testing import MakeUser, UserHandle, network_wait
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 RunJobs = Callable[[], Awaitable[None]]
@@ -361,6 +361,7 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
         return SimpleNamespace(endpoint=SimpleNamespace(kind="fake"), model=fake.model)
 
     async def complete(ctx: Any, purpose: str, messages: Any, **kwargs: Any) -> ai.Completion:
+        network_wait("ai complete")
         fake.ocr_calls += 1
         if fake.ocr_calls in fake.ocr_fail_calls:
             from semestra.core.errors import AppError
@@ -390,6 +391,7 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
         query: bool = False,
         retry: bool = True,
     ) -> ai.EmbeddingResult:
+        network_wait("ai embed")
         check_paused()
         if fake.fail_embedding or (
             fake.fail_embedding_on is not None and any(fake.fail_embedding_on in t for t in texts)

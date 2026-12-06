@@ -19,6 +19,7 @@ from semestra.modules.ai import local_embedding, local_embedding_runtime
 from semestra.modules.ai.local_download import Download
 from semestra.modules.ai.resolve import load_config
 from semestra.modules.ai.tests.conftest import Ai, models_ok
+from semestra.testing import network_wait
 
 RunJobs = Callable[[], Awaitable[None]]
 
@@ -44,6 +45,7 @@ def local(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
         (folder / "semestra.json").write_text(json.dumps(asdict(spec)))
 
     async def embed(folder: Path, settings: Any, texts: Any, kind: str) -> list[list[float]]:
+        network_wait("local embedding")
         seen["embedded"].append((folder.name, kind, list(texts)))
         return [[1.0, 0.0, 0.0] for _ in texts]
 

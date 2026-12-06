@@ -188,3 +188,30 @@ async def test_sql_on_the_event_loop_fails_the_test(app: FastAPI, make_user: Mak
             _name(ctx.sync_view())
     assert testing._on_the_loop  # pyright: ignore[reportPrivateUsage]
     testing._on_the_loop.clear()  # pyright: ignore[reportPrivateUsage]  # what this test expects
+
+
+async def test_a_run_that_only_read_gives_its_connection_back(app: FastAPI, make_user: MakeUser):
+    user = await make_user(display_name="Ada")
+    async with system_ctx(app.state, user.id) as ctx:
+        assert await ctx.run(_name) == "Ada"
+        assert not ctx.db.in_transaction()  # nothing held while the caller waits next
+        await ctx.run(_rename, "Grace")
+        assert await ctx.run(_name) == "Grace"
+        assert ctx.db.in_transaction()  # a write keeps its transaction until the caller ends it
+        await ctx.rollback()
+        assert await ctx.run(_name) == "Ada"
+
+
+async def test_waiting_on_the_network_holding_a_connection_fails_the_test(
+    app: FastAPI, make_user: MakeUser
+):
+    user = await make_user()
+    async with system_ctx(app.state, user.id) as ctx:
+        await ctx.run(_rename, "Grace")
+        testing.network_wait("a provider")
+        await ctx.commit()
+        testing.network_wait("a provider")  # committed: nothing held
+    held = testing._held_across_network  # pyright: ignore[reportPrivateUsage]
+    assert len(held) == 1
+    assert "a provider" in held[0]
+    held.clear()  # what this test expects

@@ -23,7 +23,7 @@ from semestra.modules.files.tests.conftest import (
     make_pdf,
     make_png,
 )
-from semestra.testing import MakeUser, collect_events, direct_session
+from semestra.testing import MakeUser, collect_events, direct_session, network_wait
 
 
 async def storage_keys(fx: Fx) -> list[str]:
@@ -275,6 +275,7 @@ async def test_local_ocr_adds_only_what_it_is_sure_of_and_the_text_lacks(
 
     class Session:
         async def read(self, numbers: list[int], **limits: float):
+            network_wait("local OCR")
             for index, number in enumerate(numbers):
                 read.append(number)
                 yield Recognized(
@@ -328,6 +329,7 @@ async def test_local_ocr_reads_again_only_pages_whose_images_changed(
             return {index: digest(number) for index, number in enumerate(numbers)}
 
         async def read(self, numbers: list[int], **limits: float):
+            network_wait("local OCR")
             for index, number in enumerate(numbers):
                 read.append(number)
                 lines = [OcrLine(f"Scanned page {number}", 0.95, (0, 0, 10, 10))]
@@ -373,6 +375,7 @@ async def test_local_ocr_reads_scanned_pages_without_a_model(
             self.model = model
 
         async def read(self, numbers: list[int], **limits: float):
+            network_wait("local OCR")
             for index, number in enumerate(numbers):
                 pages.append((self.model, number))
                 lines = ["Photosynthesis", "turns light into sugar"]

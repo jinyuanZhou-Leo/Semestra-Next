@@ -9,6 +9,7 @@ import anyio
 import anyio.to_thread
 import httpx
 from sqlalchemy import ColumnElement, and_, case, func, or_, select
+from sqlalchemy import inspect as sa_inspect
 
 from semestra.core.config import Settings
 from semestra.core.context import Ctx, SyncCtx
@@ -195,56 +196,69 @@ def _insert_provider(ctx: SyncCtx, row: AiProvider) -> Provider:
 
 
 async def update_provider(ctx: Ctx, inp: ProviderUpdateInput) -> Provider:
-    row, before, recheck = await ctx.run(_apply_provider_update, inp)
-    if recheck:
-        await _check(ctx, endpoint_for(ctx.settings, row))
-    return await ctx.run(_finish_provider_update, row, before, recheck)
+    # Read → check a new key or address with the provider → write (M00 §3.4).
+    proposed = await ctx.run(_endpoint_to_check, inp)
+    if proposed is not None:
+        await _check(ctx, proposed)
+    return await ctx.run(_apply_provider_update, inp, proposed is not None)
 
 
-def _apply_provider_update(
-    ctx: SyncCtx, inp: ProviderUpdateInput
-) -> tuple[AiProvider, dict[Purpose, tuple[str | None, str] | None], bool]:
-    row = _get_row(ctx, inp.id)
+def _provider_changes(
+    ctx: SyncCtx, row: AiProvider, inp: ProviderUpdateInput
+) -> tuple[dict[str, Any], bool]:
+    """The column values `inp` sets on `row`, and whether they change its key or address (so
+    the provider has to be asked again)."""
     info = catalog.KIND_INFO[row.kind]  # pyright: ignore[reportArgumentType]
     sent = inp.model_fields_set
-    before = _effective(ctx)
+    changes: dict[str, Any] = {}
     recheck = False
     if "display_name" in sent:
         name = (inp.display_name or "").strip()
         if not name:
             raise _invalid("display_name", "missing")
-        row.display_name = name
+        changes["display_name"] = name
     if "base_url" in sent:
         base_url = _clean_base_url(inp.base_url)
         if info.needs_base_url and not base_url:
             raise _invalid("base_url", "missing")
         recheck |= base_url != row.base_url
-        row.base_url = base_url
+        changes["base_url"] = base_url
     if "api_key" in sent:
         key = inp.api_key.get_secret_value().strip() if inp.api_key else ""
         if info.needs_key and not key:
             raise _invalid("api_key", "missing")
-        row.api_key_encrypted = encrypt(ctx.settings, key) if key else None
-        row.key_hint = mask(key) if key else None
+        changes["api_key_encrypted"] = encrypt(ctx.settings, key) if key else None
+        changes["key_hint"] = mask(key) if key else None
         recheck = True
     if "capabilities" in sent:
         if info.capabilities is not None:
             raise _invalid("capabilities", "not_editable")
-        row.capabilities = list(dict.fromkeys(inp.capabilities or []))
+        changes["capabilities"] = list(dict.fromkeys(inp.capabilities or []))
     if "enabled" in sent and inp.enabled is not None:
-        row.enabled = inp.enabled
+        changes["enabled"] = inp.enabled
     if "max_concurrency" in sent:
-        row.max_concurrency = inp.max_concurrency
-    return row, before, recheck
+        changes["max_concurrency"] = inp.max_concurrency
+    return changes, recheck
 
 
-def _finish_provider_update(
-    ctx: SyncCtx,
-    row: AiProvider,
-    before: dict[Purpose, tuple[str | None, str] | None],
-    recheck: bool,
-) -> Provider:
-    if recheck:
+def _endpoint_to_check(ctx: SyncCtx, inp: ProviderUpdateInput) -> Endpoint | None:
+    """The endpoint the update would leave, when it changes the key or address; nothing is
+    written yet."""
+    row = _get_row(ctx, inp.id)
+    changes, recheck = _provider_changes(ctx, row, inp)
+    if not recheck:
+        return None
+    values = {a.key: getattr(row, a.key) for a in sa_inspect(AiProvider).column_attrs}
+    return endpoint_for(ctx.settings, AiProvider(**(values | changes)))
+
+
+def _apply_provider_update(ctx: SyncCtx, inp: ProviderUpdateInput, checked: bool) -> Provider:
+    row = _get_row(ctx, inp.id)  # deleted while the provider was asked: not found
+    before = _effective(ctx)
+    changes, _ = _provider_changes(ctx, row, inp)
+    for name, value in changes.items():
+        setattr(row, name, value)
+    if checked:
         row.last_checked_at = ctx.now
         row.last_error_code = None
         runtime(ctx.state).forget_provider(row.id)

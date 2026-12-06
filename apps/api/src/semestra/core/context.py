@@ -175,6 +175,7 @@ class Ctx(_BaseCtx):
         def call() -> R:
             result = fn(self.sync_view(), *args, **kwargs)
             refuse_awaitable(fn, result)
+            end_read(self.db)
             return result
 
         return await db_thread(self.state, call)
@@ -195,6 +196,21 @@ class Ctx(_BaseCtx):
     def sync_view(self) -> SyncCtx:
         values: dict[str, Any] = {f.name: getattr(self, f.name) for f in fields(_BaseCtx)}
         return SyncCtx(**values, origin=self)
+
+
+def end_read(db: Session) -> None:
+    """Gives `db`'s connection back to the pool when its transaction has only read so far:
+    nothing waits to be flushed and the database began no transaction (pysqlite begins one at
+    the first write). Such a read holds no lock and no snapshot, so ending it loses nothing,
+    while keeping it would hold a pooled connection through whatever the caller waits on next,
+    the network included (read → network → write, M00 §3.4). After a write the transaction
+    stays open until the caller commits or rolls back. Called in a database thread."""
+    if not db.in_transaction() or db.new or db.dirty or db.deleted:
+        return
+    dbapi = db.connection().connection.dbapi_connection
+    if getattr(dbapi, "in_transaction", True):  # another driver: assume it began one
+        return
+    db.commit()
 
 
 async def db_thread[*A, R](state: State, fn: Callable[[*A], R], /, *args: *A) -> R:
@@ -402,9 +418,7 @@ async def system_ctx(state: State, user_id: str | None = None) -> AsyncGenerator
     try:
         user = None
         if user_id is not None:
-            from semestra.modules.auth.models import AuthUser
-
-            user = await db_thread(state, db.get, AuthUser, user_id)
+            user = await db_thread(state, _load_user, db, user_id)
         yield Ctx(
             db=db,
             user=user,
@@ -417,6 +431,14 @@ async def system_ctx(state: State, user_id: str | None = None) -> AsyncGenerator
         )
     finally:
         await close_session(state, db)
+
+
+def _load_user(db: Session, user_id: str) -> AuthUser | None:
+    from semestra.modules.auth.models import AuthUser
+
+    user = db.get(AuthUser, user_id)
+    end_read(db)
+    return user
 
 
 def system_sync_ctx(state: State, db: Session, user_id: str | None = None) -> SyncCtx:
