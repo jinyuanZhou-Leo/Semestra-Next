@@ -100,6 +100,18 @@ async def test_the_summary_counts_what_the_list_lists(fx: Fx, clock: Clock):
     assert summary["last_end"] == max(ended)
 
 
+async def test_a_deleted_file_leaves_the_list_and_the_summary(fx: Fx):
+    broken = await fx.upload("broken.pdf", b"%PDF-1.4 not really")
+    await fx.run_jobs()
+    await fx.call("DELETE", f"/files/{broken['id']}")
+
+    listed = await fx.call("GET", "/me/files/processing")
+    summary = await fx.call("GET", "/me/files/processing/summary")
+    assert listed["files"] == []
+    assert summary["failures"] == []
+    assert (summary["done"], listed["done"]) == (0, 0)
+
+
 async def test_files_stopped_together_can_be_read_again_together(fx: Fx):
     first = await fx.upload("notes.docx", make_docx([("Normal", "Recursion basics")]))
     second = await fx.upload("lab.docx", make_docx([("Normal", "Flip-flops")]))
