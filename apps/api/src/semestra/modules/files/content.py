@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from starlette.datastructures import State
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core import bridge
+from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.errors import AppError, not_found
 from semestra.core.storage import get_storage
 from semestra.modules.files.models import FilesItem
@@ -28,7 +29,10 @@ ContentOpener = Callable[[Ctx, FilesItem], Awaitable[AsyncIterator[bytes]]]
 
 # The name the source goes by in each of these courses (an LMS platform's), for the courses it
 # keeps items in.
-SourceNames = Callable[[Ctx, Sequence[str]], Awaitable[dict[str, str]]]
+SourceNames = (
+    Callable[[Ctx, Sequence[str]], Awaitable[dict[str, str]]]
+    | Callable[[SyncCtx, Sequence[str]], dict[str, str]]
+)
 
 
 @dataclass(frozen=True)
@@ -51,14 +55,14 @@ def _source(row: FilesItem) -> ContentOpener | None:
     return found.open if found else None
 
 
-async def source_names(ctx: Ctx, rows: Sequence[FilesItem]) -> dict[str, str]:
+def source_names(ctx: SyncCtx, rows: Sequence[FilesItem]) -> dict[str, str]:
     """By item id, the name of the source keeping each of `rows` (none for the user's own)."""
     out: dict[str, str] = {}
     for kind, source in _sources.items():
         mine = [r for r in rows if r.source_kind == kind]
         if not mine:
             continue
-        names = await source.names(ctx, sorted({r.course_id for r in mine}))
+        names = bridge.call_sync(ctx, source.names, sorted({r.course_id for r in mine}))
         out |= {r.id: names[r.course_id] for r in mine if r.course_id in names}
     return out
 
@@ -144,13 +148,16 @@ async def open_detached(state: State, user_id: str, item_id: str) -> AsyncIterat
     the bytes are read."""
     opened: list[AsyncIterator[bytes]] = []
 
-    async def open_(ctx: Ctx) -> None:
-        row = await ctx.db.scalar(
+    def load(ctx: SyncCtx) -> FilesItem:
+        row = ctx.db.scalar(
             select(FilesItem).where(FilesItem.id == item_id, FilesItem.user_id == user_id)
         )
         if row is None:
             raise not_found()
-        opened.append(await open_content(ctx, row))
+        return row
+
+    async def open_(ctx: Ctx) -> None:
+        opened.append(await open_content(ctx, await ctx.run(load)))
 
     await run_as_system(state, user_id, open_)
     return opened[0]

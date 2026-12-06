@@ -10,7 +10,7 @@ from urllib.parse import urlsplit, urlunsplit
 import anyio
 from sqlalchemy import ColumnElement, func, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.events import events
@@ -26,6 +26,7 @@ from semestra.modules.academics import service as academics
 from semestra.modules.files import content, folders, service
 from semestra.modules.files.models import FilesItem
 from semestra.modules.files.parse import detect
+from semestra.modules.files.parse.detect import Detected
 from semestra.modules.files.schemas import (
     DuplicateFile,
     ItemOut,
@@ -35,9 +36,9 @@ from semestra.modules.files.schemas import (
 )
 
 
-async def check_upload_target(ctx: Ctx, course_id: str, folder_id: str | None) -> None:
-    await ctx.run(academics.get_course_row, course_id)
-    await folders.check_in_course(ctx, course_id, folder_id)
+def check_upload_target(ctx: SyncCtx, course_id: str, folder_id: str | None) -> None:
+    academics.get_course_row(ctx, course_id)
+    folders.check_in_course(ctx, course_id, folder_id)
 
 
 @dataclass(frozen=True)
@@ -118,20 +119,24 @@ async def add_staged_files(
         ]
         ctx.db.add_all(rows)
         await charge(ctx)
-    await service.request_reads(
-        ctx, [row for row in rows if row.doc_status != "unsupported"], "upload"
-    )
+    await ctx.run(_announce_staged, rows, course_id, uploaded)
+    return rows
+
+
+def _announce_staged(
+    ctx: SyncCtx, rows: Sequence[FilesItem], course_id: str, uploaded: bool
+) -> None:
+    service.request_reads(ctx, [row for row in rows if row.doc_status != "unsupported"], "upload")
     events.publish(
         ctx,
         "files.item.created",
         {"item_ids": [row.id for row in rows], "course_id": course_id}
         | ({"uploaded": True, "names": [row.display_name for row in rows]} if uploaded else {}),
     )
-    return rows
 
 
-async def find_duplicate(
-    ctx: Ctx,
+def find_duplicate(
+    ctx: SyncCtx,
     course_id: str,
     *,
     name: str,
@@ -149,13 +154,13 @@ async def find_duplicate(
     )
     if own_only:
         stmt = stmt.where(FilesItem.source_kind.is_(None))
-    return await ctx.db.scalar(stmt.limit(1))
+    return ctx.db.scalar(stmt.limit(1))
 
 
-async def own_files(ctx: Ctx, course_id: str) -> list[tuple[str, int, str | None]]:
+def own_files(ctx: SyncCtx, course_id: str) -> list[tuple[str, int, str | None]]:
     """The course's files that follow no source (what the user put there), as `same_file`
     compares them: for checking a batch of incoming files with one query."""
-    rows = await ctx.db.execute(
+    rows = ctx.db.execute(
         select(FilesItem.display_name, FilesItem.size_bytes, FilesItem.sha256).where(
             FilesItem.user_id == ctx.user_id,
             FilesItem.course_id == course_id,
@@ -178,13 +183,13 @@ def _same_as(name: str, size: int, sha256: str | None) -> ColumnElement[bool]:
     return same | (FilesItem.sha256 == sha256) if sha256 else same
 
 
-async def check_duplicates(
-    ctx: Ctx, course_id: str, files: Sequence[DuplicateFile], pending: Sequence[DuplicateFile]
+def check_duplicates(
+    ctx: SyncCtx, course_id: str, files: Sequence[DuplicateFile], pending: Sequence[DuplicateFile]
 ) -> list[int]:
     """Which of the files about to be uploaded look already there (`same_file`), in the course
     or among `pending` (picked before, still on their way); an upload also counts a file of the
     same name (any case) in the folder it goes into. The course's files are read once."""
-    found = await ctx.db.execute(
+    found = ctx.db.execute(
         select(
             FilesItem.display_name, FilesItem.size_bytes, FilesItem.sha256, FilesItem.folder_id
         ).where(
@@ -222,7 +227,7 @@ async def store_file(
     """Saves one file into a course and queues its processing. A file above the per-file limit
     or the user's remaining quota is refused, and nothing is left behind. Nothing is committed
     here."""
-    await check_upload_target(ctx, course_id, folder_id)
+    await ctx.run(check_upload_target, course_id, folder_id)
     staged = await stage_file(ctx, filename=filename, stream=stream)
     [row] = await add_staged_files(ctx, course_id, folder_id, [staged], source_kind)
     return row
@@ -252,6 +257,16 @@ async def save_bytes_as_file(
         folder_id=folder_id,
         source_kind=source_kind,
     )
+    return await ctx.run(_follow_saved, row, keep_copy, modified_at, version)
+
+
+def _follow_saved(
+    ctx: SyncCtx,
+    row: FilesItem,
+    keep_copy: bool | None,
+    modified_at: datetime | None,
+    version: str | None,
+) -> ItemOut:
     if content.follows_source(row):
         row.keep_copy = keep_copy
         row.source_version = content.version_hash(version) if version else row.sha256
@@ -259,9 +274,9 @@ async def save_bytes_as_file(
         row.copy_version = row.source_version
         row.source_modified_at = row.copy_modified_at = modified_at
         if row.doc_status == "pending":  # queued under its own hash: again under this version
-            await service.request_reads(ctx, [row], "upload")
-        await ctx.db.flush()
-    return await service.item_out(ctx, row)
+            service.request_reads(ctx, [row], "upload")
+        ctx.db.flush()
+    return service.item_out(ctx, row)
 
 
 def normalize_url(url: str) -> str:
@@ -276,17 +291,17 @@ def normalize_url(url: str) -> str:
     return urlunsplit(parts)
 
 
-async def create_link(
-    ctx: Ctx, course_id: str, url: str, display_name: str | None, folder_id: str | None
+def create_link(
+    ctx: SyncCtx, course_id: str, url: str, display_name: str | None, folder_id: str | None
 ) -> ItemOut:
     """A link the user saves."""
-    row = await add_link(ctx, course_id, url, display_name, folder_id)
+    row = add_link(ctx, course_id, url, display_name, folder_id)
     events.publish(ctx, "files.item.created", {"item_ids": [row.id], "course_id": course_id})
-    return await service.item_out(ctx, row)
+    return service.item_out(ctx, row)
 
 
-async def add_link(
-    ctx: Ctx,
+def add_link(
+    ctx: SyncCtx,
     course_id: str,
     url: str,
     display_name: str | None,
@@ -297,8 +312,8 @@ async def add_link(
 ) -> FilesItem:
     """A link's row, told of by the caller (`files.item.created`); with a `source_kind`, one
     its source keeps in step (`version`: the source's version of it, `sources.update_link`)."""
-    await ctx.run(academics.get_course_row, course_id)
-    await folders.check_in_course(ctx, course_id, folder_id)
+    academics.get_course_row(ctx, course_id)
+    folders.check_in_course(ctx, course_id, folder_id)
     clean = normalize_url(url)
     host = urlsplit(clean).hostname or clean
     row = FilesItem(
@@ -321,59 +336,71 @@ async def add_link(
         updated_at=ctx.now,
     )
     ctx.db.add(row)
-    await ctx.db.flush()
+    ctx.db.flush()
     return row
 
 
-async def check_item_update(ctx: Ctx, inp: ItemUpdateInput) -> None:
+def check_item_update(ctx: SyncCtx, inp: ItemUpdateInput) -> None:
     sent = inp.model_fields_set
     service.refuse_none(
         [f for f in ("display_name", "pinned") if f in sent and getattr(inp, f) is None]
     )
 
 
-async def check_follows_source(ctx: Ctx, inp: ItemRef) -> None:
+def check_follows_source(ctx: SyncCtx, inp: ItemRef) -> None:
     """Saving in Semestra is a choice about a file its source keeps in step: the user's own
     files (also those handed over by their source) are stored here already."""
-    row = await service.get_item(ctx, inp.item_id)
+    row = service.get_item(ctx, inp.item_id)
     if not content.follows_source(row):
         raise AppError("files.not_from_source", 409)
 
 
-async def update_item(ctx: Ctx, inp: ItemUpdateInput) -> ItemOut:
-    await check_item_update(ctx, inp)
+def update_item(ctx: SyncCtx, inp: ItemUpdateInput) -> ItemOut:
+    check_item_update(ctx, inp)
     sent = inp.model_fields_set
-    row = await service.get_item(ctx, inp.item_id)
+    row = service.get_item(ctx, inp.item_id)
     if "display_name" in sent and inp.display_name is not None:
         row.display_name = service.clean_name(inp.display_name)
     if "folder_id" in sent:
-        await folders.check_in_course(ctx, row.course_id, inp.folder_id)
+        folders.check_in_course(ctx, row.course_id, inp.folder_id)
         row.folder_id = inp.folder_id
     if "pinned" in sent and inp.pinned is not None:
         row.pinned = inp.pinned
     row.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
-    return await service.item_out(ctx, row)
+    return service.item_out(ctx, row)
 
 
-async def reprocess(ctx: Ctx, item_id: str) -> ItemOut:
-    row = await service.get_item(ctx, item_id)
+def _begin_reprocess(ctx: SyncCtx, item_id: str) -> tuple[FilesItem, ItemOut | None]:
+    row = service.get_item(ctx, item_id)
     if not content.has_content(row):
         raise AppError("files.unsupported_type", 422)
     if not row.storage_key:
         # Read from its source when the job runs, which also tells what it is.
-        await service.request_reads(ctx, [row], "user")
+        service.request_reads(ctx, [row], "user")
         events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
-        return await service.item_out(ctx, row)
-    data = b"".join([chunk async for chunk in get_storage(ctx).open(row.storage_key)])
-    detected = await anyio.to_thread.run_sync(detect, data, row.original_name)
+        return row, service.item_out(ctx, row)
+    return row, None
+
+
+def _finish_reprocess(ctx: SyncCtx, row: FilesItem, detected: Detected) -> ItemOut:
     row.mime_type = detected.mime
     if detected.kind not in service.PARSEABLE:
         row.doc_status, row.doc_error_code = "unsupported", "files.unsupported_type"
     else:
-        await service.request_reads(ctx, [row], "user")
+        service.request_reads(ctx, [row], "user")
     row.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
-    return await service.item_out(ctx, row)
+    return service.item_out(ctx, row)
+
+
+async def reprocess(ctx: Ctx, item_id: str) -> ItemOut:
+    row, out = await ctx.run(_begin_reprocess, item_id)
+    if out is not None:
+        return out
+    assert row.storage_key
+    data = b"".join([chunk async for chunk in get_storage(ctx).open(row.storage_key)])
+    detected = await anyio.to_thread.run_sync(detect, data, row.original_name)
+    return await ctx.run(_finish_reprocess, row, detected)

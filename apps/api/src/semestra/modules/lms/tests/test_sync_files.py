@@ -1904,10 +1904,16 @@ async def test_a_read_of_an_older_version_never_becomes_its_text(
 
             async def update(sctx: Any) -> None:
                 row = await sctx.db.get(FilesItem, work.item_id)
-                await sources.update_remote_file(
-                    sctx, row, name=None, mime="application/pdf", size=1000, version="v2",
-                    url=row.url, modified_at=FEB,
-                )  # fmt: skip
+                await sctx.run(
+                    sources.update_remote_file,
+                    row,
+                    name=None,
+                    mime="application/pdf",
+                    size=1000,
+                    version="v2",
+                    url=row.url,
+                    modified_at=FEB,
+                )
 
             await run_as_system(app.state, work.user_id, update)
         reads.append(work.version)

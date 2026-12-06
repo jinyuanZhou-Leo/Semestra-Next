@@ -9,13 +9,14 @@ import hashlib
 from collections.abc import Sequence
 from contextlib import aclosing, nullcontext
 from dataclasses import dataclass, field
+from typing import Any
 
 import anyio.to_thread
 import structlog
 from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.orm.attributes import flag_modified
 
-from semestra.core.context import Ctx, run_as_system, system_ctx
+from semestra.core.context import Ctx, SyncCtx, run_as_system, system_ctx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.events import Event, events
@@ -43,7 +44,7 @@ from semestra.modules.files.parse.isolated import (
 from semestra.modules.files.parse.readers import MAX_PAGES, fingerprint_reader, guess_language
 from semestra.modules.files.parse.render import PageImage
 from semestra.modules.files.schemas import ItemOut
-from semestra.modules.files.vectors import VectorRow, VectorStore, fingerprint, get_vector_store
+from semestra.modules.files.vectors import VectorRow, fingerprint, get_vector_store
 
 log = structlog.get_logger()
 
@@ -106,50 +107,66 @@ def _status_data(row: FilesItem, out: ItemOut) -> dict[str, object]:
     return {"item_id": row.id, "course_id": row.course_id, "item": out.model_dump(mode="json")}
 
 
+def _status_of(ctx: SyncCtx, item_id: str) -> dict[str, object] | None:
+    row = ctx.db.get(FilesItem, item_id)
+    if row is None:
+        return None
+    return _status_data(row, service.item_out(ctx, row))
+
+
 async def _announce_status(ctx: Ctx, item_id: str) -> None:
     """`files.document.status` for a change already committed, read in a session of its own."""
     async with system_ctx(ctx.state, ctx.user_id) as fresh:
-        row = await fresh.db.get(FilesItem, item_id)
-        if row is None:
+        data = await fresh.run(_status_of, item_id)
+        if data is None:
             return
-        data = _status_data(row, await service.item_out(fresh, row))
     await _announce(ctx, (STATUS, data))
+
+
+def _start(
+    ctx: SyncCtx, user_id: str, item_id: str, version: str | None
+) -> tuple[_Work, list[str]] | None:
+    store = get_vector_store()
+    item = ctx.db.get(FilesItem, item_id)
+    if item is None or item.user_id != user_id or not content.has_content(item):
+        return None
+    if version is not None and content.version(item) != version:
+        return None
+    stale = list(
+        (
+            ctx.db.scalars(
+                select(FilesDocument.id).where(
+                    FilesDocument.item_id == item.id,
+                    FilesDocument.id != (item.active_document_id or ""),
+                )
+            )
+        ).all()
+    )
+    keys = indexing.delete_documents(ctx.db, store, stale)
+    item.doc_status, item.doc_error_code = "processing", None
+    item.updated_at = ctx.state.now()
+    work = _Work(
+        item.id,
+        user_id,
+        item.course_id,
+        item.storage_key,
+        item.source_kind,
+        item.original_name,
+        version,
+    )
+    return work, keys
 
 
 async def _begin(ctx: JobCtx, item_id: str, version: str | None) -> _Work | None:
     """Marks the item as processing and clears leftovers of an interrupted earlier run. None
     when there is nothing to read: the item is gone, or has a newer version than the job was
     queued for (the job for that one reads it)."""
-    store = get_vector_store()
-    async with ctx.state.session_factory() as db:
-        item = await db.get(FilesItem, item_id)
-        if item is None or item.user_id != ctx.user_id or not content.has_content(item):
+    async with system_ctx(ctx.state) as own:
+        started = await own.run(_start, ctx.user_id, item_id, version)
+        if started is None:
             return None
-        if version is not None and content.version(item) != version:
-            return None
-        stale = list(
-            (
-                await db.scalars(
-                    select(FilesDocument.id).where(
-                        FilesDocument.item_id == item.id,
-                        FilesDocument.id != (item.active_document_id or ""),
-                    )
-                )
-            ).all()
-        )
-        keys = await indexing.delete_documents(db, store, stale)
-        item.doc_status, item.doc_error_code = "processing", None
-        item.updated_at = ctx.state.now()
-        work = _Work(
-            item.id,
-            ctx.user_id,
-            item.course_id,
-            item.storage_key,
-            item.source_kind,
-            item.original_name,
-            version,
-        )
-        await db.commit()
+        work, keys = started
+        await own.db.commit()
     await _remove_objects(ctx.state.storage, keys)
     await _announce_status(ctx, item_id)
     return work
@@ -163,25 +180,28 @@ async def _remove_objects(storage: Storage, keys: Sequence[str]) -> None:
             log.warning("files_object_delete_failed")
 
 
+def _delete_document(ctx: SyncCtx, document_id: str) -> list[str]:
+    return indexing.delete_documents(ctx.db, get_vector_store(), [document_id])
+
+
 async def _discard(ctx: JobCtx, work: _Work) -> None:
     """Removes what a failed run wrote. The item's status is set by `mark_failed`."""
-    store = get_vector_store()
     keys = list(work.thumbnail_keys)
     if work.document_written:
-        async with ctx.state.session_factory() as db:
-            keys += await indexing.delete_documents(db, store, [work.document_id])
-            await db.commit()
+        async with system_ctx(ctx.state) as own:
+            keys += await own.run(_delete_document, work.document_id)
+            await own.db.commit()
     await _remove_objects(ctx.state.storage, keys)
 
 
-async def mark_failed(ctx: Ctx, item_id: str, job: CoreJob) -> None:
+def mark_failed(ctx: SyncCtx, item_id: str, job: CoreJob) -> None:
     """`files.process` ended failed or cancelled (in its handler, cancelled before it ran, or its
     worker died): the item says why, instead of staying pending or processing for ever. Left
     alone when the item has been queued again since."""
-    item = await ctx.db.get(FilesItem, item_id)
+    item = ctx.db.get(FilesItem, item_id)
     if item is None or item.doc_status not in ("pending", "processing"):
         return
-    queued_again = await ctx.db.scalar(
+    queued_again = ctx.db.scalar(
         select(CoreJob.id).where(
             CoreJob.user_id == item.user_id,
             CoreJob.dedupe_key == service.process_key(item),
@@ -200,7 +220,7 @@ async def mark_failed(ctx: Ctx, item_id: str, job: CoreJob) -> None:
     # moment set it already: an unchanged value would let the column's own `onupdate` stamp it.
     item.updated_at = ctx.now
     flag_modified(item, "updated_at")
-    status = _status_data(item, await service.item_out(ctx, item))
+    status = _status_data(item, service.item_out(ctx, item))
     events.publish(ctx, STATUS, status, user_id=item.user_id)
     events.publish(
         ctx,
@@ -302,48 +322,20 @@ async def _run(ctx: JobCtx, work: _Work) -> int:
     # The reader and its version stay readable: `jobs.reread_outdated` compares them.
     fingerprint = f"{fingerprint_reader(detected.kind)}{fingerprint}"
     text_sample = "\n".join(p.markdown for p in parsed.pages[:20])
-    async with ctx.state.session_factory() as db:
-        db.add(
-            FilesDocument(
-                id=work.document_id,
-                user_id=work.user_id,
-                item_id=work.item_id,
-                parser_fingerprint=fingerprint,
-                page_count=len(parsed.pages),
-                char_count=parsed.char_count,
-                outline=[e.model_dump() for e in documents.outline_of(pages)],
-                language=guess_language(text_sample),
-                status="building",
-                ocr_skipped_pages=ocr_skipped,
-                ocr_paused=work.ocr_paused and ocr_skipped > 0,
-                created_at=ctx.state.now(),
-            )
+    async with system_ctx(ctx.state) as own:
+        rows = await own.run(
+            _write_document,
+            work,
+            parsed,
+            fingerprint,
+            text_sample,
+            pages,
+            ocr_skipped,
+            ocr_pages,
+            images,
+            chunks,
         )
-        await db.flush()
-        for index, page in enumerate(parsed.pages):
-            db.add(
-                FilesDocumentPage(
-                    user_id=work.user_id,
-                    document_id=work.document_id,
-                    page_no=index + 1,
-                    markdown=page.markdown,
-                    ocr_used=index in ocr_pages,
-                    ocr_key=ocr_pages[index][0] if index in ocr_pages else None,
-                    ocr_text=ocr_pages[index][1] if index in ocr_pages else None,
-                    visual=page.needs_ocr,
-                    latex=page.latex,
-                    image_storage_key=images[index],
-                )
-            )
-        rows = await indexing.insert_chunks(
-            db,
-            user_id=work.user_id,
-            document_id=work.document_id,
-            item_id=work.item_id,
-            course_id=work.course_id,
-            chunks=chunks,
-        )
-        await db.commit()
+        await own.db.commit()
     work.document_written = True
     await ctx.check_cancelled()
 
@@ -359,6 +351,61 @@ async def _run(ctx: JobCtx, work: _Work) -> int:
     return len(parsed.pages)
 
 
+def _write_document(
+    ctx: SyncCtx,
+    work: _Work,
+    parsed: ParsedDocument,
+    fingerprint: str,
+    text_sample: str,
+    pages: list[tuple[int, str]],
+    ocr_skipped: int,
+    ocr_pages: dict[int, tuple[str, str]],
+    images: list[str | None],
+    chunks: Sequence[chunking.Chunk],
+) -> list[FilesChunk]:
+    db = ctx.db
+    db.add(
+        FilesDocument(
+            id=work.document_id,
+            user_id=work.user_id,
+            item_id=work.item_id,
+            parser_fingerprint=fingerprint,
+            page_count=len(parsed.pages),
+            char_count=parsed.char_count,
+            outline=[e.model_dump() for e in documents.outline_of(pages)],
+            language=guess_language(text_sample),
+            status="building",
+            ocr_skipped_pages=ocr_skipped,
+            ocr_paused=work.ocr_paused and ocr_skipped > 0,
+            created_at=ctx.state.now(),
+        )
+    )
+    db.flush()
+    for index, page in enumerate(parsed.pages):
+        db.add(
+            FilesDocumentPage(
+                user_id=work.user_id,
+                document_id=work.document_id,
+                page_no=index + 1,
+                markdown=page.markdown,
+                ocr_used=index in ocr_pages,
+                ocr_key=ocr_pages[index][0] if index in ocr_pages else None,
+                ocr_text=ocr_pages[index][1] if index in ocr_pages else None,
+                visual=page.needs_ocr,
+                latex=page.latex,
+                image_storage_key=images[index],
+            )
+        )
+    return indexing.insert_chunks(
+        db,
+        user_id=work.user_id,
+        document_id=work.document_id,
+        item_id=work.item_id,
+        course_id=work.course_id,
+        chunks=chunks,
+    )
+
+
 async def _rebuild_if_model_changed(ctx: JobCtx, space: str, dim: int) -> None:
     """The user changed their embedding model while this document was embedded: the rebuild that
     the change started skipped it (it was not active yet), so it is rebuilt now."""
@@ -370,9 +417,9 @@ async def _rebuild_if_model_changed(ctx: JobCtx, space: str, dim: int) -> None:
         return
     from semestra.modules.files.jobs import ReindexPayload  # the jobs import this module
 
-    async def rebuild(user_ctx: Ctx) -> None:
+    def rebuild(user_ctx: SyncCtx) -> None:
         payload = ReindexPayload(retry=True)
-        await user_ctx.run(enqueue, "files.reindex_vectors", payload, dedupe_key="reindex")
+        enqueue(user_ctx, "files.reindex_vectors", payload, dedupe_key="reindex")
 
     await run_as_system(ctx.state, ctx.user_id, rebuild)
 
@@ -386,17 +433,21 @@ async def _skip_ocr(ctx: JobCtx) -> None:
     await ctx.skip_stage("ocr")
 
 
+def _ocr_before(ctx: SyncCtx, item_id: str) -> str | None:
+    return ctx.db.scalar(
+        select(FilesDocumentPage.id)
+        .join(FilesItem, FilesItem.active_document_id == FilesDocumentPage.document_id)
+        .where(FilesItem.id == item_id, FilesDocumentPage.ocr_used.is_(True))
+        .limit(1)
+    )
+
+
 async def _unread(ctx: JobCtx, work: _Work) -> None:
     """No OCR engine can read the pages that need it. A file read before with OCR fails instead
     of being read without it: its earlier reading, with the text OCR gave, stays the active one
     (reading again now would only lose that text); the item says why."""
-    async with ctx.state.session_factory() as db:
-        before = await db.scalar(
-            select(FilesDocumentPage.id)
-            .join(FilesItem, FilesItem.active_document_id == FilesDocumentPage.document_id)
-            .where(FilesItem.id == work.item_id, FilesDocumentPage.ocr_used.is_(True))
-            .limit(1)
-        )
+    async with system_ctx(ctx.state) as own:
+        before = await own.run(_ocr_before, work.item_id)
     if before is not None:
         raise AppError("files.ocr_unavailable", 409)
     await _skip_ocr(ctx)
@@ -587,15 +638,35 @@ def _local_input(page: ParsedPage) -> str:
     return f"{page.kind}|{page.text_rects!r}"
 
 
+def _earlier_ocr_pages(ctx: SyncCtx, item_id: str) -> dict[str, str]:
+    rows = ctx.db.execute(
+        select(FilesDocumentPage.ocr_key, FilesDocumentPage.ocr_text)
+        .join(FilesItem, FilesItem.active_document_id == FilesDocumentPage.document_id)
+        .where(FilesItem.id == item_id, FilesDocumentPage.ocr_key.is_not(None))
+    )
+    return {key: text for key, text in rows.all() if key is not None and text is not None}
+
+
 async def _earlier_ocr(ctx: JobCtx, work: _Work) -> dict[str, str]:
     """What OCR read on the pages of the item's current version, by `_ocr_key`."""
-    async with ctx.state.session_factory() as db:
-        rows = await db.execute(
-            select(FilesDocumentPage.ocr_key, FilesDocumentPage.ocr_text)
-            .join(FilesItem, FilesItem.active_document_id == FilesDocumentPage.document_id)
-            .where(FilesItem.id == work.item_id, FilesDocumentPage.ocr_key.is_not(None))
-        )
-        return {key: text for key, text in rows.all() if key is not None and text is not None}
+    async with system_ctx(ctx.state) as own:
+        return await own.run(_earlier_ocr_pages, work.item_id)
+
+
+def _can_embed(ctx: SyncCtx, has_chunks: bool) -> bool:
+    if not has_chunks or not ai.available(ctx, "embedding"):
+        # A local model still to download: fetched in its own job, which then adds the vectors.
+        ai.local_jobs.prepare_embedding(ctx)
+        return False
+    return True
+
+
+def _vectors_available(ctx: SyncCtx) -> bool:
+    return get_vector_store().available(ctx.db)
+
+
+def _delete_vectors(ctx: SyncCtx, chunk_ids: Sequence[str], space: str | None) -> None:
+    get_vector_store().delete(ctx.db, chunk_ids, space)
 
 
 async def _embed(ctx: JobCtx, work: _Work, chunks: Sequence[FilesChunk]) -> tuple[str, int] | None:
@@ -605,14 +676,11 @@ async def _embed(ctx: JobCtx, work: _Work, chunks: Sequence[FilesChunk]) -> tupl
     (`_reusable`): reading a file again on its own costs only its changed chunks. Without an
     embedding model, or if it fails, the document is still searchable by keyword and a later
     reindex adds the vectors."""
-    store = get_vector_store()
-    if not chunks or not await ctx.run(ai.available, "embedding"):
-        # A local model still to download: fetched in its own job, which then adds the vectors.
-        await ctx.run(ai.local_jobs.prepare_embedding)
+    if not await ctx.run(_can_embed, bool(chunks)):
         await ctx.skip_stage("embedding")
         return None
-    async with ctx.state.session_factory() as db:
-        if not await store.available(db):
+    async with system_ctx(ctx.state) as own:
+        if not await own.run(_vectors_available):
             await ctx.skip_stage("embedding")
             return None
     space: str | None = None
@@ -620,7 +688,7 @@ async def _embed(ctx: JobCtx, work: _Work, chunks: Sequence[FilesChunk]) -> tupl
     try:
         if not work.fresh and (reusable := await _reusable(ctx, work, chunks)):
             space, dim, reused = reusable
-            await _store_vectors(ctx, store, work, space, dim, list(reused.items()))
+            await _store_vectors(ctx, work, space, dim, list(reused.items()))
         else:
             reused = {}
         rest = [c for c in chunks if c.id not in reused]
@@ -637,15 +705,40 @@ async def _embed(ctx: JobCtx, work: _Work, chunks: Sequence[FilesChunk]) -> tupl
                 raise AppError("ai.embedding_changed", 409)
             space = batch_space
             pairs = zip((c.id for c in batch), vectors, strict=True)
-            await _store_vectors(ctx, store, work, space, dim, list(pairs))
+            await _store_vectors(ctx, work, space, dim, list(pairs))
     except AppError as exc:
         log.warning("files_embedding_failed", code=exc.code)
         if space is not None:  # batches already stored would never be found nor removed
-            async with ctx.state.session_factory() as db:
-                await store.delete(db, [c.id for c in chunks], space)
-                await db.commit()
+            async with system_ctx(ctx.state) as own:
+                await own.run(_delete_vectors, [c.id for c in chunks], space)
+                await own.db.commit()
         return None
     return (space, dim) if space is not None else None
+
+
+def _taken_vectors(
+    ctx: SyncCtx, work: _Work, chunks: Sequence[FilesChunk]
+) -> tuple[str, dict[str, str], dict[str, list[float]]] | None:
+    store = get_vector_store()
+    state = ctx.db.get(FilesIndexState, work.item_id)
+    if state is None or not state.vector_document_id or not state.vector_fingerprint:
+        return None
+    space = state.vector_fingerprint
+    old = (
+        ctx.db.execute(
+            select(FilesChunk.id, FilesChunk.content_hash, FilesChunk.heading_path).where(
+                FilesChunk.document_id == state.vector_document_id
+            )
+        )
+    ).all()
+    by_text = {(h, tuple(path)): chunk_id for chunk_id, h, path in old}
+    taken = {
+        c.id: by_text[key]
+        for c in chunks
+        if (key := (c.content_hash, tuple(c.heading_path))) in by_text
+    }
+    found = store.vectors(ctx.db, space, sorted(set(taken.values())))
+    return space, taken, found
 
 
 async def _reusable(
@@ -656,26 +749,11 @@ async def _reusable(
     chunk's vector. Only when those vectors are in the space of the user's current model (its
     provider, model and size, `vectors.fingerprint`): after a model change every chunk is
     embedded again. None when nothing can be taken."""
-    store = get_vector_store()
-    async with ctx.state.session_factory() as db:
-        state = await db.get(FilesIndexState, work.item_id)
-        if state is None or not state.vector_document_id or not state.vector_fingerprint:
-            return None
-        space = state.vector_fingerprint
-        old = (
-            await db.execute(
-                select(FilesChunk.id, FilesChunk.content_hash, FilesChunk.heading_path).where(
-                    FilesChunk.document_id == state.vector_document_id
-                )
-            )
-        ).all()
-        by_text = {(h, tuple(path)): chunk_id for chunk_id, h, path in old}
-        taken = {
-            c.id: by_text[key]
-            for c in chunks
-            if (key := (c.content_hash, tuple(c.heading_path))) in by_text
-        }
-        found = await store.vectors(db, space, sorted(set(taken.values())))
+    async with system_ctx(ctx.state) as own:
+        looked = await own.run(_taken_vectors, work, chunks)
+    if looked is None:
+        return None
+    space, taken, found = looked
     if not found:
         return None
     dim = len(next(iter(found.values())))
@@ -688,23 +766,61 @@ async def _reusable(
     return space, dim, {new: found[old] for new, old in taken.items() if old in found}
 
 
+def _upsert_vectors(
+    ctx: SyncCtx,
+    work: _Work,
+    space: str,
+    dim: int,
+    vectors: Sequence[tuple[str, Sequence[float]]],
+) -> None:
+    get_vector_store().upsert(
+        ctx.db,
+        space,
+        dim,
+        [VectorRow(chunk_id, work.user_id, work.course_id, v) for chunk_id, v in vectors],
+    )
+
+
 async def _store_vectors(
     ctx: Ctx,
-    store: VectorStore,
     work: _Work,
     space: str,
     dim: int,
     vectors: Sequence[tuple[str, Sequence[float]]],
 ) -> None:
     """Stores (chunk id, vector) pairs of the work's item in `space`."""
-    async with ctx.state.session_factory() as db:
-        await store.upsert(
-            db,
-            space,
-            dim,
-            [VectorRow(chunk_id, work.user_id, work.course_id, v) for chunk_id, v in vectors],
-        )
-        await db.commit()
+    async with system_ctx(ctx.state) as own:
+        await own.run(_upsert_vectors, work, space, dim, vectors)
+        await own.db.commit()
+
+
+def _switch(ctx: SyncCtx, work: _Work, space: str | None, mime: str) -> tuple[bool, list[str]]:
+    store = get_vector_store()
+    keys: list[str] = []
+    item = ctx.db.get(FilesItem, work.item_id)
+    document = ctx.db.get(FilesDocument, work.document_id)
+    stale = item is not None and work.version is not None and content.version(item) != work.version
+    if item is None or document is None or stale:  # deleted or changed while processing
+        keys += indexing.delete_documents(ctx.db, store, [work.document_id])
+        return False, keys
+    previous = item.active_document_id
+    document.status = "ready"
+    item.active_document_id = document.id
+    item.doc_status, item.doc_error_code = "ready", None
+    item.mime_type = mime
+    item.updated_at = ctx.state.now()
+    state = ctx.db.get(FilesIndexState, item.id)
+    if state is None:
+        state = FilesIndexState(item_id=item.id, user_id=item.user_id)
+        ctx.db.add(state)
+    state.fts_document_id = document.id
+    state.vector_document_id = document.id if space else None
+    state.vector_fingerprint = space
+    state.vector_failures = 0  # a new document gets its own retries
+    state.updated_at = ctx.state.now()
+    if previous and previous != document.id:
+        keys += indexing.delete_documents(ctx.db, store, [previous])
+    return True, keys
 
 
 async def _activate(
@@ -712,38 +828,13 @@ async def _activate(
 ) -> None:
     """The one step that changes what search sees: new document in, old document out. Not for
     a version the item no longer has: the job for its new one reads it (`request_reads`)."""
-    store = get_vector_store()
-    keys: list[str] = []
-    async with ctx.state.session_factory() as db:
-        item = await db.get(FilesItem, work.item_id)
-        document = await db.get(FilesDocument, work.document_id)
-        stale = (
-            item is not None and work.version is not None and content.version(item) != work.version
-        )
-        if item is None or document is None or stale:  # deleted or changed while processing
-            keys += await indexing.delete_documents(db, store, [work.document_id])
-            await db.commit()
-            keys += work.thumbnail_keys
-            await _remove_objects(ctx.state.storage, keys)
-            return
-        previous = item.active_document_id
-        document.status = "ready"
-        item.active_document_id = document.id
-        item.doc_status, item.doc_error_code = "ready", None
-        item.mime_type = mime
-        item.updated_at = ctx.state.now()
-        state = await db.get(FilesIndexState, item.id)
-        if state is None:
-            state = FilesIndexState(item_id=item.id, user_id=item.user_id)
-            db.add(state)
-        state.fts_document_id = document.id
-        state.vector_document_id = document.id if space else None
-        state.vector_fingerprint = space
-        state.vector_failures = 0  # a new document gets its own retries
-        state.updated_at = ctx.state.now()
-        if previous and previous != document.id:
-            keys += await indexing.delete_documents(db, store, [previous])
-        await db.commit()
+    async with system_ctx(ctx.state) as own:
+        activated, keys = await own.run(_switch, work, space, mime)
+        await own.db.commit()
+    if not activated:
+        keys += work.thumbnail_keys
+        await _remove_objects(ctx.state.storage, keys)
+        return
     await _remove_objects(ctx.state.storage, keys)
     await _announce_status(ctx, work.item_id)
     await _announce(
@@ -772,25 +863,18 @@ async def reindex_vectors(ctx: JobCtx, *, retry: bool = False) -> int:
     items were rebuilt. Documents already in that space cost nothing. If the model changes
     while this runs, it starts over in the new space. Old spaces are dropped once empty.
     `retry` (the periodic retry) leaves out documents that already failed VECTOR_RETRIES times."""
-    store = get_vector_store()
-    if not await ctx.run(ai.available, "embedding"):
-        # A local model is fetched only once there is something to embed with it.
-        has_text = await ctx.db.scalar(
-            select(FilesChunk.id).where(FilesChunk.user_id == ctx.user_id).limit(1)
-        )
-        if has_text is not None:
-            await ctx.run(ai.local_jobs.prepare_embedding)
+    if not await ctx.run(_can_reindex):
         await ctx.skip_stage("embedding")
         return 0
-    async with ctx.state.session_factory() as db:
-        if not await store.available(db):
+    async with system_ctx(ctx.state) as own:
+        if not await own.run(_vectors_available):
             return 0
     done = 0
     for _ in range(REINDEX_RESTARTS):
         try:
             # One short text tells which space the current model writes to.
             space, _, _ = await embed_texts(ctx, ["semestra"])
-            done += await _reindex_into(ctx, store, space, retry=retry)
+            done += await _reindex_into(ctx, space, retry=retry)
             break
         except _SpaceChanged:
             continue
@@ -799,12 +883,29 @@ async def reindex_vectors(ctx: JobCtx, *, retry: bool = False) -> int:
                 raise
             # The monthly limit: the rest waits for the periodic retry (`jobs.retry_vectors`).
             break
-    async with ctx.state.session_factory() as db:
-        for old in await store.spaces(db):
-            if await store.count(db, old) == 0:
-                await store.drop(db, old)
-        await db.commit()
+    async with system_ctx(ctx.state) as own:
+        await own.run(_drop_empty_spaces)
+        await own.db.commit()
     return done
+
+
+def _can_reindex(ctx: SyncCtx) -> bool:
+    if not ai.available(ctx, "embedding"):
+        # A local model is fetched only once there is something to embed with it.
+        has_text = ctx.db.scalar(
+            select(FilesChunk.id).where(FilesChunk.user_id == ctx.user_id).limit(1)
+        )
+        if has_text is not None:
+            ai.local_jobs.prepare_embedding(ctx)
+        return False
+    return True
+
+
+def _drop_empty_spaces(ctx: SyncCtx) -> None:
+    store = get_vector_store()
+    for old in store.spaces(ctx.db):
+        if store.count(ctx.db, old) == 0:
+            store.drop(ctx.db, old)
 
 
 def retries_left() -> ColumnElement[bool]:
@@ -812,37 +913,46 @@ def retries_left() -> ColumnElement[bool]:
     return func.coalesce(FilesIndexState.vector_failures, 0) < VECTOR_RETRIES
 
 
+def _add_failure(ctx: SyncCtx, item_id: str) -> None:
+    ctx.db.execute(
+        update(FilesIndexState)
+        .where(FilesIndexState.item_id == item_id)
+        .values(vector_failures=FilesIndexState.vector_failures + 1)
+    )
+
+
 async def _count_failure(ctx: JobCtx, item_id: str) -> None:
-    async with ctx.state.session_factory() as db:
-        await db.execute(
-            update(FilesIndexState)
-            .where(FilesIndexState.item_id == item_id)
-            .values(vector_failures=FilesIndexState.vector_failures + 1)
-        )
-        await db.commit()
+    async with system_ctx(ctx.state) as own:
+        await own.run(_add_failure, item_id)
+        await own.db.commit()
+
+
+def _stale_candidates(ctx: SyncCtx, user_id: str, retry: bool) -> list[tuple[Any, ...]]:
+    return [
+        tuple(row)
+        for row in ctx.db.execute(
+            select(
+                FilesItem.id,
+                FilesItem.course_id,
+                FilesItem.active_document_id,
+                FilesIndexState.vector_fingerprint,
+                FilesIndexState.vector_document_id,
+            )
+            .outerjoin(FilesIndexState, FilesIndexState.item_id == FilesItem.id)
+            .where(
+                FilesItem.user_id == user_id,
+                FilesItem.active_document_id.is_not(None),
+                *([retries_left()] if retry else []),
+            )
+            .order_by(FilesItem.id)
+        ).all()
+    ]
 
 
 async def _stale(ctx: JobCtx, space: str, *, retry: bool) -> list[tuple[str, str, str]]:
     """(item, course, active document) of the user's documents without vectors in `space`."""
-    async with ctx.state.session_factory() as db:
-        candidates = (
-            await db.execute(
-                select(
-                    FilesItem.id,
-                    FilesItem.course_id,
-                    FilesItem.active_document_id,
-                    FilesIndexState.vector_fingerprint,
-                    FilesIndexState.vector_document_id,
-                )
-                .outerjoin(FilesIndexState, FilesIndexState.item_id == FilesItem.id)
-                .where(
-                    FilesItem.user_id == ctx.user_id,
-                    FilesItem.active_document_id.is_not(None),
-                    *([retries_left()] if retry else []),
-                )
-                .order_by(FilesItem.id)
-            )
-        ).all()
+    async with system_ctx(ctx.state) as own:
+        candidates = await own.run(_stale_candidates, ctx.user_id, retry)
     return [
         (item_id, course_id, document_id)
         for item_id, course_id, document_id, old_space, old_document in candidates
@@ -850,7 +960,7 @@ async def _stale(ctx: JobCtx, space: str, *, retry: bool) -> list[tuple[str, str
     ]
 
 
-async def _reindex_into(ctx: JobCtx, store: VectorStore, space: str, *, retry: bool) -> int:
+async def _reindex_into(ctx: JobCtx, space: str, *, retry: bool) -> int:
     """Embeds the stale documents, then looks again until none is left: a document that became
     active meanwhile (its own embedding raced a model change, and enqueueing the rebuild joined
     this job) is not left in the old space. Each document is tried once per run."""
@@ -858,25 +968,47 @@ async def _reindex_into(ctx: JobCtx, store: VectorStore, space: str, *, retry: b
     tried: set[tuple[str, str]] = set()
     while stale := [s for s in await _stale(ctx, space, retry=retry) if (s[0], s[2]) not in tried]:
         tried.update((item_id, document_id) for item_id, _, document_id in stale)
-        done += await _embed_stale(ctx, store, space, stale)
+        done += await _embed_stale(ctx, space, stale)
     return done
 
 
-async def _embed_stale(
-    ctx: JobCtx, store: VectorStore, space: str, stale: list[tuple[str, str, str]]
-) -> int:
+def _chunk_texts(ctx: SyncCtx, document_id: str) -> list[Any]:
+    return list(
+        ctx.db.execute(
+            select(FilesChunk.id, FilesChunk.heading_path, FilesChunk.text)
+            .where(FilesChunk.document_id == document_id)
+            .order_by(FilesChunk.chunk_no)
+        ).all()
+    )
+
+
+def _take_vectors(
+    ctx: SyncCtx, user_id: str, item_id: str, document_id: str, space: str, chunk_ids: list[str]
+) -> bool:
+    store = get_vector_store()
+    state = ctx.db.get(FilesIndexState, item_id)
+    item = ctx.db.get(FilesItem, item_id)
+    if item is None or item.active_document_id != document_id:
+        store.delete(ctx.db, chunk_ids, space)
+        return False
+    if state is None:
+        state = FilesIndexState(item_id=item_id, user_id=user_id)
+        ctx.db.add(state)
+    if state.vector_fingerprint and state.vector_fingerprint != space:
+        store.delete(ctx.db, chunk_ids, state.vector_fingerprint)
+    state.vector_document_id, state.vector_fingerprint = document_id, space
+    state.vector_failures = 0
+    state.updated_at = ctx.state.now()
+    return True
+
+
+async def _embed_stale(ctx: JobCtx, space: str, stale: list[tuple[str, str, str]]) -> int:
     done = 0
     for number, (item_id, course_id, document_id) in enumerate(stale):
         await ctx.check_cancelled()
         await ctx.stage("embedding", current=number + 1, total=len(stale))
-        async with ctx.state.session_factory() as db:
-            chunks = (
-                await db.execute(
-                    select(FilesChunk.id, FilesChunk.heading_path, FilesChunk.text)
-                    .where(FilesChunk.document_id == document_id)
-                    .order_by(FilesChunk.chunk_no)
-                )
-            ).all()
+        async with system_ctx(ctx.state) as own:
+            chunks = await own.run(_chunk_texts, document_id)
         if not chunks:
             continue
         refs = [(c[0], list(c[1]), c[2]) for c in chunks]
@@ -890,11 +1022,11 @@ async def _embed_stale(
                 if batch_space != space:
                     raise _SpaceChanged
                 pairs = zip((r[0] for r in batch), vectors, strict=True)
-                await _store_vectors(ctx, store, work, space, dim, list(pairs))
+                await _store_vectors(ctx, work, space, dim, list(pairs))
         except _SpaceChanged:
-            async with ctx.state.session_factory() as db:
-                await store.delete(db, [r[0] for r in refs], space)
-                await db.commit()
+            async with system_ctx(ctx.state) as own:
+                await own.run(_delete_vectors, [r[0] for r in refs], space)
+                await own.db.commit()
             raise
         except AppError as exc:
             if exc.code == "ai.usage_limit_reached":
@@ -904,21 +1036,12 @@ async def _embed_stale(
                 raise
             log.warning("files_reindex_item_failed", code=exc.code, item_id=item_id)
             continue  # only this document (e.g. a chunk the provider refuses): go on
-        async with ctx.state.session_factory() as db:
-            state = await db.get(FilesIndexState, item_id)
-            item = await db.get(FilesItem, item_id)
-            if item is None or item.active_document_id != document_id:
-                await store.delete(db, [r[0] for r in refs], space)
-                await db.commit()
-                continue
-            if state is None:
-                state = FilesIndexState(item_id=item_id, user_id=ctx.user_id)
-                db.add(state)
-            if state.vector_fingerprint and state.vector_fingerprint != space:
-                await store.delete(db, [r[0] for r in refs], state.vector_fingerprint)
-            state.vector_document_id, state.vector_fingerprint = document_id, space
-            state.vector_failures = 0
-            state.updated_at = ctx.state.now()
-            await db.commit()
+        async with system_ctx(ctx.state) as own:
+            taken = await own.run(
+                _take_vectors, ctx.user_id, item_id, document_id, space, [r[0] for r in refs]
+            )
+            await own.db.commit()
+        if not taken:
+            continue
         done += 1
     return done

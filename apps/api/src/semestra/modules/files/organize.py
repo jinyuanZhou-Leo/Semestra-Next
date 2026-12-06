@@ -16,11 +16,12 @@ from typing import Any
 
 from sqlalchemy import delete, select
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, run_as_system, system_ctx
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.core.jobs import TERMINAL, CoreJob, JobCtx, JobOut, enqueue, job_handler
 from semestra.modules.academics import service as academics
+from semestra.modules.academics.models import AcademicsCourse
 from semestra.modules.files import entries, folders, service, sorting, sources
 from semestra.modules.files.models import (
     FilesDocumentPage,
@@ -71,18 +72,18 @@ def folder_paths(all_folders: list[FilesFolder]) -> dict[str, list[str]]:
     return {f.id: path(f) for f in all_folders}
 
 
-async def _plan_row(ctx: Ctx, course_id: str) -> FilesOrganizePlan | None:
-    return await ctx.db.scalar(
+def _plan_row(ctx: SyncCtx, course_id: str) -> FilesOrganizePlan | None:
+    return ctx.db.scalar(
         select(FilesOrganizePlan).where(
             FilesOrganizePlan.user_id == ctx.user_id, FilesOrganizePlan.course_id == course_id
         )
     )
 
 
-async def _excerpt(ctx: Ctx, row: FilesItem) -> str | None:
+def _excerpt(ctx: SyncCtx, row: FilesItem) -> str | None:
     if row.active_document_id is None:
         return None
-    text = await ctx.db.scalar(
+    text = ctx.db.scalar(
         select(FilesDocumentPage.markdown).where(
             FilesDocumentPage.document_id == row.active_document_id,
             FilesDocumentPage.page_no == 1,
@@ -91,9 +92,7 @@ async def _excerpt(ctx: Ctx, row: FilesItem) -> str | None:
     return " ".join((text or "").split())[:EXCERPT_CHARS] or None
 
 
-async def _updated(
-    ctx: Ctx, course_id: str, program_id: str, *, user_id: str | None = None
-) -> None:
+def _updated(ctx: AnyCtx, course_id: str, program_id: str, *, user_id: str | None = None) -> None:
     data = {"course_id": course_id, "program_id": program_id}
     events.publish(ctx, UPDATED, data, user_id=user_id)
 
@@ -103,9 +102,9 @@ async def _failed(ctx: Ctx, payload: OrganizeInput, job: CoreJob) -> None:
     # In a ctx of its own: the handler's objects (its user too) went with its rolled-back
     # transaction.
 
-    async def tell(own: Ctx) -> None:
-        for course in await own.run(academics.courses_by_id, [payload.course_id]):
-            await _updated(own, payload.course_id, course.program_id, user_id=job.user_id)
+    def tell(own: SyncCtx) -> None:
+        for course in academics.courses_by_id(own, [payload.course_id]):
+            _updated(own, payload.course_id, course.program_id, user_id=job.user_id)
 
     await run_as_system(ctx.state, job.user_id, tell)
 
@@ -116,14 +115,7 @@ async def _failed(ctx: Ctx, payload: OrganizeInput, job: CoreJob) -> None:
     KIND, stages=[("reading", 1), ("sorting", 3)], max_attempts=1, listed=False, on_failure=_failed
 )
 async def plan(ctx: JobCtx, payload: OrganizeInput) -> OrganizeDone:
-    course = await ctx.run(academics.get_course_row, payload.course_id)
-    rows = list(
-        await ctx.db.scalars(
-            select(FilesItem).where(
-                FilesItem.user_id == ctx.user_id, FilesItem.course_id == course.id
-            )
-        )
-    )
+    course, rows = await ctx.run(_course_and_items, payload.course_id)
     moves: list[dict[str, Any]] = []
     # Back to their place on their source.
     by_id = {r.id: r for r in rows}
@@ -142,14 +134,14 @@ async def plan(ctx: JobCtx, payload: OrganizeInput) -> OrganizeDone:
         )
     # The user's own files at the top level.
     loose = [r for r in rows if r.folder_id is None and r.source_kind is None]
-    all_folders = await folders.course_folders(ctx, course.id)
+    all_folders = await ctx.run(folders.course_folders, course.id)
     paths = folder_paths(all_folders)
     ids = [f.id for f in all_folders]
     clues: dict[str, Clues] = {}
     for n, row in enumerate(loose):
         await ctx.stage("reading", current=n, total=len(loose))
         clues[row.id] = Clues(
-            row.display_name, row.mime_type, row.url, excerpt=await _excerpt(ctx, row)
+            row.display_name, row.mime_type, row.url, excerpt=await ctx.run(_excerpt, row)
         )
 
     async def batch(done: int, total: int) -> None:
@@ -174,17 +166,35 @@ async def plan(ctx: JobCtx, payload: OrganizeInput) -> OrganizeDone:
             {"folder_id": ids[place.folder]} if place.folder is not None else {"new": place.new}
         )
         moves.append({"item_id": row.id, "from_folder_id": None, **target})
-    saved = await _plan_row(ctx, course.id)
-    if saved is not None and saved.job_id == ctx.job_id:
-        saved.moves, saved.left = moves, len(loose) - sum(1 for m in moves if "source" not in m)
-        await _updated(ctx, course.id, course.program_id)
+    await ctx.run(_keep_plan, course, moves, len(loose), ctx.job_id)
     return OrganizeDone(course_id=course.id, program_id=course.program_id)
+
+
+def _course_and_items(ctx: SyncCtx, course_id: str) -> tuple[AcademicsCourse, list[FilesItem]]:
+    course = academics.get_course_row(ctx, course_id)
+    rows = list(
+        ctx.db.scalars(
+            select(FilesItem).where(
+                FilesItem.user_id == ctx.user_id, FilesItem.course_id == course.id
+            )
+        )
+    )
+    return course, rows
+
+
+def _keep_plan(
+    ctx: SyncCtx, course: AcademicsCourse, moves: list[dict[str, Any]], loose: int, job_id: str
+) -> None:
+    saved = _plan_row(ctx, course.id)
+    if saved is not None and saved.job_id == job_id:
+        saved.moves, saved.left = moves, loose - sum(1 for m in moves if "source" not in m)
+        _updated(ctx, course.id, course.program_id)
 
 
 class _Targets:
     """Where the plan's moves go now, as the review shows them and `apply` makes them."""
 
-    def __init__(self, ctx: Ctx, course_id: str, all_folders: list[FilesFolder]) -> None:
+    def __init__(self, ctx: SyncCtx, course_id: str, all_folders: list[FilesFolder]) -> None:
         self.ctx, self.course_id = ctx, course_id
         self.paths = folder_paths(all_folders)
         self.roots = {f.name.casefold(): f.id for f in all_folders if f.parent_id is None}
@@ -194,15 +204,15 @@ class _Targets:
         kind = move["source"]
         if kind not in self.sources:
             self.sources[kind] = SourceFolders(
-                self.ctx, self.course_id, kind, move.get("source_name") or kind
+                self.course_id, kind, move.get("source_name") or kind
             )
         return self.sources[kind]
 
-    async def shown(self, move: dict[str, Any]) -> tuple[str | None, list[str], bool] | None:
+    def shown(self, move: dict[str, Any]) -> tuple[str | None, list[str], bool] | None:
         """(folder id, its path, whether it is still to make); None: the folder is gone."""
         if "source" in move:
             place = move.get("path") or []
-            folder_id, complete = await self._source(move).existing(place)
+            folder_id, complete = self._source(move).existing(self.ctx, place)
             if complete:
                 return folder_id, self.paths.get(folder_id, []) if folder_id else [], False
             return None, place_names(place), True
@@ -214,32 +224,32 @@ class _Targets:
             return existing, self.paths[existing], False
         return None, [name], True
 
-    async def make(self, move: dict[str, Any]) -> str | None:
+    def make(self, move: dict[str, Any]) -> str | None:
         if "source" in move:
-            return await self._source(move).folder_at(move.get("path") or [])
+            return self._source(move).folder_at(self.ctx, move.get("path") or [])
         if "folder_id" in move:
             return move["folder_id"]
         name = str(move.get("new") or "")
         if (existing := self.roots.get(name.casefold())) is None:
-            existing = (await folders.create_folder(self.ctx, self.course_id, name, None)).id
+            existing = (folders.create_folder(self.ctx, self.course_id, name, None)).id
             self.roots[name.casefold()] = existing
         return existing
 
 
-async def _live_moves(
-    ctx: Ctx, course_id: str, saved: FilesOrganizePlan
+def _live_moves(
+    ctx: SyncCtx, course_id: str, saved: FilesOrganizePlan
 ) -> list[tuple[PlannedMove, dict[str, Any]]]:
     """The plan's moves still to make: its files that are still where they were, each with the
     folder it would go in now."""
     stored = saved.moves or []
-    rows = {r.id: r for r in await service.find_items(ctx, [m["item_id"] for m in stored])}
-    targets = _Targets(ctx, course_id, await folders.course_folders(ctx, course_id))
+    rows = {r.id: r for r in service.find_items(ctx, [m["item_id"] for m in stored])}
+    targets = _Targets(ctx, course_id, folders.course_folders(ctx, course_id))
     moves: list[tuple[PlannedMove, dict[str, Any]]] = []
     for move in stored:
         row = rows.get(move["item_id"])
         if row is None or row.course_id != course_id or row.folder_id != move["from_folder_id"]:
             continue  # deleted, or the user has moved it since
-        shown = await targets.shown(move)
+        shown = targets.shown(move)
         if shown is None:
             continue  # the folder it was to go in is gone
         folder_id, path, new = shown
@@ -262,19 +272,30 @@ async def _live_moves(
     return moves
 
 
-async def start(ctx: Ctx, course_id: str) -> JobOut:
+def start(ctx: SyncCtx, course_id: str) -> JobOut:
     """Queues working out the course's plan, replacing one not yet applied."""
-    course = await ctx.run(academics.get_course_row, course_id)
-    job = await ctx.run(
-        enqueue, KIND, OrganizeInput(course_id=course_id), dedupe_key=f"{KIND}:{course_id}"
-    )
-    saved = await _plan_row(ctx, course.id)
+    course = academics.get_course_row(ctx, course_id)
+    job = enqueue(ctx, KIND, OrganizeInput(course_id=course_id), dedupe_key=f"{KIND}:{course_id}")
+    saved = _plan_row(ctx, course.id)
     if saved is None:
         ctx.db.add(FilesOrganizePlan(user_id=ctx.user_id, course_id=course.id, job_id=job.id))
     elif saved.job_id != job.id:
         saved.job_id, saved.moves, saved.left = job.id, None, 0
-    await _updated(ctx, course.id, course.program_id)
+    _updated(ctx, course.id, course.program_id)
     return JobOut.of(job)
+
+
+def _plan_ready(ctx: SyncCtx, user_id: str, course_id: str) -> bool:
+    saved = ctx.db.scalar(
+        select(FilesOrganizePlan).where(
+            FilesOrganizePlan.user_id == user_id,
+            FilesOrganizePlan.course_id == course_id,
+        )
+    )
+    if saved is None or saved.moves is not None:
+        return True
+    status = ctx.db.scalar(select(CoreJob.status).where(CoreJob.id == saved.job_id))
+    return status is None or status in TERMINAL
 
 
 async def _wait(ctx: Ctx, course_id: str, seconds: int) -> None:
@@ -283,53 +304,52 @@ async def _wait(ctx: Ctx, course_id: str, seconds: int) -> None:
     transaction may not see the job's commits."""
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        async with ctx.state.session_factory() as db:
-            saved = await db.scalar(
-                select(FilesOrganizePlan).where(
-                    FilesOrganizePlan.user_id == ctx.user_id,
-                    FilesOrganizePlan.course_id == course_id,
-                )
-            )
-            if saved is None or saved.moves is not None:
-                return
-            status = await db.scalar(select(CoreJob.status).where(CoreJob.id == saved.job_id))
-            if status is None or status in TERMINAL:
+        async with system_ctx(ctx.state) as own:
+            if await own.run(_plan_ready, ctx.user_id, course_id):
                 return
         await asyncio.sleep(WAIT_POLL_SECONDS)
 
 
 async def state(ctx: Ctx, course_id: str, wait_seconds: int = 0) -> OrganizeState:
+    if not wait_seconds:
+        return await ctx.run(_state, course_id)
     await ctx.run(academics.get_course_row, course_id)
-    if wait_seconds:
-        await _wait(ctx, course_id, wait_seconds)
-    saved = await _plan_row(ctx, course_id)
+    await _wait(ctx, course_id, wait_seconds)
+    return await ctx.run(_plan_state, course_id)
+
+
+def _state(ctx: SyncCtx, course_id: str) -> OrganizeState:
+    academics.get_course_row(ctx, course_id)
+    return _plan_state(ctx, course_id)
+
+
+def _plan_state(ctx: SyncCtx, course_id: str) -> OrganizeState:
+    saved = _plan_row(ctx, course_id)
     if saved is None:
         return OrganizeState(job=None, plan=None)
     if saved.moves is not None:
-        moves = [m for m, _ in await _live_moves(ctx, course_id, saved)]
+        moves = [m for m, _ in _live_moves(ctx, course_id, saved)]
         return OrganizeState(job=None, plan=OrganizePlan(moves=moves, left=saved.left))
-    job = await ctx.db.scalar(
+    job = ctx.db.scalar(
         select(CoreJob).where(CoreJob.id == saved.job_id, CoreJob.user_id == ctx.user_id)
     )
     return OrganizeState(job=JobOut.of(job) if job is not None else None, plan=None)
 
 
-async def pending(ctx: Ctx, program_id: str) -> PendingOrganizeList:
-    await ctx.run(academics.get_program_row, program_id)
+def pending(ctx: SyncCtx, program_id: str) -> PendingOrganizeList:
+    academics.get_program_row(ctx, program_id)
     saved = list(
-        await ctx.db.scalars(
-            select(FilesOrganizePlan).where(FilesOrganizePlan.user_id == ctx.user_id)
-        )
+        ctx.db.scalars(select(FilesOrganizePlan).where(FilesOrganizePlan.user_id == ctx.user_id))
     )
     courses = {
         c.id
-        for c in await ctx.run(academics.courses_by_id, [s.course_id for s in saved])
+        for c in academics.courses_by_id(ctx, [s.course_id for s in saved])
         if c.program_id == program_id
     }
     reading = [s for s in saved if s.course_id in courses and s.moves is None]
     jobs = {
         j.id: j
-        for j in await ctx.db.scalars(
+        for j in ctx.db.scalars(
             select(CoreJob).where(
                 CoreJob.user_id == ctx.user_id, CoreJob.id.in_([s.job_id for s in reading])
             )
@@ -340,21 +360,21 @@ async def pending(ctx: Ctx, program_id: str) -> PendingOrganizeList:
         if s.course_id not in courses:
             continue
         if s.moves is not None:
-            count = len(await _live_moves(ctx, s.course_id, s))
+            count = len(_live_moves(ctx, s.course_id, s))
             items.append(PendingOrganize(course_id=s.course_id, job=None, count=count))
         elif (job := jobs.get(s.job_id)) is not None:
             items.append(PendingOrganize(course_id=s.course_id, job=JobOut.of(job), count=None))
     return PendingOrganizeList(items=items)
 
 
-async def preview_start(ctx: Ctx, inp: OrganizeInput) -> dict[str, Any]:
+def preview_start(ctx: SyncCtx, inp: OrganizeInput) -> dict[str, Any]:
     """The assistant's confirmation card: a plan still waiting for the user's review is
     replaced, so the card names its files."""
-    course = await ctx.run(academics.get_course_row, inp.course_id)
-    saved = await _plan_row(ctx, course.id)
+    course = academics.get_course_row(ctx, inp.course_id)
+    saved = _plan_row(ctx, course.id)
     changes: list[dict[str, Any]] = []
     if saved is not None and saved.moves is not None:
-        names = [m.name for m, _ in await _live_moves(ctx, course.id, saved)]
+        names = [m.name for m, _ in _live_moves(ctx, course.id, saved)]
         if names:
             changes.append(
                 {
@@ -371,15 +391,15 @@ async def preview_start(ctx: Ctx, inp: OrganizeInput) -> dict[str, Any]:
     }
 
 
-async def preview_apply(ctx: Ctx, inp: OrganizeApplyInput) -> dict[str, Any]:
+def preview_apply(ctx: SyncCtx, inp: OrganizeApplyInput) -> dict[str, Any]:
     """The assistant's confirmation card (M12 §3.5): each folder with the files going in it,
     as `apply` would move them."""
-    course = await ctx.run(academics.get_course_row, inp.course_id)
-    saved = await _plan_row(ctx, course.id)
+    course = academics.get_course_row(ctx, inp.course_id)
+    saved = _plan_row(ctx, course.id)
     kept = set(inp.item_ids)
     by_folder: dict[str, list[str]] = defaultdict(list)
     if saved is not None and saved.moves is not None:
-        for move, _ in await _live_moves(ctx, course.id, saved):
+        for move, _ in _live_moves(ctx, course.id, saved):
             if move.item_id in kept:
                 by_folder[move.folder_name].append(move.name)
     return {
@@ -398,37 +418,44 @@ async def preview_apply(ctx: Ctx, inp: OrganizeApplyInput) -> dict[str, Any]:
 async def apply(ctx: Ctx, course_id: str, item_ids: list[str]) -> OrganizeApplied:
     """Moves the plan's files the user kept into their folders, making the ones still to make;
     the plan is done with."""
-    course = await ctx.run(academics.get_course_row, course_id)
-    saved = await _plan_row(ctx, course.id)
+    course, back, moved = await ctx.run(_move_kept, course_id, item_ids)
+    for kind, placed in back.items():
+        await sources.moved_back(ctx, kind, placed)
+    await ctx.run(_drop_plan, course.id, course.program_id)
+    return OrganizeApplied(moved=moved)
+
+
+def _move_kept(
+    ctx: SyncCtx, course_id: str, item_ids: list[str]
+) -> tuple[AcademicsCourse, dict[str, dict[str, str | None]], int]:
+    course = academics.get_course_row(ctx, course_id)
+    saved = _plan_row(ctx, course.id)
     kept = set(item_ids)
-    live = await _live_moves(ctx, course.id, saved) if saved and saved.moves is not None else []
-    targets = _Targets(ctx, course.id, await folders.course_folders(ctx, course.id))
+    live = _live_moves(ctx, course.id, saved) if saved and saved.moves is not None else []
+    targets = _Targets(ctx, course.id, folders.course_folders(ctx, course.id))
     by_folder: dict[str | None, list[str]] = defaultdict(list)
     back: dict[str, dict[str, str | None]] = defaultdict(dict)
     for move, stored in live:
         if move.item_id in kept:
-            folder_id = await targets.make(stored)
+            folder_id = targets.make(stored)
             by_folder[folder_id].append(move.item_id)
             if "source" in stored:
                 back[stored["source"]][move.item_id] = folder_id
     moved = 0
     for folder_id, ids in by_folder.items():
-        moved += await entries.move_entries(ctx, course.id, ids, [], folder_id)
-    for kind, placed in back.items():
-        await sources.moved_back(ctx, kind, placed)
-    await _drop_plan(ctx, course.id, course.program_id)
-    return OrganizeApplied(moved=moved)
+        moved += entries.move_entries(ctx, course.id, ids, [], folder_id)
+    return course, back, moved
 
 
-async def discard(ctx: Ctx, course_id: str) -> None:
-    course = await ctx.run(academics.get_course_row, course_id)
-    await _drop_plan(ctx, course.id, course.program_id)
+def discard(ctx: SyncCtx, course_id: str) -> None:
+    course = academics.get_course_row(ctx, course_id)
+    _drop_plan(ctx, course.id, course.program_id)
 
 
-async def _drop_plan(ctx: Ctx, course_id: str, program_id: str) -> None:
-    await ctx.db.execute(
+def _drop_plan(ctx: SyncCtx, course_id: str, program_id: str) -> None:
+    ctx.db.execute(
         delete(FilesOrganizePlan).where(
             FilesOrganizePlan.user_id == ctx.user_id, FilesOrganizePlan.course_id == course_id
         )
     )
-    await _updated(ctx, course_id, program_id)
+    _updated(ctx, course_id, program_id)

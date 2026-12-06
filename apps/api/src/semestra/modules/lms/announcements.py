@@ -522,7 +522,7 @@ async def _targets(
                         id=r.target_id,
                         course_id=links[link_id].course_id,
                     )
-    for item in await files.find_items(ctx, list(materials)):
+    for item in await ctx.run(files.find_items, list(materials)):
         for link_id, key in materials[item.id]:
             out.setdefault(link_id, {})[key] = AppTarget(
                 kind="file", id=item.id, course_id=item.course_id, folder_id=item.folder_id

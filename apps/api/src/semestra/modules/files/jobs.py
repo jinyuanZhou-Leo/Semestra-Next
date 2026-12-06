@@ -1,11 +1,12 @@
 """Background jobs of the document pipeline (M07 §3.1)."""
 
 from datetime import timedelta
+from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import Select, exists, func, or_, select
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.core.jobs import CoreJob, JobCtx, enqueue, job_handler, periodic
@@ -64,8 +65,8 @@ class ReindexResult(BaseModel):
     items_rebuilt: int
 
 
-async def _process_failed(ctx: Ctx, payload: ProcessPayload, job: CoreJob) -> None:
-    await pipeline.mark_failed(ctx, payload.item_id, job)
+def _process_failed(ctx: SyncCtx, payload: ProcessPayload, job: CoreJob) -> None:
+    pipeline.mark_failed(ctx, payload.item_id, job)
 
 
 # Shown in the status bar by the files module's own line (`files.processing.list`), with the
@@ -142,6 +143,10 @@ async def reindex_vectors(ctx: JobCtx, payload: ReindexPayload) -> ReindexResult
     return ReindexResult(items_rebuilt=await pipeline.reindex_vectors(ctx, retry=payload.retry))
 
 
+def _users(ctx: SyncCtx, stmt: Select[Any]) -> list[str]:
+    return list(ctx.db.scalars(stmt))
+
+
 @periodic("files.retry_vectors", every=timedelta(hours=6), first_after=timedelta(minutes=10))
 async def retry_vectors(ctx: Ctx) -> None:
     """Documents whose embedding failed (the provider was down, a key had run out) are only
@@ -161,14 +166,14 @@ async def retry_vectors(ctx: Ctx) -> None:
         )
         .distinct()
     )
-    for user_id in list(await ctx.db.scalars(missing)):
+    for user_id in await ctx.run(_users, missing):
 
-        async def again(user_ctx: Ctx) -> None:
+        def again(user_ctx: SyncCtx) -> None:
             # A local model that is not here yet is fetched first; its download rebuilds.
-            await user_ctx.run(ai.local_jobs.prepare_embedding)
-            if await user_ctx.run(ai.available, "embedding"):
-                await user_ctx.run(
-                    enqueue,
+            ai.local_jobs.prepare_embedding(user_ctx)
+            if ai.available(user_ctx, "embedding"):
+                enqueue(
+                    user_ctx,
                     "files.reindex_vectors",
                     ReindexPayload(retry=True),
                     dedupe_key="reindex",
@@ -177,14 +182,8 @@ async def retry_vectors(ctx: Ctx) -> None:
         await run_as_system(ctx.state, user_id, again)
 
 
-@periodic("files.read_paused", every=timedelta(hours=6), first_after=timedelta(minutes=10))
-async def read_paused(ctx: Ctx) -> None:
-    """Files of the user's own whose scanned pages were left at the monthly AI limit
-    (`FilesDocument.ocr_paused`: read while a source still kept them) are read again from their
-    stored bytes once the limit no longer holds (a new month, a higher limit or none), behind the
-    users' own reads. A source's files are its sync's to read again
-    (`sources.items_to_read_again`): their bytes are on the source's platform."""
-    found = await ctx.db.execute(
+def _paused(ctx: SyncCtx) -> dict[str, list[str]]:
+    found = ctx.db.execute(
         select(FilesItem.user_id, FilesItem.id)
         .join(FilesDocument, FilesDocument.id == FilesItem.active_document_id)
         .where(
@@ -197,16 +196,25 @@ async def read_paused(ctx: Ctx) -> None:
     waiting: dict[str, list[str]] = {}
     for user_id, item_id in found.all():
         waiting.setdefault(user_id, []).append(item_id)
+    return waiting
+
+
+@periodic("files.read_paused", every=timedelta(hours=6), first_after=timedelta(minutes=10))
+async def read_paused(ctx: Ctx) -> None:
+    """Files of the user's own whose scanned pages were left at the monthly AI limit
+    (`FilesDocument.ocr_paused`: read while a source still kept them) are read again from their
+    stored bytes once the limit no longer holds (a new month, a higher limit or none), behind the
+    users' own reads. A source's files are its sync's to read again
+    (`sources.items_to_read_again`): their bytes are on the source's platform."""
+    waiting = await ctx.run(_paused)
     for user_id, item_ids in waiting.items():
 
-        async def again(user_ctx: Ctx, item_ids: list[str] = item_ids) -> None:
-            if await user_ctx.run(ai.usage_limit.stops, "ocr"):
+        def again(user_ctx: SyncCtx, item_ids: list[str] = item_ids) -> None:
+            if ai.usage_limit.stops(user_ctx, "ocr"):
                 return
-            rows = (
-                await user_ctx.db.scalars(select(FilesItem).where(FilesItem.id.in_(item_ids)))
-            ).all()
+            rows = (user_ctx.db.scalars(select(FilesItem).where(FilesItem.id.in_(item_ids)))).all()
             # Read the way they were read before, whatever the course's setting is now.
-            await service.request_reads(user_ctx, rows, "upgrade")
+            service.request_reads(user_ctx, rows, "upgrade")
             for row in rows:
                 events.publish(
                     user_ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
@@ -215,13 +223,8 @@ async def read_paused(ctx: Ctx) -> None:
         await run_as_system(ctx.state, user_id, again)
 
 
-@periodic("files.reread_outdated", every=timedelta(hours=6), first_after=timedelta(minutes=10))
-async def reread_outdated(ctx: Ctx) -> None:
-    """The user's own files read by an older version of a reader that needs no model
-    (`readers.outdated`) are read again from their stored bytes, behind the users' own reads, so
-    a reader's change reaches the files already read. A source's files are its sync's to read
-    again (`sources.items_to_read_again`): their bytes are on the source's platform."""
-    found = await ctx.db.execute(
+def _stale(ctx: SyncCtx) -> dict[str, list[str]]:
+    found = ctx.db.execute(
         select(
             FilesItem.user_id, FilesItem.id, FilesItem.mime_type, FilesDocument.parser_fingerprint
         )
@@ -236,13 +239,21 @@ async def reread_outdated(ctx: Ctx) -> None:
     for user_id, item_id, mime, fingerprint in found.all():
         if outdated(mime, fingerprint):
             stale.setdefault(user_id, []).append(item_id)
+    return stale
+
+
+@periodic("files.reread_outdated", every=timedelta(hours=6), first_after=timedelta(minutes=10))
+async def reread_outdated(ctx: Ctx) -> None:
+    """The user's own files read by an older version of a reader that needs no model
+    (`readers.outdated`) are read again from their stored bytes, behind the users' own reads, so
+    a reader's change reaches the files already read. A source's files are its sync's to read
+    again (`sources.items_to_read_again`): their bytes are on the source's platform."""
+    stale = await ctx.run(_stale)
     for user_id, item_ids in stale.items():
 
-        async def again(user_ctx: Ctx, item_ids: list[str] = item_ids) -> None:
-            rows = (
-                await user_ctx.db.scalars(select(FilesItem).where(FilesItem.id.in_(item_ids)))
-            ).all()
-            await service.request_reads(user_ctx, rows, "upgrade")
+        def again(user_ctx: SyncCtx, item_ids: list[str] = item_ids) -> None:
+            rows = (user_ctx.db.scalars(select(FilesItem).where(FilesItem.id.in_(item_ids)))).all()
+            service.request_reads(user_ctx, rows, "upgrade")
             for row in rows:
                 events.publish(
                     user_ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
