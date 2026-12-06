@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from semestra.core.auth_schemes import SESSION_COOKIE
 from semestra.core.config import Settings
-from semestra.core.context import AuthInfo, Identity, db_thread
+from semestra.core.context import AuthInfo, Identity, session_thread
 from semestra.core.errors import AppError
 from semestra.modules.auth import crypto
 from semestra.modules.auth.models import AuthPersonalAccessToken, AuthSession, AuthUser
@@ -150,7 +150,9 @@ def _from_cookie(
 async def authenticate(
     request: Request, response: Response, db: Session, now: datetime
 ) -> Identity | None:
-    return await db_thread(request.app.state, _authenticate_and_commit, request, response, db, now)
+    return await session_thread(
+        request.app.state, db, _authenticate_and_commit, request, response, db, now
+    )
 
 
 def _authenticate_and_commit(
