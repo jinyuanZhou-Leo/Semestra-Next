@@ -14,7 +14,6 @@ from pathlib import Path
 import semestra
 
 USERS: dict[str, int] = {
-    "core/capability.py": 1,  # require_plugin: the plugin gate is still async
     "core/events.py": 1,  # publish_in_transaction: in-transaction subscribers still async
     # A session without a ctx (rate limits before sign-in, test login, an agent step's own
     # session): becomes a plain synchronous session at the engine swap.
@@ -27,6 +26,7 @@ USERS: dict[str, int] = {
     "modules/lms/announcement_changes.py": 1,
     "modules/lms/sync.py": 1,
     "modules/settings/registry.py": 2,
+    "core/jobs.py": 1,  # on_failure hooks: some still async
 }
 
 # A call through the module, a name imported from it, the async savepoint, or a session's
