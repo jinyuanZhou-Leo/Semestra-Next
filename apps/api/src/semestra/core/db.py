@@ -92,14 +92,16 @@ def ensure_sqlite_dir(database_url: str) -> None:
         Path(url.database).parent.mkdir(parents=True, exist_ok=True)
 
 
-# Threads that run database code at once (`Ctx.run`), and connections kept open between uses.
-# A session keeps its connection across awaits until it commits, so more sessions than threads
-# can hold one: taking a connection must never wait inside a thread (threads waiting for a
-# connection would hold every slot the sessions that have one need to finish). So the pool has
-# no limit (`max_overflow=-1`): a SQLite connection is a file handle, and the extra ones opened
-# under a burst are closed when they come back.
+# Threads that run database code at once (`Ctx.run`). A session keeps its connection across
+# awaits until it commits, so more sessions than threads can hold one: taking a connection must
+# never wait inside a thread (threads waiting for a connection would hold every slot the sessions
+# that have one need to finish). So the pool has no limit (`max_overflow=-1`).
 DB_THREADS = 15
-POOL_SIZE = DB_THREADS
+# Connections kept open between uses, the most recently used first (`pool_use_lifo`): each keeps
+# its own page cache (`cache_size`, up to 32 MB) for as long as it stays open, so keeping one per
+# thread held up to 480 MB on a large database. The few kept ones stay warm; the extra ones a
+# burst opens (well under a millisecond each) are closed when they come back, freeing their cache.
+POOL_SIZE = 4
 MAX_OVERFLOW = -1
 
 
@@ -111,11 +113,14 @@ def make_engine(settings: Settings | None = None) -> Engine:
     ensure_sqlite_dir(settings.database_url)
     url = make_url(settings.database_url)
     if url.get_backend_name() != "sqlite":
-        return create_engine(url, pool_size=POOL_SIZE, max_overflow=MAX_OVERFLOW)
+        return create_engine(
+            url, pool_size=POOL_SIZE, max_overflow=MAX_OVERFLOW, pool_use_lifo=True
+        )
     engine = create_engine(
         url,
         pool_size=POOL_SIZE,
         max_overflow=MAX_OVERFLOW,
+        pool_use_lifo=True,
         connect_args={"check_same_thread": False},
     )
     event.listen(engine, "connect", _set_sqlite_pragmas)
