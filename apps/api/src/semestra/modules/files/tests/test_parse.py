@@ -476,6 +476,40 @@ async def test_local_ocr_child_names_page_images_without_reading_them():
     assert again == {0: first[1]}
 
 
+def _slow_to_load(conn: Any, model: str, data: bytes, pdf: bool) -> None:
+    """An OCR child whose engine takes 2 s to load on the first page it reads."""
+    import time
+
+    from semestra.modules.files.parse.isolated import Digest, Recognized
+
+    loaded = False
+    while (request := conn.recv()) is not None:
+        digest_only, pages = request
+        for index, _page in enumerate(pages):
+            if digest_only:
+                conn.send(Digest(index, f"page-{index}"))
+                continue
+            if not loaded:
+                time.sleep(2)
+                loaded = True
+            conn.send(Recognized(index, [], f"page-{index}"))
+        conn.send(None)
+
+
+async def test_the_first_page_read_gets_the_time_to_load_the_engine(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # Naming the pages first loads no engine, so it must not use up the time given for that.
+    from semestra.modules.files.parse import isolated
+
+    monkeypatch.setattr(isolated, "_ocr_child", _slow_to_load)
+    data = make_pdf(["one"], scanned={0})
+    async with isolated.ocr_session("PP-OCRv6_tiny", data, pdf=True, load_limit=10) as session:
+        assert await session.digests([0], page_limit=1) == {0: "page-0"}
+        async with aclosing(session.read([0], page_limit=1)) as pages:
+            assert [page.index async for page in pages] == [0]
+
+
 def _killed(conn: object) -> None:
     del conn
     os.kill(os.getpid(), signal.SIGKILL)  # what the memory limit or a crash in C code does
