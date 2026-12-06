@@ -501,6 +501,7 @@ class PrefixCache:
     def __init__(self) -> None:
         self.offset = 0.0
         self.entries: dict[str, list[tuple[str, float, float]]] = {}  # text, last used, keep
+        self.keep = CACHE_KEEP["in_memory"]  # default retention, set by `reset`
 
     def now(self) -> float:
         return time.time() + self.offset
@@ -508,9 +509,12 @@ class PrefixCache:
     def advance(self, seconds: float) -> None:
         self.offset += seconds
 
-    def reset(self) -> None:
+    def reset(self, keep: float | None = None) -> None:
+        """Empty, with the clock back at zero; `keep` changes the default retention (seconds),
+        to stand in for another provider's tier, e.g. Anthropic's 1 hour."""
         self.offset = 0.0
         self.entries.clear()
+        self.keep = CACHE_KEEP["in_memory"] if keep is None else keep
 
     def lookup(self, key: str, prompt: str, retention: str | None) -> int:
         """The cached tokens for this request; records the prompt for later ones."""
@@ -527,7 +531,7 @@ class PrefixCache:
         elif best_at >= 0:
             text, _, keep = live[best_at]
             live[best_at] = (text, now, keep)
-        keep = CACHE_KEEP["24h" if retention == "24h" else "in_memory"]
+        keep = CACHE_KEEP["24h"] if retention == "24h" else self.keep
         live.append((prompt, now, keep))
         self.entries[key] = live[-CACHE_ENTRIES:]
         return cached
@@ -658,8 +662,10 @@ async def clock(request: Request) -> Response:
 
 
 async def reset(request: Request) -> Response:
-    request.app.state.cache.reset()
-    return JSONResponse({"offset_seconds": 0})
+    body = await request.json() if await request.body() else {}
+    keep = body.get("keep_seconds")
+    request.app.state.cache.reset(None if keep is None else float(keep))
+    return JSONResponse({"offset_seconds": 0, "keep_seconds": request.app.state.cache.keep})
 
 
 def create_app(control: Control | None = None) -> ControlMiddleware:
