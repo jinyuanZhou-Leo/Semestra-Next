@@ -10,7 +10,7 @@ from typing import Any
 
 from sqlalchemy import delete, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
@@ -38,29 +38,29 @@ from semestra.modules.schedule.schemas import (
 # --- rows -----------------------------------------------------------------------------------
 
 
-async def section_row(ctx: Ctx, section_id: str) -> ScheduleSection:
-    row = await ctx.db.get(ScheduleSection, section_id)
+def section_row(ctx: SyncCtx, section_id: str) -> ScheduleSection:
+    row = ctx.db.get(ScheduleSection, section_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("section", section_id)
     return row
 
 
-async def meeting_row(ctx: Ctx, meeting_id: str) -> tuple[ScheduleMeeting, ScheduleSection]:
+def meeting_row(ctx: SyncCtx, meeting_id: str) -> tuple[ScheduleMeeting, ScheduleSection]:
     """A meeting with its section."""
-    row = await ctx.db.get(ScheduleMeeting, meeting_id)
+    row = ctx.db.get(ScheduleMeeting, meeting_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("meeting", meeting_id)
-    return row, await section_row(ctx, row.section_id)
+    return row, section_row(ctx, row.section_id)
 
 
-async def meetings_of(ctx: Ctx, section_ids: Iterable[str]) -> dict[str, list[ScheduleMeeting]]:
+def meetings_of(ctx: SyncCtx, section_ids: Iterable[str]) -> dict[str, list[ScheduleMeeting]]:
     """The sections' meetings, by weekday and start time."""
     ids = list(section_ids)
     out: dict[str, list[ScheduleMeeting]] = defaultdict(list)
     if not ids:
         return out
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(ScheduleMeeting)
             .where(ScheduleMeeting.user_id == ctx.user_id, ScheduleMeeting.section_id.in_(ids))
             .order_by(ScheduleMeeting.weekday, ScheduleMeeting.start_time, ScheduleMeeting.id)
@@ -71,15 +71,15 @@ async def meetings_of(ctx: Ctx, section_ids: Iterable[str]) -> dict[str, list[Sc
     return out
 
 
-async def exceptions_of(
-    ctx: Ctx, meeting_ids: Iterable[str]
+def exceptions_of(
+    ctx: SyncCtx, meeting_ids: Iterable[str]
 ) -> dict[str, list[ScheduleMeetingException]]:
     ids = list(meeting_ids)
     out: dict[str, list[ScheduleMeetingException]] = defaultdict(list)
     if not ids:
         return out
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(ScheduleMeetingException)
             .where(
                 ScheduleMeetingException.user_id == ctx.user_id,
@@ -106,14 +106,14 @@ def _meeting_out(
     )
 
 
-async def meetings_out(ctx: Ctx, rows: Sequence[ScheduleMeeting]) -> list[Meeting]:
-    exceptions = await exceptions_of(ctx, [r.id for r in rows])
+def meetings_out(ctx: SyncCtx, rows: Sequence[ScheduleMeeting]) -> list[Meeting]:
+    exceptions = exceptions_of(ctx, [r.id for r in rows])
     return [_meeting_out(r, exceptions) for r in rows]
 
 
-async def sections_out(ctx: Ctx, rows: Sequence[ScheduleSection]) -> list[Section]:
-    meetings = await meetings_of(ctx, [r.id for r in rows])
-    exceptions = await exceptions_of(ctx, [m.id for ms in meetings.values() for m in ms])
+def sections_out(ctx: SyncCtx, rows: Sequence[ScheduleSection]) -> list[Section]:
+    meetings = meetings_of(ctx, [r.id for r in rows])
+    exceptions = exceptions_of(ctx, [m.id for ms in meetings.values() for m in ms])
     return [
         Section.model_validate(
             {
@@ -140,8 +140,8 @@ def check_section_weeks(row: ScheduleSection) -> None:
         row.anchor_week = row.start_week
 
 
-async def course_with_term(ctx: Ctx, course_id: str, term_id: str) -> Course:
-    course = await ctx.run(academics.course_out, await ctx.run(academics.get_course_row, course_id))
+def course_with_term(ctx: SyncCtx, course_id: str, term_id: str) -> Course:
+    course = academics.course_out(ctx, academics.get_course_row(ctx, course_id))
     if term_id not in course.term_ids:
         raise AppError("schedule.term_not_in_course", 422)
     return course
@@ -158,12 +158,12 @@ def recurrence(section: ScheduleSection, meeting: ScheduleMeeting) -> rules.Recu
     )
 
 
-async def meeting_dates(
-    ctx: Ctx, section: ScheduleSection, meeting: ScheduleMeeting, info: TermInfo | None = None
+def meeting_dates(
+    ctx: SyncCtx, section: ScheduleSection, meeting: ScheduleMeeting, info: TermInfo | None = None
 ) -> list[rules.MeetingDate]:
     if info is None:
-        term = await ctx.run(academics.get_term_row, section.term_id)
-        info = term_info(term, await ctx.run(academics.weeks_of, term))
+        term = academics.get_term_row(ctx, section.term_id)
+        info = term_info(term, academics.weeks_of(ctx, term))
     return rules.meeting_dates(
         recurrence(section, meeting),
         info.term.start_date,
@@ -173,18 +173,18 @@ async def meeting_dates(
     )
 
 
-async def drop_stale_exceptions(
-    ctx: Ctx, section: ScheduleSection, meetings: Sequence[ScheduleMeeting]
+def drop_stale_exceptions(
+    ctx: SyncCtx, section: ScheduleSection, meetings: Sequence[ScheduleMeeting]
 ) -> None:
     """After a weeks or weekday edit, exceptions on dates a meeting no longer has would linger in
     its list and come back if the edit is undone."""
     if not meetings:
         return
-    term = await ctx.run(academics.get_term_row, section.term_id)
-    info = term_info(term, await ctx.run(academics.weeks_of, term))
+    term = academics.get_term_row(ctx, section.term_id)
+    info = term_info(term, academics.weeks_of(ctx, term))
     for row in meetings:
-        days = [d.day for d in await meeting_dates(ctx, section, row, info)]
-        await ctx.db.execute(
+        days = [d.day for d in meeting_dates(ctx, section, row, info)]
+        ctx.db.execute(
             delete(ScheduleMeetingException).where(
                 ScheduleMeetingException.meeting_id == row.id,
                 ScheduleMeetingException.original_date.not_in(days),
@@ -192,8 +192,8 @@ async def drop_stale_exceptions(
         )
 
 
-async def announce_sections(
-    ctx: Ctx,
+def announce_sections(
+    ctx: SyncCtx,
     course: Any,
     *,
     created: Sequence[str] = (),
@@ -216,31 +216,31 @@ async def announce_sections(
         events.publish(ctx, "calendar.changed", {"program_id": course.program_id})
 
 
-async def delete_sections(ctx: Ctx, section_ids: Sequence[str]) -> None:
+def delete_sections(ctx: SyncCtx, section_ids: Sequence[str]) -> None:
     """Sections with their meetings and the meetings' exceptions."""
     if not section_ids:
         return
     meeting_ids = select(ScheduleMeeting.id).where(ScheduleMeeting.section_id.in_(section_ids))
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(ScheduleMeetingException).where(ScheduleMeetingException.meeting_id.in_(meeting_ids))
     )
-    await ctx.db.execute(delete(ScheduleMeeting).where(ScheduleMeeting.section_id.in_(section_ids)))
-    await ctx.db.execute(delete(ScheduleSection).where(ScheduleSection.id.in_(section_ids)))
+    ctx.db.execute(delete(ScheduleMeeting).where(ScheduleMeeting.section_id.in_(section_ids)))
+    ctx.db.execute(delete(ScheduleSection).where(ScheduleSection.id.in_(section_ids)))
 
 
-async def delete_meetings(ctx: Ctx, meeting_ids: Sequence[str]) -> None:
+def delete_meetings(ctx: SyncCtx, meeting_ids: Sequence[str]) -> None:
     if not meeting_ids:
         return
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(ScheduleMeetingException).where(ScheduleMeetingException.meeting_id.in_(meeting_ids))
     )
-    await ctx.db.execute(delete(ScheduleMeeting).where(ScheduleMeeting.id.in_(meeting_ids)))
+    ctx.db.execute(delete(ScheduleMeeting).where(ScheduleMeeting.id.in_(meeting_ids)))
 
 
 # --- meetings -------------------------------------------------------------------------------
 
 
-def new_meeting_row(ctx: Ctx, section: ScheduleSection, **values: Any) -> ScheduleMeeting:
+def new_meeting_row(ctx: SyncCtx, section: ScheduleSection, **values: Any) -> ScheduleMeeting:
     row = ScheduleMeeting(
         id=new_id(),
         user_id=ctx.user_id,
@@ -254,21 +254,21 @@ def new_meeting_row(ctx: Ctx, section: ScheduleSection, **values: Any) -> Schedu
     return row
 
 
-async def create_meeting(ctx: Ctx, inp: MeetingCreateInput) -> Meeting:
-    section = await section_row(ctx, inp.section_id)
-    course = await ctx.run(academics.get_course_row, section.course_id)
+def create_meeting(ctx: SyncCtx, inp: MeetingCreateInput) -> Meeting:
+    section = section_row(ctx, inp.section_id)
+    course = academics.get_course_row(ctx, section.course_id)
     row = new_meeting_row(ctx, section, **inp.model_dump(exclude={"section_id"}))
     section.updated_at = ctx.now
-    await ctx.db.flush()
-    await announce_sections(ctx, course, updated=[section.id])
-    return (await meetings_out(ctx, [row]))[0]
+    ctx.db.flush()
+    announce_sections(ctx, course, updated=[section.id])
+    return (meetings_out(ctx, [row]))[0]
 
 
 _NULLABLE_MEETING = {"location", "title"}
 
 
-async def update_meeting(ctx: Ctx, inp: MeetingUpdateInput) -> Meeting:
-    row, section = await meeting_row(ctx, inp.meeting_id)
+def update_meeting(ctx: SyncCtx, inp: MeetingUpdateInput) -> Meeting:
+    row, section = meeting_row(ctx, inp.meeting_id)
     sent = inp.model_fields_set - {"meeting_id"}
     bad = sorted(f for f in sent if getattr(inp, f) is None and f not in _NULLABLE_MEETING)
     if bad:
@@ -280,33 +280,33 @@ async def update_meeting(ctx: Ctx, inp: MeetingUpdateInput) -> Meeting:
         setattr(row, field, getattr(inp, field))
     check_meeting(row)
     if "weekday" in changed:
-        await drop_stale_exceptions(ctx, section, [row])
+        drop_stale_exceptions(ctx, section, [row])
     if changed:
         row.updated_at = ctx.now
-        await ctx.db.flush()
-        course = await ctx.run(academics.get_course_row, section.course_id)
-        await announce_sections(ctx, course, updated=[section.id])
-    return (await meetings_out(ctx, [row]))[0]
+        ctx.db.flush()
+        course = academics.get_course_row(ctx, section.course_id)
+        announce_sections(ctx, course, updated=[section.id])
+    return (meetings_out(ctx, [row]))[0]
 
 
-async def delete_meeting(ctx: Ctx, meeting_id: str) -> None:
+def delete_meeting(ctx: SyncCtx, meeting_id: str) -> None:
     """Deletes one weekly time; a section's last time goes with the section."""
-    row, section = await meeting_row(ctx, meeting_id)
-    course = await ctx.run(academics.get_course_row, section.course_id)
-    others = (await meetings_of(ctx, [section.id]))[section.id]
+    row, section = meeting_row(ctx, meeting_id)
+    course = academics.get_course_row(ctx, section.course_id)
+    others = (meetings_of(ctx, [section.id]))[section.id]
     if len(others) <= 1:
-        await delete_sections(ctx, [section.id])
-        await ctx.db.flush()
-        await announce_sections(ctx, course, deleted=[section.id])
+        delete_sections(ctx, [section.id])
+        ctx.db.flush()
+        announce_sections(ctx, course, deleted=[section.id])
         return
-    await delete_meetings(ctx, [row.id])
+    delete_meetings(ctx, [row.id])
     section.updated_at = ctx.now
-    await ctx.db.flush()
-    await announce_sections(ctx, course, updated=[section.id])
+    ctx.db.flush()
+    announce_sections(ctx, course, updated=[section.id])
 
 
-async def set_enabled(
-    ctx: Ctx,
+def set_enabled(
+    ctx: SyncCtx,
     course_id: str,
     meeting_ids: Sequence[str],
     enabled: bool,
@@ -314,10 +314,10 @@ async def set_enabled(
 ) -> list[Meeting]:
     """The meetings whose state changed (none when they all already were). `other_ids` get the
     opposite state in the same change ("keep only this section")."""
-    course = await ctx.run(academics.get_course_row, course_id)
+    course = academics.get_course_row(ctx, course_id)
     wanted = {**{i: not enabled for i in other_ids}, **{i: enabled for i in meeting_ids}}
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(ScheduleMeeting)
             .join(ScheduleSection, ScheduleSection.id == ScheduleMeeting.section_id)
             .where(
@@ -334,18 +334,18 @@ async def set_enabled(
         r.enabled = wanted[r.id]
         r.updated_at = ctx.now
     if changed:
-        await ctx.db.flush()
-        await announce_sections(ctx, course, updated=sorted({r.section_id for r in changed}))
-    return await meetings_out(ctx, sorted(changed, key=lambda r: (r.weekday, r.start_time, r.id)))
+        ctx.db.flush()
+        announce_sections(ctx, course, updated=sorted({r.section_id for r in changed}))
+    return meetings_out(ctx, sorted(changed, key=lambda r: (r.weekday, r.start_time, r.id)))
 
 
 # --- exceptions -----------------------------------------------------------------------------
 
 
-async def upsert_exception(ctx: Ctx, inp: ExceptionUpsertInput) -> Meeting:
-    row, section = await meeting_row(ctx, inp.meeting_id)
-    course = await ctx.run(academics.get_course_row, section.course_id)
-    if inp.original_date not in {d.day for d in await meeting_dates(ctx, section, row)}:
+def upsert_exception(ctx: SyncCtx, inp: ExceptionUpsertInput) -> Meeting:
+    row, section = meeting_row(ctx, inp.meeting_id)
+    course = academics.get_course_row(ctx, section.course_id)
+    if inp.original_date not in {d.day for d in meeting_dates(ctx, section, row)}:
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["original_date"], "code": "no_class"}]
         )
@@ -353,13 +353,13 @@ async def upsert_exception(ctx: Ctx, inp: ExceptionUpsertInput) -> Meeting:
     end = inp.new_end_time or row.end_time
     if inp.kind == "moved" and start >= end:
         raise AppError("schedule.time_range_invalid", 422)
-    exc = await _exception_row(ctx, row.id, inp.original_date)
+    exc = _exception_row(ctx, row.id, inp.original_date)
     # Only an import marks its changes (it calls in as the app); the assistant and MCP clients
     # cannot, so what they write stays the user's.
     imported = inp.imported and not ctx.delegated
     if exc is not None and imported and not exc.imported:
         # The user changed this class themselves: their change stays.
-        return (await meetings_out(ctx, [row]))[0]
+        return (meetings_out(ctx, [row]))[0]
     if exc is None:
         exc = ScheduleMeetingException(
             id=new_id(), user_id=ctx.user_id, meeting_id=row.id, original_date=inp.original_date
@@ -374,15 +374,15 @@ async def upsert_exception(ctx: Ctx, inp: ExceptionUpsertInput) -> Meeting:
     exc.new_location = inp.new_location if moved else None
     exc.note = inp.note
     row.updated_at = ctx.now  # one of its dates changed: calendar feeds see the meeting changed
-    await ctx.db.flush()
-    await _announce_exception(ctx, course, row, "schedule.exception.upserted", inp.original_date)
-    return (await meetings_out(ctx, [row]))[0]
+    ctx.db.flush()
+    _announce_exception(ctx, course, row, "schedule.exception.upserted", inp.original_date)
+    return (meetings_out(ctx, [row]))[0]
 
 
-async def delete_exception(ctx: Ctx, meeting_id: str, original_date: date) -> Meeting:
-    row, section = await meeting_row(ctx, meeting_id)
-    course = await ctx.run(academics.get_course_row, section.course_id)
-    result = await ctx.db.execute(
+def delete_exception(ctx: SyncCtx, meeting_id: str, original_date: date) -> Meeting:
+    row, section = meeting_row(ctx, meeting_id)
+    course = academics.get_course_row(ctx, section.course_id)
+    result = ctx.db.execute(
         delete(ScheduleMeetingException).where(
             ScheduleMeetingException.user_id == ctx.user_id,
             ScheduleMeetingException.meeting_id == row.id,
@@ -392,13 +392,13 @@ async def delete_exception(ctx: Ctx, meeting_id: str, original_date: date) -> Me
     if not getattr(result, "rowcount", 0):
         raise not_found("exception", str(original_date))
     row.updated_at = ctx.now
-    await ctx.db.flush()
-    await _announce_exception(ctx, course, row, "schedule.exception.deleted", original_date)
-    return (await meetings_out(ctx, [row]))[0]
+    ctx.db.flush()
+    _announce_exception(ctx, course, row, "schedule.exception.deleted", original_date)
+    return (meetings_out(ctx, [row]))[0]
 
 
-async def _announce_exception(
-    ctx: Ctx, course: Any, row: ScheduleMeeting, event_type: str, original_date: date
+def _announce_exception(
+    ctx: SyncCtx, course: Any, row: ScheduleMeeting, event_type: str, original_date: date
 ) -> None:
     events.publish(
         ctx,
@@ -417,12 +417,12 @@ async def _announce_exception(
 # --- conflicts ------------------------------------------------------------------------------
 
 
-async def conflicts(ctx: Ctx, term_id: str) -> list[ConflictPair]:
+def conflicts(ctx: SyncCtx, term_id: str) -> list[ConflictPair]:
     """Pairs of enabled meetings of the term that share at least one date and overlap in time."""
-    term = await ctx.run(academics.get_term_row, term_id)
-    info = term_info(term, await ctx.run(academics.weeks_of, term))
+    term = academics.get_term_row(ctx, term_id)
+    info = term_info(term, academics.weeks_of(ctx, term))
     pairs = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(ScheduleMeeting, ScheduleSection)
             .join(ScheduleSection, ScheduleSection.id == ScheduleMeeting.section_id)
             .where(
@@ -433,7 +433,7 @@ async def conflicts(ctx: Ctx, term_id: str) -> list[ConflictPair]:
         )
     ).all()
     rows = sorted(pairs, key=lambda p: (p[0].weekday, p[0].start_time, p[0].id))
-    dates = {m.id: {d.day for d in await meeting_dates(ctx, s, m, info)} for m, s in rows}
+    dates = {m.id: {d.day for d in meeting_dates(ctx, s, m, info)} for m, s in rows}
     out: list[ConflictPair] = []
     for i, (a, _) in enumerate(rows):
         for b, _ in rows[i + 1 :]:
@@ -454,29 +454,29 @@ async def conflicts(ctx: Ctx, term_id: str) -> list[ConflictPair]:
 # --- labels and previews --------------------------------------------------------------------
 
 
-async def section_label(ctx: Ctx, section: ScheduleSection) -> str:
+def section_label(ctx: SyncCtx, section: ScheduleSection) -> str:
     """A section as people name it: its type and code, then its course ("LEC 0101 · APS105
     Intro")."""
-    course = await ctx.run(academics.get_course_row, section.course_id)
+    course = academics.get_course_row(ctx, section.course_id)
     name = " ".join(p for p in (section.type_code, section.section_code) if p)
     label = f"{course.code} {course.title}" if course.code else course.title
     return f"{name} · {label}" if name else label
 
 
-async def meeting_label(ctx: Ctx, meeting_id: str) -> str:
+def meeting_label(ctx: SyncCtx, meeting_id: str) -> str:
     """A meeting by its section; also what the assistant shows for a meeting id."""
-    _, section = await meeting_row(ctx, meeting_id)
-    return await section_label(ctx, section)
+    _, section = meeting_row(ctx, meeting_id)
+    return section_label(ctx, section)
 
 
-async def preview_meeting_delete(ctx: Ctx, inp: MeetingRef) -> dict[str, Any]:
-    return {"target": await meeting_label(ctx, inp.meeting_id), "changes": []}
+def preview_meeting_delete(ctx: SyncCtx, inp: MeetingRef) -> dict[str, Any]:
+    return {"target": meeting_label(ctx, inp.meeting_id), "changes": []}
 
 
-async def _exception_row(
-    ctx: Ctx, meeting_id: str, original_date: date
+def _exception_row(
+    ctx: SyncCtx, meeting_id: str, original_date: date
 ) -> ScheduleMeetingException | None:
-    return await ctx.db.scalar(
+    return ctx.db.scalar(
         select(ScheduleMeetingException).where(
             ScheduleMeetingException.user_id == ctx.user_id,
             ScheduleMeetingException.meeting_id == meeting_id,
@@ -505,11 +505,11 @@ def _exception_values(row: ScheduleMeetingException | None) -> dict[str, Any]:
     }
 
 
-async def preview_exception_upsert(ctx: Ctx, inp: ExceptionUpsertInput) -> dict[str, Any]:
+def preview_exception_upsert(ctx: SyncCtx, inp: ExceptionUpsertInput) -> dict[str, Any]:
     """The assistant's confirmation card (M12 §3.5): the class on its date, cancelled or moved,
     with what the date's change was before (if it had one)."""
-    target = await meeting_label(ctx, inp.meeting_id)
-    before = _exception_values(await _exception_row(ctx, inp.meeting_id, inp.original_date))
+    target = meeting_label(ctx, inp.meeting_id)
+    before = _exception_values(_exception_row(ctx, inp.meeting_id, inp.original_date))
     after = {
         "exception": inp.kind,
         "new_date": inp.new_date.isoformat() if inp.new_date else None,
@@ -534,10 +534,10 @@ async def preview_exception_upsert(ctx: Ctx, inp: ExceptionUpsertInput) -> dict[
     return {"target": target, "changes": changes}
 
 
-async def preview_exception_delete(ctx: Ctx, inp: ExceptionRef) -> dict[str, Any]:
+def preview_exception_delete(ctx: SyncCtx, inp: ExceptionRef) -> dict[str, Any]:
     """The card for undoing a date's change: the class goes back to its regular time."""
-    target = await meeting_label(ctx, inp.meeting_id)
-    row = await _exception_row(ctx, inp.meeting_id, inp.original_date)
+    target = meeting_label(ctx, inp.meeting_id)
+    row = _exception_row(ctx, inp.meeting_id, inp.original_date)
     changes: list[dict[str, Any]] = [
         {"field": "original_date", "after": inp.original_date.isoformat()}
     ]

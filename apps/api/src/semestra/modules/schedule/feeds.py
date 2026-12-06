@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
 
 import semestra
-from semestra.core.context import Ctx
+from semestra.core.context import AnyCtx, SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
@@ -48,7 +48,7 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def feed_out(ctx: Ctx, row: ScheduleFeed) -> Feed:
+def feed_out(ctx: SyncCtx, row: ScheduleFeed) -> Feed:
     data = columns(row)
     data["url"] = None
     if row.token_encrypted and row.revoked_at is None:
@@ -58,19 +58,19 @@ def feed_out(ctx: Ctx, row: ScheduleFeed) -> Feed:
     return Feed.model_validate(data)
 
 
-def _set_token(ctx: Ctx, row: ScheduleFeed) -> None:
+def _set_token(ctx: SyncCtx, row: ScheduleFeed) -> None:
     token = secrets.token_urlsafe(32)
     row.token_hash = _token_hash(token)
     row.prefix = token[:6]
     row.token_encrypted = encrypt(ctx.settings, token)
 
 
-def feed_url(ctx: Ctx, token: str) -> str:
+def feed_url(ctx: SyncCtx, token: str) -> str:
     return f"{ctx.settings.public_api_origin.rstrip('/')}/feeds/{token}.ics"
 
 
-async def _active(ctx: Ctx, program_id: str) -> ScheduleFeed | None:
-    return await ctx.db.scalar(
+def _active(ctx: SyncCtx, program_id: str) -> ScheduleFeed | None:
+    return ctx.db.scalar(
         select(ScheduleFeed)
         .where(
             ScheduleFeed.user_id == ctx.user_id,
@@ -82,19 +82,19 @@ async def _active(ctx: Ctx, program_id: str) -> ScheduleFeed | None:
     )
 
 
-async def get_feed(ctx: Ctx, program_id: str) -> Feed | None:
+def get_feed(ctx: SyncCtx, program_id: str) -> Feed | None:
     """The Program's subscription link (one per Program, like Google Calendar's secret address)."""
-    await ctx.run(academics.get_program_row, program_id)
-    row = await _active(ctx, program_id)
+    academics.get_program_row(ctx, program_id)
+    row = _active(ctx, program_id)
     return feed_out(ctx, row) if row else None
 
 
-async def create_feed(ctx: Ctx, inp: FeedCreateInput) -> Feed:
+def create_feed(ctx: SyncCtx, inp: FeedCreateInput) -> Feed:
     """Turns the link on; the existing one is returned if it is already on (also when two requests
     race: the partial unique index keeps one live link per Program)."""
-    await ctx.run(academics.get_program_row, inp.program_id)
+    academics.get_program_row(ctx, inp.program_id)
     token = secrets.token_urlsafe(32)
-    created = await ctx.db.execute(
+    created = ctx.db.execute(
         insert(ScheduleFeed)
         .values(
             id=new_id(),
@@ -108,7 +108,7 @@ async def create_feed(ctx: Ctx, inp: FeedCreateInput) -> Feed:
         )
         .on_conflict_do_nothing()
     )
-    row = await _active(ctx, inp.program_id)
+    row = _active(ctx, inp.program_id)
     assert row is not None
     if created.rowcount:  # pyright: ignore[reportAttributeAccessIssue]
         events.publish(
@@ -117,51 +117,49 @@ async def create_feed(ctx: Ctx, inp: FeedCreateInput) -> Feed:
     return feed_out(ctx, row)
 
 
-async def _own_feed(ctx: Ctx, feed_id: str) -> ScheduleFeed:
-    row = await ctx.db.get(ScheduleFeed, feed_id)
+def _own_feed(ctx: SyncCtx, feed_id: str) -> ScheduleFeed:
+    row = ctx.db.get(ScheduleFeed, feed_id)
     if row is None or row.user_id != ctx.user_id or row.revoked_at is not None:
         raise not_found("feed", feed_id)
     return row
 
 
-async def _updated(ctx: Ctx, row: ScheduleFeed) -> Feed:
-    await ctx.db.flush()
+def _updated(ctx: SyncCtx, row: ScheduleFeed) -> Feed:
+    ctx.db.flush()
     events.publish(ctx, "schedule.feed.updated", {"feed_id": row.id, "program_id": row.program_id})
     return feed_out(ctx, row)
 
 
-async def update_feed(ctx: Ctx, inp: FeedUpdateInput) -> Feed:
-    row = await _own_feed(ctx, inp.feed_id)
+def update_feed(ctx: SyncCtx, inp: FeedUpdateInput) -> Feed:
+    row = _own_feed(ctx, inp.feed_id)
     row.sources = list(dict.fromkeys(inp.sources))
-    return await _updated(ctx, row)
+    return _updated(ctx, row)
 
 
-async def reset_feed(ctx: Ctx, feed_id: str) -> Feed:
+def reset_feed(ctx: SyncCtx, feed_id: str) -> Feed:
     """A new address for the same feed; calendars on the old one stop updating."""
-    row = await _own_feed(ctx, feed_id)
+    row = _own_feed(ctx, feed_id)
     _set_token(ctx, row)
     row.last_fetched_at = None
-    return await _updated(ctx, row)
+    return _updated(ctx, row)
 
 
-async def revoke_feed(ctx: Ctx, feed_id: str) -> Feed:
-    row = await ctx.db.get(ScheduleFeed, feed_id)
+def revoke_feed(ctx: SyncCtx, feed_id: str) -> Feed:
+    row = ctx.db.get(ScheduleFeed, feed_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("feed", feed_id)
     if row.revoked_at is None:
         row.revoked_at = ctx.now
-        await ctx.db.flush()
+        ctx.db.flush()
         events.publish(
             ctx, "schedule.feed.revoked", {"feed_id": row.id, "program_id": row.program_id}
         )
     return feed_out(ctx, row)
 
 
-async def feed_by_token(ctx: Ctx, token: str) -> ScheduleFeed:
+def feed_by_token(ctx: SyncCtx, token: str) -> ScheduleFeed:
     """Unknown tokens are not found; revoked ones say so (same status, nothing to leak)."""
-    row = await ctx.db.scalar(
-        select(ScheduleFeed).where(ScheduleFeed.token_hash == _token_hash(token))
-    )
+    row = ctx.db.scalar(select(ScheduleFeed).where(ScheduleFeed.token_hash == _token_hash(token)))
     if row is None:
         raise not_found()
     if row.revoked_at is not None:
@@ -170,7 +168,7 @@ async def feed_by_token(ctx: Ctx, token: str) -> ScheduleFeed:
 
 
 def feed_query(
-    ctx: Ctx, frame: academics.ProgramFrame, feed: ScheduleFeed
+    ctx: AnyCtx, frame: academics.ProgramFrame, feed: ScheduleFeed
 ) -> tuple[OccurrenceQuery, list[str]]:
     """The last 12 months and the next 6 months of the feed's sources."""
     day = frame.today(ctx)
@@ -185,20 +183,20 @@ def feed_query(
     return q, [n for s in feed.sources for n in FEED_SOURCES.get(s, ())]
 
 
-async def feed_etag(
-    ctx: Ctx, frame: academics.ProgramFrame, q: OccurrenceQuery, names: list[str]
+def feed_etag(
+    ctx: SyncCtx, frame: academics.ProgramFrame, q: OccurrenceQuery, names: list[str]
 ) -> str:
     """Changes whenever the feed's file could: the data its sources read (`calendar.version`,
     which also holds the Program's name and time zone, and the range, so the date) and the
     release, whose code builds the file. Read without building the file, so an unchanged feed
     costs a few statements."""
     digest = hashlib.sha256(
-        f"{semestra.__version__}\0{await calendar_version(ctx, q, names, frame)}".encode()
+        f"{semestra.__version__}\0{calendar_version(ctx, q, names, frame)}".encode()
     ).hexdigest()
     return f'"{digest[:32]}"'
 
 
-def mark_fetched(ctx: Ctx, feed: ScheduleFeed) -> None:
+def mark_fetched(ctx: AnyCtx, feed: ScheduleFeed) -> None:
     """Records that a calendar app fetched the feed, at most once an hour: apps poll every few
     minutes, and each write would wait for SQLite's one writer."""
     if feed.last_fetched_at is None or feed.last_fetched_at <= ctx.now - FETCHED_EVERY:
