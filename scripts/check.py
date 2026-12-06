@@ -13,6 +13,8 @@ pull request. Two local adjustments:
 - Install steps (`pnpm install`, `uv sync`) are skipped: the dependencies are already installed.
 - `git diff --exit-code` (the contract job's "nothing to regenerate" check) fails when the steps
   before it changed the working tree.
+- A job that CI splits into parts (`strategy.matrix.shard`, e.g. `1/3`) runs once, whole
+  (`1/1`).
 
 The script understands only the forms ci.yml uses today. Anything else (another `if:` shape, a
 step field, a `${{ }}` expression) stops it with the offending job and step, so a change to
@@ -35,7 +37,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/ci.yml"
 INSTALL = re.compile(r"^(pnpm install|uv sync)\b")
 # What a pull request from a local branch sees for the expressions ci.yml uses.
-EXPRESSIONS = {"github.base_ref": "main", "github.event_name": "pull_request"}
+EXPRESSIONS = {"github.base_ref": "main", "github.event_name": "pull_request",
+               "matrix.shard": "1/1"}  # fmt: skip
 # `if:` terms that are true for a ready (non-draft) pull request that isn't the version PR.
 TRUE_TERMS = {
     "github.event_name == 'pull_request'",
@@ -45,7 +48,7 @@ TRUE_TERMS = {
 SETUP_ACTIONS = ("actions/checkout@", "pnpm/action-setup@", "actions/setup-node@",
                  "astral-sh/setup-uv@")  # fmt: skip
 JOB_KEYS = {"needs", "if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps",
-            "defaults", "name"}  # fmt: skip
+            "defaults", "name", "strategy"}  # fmt: skip
 STEP_KEYS = {"name", "run", "env", "uses", "with", "id", "working-directory"}
 
 
@@ -114,6 +117,9 @@ def selected_jobs(workflow: dict, files: list[str]) -> list[str]:
         where = f"jobs.{name}"
         if unknown := set(job) - JOB_KEYS:
             raise Unsupported(where, f"the job field(s) {', '.join(sorted(unknown))}")
+        strategy = job.get("strategy", {})
+        if set(strategy) - {"matrix", "fail-fast"} or set(strategy.get("matrix", {})) - {"shard"}:
+            raise Unsupported(where, "a strategy other than a matrix of `shard`s")
         cond = " ".join(str(job.get("if", "true")).split())
         if m := re.fullmatch(r"needs\.changes\.outputs\.(\w+) == 'true'", cond):
             if m.group(1) not in hits:

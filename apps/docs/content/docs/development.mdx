@@ -86,7 +86,7 @@ pnpm check --only api,web
 
 `pnpm check` reads `.github/workflows/ci.yml` itself: it treats the working tree (uncommitted and untracked files included) as one commit, compares it with the merge base of `origin/main`, picks jobs with the same path filters and runs each job's steps in order, with tests narrowed to the affected ones as on a pull request. Draft PRs skip CI, so run it before marking a PR ready for review.
 
-It differs from CI in two places: dependency installs are skipped, and the "nothing to regenerate" check (`git diff --exit-code`) looks at whether the job's earlier steps changed any files, so uncommitted work is fine.
+It differs from CI in three places: dependency installs are skipped; the "nothing to regenerate" check (`git diff --exit-code`) looks at whether the job's earlier steps changed any files, so uncommitted work is fine; and CI splits the backend tests into three parts and the frontend tests into two that run in parallel (`--shard`), while locally each runs whole.
 
 The script only understands the forms `ci.yml` uses today. If a change to `ci.yml` adds a new `if:` condition, step field or `${{ }}` expression, `pnpm check` stops and points at it; update `scripts/check.py` to match.
 
