@@ -1,5 +1,6 @@
 """What the assistant sends a real provider (Anthropic, through respx): finding a tool must not
-change the tool list, or the provider's prompt cache misses (M12 §4.2)."""
+change the tool list, or the provider's prompt cache misses (M12 §4.2); and what it records of
+the provider's answer."""
 
 import json
 from typing import Any
@@ -7,10 +8,13 @@ from typing import Any
 import respx
 from fastapi import FastAPI
 from httpx import Response
+from sqlalchemy import select
 
 from semestra.modules.agent import runtime
 from semestra.modules.agent.tests.conftest import Agent
+from semestra.modules.ai import catalog
 from semestra.modules.ai.adapters import base
+from semestra.modules.ai.models import AiUsageEvent
 from semestra.modules.ai.tests.conftest import (
     ANTHROPIC,
     ANTHROPIC_KEY,
@@ -18,9 +22,12 @@ from semestra.modules.ai.tests.conftest import (
     OPENAI_KEY,
     models_ok,
 )
+from semestra.testing import direct_session
+
+FRESH = {"input_tokens": 100, "output_tokens": 0}
 
 
-def _sse(*blocks: dict[str, Any], stop: str) -> Response:
+def _sse(*blocks: dict[str, Any], stop: str, usage: dict[str, int] = FRESH) -> Response:
     events: list[dict[str, Any]] = [
         {
             "type": "message_start",
@@ -30,7 +37,7 @@ def _sse(*blocks: dict[str, Any], stop: str) -> Response:
                 "role": "assistant",
                 "content": [],
                 "model": "claude-sonnet-5-5",
-                "usage": {"input_tokens": 100, "output_tokens": 0},
+                "usage": usage,
             },
         }
     ]
@@ -113,6 +120,55 @@ async def test_finding_a_tool_keeps_the_anthropic_tool_list(
     assert second["system"] == first["system"]
 
 
+async def test_usage_rows_name_the_conversation_and_the_cache_writes(
+    agent: Agent, app: FastAPI, monkeypatch: Any
+):
+    """Hit rate and cost per conversation, and what caching cost: the provider's cache writes are
+    billed above the input price, one-hour writes higher again."""
+    monkeypatch.setattr(base, "RETRY_BASE_SECONDS", 0)
+    app.state.agent.chat_model = runtime._chat_model  # pyright: ignore[reportPrivateUsage]
+    usage = {
+        "input_tokens": 100,
+        "cache_read_input_tokens": 3000,
+        "cache_creation_input_tokens": 900,
+        "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 900},
+        "output_tokens": 0,
+    }
+    with respx.mock(assert_all_called=False, assert_all_mocked=True) as mock:
+        models_ok(mock)  # pyright: ignore[reportArgumentType]
+        await agent.call(
+            "POST",
+            "/ai/providers",
+            json={"kind": "anthropic", "display_name": "Anthropic", "api_key": ANTHROPIC_KEY},
+        )
+        mock.post(f"{ANTHROPIC}/v1/messages").mock(
+            return_value=_sse({"type": "text", "text": "Hi."}, stop="end_turn", usage=usage)
+        )
+        session = await agent.session()
+        await agent.send(session["id"], "hello")
+    await app.state.ai.drain()
+
+    with direct_session(app) as db:
+        row = db.scalars(select(AiUsageEvent).where(AiUsageEvent.purpose == "chat")).one()
+    assert row.source_ref == session["id"]
+    assert (row.input_tokens, row.cached_tokens, row.cache_write_tokens) == (4000, 3000, 900)
+    model = row.model
+    assert row.cost_usd_estimate == catalog.estimate_cost(
+        "anthropic",
+        None,
+        model,
+        4000,
+        row.output_tokens,
+        3000,
+        900,
+        cache_write_1h_tokens=900,
+        at=row.created_at,
+    )
+    assert row.cost_usd_estimate != catalog.estimate_cost(
+        "anthropic", None, model, 4000, row.output_tokens, 3000, 900, at=row.created_at
+    )
+
+
 def _openai_sse(text: str) -> Response:
     head = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "gpt-5"}
     chunks = [
@@ -127,12 +183,14 @@ def _openai_sse(text: str) -> Response:
     return Response(200, text=body, headers={"content-type": "text/event-stream"})
 
 
-async def test_a_chat_keeps_its_prompt_cache_for_an_hour(
+async def test_the_chat_cache_lasts_as_long_as_the_user_chose(
     agent: Agent, app: FastAPI, monkeypatch: Any
 ):
-    """A student often asks again after more than five minutes: the conversation stays cached."""
+    """The provider's default (5 minutes) unless the user picked an hour: an hour costs more to
+    write and saves only when they come back 5 to 60 minutes later."""
     monkeypatch.setattr(base, "RETRY_BASE_SECONDS", 0)
     app.state.agent.chat_model = runtime._chat_model  # pyright: ignore[reportPrivateUsage]
+    ttls: list[set[str]] = []
     with respx.mock(assert_all_called=False, assert_all_mocked=True) as mock:
         models_ok(mock)  # pyright: ignore[reportArgumentType]
         await agent.call(
@@ -143,12 +201,20 @@ async def test_a_chat_keeps_its_prompt_cache_for_an_hour(
         route = mock.post(f"{ANTHROPIC}/v1/messages").mock(
             return_value=_sse({"type": "text", "text": "Hi."}, stop="end_turn")
         )
-        session = await agent.session()
-        await agent.send(session["id"], "hello")
+        for choice in (None, "1h"):
+            if choice:
+                await agent.call(
+                    "PATCH", "/me/settings/assistant", json={"values": {"prompt_cache": choice}}
+                )
+            session = await agent.session()
+            await agent.send(session["id"], "hello")
+            sent = json.loads(route.calls[-1].request.content)
+            blocks = [sent, *sent["tools"], *sent["system"]]
+            ttls.append(
+                {b["cache_control"].get("ttl", "5m") for b in blocks if "cache_control" in b}
+            )
 
-    sent = json.loads(route.calls[0].request.content)
-    blocks = [sent, *sent["tools"], *sent["system"]]
-    assert {b["cache_control"]["ttl"] for b in blocks if "cache_control" in b} == {"1h"}
+    assert ttls == [{"5m"}, {"1h"}]
 
 
 async def test_a_users_conversations_share_one_openai_cache_key(

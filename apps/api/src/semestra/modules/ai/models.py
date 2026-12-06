@@ -66,6 +66,7 @@ class AiUsageEvent(Base, OwnedMixin):
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cached_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
+    cache_write_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     cost_usd_estimate: Mapped[float | None] = mapped_column(Float, default=None)
     # Made with the server's own provider (the operator's key): shown in usage, but not the
     # user's money, so outside the monthly limit (`usage_limit`).

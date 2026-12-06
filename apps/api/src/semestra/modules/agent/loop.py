@@ -42,6 +42,7 @@ from pydantic_ai.messages import (
     ThinkingPartDelta,
     ToolAvailabilityDeltaPart,
     ToolCallPart,
+    UserPromptPart,
 )
 from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.native_tools import SUPPORTED_NATIVE_TOOLS
@@ -74,7 +75,7 @@ from semestra.modules.agent import (
     view,
 )
 from semestra.modules.agent.compaction import compact, compact_in_turn, compact_now
-from semestra.modules.agent.context import STATIC_PROMPT, WorkContext, sent_note, work_context
+from semestra.modules.agent.context import STATIC_PROMPT, WorkContext, work_context
 from semestra.modules.agent.decisions import close_calls, edited
 from semestra.modules.agent.display import make_preview
 from semestra.modules.agent.models import (
@@ -89,6 +90,7 @@ from semestra.modules.agent.routines import states as routine_states
 from semestra.modules.agent.routines.rules import QUIET_TOOL, Permission, allows
 from semestra.modules.agent.runtime import ChatLike, agent_ctx
 from semestra.modules.agent.schemas import AgentPreferencesOut
+from semestra.modules.agent.settings import AssistantSettings
 from semestra.modules.agent.store import (
     Answer,
     Event,
@@ -101,17 +103,13 @@ from semestra.modules.agent.store import (
 )
 from semestra.modules.agent.turn import Counters, Rows, Turn
 from semestra.modules.ai import Message, wrap_untrusted
+from semestra.modules.settings import service as settings_service
 
 log = structlog.get_logger()
 
 REPEAT_BLOCK = 3  # the same call with the same arguments this many times in a row: not run
 REPEAT_PAUSE = 5  # ... this many times: the turn pauses
 TOOL_RETRIES = 5  # unknown tools and bad search arguments, per tool and run
-# How long the provider keeps a conversation's prompt cache. A student often asks again after more
-# than five minutes (the providers' default), and the next turn then pays for the whole
-# conversation again; an hour costs more to write (Anthropic 2x the input price, not 1.25x) and
-# pays back on the first later turn. A routine's run is not continued, so it keeps the default.
-CHAT_CACHE = "1h"
 TITLE_MAX_CHARS = 20
 
 PAUSE_NOTES: dict[str, str] = {
@@ -483,7 +481,9 @@ def _skill(skill: skills.Skill) -> Bundle[Turn]:
 def _agent(
     turn: Turn, available: list[Capability], visible: list[skills.Skill]
 ) -> Agent[Turn, Any]:
-    retention = CHAT_CACHE if turn.permission is None else True
+    # The user's choice (`assistant.prompt_cache`); a routine's run is not continued, so it keeps
+    # the provider's default.
+    retention = "1h" if turn.cache_hour and turn.permission is None else True
     capabilities: list[AbstractCapability[Turn]] = [_Hooks(), Caching(retention=retention)]
     toolsets = []
     if turn.model.supports_tools:
@@ -539,7 +539,7 @@ async def _messages(
     attachments: Sequence[AgentAttachment],
     rows: Sequence[AgentMessage],
     model: ChatLike,
-    tz: Any,
+    work: WorkContext,
     marks: Rows,
 ) -> list[ModelMessage]:
     atts = {a.id: a for a in attachments}
@@ -550,7 +550,7 @@ async def _messages(
                 ctx,
                 row,
                 attachments=atts,
-                stamp=lambda at: sent_note(at, tz),
+                stamp=work.sent_note,
                 vision=model.vision,
             )
         else:
@@ -561,6 +561,10 @@ async def _messages(
             marks.mark(msg, row.id, typed=history.is_typed(row))
         if msg is not None:
             out.append(msg)
+    # Last, so the stored history before it stays the same prefix; never stored itself.
+    sent = [r.created_at for r in rows if r.role == "user"]
+    if rows and (note := work.now_note(sent[-1] if sent else None, ctx.now)):
+        out.append(ModelRequest(parts=[UserPromptPart(note)]))
     return out
 
 
@@ -586,10 +590,13 @@ def _close_and_remember(
 
 def _turn_settings(
     ctx: SyncCtx, session: AgentSession
-) -> tuple[bool, Permission | None, AgentPreferencesOut]:
-    """Whether the chat tools are offered, the routine run's permission, the preferences."""
+) -> tuple[bool, Permission | None, AgentPreferencesOut, bool]:
+    """Whether the chat tools are offered, the routine run's permission, the preferences, and
+    whether the conversation stays cached for an hour."""
     offered = chats.offered(ctx, session)
-    return offered, _routine_run(ctx, session.id), service.get_preferences(ctx)
+    values = settings_service.get_values(ctx, "assistant", "account", None).values
+    hour = AssistantSettings.model_validate(values).prompt_cache == "1h"
+    return offered, _routine_run(ctx, session.id), service.get_preferences(ctx), hour
 
 
 async def _prepare(
@@ -598,7 +605,7 @@ async def _prepare(
     rows, stored_props, work, atts = await ctx.run(_history_rows, session, proposals=True)
     props = history.open_proposals(rows, stored_props or [])
     marks = Rows()
-    messages = await _messages(ctx, atts, rows, model, work.timezone, marks)
+    messages = await _messages(ctx, atts, rows, model, work, marks)
     resume: DeferredToolResults | None = None
     changed: dict[str, dict[str, Any]] = {}
     calls = history.open_calls(messages)
@@ -628,7 +635,7 @@ async def _prepare(
                 resume.approvals[c.tool_call_id] = ToolDenied(text)
         _keep_callable(messages, calls)
     available = await registry.available(ctx, "agent")
-    offered, permission, prefs = await ctx.run(_turn_settings, session)
+    offered, permission, prefs, cache_hour = await ctx.run(_turn_settings, session)
     if not remembered:  # a temporary conversation, or memory turned off
         available = [c for c in available if c.name not in memory.TOOLS]
     if not offered:
@@ -651,6 +658,7 @@ async def _prepare(
         counters=Counters.load(st.pop("turn", None)),
         memo=st,
         work=f"{work.text}\n\n{remembered}" if remembered else work.text,
+        cache_hour=cache_hour,
         decided={
             p.call_id: outcome.proposal_outcome(p)
             for p in props.values()
@@ -750,7 +758,7 @@ async def _generate(
             # answer is; the title reaches the list as an event whenever it is ready.
             state.agent.background(_title(state, user_id, session_id), key=f"title:{session_id}")
         ctx.scope = service.scope_ref(session)
-        async with state.agent.chat_model(ctx) as model:
+        async with state.agent.chat_model(ctx, session_id) as model:
             prepared = await _prepare(ctx, session, model, cancel)
             await ctx.commit()
             async for item in _run(prepared):
@@ -766,10 +774,10 @@ async def compact_session(
     async with agent_ctx(state, user_id, scope=None) as ctx:
         session = await ctx.run(service.get_session_row, session_id)
         ctx.scope = service.scope_ref(session)
-        async with state.agent.chat_model(ctx) as model:
+        async with state.agent.chat_model(ctx, session_id) as model:
             rows, _, work, atts = await ctx.run(_history_rows, session, proposals=False)
             marks = Rows()
-            messages = await _messages(ctx, atts, rows, model, work.timezone, marks)
+            messages = await _messages(ctx, atts, rows, model, work, marks)
             memo = dict(session.state or {})
             await ctx.commit()  # no transaction open during the call
             done = await compact_now(

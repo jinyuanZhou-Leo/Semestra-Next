@@ -116,7 +116,7 @@ async def test_a_call_id_reused_in_a_later_turn_still_stores_its_result(
     assert "interrupted" not in str(model.results(-1))
 
 
-async def test_system_prompt_has_the_scope_and_today(agent: Agent, model: FakeModel):
+async def test_system_prompt_has_the_scope_and_not_the_day(agent: Agent, model: FakeModel):
     program, course, _ = await agent.course_with_lab()
     term_id = course["term_ids"][0]
     session = await agent.session({"program_id": program["id"], "term_id": term_id})
@@ -128,9 +128,51 @@ async def test_system_prompt_has_the_scope_and_today(agent: Agent, model: FakeMo
     work = instructions[len(STATIC_PROMPT) :]
     assert f"term_id {term_id}" in work
     assert "Fall 2026" in work
-    assert "Today: " in work
+    # The day is on each message's note (prompt caching: no date in the instructions).
+    assert "Today:" not in work
+    assert "2026-01-15" not in work
     assert '- The user\'s name: "Test Student".' in work
     assert work.index("# Context") < work.index("record-grades")
+
+
+async def test_the_note_on_a_message_has_its_day_and_teaching_week(agent: Agent, model: FakeModel):
+    program = await agent.program()
+    await agent.call(
+        "POST",
+        f"/programs/{program['id']}/terms",
+        json={"name": "Winter 2026", "start_date": "2026-01-05", "end_date": "2026-04-20"},
+    )
+    session = await agent.session({"program_id": program["id"]})
+    model.then(say("Hi"))
+    await agent.send(session["id"], "hello")
+    note = str(model.prompts(0)[0][0])
+    assert note.startswith("[Sent Thu 2026-01-15 ")
+    assert note.endswith(", teaching week 2]")
+
+
+async def test_a_card_approved_the_next_day_tells_the_model_today(
+    agent: Agent, model: FakeModel, clock: Clock
+):
+    """The latest message's note says the day it was written; a run on a later day (a card
+    approved the next morning) also says what today is, at the end of the request."""
+    program, course, lab = await agent.course_with_lab()
+    session = await agent.session({"program_id": program["id"], "course_id": course["id"]})
+    args = {"assessment_id": lab["id"], "points_earned": 18, "points_possible": 20}
+    model.then(call("grading.assessment.update", args))
+    events = await agent.send(session["id"], "I got 18/20 on Lab 3")
+    [proposal] = events_named(events, "proposal")
+    assert not any(str(p[0]).startswith("[Now") for p in model.prompts(0))
+
+    clock.advance(hours=18)  # the next morning; a card stays open for a day
+    model.then(say("Saved."))
+    await agent.decide(session["id"], proposal["id"])
+    last = model.requests[-1][0][-1]
+    assert isinstance(last, ModelRequest)
+    [note] = [p.content for p in last.parts if isinstance(p, UserPromptPart)]
+    assert str(note).startswith("[Now Fri 2026-01-16 ")
+    # Not stored: the next request on that day starts from the same history.
+    detail = await agent.detail(session["id"])
+    assert "[Now" not in str(detail["messages"])
 
 
 def test_the_prompt_files_reach_the_model_as_written():
@@ -209,13 +251,14 @@ async def test_a_blank_name_is_left_out(agent: Agent, model: FakeModel):
 async def test_the_prompt_prefix_is_stable_across_turns(
     agent: Agent, model: FakeModel, clock: Clock
 ):
-    """Instructions, tools and earlier messages read the same later (prompt caching); the time
-    of day is only on each user message, taken from when it was sent."""
+    """Instructions, tools and earlier messages read the same later, also on the next day (prompt
+    caching); the day and the time of day are only on each user message, taken from when it was
+    sent."""
     program = await agent.program()
     session = await agent.session({"program_id": program["id"]})
     model.then(call(SEARCH, {"queries": ["section list"]}), say("First."), say("Second."))
     await agent.send(session["id"], "one")
-    clock.advance(minutes=7)
+    clock.advance(days=1)
     await agent.send(session["id"], "two")
 
     first, second, third = (model.requests[i][1] for i in range(3))
@@ -314,7 +357,7 @@ def limit(agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch) -> li
     monkeypatch.setattr(usage_limit, "paused", paused)
 
     @asynccontextmanager
-    async def checked(ctx: Ctx) -> AsyncIterator[FakeModel]:
+    async def checked(ctx: Ctx, session_id: str) -> AsyncIterator[FakeModel]:
         await ctx.run(usage_limit.check, object())  # pyright: ignore[reportArgumentType]
         yield model
 

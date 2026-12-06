@@ -64,8 +64,9 @@ class ChatLike(Protocol):
     def context_window(self) -> int: ...
 
 
-def _chat_model(ctx: Ctx) -> AbstractAsyncContextManager[ChatLike]:
-    return ai.agent_model(ctx, "chat", source_module="agent")
+def _chat_model(ctx: Ctx, session_id: str) -> AbstractAsyncContextManager[ChatLike]:
+    """The conversation's id goes on its usage rows: hit rate and cost per conversation."""
+    return ai.agent_model(ctx, "chat", source_module="agent", source_ref=session_id)
 
 
 async def _chat_available(ctx: Ctx) -> bool:
@@ -153,7 +154,7 @@ class Generation:
 
 class AgentRuntime:
     def __init__(self) -> None:
-        self.chat_model: Callable[[Ctx], AbstractAsyncContextManager[ChatLike]] = _chat_model
+        self.chat_model: Callable[[Ctx, str], AbstractAsyncContextManager[ChatLike]] = _chat_model
         self.chat_available: Callable[[Ctx], Awaitable[bool]] = _chat_available
         self.small_complete: Callable[[Ctx, list[Message]], Awaitable[str]] = _small_complete
         self.summarize: Callable[[Ctx, list[Message]], Awaitable[str]] = _summarize

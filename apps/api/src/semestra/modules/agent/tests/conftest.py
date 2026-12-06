@@ -372,7 +372,7 @@ async def agent(
     await login_as(client, user)
 
     @asynccontextmanager
-    async def chat_model(ctx: Ctx) -> AsyncIterator[FakeModel]:
+    async def chat_model(ctx: Ctx, session_id: str) -> AsyncIterator[FakeModel]:
         yield model
 
     async def chat_available(ctx: Ctx) -> bool:

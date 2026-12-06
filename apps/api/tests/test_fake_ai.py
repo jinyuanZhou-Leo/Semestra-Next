@@ -169,3 +169,38 @@ async def test_assistant_calls_a_tool_then_answers(client: AsyncClient, signed_i
     text = json.dumps(detail)
     assert "search_tools" in text
     assert detail["messages"][-1]["role"] == "assistant"
+
+
+async def test_prompt_cache():
+    """The fake reports cached prompt tokens the way OpenAI's automatic caching does: a shared
+    prefix of an earlier request (same cache key) in 128-token blocks, until it ages out."""
+    app = fake_ai.create_app()
+    long = "The syllabus says the midterm covers weeks one to six. " * 100
+
+    async def ask(text: str, **extra: Any) -> dict[str, Any]:
+        body = {"model": "fake-chat", "messages": [{"role": "system", "content": long}]}
+        body["messages"].append({"role": "user", "content": text})
+        async with AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            r = await c.post("/v1/chat/completions", json=body | extra)
+        return r.json()["usage"]
+
+    async def advance(seconds: float) -> None:
+        async with AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            await c.post("/_fake/clock", json={"advance": seconds})
+
+    first = await ask("one")
+    assert first["prompt_tokens_details"]["cached_tokens"] == 0
+    second = await ask("two")
+    cached = second["prompt_tokens_details"]["cached_tokens"]
+    assert cached > 1024
+    assert cached % 128 == 0
+    assert cached <= second["prompt_tokens"]
+    # Another key shares nothing.
+    other = await ask("two", prompt_cache_key="other")
+    assert other["prompt_tokens_details"]["cached_tokens"] == 0
+    # Past the five-minute window nothing is left; "24h" retention outlives it.
+    await ask("kept", prompt_cache_key="long", prompt_cache_retention="24h")
+    await advance(600)
+    assert (await ask("three"))["prompt_tokens_details"]["cached_tokens"] == 0
+    kept = await ask("again", prompt_cache_key="long", prompt_cache_retention="24h")
+    assert kept["prompt_tokens_details"]["cached_tokens"] > 1024
