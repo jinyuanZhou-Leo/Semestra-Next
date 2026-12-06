@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.modules.academics import service as academics
@@ -193,11 +193,11 @@ class _CourseState:
         return self.scale_row.max_points if chosen is None else chosen
 
 
-async def _load_course(ctx: Ctx, course_id: str) -> _CourseState:
-    row, program = await course_and_program(ctx, course_id)
-    result = await ensure_course_setup(ctx, row.id, program.id)
-    scale_row = await get_scale_row(ctx, program.id)
-    course, terms = await ctx.run(academics.course_with_terms, row)
+def _load_course(ctx: SyncCtx, course_id: str) -> _CourseState:
+    row, program = course_and_program(ctx, course_id)
+    result = ensure_course_setup(ctx, row.id, program.id)
+    scale_row = get_scale_row(ctx, program.id)
+    course, terms = academics.course_with_terms(ctx, row)
     return _CourseState(
         course=course,
         terms=terms,
@@ -205,8 +205,8 @@ async def _load_course(ctx: Ctx, course_id: str) -> _CourseState:
         result=result,
         scale_row=scale_row,
         scale=scale_of(scale_row),
-        categories=await category_rows(ctx, row.id),
-        rows=(await assessment_rows(ctx, [row.id]))[row.id],
+        categories=category_rows(ctx, row.id),
+        rows=(assessment_rows(ctx, [row.id]))[row.id],
     )
 
 
@@ -238,8 +238,8 @@ def _summary_for(
     )
 
 
-async def get_gradebook(ctx: Ctx, course_id: str) -> Gradebook:
-    state = await _load_course(ctx, course_id)
+def get_gradebook(ctx: SyncCtx, course_id: str) -> Gradebook:
+    state = _load_course(ctx, course_id)
     summary, _ = _summary_for(state, engine_items(state.rows))
     tz = state.program.timezone
     today = academics.program_today(ctx, state.program)
@@ -274,13 +274,13 @@ _OTHER_BASIS_FIELDS: dict[str, tuple[str, ...]] = {
 _SETTINGS = frozenset({"pass_threshold", "target_points"})
 
 
-async def update_result(ctx: Ctx, inp: CourseResultUpdateInput) -> CourseResult:
-    course, program = await course_and_program(ctx, inp.course_id)
-    row = await ensure_course_setup(ctx, course.id, program.id)
+def update_result(ctx: SyncCtx, inp: CourseResultUpdateInput) -> CourseResult:
+    course, program = course_and_program(ctx, inp.course_id)
+    row = ensure_course_setup(ctx, course.id, program.id)
     sent = inp.model_fields_set - {"course_id"}
     reject_nulls(inp, {"basis", "forecast_model"})
     if inp.target_points is not None:
-        scale = await get_scale_row(ctx, program.id)
+        scale = get_scale_row(ctx, program.id)
         if inp.target_points > scale.max_points:
             raise AppError("grading.points_invalid", 422, reason="above_scale_maximum")
     basis = inp.basis if "basis" in sent and inp.basis is not None else row.basis
@@ -297,7 +297,7 @@ async def update_result(ctx: Ctx, inp: CourseResultUpdateInput) -> CourseResult:
     for field in sorted(sent):
         setattr(row, field, getattr(inp, field))
     row.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(
         ctx, "grading.course_result.updated", {"course_id": course.id, "program_id": program.id}
     )
@@ -314,8 +314,8 @@ def _require_complete_weights(calc: engine.CourseCalc) -> None:
         )
 
 
-async def simulate_course(ctx: Ctx, inp: SimulateCourseInput) -> SimulatedGradebook:
-    state = await _load_course(ctx, inp.course_id)
+def simulate_course(ctx: SyncCtx, inp: SimulateCourseInput) -> SimulatedGradebook:
+    state = _load_course(ctx, inp.course_id)
     graded = {i.id for i in engine_items(state.rows) if i.score is not None}
     known = {r.id for r in state.rows}
     ignored = [
@@ -348,8 +348,8 @@ async def simulate_course(ctx: Ctx, inp: SimulateCourseInput) -> SimulatedGradeb
     return SimulatedGradebook(**summary.model_dump(), ignored=ignored)
 
 
-async def suggest_scores(ctx: Ctx, inp: SuggestInput) -> ScoreSuggestion:
-    state = await _load_course(ctx, inp.course_id)
+def suggest_scores(ctx: SyncCtx, inp: SuggestInput) -> ScoreSuggestion:
+    state = _load_course(ctx, inp.course_id)
     items = engine_items(state.rows)
     calc = engine.compute_course(items)
     _require_complete_weights(calc)

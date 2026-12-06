@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlalchemy import select, update
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.events import events
@@ -62,10 +62,10 @@ def list_presets() -> list[ScalePreset]:
     ]
 
 
-async def create_scale(ctx: Ctx, program_id: str, preset: str | None = None) -> models.GradingScale:
+def create_scale(ctx: SyncCtx, program_id: str, preset: str | None = None) -> models.GradingScale:
     """The Program's scale from a preset (the default one when unknown); a no-op if it exists."""
     preset_id = preset if preset in presets.PRESET_IDS else presets.DEFAULT_PRESET
-    await insert_ignore(
+    insert_ignore(
         ctx,
         models.GradingScale,
         {
@@ -83,7 +83,7 @@ async def create_scale(ctx: Ctx, program_id: str, preset: str | None = None) -> 
             "updated_at": ctx.now,
         },
     )
-    row = await ctx.db.scalar(
+    row = ctx.db.scalar(
         select(models.GradingScale).where(
             models.GradingScale.user_id == ctx.user_id,
             models.GradingScale.program_id == program_id,
@@ -93,16 +93,16 @@ async def create_scale(ctx: Ctx, program_id: str, preset: str | None = None) -> 
     return row
 
 
-async def get_scale_row(ctx: Ctx, program_id: str) -> models.GradingScale:
+def get_scale_row(ctx: SyncCtx, program_id: str) -> models.GradingScale:
     """The Program's scale, created with the default preset if it is missing."""
-    await ctx.run(academics.get_program_row, program_id)  # not_found for other people's Programs
-    row = await ctx.db.scalar(
+    academics.get_program_row(ctx, program_id)  # not_found for other people's Programs
+    row = ctx.db.scalar(
         select(models.GradingScale).where(
             models.GradingScale.user_id == ctx.user_id,
             models.GradingScale.program_id == program_id,
         )
     )
-    return row or await create_scale(ctx, program_id)
+    return row or create_scale(ctx, program_id)
 
 
 def _scale_error(exc: engine.ScaleError) -> AppError:
@@ -115,8 +115,8 @@ def _validate_templates(templates: Sequence[Mapping[str, Any]]) -> None:
         raise AppError("grading.scale_invalid", 422, reason="category_key_duplicate")
 
 
-async def update_scale(ctx: Ctx, inp: ScaleUpdateInput) -> GradingScale:
-    row = await get_scale_row(ctx, inp.program_id)
+def update_scale(ctx: SyncCtx, inp: ScaleUpdateInput) -> GradingScale:
+    row = get_scale_row(ctx, inp.program_id)
     reject_nulls(inp, inp.model_fields_set - {"program_id"})
     bands = (
         [b.model_dump(mode="json") for b in inp.bands] if inp.bands is not None else list(row.bands)
@@ -132,9 +132,9 @@ async def update_scale(ctx: Ctx, inp: ScaleUpdateInput) -> GradingScale:
     row.bands = sorted(bands, key=lambda b: -b["min"])
     if max_points < row.max_points:
         # A target above the new maximum could no longer be set; drop the ones that now exceed it.
-        course_ids = [c.id for c in await ctx.run(academics.program_courses, row.program_id)]
+        course_ids = [c.id for c in academics.program_courses(ctx, row.program_id)]
         if course_ids:
-            await ctx.db.execute(
+            ctx.db.execute(
                 update(models.GradingCourseResult)
                 .where(
                     models.GradingCourseResult.user_id == ctx.user_id,
@@ -153,6 +153,6 @@ async def update_scale(ctx: Ctx, inp: ScaleUpdateInput) -> GradingScale:
     if inp.round_before_lookup is not None:
         row.round_before_lookup = inp.round_before_lookup
     row.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(ctx, "grading.scale.updated", {"program_id": row.program_id})
     return scale_out(row)

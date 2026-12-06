@@ -198,8 +198,8 @@ async def _candidates(ctx: Ctx, c: Course) -> None:
     up to `MAX_CANDIDATES` (those without a date last)."""
     since = date.fromordinal(c.posted.toordinal() - PAST_DAYS)
     found: list[_Found] = []
-    page = await grading.list_assessments(
-        ctx, AssessmentListInput(course_id=c.course_id, limit=500)
+    page = await ctx.run(
+        grading.list_assessments, AssessmentListInput(course_id=c.course_id, limit=500)
     )
     for a in page.items:
         if a.dropped or a.status == "graded" or (a.due_date and a.due_date < since):

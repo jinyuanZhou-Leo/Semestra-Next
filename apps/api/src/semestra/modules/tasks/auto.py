@@ -86,7 +86,7 @@ async def sync(ctx: Ctx, assessment_ids: Sequence[str]) -> None:
     ids = list(dict.fromkeys(assessment_ids))
     if not ids:
         return
-    assessments = await grading.find_assessment_rows(ctx, ids)
+    assessments = await ctx.run(grading.find_assessment_rows, ids)
     courses = {
         c.id: c
         for c in await ctx.run(

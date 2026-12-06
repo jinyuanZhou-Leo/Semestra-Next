@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
@@ -64,14 +64,14 @@ def assessment_out(row: models.GradingAssessment, tz: str) -> Assessment:
     )
 
 
-async def assessment_rows(
-    ctx: Ctx, course_ids: Sequence[str]
+def assessment_rows(
+    ctx: SyncCtx, course_ids: Sequence[str]
 ) -> dict[str, list[models.GradingAssessment]]:
     out: dict[str, list[models.GradingAssessment]] = defaultdict(list)
     if not course_ids:
         return out
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(models.GradingAssessment)
             .where(
                 models.GradingAssessment.user_id == ctx.user_id,
@@ -85,25 +85,25 @@ async def assessment_rows(
     return out
 
 
-async def scored_counts(ctx: Ctx, course_ids: Sequence[str]) -> dict[str, tuple[int, int]]:
+def scored_counts(ctx: SyncCtx, course_ids: Sequence[str]) -> dict[str, tuple[int, int]]:
     """Per course, its undropped assessments with and without a score (other modules: Sem's
     suggested questions)."""
     out: dict[str, tuple[int, int]] = {}
-    for course_id, rows in (await assessment_rows(ctx, course_ids)).items():
+    for course_id, rows in (assessment_rows(ctx, course_ids)).items():
         kept = [r for r in rows if not r.dropped]
         scored = sum(1 for r in kept if r.score_percentage is not None)
         out[course_id] = (scored, len(kept) - scored)
     return out
 
 
-async def find_assessment_rows(
-    ctx: Ctx, assessment_ids: Sequence[str]
+def find_assessment_rows(
+    ctx: SyncCtx, assessment_ids: Sequence[str]
 ) -> dict[str, models.GradingAssessment]:
     """The ctx user's assessments with these ids, in one query; missing ones are left out (for
     other modules: M05 keeps its tasks in sync)."""
     if not assessment_ids:
         return {}
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(models.GradingAssessment).where(
             models.GradingAssessment.user_id == ctx.user_id,
             models.GradingAssessment.id.in_(assessment_ids),
@@ -112,8 +112,8 @@ async def find_assessment_rows(
     return {r.id: r for r in rows}
 
 
-async def _get_assessment(ctx: Ctx, assessment_id: str) -> models.GradingAssessment:
-    row = await ctx.db.get(models.GradingAssessment, assessment_id)
+def _get_assessment(ctx: SyncCtx, assessment_id: str) -> models.GradingAssessment:
+    row = ctx.db.get(models.GradingAssessment, assessment_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("assessment", assessment_id)
     return row
@@ -126,10 +126,10 @@ def _resolve_due(due_date: date | None, due_time: time | None) -> tuple[date | N
     return due_date, due_time.replace(second=0, microsecond=0) if due_time else None
 
 
-async def _check_category(ctx: Ctx, course_id: str, category_id: str | None) -> None:
+def _check_category(ctx: SyncCtx, course_id: str, category_id: str | None) -> None:
     if category_id is None:
         return
-    row = await get_category(ctx, category_id)
+    row = get_category(ctx, category_id)
     if row.course_id != course_id:
         raise not_found("category", category_id)
 
@@ -148,8 +148,8 @@ def _score_fields(
     return percentage, None, possible if percentage is None else None
 
 
-async def _next_position(ctx: Ctx, course_id: str) -> int:
-    last = await ctx.db.scalar(
+def _next_position(ctx: SyncCtx, course_id: str) -> int:
+    last = ctx.db.scalar(
         select(func.max(models.GradingAssessment.position)).where(
             models.GradingAssessment.user_id == ctx.user_id,
             models.GradingAssessment.course_id == course_id,
@@ -159,7 +159,7 @@ async def _next_position(ctx: Ctx, course_id: str) -> int:
 
 
 def _new_assessment(
-    ctx: Ctx, course_id: str, fields: AssessmentFields, position: int
+    ctx: SyncCtx, course_id: str, fields: AssessmentFields, position: int
 ) -> models.GradingAssessment:
     due_date, due_time = _resolve_due(fields.due_date, fields.due_time)
     percentage, earned, possible = _score_fields(
@@ -187,8 +187,8 @@ def _new_assessment(
     )
 
 
-async def _announce(
-    ctx: Ctx,
+def _announce(
+    ctx: SyncCtx,
     kind: str,
     rows: Sequence[models.GradingAssessment],
     program_id: str,
@@ -196,7 +196,7 @@ async def _announce(
 ) -> None:
     """One event for a change to assessments of one course, however many: subscribers handle
     `assessment_ids` as a batch."""
-    await _publish(
+    _publish(
         ctx,
         f"grading.assessment.{kind}",
         {
@@ -208,24 +208,24 @@ async def _announce(
     )
 
 
-async def _publish(ctx: Ctx, event_type: str, data: dict[str, Any]) -> None:
+def _publish(ctx: SyncCtx, event_type: str, data: dict[str, Any]) -> None:
     """In the transaction first (M05 keeps "a dated assessment has exactly one task" there, so
     it holds at commit), then after it."""
-    await ctx.run(events.publish_in_transaction, event_type, data)
+    events.publish_in_transaction(ctx, event_type, data)
     events.publish(ctx, event_type, data)
 
 
-async def create_assessments(
-    ctx: Ctx, course_id: str, items: Sequence[AssessmentFields], *, dedupe: bool
+def create_assessments(
+    ctx: SyncCtx, course_id: str, items: Sequence[AssessmentFields], *, dedupe: bool
 ) -> AssessmentCreateManyResult:
-    course, program = await course_and_program(ctx, course_id)
-    await ensure_course_setup(ctx, course.id, program.id)
+    course, program = course_and_program(ctx, course_id)
+    ensure_course_setup(ctx, course.id, program.id)
     for item in items:
-        await _check_category(ctx, course.id, item.category_id)
+        _check_category(ctx, course.id, item.category_id)
     known: dict[tuple[str, str], str] = {}
     if dedupe:
         existing = (
-            await ctx.db.execute(
+            ctx.db.execute(
                 select(
                     models.GradingAssessment.source_kind,
                     models.GradingAssessment.source_ref,
@@ -238,7 +238,7 @@ async def create_assessments(
             )
         ).all()
         known = {(kind, ref): aid for kind, ref, aid in existing if kind and ref}
-    position = await _next_position(ctx, course.id)
+    position = _next_position(ctx, course.id)
     created: list[models.GradingAssessment] = []
     skipped: list[SkippedAssessment] = []
     for item in items:
@@ -257,10 +257,10 @@ async def create_assessments(
         created.append(row)
         if item.source_kind and item.source_ref:
             known[(item.source_kind, item.source_ref)] = row.id
-    await ctx.db.flush()
+    ctx.db.flush()
     if created:
         dated = any(r.due_date is not None for r in created)
-        await _announce(ctx, "created", created, program.id, ["due_date"] if dated else [])
+        _announce(ctx, "created", created, program.id, ["due_date"] if dated else [])
     return AssessmentCreateManyResult(
         created=[assessment_out(r, program.timezone) for r in created], skipped=skipped
     )
@@ -270,11 +270,11 @@ def _plain(value: Any) -> Any:
     return value.isoformat() if isinstance(value, date | time | datetime) else value
 
 
-async def preview_assessment_update(ctx: Ctx, inp: AssessmentUpdateInput) -> dict[str, Any]:
+def preview_assessment_update(ctx: SyncCtx, inp: AssessmentUpdateInput) -> dict[str, Any]:
     """The assistant's confirmation card (M12 §3.5): the assessment, its course, each sent field
     as before → after, and a link to the course's grades page."""
-    row = await _get_assessment(ctx, inp.assessment_id)
-    course, program = await course_and_program(ctx, row.course_id)
+    row = _get_assessment(ctx, inp.assessment_id)
+    course, program = course_and_program(ctx, row.course_id)
     # Before-values as the user sees them: the deadline as a local date and time.
     current = assessment_out(row, program.timezone)
     changes: list[dict[str, Any]] = []
@@ -286,8 +286,8 @@ async def preview_assessment_update(ctx: Ctx, inp: AssessmentUpdateInput) -> dic
             changes.append(
                 {
                     "field": "category",
-                    "before": await _category_name(ctx, before),
-                    "after": await _category_name(ctx, after),
+                    "before": _category_name(ctx, before),
+                    "after": _category_name(ctx, after),
                 }
             )
             continue
@@ -300,19 +300,19 @@ async def preview_assessment_update(ctx: Ctx, inp: AssessmentUpdateInput) -> dic
     }
 
 
-async def _category_name(ctx: Ctx, category_id: str | None) -> str | None:
+def _category_name(ctx: SyncCtx, category_id: str | None) -> str | None:
     if category_id is None:
         return None
-    row = await ctx.db.get(models.GradingCategory, category_id)
+    row = ctx.db.get(models.GradingCategory, category_id)
     return row.name if row is not None and row.user_id == ctx.user_id else None
 
 
-async def preview_category_delete(ctx: Ctx, inp: CategoryRef) -> dict[str, Any]:
+def preview_category_delete(ctx: SyncCtx, inp: CategoryRef) -> dict[str, Any]:
     """How many assessments lose their category (they stay, without one)."""
-    row = await get_category(ctx, inp.category_id)
-    course, _ = await course_and_program(ctx, row.course_id)
+    row = get_category(ctx, inp.category_id)
+    course, _ = course_and_program(ctx, row.course_id)
     label = f"{course.code} {course.title}" if course.code else course.title
-    rows = (await assessment_rows(ctx, [row.course_id]))[row.course_id]
+    rows = (assessment_rows(ctx, [row.course_id]))[row.course_id]
     titles = [a.title for a in rows if a.category_id == row.id]
     changes: list[dict[str, Any]] = []
     if titles:
@@ -320,9 +320,9 @@ async def preview_category_delete(ctx: Ctx, inp: CategoryRef) -> dict[str, Any]:
     return {"target": f"{row.name} · {label}", "changes": changes}
 
 
-async def update_assessment(ctx: Ctx, inp: AssessmentUpdateInput) -> Assessment:
-    row = await _get_assessment(ctx, inp.assessment_id)
-    course, program = await course_and_program(ctx, row.course_id)
+def update_assessment(ctx: SyncCtx, inp: AssessmentUpdateInput) -> Assessment:
+    row = _get_assessment(ctx, inp.assessment_id)
+    course, program = course_and_program(ctx, row.course_id)
     tz = program.timezone
     sent = inp.model_fields_set - {"assessment_id"}
     reject_nulls(inp, {"title", "weight", "dropped"})
@@ -342,7 +342,7 @@ async def update_assessment(ctx: Ctx, inp: AssessmentUpdateInput) -> Assessment:
         )
     }
     if "category_id" in sent:
-        await _check_category(ctx, course.id, inp.category_id)
+        _check_category(ctx, course.id, inp.category_id)
         row.category_id = inp.category_id
     if "title" in sent and inp.title is not None:
         row.title = inp.title.strip()
@@ -361,10 +361,10 @@ async def update_assessment(ctx: Ctx, inp: AssessmentUpdateInput) -> Assessment:
             row, inp, sent
         )
     row.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     changed = [k for k, v in before.items() if getattr(row, k) != v]
     if changed:
-        await _announce(ctx, "updated", [row], program.id, changed)
+        _announce(ctx, "updated", [row], program.id, changed)
     return assessment_out(row, tz)
 
 
@@ -403,14 +403,14 @@ def _updated_due(
     return _resolve_due(day, clock)
 
 
-async def set_source(
-    ctx: Ctx, assessment_id: str, source: tuple[str, str] | None
+def set_source(
+    ctx: SyncCtx, assessment_id: str, source: tuple[str, str] | None
 ) -> models.GradingAssessment:
     """Says where an existing assessment comes from, or that it comes from nowhere (`None`): M09
     binds one made by hand to a platform assignment and unbinds it. Only the source changes; the
     platform's differing values come as reviewed updates. An assessment holds one item of a
     source kind, and an item one assessment of the course (`grading.source_conflict`)."""
-    row = await _get_assessment(ctx, assessment_id)
+    row = _get_assessment(ctx, assessment_id)
     kind, ref = source if source is not None else (None, None)
     if (row.source_kind, row.source_ref) == (kind, ref):
         return row
@@ -418,7 +418,7 @@ async def set_source(
         if row.source_kind == kind and row.source_ref is not None:
             # From another item of that source already (another platform assignment).
             raise AppError("grading.source_conflict", 409, assessment_id=row.id)
-        taken = await ctx.db.scalar(
+        taken = ctx.db.scalar(
             select(models.GradingAssessment.id).where(
                 models.GradingAssessment.user_id == ctx.user_id,
                 models.GradingAssessment.course_id == row.course_id,
@@ -430,19 +430,19 @@ async def set_source(
             raise AppError("grading.source_conflict", 409, assessment_id=taken)
     row.source_kind, row.source_ref = kind, ref
     row.updated_at = ctx.now
-    await ctx.db.flush()
-    course = await ctx.run(academics.get_course_row, row.course_id)
-    await _announce(ctx, "updated", [row], course.program_id, ["source"])
+    ctx.db.flush()
+    course = academics.get_course_row(ctx, row.course_id)
+    _announce(ctx, "updated", [row], course.program_id, ["source"])
     return row
 
 
-async def delete_assessment(ctx: Ctx, assessment_id: str) -> None:
-    row = await _get_assessment(ctx, assessment_id)
-    course = await ctx.run(academics.get_course_row, row.course_id)
-    await _delete(ctx, [row], course.program_id)
+def delete_assessment(ctx: SyncCtx, assessment_id: str) -> None:
+    row = _get_assessment(ctx, assessment_id)
+    course = academics.get_course_row(ctx, row.course_id)
+    _delete(ctx, [row], course.program_id)
 
 
-async def _delete(ctx: Ctx, rows: Sequence[models.GradingAssessment], program_id: str) -> None:
+def _delete(ctx: SyncCtx, rows: Sequence[models.GradingAssessment], program_id: str) -> None:
     """Deletes assessments of one course, announced once: `deleting` in the transaction (their
     tasks and LMS refs go with them), `deleted` after it."""
     data = {
@@ -450,19 +450,19 @@ async def _delete(ctx: Ctx, rows: Sequence[models.GradingAssessment], program_id
         "course_id": rows[0].course_id,
         "program_id": program_id,
     }
-    await ctx.run(events.publish_in_transaction, "grading.assessment.deleting", data)
+    events.publish_in_transaction(ctx, "grading.assessment.deleting", data)
     for row in rows:
-        await ctx.db.delete(row)
-    await ctx.db.flush()
+        ctx.db.delete(row)
+    ctx.db.flush()
     events.publish(ctx, "grading.assessment.deleted", {**data, "changed": []})
 
 
-async def _course_assessments(
-    ctx: Ctx, course_id: str, assessment_ids: Sequence[str]
+def _course_assessments(
+    ctx: SyncCtx, course_id: str, assessment_ids: Sequence[str]
 ) -> list[models.GradingAssessment]:
     """These assessments, in the order given; all of them must be the course's (batch changes
     are all or nothing)."""
-    found = await find_assessment_rows(ctx, assessment_ids)
+    found = find_assessment_rows(ctx, assessment_ids)
     rows: list[models.GradingAssessment] = []
     for assessment_id in dict.fromkeys(assessment_ids):
         row = found.get(assessment_id)
@@ -491,11 +491,11 @@ def _shares(
     return [shares.get(i) for i in range(len(rows))]
 
 
-async def preview_assessments_update(ctx: Ctx, inp: AssessmentUpdateManyInput) -> dict[str, Any]:
+def preview_assessments_update(ctx: SyncCtx, inp: AssessmentUpdateManyInput) -> dict[str, Any]:
     """Each sent field with the values it replaces (distinct, by name for categories)."""
     reject_nulls(inp, {"weight", "total_weight", "dropped"})
-    rows = await _course_assessments(ctx, inp.course_id, inp.assessment_ids)
-    course, program = await course_and_program(ctx, inp.course_id)
+    rows = _course_assessments(ctx, inp.course_id, inp.assessment_ids)
+    course, program = course_and_program(ctx, inp.course_id)
     changes: list[dict[str, Any]] = []
     for field in sorted(inp.model_fields_set - {"course_id", "assessment_ids"}):
         if field == "total_weight":
@@ -514,8 +514,8 @@ async def preview_assessments_update(ctx: Ctx, inp: AssessmentUpdateManyInput) -
         before = list(dict.fromkeys(getattr(r, field) for r in rows))
         after = getattr(inp, field)
         if field == "category_id":
-            before = [await _category_name(ctx, c) for c in before]
-            after = await _category_name(ctx, after)
+            before = [_category_name(ctx, c) for c in before]
+            after = _category_name(ctx, after)
             field = "category"
         changes.append(
             {"field": field, "before": before[0] if len(before) == 1 else before, "after": after}
@@ -528,17 +528,15 @@ async def preview_assessments_update(ctx: Ctx, inp: AssessmentUpdateManyInput) -
     }
 
 
-async def update_assessments(
-    ctx: Ctx, inp: AssessmentUpdateManyInput
-) -> AssessmentUpdateManyResult:
+def update_assessments(ctx: SyncCtx, inp: AssessmentUpdateManyInput) -> AssessmentUpdateManyResult:
     """The same change for several assessments of one course, all or none: read once, changed
     in memory, written in one flush and announced as one event."""
     reject_nulls(inp, {"weight", "total_weight", "dropped"})
     sent = inp.model_fields_set
-    rows = await _course_assessments(ctx, inp.course_id, inp.assessment_ids)
-    _, program = await course_and_program(ctx, inp.course_id)
+    rows = _course_assessments(ctx, inp.course_id, inp.assessment_ids)
+    _, program = course_and_program(ctx, inp.course_id)
     if "category_id" in sent:
-        await _check_category(ctx, inp.course_id, inp.category_id)
+        _check_category(ctx, inp.course_id, inp.category_id)
     common: dict[str, Any] = {
         k: getattr(inp, k) for k in ("category_id", "weight", "dropped") if k in sent
     }
@@ -554,16 +552,16 @@ async def update_assessments(
             touched.append(row)
             changed.update(diff)
     if touched:
-        await ctx.db.flush()
+        ctx.db.flush()
         order = ("category_id", "weight", "dropped")
-        await _announce(ctx, "updated", touched, program.id, [k for k in order if k in changed])
+        _announce(ctx, "updated", touched, program.id, [k for k in order if k in changed])
     return AssessmentUpdateManyResult(updated=[assessment_out(r, program.timezone) for r in rows])
 
 
-async def preview_assessments_delete(ctx: Ctx, inp: AssessmentDeleteManyInput) -> dict[str, Any]:
+def preview_assessments_delete(ctx: SyncCtx, inp: AssessmentDeleteManyInput) -> dict[str, Any]:
     """The assessments that go, with their scores."""
-    rows = await _course_assessments(ctx, inp.course_id, inp.assessment_ids)
-    course, _ = await course_and_program(ctx, inp.course_id)
+    rows = _course_assessments(ctx, inp.course_id, inp.assessment_ids)
+    course, _ = course_and_program(ctx, inp.course_id)
     label = f"{course.code} {course.title}" if course.code else course.title
     titles = [r.title for r in rows]
     scored = sum(r.score_percentage is not None for r in rows)
@@ -576,16 +574,16 @@ async def preview_assessments_delete(ctx: Ctx, inp: AssessmentDeleteManyInput) -
     return {"target": f"{_titles(rows)} · {label}", "changes": changes}
 
 
-async def delete_assessments(ctx: Ctx, inp: AssessmentDeleteManyInput) -> None:
+def delete_assessments(ctx: SyncCtx, inp: AssessmentDeleteManyInput) -> None:
     """Deletes several assessments of one course, all or none."""
-    rows = await _course_assessments(ctx, inp.course_id, inp.assessment_ids)
-    course = await ctx.run(academics.get_course_row, inp.course_id)
-    await _delete(ctx, rows, course.program_id)
+    rows = _course_assessments(ctx, inp.course_id, inp.assessment_ids)
+    course = academics.get_course_row(ctx, inp.course_id)
+    _delete(ctx, rows, course.program_id)
 
 
-async def list_assessments(ctx: Ctx, inp: AssessmentListInput) -> AssessmentPage:
-    _, program = await course_and_program(ctx, inp.course_id)
-    rows = (await assessment_rows(ctx, [inp.course_id]))[inp.course_id]
+def list_assessments(ctx: SyncCtx, inp: AssessmentListInput) -> AssessmentPage:
+    _, program = course_and_program(ctx, inp.course_id)
+    rows = (assessment_rows(ctx, [inp.course_id]))[inp.course_id]
     outs = [assessment_out(r, program.timezone) for r in rows]
     if inp.status is not None:
         outs = [a for a in outs if a.status == inp.status]
@@ -617,14 +615,14 @@ def title_score(query: str, title: str) -> float:
     return round(0.6 * SequenceMatcher(None, q, t).ratio(), 3)
 
 
-async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCandidates:
+def find_assessments(ctx: SyncCtx, inp: AssessmentFindInput) -> AssessmentCandidates:
     scope = ctx.scope
     names: dict[str, tuple[str | None, str]] = {}  # course id → (code, title)
     current: set[str] = set()  # courses of each searched Program's current term
     zones: dict[str, str] = {}  # course id → its Program's time zone
     if inp.course_id is not None:
-        row = await ctx.run(academics.get_course_row, inp.course_id)
-        frame = await ctx.run(academics.load_frame, row.program_id)
+        row = academics.get_course_row(ctx, inp.course_id)
+        frame = academics.load_frame(ctx, row.program_id)
         course = frame.course(row.id)
         assert course is not None
         names[course.id] = (course.code, course.title)
@@ -634,17 +632,15 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
     else:
         program_id = inp.program_id or (scope.program_id if scope else None)
         program_ids = (
-            [program_id]
-            if program_id is not None
-            else [p.id for p in await ctx.run(academics.list_programs)]
+            [program_id] if program_id is not None else [p.id for p in academics.list_programs(ctx)]
         )
         for pid in program_ids:
-            frame = await ctx.run(academics.load_frame, pid)
+            frame = academics.load_frame(ctx, pid)
             names |= {c.id: (c.code, c.title) for c in frame.courses}
             zones |= dict.fromkeys((c.id for c in frame.courses), frame.program.timezone)
             term_id = _current_term_id(ctx, frame)
             current |= {c.id for c in frame.courses if term_id in c.term_ids}
-    rows_by_course = await assessment_rows(ctx, list(names))
+    rows_by_course = assessment_rows(ctx, list(names))
     scored: list[tuple[float, models.GradingAssessment]] = []
     for course_id, rows in rows_by_course.items():
         for row in rows:
@@ -668,7 +664,7 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
     category_ids = {r.category_id for _, r in top if r.category_id}
     categories: dict[str, str] = {}
     if category_ids:
-        rows = await ctx.db.execute(
+        rows = ctx.db.execute(
             select(models.GradingCategory.id, models.GradingCategory.name).where(
                 models.GradingCategory.user_id == ctx.user_id,
                 models.GradingCategory.id.in_(category_ids),
@@ -698,7 +694,7 @@ async def find_assessments(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCand
     )
 
 
-def _current_term_id(ctx: Ctx, frame: academics.ProgramFrame) -> str | None:
+def _current_term_id(ctx: SyncCtx, frame: academics.ProgramFrame) -> str | None:
     """The term the conversation is in when it belongs to this Program, else the current one."""
     scope = ctx.scope
     if scope and scope.program_id == frame.program.id and scope.term_id:
@@ -707,19 +703,19 @@ def _current_term_id(ctx: Ctx, frame: academics.ProgramFrame) -> str | None:
     return term.id if term else None
 
 
-async def upcoming_assessments(ctx: Ctx, inp: UpcomingInput) -> UpcomingAssessments:
+def upcoming_assessments(ctx: SyncCtx, inp: UpcomingInput) -> UpcomingAssessments:
     """Ungraded, undropped assessments still to come, soonest first, for a Program, one of its
     terms or one course: the "upcoming" card in one request. A past one waits for its grade; it
     is not upcoming (and whether it was handed in is its to-do's business)."""
-    program = await ctx.run(academics.get_program_row, inp.program_id)
+    program = academics.get_program_row(ctx, inp.program_id)
     tz = ZoneInfo(program.timezone)
-    allowed = {c.id for c in await ctx.run(academics.program_courses, program.id, inp.term_id)}
+    allowed = {c.id for c in academics.program_courses(ctx, program.id, inp.term_id)}
     wanted = [inp.course_id] if inp.course_id is not None else sorted(allowed)
     wanted = [c for c in wanted if c in allowed]
     if not wanted:
         return UpcomingAssessments(items=[])
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(models.GradingAssessment).where(
                 models.GradingAssessment.user_id == ctx.user_id,
                 models.GradingAssessment.course_id.in_(wanted),
@@ -750,13 +746,13 @@ class AssessmentSnapshot:
     points_possible: float | None
 
 
-async def assessment_snapshots(
-    ctx: Ctx, assessment_ids: Sequence[str]
+def assessment_snapshots(
+    ctx: SyncCtx, assessment_ids: Sequence[str]
 ) -> dict[str, AssessmentSnapshot]:
     """The user's assessments among the ids, by id; unknown ids are left out."""
     if not assessment_ids:
         return {}
-    rows = await ctx.db.execute(
+    rows = ctx.db.execute(
         select(
             models.GradingAssessment.id,
             models.GradingAssessment.weight,
@@ -783,8 +779,8 @@ class CourseAssessment:
     dropped: bool
 
 
-async def course_assessments(
-    ctx: Ctx, course_ids: Sequence[str]
+def course_assessments(
+    ctx: SyncCtx, course_ids: Sequence[str]
 ) -> dict[str, list[CourseAssessment]]:
     """The user's assessments of these courses, by course in gradebook order, in one query;
     courses without any are left out."""
@@ -792,7 +788,7 @@ async def course_assessments(
     if not course_ids:
         return out
     a = models.GradingAssessment
-    rows = await ctx.db.execute(
+    rows = ctx.db.execute(
         select(a.course_id, a.id, a.title, a.source_kind, a.weight, a.dropped)
         .where(a.user_id == ctx.user_id, a.course_id.in_(list(course_ids)))
         .order_by(a.position, a.created_at)
@@ -804,12 +800,12 @@ async def course_assessments(
     return out
 
 
-async def category_keys(ctx: Ctx, assessment_ids: Sequence[str]) -> dict[str, str]:
+def category_keys(ctx: SyncCtx, assessment_ids: Sequence[str]) -> dict[str, str]:
     """The key of each assessment's category, by assessment id; ones without a category, or not
     the user's, are left out."""
     if not assessment_ids:
         return {}
-    rows = await ctx.db.execute(
+    rows = ctx.db.execute(
         select(models.GradingAssessment.id, models.GradingCategory.key)
         .join(
             models.GradingCategory,

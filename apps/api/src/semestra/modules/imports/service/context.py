@@ -116,11 +116,11 @@ async def build_context(ctx: Ctx, row: ImportsSession) -> build.BuildContext:
         existing_assessments={
             course_id: set(titles)
             for course_id, titles in _existing_assessments(
-                await grading.course_assessments(ctx, ids)
+                await ctx.run(grading.course_assessments, ids)
             ).items()
         },
         categories={
-            course_id or "": await grading.course_categories(ctx, row.program_id, course_id)
+            course_id or "": await ctx.run(grading.course_categories, row.program_id, course_id)
             for course_id in [None, *ids]
         },
         source_kind=row.source_kind,
@@ -161,7 +161,7 @@ async def _validation_context(
     term = await _term_dates(ctx, target)
     if term is not None and target.term_id is not None:
         terms[target.term_id] = term
-    assessments = await grading.course_assessments(ctx, list(course_terms))
+    assessments = await ctx.run(grading.course_assessments, list(course_terms))
     return ValidationContext(
         target_kind=target.kind,
         target_term_id=target.term_id,
