@@ -120,7 +120,8 @@ test('adding a connection sends the form; a rejected token shows and saves nothi
   // With one platform there is nothing to pick: the dialog opens on its form (M09 §7.1).
   expect(await within(dialog).findByText('Add Canvas connection')).toBeInTheDocument()
   expect(within(dialog).queryByRole('button', { name: 'Back' })).toBeNull()
-  const save = within(dialog).getByRole('button', { name: 'Check and save' })
+  // The form's code loads after the dialog opens (a spinner meanwhile): wait for it.
+  const save = await within(dialog).findByRole('button', { name: 'Check and save' })
   expect(save).toBeDisabled()
   await userEvent.type(within(dialog).getByLabelText('Canvas address'), 'q.utoronto.ca')
   // The steps to make a token stay in view; the first links to the school's settings.
@@ -178,7 +179,7 @@ test('school-page sign-in links to Canvas and pastes the callback address', asyn
   renderWithRouter(<ConnectionsSection />)
   await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
   const dialog = await screen.findByRole('dialog')
-  await userEvent.click(within(dialog).getByRole('button', { name: /School account/ }))
+  await userEvent.click(await within(dialog).findByRole('button', { name: /School account/ }))
   await userEvent.click(within(dialog).getByRole('button', { name: 'I understand, continue' }))
   await userEvent.type(within(dialog).getByLabelText('Canvas address'), 'q.utoronto.ca')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Continue' }))
