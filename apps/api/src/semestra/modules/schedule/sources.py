@@ -120,11 +120,21 @@ def meetings_source(
     rows = [(m, s) for m, s in pairs if s.course_id in courses and q.wants_course(s.course_id)]
     exceptions = exceptions_of(ctx, [m.id for m, _ in rows])
     infos = {t.id: term_info(t, frame.weeks(t)) for t in terms}
+    # The local days of the range: only those dates are expanded, unless one of the meeting's
+    # classes was moved into the range from a day outside it.
+    days = (q.range_start.astimezone(tz).date(), _day_after(q.range_end, tz) - timedelta(days=1))
     out: list[Occurrence] = []
     for row, section in rows:
         course = courses[section.course_id]
         by_date = {e.original_date: e for e in exceptions.get(row.id, [])}
-        for md in meeting_dates(ctx, section, row, infos[section.term_id]):
+        moved_in = any(
+            e.new_date is not None
+            and days[0] <= e.new_date <= days[1]
+            and not days[0] <= e.original_date <= days[1]
+            for e in by_date.values()
+        )
+        within = None if moved_in else days
+        for md in meeting_dates(ctx, section, row, infos[section.term_id], within):
             exc = by_date.get(md.day)
             day, start_t, end_t, location = md.day, row.start_time, row.end_time, row.location
             status = None
