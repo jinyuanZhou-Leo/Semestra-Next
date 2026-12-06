@@ -1,4 +1,4 @@
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.plugins_builtin import instances
 from semestra.modules.plugins_builtin.sticky_note.schemas import (
@@ -27,13 +27,8 @@ def list_notes(ctx: SyncCtx, scope_type: str, scope_id: str) -> NoteList:
     return NoteList(items=[_note(i) for i in found])
 
 
-async def note_record(ctx: Ctx, instance_id: str) -> Note | None:
-    """The note as stored, for the agent's card (`content` before → after). A `record` loader
-    is awaited by the registry, so it enters the synchronous code itself."""
-    return await ctx.run(_stored_note, instance_id)
-
-
-def _stored_note(ctx: SyncCtx, instance_id: str) -> Note | None:
+def note_record(ctx: SyncCtx, instance_id: str) -> Note | None:
+    """The note as stored, for the agent's card (`content` before → after)."""
     try:
         return _note(instances.get_card_instance(ctx, instance_id, card_ids=CARD_IDS))
     except AppError:

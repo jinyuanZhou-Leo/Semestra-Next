@@ -6,7 +6,7 @@ are not exported; they are deleted with the account.
 
 from typing import Any
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.ai.models import AiModelAssignment, AiProvider, AiUsageEvent
 from semestra.modules.portability import ImportOptions, Table, table_adapter
 
@@ -17,7 +17,7 @@ def _mark_key(obj: Any, row: dict[str, Any]) -> dict[str, Any]:
     return {**row, "had_key": obj.api_key_encrypted is not None}
 
 
-async def _provider(ctx: Ctx, row: dict[str, Any], options: ImportOptions) -> dict[str, Any]:
+def _provider(ctx: SyncCtx, row: dict[str, Any], options: ImportOptions) -> dict[str, Any]:
     del ctx, options
     if row.pop("had_key", False):
         row["enabled"] = False
