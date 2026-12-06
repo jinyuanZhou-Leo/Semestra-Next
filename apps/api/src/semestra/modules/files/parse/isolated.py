@@ -258,7 +258,9 @@ class OcrSession:
     def __init__(self, conn: Connection, process: BaseProcess, load_limit: float) -> None:
         self._conn = conn
         self._process = process
-        self._first_limit = load_limit  # what the first page may take on top of `page_limit`
+        # What the first page read may take on top of `page_limit`: the engine loads then.
+        # Naming pages (`digests`) loads nothing, so it leaves this for the first `read`.
+        self._first_limit = load_limit
 
     async def digests(self, pages: Sequence[int], *, page_limit: float) -> dict[int, str]:
         """The `Digest` of each page, by its position in `pages` (a page that did not render is
@@ -281,8 +283,10 @@ class OcrSession:
         self, digest_only: bool, pages: Sequence[int], page_limit: float
     ) -> AsyncGenerator[Recognized | Digest]:
         await anyio.to_thread.run_sync(self._conn.send, (digest_only, list(pages)))
-        deadline = time.monotonic() + self._first_limit + page_limit
-        self._first_limit = 0
+        extra = 0 if digest_only else self._first_limit
+        if not digest_only:
+            self._first_limit = 0
+        deadline = time.monotonic() + extra + page_limit
         while True:
             ready = await anyio.to_thread.run_sync(self._conn.poll, _POLL_SECONDS)
             if time.monotonic() > deadline:
@@ -310,7 +314,7 @@ async def ocr_session(
 ) -> AsyncGenerator[OcrSession]:
     """A local OCR child for one document (a PDF, or an image when not `pdf`); one at a time on
     the server (each holds a gigabyte or more), and it counts as one of the `MAX_CHILDREN`. The
-    first page gets `load_limit` more to load the model."""
+    first page read gets `load_limit` more to load the model."""
     async with _ocr_limiter(), _limiter():
         ours, theirs = multiprocessing.Pipe()
         args = (theirs, model, data, pdf)
