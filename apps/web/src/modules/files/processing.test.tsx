@@ -1,4 +1,9 @@
-import type { JobOut, ProcessingFile, ProcessingList } from '@semestra/api-client'
+import type {
+  JobOut,
+  ProcessingFile,
+  ProcessingList,
+  ProcessingSummary,
+} from '@semestra/api-client'
 import { renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -69,8 +74,11 @@ function serve(list: ProcessingList) {
   )
 }
 
-function lineOf(list: ProcessingList) {
-  serve(list)
+function lineOf(summary: ProcessingSummary) {
+  server.use(
+    http.get(`${API}/me/files/processing/summary`, () => HttpResponse.json(summary)),
+    ...uiState,
+  )
   const queryClient = newQueryClient()
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -78,33 +86,38 @@ function lineOf(list: ProcessingList) {
   return renderHook(() => useProcessingLine(), { wrapper }).result
 }
 
+const idle: ProcessingSummary = {
+  active: 0,
+  done: 0,
+  succeeded: 0,
+  own_active: false,
+  waiting: false,
+  failures: [],
+  last_end: null,
+}
+
 test('the line counts the round; its bar shows only while a file the user added is read', async () => {
-  const own = lineOf({
-    active: 2,
-    done: 1,
-    since: SINCE,
-    files: [file('a', 'Lecture 12.pdf', 'running'), file('b', 'Lab 5.pdf', 'pending')],
-  })
+  const own = lineOf({ ...idle, active: 2, done: 1, succeeded: 1, own_active: true })
   await waitFor(() => expect(own.current?.meta).toBe('1/3'))
   expect(own.current?.progress).toBeCloseTo(100 / 3)
+  expect(own.current?.spin).toBe(true)
 
-  const synced = lineOf({
-    active: 1,
-    done: 0,
-    since: SINCE,
-    files: [file('c', 'Week 9.pdf', 'running', { synced: true })],
-  })
+  const synced = lineOf({ ...idle, active: 1 })
   await waitFor(() => expect(synced.current?.meta).toBe('0/1'))
   expect(synced.current?.progress).toBeUndefined()
 
+  const queued = lineOf({ ...idle, active: 1, own_active: true, waiting: true })
+  await waitFor(() => expect(queued.current?.meta).toBe('0/1'))
+  expect(queued.current?.spin).toBe(false)
+
   const failed = lineOf({
-    active: 0,
-    done: 0,
-    since: null,
-    files: [file('d', 'Scan.pdf', 'failed', { error_code: 'files.too_many_pages' })],
+    ...idle,
+    failures: [{ job_id: 'j-d', status: 'failed', in_round: false }],
+    last_end: '2026-11-18T10:06:00Z',
   })
   await waitFor(() => expect(failed.current?.tone).toBe('error'))
   expect(failed.current?.meta).toBe('1 failed')
+  expect(failed.current?.failures).toEqual(['j-d'])
 })
 
 test('the panel names each file; one can be stopped, a failed one read again, and all stopped', async () => {
@@ -168,7 +181,16 @@ test('files stopped together stay on the line and can be processed again togethe
     since: SINCE,
     files: [file('a', 'Lecture 12.pdf', 'cancelled'), file('b', 'Lab 5.pdf', 'cancelled')],
   }
-  const line = lineOf(stopped)
+  serve(stopped)
+  const line = lineOf({
+    ...idle,
+    done: 2,
+    failures: [
+      { job_id: 'j-a', status: 'cancelled', in_round: true },
+      { job_id: 'j-b', status: 'cancelled', in_round: true },
+    ],
+    last_end: '2026-11-18T10:06:00Z',
+  })
   await waitFor(() => expect(line.current?.meta).toBe('2 stopped'))
 
   server.use(
