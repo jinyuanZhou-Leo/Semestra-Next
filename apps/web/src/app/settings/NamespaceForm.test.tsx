@@ -119,7 +119,7 @@ test('changes are merged into one request and the section shows Saving… then S
   await userEvent.click(screen.getByRole('button', { name: 'Formal' }))
   expect(store.patches).toEqual([])
 
-  expect(await screen.findByText('Saved', {}, { timeout: 3000 })).toBeInTheDocument()
+  expect(await screen.findByText('Saved')).toBeInTheDocument()
   expect(store.patches).toEqual([{ compact: true, greeting: 'formal' }])
   expect(screen.getByRole('switch', { name: 'Compact task list' })).toBeChecked()
 })
@@ -135,7 +135,7 @@ test('a value outside the allowed range is flagged and never sent', async () => 
 
   await userEvent.clear(input)
   await userEvent.type(input, '7')
-  await waitFor(() => expect(store.patches).toEqual([{ countdown_steps: 7 }]), { timeout: 3000 })
+  await waitFor(() => expect(store.patches).toEqual([{ countdown_steps: 7 }]))
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
@@ -169,7 +169,7 @@ test('a server error shows a retry that sends the same change again', async () =
   renderWithQuery(<SectionFrame section={section} />)
 
   await userEvent.click(await screen.findByRole('switch', { name: 'Compact task list' }))
-  const retry = await screen.findByRole('button', { name: 'Retry' }, { timeout: 3000 })
+  const retry = await screen.findByRole('button', { name: 'Retry' })
   expect(screen.getByText("Couldn't save")).toBeInTheDocument()
 
   fail = false
@@ -228,7 +228,7 @@ test('choosing the same value as the level above sets it here instead of followi
     />,
   )
   await userEvent.click(await screen.findByRole('button', { name: 'Casual' }))
-  await waitFor(() => expect(store.patches).toEqual([{ greeting: 'casual' }]), { timeout: 3000 })
+  await waitFor(() => expect(store.patches).toEqual([{ greeting: 'casual' }]))
   expect(screen.getByRole('button', { name: 'Casual' })).toHaveAttribute('aria-pressed', 'true')
 })
 
@@ -263,13 +263,13 @@ test('following drops a value that failed to save, so it is not sent again later
     />,
   )
   await userEvent.click(await screen.findByRole('button', { name: 'Off' }))
-  await waitFor(() => expect(store.patches).toEqual([{ compact: false }]), { timeout: 3000 })
+  await waitFor(() => expect(store.patches).toEqual([{ compact: false }]))
 
   await userEvent.click(screen.getAllByRole('button', { name: 'Follow' })[0]!)
   await waitFor(() => expect(store.resets).toEqual(['compact']))
   // A later change of another field goes out alone.
   await userEvent.click(screen.getByRole('button', { name: 'Formal' }))
-  await waitFor(() => expect(store.patches).toHaveLength(2), { timeout: 3000 })
+  await waitFor(() => expect(store.patches).toHaveLength(2))
   expect(store.patches[1]).toEqual({ greeting: 'formal' })
 })
 
@@ -325,7 +325,7 @@ test('Follow waits for a save that is still running, so the reset is applied las
   )
 
   await userEvent.click(await screen.findByRole('button', { name: 'Formal' }))
-  await waitFor(() => expect(order).toHaveLength(1), { timeout: 3000 }) // the save is in flight
+  await waitFor(() => expect(order).toHaveLength(1)) // the save is in flight
   await userEvent.click(screen.getAllByRole('button', { name: 'Follow' })[0]!)
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(order).toEqual(['patch {"greeting":"formal"}']) // the reset has not raced ahead

@@ -1047,9 +1047,7 @@ test('reading course info from settings applies only the ticked fields', async (
     source_meta: { only: 'course_info' },
   })
   // The reading started here ends while the user watches: its review opens by itself.
-  await userEvent.click(
-    await screen.findByRole('checkbox', { name: /website/i }, { timeout: 4000 }),
-  )
+  await userEvent.click(await screen.findByRole('checkbox', { name: /website/i }))
   await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
   await waitFor(() => expect(onApplied).toHaveBeenCalled())
   expect(commit).toHaveBeenCalledWith({})

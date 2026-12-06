@@ -67,9 +67,7 @@ const text = () => screen.getByLabelText('Sticky note')
 async function editable() {
   // Testing Library's `waitFor` lets React retry the render that waited for the editor's code,
   // whose first load takes a while under test.
-  await waitFor(() => expect(text()).toHaveAttribute('contenteditable', 'true'), {
-    timeout: 5000,
-  })
+  await waitFor(() => expect(text()).toHaveAttribute('contenteditable', 'true'))
   const editor = text()
   await vi.waitFor(() => expect(editor).toHaveFocus())
   return editor
