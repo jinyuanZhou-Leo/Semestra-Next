@@ -156,6 +156,13 @@ async def test_a_direct_call_through_the_bridge_needs_an_async_target(
             await ctx.run(_call_sync_through_bridge)
 
 
+async def test_ctx_run_refuses_an_async_function(app: FastAPI, make_user: MakeUser):
+    user = await make_user()
+    async with system_ctx(app.state, user.id) as ctx:
+        with pytest.raises(TypeError, match="async def"):
+            await ctx.run(_actor)  # pyright: ignore[reportArgumentType]
+
+
 async def _actor(ctx: Ctx) -> str:
     return ctx.actor
 
