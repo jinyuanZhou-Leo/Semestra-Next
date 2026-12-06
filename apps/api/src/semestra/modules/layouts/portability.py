@@ -6,7 +6,7 @@ content such as sticky notes) go with the Program, term or course they are on.
 
 from typing import Any
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.layouts.models import (
     LayoutsBoard,
     LayoutsCardSetting,
@@ -34,12 +34,12 @@ def _renamed(card: Any) -> Any:
     }  # pyright: ignore[reportUnknownArgumentType]
 
 
-async def _rename_in_list(_ctx: Ctx, row: dict[str, Any], _opts: ImportOptions) -> dict[str, Any]:
+def _rename_in_list(_ctx: SyncCtx, row: dict[str, Any], _opts: ImportOptions) -> dict[str, Any]:
     cards = row.get("cards")
     return {**row, "cards": [_renamed(c) for c in cards]} if isinstance(cards, list) else row  # pyright: ignore[reportUnknownVariableType]
 
 
-async def _rename_instance(_ctx: Ctx, row: dict[str, Any], _opts: ImportOptions) -> dict[str, Any]:
+def _rename_instance(_ctx: SyncCtx, row: dict[str, Any], _opts: ImportOptions) -> dict[str, Any]:
     old = row.get("card_id")
     return {**row, "card_id": RENAMED_CARDS[old][0]} if old in RENAMED_CARDS else row
 
