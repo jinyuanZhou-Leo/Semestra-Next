@@ -649,7 +649,7 @@ async def test_deleting_a_term_says_what_a_kept_course_loses_there(api: Api, app
         ]
     )
     async with system_ctx(app.state, user_id) as ctx:
-        card = await academics.preview_term_delete(ctx, TermRef(term_id=summer_id))
+        card = await ctx.run(academics.preview_term_delete, TermRef(term_id=summer_id))
     assert card["changes"][-1] == {"field": "term_usage", "after": preview["deleted"]}
     await api.call("DELETE", f"/terms/{summer_id}")
     sections = (await api.call("GET", f"/courses/{course_id}/sections"))["items"]
@@ -684,8 +684,9 @@ async def test_cleanup_on_course_and_term_changes(api: Api, app: FastAPI):
         ],
     }
     async with system_ctx(app.state, user_id) as ctx:  # Sem's confirmation card says the same
-        card = await academics.preview_course_set_terms(
-            ctx, CourseSetTermsInput(course_id=course_id, term_ids=[term_id])
+        card = await ctx.run(
+            academics.preview_course_set_terms,
+            CourseSetTermsInput(course_id=course_id, term_ids=[term_id]),
         )
     assert card["changes"][1] == {"field": "term_usage", "after": preview["deleted"]}
     adding = await api.call(
@@ -724,7 +725,7 @@ async def test_cleanup_on_course_and_term_changes(api: Api, app: FastAPI):
         m["type"] for m in pushed
     }
     async with system_ctx(app.state, user_id) as ctx:
-        assert await academics.term_usage(ctx, course_id, [term_id]) == []
+        assert await ctx.run(academics.term_usage, course_id, [term_id]) == []
     sections = (await api.call("GET", f"/courses/{course_id}/sections"))["items"]
     assert [s["term_id"] for s in sections] == [term_id]
     quiz = await api.call("PATCH", f"/events/{summer_exam['id']}", json={"title": "Quiz"})

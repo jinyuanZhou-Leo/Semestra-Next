@@ -323,7 +323,7 @@ async def _in_program_zone(ctx: Ctx, inp: ChatSearchInput) -> ChatSearchInput:
         return inp
     zone: tzinfo = UTC
     if ctx.scope is not None:
-        zone = ZoneInfo((await academics.get_program_row(ctx, ctx.scope.program_id)).timezone)
+        zone = ZoneInfo((await ctx.run(academics.get_program_row, ctx.scope.program_id)).timezone)
     return inp.model_copy(
         update={
             k: t.replace(tzinfo=zone)

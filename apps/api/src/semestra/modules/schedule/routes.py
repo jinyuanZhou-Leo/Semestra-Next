@@ -58,7 +58,7 @@ async def export_ics(
         course_ids=course_ids,
     )
     result = await occurrences(ctx, inp, max_days=common.EXPORT_MAX_RANGE_DAYS)
-    program = await academics.get_program_row(ctx, program_id)
+    program = await ctx.run(academics.get_program_row, program_id)
     hidden_courses = set(exclude_course_ids or ())
     hidden_types = set(exclude_type_codes or ())
     items = [
@@ -95,7 +95,7 @@ async def feed(
     if user is None:
         raise not_found()
     ctx.user = user
-    frame = await academics.load_frame(ctx, row.program_id)
+    frame = await ctx.run(academics.load_frame, row.program_id)
     q, names = feeds.feed_query(ctx, frame, row)
     etag = await feeds.feed_etag(ctx, frame, q, names)
     feeds.mark_fetched(ctx, row)

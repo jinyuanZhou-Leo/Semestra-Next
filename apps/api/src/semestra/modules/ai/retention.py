@@ -27,7 +27,7 @@ def keep_since(now: datetime, zone: ZoneInfo) -> datetime:
 async def _clear(ctx: Ctx) -> None:
     from semestra.modules.academics.zone import home_zone
 
-    cutoff = keep_since(ctx.now, await home_zone(ctx))
+    cutoff = keep_since(ctx.now, await ctx.run(home_zone))
     await ctx.db.execute(
         delete(AiUsageEvent).where(
             AiUsageEvent.user_id == ctx.user_id, AiUsageEvent.created_at < cutoff

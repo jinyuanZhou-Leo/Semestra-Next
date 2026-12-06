@@ -205,7 +205,7 @@ async def allowed(ctx: Ctx, message: Message, cfg: NotificationsSettings | None 
     cfg = cfg or await settings_of(ctx)
     if not _wanted(cfg, message):
         return False
-    return not in_quiet_hours(cfg, ctx.now.astimezone(await home_zone(ctx)))
+    return not in_quiet_hours(cfg, ctx.now.astimezone(await ctx.run(home_zone)))
 
 
 async def deliver(ctx: Ctx, message: Message, *, exclude_session: str | None = None) -> int:
@@ -255,7 +255,7 @@ def notify_after_commit(
                 if own.user is None:
                     return
                 cfg = await settings_of(own)
-                until = quiet_until(cfg, own.now.astimezone(await home_zone(own)))
+                until = quiet_until(cfg, own.now.astimezone(await own.run(home_zone)))
                 if message.held and until is not None and _wanted(cfg, message):
                     later = Later(message=_dump(message), exclude_session=exclude_session)
                     await own.run(enqueue, LATER, later, run_after=until)

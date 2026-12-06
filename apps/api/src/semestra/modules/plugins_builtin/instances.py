@@ -30,14 +30,16 @@ async def get_card_instance(
 async def instance_program(ctx: Ctx, instance: CardInstance) -> AcademicsProgram:
     """The Program a card sits in (its board's scope, or that scope's parent)."""
     if instance.scope_type in ("program", "today"):
-        return await academics.get_program_row(ctx, instance.scope_id)
+        return await ctx.run(academics.get_program_row, instance.scope_id)
     if instance.scope_type == "term":
-        return await academics.get_program_row(
-            ctx, (await academics.get_term_row(ctx, instance.scope_id)).program_id
+        return await ctx.run(
+            academics.get_program_row,
+            (await ctx.run(academics.get_term_row, instance.scope_id)).program_id,
         )
     if instance.scope_type == "course":
-        return await academics.get_program_row(
-            ctx, (await academics.get_course_row(ctx, instance.scope_id)).program_id
+        return await ctx.run(
+            academics.get_program_row,
+            (await ctx.run(academics.get_course_row, instance.scope_id)).program_id,
         )
     raise AppError("common.not_found", 404)
 

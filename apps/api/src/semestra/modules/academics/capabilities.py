@@ -2,7 +2,7 @@
 
 from semestra.core.agent_output import CHANGED
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import agent_hints
 from semestra.core.labels import owned_row
 from semestra.modules.academics import service
@@ -85,8 +85,8 @@ when no Program is given. Most users have exactly one Program.""",
     tags=TAGS,
     agent_output_fields=tuple(f"items.{f}" for f in _PROGRAM_FIELDS),
 )
-async def program_list(ctx: Ctx, inp: NoInput) -> ProgramList:
-    return ProgramList(items=await service.list_programs(ctx))
+def program_list(ctx: SyncCtx, inp: NoInput) -> ProgramList:
+    return ProgramList(items=service.list_programs(ctx))
 
 
 @capability(
@@ -98,8 +98,8 @@ async def program_list(ctx: Ctx, inp: NoInput) -> ProgramList:
     tags=TAGS,
     agent_output_fields=_PROGRAM_FIELDS,
 )
-async def program_get(ctx: Ctx, inp: ProgramRef) -> Program:
-    return await service.program_out(ctx, await service.get_program_row(ctx, inp.program_id))
+def program_get(ctx: SyncCtx, inp: ProgramRef) -> Program:
+    return service.program_out(ctx, service.get_program_row(ctx, inp.program_id))
 
 
 @capability(
@@ -113,8 +113,8 @@ academics.course.create_many.""",
     tags=TAGS,
     agent_output_fields=("id", "name", "timezone"),
 )
-async def program_create(ctx: Ctx, inp: ProgramCreateInput) -> Program:
-    return await service.create_program(ctx, inp)
+def program_create(ctx: SyncCtx, inp: ProgramCreateInput) -> Program:
+    return service.create_program(ctx, inp)
 
 
 @capability(
@@ -129,8 +129,8 @@ academics.term.update and academics.course.update.""",
     tags=TAGS,
     agent_output_fields=("id", "name", CHANGED),
 )
-async def program_update(ctx: Ctx, inp: ProgramUpdateInput) -> Program:
-    return await service.update_program(ctx, inp)
+def program_update(ctx: SyncCtx, inp: ProgramUpdateInput) -> Program:
+    return service.update_program(ctx, inp)
 
 
 @capability(
@@ -144,8 +144,8 @@ To remove one term or course use academics.term.delete or academics.course.delet
     preview=service.preview_program_delete,
     tags=TAGS,
 )
-async def program_delete(ctx: Ctx, inp: ProgramRef) -> Deleted:
-    await service.delete_program(ctx, inp.program_id)
+def program_delete(ctx: SyncCtx, inp: ProgramRef) -> Deleted:
+    service.delete_program(ctx, inp.program_id)
     return Deleted()
 
 
@@ -159,8 +159,8 @@ single course differently, use academics.course.update with `color`.""",
     tags=TAGS,
     agent_output_fields=("id", "name", "subject_colors"),
 )
-async def program_set_subject_color(ctx: Ctx, inp: SubjectColorInput) -> Program:
-    return await service.set_subject_color(ctx, inp.program_id, inp.subject_code, inp.color)
+def program_set_subject_color(ctx: SyncCtx, inp: SubjectColorInput) -> Program:
+    return service.set_subject_color(ctx, inp.program_id, inp.subject_code, inp.color)
 
 
 # --- terms ----------------------------------------------------------------------------------
@@ -176,8 +176,8 @@ courses or answering questions about a semester.""",
     tags=TAGS,
     agent_output_fields=tuple(f"items.{f}" for f in _TERM_FIELDS),
 )
-async def term_list(ctx: Ctx, inp: ProgramRef) -> TermList:
-    return TermList(items=await service.list_terms(ctx, inp.program_id))
+def term_list(ctx: SyncCtx, inp: ProgramRef) -> TermList:
+    return TermList(items=service.list_terms(ctx, inp.program_id))
 
 
 @capability(
@@ -191,8 +191,8 @@ academics.term.update.""",
     tags=TAGS,
     agent_output_fields=_TERM_FIELDS,
 )
-async def term_get(ctx: Ctx, inp: TermRef) -> Term:
-    return await service.term_out(ctx, await service.get_term_row(ctx, inp.term_id))
+def term_get(ctx: SyncCtx, inp: TermRef) -> Term:
+    return service.term_out(ctx, service.get_term_row(ctx, inp.term_id))
 
 
 @capability(
@@ -204,8 +204,8 @@ e.g. to resolve "the Friday of week 3". Week 1 is the week the term starts in.""
     http=Http("GET", "/terms/{term_id}/calendar-info"),
     tags=TAGS,
 )
-async def term_calendar_info(ctx: Ctx, inp: TermRef) -> CalendarInfo:
-    return await service.calendar_info(ctx, inp.term_id)
+def term_calendar_info(ctx: SyncCtx, inp: TermRef) -> CalendarInfo:
+    return service.calendar_info(ctx, inp.term_id)
 
 
 @capability(
@@ -227,8 +227,8 @@ number of terms).""",
         "continued_course_ids",
     ),
 )
-async def term_create(ctx: Ctx, inp: TermCreateInput) -> TermCreateResult:
-    return await service.create_term(ctx, inp)
+def term_create(ctx: SyncCtx, inp: TermCreateInput) -> TermCreateResult:
+    return service.create_term(ctx, inp)
 
 
 @capability(
@@ -242,8 +242,8 @@ stay.""",
     tags=TAGS,
     agent_output_fields=("id", "name", CHANGED),
 )
-async def term_update(ctx: Ctx, inp: TermUpdateInput) -> Term:
-    return await service.update_term(ctx, inp)
+def term_update(ctx: SyncCtx, inp: TermUpdateInput) -> Term:
+    return service.update_term(ctx, inp)
 
 
 @capability(
@@ -255,8 +255,8 @@ async def term_update(ctx: Ctx, inp: TermUpdateInput) -> Term:
     http=Http("GET", "/terms/{term_id}/delete-preview"),
     tags=TAGS,
 )
-async def term_delete_preview(ctx: Ctx, inp: TermRef) -> TermDeletePreview:
-    return await service.delete_preview(ctx, inp.term_id)
+def term_delete_preview(ctx: SyncCtx, inp: TermRef) -> TermDeletePreview:
+    return service.delete_preview(ctx, inp.term_id)
 
 
 @capability(
@@ -269,8 +269,8 @@ lose this term, with their schedule in it. Show academics.term.preview_delete to
     preview=service.preview_term_delete,
     tags=TAGS,
 )
-async def term_delete(ctx: Ctx, inp: TermRef) -> TermDeleteResult:
-    return await service.delete_term(ctx, inp.term_id)
+def term_delete(ctx: SyncCtx, inp: TermRef) -> TermDeleteResult:
+    return service.delete_term(ctx, inp.term_id)
 
 
 # --- courses --------------------------------------------------------------------------------
@@ -286,8 +286,8 @@ described in words ("my programming course"), prefer academics.course.find.""",
     tags=TAGS,
     agent_default_fields=("code", "title", "alias", "credits", "term_ids"),
 )
-async def course_list(ctx: Ctx, inp: CourseListInput) -> CoursePage:
-    return await service.list_courses(ctx, inp)
+def course_list(ctx: SyncCtx, inp: CourseListInput) -> CoursePage:
+    return service.list_courses(ctx, inp)
 
 
 @capability(
@@ -299,8 +299,8 @@ async def course_list(ctx: Ctx, inp: CourseListInput) -> CoursePage:
     tags=TAGS,
     agent_output_fields=_COURSE_FIELDS,
 )
-async def course_get(ctx: Ctx, inp: CourseRef) -> Course:
-    return await service.course_out(ctx, await service.get_course_row(ctx, inp.course_id))
+def course_get(ctx: SyncCtx, inp: CourseRef) -> Course:
+    return service.course_out(ctx, service.get_course_row(ctx, inp.course_id))
 
 
 @capability(
@@ -320,8 +320,8 @@ the LMS); look there too when the answer is about the course.""",
         for f in ("course_id", "code", "title", "alias", "term_ids", "score", "sources")
     ),
 )
-async def course_find(ctx: Ctx, inp: CourseFindInput) -> CourseCandidates:
-    return await service.find_courses(ctx, inp.query, inp.program_id, inp.limit)
+def course_find(ctx: SyncCtx, inp: CourseFindInput) -> CourseCandidates:
+    return service.find_courses(ctx, inp.query, inp.program_id, inp.limit)
 
 
 @capability(
@@ -335,8 +335,8 @@ For a year-long course whose second term does not exist yet, link the current te
     http=Http("POST", "/programs/{program_id}/courses"),
     tags=TAGS,
 )
-async def course_create(ctx: Ctx, inp: CourseCreateInput) -> Course:
-    return (await service.create_courses(ctx, inp.program_id, [(inp, inp.term_ids)]))[0]
+def course_create(ctx: SyncCtx, inp: CourseCreateInput) -> Course:
+    return (service.create_courses(ctx, inp.program_id, [(inp, inp.term_ids)]))[0]
 
 
 @capability(
@@ -352,9 +352,9 @@ document or file (a timetable, a syllabus) go through imports.session.create ins
     tags=TAGS,
     agent_output_fields=("items.id", "items.code", "items.title", "items.term_ids"),
 )
-async def course_create_many(ctx: Ctx, inp: CourseCreateManyInput) -> CourseList:
+def course_create_many(ctx: SyncCtx, inp: CourseCreateManyInput) -> CourseList:
     items = [(c, c.term_ids) for c in inp.courses]
-    return CourseList(items=await service.create_courses(ctx, inp.program_id, items))
+    return CourseList(items=service.create_courses(ctx, inp.program_id, items))
 
 
 @capability(
@@ -369,8 +369,8 @@ terms, use academics.course.set_terms.""",
     tags=TAGS,
     agent_output_fields=("id", "code", "title", CHANGED),
 )
-async def course_update(ctx: Ctx, inp: CourseUpdateInput) -> Course:
-    return await service.update_course(ctx, inp)
+def course_update(ctx: SyncCtx, inp: CourseUpdateInput) -> Course:
+    return service.update_course(ctx, inp)
 
 
 @capability(
@@ -382,8 +382,8 @@ async def course_update(ctx: Ctx, inp: CourseUpdateInput) -> Course:
     expose=("http",),  # Sem and MCP see the same counts on set_terms' confirmation
     tags=TAGS,
 )
-async def course_preview_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> CourseTermsPreview:
-    return await service.preview_set_terms(ctx, inp)
+def course_preview_set_terms(ctx: SyncCtx, inp: CourseSetTermsInput) -> CourseTermsPreview:
+    return service.preview_set_terms(ctx, inp)
 
 
 @capability(
@@ -397,8 +397,8 @@ anything; to remove a term use academics.course.set_terms.""",
     tags=TAGS,
     agent_output_fields=("id", "code", "term_ids", "end_term_id"),
 )
-async def course_add_terms(ctx: Ctx, inp: CourseAddTermsInput) -> Course:
-    return await service.add_course_terms(ctx, inp.course_id, inp.term_ids)
+def course_add_terms(ctx: SyncCtx, inp: CourseAddTermsInput) -> Course:
+    return service.add_course_terms(ctx, inp.course_id, inp.term_ids)
 
 
 @capability(
@@ -417,8 +417,8 @@ academics.course.update with `planned_terms`.""",
     tags=TAGS,
     agent_output_fields=("id", "code", "term_ids", "end_term_id"),
 )
-async def course_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> Course:
-    return await service.set_course_terms(ctx, inp.course_id, inp.term_ids, inp.planned_terms)
+def course_set_terms(ctx: SyncCtx, inp: CourseSetTermsInput) -> Course:
+    return service.set_course_terms(ctx, inp.course_id, inp.term_ids, inp.planned_terms)
 
 
 @capability(
@@ -430,6 +430,6 @@ async def course_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> Course:
     preview=service.preview_course_delete,
     tags=TAGS,
 )
-async def course_delete(ctx: Ctx, inp: CourseRef) -> Deleted:
-    await service.delete_course(ctx, inp.course_id)
+def course_delete(ctx: SyncCtx, inp: CourseRef) -> Deleted:
+    service.delete_course(ctx, inp.course_id)
     return Deleted()

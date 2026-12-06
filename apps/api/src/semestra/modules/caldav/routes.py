@@ -110,7 +110,7 @@ async def setup_profile(code: str, ctx: Annotated[Ctx, Depends(get_anonymous_ctx
     if user is None:
         raise not_found()
     ctx.user = user
-    program = await academics.get_program_row(ctx, row.program_id)
+    program = await ctx.run(academics.get_program_row, row.program_id)
     body = connections.profile(ctx, row, password, user.email, program.name)
     return Response(
         body,
@@ -136,7 +136,7 @@ async def caldav(
         return _unauthorized(ctx, stale=stale)
     if _over_limit(connection.id):
         return Response(status_code=429, headers={"Retry-After": "600"})
-    program = await academics.get_program_row(ctx, connection.program_id)
+    program = await ctx.run(academics.get_program_row, connection.program_id)
     handler = _Handler(ctx, Store(ctx, program), request, f"{ROOT}{path}")
     try:
         response = await handler.handle()

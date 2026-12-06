@@ -46,7 +46,7 @@ async def _load_program(ctx: Ctx, program_id: str, term_id: str | None = None) -
     """The Program's courses with their results and assessments; with `term_id` only that term's
     courses, which is all a term's grades depend on (a year course's credits split by its own
     terms)."""
-    frame = await academics.load_frame(ctx, program_id)
+    frame = await ctx.run(academics.load_frame, program_id)
     courses = frame.courses if term_id is None else frame.courses_in(term_id)
     ids = [c.id for c in courses]
     results: dict[str, models.GradingCourseResult] = {}
@@ -123,7 +123,7 @@ def _course_grade_out(
 
 
 async def term_grades(ctx: Ctx, term_id: str, include_in_progress: bool | None) -> TermGrades:
-    term = await academics.get_term_row(ctx, term_id)
+    term = await ctx.run(academics.get_term_row, term_id)
     state = await _load_program(ctx, term.program_id, term_id)
     graded = _grade_all(state, await _counts_in_progress(ctx, term.program_id, include_in_progress))
     rule = state.attribution
@@ -149,7 +149,7 @@ async def term_grades(ctx: Ctx, term_id: str, include_in_progress: bool | None) 
 
 
 async def simulate_term(ctx: Ctx, inp: TermSimulateInput) -> TermGradeSimulation:
-    term = await academics.get_term_row(ctx, inp.term_id)
+    term = await ctx.run(academics.get_term_row, inp.term_id)
     state = await _load_program(ctx, term.program_id, inp.term_id)
     graded = _grade_all(
         state, await _counts_in_progress(ctx, term.program_id, inp.include_in_progress)

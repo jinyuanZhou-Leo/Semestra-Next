@@ -45,7 +45,7 @@ _DATE_FIELDS = {"term_id", *_WEEK_FIELDS}
 
 async def _sorted(ctx: Ctx, program_id: str, rows: Sequence[ScheduleSection]) -> list[Section]:
     """By term, then the Program's type order, then section code."""
-    terms = {t.id: i for i, t in enumerate(await academics.program_terms(ctx, program_id))}
+    terms = {t.id: i for i, t in enumerate(await ctx.run(academics.program_terms, program_id))}
     types = {t.code: t.position for t in await type_rows(ctx, program_id)}
     ordered = sorted(
         rows,
@@ -61,7 +61,7 @@ async def _sorted(ctx: Ctx, program_id: str, rows: Sequence[ScheduleSection]) ->
 
 
 async def list_sections(ctx: Ctx, course_id: str, term_id: str | None) -> list[Section]:
-    course = await academics.get_course_row(ctx, course_id)
+    course = await ctx.run(academics.get_course_row, course_id)
     q = select(ScheduleSection).where(
         ScheduleSection.user_id == ctx.user_id, ScheduleSection.course_id == course.id
     )
@@ -72,7 +72,7 @@ async def list_sections(ctx: Ctx, course_id: str, term_id: str | None) -> list[S
 
 async def list_term_sections(ctx: Ctx, term_id: str) -> list[Section]:
     """Every section of the term's courses (the term timetable)."""
-    term = await academics.get_term_row(ctx, term_id)
+    term = await ctx.run(academics.get_term_row, term_id)
     rows = (
         await ctx.db.scalars(
             select(ScheduleSection).where(
@@ -171,7 +171,7 @@ async def create_sections(
     ctx: Ctx, course_id: str, items: Sequence[NewSection]
 ) -> SectionCreateManyResult:
     """Sections with their times (see `SectionCreateManyInput`)."""
-    course = await academics.course_out(ctx, await academics.get_course_row(ctx, course_id))
+    course = await ctx.run(academics.course_out, await ctx.run(academics.get_course_row, course_id))
     types = {t.code for t in await type_rows(ctx, course.program_id)}
     rows = (
         await ctx.db.scalars(
@@ -381,7 +381,7 @@ async def update_section(ctx: Ctx, inp: SectionUpdateInput) -> Section:
 
 async def delete_section(ctx: Ctx, section_id: str) -> None:
     row = await section_row(ctx, section_id)
-    course = await academics.get_course_row(ctx, row.course_id)
+    course = await ctx.run(academics.get_course_row, row.course_id)
     await delete_sections(ctx, [row.id])
     await ctx.db.flush()
     await announce_sections(ctx, course, deleted=[row.id])

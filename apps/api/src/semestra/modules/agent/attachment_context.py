@@ -410,8 +410,8 @@ async def _frame(ctx: Ctx, att: AgentAttachment) -> tuple[str, list[TermDates]]:
     terms: list[Any] = []
     if program_id is not None:
         with contextlib.suppress(AppError):
-            tz = (await academics.get_program_row(ctx, program_id)).timezone
-            terms = await academics.program_terms(ctx, program_id)
+            tz = (await ctx.run(academics.get_program_row, program_id)).timezone
+            terms = await ctx.run(academics.program_terms, program_id)
     try:
         zone = str(ZoneInfo(tz)) if tz else "UTC"
     except ZoneInfoNotFoundError, ValueError:

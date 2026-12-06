@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from datetime import date
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.academics import rules
 from semestra.modules.academics.models import (
     AcademicsTerm,
@@ -21,9 +21,9 @@ from semestra.modules.academics.service.common import (
 from semestra.modules.settings import service as settings_service
 
 
-async def week_start(ctx: Ctx) -> rules.WeekStart:
+def week_start(ctx: SyncCtx) -> rules.WeekStart:
     """The user's first day of the week; 0 follows the language (zh: Monday, en: Sunday)."""
-    prefs = await ctx.run(settings_service.get_preferences)
+    prefs = settings_service.get_preferences(ctx)
     if prefs.week_start in (1, 7):
         return prefs.week_start  # pyright: ignore[reportReturnType]
     return 1 if (prefs.locale or ctx.locale).startswith("zh") else 7
@@ -59,13 +59,13 @@ def week_in(
     return rules.term_week_of(weeks, day)
 
 
-async def weeks_of(ctx: Ctx, term: AcademicsTerm) -> list[rules.Week]:
-    return term_weeks(term, await week_start(ctx))
+def weeks_of(ctx: SyncCtx, term: AcademicsTerm) -> list[rules.Week]:
+    return term_weeks(term, week_start(ctx))
 
 
-async def term_week_of(ctx: Ctx, term: AcademicsTerm, day: date) -> int | rules.BreakSpan | None:
+def term_week_of(ctx: SyncCtx, term: AcademicsTerm, day: date) -> int | rules.BreakSpan | None:
     """Week number of `day` in the term, for other modules such as the schedule (`week_in`)."""
-    return week_in(term, await weeks_of(ctx, term), day)
+    return week_in(term, weeks_of(ctx, term), day)
 
 
 def week_out(w: rules.Week) -> TermWeek:
@@ -77,10 +77,10 @@ def week_out(w: rules.Week) -> TermWeek:
     )
 
 
-async def calendar_info(ctx: Ctx, term_id: str) -> CalendarInfo:
-    term = await get_term_row(ctx, term_id)
-    program = await get_program_row(ctx, term.program_id)
-    start = await week_start(ctx)
+def calendar_info(ctx: SyncCtx, term_id: str) -> CalendarInfo:
+    term = get_term_row(ctx, term_id)
+    program = get_program_row(ctx, term.program_id)
+    start = week_start(ctx)
     weeks = rules.term_weeks(
         term.start_date, term.end_date, term_breaks(term), term.count_break_weeks, start
     )

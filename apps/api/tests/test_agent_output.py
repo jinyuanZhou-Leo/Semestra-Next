@@ -190,7 +190,7 @@ async def test_output_zone_prefers_what_the_call_names(
     toronto = await program("America/Toronto")
     async with system_ctx(app.state, user.id) as ctx:
         # One Program: it is the answer even when nothing names it.
-        assert await output_zone(ctx, _Ids(), _Ids()) == ZoneInfo("America/Toronto")
+        assert await ctx.run(output_zone, _Ids(), _Ids()) == ZoneInfo("America/Toronto")
     shanghai = await program("Asia/Shanghai")
     term = {"name": "Fall", "start_date": "2026-09-07", "end_date": "2026-12-18"}
     term_id = (await client.post(f"/programs/{shanghai}/terms", json=term)).json()["term"]["id"]
@@ -199,16 +199,20 @@ async def test_output_zone_prefers_what_the_call_names(
     async with system_ctx(app.state, user.id) as ctx:
         ctx.scope = ScopeRef(toronto)
         # The call's course beats the page the user is on.
-        assert await output_zone(ctx, _Ids(course_id=course), _Ids()) == ZoneInfo("Asia/Shanghai")
-        assert await output_zone(ctx, _Ids(program_id=shanghai), _Ids()) == ZoneInfo(
+        assert await ctx.run(output_zone, _Ids(course_id=course), _Ids()) == ZoneInfo(
+            "Asia/Shanghai"
+        )
+        assert await ctx.run(output_zone, _Ids(program_id=shanghai), _Ids()) == ZoneInfo(
             "Asia/Shanghai"
         )
         # A call by some other id: the conversation's Program.
-        assert await output_zone(ctx, _Ids(), _Ids(program_id=shanghai)) == ZoneInfo(
+        assert await ctx.run(output_zone, _Ids(), _Ids(program_id=shanghai)) == ZoneInfo(
             "America/Toronto"
         )
         ctx.scope = None
         # No scope (MCP): the Program the output names, else UTC with several Programs.
-        assert await output_zone(ctx, _Ids(), _Ids(course_id=course)) == ZoneInfo("Asia/Shanghai")
-        assert await output_zone(ctx, _Ids(), _Ids()) is None
-        assert await output_zone(ctx, _Ids(course_id="nope"), _Ids()) is None
+        assert await ctx.run(output_zone, _Ids(), _Ids(course_id=course)) == ZoneInfo(
+            "Asia/Shanghai"
+        )
+        assert await ctx.run(output_zone, _Ids(), _Ids()) is None
+        assert await ctx.run(output_zone, _Ids(course_id="nope"), _Ids()) is None

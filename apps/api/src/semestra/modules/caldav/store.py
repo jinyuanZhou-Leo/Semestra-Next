@@ -134,7 +134,7 @@ class Store:
 
     async def term_id(self) -> str | None:
         if not self._term_loaded:
-            terms = await academics.program_terms(self.ctx, self.program.id)
+            terms = await self.ctx.run(academics.program_terms, self.program.id)
             term = academic_rules.current_term(
                 terms, academics.program_today(self.ctx, self.program)
             )
@@ -494,7 +494,7 @@ class Store:
         term_id = await self.term_id()
         if not settings.smart_parsing or term_id is None:
             return None
-        courses = await academics.program_courses(self.ctx, self.program.id, term_id)
+        courses = await self.ctx.run(academics.program_courses, self.program.id, term_id)
         return course_for_title(title, courses)
 
 

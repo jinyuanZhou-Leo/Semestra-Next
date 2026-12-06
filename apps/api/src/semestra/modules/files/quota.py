@@ -77,11 +77,11 @@ async def usage_breakdown(ctx: Ctx) -> FilesUsageBreakdown:
             totals[0] += files
             totals[1] += size
     by_course: list[CourseUsage] = []
-    courses = await academics.courses_by_id(ctx, list(per_course))
+    courses = await ctx.run(academics.courses_by_id, list(per_course))
     for program_id in sorted({c.program_id for c in courses}):
-        program = await academics.get_program_row(ctx, program_id)
+        program = await ctx.run(academics.get_program_row, program_id)
         own = [c for c in courses if c.program_id == program_id]
-        for course in await academics.courses_out(ctx, program, own):
+        for course in await ctx.run(academics.courses_out, program, own):
             files, size = per_course[course.id]
             by_course.append(
                 CourseUsage(

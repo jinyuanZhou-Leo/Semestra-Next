@@ -711,7 +711,7 @@ async def _program_link_count(ctx: Ctx, program_id: str) -> int:
 
 
 async def get_binding(ctx: Ctx, program_id: str) -> ProgramBinding:
-    await academics.get_program_row(ctx, program_id)
+    await ctx.run(academics.get_program_row, program_id)
     row = await binding_row(ctx, program_id)
     connection = None
     if row is not None:
@@ -725,7 +725,7 @@ async def get_binding(ctx: Ctx, program_id: str) -> ProgramBinding:
 
 
 async def set_binding(ctx: Ctx, inp: BindingSetInput) -> ProgramBinding:
-    await academics.get_program_row(ctx, inp.program_id)
+    await ctx.run(academics.get_program_row, inp.program_id)
     await get_connection_row(ctx, inp.connection_id)
     row = await binding_row(ctx, inp.program_id)
     if row is not None and row.connection_id == inp.connection_id:
@@ -754,7 +754,7 @@ async def set_binding(ctx: Ctx, inp: BindingSetInput) -> ProgramBinding:
 
 
 async def clear_binding(ctx: Ctx, program_id: str) -> ProgramBinding:
-    await academics.get_program_row(ctx, program_id)
+    await ctx.run(academics.get_program_row, program_id)
     row = await binding_row(ctx, program_id)
     if row is not None:
         count = await _program_link_count(ctx, program_id)
@@ -829,22 +829,22 @@ async def program_links(ctx: Ctx, program_id: str) -> list[LmsCourseLink]:
 
 async def term_links(ctx: Ctx, term_id: str) -> list[LmsCourseLink]:
     """The links of a term's courses."""
-    term = await academics.get_term_row(ctx, term_id)
+    term = await ctx.run(academics.get_term_row, term_id)
     links = await program_links(ctx, term.program_id)
-    in_term = set(await academics.term_course_ids(ctx, term_id))
+    in_term = set(await ctx.run(academics.term_course_ids, term_id))
     return [li for li in links if li.course_id in in_term]
 
 
 async def link_list(ctx: Ctx, program_id: str, term_id: str | None = None) -> CourseLinkList:
-    await academics.get_program_row(ctx, program_id)
+    await ctx.run(academics.get_program_row, program_id)
     query = (
         select(LmsCourseLink, LmsConnection.provider)
         .join(LmsConnection, LmsConnection.id == LmsCourseLink.connection_id)
         .where(LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.program_id == program_id)
     )
     if term_id is not None:
-        await academics.get_term_row(ctx, term_id)
-        ids = await academics.term_course_ids(ctx, term_id)
+        await ctx.run(academics.get_term_row, term_id)
+        ids = await ctx.run(academics.term_course_ids, term_id)
         query = query.where(LmsCourseLink.course_id.in_(ids))
     rows = (await ctx.db.execute(query)).all()
     from semestra.modules.lms import sync_state  # imports this module
@@ -858,7 +858,7 @@ async def link_list(ctx: Ctx, program_id: str, term_id: str | None = None) -> Co
 async def external_courses(
     ctx: Ctx, program_id: str, *, include_past: bool, refresh: bool = False
 ) -> ExternalCourseList:
-    program = await academics.get_program_row(ctx, program_id)
+    program = await ctx.run(academics.get_program_row, program_id)
     b = await bound(ctx, await program_connection(ctx, program_id))
     require_feature(b, "courses")
     data, truncated = await cached(
@@ -872,10 +872,10 @@ async def external_courses(
     links = {link.external_course_id: link for link in await program_links(ctx, program_id)}
     titles: dict[str, str] = {}
     if links:
-        rows = await academics.courses_by_id(ctx, [li.course_id for li in links.values()])
+        rows = await ctx.run(academics.courses_by_id, [li.course_id for li in links.values()])
         titles = {
             c.id: c.alias or c.code or c.title
-            for c in await academics.courses_out(ctx, program, rows)
+            for c in await ctx.run(academics.courses_out, program, rows)
         }
     items = []
     for course in data:
@@ -913,7 +913,7 @@ async def link_row(ctx: Ctx, course_id: str) -> LmsCourseLink | None:
 
 
 async def require_link(ctx: Ctx, course_id: str) -> tuple[LmsCourseLink, Bound]:
-    await academics.get_course_row(ctx, course_id)
+    await ctx.run(academics.get_course_row, course_id)
     link = await link_row(ctx, course_id)
     if link is None:
         raise lms_error("lms.course_not_linked")
@@ -921,7 +921,7 @@ async def require_link(ctx: Ctx, course_id: str) -> tuple[LmsCourseLink, Bound]:
 
 
 async def link_state(ctx: Ctx, course_id: str) -> CourseLinkState:
-    course = await academics.get_course_row(ctx, course_id)
+    course = await ctx.run(academics.get_course_row, course_id)
     link = await link_row(ctx, course_id)
     binding = await binding_row(ctx, course.program_id)
     out = counts = None
@@ -961,7 +961,7 @@ async def create_link(
     sync_enabled: bool = True,
 ) -> LmsCourseLink:
     """Links a course through the Program's current connection; used by imports too."""
-    course = await academics.get_course_row(ctx, course_id)
+    course = await ctx.run(academics.get_course_row, course_id)
     taken = await ctx.db.scalar(
         select(LmsCourseLink).where(
             LmsCourseLink.program_id == course.program_id,
@@ -1013,7 +1013,7 @@ async def create_link(
 
 async def check_link(ctx: Ctx, inp: LinkSetInput) -> None:
     """Refuses replacing an existing link unless asked to (also before the agent's card)."""
-    await academics.get_course_row(ctx, inp.course_id)
+    await ctx.run(academics.get_course_row, inp.course_id)
     current = await link_row(ctx, inp.course_id)
     if (
         current is not None
@@ -1032,7 +1032,7 @@ async def check_link(ctx: Ctx, inp: LinkSetInput) -> None:
 
 async def set_link(ctx: Ctx, inp: LinkSetInput) -> CourseLinkState:
     await check_link(ctx, inp)
-    course = await academics.get_course_row(ctx, inp.course_id)
+    course = await ctx.run(academics.get_course_row, inp.course_id)
     connection = await program_connection(ctx, course.program_id)
     b = await bound(ctx, connection)
     external, _ = await call(

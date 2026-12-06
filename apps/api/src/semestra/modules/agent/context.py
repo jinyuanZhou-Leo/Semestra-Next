@@ -85,10 +85,10 @@ class WorkContext:
 async def _program(ctx: Ctx, scope: ScopeRef | None) -> AcademicsProgram | None:
     if scope is not None:
         try:
-            return await academics.get_program_row(ctx, scope.program_id)
+            return await ctx.run(academics.get_program_row, scope.program_id)
         except AppError:
             return None
-    return await academics.only_program_row(ctx)
+    return await ctx.run(academics.only_program_row)
 
 
 async def _scope_line(
@@ -102,7 +102,7 @@ async def _scope_line(
     parts = [f"Program {_quoted(program.name)} (program_id {program.id})"]
     if scope is not None and scope.term_id:
         try:
-            term = await academics.get_term_row(ctx, scope.term_id)
+            term = await ctx.run(academics.get_term_row, scope.term_id)
             # The current term's dates and breaks are on its own line below.
             about = "the current term" if current and term.id == current.id else _dates(term)
             parts.append(f"term {_quoted(term.name)} (term_id {term.id}, {about})")
@@ -117,7 +117,7 @@ async def _current_term(ctx: Ctx, program: AcademicsProgram | None) -> Academics
     if program is None:
         return None
     today = academics.program_today(ctx, program)
-    return rules.current_term(await academics.program_terms(ctx, program.id), today)
+    return rules.current_term(await ctx.run(academics.program_terms, program.id), today)
 
 
 async def _term_line(ctx: Ctx, program: AcademicsProgram | None, term: AcademicsTerm | None) -> str:
@@ -125,7 +125,7 @@ async def _term_line(ctx: Ctx, program: AcademicsProgram | None, term: Academics
         return "Current term: unknown."
     if term is None:
         return "The Program has no terms yet."
-    week = await academics.term_week_of(ctx, term, academics.program_today(ctx, program))
+    week = await ctx.run(academics.term_week_of, term, academics.program_today(ctx, program))
     if isinstance(week, rules.BreakSpan):
         when = f"during {week.name}"
     elif week is None:

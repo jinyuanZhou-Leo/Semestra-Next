@@ -697,7 +697,7 @@ async def _queue_first_calendar_reads(
 
 async def active_course_ids(ctx: Ctx) -> set[str]:
     """Courses the sync keeps up on its own: of a term not ended more than `RECENT` ago."""
-    return set(await academics.course_ids_active_since(ctx, (ctx.now - RECENT).date()))
+    return set(await ctx.run(academics.course_ids_active_since, (ctx.now - RECENT).date()))
 
 
 async def queue(
@@ -732,7 +732,7 @@ async def request_sync(
     `ON_OPEN` or the server's shortest interval (opening the app), or in the last `COOLDOWN`
     (`force`: the user asked). `stages`: a Refresh of one course's assignments or announcements,
     those stages only (after the course stage), whenever it last synced."""
-    await academics.get_program_row(ctx, program_id)  # owned, or not found
+    await ctx.run(academics.get_program_row, program_id)  # owned, or not found
     if stages is not None:
         links = [
             li

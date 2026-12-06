@@ -52,18 +52,20 @@ async def _check_target(
     if target.kind == "term" and target.term_id is None:
         # The Program's current term, as the app shows it ("Week 5" is read against it).
         today = academics.program_today(ctx, program)
-        term = academics_rules.current_term(await academics.program_terms(ctx, program_id), today)
+        term = academics_rules.current_term(
+            await ctx.run(academics.program_terms, program_id), today
+        )
         if term is None:
             raise AppError("common.validation", 422, errors=[{"loc": ["target", "term_id"]}])
         target = target.model_copy(update={"term_id": term.id})
     if target.kind == "course" and target.course_id is None:
         raise AppError("common.validation", 422, errors=[{"loc": ["target", "course_id"]}])
     if target.term_id is not None:
-        term = await academics.get_term_row(ctx, target.term_id)
+        term = await ctx.run(academics.get_term_row, target.term_id)
         if term.program_id != program_id:
             raise not_found("term", target.term_id)
     if target.course_id is not None:
-        course = await academics.get_course_row(ctx, target.course_id)
+        course = await ctx.run(academics.get_course_row, target.course_id)
         if course.program_id != program_id:
             raise not_found("course", target.course_id)
         if target.term_id is None:
@@ -77,8 +79,8 @@ async def _course_term(ctx: Ctx, program: AcademicsProgram, course: AcademicsCou
     """The term a course import reads its dates against ("Week 5", "Oct 3"): the course's term
     that has not ended yet (a full-year course's current or next one), else its last."""
     terms = [
-        await academics.get_term_row(ctx, t)
-        for t in (await academics.course_out(ctx, course)).term_ids
+        await ctx.run(academics.get_term_row, t)
+        for t in (await ctx.run(academics.course_out, course)).term_ids
     ]
     today = academics.program_today(ctx, program)
     return next((t.id for t in terms if t.end_date >= today), terms[-1].id if terms else None)
@@ -125,7 +127,7 @@ async def create_session(
 ) -> ImportSessionDetail:
     """`module_meta`: what the calling module (M09) keeps with the session for its commit hook;
     only code calling this function can set it, never a capability's input."""
-    program = await academics.get_program_row(ctx, inp.program_id)
+    program = await ctx.run(academics.get_program_row, inp.program_id)
     target = await _check_target(ctx, program, inp.target)
     kind = inp.source_kind
     about = SOURCES[kind]
@@ -225,11 +227,11 @@ async def retry(ctx: Ctx, session_id: str) -> ImportSessionDetail:
 
 
 async def _ics_items(ctx: Ctx, row: ImportsSession, uploads: Sequence[ImportsUpload]) -> None:
-    program = await academics.get_program_row(ctx, row.program_id)
+    program = await ctx.run(academics.get_program_row, row.program_id)
     context = await build_context(ctx, row)
     program_terms = {
         t.id: await term_dates_of(ctx, t)
-        for t in await academics.program_terms(ctx, row.program_id)
+        for t in await ctx.run(academics.program_terms, row.program_id)
     }
     terms = build.ics_terms(context, program_terms)
     if not terms:

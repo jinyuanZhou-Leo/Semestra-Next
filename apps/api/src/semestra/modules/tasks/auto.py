@@ -89,8 +89,8 @@ async def sync(ctx: Ctx, assessment_ids: Sequence[str]) -> None:
     assessments = await grading.find_assessment_rows(ctx, ids)
     courses = {
         c.id: c
-        for c in await academics.courses_by_id(
-            ctx, list({a.course_id for a in assessments.values()})
+        for c in await ctx.run(
+            academics.courses_by_id, list({a.course_id for a in assessments.values()})
         )
     }
     infos = {
@@ -107,7 +107,7 @@ async def sync(ctx: Ctx, assessment_ids: Sequence[str]) -> None:
     same_source = await _same_source(ctx, list(infos.values()))
     lookups: dict[str, _Program] = {}
     for program_id in {i.program_id for i in infos.values() if i.due_date is not None}:
-        program = await academics.get_program_row(ctx, program_id)
+        program = await ctx.run(academics.get_program_row, program_id)
         course_ids = [i.course_id for i in infos.values() if i.program_id == program_id]
         lookups[program_id] = _Program(
             program,

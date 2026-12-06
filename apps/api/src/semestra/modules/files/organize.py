@@ -104,7 +104,7 @@ async def _failed(ctx: Ctx, payload: OrganizeInput, job: CoreJob) -> None:
     # transaction.
 
     async def tell(own: Ctx) -> None:
-        for course in await academics.courses_by_id(own, [payload.course_id]):
+        for course in await own.run(academics.courses_by_id, [payload.course_id]):
             await _updated(own, payload.course_id, course.program_id, user_id=job.user_id)
 
     await run_as_system(ctx.state, job.user_id, tell)
@@ -116,7 +116,7 @@ async def _failed(ctx: Ctx, payload: OrganizeInput, job: CoreJob) -> None:
     KIND, stages=[("reading", 1), ("sorting", 3)], max_attempts=1, listed=False, on_failure=_failed
 )
 async def plan(ctx: JobCtx, payload: OrganizeInput) -> OrganizeDone:
-    course = await academics.get_course_row(ctx, payload.course_id)
+    course = await ctx.run(academics.get_course_row, payload.course_id)
     rows = list(
         await ctx.db.scalars(
             select(FilesItem).where(
@@ -264,7 +264,7 @@ async def _live_moves(
 
 async def start(ctx: Ctx, course_id: str) -> JobOut:
     """Queues working out the course's plan, replacing one not yet applied."""
-    course = await academics.get_course_row(ctx, course_id)
+    course = await ctx.run(academics.get_course_row, course_id)
     job = await ctx.run(
         enqueue, KIND, OrganizeInput(course_id=course_id), dedupe_key=f"{KIND}:{course_id}"
     )
@@ -299,7 +299,7 @@ async def _wait(ctx: Ctx, course_id: str, seconds: int) -> None:
 
 
 async def state(ctx: Ctx, course_id: str, wait_seconds: int = 0) -> OrganizeState:
-    await academics.get_course_row(ctx, course_id)
+    await ctx.run(academics.get_course_row, course_id)
     if wait_seconds:
         await _wait(ctx, course_id, wait_seconds)
     saved = await _plan_row(ctx, course_id)
@@ -315,7 +315,7 @@ async def state(ctx: Ctx, course_id: str, wait_seconds: int = 0) -> OrganizeStat
 
 
 async def pending(ctx: Ctx, program_id: str) -> PendingOrganizeList:
-    await academics.get_program_row(ctx, program_id)
+    await ctx.run(academics.get_program_row, program_id)
     saved = list(
         await ctx.db.scalars(
             select(FilesOrganizePlan).where(FilesOrganizePlan.user_id == ctx.user_id)
@@ -323,7 +323,7 @@ async def pending(ctx: Ctx, program_id: str) -> PendingOrganizeList:
     )
     courses = {
         c.id
-        for c in await academics.courses_by_id(ctx, [s.course_id for s in saved])
+        for c in await ctx.run(academics.courses_by_id, [s.course_id for s in saved])
         if c.program_id == program_id
     }
     reading = [s for s in saved if s.course_id in courses and s.moves is None]
@@ -350,7 +350,7 @@ async def pending(ctx: Ctx, program_id: str) -> PendingOrganizeList:
 async def preview_start(ctx: Ctx, inp: OrganizeInput) -> dict[str, Any]:
     """The assistant's confirmation card: a plan still waiting for the user's review is
     replaced, so the card names its files."""
-    course = await academics.get_course_row(ctx, inp.course_id)
+    course = await ctx.run(academics.get_course_row, inp.course_id)
     saved = await _plan_row(ctx, course.id)
     changes: list[dict[str, Any]] = []
     if saved is not None and saved.moves is not None:
@@ -374,7 +374,7 @@ async def preview_start(ctx: Ctx, inp: OrganizeInput) -> dict[str, Any]:
 async def preview_apply(ctx: Ctx, inp: OrganizeApplyInput) -> dict[str, Any]:
     """The assistant's confirmation card (M12 §3.5): each folder with the files going in it,
     as `apply` would move them."""
-    course = await academics.get_course_row(ctx, inp.course_id)
+    course = await ctx.run(academics.get_course_row, inp.course_id)
     saved = await _plan_row(ctx, course.id)
     kept = set(inp.item_ids)
     by_folder: dict[str, list[str]] = defaultdict(list)
@@ -398,7 +398,7 @@ async def preview_apply(ctx: Ctx, inp: OrganizeApplyInput) -> dict[str, Any]:
 async def apply(ctx: Ctx, course_id: str, item_ids: list[str]) -> OrganizeApplied:
     """Moves the plan's files the user kept into their folders, making the ones still to make;
     the plan is done with."""
-    course = await academics.get_course_row(ctx, course_id)
+    course = await ctx.run(academics.get_course_row, course_id)
     saved = await _plan_row(ctx, course.id)
     kept = set(item_ids)
     live = await _live_moves(ctx, course.id, saved) if saved and saved.moves is not None else []
@@ -421,7 +421,7 @@ async def apply(ctx: Ctx, course_id: str, item_ids: list[str]) -> OrganizeApplie
 
 
 async def discard(ctx: Ctx, course_id: str) -> None:
-    course = await academics.get_course_row(ctx, course_id)
+    course = await ctx.run(academics.get_course_row, course_id)
     await _drop_plan(ctx, course.id, course.program_id)
 
 

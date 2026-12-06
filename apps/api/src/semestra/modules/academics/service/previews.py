@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.academics.models import (
     AcademicsCourse,
 )
@@ -37,12 +37,12 @@ def _course_names(rows: Sequence[AcademicsCourse]) -> list[str]:
     return [r.code or r.title for r in sorted(rows, key=lambda r: (r.code or r.title).lower())]
 
 
-async def preview_program_delete(ctx: Ctx, inp: ProgramRef) -> dict[str, Any]:
-    program = await get_program_row(ctx, inp.program_id)
-    terms = [t.name for t in await program_terms(ctx, program.id)]
+def preview_program_delete(ctx: SyncCtx, inp: ProgramRef) -> dict[str, Any]:
+    program = get_program_row(ctx, inp.program_id)
+    terms = [t.name for t in program_terms(ctx, program.id)]
     courses = _course_names(
         list(
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(AcademicsCourse).where(
                     AcademicsCourse.user_id == ctx.user_id,
                     AcademicsCourse.program_id == program.id,
@@ -58,31 +58,31 @@ async def preview_program_delete(ctx: Ctx, inp: ProgramRef) -> dict[str, Any]:
     return {"target": program.name, "changes": changes}
 
 
-async def preview_term_delete(ctx: Ctx, inp: TermRef) -> dict[str, Any]:
+def preview_term_delete(ctx: SyncCtx, inp: TermRef) -> dict[str, Any]:
     """Which courses go with the term, which stay because they have other terms (the same split
     as `academics.term.preview_delete` and the delete itself), and what those lose with it."""
-    term = await get_term_row(ctx, inp.term_id)
-    program = await get_program_row(ctx, term.program_id)
-    only, kept = await term_course_split(ctx, term)
+    term = get_term_row(ctx, inp.term_id)
+    program = get_program_row(ctx, term.program_id)
+    only, kept = term_course_split(ctx, term)
     changes: list[dict[str, Any]] = []
-    if deleted := _course_names(await courses_by_id(ctx, only)):
+    if deleted := _course_names(courses_by_id(ctx, only)):
         changes.append(
             {"field": "courses", "before": deleted[:_SHOWN], "after": None, "count": len(deleted)}
         )
-    if staying := _course_names(await courses_by_id(ctx, kept)):
+    if staying := _course_names(courses_by_id(ctx, kept)):
         changes.append({"field": "kept_courses", "after": staying[:_SHOWN], "count": len(staying)})
-    if usage := await kept_courses_usage(ctx, term, kept):
+    if usage := kept_courses_usage(ctx, term, kept):
         changes.append({"field": "term_usage", "after": [u.model_dump() for u in usage]})
     return {"target": f"{term.name} · {program.name}", "changes": changes}
 
 
-async def preview_course_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> dict[str, Any]:
+def preview_course_set_terms(ctx: SyncCtx, inp: CourseSetTermsInput) -> dict[str, Any]:
     """The course's terms before → after, by name and in the Program's order, and what leaving
     terms deletes (the same counts as `preview_set_terms`)."""
-    course = await get_course_row(ctx, inp.course_id)
-    terms = await program_terms(ctx, course.program_id)
-    current = (await course_links(ctx, [course.id])).get(course.id, set())
-    preview = await preview_set_terms(ctx, inp)
+    course = get_course_row(ctx, inp.course_id)
+    terms = program_terms(ctx, course.program_id)
+    current = (course_links(ctx, [course.id])).get(course.id, set())
+    preview = preview_set_terms(ctx, inp)
     changes: list[dict[str, Any]] = [
         {
             "field": "terms",
@@ -101,28 +101,28 @@ async def preview_course_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> dict[s
     return {"target": course.code or course.title, "changes": changes}
 
 
-async def preview_set_terms(ctx: Ctx, inp: CourseSetTermsInput) -> CourseTermsPreview:
+def preview_set_terms(ctx: SyncCtx, inp: CourseSetTermsInput) -> CourseTermsPreview:
     """What `set_course_terms` would delete: only a change that leaves a term deletes, and then
     everything of the course outside the terms it keeps (`academics.course.terms_removing`)."""
-    course = await get_course_row(ctx, inp.course_id)
-    current = (await course_links(ctx, [course.id])).get(course.id, set())
-    order = [t.id for t in await program_terms(ctx, course.program_id)]
+    course = get_course_row(ctx, inp.course_id)
+    current = (course_links(ctx, [course.id])).get(course.id, set())
+    order = [t.id for t in program_terms(ctx, course.program_id)]
     wanted = set(inp.term_ids)
     removed = [t for t in order if t in current - wanted]
     kept = [t for t in order if t in wanted]
-    deleted = await term_usage(ctx, course.id, kept) if removed else []
+    deleted = term_usage(ctx, course.id, kept) if removed else []
     return CourseTermsPreview(removed_term_ids=removed, deleted=deleted)
 
 
-async def preview_course_add_terms(ctx: Ctx, inp: CourseAddTermsInput) -> dict[str, Any]:
+def preview_course_add_terms(ctx: SyncCtx, inp: CourseAddTermsInput) -> dict[str, Any]:
     """The course's terms before → after; adding deletes nothing."""
-    current = (await course_links(ctx, [inp.course_id])).get(inp.course_id, set())
+    current = (course_links(ctx, [inp.course_id])).get(inp.course_id, set())
     wanted = CourseSetTermsInput(course_id=inp.course_id, term_ids=[*current, *inp.term_ids])
-    return await preview_course_set_terms(ctx, wanted)
+    return preview_course_set_terms(ctx, wanted)
 
 
-async def preview_course_delete(ctx: Ctx, inp: CourseRef) -> dict[str, Any]:
-    course = await get_course_row(ctx, inp.course_id)
+def preview_course_delete(ctx: SyncCtx, inp: CourseRef) -> dict[str, Any]:
+    course = get_course_row(ctx, inp.course_id)
     return {
         "target": f"{course.code} {course.title}" if course.code else course.title,
         "changes": [],

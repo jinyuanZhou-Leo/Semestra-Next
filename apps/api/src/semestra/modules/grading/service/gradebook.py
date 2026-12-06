@@ -197,7 +197,7 @@ async def _load_course(ctx: Ctx, course_id: str) -> _CourseState:
     row, program = await course_and_program(ctx, course_id)
     result = await ensure_course_setup(ctx, row.id, program.id)
     scale_row = await get_scale_row(ctx, program.id)
-    course, terms = await academics.course_with_terms(ctx, row)
+    course, terms = await ctx.run(academics.course_with_terms, row)
     return _CourseState(
         course=course,
         terms=terms,

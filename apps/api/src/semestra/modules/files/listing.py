@@ -18,7 +18,7 @@ from semestra.modules.files.schemas import (
 
 
 async def list_files(ctx: Ctx, inp: FilesItemListInput) -> FilesItemList:
-    await academics.get_course_row(ctx, inp.course_id)
+    await ctx.run(academics.get_course_row, inp.course_id)
     all_folders = await folders.course_folders(ctx, inp.course_id)
     if inp.folder_id is not None and inp.folder_id not in {f.id for f in all_folders}:
         raise not_found()
@@ -58,8 +58,8 @@ async def list_files(ctx: Ctx, inp: FilesItemListInput) -> FilesItemList:
 
 
 async def pinned(ctx: Ctx, program_id: str) -> list[ItemOut]:
-    await academics.get_program_row(ctx, program_id)
-    course_ids = [c.id for c in await academics.program_courses(ctx, program_id)]
+    await ctx.run(academics.get_program_row, program_id)
+    course_ids = [c.id for c in await ctx.run(academics.program_courses, program_id)]
     if not course_ids:
         return []
     rows = (
@@ -77,8 +77,8 @@ async def pinned(ctx: Ctx, program_id: str) -> list[ItemOut]:
 
 
 async def search_names(ctx: Ctx, inp: FileSearchInput) -> list[FileMatch]:
-    await academics.get_program_row(ctx, inp.program_id)
-    course_ids = [c.id for c in await academics.program_courses(ctx, inp.program_id)]
+    await ctx.run(academics.get_program_row, inp.program_id)
+    course_ids = [c.id for c in await ctx.run(academics.program_courses, inp.program_id)]
     if not course_ids:
         return []
     stmt = select(

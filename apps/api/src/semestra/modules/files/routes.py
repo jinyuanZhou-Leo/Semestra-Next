@@ -213,7 +213,7 @@ async def prepare_download(
     `files.download_unavailable`. Otherwise the answer is an id to fetch the archive with, once,
     within a minute (`GET /file-downloads/{download_id}`), which goes on from the file opened
     here, so no file is opened twice."""
-    course = await academics.get_course_row(ctx, course_id)
+    course = await ctx.run(academics.get_course_row, course_id)
     picked = await entries.download_entries(ctx, course_id, body.item_ids, body.folder_ids)
     if not picked:
         raise not_found()

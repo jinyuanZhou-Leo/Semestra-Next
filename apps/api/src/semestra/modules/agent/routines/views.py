@@ -23,7 +23,7 @@ async def get_row(ctx: Ctx, routine_id: str) -> AgentRoutine:
 async def zone_of(ctx: Ctx, program_id: str) -> ZoneInfo:
     from semestra.modules.academics import service as academics
 
-    return ZoneInfo((await academics.get_program_row(ctx, program_id)).timezone)
+    return ZoneInfo((await ctx.run(academics.get_program_row, program_id)).timezone)
 
 
 def schedule_of(row: AgentRoutine) -> Schedule | None:
