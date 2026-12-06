@@ -303,7 +303,13 @@ async def db_thread[*A, R](state: State, fn: Callable[[*A], R], /, *args: *A) ->
     a lock that the calling task holds; the pool never makes a thread wait for a connection
     (`core/db.py`). Not abandoned when cancelled: a transaction is never left half done. Code
     with a ctx uses `Ctx.run`, code with a bare session `session_thread`; this is for work that
-    opens its own."""
+    opens its own. Refuses a session (as an argument or the owner of a bound `fn`): only
+    `session_thread` can tell whether it has written, so a session here would wait behind
+    writers waiting for its own lock under load (`DbThreads`)."""
+    if isinstance(getattr(fn, "__self__", None), Session) or any(
+        isinstance(arg, Session) for arg in args
+    ):
+        raise TypeError("db_thread got a session: use session_thread (or Ctx.run) for it")
     threads: DbThreads = state.db_threads
     return await anyio.to_thread.run_sync(fn, *args, limiter=threads.limiter())
 
