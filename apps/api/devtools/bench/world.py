@@ -60,6 +60,7 @@ class World:
     app: FastAPI
     origin: str
     canvas: str  # the fake Canvas's address
+    ai: str  # the fake model server's address (without /v1)
     scenario: str
     data: Path
     cookies: dict[str, str]
@@ -252,7 +253,7 @@ async def build(scenario: str, keep: bool) -> AsyncIterator[World]:
                 "other_course": current[-1],
                 **extra,
             }
-            world = World(app, origin, canvas, scenario, data, cookies, ids, notes=notes)
+            world = World(app, origin, canvas, ai, scenario, data, cookies, ids, notes=notes)
             app.state.now = world.clock
             world.seconds = time.monotonic() - started
             print(f"Seeded in {world.seconds:.0f} s ({data}).", flush=True)

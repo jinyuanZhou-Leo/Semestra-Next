@@ -25,9 +25,10 @@ uv run python -m devtools fake faults clear
 uv run python -m devtools fake changes '{"op": "change_due", "assignment": 1048, "due_in_days": 3}'
 uv run python -m devtools fake requests        # 按接口统计请求次数，找重复读取
 uv run python -m devtools fake --server ai faults '{"kind": "payment"}'
+uv run python -m devtools fake --server ai clock '{"advance": 600}'   # 让假模型的提示缓存“过去”一段时间
 ```
 
-故障有 `rate_limit`（429；加 `"style": "403"` 则是 Canvas 自己的 403 限流）、`unauthorized`、`payment`、`server_error`、`slow` 和 `drop`（回答中途断开）。改动模拟老师的操作：`add_assignment`、`change_due`、`delete_assignment`、`grade`、`announce`、`add_file`、`replace_file`、`delete_file`；`fake state` 列出课程 id。`uv run python -m devtools --help` 列出全部命令，其中 `seed` 可以单独给任何正在运行的实例建演示账户。Bombadil 也用同一份 seed。
+故障有 `rate_limit`（429；加 `"style": "403"` 则是 Canvas 自己的 403 限流）、`unauthorized`、`payment`、`server_error`、`slow` 和 `drop`（回答中途断开）。改动模拟老师的操作：`add_assignment`、`change_due`、`delete_assignment`、`grade`、`announce`、`add_file`、`replace_file`、`delete_file`；`fake state` 列出课程 id。假模型还模拟了服务商的前缀缓存（和 OpenAI 的自动缓存一样）：`usage.prompt_tokens_details.cached_tokens` 是请求与同一 `prompt_cache_key` 下更早请求的最长公共前缀（先工具、再消息），按 128 token 一块、至少 1024 token 才算（每 4 个字符一个 token）；条目在最后一次使用 5 分钟后失效（`prompt_cache_retention: "24h"` 则为 24 小时）。`fake --server ai clock '{"advance": 秒数}'` 把它的时钟拨快，用来模拟两轮对话之间的间隔；`fake --server ai reset` 清空缓存。`uv run python -m devtools --help` 列出全部命令，其中 `seed` 可以单独给任何正在运行的实例建演示账户。Bombadil 也用同一份 seed。
 
 这些工具在 `apps/api/devtools/`，不在应用的包里，所以不会进 Docker 镜像。`tests/test_fake_canvas.py` 用 Canvas provider 的契约测试检查假 Canvas，避免它和 provider 读取的内容脱节；`tests/test_fake_ai.py` 经 M06 和 Sem 调用假模型，让它跟上二者的提示与 schema。假 Canvas 的文件下载跳转回同一个服务器，而真实 Canvas 会跳转到另一个域名上的文件存储，这一跳没有覆盖，文件下载要用真实 Canvas 验证。
 
@@ -73,7 +74,7 @@ pnpm bench:api --compare apps/api/data/bench/<旧结果>.json
 - **写操作**：勾选待办、批量建 20 个考核、批量建 40 个事件、上传 5 个 PDF、提交一次 Canvas 作业导入；每次之后把写入的内容删掉，下一次从同样的状态开始。
 - **后台**：一轮 LMS 同步（平台无变化，以及老师改了 4 处），日历订阅链接的轮询（200 和 304），CalDAV 的 PROPFIND 与一次完整的设备同步，以及空闲时 job worker 的 CPU（`--idle` 秒，`0` 跳过）。
 
-`--only pages,writes,background` 只跑其中几组，`--keep` 保留数据目录。结果是 JSON，默认存到 `apps/api/data/bench/`（不提交，仓库是公开的）。优化后台性能的 PR 先在改动前跑一次存下结果，改完用 `--compare` 对比，贴出前后对比和倍数；两次要在同一台机器、同一个场景上跑，期间不要跑别的重活。它不进 CI，pytest 也不收集它。
+`--only cache` 不跑这些，而是测 Sem 的提示缓存命中率：几段脚本化的对话（单轮；间隔 2 分钟的 5 轮；间隔 10、30、90 分钟的 3 轮；一轮用 `search_tools` 找工具）走真实的助手回合，打到假模型的前缀缓存上，每轮之间同时拨快应用和假模型的时钟，按场景输出请求数、输入 token、缓存 token 与命中率；改动前后各跑一次比较。`--only pages,writes,background` 只跑其中几组，`--keep` 保留数据目录。结果是 JSON，默认存到 `apps/api/data/bench/`（不提交，仓库是公开的）。优化后台性能的 PR 先在改动前跑一次存下结果，改完用 `--compare` 对比，贴出前后对比和倍数；两次要在同一台机器、同一个场景上跑，期间不要跑别的重活。它不进 CI，pytest 也不收集它。
 
 ## 推送前检查
 

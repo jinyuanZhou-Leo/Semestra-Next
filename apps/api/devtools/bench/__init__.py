@@ -9,6 +9,8 @@ times, then `--runs` times; the tables show p50 and p95 and the SQL statements a
 subscribers that run after the response are shown apart, as "after"). Results go to
 `apps/api/data/bench/` (not committed) as JSON; `--compare` prints before → after with the speed-up.
 Not part of CI or of pytest. The cases are in `cases.py`.
+
+    pnpm bench:api --only cache   Sem's prompt-cache hit rate on scripted conversations (`cache.py`)
 """
 
 import asyncio
@@ -77,6 +79,10 @@ async def _run(args: Any) -> dict[str, Any]:
     from devtools.bench.world import build
 
     groups = set(args.only.split(",")) if args.only else set(GROUPS)
+    if groups == {"cache"}:
+        from devtools.bench.cache import measure
+
+        return await measure(args)
     async with build(args.scenario, args.keep) as world:
         d = Driver(world.app, world.origin, world.cookies)
         runs, warmup = args.runs, args.warmup
@@ -132,6 +138,8 @@ def run(args: Any) -> None:
 
     old = json.loads(Path(args.compare).read_text()) if args.compare else None
     result = asyncio.run(_run(args))
+    if "cases" not in result:  # the cache run has its own report
+        return
     print_result(result)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     out = Path(args.out) if args.out else OUT_DIR / f"{stamp}-{args.scenario}.json"
