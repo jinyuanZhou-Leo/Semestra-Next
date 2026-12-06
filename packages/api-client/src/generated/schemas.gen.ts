@@ -17394,6 +17394,32 @@ export const PresetOutSchema = {
     title: 'PresetOut'
 } as const;
 
+export const ProcessingFailureSchema = {
+    properties: {
+        job_id: {
+            type: 'string',
+            title: 'Job Id'
+        },
+        status: {
+            type: 'string',
+            title: 'Status',
+            description: '`failed` or `cancelled` (stopped)'
+        },
+        in_round: {
+            type: 'boolean',
+            title: 'In Round',
+            description: 'Part of the current round (else an earlier failure)'
+        }
+    },
+    type: 'object',
+    required: [
+        'job_id',
+        'status',
+        'in_round'
+    ],
+    title: 'ProcessingFailure'
+} as const;
+
 export const ProcessingFileSchema = {
     properties: {
         job: {
@@ -17511,6 +17537,69 @@ export const ProcessingListSchema = {
         'since'
     ],
     title: 'ProcessingList'
+} as const;
+
+export const ProcessingSummarySchema = {
+    properties: {
+        active: {
+            type: 'integer',
+            title: 'Active',
+            description: 'Files running or queued, all of them'
+        },
+        done: {
+            type: 'integer',
+            title: 'Done',
+            description: 'Files of the current round that ended'
+        },
+        succeeded: {
+            type: 'integer',
+            title: 'Succeeded',
+            description: 'Files of the current round that were read'
+        },
+        own_active: {
+            type: 'boolean',
+            title: 'Own Active',
+            description: 'A running or queued file is one the user added'
+        },
+        waiting: {
+            type: 'boolean',
+            title: 'Waiting',
+            description: 'Every running or queued file is waiting (queued, or held)'
+        },
+        failures: {
+            items: {
+                $ref: '#/components/schemas/ProcessingFailure'
+            },
+            type: 'array',
+            title: 'Failures',
+            description: 'The failed or stopped files the panel lists, as in `ProcessingList`'
+        },
+        last_end: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Last End',
+            description: 'When the last file ended'
+        }
+    },
+    type: 'object',
+    required: [
+        'active',
+        'done',
+        'succeeded',
+        'own_active',
+        'waiting',
+        'failures',
+        'last_end'
+    ],
+    title: 'ProcessingSummary',
+    description: 'What the status line needs of `ProcessingList`, without the files (the panel reads the\nlist when it opens).'
 } as const;
 
 export const ProfileUpdateInputBodySchema = {

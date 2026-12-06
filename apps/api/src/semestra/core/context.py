@@ -181,11 +181,16 @@ class Ctx(_BaseCtx):
         return await db_thread(self.state, call)
 
     async def commit(self) -> None:
-        """Commits this ctx's transaction (in a database thread)."""
+        """Commits this ctx's transaction (in a database thread). Nothing to do when none is
+        open, as after a read that `run` already ended (`end_read`)."""
+        if session_idle(self.db):
+            return
         await db_thread(self.state, self.db.commit)
 
     async def rollback(self) -> None:
-        """Rolls this ctx's transaction back (in a database thread)."""
+        """Rolls this ctx's transaction back (in a database thread), when one is open."""
+        if session_idle(self.db):
+            return
         await db_thread(self.state, self.db.rollback)
 
     async def close(self) -> None:
@@ -213,6 +218,14 @@ def end_read(db: Session) -> None:
     db.commit()
 
 
+def session_idle(db: Session) -> bool:
+    """`db` has no transaction open: it holds no connection and nothing waits to be flushed
+    (adding an object begins one), so committing, rolling back or closing it is bookkeeping
+    with no database work, which needs no trip to a database thread. Most requests only read,
+    and `end_read` has ended their transaction by the time they commit and close."""
+    return not db.in_transaction()
+
+
 async def db_thread[*A, R](state: State, fn: Callable[[*A], R], /, *args: *A) -> R:
     """Runs `fn(*args)` in a worker thread, where database code runs (M00 §3.4): never on the
     event loop. At most `DB_THREADS` at once (`app.state.db_threads`); the pool never makes a
@@ -235,7 +248,11 @@ async def own_session[*A, R](state: State, fn: Callable[[Session, *A], R], /, *a
 
 async def close_session(state: State, session: Session) -> None:
     """Closes a session of its own (giving its connection back, rolling back what was not
-    committed), in a database thread, even when the caller is being cancelled."""
+    committed), in a database thread, even when the caller is being cancelled. An idle
+    session (`session_idle`) holds no connection: closing it is done in place."""
+    if session_idle(session):
+        session.close()
+        return
     with anyio.CancelScope(shield=True):
         await db_thread(state, session.close)
 

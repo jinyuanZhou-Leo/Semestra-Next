@@ -69,6 +69,37 @@ async def test_lists_each_file_once_and_keeps_failures_until_read_again(fx: Fx, 
     assert [row["job"]["status"] for row in mine] == ["pending"]
 
 
+async def test_the_summary_counts_what_the_list_lists(fx: Fx, clock: Clock):
+    # The status line reads the summary; the panel reads the list: they must agree.
+    async def both() -> tuple[dict, dict]:
+        listed = await fx.call("GET", "/me/files/processing")
+        return listed, await fx.call("GET", "/me/files/processing/summary")
+
+    broken = await fx.upload("broken.pdf", b"%PDF-1.4 not really")
+    await fx.run_jobs()
+    clock.advance(hours=1)
+    await fx.upload("notes.docx", make_docx([("Normal", "Recursion basics")]))
+    listed, summary = await both()
+    assert (summary["active"], summary["done"], summary["succeeded"]) == (1, 0, 0)
+    assert summary["own_active"]
+    assert summary["waiting"]
+    failed = [r["job"] for r in listed["files"] if r["job"]["status"] == "failed"]
+    assert [(f["job_id"], f["in_round"]) for f in summary["failures"]] == [
+        (job["id"], False) for job in failed
+    ]
+    assert [r["item_id"] for r in listed["files"] if r["job"]["status"] == "failed"] == [
+        broken["id"]
+    ]
+
+    await fx.run_jobs()
+    listed, summary = await both()
+    assert (summary["active"], summary["done"], summary["succeeded"]) == (0, 1, 1)
+    assert not summary["own_active"]
+    assert not summary["waiting"]
+    ended = [r["job"]["finished_at"] for r in listed["files"] if r["job"]["finished_at"]]
+    assert summary["last_end"] == max(ended)
+
+
 async def test_files_stopped_together_can_be_read_again_together(fx: Fx):
     first = await fx.upload("notes.docx", make_docx([("Normal", "Recursion basics")]))
     second = await fx.upload("lab.docx", make_docx([("Normal", "Flip-flops")]))

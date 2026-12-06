@@ -247,6 +247,9 @@ async def test_exceptions_cancel_and_move(api: Api):
     # A class moved out of the range disappears from it.
     outside = classes(await api.calendar(program_id, "2026-03-02", "2026-03-04"))
     assert outside == []
+    # And appears in a range that holds only its new day.
+    inside = classes(await api.calendar(program_id, "2026-03-05", "2026-03-07"))
+    assert [o["start_at"] for o in inside] == ["2026-03-06T19:00:00Z"]
     # The last class can move past the end of its term and still shows up on its new date.
     await api.call(
         "PUT",

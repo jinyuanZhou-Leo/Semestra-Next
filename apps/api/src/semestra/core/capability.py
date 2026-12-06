@@ -11,7 +11,10 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, Protocol, get_args, get_origin, get_type_hints
 
 from fastapi import APIRouter, Body, Depends, FastAPI, Path, Query
+from fastapi.routing import iter_route_contexts
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
+from starlette.routing import Match
+from starlette.types import Scope
 
 from semestra.core import agent_output
 from semestra.core.context import (
@@ -507,8 +510,37 @@ def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any
 
 
 # Generated routers, reused by every app built from the same capabilities (tests build one
-# app per test, and generating ~200 routes is most of that cost).
-_routers: dict[tuple[int, tuple[int, ...]], APIRouter] = {}
+# app per test, and generating ~300 routes is most of that cost).
+_routers: dict[tuple[int, tuple[int, ...]], list[APIRouter]] = {}
+
+
+def first_segment(path: str) -> str:
+    """`/programs/{program_id}/tasks` → `programs`; `/me/ui-state:get` → `me`."""
+    return path.lstrip("/").split("/", 1)[0].split(":", 1)[0]
+
+
+class SegmentRouter(APIRouter):
+    """The capability routes whose path starts with one segment (`/programs/…`).
+
+    FastAPI tries the routes of an included router one by one, twice per request (to find the
+    route, then to handle it), so with every capability in one router matching cost more than
+    most handlers (0.07 to 0.4 ms a request, by position). Grouped by their first segment, which is
+    always literal, a request only tries the routes of its own group. Order within a group is
+    registration order, as before, and no route of another group could match the path."""
+
+    def __init__(self, segment: str) -> None:
+        super().__init__()
+        self.segment = segment
+
+    def matches(self, scope: Scope) -> tuple[Match, Scope]:
+        if scope["type"] == "http":
+            path: str = scope["path"]
+            root: str = scope.get("root_path", "")
+            if root and path.startswith(root):
+                path = path[len(root) :]
+            if first_segment(path) != self.segment:
+                return Match.NONE, {}
+        return super().matches(scope)
 
 
 def mount_http(app: FastAPI, reg: Registry | None = None) -> None:
@@ -516,18 +548,59 @@ def mount_http(app: FastAPI, reg: Registry | None = None) -> None:
     reg = reg or registry
     caps = [c for c in reg.list(expose="http") if c.http is not None]
     key = (id(reg), tuple(id(c) for c in caps))
-    router = _routers.get(key)
-    if router is None:
-        router = _routers[key] = _router_for(caps, reg)
-    app.include_router(router)
+    routers = _routers.get(key)
+    if routers is None:
+        routers = _routers[key] = _routers_for(caps, reg)
+    for router in routers:
+        app.include_router(router)
+    _keep_schema_order(app, caps)
 
 
-def _router_for(caps: list[Capability], reg: Registry) -> APIRouter:
+def _keep_schema_order(app: FastAPI, caps: list[Capability]) -> None:
+    """The OpenAPI schema lists capability paths in registration order, after the other routes,
+    as when they were one router: the groups would otherwise reorder it, and with it the
+    generated client. A path that another route also serves stays where that route put it."""
+    build = app.openapi
+    operations = {c.operation_id for c in caps}
+    order: dict[str, int] = {}
+    for n, cap in enumerate(caps):
+        assert cap.http is not None
+        order.setdefault(cap.http.path, n)
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is not None:
+            return app.openapi_schema
+        schema = build()
+        others = {
+            route.path_format
+            for route in iter_route_contexts(app.routes)
+            if getattr(route.original_route, "operation_id", None) not in operations
+        }
+        listed = list(schema.get("paths", {}).items())
+        position = {path: n for n, (path, _) in enumerate(listed)}
+
+        def key(path: str) -> tuple[int, int]:
+            if path in others or path not in order:
+                return (0, position[path])
+            return (1, order[path])
+
+        schema["paths"] = dict(sorted(listed, key=lambda item: key(item[0])))
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = openapi
+
+
+def _routers_for(caps: list[Capability], reg: Registry) -> list[APIRouter]:
     from semestra.core.errors import ErrorResponse
 
-    router = APIRouter()
+    routers: dict[str, SegmentRouter] = {}
     for cap in caps:
         assert cap.http is not None
+        segment = first_segment(cap.http.path)
+        if not segment or "{" in segment:
+            raise ValueError(f"{cap.name}: the path must start with a literal segment")
+        router = routers.setdefault(segment, SegmentRouter(segment))
         router.add_api_route(
             cap.http.path,
             _endpoint_for(cap, reg),
@@ -539,4 +612,4 @@ def _router_for(caps: list[Capability], reg: Registry) -> APIRouter:
             tags=list(cap.tags),
             responses={"default": {"model": ErrorResponse}},
         )
-    return router
+    return list(routers.values())

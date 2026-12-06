@@ -206,7 +206,7 @@ class JobOut(BaseModel):
         handler = _handlers.get(job.kind)
         out.label_kind = handler.labels if handler else None
         if job.status == "running":
-            out.waiting = _waiting_now(job.id)
+            out.waiting = waiting_now(job.id)
         return out
 
 
@@ -226,7 +226,8 @@ class _Running:
 _running: ContextVar[_Running | None] = ContextVar("semestra_running_job", default=None)
 
 
-def _waiting_now(job_id: str) -> JobWaiting | None:
+def waiting_now(job_id: str) -> JobWaiting | None:
+    """What a running job waits for now (a provider's limit), if anything."""
     # Read in database threads while the event loop changes the list: one slice, not a check
     # and then an index the loop may have emptied in between.
     last = _waits.get(job_id, [])[-1:]
@@ -421,7 +422,7 @@ def job_handler(
 
 
 def _event(job: CoreJob) -> Event:
-    waiting = _waiting_now(job.id) if job.status == "running" else None
+    waiting = waiting_now(job.id) if job.status == "running" else None
     handler = _handlers.get(job.kind)
     data = {
         "job_id": job.id,

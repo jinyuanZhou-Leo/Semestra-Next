@@ -82,3 +82,29 @@ def test_wall_clock_times_follow_dst():
     assert local_to_utc(date(2026, 3, 9), time(10), tz) == datetime(2026, 3, 9, 14, tzinfo=UTC)
     assert local_to_utc(date(2026, 10, 26), time(10), tz) == datetime(2026, 10, 26, 14, tzinfo=UTC)
     assert local_to_utc(date(2026, 11, 2), time(10), tz) == datetime(2026, 11, 2, 15, tzinfo=UTC)
+
+
+def test_dates_within_a_range_are_the_dates_of_the_term_in_that_range():
+    # A week's calendar expands only that week; it must give exactly the term's dates in it.
+    from datetime import timedelta
+    from itertools import product
+
+    for count_break_weeks, skip_breaks, recurrence, (start_week, end_week) in product(
+        (False, True), (False, True), ("weekly", "biweekly"), ((1, None), (3, 9), (8, None))
+    ):
+        weeks = term_weeks(START, END, [READING], count_break_weeks, 7)
+        for weekday in range(1, 8):
+            rule = monday(
+                weekday=weekday,
+                recurrence=recurrence,
+                anchor_week=2,
+                start_week=start_week,
+                end_week=end_week,
+                skip_breaks=skip_breaks,
+            )
+            every = meeting_dates(rule, START, END, weeks, [READING])
+            for offset, length in product(range(-10, 120, 3), (1, 7, 31)):
+                first = START + timedelta(days=offset)
+                last = first + timedelta(days=length - 1)
+                within = meeting_dates(rule, START, END, weeks, [READING], (first, last))
+                assert within == [d for d in every if first <= d.day <= last]

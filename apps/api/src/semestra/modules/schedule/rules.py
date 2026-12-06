@@ -42,8 +42,11 @@ def meeting_dates(
     term_end: date,
     weeks: Sequence[Week],
     breaks: Sequence[BreakSpan],
+    within: tuple[date, date] | None = None,
 ) -> list[MeetingDate]:
-    """Every date the meeting happens on, before exceptions.
+    """Every date the meeting happens on, before exceptions; with `within` (first and last
+    day), only those dates: the weeks outside it are passed over, so a week's view of a long
+    term costs a week, not the term.
 
     Week numbers come from the term (M02 `term_weeks`), so with `count_break_weeks=false` the
     start and end weeks skip break weeks. With `skip_breaks` nothing happens in a break week or
@@ -57,7 +60,11 @@ def meeting_dates(
         number = week.number
         if number is not None:
             last_number = number
+        if within is not None and (week.end_date < within[0] or week.start_date > within[1]):
+            continue
         day = _day_in_week(week, rule.weekday)
+        if within is not None and not within[0] <= day <= within[1]:
+            continue
         if not term_start <= day <= term_end:
             continue
         if rule.skip_breaks and (week.break_ is not None or in_break(day, breaks)):

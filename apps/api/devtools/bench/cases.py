@@ -74,7 +74,7 @@ SHELL = [
     r("POST /programs/{program}/lms/sync", {}, "sync on open"),
     r("GET /programs/{program}/imports?unfinished=true&limit=100"),
     r("GET /programs/{program}/file-organizations"),
-    r("GET /me/files/processing"),
+    r("GET /me/files/processing/summary"),
     r("POST /me/ui-state:get", {"keys": ["academics.current_term.{program}"]}, "current term"),
     r("POST /me/ui-state:get", {"prefixes": UI_PREFIXES}, "prefixes"),
 ]

@@ -3,6 +3,7 @@ import { filesItemReprocess } from '@semestra/api-client'
 import {
   filesProcessingCancelAllMutation,
   filesProcessingListQueryKey,
+  filesProcessingSummaryQueryKey,
   filesProcessingRetryMutation,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -55,7 +56,11 @@ export default function ProcessingPanel({ onClose }: { onClose: () => void }) {
     return () => cancelAnimationFrame(frame)
   }, [])
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: filesProcessingListQueryKey() })
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: filesProcessingListQueryKey() }),
+      queryClient.invalidateQueries({ queryKey: filesProcessingSummaryQueryKey() }),
+    ])
   const stopAll = useMutation({
     ...filesProcessingCancelAllMutation(),
     onSuccess: () => {
