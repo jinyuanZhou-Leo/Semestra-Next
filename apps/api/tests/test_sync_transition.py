@@ -24,6 +24,7 @@ USERS: dict[str, int] = {
     "modules/auth/oauth/routes.py": 1,
     "testing.py": 2,
     "modules/academics/service/courses.py": 2,  # callbacks other modules register
+    "modules/files/content.py": 1,  # source name callbacks other modules register
     "modules/imports/service/committing.py": 2,
     "modules/lms/announcement_changes.py": 1,
     "modules/lms/sync.py": 1,

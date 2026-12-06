@@ -146,7 +146,7 @@ async def _kept(ctx: Ctx, link: LmsCourseLink) -> dict[str, FilesItem]:
             )
         )
     ).all()
-    rows = {r.id: r for r in await sources.find_items(ctx, [i for _, _, i in found if i])}
+    rows = {r.id: r for r in await ctx.run(sources.find_items, [i for _, _, i in found if i])}
     return {
         refs.make(kind, ext): rows[item_id]  # pyright: ignore[reportArgumentType]
         for kind, ext, item_id in found
@@ -719,7 +719,7 @@ async def _read(ctx: Ctx, inp: LmsReadInput) -> LmsContentDetail:
 async def _from_files(ctx: Ctx, ref: str, kind: ContentKind, item: FilesItem) -> LmsContentDetail:
     """A platform file or page the course's files have: their text and citations (M07), the
     same as `files.document.read` gives."""
-    doc = await documents.read_document(ctx, item.id, 1, None)
+    doc = await ctx.run(documents.read_document, item.id, 1, None)
     note = "From the course files: cite a page by its id in `citations`."
     if doc.next_page is not None:
         note += f" The rest: files.document.read(item_id, page_from={doc.next_page})."

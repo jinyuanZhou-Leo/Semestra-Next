@@ -277,7 +277,7 @@ async def course_has_file(ctx: Ctx, course_id: str, name: str, size: int, sha256
     items = _files("items")
     if items is None:
         return False
-    found = await items.find_duplicate(ctx, course_id, name=name, size=size, sha256=sha256)
+    found = await ctx.run(items.find_duplicate, course_id, name=name, size=size, sha256=sha256)
     return found is not None
 
 

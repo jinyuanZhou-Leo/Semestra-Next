@@ -3,7 +3,7 @@ across a Program."""
 
 from sqlalchemy import func, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import not_found
 from semestra.modules.academics import service as academics
 from semestra.modules.files import folders, service
@@ -17,9 +17,9 @@ from semestra.modules.files.schemas import (
 )
 
 
-async def list_files(ctx: Ctx, inp: FilesItemListInput) -> FilesItemList:
-    await ctx.run(academics.get_course_row, inp.course_id)
-    all_folders = await folders.course_folders(ctx, inp.course_id)
+def list_files(ctx: SyncCtx, inp: FilesItemListInput) -> FilesItemList:
+    academics.get_course_row(ctx, inp.course_id)
+    all_folders = folders.course_folders(ctx, inp.course_id)
     if inp.folder_id is not None and inp.folder_id not in {f.id for f in all_folders}:
         raise not_found()
     stmt = select(FilesItem).where(
@@ -46,24 +46,24 @@ async def list_files(ctx: Ctx, inp: FilesItemListInput) -> FilesItemList:
     }[inp.sort]
     stmt = stmt.order_by(key.desc() if inp.descending else key, name, FilesItem.id)
     offset = int(inp.cursor) if inp.cursor and inp.cursor.isdigit() else 0
-    rows = list((await ctx.db.scalars(stmt.offset(offset).limit(inp.limit + 1))).all())
+    rows = list((ctx.db.scalars(stmt.offset(offset).limit(inp.limit + 1))).all())
     more = len(rows) > inp.limit
-    counts = await folders.folder_counts(ctx, inp.course_id)
-    sources = await folders.source_names(ctx, inp.course_id)
+    counts = folders.folder_counts(ctx, inp.course_id)
+    sources = folders.source_names(ctx, inp.course_id)
     return FilesItemList(
         folders=[folders.folder_out(f, counts, sources) for f in all_folders],
-        items=await service.item_outs(ctx, rows[: inp.limit]),
+        items=service.item_outs(ctx, rows[: inp.limit]),
         next_cursor=str(offset + inp.limit) if more else None,
     )
 
 
-async def pinned(ctx: Ctx, program_id: str) -> list[ItemOut]:
-    await ctx.run(academics.get_program_row, program_id)
-    course_ids = [c.id for c in await ctx.run(academics.program_courses, program_id)]
+def pinned(ctx: SyncCtx, program_id: str) -> list[ItemOut]:
+    academics.get_program_row(ctx, program_id)
+    course_ids = [c.id for c in academics.program_courses(ctx, program_id)]
     if not course_ids:
         return []
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(FilesItem)
             .where(
                 FilesItem.user_id == ctx.user_id,
@@ -73,12 +73,12 @@ async def pinned(ctx: Ctx, program_id: str) -> list[ItemOut]:
             .order_by(func.lower(FilesItem.display_name), FilesItem.id)
         )
     ).all()
-    return await service.item_outs(ctx, rows)
+    return service.item_outs(ctx, rows)
 
 
-async def search_names(ctx: Ctx, inp: FileSearchInput) -> list[FileMatch]:
-    await ctx.run(academics.get_program_row, inp.program_id)
-    course_ids = [c.id for c in await ctx.run(academics.program_courses, inp.program_id)]
+def search_names(ctx: SyncCtx, inp: FileSearchInput) -> list[FileMatch]:
+    academics.get_program_row(ctx, inp.program_id)
+    course_ids = [c.id for c in academics.program_courses(ctx, inp.program_id)]
     if not course_ids:
         return []
     stmt = select(
@@ -95,9 +95,7 @@ async def search_names(ctx: Ctx, inp: FileSearchInput) -> list[FileMatch]:
     )
     if query := inp.query.strip().lower():
         stmt = stmt.where(func.lower(FilesItem.display_name).contains(query, autoescape=True))
-    rows = await ctx.db.execute(
-        stmt.order_by(FilesItem.updated_at.desc(), FilesItem.id).limit(inp.limit)
-    )
+    rows = ctx.db.execute(stmt.order_by(FilesItem.updated_at.desc(), FilesItem.id).limit(inp.limit))
     return [
         FileMatch(
             id=r.id,

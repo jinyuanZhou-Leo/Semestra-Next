@@ -261,7 +261,9 @@ async def items_of(ctx: Ctx, links: Sequence[LmsCourseLink]) -> list[Item]:
         if (c := checks.get((m.link_id, m.kind, m.external_id))) is not None
         and still(c, AREA_OF.get(m.kind, "files"))
     ]
-    files = {r.id: r for r in await sources.find_items(ctx, [m.item_id for m in mats if m.item_id])}
+    files = {
+        r.id: r for r in await ctx.run(sources.find_items, [m.item_id for m in mats if m.item_id])
+    }
     for m in mats:
         c = checks[(m.link_id, m.kind, m.external_id)]
         out.append(

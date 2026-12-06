@@ -251,7 +251,7 @@ async def test_row6_shared_work_fails_only_what_uses_it(
     ]
     asked: list[str] = []
 
-    async def broken(*_: Any) -> Any:
+    def broken(*_: Any) -> Any:
         asked.append("own_files")
         raise RuntimeError("cannot read the course's files")
 

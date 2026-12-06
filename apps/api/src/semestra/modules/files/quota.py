@@ -3,7 +3,7 @@ breakdown by course and file type."""
 
 from sqlalchemy import func, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.storage import storage_usage_provider
 from semestra.core.storage import usage as core_usage
 from semestra.modules.academics import service as academics
@@ -18,9 +18,8 @@ from semestra.modules.files.schemas import (
 )
 
 
-@storage_usage_provider("files")
-async def files_usage_bytes(ctx: Ctx) -> int:
-    total = await ctx.db.scalar(
+def _usage_bytes(ctx: SyncCtx) -> int:
+    total = ctx.db.scalar(
         select(func.coalesce(func.sum(FilesItem.size_bytes), 0)).where(
             FilesItem.user_id == ctx.user_id,
             FilesItem.kind == "file",
@@ -30,15 +29,14 @@ async def files_usage_bytes(ctx: Ctx) -> int:
     return int(total or 0)
 
 
-async def usage(ctx: Ctx) -> FilesUsageGet:
+@storage_usage_provider("files")
+async def files_usage_bytes(ctx: Ctx) -> int:
+    return await ctx.run(_usage_bytes)
 
-    total = await core_usage(ctx)
-    return FilesUsageGet(
-        used_bytes=total.used_bytes,
-        files_bytes=total.by_module.get("files", 0),
-        quota_bytes=total.quota_bytes,
-        max_upload_bytes=ctx.settings.files_max_upload_bytes,
-        vector_files=await ctx.db.scalar(
+
+def _vector_files(ctx: SyncCtx) -> int:
+    return (
+        ctx.db.scalar(
             select(func.count())
             .select_from(FilesIndexState)
             .where(
@@ -46,13 +44,24 @@ async def usage(ctx: Ctx) -> FilesUsageGet:
                 FilesIndexState.vector_document_id.is_not(None),
             )
         )
-        or 0,
+        or 0
     )
 
 
-async def usage_breakdown(ctx: Ctx) -> FilesUsageBreakdown:
+async def usage(ctx: Ctx) -> FilesUsageGet:
+    total = await core_usage(ctx)
+    return FilesUsageGet(
+        used_bytes=total.used_bytes,
+        files_bytes=total.by_module.get("files", 0),
+        quota_bytes=total.quota_bytes,
+        max_upload_bytes=ctx.settings.files_max_upload_bytes,
+        vector_files=await ctx.run(_vector_files),
+    )
+
+
+def usage_breakdown(ctx: SyncCtx) -> FilesUsageBreakdown:
     rows = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(
                 FilesItem.course_id,
                 FilesItem.mime_type,
@@ -77,11 +86,11 @@ async def usage_breakdown(ctx: Ctx) -> FilesUsageBreakdown:
             totals[0] += files
             totals[1] += size
     by_course: list[CourseUsage] = []
-    courses = await ctx.run(academics.courses_by_id, list(per_course))
+    courses = academics.courses_by_id(ctx, list(per_course))
     for program_id in sorted({c.program_id for c in courses}):
-        program = await ctx.run(academics.get_program_row, program_id)
+        program = academics.get_program_row(ctx, program_id)
         own = [c for c in courses if c.program_id == program_id]
-        for course in await ctx.run(academics.courses_out, program, own):
+        for course in academics.courses_out(ctx, program, own):
             files, size = per_course[course.id]
             by_course.append(
                 CourseUsage(

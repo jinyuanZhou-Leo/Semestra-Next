@@ -208,7 +208,7 @@ async def snapshot_file(ctx: Ctx, session_id: str, item_id: str) -> AgentAttachm
     from semestra.modules.files import documents
 
     try:
-        item = await files.get_item(ctx, item_id)
+        item = await ctx.run(files.get_item, item_id)
     except AppError:
         return None
     row = AgentAttachment(
@@ -225,7 +225,7 @@ async def snapshot_file(ctx: Ctx, session_id: str, item_id: str) -> AgentAttachm
         doc_kind=files.file_type(item.mime_type),
     )
     try:
-        document_id = await documents.active_document_id(ctx, item.id)
+        document_id = await ctx.run(documents.active_document_id, item.id)
     except AppError as exc:
         row.parse_error = exc.code
         ctx.db.add(row)
@@ -241,7 +241,7 @@ async def snapshot_file(ctx: Ctx, session_id: str, item_id: str) -> AgentAttachm
     )
     if kept is not None:
         return kept
-    _, document, page_rows = await documents.snapshot(ctx, item.id)
+    _, document, page_rows = await ctx.run(documents.snapshot, item.id)
     row.file_document_id = document_id
     row.char_count = document.char_count
     row.outline = document.outline
@@ -462,11 +462,11 @@ async def save_to_course(ctx: Ctx, inp: SaveToCourseInput) -> ItemOut:
     row, data = await open_original(ctx, inp.id)
     if row.file_item_id is not None:
         try:
-            saved = await files.get_item(ctx, row.file_item_id)
+            saved = await ctx.run(files.get_item, row.file_item_id)
         except AppError:
             saved = None  # deleted from the course since
         if saved is not None and saved.course_id == inp.course_id:
-            return await files.item_out(ctx, saved)
+            return await ctx.run(files.item_out, saved)
 
     async def chunks() -> AsyncIterator[bytes]:
         yield data

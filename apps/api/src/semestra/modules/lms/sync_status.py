@@ -354,8 +354,8 @@ async def material_changes(
     )
     items = {
         r.id: r
-        for r in await sources.find_items(
-            ctx, [m.item_id for m in changed if m.item_id and m.change != "gone"]
+        for r in await ctx.run(
+            sources.find_items, [m.item_id for m in changed if m.item_id and m.change != "gone"]
         )
     }
     return [
@@ -391,8 +391,9 @@ async def _materials(
         .order_by(LmsMaterial.state_at.desc())
         .limit(RECENT_MAX)
     )
-    folders = await sources.folder_names(
-        ctx, list({c.item.folder_id for c in changed if c.item and c.item.folder_id})
+    folders = await ctx.run(
+        sources.folder_names,
+        list({c.item.folder_id for c in changed if c.item and c.item.folder_id}),
     )
     recent: list[SyncMaterialChange] = []
     for c in changed:

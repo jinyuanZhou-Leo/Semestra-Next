@@ -3,13 +3,14 @@
 files" line and its panel. Each job is cancelled with `core.job.cancel` and a failed file is read
 again with `files.item.reprocess`; `cancel_all` stops all of them at once."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.core.jobs import CoreJob, JobOut, JobRef, job_cancel
@@ -84,7 +85,7 @@ class Outdated(BaseModel):
     )
 
 
-def _mine(ctx: Ctx):
+def _mine(ctx: SyncCtx):
     return (CoreJob.user_id == ctx.user_id, CoreJob.kind.in_(PROCESS_KINDS))
 
 
@@ -119,8 +120,8 @@ def _round_start(jobs: list[_Job]) -> datetime | None:
     return start
 
 
-async def list_processing(ctx: Ctx) -> ProcessingList:
-    found = await ctx.db.execute(
+def list_processing(ctx: SyncCtx) -> ProcessingList:
+    found = ctx.db.execute(
         select(
             CoreJob.id,
             CoreJob.subject_id,
@@ -169,12 +170,10 @@ async def list_processing(ctx: Ctx) -> ProcessingList:
     ]
     rows = {
         row.id: row
-        for row in await ctx.db.scalars(
-            select(CoreJob).where(CoreJob.id.in_([j.id for j in shown]))
-        )
+        for row in ctx.db.scalars(select(CoreJob).where(CoreJob.id.in_([j.id for j in shown])))
     }
     return ProcessingList(
-        files=await _files(ctx, [(rows[j.id], j.item_id) for j in shown if j.id in rows]),
+        files=_files(ctx, [(rows[j.id], j.item_id) for j in shown if j.id in rows]),
         active=len(running) + len(queued),
         done=len(of(*ENDED, round_=True)),
         since=since,
@@ -188,27 +187,25 @@ def _subject(job_id: str, subject_id: str | None) -> str:
     return subject_id
 
 
-async def _files(ctx: Ctx, jobs: list[tuple[CoreJob, str]]) -> list[ProcessingFile]:
+def _files(ctx: SyncCtx, jobs: list[tuple[CoreJob, str]]) -> list[ProcessingFile]:
     ids = {item_id for _, item_id in jobs}
     items = {
         row.id: row
-        for row in await ctx.db.scalars(
+        for row in ctx.db.scalars(
             select(FilesItem).where(FilesItem.user_id == ctx.user_id, FilesItem.id.in_(ids))
         )
     }
     courses = {
         row.id: row
-        for row in await ctx.run(
-            academics.courses_by_id, list({i.course_id for i in items.values()})
-        )
+        for row in academics.courses_by_id(ctx, list({i.course_id for i in items.values()}))
     }
     colors: dict[str, str] = {}
     by_program: dict[str, list[AcademicsCourse]] = {}
     for course in courses.values():
         by_program.setdefault(course.program_id, []).append(course)
     for program_id, rows in by_program.items():
-        program = await ctx.run(academics.get_program_row, program_id)
-        for out_course in await ctx.run(academics.courses_out, program, rows):
+        program = academics.get_program_row(ctx, program_id)
+        for out_course in academics.courses_out(ctx, program, rows):
             colors[out_course.id] = out_course.resolved_color
     out: list[ProcessingFile] = []
     for job, item_id in jobs:
@@ -236,8 +233,15 @@ async def _files(ctx: Ctx, jobs: list[tuple[CoreJob, str]]) -> list[ProcessingFi
 async def cancel_all(ctx: Ctx) -> CancelledAll:
     """Every running or queued file is stopped; each is left marked as not read
     (`files.cancelled`) and can be read again later."""
-    ids = (
-        await ctx.db.scalars(
+    ids = await ctx.run(_cancellable)
+    for job_id in ids:
+        await job_cancel(ctx, JobRef(job_id=job_id))
+    return CancelledAll(cancelled=len(ids))
+
+
+def _cancellable(ctx: SyncCtx) -> Sequence[str]:
+    return (
+        ctx.db.scalars(
             select(CoreJob.id).where(
                 CoreJob.user_id == ctx.user_id,
                 CoreJob.kind.in_(PROCESS_KINDS),
@@ -246,18 +250,15 @@ async def cancel_all(ctx: Ctx) -> CancelledAll:
             )
         )
     ).all()
-    for job_id in ids:
-        await job_cancel(ctx, JobRef(job_id=job_id))
-    return CancelledAll(cancelled=len(ids))
 
 
-async def retry(ctx: Ctx, inp: RetryInput) -> Retried:
+def retry(ctx: SyncCtx, inp: RetryInput) -> Retried:
     """Each listed file is queued to be read again. Unlike `files.item.reprocess` the bytes are
     not read here (the job tells the type again in its first stage), so a few hundred files cost
     one short write; files deleted meanwhile, links, and files that are being read are skipped."""
     ids = list(dict.fromkeys(inp.item_ids))
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(FilesItem).where(FilesItem.user_id == ctx.user_id, FilesItem.id.in_(ids))
         )
     ).all()
@@ -266,18 +267,18 @@ async def retry(ctx: Ctx, inp: RetryInput) -> Retried:
         for row in rows
         if content.has_content(row) and row.doc_status not in ("pending", "processing")
     ]
-    await service.request_reads(ctx, again, "user")
+    service.request_reads(ctx, again, "user")
     for row in again:
         events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
-    await ctx.db.flush()
+    ctx.db.flush()
     return Retried(retried=len(again))
 
 
-async def _outdated(ctx: Ctx) -> list[FilesItem]:
+def _outdated(ctx: SyncCtx) -> list[FilesItem]:
     """The user's files read by an older version of a reader that may use a model
     (`readers.read_again_when_asked`): not read again in the background, as reading them may
     cost model use, but when the user asks (`reread_outdated`)."""
-    found = await ctx.db.execute(
+    found = ctx.db.execute(
         select(FilesItem, FilesDocument.parser_fingerprint)
         .join(FilesDocument, FilesDocument.id == FilesItem.active_document_id)
         .where(
@@ -293,22 +294,22 @@ async def _outdated(ctx: Ctx) -> list[FilesItem]:
     ]
 
 
-async def count_outdated(ctx: Ctx) -> Outdated:
-    return Outdated(count=len(await _outdated(ctx)))
+def count_outdated(ctx: SyncCtx) -> Outdated:
+    return Outdated(count=len(_outdated(ctx)))
 
 
-async def reread_outdated(ctx: Ctx) -> Retried:
+def reread_outdated(ctx: SyncCtx) -> Retried:
     """Each file read by an older reader is read again, as the user's own read (the "Reading
     files" line shows them); a course material is fetched from its source again as with
     `files.item.reprocess`."""
     # Without an engine the pages that need OCR could not be read, so nothing would improve.
-    config = await ctx.run(ai.load_config)
+    config = ai.load_config(ctx)
     local = ai.local_ocr.choice(ctx.settings, config)
     if local is None and ai.resolve(ctx.settings, config, "ocr", with_key=False) is None:
         raise AppError("files.ocr_unavailable", 409)
-    rows = await _outdated(ctx)
-    await service.request_reads(ctx, rows, "user")
+    rows = _outdated(ctx)
+    service.request_reads(ctx, rows, "user")
     for row in rows:
         events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
-    await ctx.db.flush()
+    ctx.db.flush()
     return Retried(retried=len(rows))

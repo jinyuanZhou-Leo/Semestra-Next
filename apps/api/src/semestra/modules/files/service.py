@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from sqlalchemy import delete, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.core.jobs import CoreJob, enqueue_many, withdraw
@@ -40,8 +40,8 @@ def page_image_key(user_id: str, item_id: str, document_id: str, page_no: int) -
     return f"users/{user_id}/files/{item_id}/pages/{document_id}/{page_no}.png"
 
 
-async def get_item(ctx: Ctx, item_id: str) -> FilesItem:
-    row = await ctx.db.scalar(
+def get_item(ctx: SyncCtx, item_id: str) -> FilesItem:
+    row = ctx.db.scalar(
         select(FilesItem).where(FilesItem.id == item_id, FilesItem.user_id == ctx.user_id)
     )
     if row is None:
@@ -49,25 +49,25 @@ async def get_item(ctx: Ctx, item_id: str) -> FilesItem:
     return row
 
 
-async def get_folder(ctx: Ctx, folder_id: str, course_id: str | None = None) -> FilesFolder:
+def get_folder(ctx: SyncCtx, folder_id: str, course_id: str | None = None) -> FilesFolder:
     stmt = select(FilesFolder).where(
         FilesFolder.id == folder_id, FilesFolder.user_id == ctx.user_id
     )
     if course_id is not None:
         stmt = stmt.where(FilesFolder.course_id == course_id)
-    row = await ctx.db.scalar(stmt)
+    row = ctx.db.scalar(stmt)
     if row is None:
         raise not_found("folder", folder_id)
     return row
 
 
-async def find_items(ctx: Ctx, item_ids: Sequence[str]) -> list[FilesItem]:
+def find_items(ctx: SyncCtx, item_ids: Sequence[str]) -> list[FilesItem]:
     """The ctx user's items with these ids (gone ones left out)."""
     if not item_ids:
         return []
     return list(
         (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(FilesItem).where(
                     FilesItem.user_id == ctx.user_id, FilesItem.id.in_(list(item_ids))
                 )
@@ -79,8 +79,8 @@ async def find_items(ctx: Ctx, item_ids: Sequence[str]) -> list[FilesItem]:
 # Targets for the assistant's confirmation cards of deletes (M12 §3.5): what goes, by name.
 
 
-async def preview_item_delete(ctx: Ctx, inp: ItemRef) -> dict[str, Any]:
-    row = await get_item(ctx, inp.item_id)
+def preview_item_delete(ctx: SyncCtx, inp: ItemRef) -> dict[str, Any]:
+    row = get_item(ctx, inp.item_id)
     return {"target": row.display_name, "changes": []}
 
 
@@ -99,13 +99,13 @@ def file_type(mime: str | None) -> FileType:
     return "other"
 
 
-async def item_outs(ctx: Ctx, rows: Sequence[FilesItem]) -> list[ItemOut]:
+def item_outs(ctx: SyncCtx, rows: Sequence[FilesItem]) -> list[ItemOut]:
     doc_ids = [r.active_document_id for r in rows if r.active_document_id]
     docs = (
         {
             d.id: d
             for d in (
-                await ctx.db.scalars(select(FilesDocument).where(FilesDocument.id.in_(doc_ids)))
+                ctx.db.scalars(select(FilesDocument).where(FilesDocument.id.in_(doc_ids)))
             ).all()
         }
         if doc_ids
@@ -115,7 +115,7 @@ async def item_outs(ctx: Ctx, rows: Sequence[FilesItem]) -> list[ItemOut]:
     jobs: dict[str, str] = {}
     if keys:
         for key, job_id in (
-            await ctx.db.execute(
+            ctx.db.execute(
                 select(CoreJob.dedupe_key, CoreJob.id).where(
                     CoreJob.user_id == ctx.user_id,
                     CoreJob.kind.in_(PROCESS_KINDS),
@@ -126,9 +126,9 @@ async def item_outs(ctx: Ctx, rows: Sequence[FilesItem]) -> list[ItemOut]:
         ).all():
             if key is not None:
                 jobs[keys[key]] = job_id
-    saving = await _saving(ctx, [r.id for r in rows if content.follows_source(r)])
-    vectors_paused = await _vectors_paused(ctx, rows)
-    names = await content.source_names(ctx, rows)
+    saving = _saving(ctx, [r.id for r in rows if content.follows_source(r)])
+    vectors_paused = _vectors_paused(ctx, rows)
+    names = content.source_names(ctx, rows)
     out: list[ItemOut] = []
     for r in rows:
         doc = docs.get(r.active_document_id or "")
@@ -168,7 +168,7 @@ async def item_outs(ctx: Ctx, rows: Sequence[FilesItem]) -> list[ItemOut]:
     return out
 
 
-async def _vectors_paused(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
+def _vectors_paused(ctx: SyncCtx, rows: Sequence[FilesItem]) -> set[str]:
     """Which of these read files wait for the monthly AI limit for their vectors: searchable by
     keyword until then, and `jobs.retry_vectors` adds them once it lifts. Files it would not
     retry (failed `pipeline.VECTOR_RETRIES` times) or that could get no vectors anyway (no vector
@@ -176,11 +176,11 @@ async def _vectors_paused(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
     from semestra.modules.files.pipeline import VECTOR_RETRIES  # pipeline imports this module
 
     ready = {r.id: r.active_document_id for r in rows if r.doc_status == "ready"}
-    if not ready or not ai.usage_limit.limited(ctx, await ctx.run(ai.load_config), "embedding"):
+    if not ready or not ai.usage_limit.limited(ctx, ai.load_config(ctx), "embedding"):
         return set()
     indexed: dict[str, tuple[str | None, int]] = {
         item_id: (document_id, failures or 0)
-        for item_id, document_id, failures in await ctx.db.execute(
+        for item_id, document_id, failures in ctx.db.execute(
             select(
                 FilesIndexState.item_id,
                 FilesIndexState.vector_document_id,
@@ -189,7 +189,7 @@ async def _vectors_paused(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
         )
     }
     with_text = set(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(FilesChunk.document_id)
             .where(FilesChunk.document_id.in_([d for d in ready.values() if d]))
             .distinct()
@@ -201,9 +201,9 @@ async def _vectors_paused(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
         if document_id in with_text and vectors_of != document_id and failures < VECTOR_RETRIES:
             waiting.add(item_id)
     # This month's spending is read only when a file is waiting: usually none is.
-    if not waiting or not await ctx.run(ai.usage_limit.paused):
+    if not waiting or not ai.usage_limit.paused(ctx):
         return set()
-    if not await get_vector_store().available(ctx.db):
+    if not get_vector_store().available(ctx.db):
         return set()
     return waiting
 
@@ -211,13 +211,13 @@ async def _vectors_paused(ctx: Ctx, rows: Sequence[FilesItem]) -> set[str]:
 STORE_KINDS = ("files.store_copy", "files.store_synced_copies")
 
 
-async def _saving(ctx: Ctx, item_ids: Sequence[str]) -> set[str]:
+def _saving(ctx: SyncCtx, item_ids: Sequence[str]) -> set[str]:
     """Which of these items a copy job is storing or about to store."""
     if not item_ids:
         return set()
     return {
         str(i)
-        for i in await ctx.db.scalars(
+        for i in ctx.db.scalars(
             select(CoreJob.subject_id).where(
                 CoreJob.user_id == ctx.user_id,
                 CoreJob.kind.in_(STORE_KINDS),
@@ -244,8 +244,8 @@ def _copy_out(row: FilesItem, saving: bool) -> CopyOut | None:
     )
 
 
-async def item_out(ctx: Ctx, row: FilesItem) -> ItemOut:
-    return (await item_outs(ctx, [row]))[0]
+def item_out(ctx: SyncCtx, row: FilesItem) -> ItemOut:
+    return (item_outs(ctx, [row]))[0]
 
 
 def clean_name(name: str) -> str:
@@ -295,7 +295,7 @@ Reader = Literal["user", "upload", "source", "restore", "upgrade"]
 _READ_BATCH = 500
 
 
-async def request_reads(ctx: Ctx, rows: Sequence[FilesItem], by: Reader) -> None:
+def request_reads(ctx: SyncCtx, rows: Sequence[FilesItem], by: Reader) -> None:
     """The one way into `pending`: the items' text is to be read. Whether each is read now:
 
     - the user asked: always, in the user's queue (`files.process`), ahead of synced files,
@@ -314,10 +314,10 @@ async def request_reads(ctx: Ctx, rows: Sequence[FilesItem], by: Reader) -> None
     same statements as one item: each course's settings, the items' jobs and the new ones are
     read and written together."""
     for start in range(0, len(rows), _READ_BATCH):
-        await _request_reads(ctx, rows[start : start + _READ_BATCH], by)
+        _request_reads(ctx, rows[start : start + _READ_BATCH], by)
 
 
-async def _request_reads(ctx: Ctx, rows: Sequence[FilesItem], by: Reader) -> None:
+def _request_reads(ctx: SyncCtx, rows: Sequence[FilesItem], by: Reader) -> None:
     from semestra.modules.files import settings
     from semestra.modules.files.jobs import ProcessPayload
 
@@ -326,7 +326,7 @@ async def _request_reads(ctx: Ctx, rows: Sequence[FilesItem], by: Reader) -> Non
         return by == "user" or (by in ("restore", "upgrade") and row.doc_status == "ready")
 
     courses = {row.course_id for row in rows if not forced(row)}
-    auto = await settings.auto_index_many(ctx, list(courses)) if courses else {}
+    auto = settings.auto_index_many(ctx, list(courses)) if courses else {}
     wanted: list[FilesItem] = []
     for row in rows:
         row.doc_error_code, row.updated_at = None, ctx.now
@@ -336,14 +336,14 @@ async def _request_reads(ctx: Ctx, rows: Sequence[FilesItem], by: Reader) -> Non
         else:
             row.doc_status = "none"
     if not wanted:
-        await ctx.db.flush()
+        ctx.db.flush()
         return
     keys = {row.id: process_key(row) for row in wanted}
     fresh_keys: set[str] = set()
     if by != "user":
         # A reading the user asked for that waits for the running one (`next_payload`) stays
         # fresh: a read that happens on its own meanwhile asks for the same reading again.
-        running = await ctx.db.scalars(
+        running = ctx.db.scalars(
             select(CoreJob).where(
                 CoreJob.user_id == ctx.user_id,
                 CoreJob.dedupe_key.in_(list(keys.values())),
@@ -363,7 +363,7 @@ async def _request_reads(ctx: Ctx, rows: Sequence[FilesItem], by: Reader) -> Non
         return by == "user" or keys[row.id] in fresh_keys
 
     by_id = {row.id: row for row in wanted}
-    pending = await ctx.db.scalars(
+    pending = ctx.db.scalars(
         select(CoreJob).where(
             CoreJob.user_id == ctx.user_id,
             CoreJob.kind.in_(PROCESS_KINDS),
@@ -381,8 +381,8 @@ async def _request_reads(ctx: Ctx, rows: Sequence[FilesItem], by: Reader) -> Non
             or (fresh(row) and not job.payload.get("fresh"))
         ):
             stale.append(job.id)
-    await ctx.run(withdraw, stale)
-    await ctx.db.flush()
+    withdraw(ctx, stale)
+    ctx.db.flush()
     for kind in PROCESS_KINDS:
         batch = [
             (
@@ -393,15 +393,15 @@ async def _request_reads(ctx: Ctx, rows: Sequence[FilesItem], by: Reader) -> Non
             if (PROCESS_KINDS[1] if synced(row) else PROCESS_KINDS[0]) == kind
         ]
         if batch:
-            await ctx.run(enqueue_many, kind, batch, again=True)
+            enqueue_many(ctx, kind, batch, again=True)
 
 
-async def delete_item(ctx: Ctx, item_id: str) -> None:
-    row = await get_item(ctx, item_id)
-    await purge_items(ctx, [row])
+def delete_item(ctx: SyncCtx, item_id: str) -> None:
+    row = get_item(ctx, item_id)
+    purge_items(ctx, [row])
 
 
-async def purge_items(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
+def purge_items(ctx: SyncCtx, rows: Sequence[FilesItem]) -> None:
     """Deletes items with their documents, index entries and stored objects.
 
     The objects are removed after the transaction commits, so a rollback never loses a file.
@@ -416,19 +416,19 @@ async def purge_items(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
         if row.source_kind:
             kept.setdefault(row.source_kind, []).append(row.id)
     for source_kind, item_ids in kept.items():
-        await ctx.run(
-            events.publish_in_transaction,
+        events.publish_in_transaction(
+            ctx,
             "files.item.deleting",
             {"item_ids": item_ids, "source_kind": source_kind},
         )
     ids = [r.id for r in rows]
     doc_ids = list(
-        (await ctx.db.scalars(select(FilesDocument.id).where(FilesDocument.item_id.in_(ids)))).all()
+        (ctx.db.scalars(select(FilesDocument.id).where(FilesDocument.item_id.in_(ids)))).all()
     )
-    keys = await indexing.delete_documents(ctx.db, get_vector_store(), doc_ids)
+    keys = indexing.delete_documents(ctx.db, get_vector_store(), doc_ids)
     keys += [r.storage_key for r in rows if r.storage_key]
-    await ctx.db.execute(delete(FilesIndexState).where(FilesIndexState.item_id.in_(ids)))
-    await ctx.db.execute(delete(FilesItem).where(FilesItem.id.in_(ids)))
+    ctx.db.execute(delete(FilesIndexState).where(FilesIndexState.item_id.in_(ids)))
+    ctx.db.execute(delete(FilesItem).where(FilesItem.id.in_(ids)))
     delete_after_commit(ctx, keys)
     events.publish(
         ctx,
@@ -437,18 +437,18 @@ async def purge_items(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
     )
 
 
-async def purge_courses(ctx: Ctx, course_ids: Sequence[str]) -> None:
+def purge_courses(ctx: SyncCtx, course_ids: Sequence[str]) -> None:
     rows = list(
         (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(FilesItem).where(
                     FilesItem.user_id == ctx.user_id, FilesItem.course_id.in_(course_ids)
                 )
             )
         ).all()
     )
-    await purge_items(ctx, rows)
-    await ctx.db.execute(
+    purge_items(ctx, rows)
+    ctx.db.execute(
         delete(FilesFolder).where(
             FilesFolder.user_id == ctx.user_id, FilesFolder.course_id.in_(course_ids)
         )

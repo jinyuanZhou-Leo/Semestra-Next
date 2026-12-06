@@ -123,7 +123,9 @@ async def _reading(ctx: Ctx, trigger: list[dict[str, Any]] | None) -> bool:
     ids = [str(i["ref"]) for i in trigger or [] if i.get("event") == "file"]
     if not ids:
         return False
-    return any(r.doc_status in ("pending", "processing") for r in await files.find_items(ctx, ids))
+    return any(
+        r.doc_status in ("pending", "processing") for r in await ctx.run(files.find_items, ids)
+    )
 
 
 async def start(ctx: Ctx, run_id: str) -> None:
