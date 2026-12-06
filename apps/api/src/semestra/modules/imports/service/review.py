@@ -22,7 +22,12 @@ from semestra.modules.imports.schemas import (
     NewItem,
 )
 from semestra.modules.imports.service.context import revalidate, target_of
-from semestra.modules.imports.service.create import require_open, validated_data
+from semestra.modules.imports.service.create import (
+    check_course_refs,
+    check_new_items,
+    require_open,
+    validated_data,
+)
 from semestra.modules.imports.service.rows import (
     detail,
     for_agent,
@@ -68,6 +73,10 @@ def update_item(ctx: SyncCtx, inp: ItemUpdateInput) -> ImportSessionDetail:
                 and ref.removeprefix("item:") not in {i.id for i in items}
             ):
                 raise AppError("import.course_ref_missing", 422, ref=ref)
+        if inp.data.get("course_ref") is not None:
+            # Only a ref the edit sets is checked: one left stale by a deleted course shows as an
+            # item problem (`import.course_ref_missing`), so the item stays editable.
+            check_course_refs(ctx, row, [{"course_ref": merged["course_ref"]}])
         # Fields set to null are dropped (the drafts store only what is known).
         item.data = validated_data(
             item.type, {k: v for k, v in merged.items() if v is not None}, strict=True
@@ -223,6 +232,7 @@ def preview_update_item(ctx: SyncCtx, inp: ItemUpdateInput) -> dict[str, Any]:
 def preview_add_items(ctx: SyncCtx, session_id: str, new: Sequence[NewItem]) -> dict[str, Any]:
     """Counts per type of what is added, new courses by name."""
     row = get_session_row(ctx, session_id)
+    check_new_items(ctx, row, new, {i.id for i in session_items(ctx, row.id)})
     return {"target": _files(row), "changes": _by_type([(n.type, n.data) for n in new])}
 
 

@@ -26,7 +26,6 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.orm import aliased
 
-import semestra
 from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import rules as academic_rules
@@ -71,10 +70,19 @@ class Collection:
     term_id: str | None = None
 
 
+# ETag of the text a set of `vtodo.render` inputs makes, by a digest of those inputs. `render` is
+# pure and this process's code does not change, so the text is made once per change of a task,
+# not on every listing; a new release starts a new process with this empty, and ETags stay the
+# same unless the release writes the text differently. Bounded: the oldest entries go first.
+_ETAGS: dict[str, str] = {}
+_ETAGS_KEPT = 50_000
+
+
 @dataclass(frozen=True)
 class Item:
-    """A task as a member of a list. Its text is made only when it is sent (`body`); the ETag
-    is a hash of what the text is made from, so listing ETags and ctags renders nothing."""
+    """A task as a member of a list. Its ETag is a hash of its text (`body`), so it changes
+    exactly when what the device gets does; the text is remembered by its inputs (`_ETAGS`), so
+    listing ETags and ctags makes no text for a task that has not changed since last time."""
 
     name: str
     task: TasksItem
@@ -104,18 +112,23 @@ class Item:
 
     @cached_property
     def etag(self) -> str:
-        # Exactly the arguments of `vtodo.render`, which is pure: the same inputs, the same text.
-        # And the release, whose code makes the text: devices read every member again after an
-        # update, as calendar apps do the subscription feed (`schedule.feeds.feed_etag`).
-        inputs = [semestra.__version__, asdict(self.state), self.uid, self.kept, self.zone.key]
-        text = json.dumps(inputs, sort_keys=True, default=str)
-        return f'"{hashlib.sha256(text.encode()).hexdigest()[:32]}"'
+        # Exactly the arguments of `vtodo.render`: the same inputs, the same text.
+        inputs = [asdict(self.state), self.uid, self.kept, self.zone.key]
+        key = hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).hexdigest()
+        found = _ETAGS.get(key)
+        if found is None:
+            found = f'"{hashlib.sha256(self.body).hexdigest()[:32]}"'
+            if len(_ETAGS) >= _ETAGS_KEPT:
+                del _ETAGS[next(iter(_ETAGS))]
+            _ETAGS[key] = found
+        return found
 
 
 def ctag(collection: Collection, items: list[Item]) -> str:
     """Changes whenever a member is added, removed or changed (CalendarServer `getctag`). From
-    the members' names and ETags, so no member is rendered for it; and from what PROPFIND shows of
-    the calendar itself (name, color, order, the properties devices set)."""
+    the members' names and ETags (no release: they change when a release writes members
+    differently, and only then); and from what PROPFIND shows of the calendar itself (name,
+    color, order, the properties devices set)."""
     props = sorted(collection.properties.items())
     calendar = [collection.name, collection.color, collection.order, props]
     digest = hashlib.sha256(json.dumps(calendar).encode())
