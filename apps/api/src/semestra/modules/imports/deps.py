@@ -61,7 +61,7 @@ async def call(ctx: Ctx, name: str, args: dict[str, Any]) -> dict[str, Any]:
     outer = ctx.surface, ctx.actor
     ctx.surface, ctx.actor = "http", "system"
     try:
-        out: BaseModel = await cap.handler(ctx, inp)
+        out: BaseModel = await ctx.call(cap.handler, inp)
     finally:
         ctx.surface, ctx.actor = outer
     return out.model_dump(mode="json")

@@ -156,7 +156,7 @@ async def one_item(
     item = Item()
     course_id = link.course_id  # what the block changed goes back expired: not read after
     try:
-        async with events.savepoint(ctx):
+        async with events.savepoint_async(ctx):
             yield item
     except AppError as exc:
         if exc.code in STOPPING:
@@ -439,7 +439,7 @@ async def _round(
         names = {s.name for s in todo}
         kept = {k: v for k, v in link.sync_problems.items() if k not in names}
         link.sync_problems = problems if only is None else {**kept, **problems}
-        await events.publish(
+        events.publish(
             sys,
             SYNCED,
             {
@@ -471,7 +471,7 @@ async def _round(
                 "errors": outcome.errors,
             },
         )
-        await events.publish(sys, UPDATED, {"program_id": link.program_id})
+        events.publish(sys, UPDATED, {"program_id": link.program_id})
 
     await run_as_system(state, user_id, finish)
     return outcome
@@ -714,9 +714,9 @@ async def queue(
     only = list(stages) if stages is not None else None
     for link in links:
         payload = SyncPayload(course_id=link.course_id, manual=manual, stages=only)
-        await enqueue(ctx, JOB, payload, dedupe_key=_dedupe(link.course_id, only), again=True)
+        await ctx.run(enqueue, JOB, payload, dedupe_key=_dedupe(link.course_id, only), again=True)
     for program_id in {li.program_id for li in links}:
-        await events.publish(ctx, UPDATED, {"program_id": program_id})
+        events.publish(ctx, UPDATED, {"program_id": program_id})
     return len(links)
 
 

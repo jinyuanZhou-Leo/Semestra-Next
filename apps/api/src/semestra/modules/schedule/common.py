@@ -26,8 +26,8 @@ def columns(row: Any) -> dict[str, Any]:
 
 async def announce(ctx: Ctx, program_id: str, event_type: str, data: dict[str, Any]) -> None:
     """Every schedule write announces itself and that the Program's calendar changed."""
-    await events.publish(ctx, event_type, {**data, "program_id": program_id})
-    await events.publish(ctx, "calendar.changed", {"program_id": program_id})
+    events.publish(ctx, event_type, {**data, "program_id": program_id})
+    events.publish(ctx, "calendar.changed", {"program_id": program_id})
 
 
 def program_tz(program: AcademicsProgram) -> ZoneInfo:

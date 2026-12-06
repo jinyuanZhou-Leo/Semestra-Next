@@ -211,8 +211,8 @@ async def _announce(
 async def _publish(ctx: Ctx, event_type: str, data: dict[str, Any]) -> None:
     """In the transaction first (M05 keeps "a dated assessment has exactly one task" there, so
     it holds at commit), then after it."""
-    await events.publish_in_transaction(ctx, event_type, data)
-    await events.publish(ctx, event_type, data)
+    await ctx.run(events.publish_in_transaction, event_type, data)
+    events.publish(ctx, event_type, data)
 
 
 async def create_assessments(
@@ -450,11 +450,11 @@ async def _delete(ctx: Ctx, rows: Sequence[models.GradingAssessment], program_id
         "course_id": rows[0].course_id,
         "program_id": program_id,
     }
-    await events.publish_in_transaction(ctx, "grading.assessment.deleting", data)
+    await ctx.run(events.publish_in_transaction, "grading.assessment.deleting", data)
     for row in rows:
         await ctx.db.delete(row)
     await ctx.db.flush()
-    await events.publish(ctx, "grading.assessment.deleted", {**data, "changed": []})
+    events.publish(ctx, "grading.assessment.deleted", {**data, "changed": []})
 
 
 async def _course_assessments(

@@ -96,7 +96,7 @@ class _Commit:
         categories = {course_id: dict(keys) for course_id, keys in self.categories.items()}
         placed = dict(self.placed)
         try:
-            async with events.savepoint(self.ctx):  # its events go back with it
+            async with events.savepoint_async(self.ctx):  # its events go back with it
                 yield
         except AppError:
             self.categories, self.placed = categories, placed
@@ -939,7 +939,7 @@ async def _file_uploads(ctx: Ctx, row: ImportsSession, c: _Commit) -> None:
         try:
             # The upload's row goes first, so the copy is not counted against the quota twice;
             # the savepoint brings it back if the copy is refused.
-            async with events.savepoint(ctx):
+            async with events.savepoint_async(ctx):
                 await ctx.db.delete(upload)
                 await ctx.db.flush()
                 moved = await deps.move_to_course(

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, cast, get_args
 
 from pydantic import BaseModel
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 
 if TYPE_CHECKING:
     from semestra.core.capability import Capability
@@ -34,7 +34,10 @@ CHANGED = "<changed>"
 # Kept whatever `fields` says: what the next call needs (`external_id`, `ref`: LMS items).
 _IDS = {"id", "external_id", "ref"}
 
-ZoneResolver = Callable[[Ctx, BaseModel, BaseModel], Awaitable[tzinfo | None]]
+ZoneResolver = (
+    Callable[[Ctx, BaseModel, BaseModel], Awaitable[tzinfo | None]]
+    | Callable[[SyncCtx, BaseModel, BaseModel], tzinfo | None]
+)
 _zone_resolver: ZoneResolver | None = None
 
 
@@ -67,7 +70,7 @@ async def shape(ctx: Ctx, cap: Capability, inp: BaseModel, out: BaseModel) -> di
         dumped = _keep_paths(dumped, tuple(paths))
     zone = None
     if _zone_resolver is not None and _has_datetime(out):
-        zone = await _zone_resolver(ctx, inp, out)
+        zone = await ctx.call(_zone_resolver, inp, out)
     _localize(out, dumped, zone)
     return dumped
 

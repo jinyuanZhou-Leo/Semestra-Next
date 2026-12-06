@@ -172,7 +172,7 @@ async def step(
         return _ask(PICK, form, {"picked": picked, "asked": PICK, "fields": fields})
     try:
         inp = await registry.validate(ctx, cap, call, "mcp")
-        conflicts = await cap.conflicts(ctx, inp) if cap.conflicts is not None else []
+        conflicts = await ctx.call(cap.conflicts, inp) if cap.conflicts is not None else []
     except AppError:
         return Go(call)  # the call itself reports what is wrong
     if not conflicts and not _needs_confirm(cap, call):
@@ -358,7 +358,7 @@ async def _pick_form(
         if call.get(name) is not None:
             continue
         source = choices_for(name[:-3])
-        options = await source(ctx, call) if source is not None else []
+        options = await ctx.call(source, call) if source is not None else []
         if not options:
             continue  # nothing to pick: the call reports the missing argument
         props[name] = {

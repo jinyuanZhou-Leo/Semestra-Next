@@ -258,7 +258,7 @@ def notify_after_commit(
                 until = quiet_until(cfg, own.now.astimezone(await home_zone(own)))
                 if message.held and until is not None and _wanted(cfg, message):
                     later = Later(message=_dump(message), exclude_session=exclude_session)
-                    await enqueue(own, LATER, later, run_after=until)
+                    await own.run(enqueue, LATER, later, run_after=until)
                 elif await allowed(own, message, cfg):
                     await deliver(own, message, exclude_session=exclude_session)
                 await own.db.commit()

@@ -154,7 +154,9 @@ async def asked_again(ctx: JobCtx, payload: Payload) -> Result:
     what, _, then = payload.name.partition(":")
     for name in then.split(",") if then else []:
         async with system_ctx(ctx.state, ctx.user_id) as other:
-            await enqueue(other, "test.asked_again", Payload(name=name), dedupe_key="k", again=True)
+            await other.run(
+                enqueue, "test.asked_again", Payload(name=name), dedupe_key="k", again=True
+            )
             await other.db.commit()
     if what == "fails":
         raise AppError("test.bad_input", 422)
@@ -170,7 +172,7 @@ async def asked_again(ctx: JobCtx, payload: Payload) -> Result:
 
 async def start(app: FastAPI, user_id: str, kind: str, **kwargs: Any) -> str:
     async with system_ctx(app.state, user_id) as ctx:
-        job = await enqueue(ctx, kind, Payload(name=kwargs.pop("name", kind)), **kwargs)
+        job = await ctx.run(enqueue, kind, Payload(name=kwargs.pop("name", kind)), **kwargs)
         await ctx.db.commit()
     await run_after_commit(ctx)
     return job.id
@@ -272,8 +274,8 @@ async def test_concurrent_enqueues_with_one_dedupe_key_share_the_job(
 ):
     user = await make_user()
     async with system_ctx(app.state, user.id) as a, system_ctx(app.state, user.id) as b:
-        first = await enqueue(a, "test.ok", Payload(), dedupe_key="k")  # holds the write lock
-        second = asyncio.create_task(enqueue(b, "test.ok", Payload(), dedupe_key="k"))
+        first = await a.run(enqueue, "test.ok", Payload(), dedupe_key="k")  # holds the write lock
+        second = asyncio.create_task(b.run(enqueue, "test.ok", Payload(), dedupe_key="k"))
         await asyncio.sleep(0.05)  # b found nothing committed and waits for the lock
         await a.db.commit()
         assert (await second).id == first.id
@@ -551,7 +553,7 @@ async def test_on_failure_runs_however_the_job_ends(
     # Cancelled before a worker took it.
     queued = await start(app, user.id, "test.with_on_failure", name="cancelled")
     async with system_ctx(app.state, user.id) as ctx:
-        await jobs.job_cancel(ctx, jobs.JobRef(job_id=queued))
+        await ctx.run(jobs.job_cancel, jobs.JobRef(job_id=queued))
         await ctx.db.commit()
     # Its worker died.
     await start(app, user.id, "test.with_on_failure", name="died")
@@ -635,7 +637,7 @@ async def test_withdrawing_leaves_a_job_that_has_started(app: FastAPI, make_user
     assert claimed is not None
     assert claimed.id == started
     async with system_ctx(app.state, user.id) as ctx:
-        await jobs.withdraw(ctx, [started, queued])
+        await ctx.run(jobs.withdraw, [started, queued])
         await ctx.db.commit()
     assert (await get(app, started)).status == "running"
     assert (await get(app, queued)).status == "cancelled"

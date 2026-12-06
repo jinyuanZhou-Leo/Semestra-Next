@@ -85,7 +85,7 @@ async def update_preferences(ctx: Ctx, inp: PreferencesUpdateInput) -> Preferenc
     if "locale" in changed:
         set_locale_cache(ctx, row.locale)
     await ctx.db.flush()
-    await events.publish(ctx, "settings.preferences.updated", {"fields": changed})
+    events.publish(ctx, "settings.preferences.updated", {"fields": changed})
     return _preferences_out(row)
 
 
@@ -225,7 +225,7 @@ async def get_values(
     ctx: Ctx, namespace: str, scope_type: ScopeType, scope_id: str | None
 ) -> ResolvedSettings:
     definition = settings_registry.get(namespace)
-    await registry.require_plugin(ctx, definition.plugin_id)
+    await ctx.run(registry.require_plugin, definition.plugin_id)
     chain = await resolve_scope(ctx, scope_type, scope_id)
     return await _resolved(ctx, definition, chain, scope_type, scope_id)
 
@@ -236,7 +236,7 @@ async def get_values_many(
     """`get_values` for several scopes of one type (the LMS status of every linked course), by
     id in the order given, in a fixed number of reads however many there are."""
     definition = settings_registry.get(namespace)
-    await registry.require_plugin(ctx, definition.plugin_id)
+    await ctx.run(registry.require_plugin, definition.plugin_id)
     chains = await resolve_scopes(ctx, scope_type, scope_ids)
     ids = list(dict.fromkeys(scope_ids))  # in the order asked, once each
     layers = await _layer_rows_many(ctx, definition, [chains[i] for i in ids])
@@ -267,7 +267,7 @@ async def update_values(
     values: dict[str, JsonValue],
 ) -> ResolvedSettings:
     definition = settings_registry.get(namespace)
-    await registry.require_plugin(ctx, definition.plugin_id)
+    await ctx.run(registry.require_plugin, definition.plugin_id)
     _check_level(definition, scope_type)
     chain = await resolve_scope(ctx, scope_type, scope_id)
     unknown = sorted(set(values) - set(definition.schema.model_fields))
@@ -311,7 +311,7 @@ async def reset_value(
     ctx: Ctx, namespace: str, key: str, scope_type: ScopeType, scope_id: str | None
 ) -> ResolvedSettings:
     definition = settings_registry.get(namespace)
-    await registry.require_plugin(ctx, definition.plugin_id)
+    await ctx.run(registry.require_plugin, definition.plugin_id)
     _check_level(definition, scope_type)
     if key not in definition.schema.model_fields:
         raise AppError(
@@ -342,8 +342,8 @@ async def _publish_values_updated(
         "scope": {"type": scope_type, "id": stored_id or None},
         "changed": changed,
     }
-    await events.publish_in_transaction(ctx, "settings.values.updated", data)
-    await events.publish(
+    await ctx.run(events.publish_in_transaction, "settings.values.updated", data)
+    events.publish(
         ctx,
         "settings.values.updated",
         data,

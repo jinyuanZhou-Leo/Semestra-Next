@@ -348,6 +348,6 @@ async def _rewrite(state: State, user_id: str, program_id: str, locale: str) -> 
         row.locale = locale
         if items is not None:
             row.items = items
-        await events.publish(ctx, "agent.suggestions.updated", {"program_id": program_id})
+        events.publish(ctx, "agent.suggestions.updated", {"program_id": program_id})
         await ctx.db.commit()
         await run_after_commit(ctx)

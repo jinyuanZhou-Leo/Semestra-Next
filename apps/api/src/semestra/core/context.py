@@ -5,17 +5,19 @@ by the authenticator that the auth module (M01) installs on `app.state.authentic
 knows the protocol so that it never imports a feature module at runtime.
 """
 
+import inspect
 import re
 import uuid
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime
-from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Concatenate, Literal, Protocol
 
 import structlog
 from fastapi import Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from semestra.core.auth_schemes import AccessToken, PersonalAccessToken, SessionCookie
@@ -71,8 +73,10 @@ class Identity:
 
 
 @dataclass
-class Ctx:
-    db: AsyncSession
+class _BaseCtx[DB: AsyncSession | Session]:
+    """What `Ctx` and `SyncCtx` share; only the session differs (see `Ctx.run`)."""
+
+    db: DB
     user: AuthUser | None
     locale: str
     now: datetime
@@ -118,6 +122,64 @@ class Ctx:
         return self.user.id
 
 
+@dataclass
+class SyncCtx(_BaseCtx[Session]):
+    """The ctx that synchronous code gets (`def f(ctx: SyncCtx, ...)`): the same request,
+    user and transaction as the `Ctx` it came from, with the ORM `Session` underneath it.
+
+    Business code that only reads and writes the database is written against this (M00 §3.4);
+    code that waits on the network keeps a `Ctx` and enters synchronous code with `Ctx.run`.
+    Lists and dicts on it (`after_commit`, `cache`) are the very objects of that `Ctx`.
+    """
+
+    # The `Ctx` this one was entered from (`Ctx.run`). Only `core.bridge` reads it, to let
+    # synchronous code call code that is still asynchronous while modules move over.
+    origin: Ctx | None = field(default=None, repr=False, compare=False)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        # One request, one identity: what synchronous code switches (`actor`, `surface`) is
+        # switched for the code it calls back on the event loop too.
+        object.__setattr__(self, name, value)
+        origin = self.__dict__.get("origin")
+        if origin is not None and name in _SHARED:
+            setattr(origin, name, value)
+
+
+_SHARED = frozenset(f.name for f in fields(_BaseCtx)) - {"db"}
+
+
+@dataclass
+class Ctx(_BaseCtx[AsyncSession]):
+    async def call(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
+        """`fn(ctx, *args, **kwargs)` for a function that may be written either way: an
+        `async def` taking a `Ctx` is awaited, a `def` taking a `SyncCtx` is entered with `run`.
+        Registries whose entries may wait on the network (capabilities, event subscribers,
+        periodic tasks, job hooks) call their entries with this."""
+        if is_async(fn):
+            return await fn(self, *args, **kwargs)
+        return await self.run(fn, *args, **kwargs)
+
+    async def run[**P, R](
+        self, fn: Callable[Concatenate[SyncCtx, P], R], /, *args: P.args, **kwargs: P.kwargs
+    ) -> R:
+        """Runs synchronous database code, `fn(sync_ctx, *args, **kwargs)`, in this ctx's
+        transaction and returns its result: the one way code on the event loop enters it.
+        Refuses an `fn` that hands back an awaitable (an async function), which would otherwise
+        come back unawaited and look like a truthy result."""
+
+        def call(session: Session) -> R:
+            result = fn(self.sync_view(session), *args, **kwargs)
+            refuse_awaitable(fn, result)
+            return result
+
+        return await self.db.run_sync(call)
+
+    def sync_view(self, session: Session) -> SyncCtx:
+        values: dict[str, Any] = {f.name: getattr(self, f.name) for f in fields(_BaseCtx)}
+        values["db"] = session
+        return SyncCtx(**values, origin=self)
+
+
 async def run_after_commit(ctx: Ctx) -> None:
     """Runs deferred side effects; one failing must not stop the others or the response."""
     callbacks, ctx.after_commit = ctx.after_commit, []
@@ -126,6 +188,27 @@ async def run_after_commit(ctx: Ctx) -> None:
             await callback()
         except Exception:
             structlog.get_logger().exception("after_commit_failed")
+
+
+type AnyCtx = Ctx | SyncCtx
+"""Code written synchronously that both kinds of caller reach without a transaction (pure reads
+of the ctx, `after_commit` work), so it needs no `ctx.run`."""
+
+
+def is_async(fn: Callable[..., Any]) -> bool:
+    """Written `async def` (also an object whose `__call__` is)."""
+    return inspect.iscoroutinefunction(fn) or inspect.iscoroutinefunction(
+        getattr(fn, "__call__", None)  # noqa: B004
+    )
+
+
+def refuse_awaitable(fn: Callable[..., Any], result: object) -> None:
+    """A callable that looked synchronous returned a coroutine (a lambda around an async
+    function): fail loudly instead of dropping the work."""
+    if inspect.isawaitable(result):
+        if inspect.iscoroutine(result):
+            result.close()
+        raise TypeError(f"{fn!r} returned an awaitable; declare it with async def")
 
 
 class Authenticator(Protocol):
@@ -286,11 +369,15 @@ async def system_ctx(state: State, user_id: str | None = None) -> AsyncGenerator
         )
 
 
-async def run_as_system(
-    state: State, user_id: str | None, fn: Callable[[Ctx], Awaitable[None]]
+async def run_as_system[*A](
+    state: State,
+    user_id: str | None,
+    fn: Callable[[Ctx, *A], Awaitable[None]] | Callable[[SyncCtx, *A], None],
+    *args: *A,
 ) -> None:
-    """Runs `fn` in a system ctx, commits, then runs its after-commit callbacks."""
+    """Runs `fn(ctx, *args)` in a system ctx, commits, then runs its after-commit callbacks.
+    `fn` may be synchronous (entered with `Ctx.run`)."""
     async with system_ctx(state, user_id) as ctx:
-        await fn(ctx)
+        await ctx.call(fn, *args)
         await ctx.db.commit()
     await run_after_commit(ctx)

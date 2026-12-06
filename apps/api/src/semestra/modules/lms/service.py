@@ -300,7 +300,7 @@ async def create_connection(ctx: Ctx, inp: ConnectionCreateInput) -> Connection:
     )
     ctx.db.add(row)
     await ctx.db.flush()
-    await events.publish(ctx, "lms.connection.created", {"connection_id": row.id})
+    events.publish(ctx, "lms.connection.created", {"connection_id": row.id})
     return _connection_out(row)
 
 
@@ -338,12 +338,12 @@ async def update_connection(ctx: Ctx, inp: ConnectionUpdateInput) -> Connection:
         if before != row.status:
             await _status_changed(ctx, row)
     row.updated_at = ctx.now
-    await events.publish(ctx, "lms.connection.updated", {"connection_id": row.id})
+    events.publish(ctx, "lms.connection.updated", {"connection_id": row.id})
     return await connection_out(ctx, row)
 
 
 async def _status_changed(ctx: Ctx, row: LmsConnection) -> None:
-    await events.publish(
+    events.publish(
         ctx,
         "lms.connection.status_changed",
         {"connection_id": row.id, "status": row.status, "error_code": row.last_error_code},
@@ -367,7 +367,7 @@ async def delete_connection(ctx: Ctx, connection_id: str, detach_all: bool) -> C
     _revoke_later(ctx, get_provider(row.provider), row)
     await ctx.db.delete(row)
     await ctx.db.flush()
-    await events.publish(ctx, "lms.connection.deleted", {"connection_id": connection_id})
+    events.publish(ctx, "lms.connection.deleted", {"connection_id": connection_id})
     return ConnectionDeleted(
         id=connection_id, unbound_programs=len(programs), unlinked_courses=len(links)
     )
@@ -749,7 +749,7 @@ async def set_binding(ctx: Ctx, inp: BindingSetInput) -> ProgramBinding:
         )
     await ctx.db.flush()
     # `added`: the Program had no platform before (M12 adds its announcement routine).
-    await events.publish(ctx, "lms.program.bound", {"program_id": inp.program_id, "added": added})
+    events.publish(ctx, "lms.program.bound", {"program_id": inp.program_id, "added": added})
     return await get_binding(ctx, inp.program_id)
 
 
@@ -765,7 +765,7 @@ async def clear_binding(ctx: Ctx, program_id: str) -> ProgramBinding:
         await announcement_changes.discard_waiting(ctx, program_id)
         await ctx.db.delete(row)
         await ctx.db.flush()
-        await events.publish(ctx, "lms.program.bound", {"program_id": program_id})
+        events.publish(ctx, "lms.program.bound", {"program_id": program_id})
     return await get_binding(ctx, program_id)
 
 
@@ -1006,8 +1006,8 @@ async def create_link(
     if binding is None or binding.connection_id != connection.id:
         raise lms_error("lms.program_not_configured")
     data = {"course_id": course_id, "program_id": course.program_id, "link_id": link.id}
-    await events.publish(ctx, "lms.course.linked", data)
-    await events.publish(ctx, "calendar.changed", {"program_id": course.program_id})
+    events.publish(ctx, "lms.course.linked", data)
+    events.publish(ctx, "calendar.changed", {"program_id": course.program_id})
     return link
 
 
@@ -1053,8 +1053,8 @@ async def update_link(ctx: Ctx, course_id: str, sync_enabled: bool | None) -> Co
     if sync_enabled is not None and link.sync_enabled != sync_enabled:
         link.sync_enabled = sync_enabled
         link.updated_at = ctx.now
-        await events.publish(ctx, "calendar.changed", {"program_id": link.program_id})
-        await events.publish(ctx, "lms.course.link_updated", {"course_id": course_id})
+        events.publish(ctx, "calendar.changed", {"program_id": link.program_id})
+        events.publish(ctx, "lms.course.link_updated", {"course_id": course_id})
     return await link_state(ctx, course_id)
 
 
@@ -1077,7 +1077,7 @@ async def refresh_link(ctx: Ctx, link: LmsCourseLink, b: Bound, external: LmsCou
     cache.drop(ctx, key)
     if b.row.status != "connected" or b.row.last_error_code is not None:
         await _record(ctx, b.row, None)
-    await events.publish(ctx, "lms.course.link_updated", {"course_id": link.course_id})
+    events.publish(ctx, "lms.course.link_updated", {"course_id": link.course_id})
 
 
 async def _forget_tracked(ctx: Ctx, links: Sequence[LmsCourseLink]) -> None:
@@ -1093,7 +1093,7 @@ async def _forget_tracked(ctx: Ctx, links: Sequence[LmsCourseLink]) -> None:
 async def _remove_link(ctx: Ctx, link: LmsCourseLink) -> None:
     data = {"course_id": link.course_id, "program_id": link.program_id, "link_id": link.id}
     # While the refs are still there: what was only read from the platform course goes too.
-    await events.publish_in_transaction(ctx, "lms.course.unlinking", data)
+    await ctx.run(events.publish_in_transaction, "lms.course.unlinking", data)
     # The objects stay: each keeps its assignment's content as last read (M09 table 4b, §3.2).
     refs = await ctx.db.scalars(select(LmsImportedRef).where(LmsImportedRef.link_id == link.id))
     for ref in list(refs):
@@ -1103,8 +1103,8 @@ async def _remove_link(ctx: Ctx, link: LmsCourseLink) -> None:
     await _forget_tracked(ctx, [link])
     await ctx.db.delete(link)
     await ctx.db.flush()
-    await events.publish(ctx, "lms.course.unlinked", data)
-    await events.publish(ctx, "calendar.changed", {"program_id": link.program_id})
+    events.publish(ctx, "lms.course.unlinked", data)
+    events.publish(ctx, "calendar.changed", {"program_id": link.program_id})
 
 
 async def delete_link(ctx: Ctx, course_id: str) -> CourseLinkState:

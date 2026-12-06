@@ -177,9 +177,9 @@ async def announce_item(
         "course_id": row.course_id,
         "changed": list(changed),
     }
-    await events.publish(ctx, f"tasks.item.{kind}", data)
+    events.publish(ctx, f"tasks.item.{kind}", data)
     if calendar:
-        await events.publish(ctx, "calendar.changed", {"program_id": row.program_id})
+        events.publish(ctx, "calendar.changed", {"program_id": row.program_id})
 
 
 # --- lists ----------------------------------------------------------------------------------
@@ -234,7 +234,7 @@ async def create_list(ctx: Ctx, inp: TaskListCreateInput) -> TaskList:
     )
     ctx.db.add(row)
     await ctx.db.flush()
-    await events.publish(ctx, "tasks.list.created", {"list_id": row.id, "program_id": program.id})
+    events.publish(ctx, "tasks.list.created", {"list_id": row.id, "program_id": program.id})
     return _list_out(row)
 
 
@@ -254,9 +254,7 @@ async def update_list(ctx: Ctx, inp: TaskListUpdateInput) -> TaskList:
         row.icon = inp.icon
     row.updated_at = ctx.now
     await ctx.db.flush()
-    await events.publish(
-        ctx, "tasks.list.updated", {"list_id": row.id, "program_id": row.program_id}
-    )
+    events.publish(ctx, "tasks.list.updated", {"list_id": row.id, "program_id": row.program_id})
     return _list_out(row)
 
 
@@ -279,9 +277,7 @@ async def delete_list(
     await _to_inbox(ctx, kept)
     await ctx.db.delete(row)
     await ctx.db.flush()
-    await events.publish(
-        ctx, "tasks.list.deleted", {"list_id": list_id, "program_id": row.program_id}
-    )
+    events.publish(ctx, "tasks.list.deleted", {"list_id": list_id, "program_id": row.program_id})
     return result
 
 
@@ -292,11 +288,11 @@ async def delete_rows(ctx: Ctx, program_id: str, rows: Sequence[TasksItem]) -> N
         return
     ids = [r.id for r in rows]
     await ctx.db.execute(delete(TasksItem).where(TasksItem.id.in_(ids)))
-    await events.publish(
+    events.publish(
         ctx, "tasks.item.deleted", {"task_ids": ids, "program_id": program_id, "changed": []}
     )
     if any(r.due_date for r in rows):
-        await events.publish(ctx, "calendar.changed", {"program_id": program_id})
+        events.publish(ctx, "calendar.changed", {"program_id": program_id})
 
 
 async def _to_inbox(ctx: Ctx, items: Iterable[TasksItem]) -> None:
@@ -332,7 +328,7 @@ async def reorder_lists(ctx: Ctx, program_id: str, list_ids: Sequence[str]) -> T
     for position, row in enumerate(order):
         row.position = position
     await ctx.db.flush()
-    await events.publish(ctx, "tasks.list.updated", {"list_id": None, "program_id": program_id})
+    events.publish(ctx, "tasks.list.updated", {"list_id": None, "program_id": program_id})
     return TaskListOut(items=[_list_out(r) for r in order])
 
 

@@ -31,7 +31,7 @@ async def test_events_are_dispatched_after_commit_to_subscribers_and_sse(
     user, other = await make_user(), await make_user(email="other@example.com")
     with collect_events(app, user.id) as mine, collect_events(app, other.id) as theirs:
         async with system_ctx(app.state, user.id) as ctx:
-            await events.publish(ctx, "test.thing.happened", {"n": 1})
+            events.publish(ctx, "test.thing.happened", {"n": 1})
             assert seen == []  # nothing before commit
             await ctx.db.commit()
         await run_after_commit(ctx)
@@ -160,13 +160,13 @@ async def test_every_event_of_a_request_names_the_module_whose_capability_it_cal
     with collect_events(app, user.id) as mine:
         async with system_ctx(app.state, user.id) as ctx:
             ctx.client_id, ctx.origin_module = "tab-1", "schedule"
-            await events.publish(ctx, "schedule.event.updated", {})
-            await events.publish(ctx, "calendar.changed", {})
+            events.publish(ctx, "schedule.event.updated", {})
+            events.publish(ctx, "calendar.changed", {})
             await ctx.db.commit()
         await run_after_commit(ctx)
         async with system_ctx(app.state, user.id) as ctx:
             ctx.client_id = "tab-1"
-            await events.publish(ctx, "calendar.changed", {"n": 2})
+            events.publish(ctx, "calendar.changed", {"n": 2})
             await ctx.db.commit()
         await run_after_commit(ctx)
         await drain(app.state)

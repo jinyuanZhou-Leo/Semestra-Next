@@ -92,9 +92,7 @@ async def create_term(ctx: Ctx, inp: TermCreateInput) -> TermCreateResult:
         await link_terms(ctx, course, {term.id}, set())
         continued.append(course_id)
     created = [await create_course(ctx, program, draft, [term.id]) for draft in inp.courses]
-    await events.publish(
-        ctx, "academics.term.created", {"term_id": term.id, "program_id": program.id}
-    )
+    events.publish(ctx, "academics.term.created", {"term_id": term.id, "program_id": program.id})
     return TermCreateResult(
         term=(await terms_out(ctx, program, [term]))[0],
         course_ids=[c.id for c in created],
@@ -131,7 +129,7 @@ async def update_term(ctx: Ctx, inp: TermUpdateInput) -> Term:
     if changed:
         term.updated_at = ctx.now
         await ctx.db.flush()
-        await events.publish(
+        events.publish(
             ctx,
             "academics.term.updated",
             {"term_id": term.id, "program_id": term.program_id, "fields": changed},
@@ -189,7 +187,7 @@ async def delete_term(ctx: Ctx, term_id: str) -> TermDeleteResult:
         remaining = links.get(course_id, set()) - {term.id}
         term_ids = [t for t in order if t in remaining]
         await announce_terms_removing(ctx, course_id, term.program_id, term_ids, {term.id})
-        await events.publish(
+        events.publish(
             ctx,
             "academics.course.terms_changed",
             {
@@ -201,11 +199,11 @@ async def delete_term(ctx: Ctx, term_id: str) -> TermDeleteResult:
             },
         )
     data = {"term_ids": [term.id], "program_id": term.program_id}
-    await events.publish_in_transaction(ctx, "academics.term.deleting", data)
+    await ctx.run(events.publish_in_transaction, "academics.term.deleting", data)
     if only:
         await ctx.db.execute(delete(AcademicsCourse).where(AcademicsCourse.id.in_(only)))
     await ctx.db.execute(delete(AcademicsCourseTerm).where(AcademicsCourseTerm.term_id == term.id))
     await ctx.db.delete(term)
     await ctx.db.flush()
-    await events.publish(ctx, "academics.term.deleted", data)
+    events.publish(ctx, "academics.term.deleted", data)
     return TermDeleteResult(deleted_course_count=len(only), kept_course_count=len(kept))

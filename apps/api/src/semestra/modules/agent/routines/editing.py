@@ -162,7 +162,7 @@ async def delete_routine(ctx: Ctx, routine_id: str) -> None:
     row = await views.get_row(ctx, routine_id)
     await ctx.db.delete(row)
     await ctx.db.flush()
-    await events.publish(ctx, states.UPDATED, {"routine_id": routine_id, "deleted": True})
+    events.publish(ctx, states.UPDATED, {"routine_id": routine_id, "deleted": True})
 
 
 @events.subscribe("academics.program.updated")

@@ -111,7 +111,7 @@ def unread() -> ColumnElement[bool]:
 
 
 async def announce(ctx: Ctx, routine_id: str) -> None:
-    await events.publish(ctx, UPDATED, {"routine_id": routine_id})
+    events.publish(ctx, UPDATED, {"routine_id": routine_id})
 
 
 async def record(

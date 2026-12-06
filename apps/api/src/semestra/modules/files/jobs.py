@@ -167,8 +167,8 @@ async def retry_vectors(ctx: Ctx) -> None:
             # A local model that is not here yet is fetched first; its download rebuilds.
             await ai.local_jobs.prepare_embedding(user_ctx)
             if await ai.available(user_ctx, "embedding"):
-                await enqueue(
-                    user_ctx,
+                await user_ctx.run(
+                    enqueue,
                     "files.reindex_vectors",
                     ReindexPayload(retry=True),
                     dedupe_key="reindex",
@@ -208,7 +208,7 @@ async def read_paused(ctx: Ctx) -> None:
             # Read the way they were read before, whatever the course's setting is now.
             await service.request_reads(user_ctx, rows, "upgrade")
             for row in rows:
-                await events.publish(
+                events.publish(
                     user_ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
                 )
 
@@ -244,7 +244,7 @@ async def reread_outdated(ctx: Ctx) -> None:
             ).all()
             await service.request_reads(user_ctx, rows, "upgrade")
             for row in rows:
-                await events.publish(
+                events.publish(
                     user_ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
                 )
 

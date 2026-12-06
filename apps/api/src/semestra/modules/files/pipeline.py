@@ -201,8 +201,8 @@ async def mark_failed(ctx: Ctx, item_id: str, job: CoreJob) -> None:
     item.updated_at = ctx.now
     flag_modified(item, "updated_at")
     status = _status_data(item, await service.item_out(ctx, item))
-    await events.publish(ctx, STATUS, status, user_id=item.user_id)
-    await events.publish(
+    events.publish(ctx, STATUS, status, user_id=item.user_id)
+    events.publish(
         ctx,
         "files.document.failed",
         {
@@ -372,7 +372,7 @@ async def _rebuild_if_model_changed(ctx: JobCtx, space: str, dim: int) -> None:
 
     async def rebuild(user_ctx: Ctx) -> None:
         payload = ReindexPayload(retry=True)
-        await enqueue(user_ctx, "files.reindex_vectors", payload, dedupe_key="reindex")
+        await user_ctx.run(enqueue, "files.reindex_vectors", payload, dedupe_key="reindex")
 
     await run_as_system(ctx.state, ctx.user_id, rebuild)
 

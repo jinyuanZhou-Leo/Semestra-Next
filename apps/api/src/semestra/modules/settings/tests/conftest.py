@@ -88,7 +88,7 @@ def demo_plugin_installed(app: FastAPI) -> Iterator[None]:
     previous = capabilities._plugin_gate  # pyright: ignore[reportPrivateUsage]
 
     async def gate(ctx: Ctx) -> set[str]:
-        return (await previous(ctx) if previous else set()) | {"demo-timer"}
+        return (await ctx.call(previous) if previous else set()) | {"demo-timer"}
 
     capabilities.set_plugin_gate(gate)
     yield

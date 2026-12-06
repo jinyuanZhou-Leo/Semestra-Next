@@ -95,7 +95,7 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, this_round: SyncRound) 
         changed |= item.ok
     await this_round.save(ctx, link)
     if changed:
-        await events.publish(ctx, "calendar.changed", {"program_id": link.program_id})
+        events.publish(ctx, "calendar.changed", {"program_id": link.program_id})
     return result
 
 
