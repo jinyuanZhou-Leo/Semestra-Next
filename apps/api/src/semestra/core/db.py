@@ -92,10 +92,11 @@ def ensure_sqlite_dir(database_url: str) -> None:
         Path(url.database).parent.mkdir(parents=True, exist_ok=True)
 
 
-# Threads that run database code at once (`Ctx.run`). A session keeps its connection across
-# awaits until it commits, so more sessions than threads can hold one: taking a connection must
-# never wait inside a thread (threads waiting for a connection would hold every slot the sessions
-# that have one need to finish). So the pool has no limit (`max_overflow=-1`).
+# Threads that run database code at once (`Ctx.run`), not counting the calls of a session that
+# has written, which never wait behind them (`core.context.DbThreads`). A session keeps its
+# connection across awaits until it commits, so more sessions than threads can hold one: taking a
+# connection must never wait inside a thread (threads waiting for a connection would hold every
+# slot the sessions that have one need to finish). So the pool has no limit (`max_overflow=-1`).
 DB_THREADS = 15
 # Connections kept open between uses, the most recently used first (`pool_use_lifo`): each keeps
 # its own page cache (`cache_size`, up to 32 MB) for as long as it stays open, so keeping one per

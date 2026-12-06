@@ -11,7 +11,13 @@ from sqlalchemy import select, update
 
 from semestra import testing
 from semestra.core.capability import Registry, capability
-from semestra.core.context import Ctx, SyncCtx, run_after_commit, system_ctx
+from semestra.core.context import (
+    Ctx,
+    SyncCtx,
+    db_thread,
+    run_after_commit,
+    system_ctx,
+)
 from semestra.core.events import Event, drain, events
 from semestra.core.jobs import job_handler
 from semestra.modules.auth.models import AuthUser
@@ -190,6 +196,16 @@ async def test_a_lambda_around_async_code_is_refused(app: FastAPI, make_user: Ma
     async with system_ctx(app.state, user.id) as ctx:
         with pytest.raises(TypeError, match="async def"):
             await ctx.call(lambda c: _actor(c))  # pyright: ignore[reportUnknownLambdaType]
+
+
+async def test_db_thread_refuses_a_session(app: FastAPI, make_user: MakeUser):
+    """A session goes through `session_thread`, which knows when it has written."""
+    user = await make_user()
+    async with system_ctx(app.state, user.id) as ctx:
+        with pytest.raises(TypeError, match="session_thread"):
+            await db_thread(app.state, ctx.db.commit)
+        with pytest.raises(TypeError, match="session_thread"):
+            await db_thread(app.state, lambda d: d.commit(), ctx.db)  # pyright: ignore[reportUnknownLambdaType]
 
 
 async def test_ctx_run_refuses_an_async_function(app: FastAPI, make_user: MakeUser):

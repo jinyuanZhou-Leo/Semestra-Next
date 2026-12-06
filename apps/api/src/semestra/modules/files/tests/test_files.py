@@ -1382,7 +1382,7 @@ async def test_short_terms_rank_by_terms_then_occurrences_ignoring_case(fx: Fx):
 
 
 async def test_two_uploads_cannot_both_take_the_last_free_bytes(fx: Fx, settings: Settings):
-    from semestra.core.context import Ctx, db_thread
+    from semestra.core.context import Ctx, session_thread
     from semestra.core.errors import AppError
     from semestra.core.storage import usage
     from semestra.modules.auth.models import AuthUser
@@ -1395,7 +1395,7 @@ async def test_two_uploads_cannot_both_take_the_last_free_bytes(fx: Fx, settings
     ctxs: list[Ctx] = []
     for _ in range(2):
         db = state.session_factory()
-        user = await db_thread(state, db.get, AuthUser, fx.user.id)
+        user = await session_thread(state, db, db.get, AuthUser, fx.user.id)
         ctxs.append(Ctx(db, user, "en", state.now(), None, "user", "req", state=state))
     try:
         # Other modules' usage (and test stand-ins) count too; leave exactly 100 bytes free.
