@@ -553,7 +553,7 @@ async def test_on_failure_runs_however_the_job_ends(
     # Cancelled before a worker took it.
     queued = await start(app, user.id, "test.with_on_failure", name="cancelled")
     async with system_ctx(app.state, user.id) as ctx:
-        await jobs.job_cancel(ctx, jobs.JobRef(job_id=queued))
+        await ctx.run(jobs.job_cancel, jobs.JobRef(job_id=queued))
         await ctx.db.commit()
     # Its worker died.
     await start(app, user.id, "test.with_on_failure", name="died")
