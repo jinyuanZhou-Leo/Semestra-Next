@@ -1027,8 +1027,10 @@ class JobRunner:
             row = await self._run_handler(job)
         finally:
             heartbeat.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await heartbeat
+            # Waits for it to end (it may be writing the lease) without awaiting it: its own
+            # CancelledError is not ours, and suppressing it would also swallow a stop that
+            # comes during the wait, leaving this worker running.
+            await asyncio.wait([heartbeat])
         if row is not None:
             await _ended(self.state, row)
 
