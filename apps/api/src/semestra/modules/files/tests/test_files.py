@@ -138,6 +138,29 @@ async def test_cancelling_a_queued_file_marks_it_failed(fx: Fx):
     assert cancelled["job_id"] is None
 
 
+async def test_a_file_that_fails_while_parsing_does_not_hold_up_the_next(
+    fx: Fx, monkeypatch: pytest.MonkeyPatch
+):
+    """The parsing child's slot is given back when the reading fails partway (here: a page
+    preview that cannot be stored), so the next file in the same worker is read."""
+    storage = fx.app.state.storage
+    put = storage.put
+
+    async def failing_put(key: str, stream: Any, content_type: str, **options: Any) -> Any:
+        if content_type == "image/png":
+            raise OSError("disk full")
+        return await put(key, stream, content_type, **options)
+
+    monkeypatch.setattr(storage, "put", failing_put)
+    failed = await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
+    assert (failed["doc_status"], failed["doc_error_code"]) == ("failed", "files.parse_failed")
+
+    monkeypatch.setattr(storage, "put", put)
+    for n in range(4):  # more than `isolated.MAX_CHILDREN`
+        item = await fx.upload_ready(f"notes{n}.pdf", make_pdf([f"Recursion basics {n}"]))
+        assert (item["doc_status"], item["doc_error_code"]) == ("ready", None)
+
+
 async def test_reprocess_switches_the_document_atomically(fx: Fx):
     item = await fx.upload_ready("notes.docx", make_docx([("Normal", "Recursion basics")]))
     await fx.call("POST", f"/files/{item['id']}:reprocess")
@@ -1215,6 +1238,47 @@ async def test_changing_embedding_model_reindexes(fx: Fx, fake_ai: FakeAi):
     assert len(after) == 1
     assert after != before
     assert (await fx.search("grading midterm", mode="semantic"))["mode_used"] == "semantic"
+
+
+async def test_a_local_embedding_model_still_to_download_is_fetched_and_then_adds_vectors(
+    fx: Fx, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Reading a file does not wait for the model: the file is read and searchable by keyword,
+    the model downloads in its own job, and its vectors are added once it is here."""
+    import json
+    from dataclasses import asdict
+
+    from semestra.modules.ai import local_embedding, local_embedding_runtime
+
+    embedded: list[tuple[str, list[str]]] = []
+
+    def fetch(settings: Any, model: str, state: Any) -> None:
+        folder = local_embedding.model_dir(settings, model)
+        folder.mkdir(parents=True)
+        spec = local_embedding.Spec(model, "onnx/model.onnx", "mean")
+        (folder / "semestra.json").write_text(json.dumps(asdict(spec)))
+
+    async def embed(folder: Path, settings: Any, texts: Any, kind: str) -> list[list[float]]:
+        network_wait("local embedding")
+        embedded.append((kind, list(texts)))
+        return [[1.0, 0.0, 0.0] for _ in texts]
+
+    plan = local_embedding._Plan("m", "onnx/model.onnx", ["onnx/model.onnx"], 1000)  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(local_embedding, "available", lambda settings: True)
+    monkeypatch.setattr(local_embedding, "models_dir", lambda settings: tmp_path)
+    monkeypatch.setattr(local_embedding, "DOWNLOAD_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(local_embedding, "plan", lambda settings, model: plan)
+    monkeypatch.setattr(local_embedding, "_fetch", fetch)
+    monkeypatch.setattr(local_embedding_runtime, "embed", embed)
+
+    item = await fx.upload_ready("notes.docx", make_docx([("p", "Photosynthesis needs light")]))
+    assert (item["doc_status"], item["doc_error_code"]) == ("ready", None)
+    assert local_embedding.downloaded(fx.app.state.settings, "multilingual-e5-small")
+    passages = [t for kind, texts in embedded if kind == "passage" for t in texts]
+    assert any("Photosynthesis" in t for t in passages)
+    found = await fx.search("photosynthesis", mode="semantic")
+    assert found["mode_used"] == "semantic"
+    assert found["results"][0]["item_id"] == item["id"]
 
 
 # --- quota, delete, cascade ----------------------------------------------------------------------

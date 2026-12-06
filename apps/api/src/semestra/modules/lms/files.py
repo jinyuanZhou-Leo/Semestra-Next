@@ -1,6 +1,7 @@
 """Saving LMS files into the course's files (M09 §5 → M07 `sources`), and reading
 their text with M07's parser for previews."""
 
+from contextlib import aclosing
 from datetime import timedelta
 
 import anyio.to_thread
@@ -175,16 +176,18 @@ async def preview(ctx: Ctx, course_id: str, file_id: str, refresh: bool) -> File
     try:
         if detected.kind in ISOLATED_KINDS:
             document = None
-            async for message in parse_isolated(
+            messages = parse_isolated(
                 data,
                 detected,
                 max_pages=PREVIEW_MAX_PAGES + 1,
                 thumbnail_pages=0,
                 time_limit=min(ctx.settings.files_parse_timeout_seconds, PREVIEW_TIME_LIMIT),
                 memory_limit=ctx.settings.files_parse_memory_bytes,
-            ):
-                if isinstance(message, Parsed):
-                    document = message.document
+            )
+            async with aclosing(messages):
+                async for message in messages:
+                    if isinstance(message, Parsed):
+                        document = message.document
             if document is None:
                 raise ParseError("files.parse_failed")
         else:

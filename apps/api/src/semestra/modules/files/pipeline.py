@@ -284,26 +284,29 @@ async def _run(ctx: JobCtx, work: _Work) -> int:
     await ctx.stage("parsing", current=0, total=1)
     parsed: ParsedDocument | None = None
     images: list[str | None] = []
-    async for message in parse_isolated(
+    messages = parse_isolated(
         data,
         detected,
         max_pages=MAX_PAGES,
         thumbnail_pages=THUMBNAIL_PAGES,
         time_limit=ctx.settings.files_parse_timeout_seconds,
         memory_limit=ctx.settings.files_parse_memory_bytes,
-    ):
-        if isinstance(message, Parsed):
-            parsed = message.document
-            continue
-        await ctx.stage("parsing", current=message.index + 1, total=message.total)
-        if message.index % 10 == 0:
-            await ctx.check_cancelled()
-        key = service.page_image_key(
-            work.user_id, work.item_id, work.document_id, message.index + 1
-        )
-        await storage.put(key, _once(message.png), "image/png")
-        work.thumbnail_keys.append(key)
-        images.append(key)
+    )
+    # Closed here when a step below fails or the job is cancelled: the child ends now.
+    async with aclosing(messages):
+        async for message in messages:
+            if isinstance(message, Parsed):
+                parsed = message.document
+                continue
+            await ctx.stage("parsing", current=message.index + 1, total=message.total)
+            if message.index % 10 == 0:
+                await ctx.check_cancelled()
+            key = service.page_image_key(
+                work.user_id, work.item_id, work.document_id, message.index + 1
+            )
+            await storage.put(key, _once(message.png), "image/png")
+            work.thumbnail_keys.append(key)
+            images.append(key)
     assert parsed is not None
     images += [None] * (len(parsed.pages) - len(images))
 
@@ -663,12 +666,14 @@ async def _earlier_ocr(ctx: JobCtx, work: _Work) -> dict[str, str]:
         return await own.run(_earlier_ocr_pages, work.item_id)
 
 
-def _can_embed(ctx: SyncCtx, has_chunks: bool) -> bool:
-    if not has_chunks or not ai.available(ctx, "embedding"):
-        # A local model still to download: fetched in its own job, which then adds the vectors.
-        ai.local_jobs.prepare_embedding(ctx)
-        return False
-    return True
+async def _can_embed(ctx: JobCtx, work: _Work, has_chunks: bool) -> bool:
+    if has_chunks and await ctx.run(ai.available, "embedding"):
+        return True
+    # A local model still to download: fetched in its own job, which then adds the vectors.
+    # Queued and committed in a session of its own: a write in the job's transaction would hold
+    # the database's write lock until the job ends, and `_activate` commits before that.
+    await run_as_system(ctx.state, work.user_id, ai.local_jobs.prepare_embedding)
+    return False
 
 
 def _vectors_available(ctx: SyncCtx) -> bool:
@@ -686,7 +691,7 @@ async def _embed(ctx: JobCtx, work: _Work, chunks: Sequence[FilesChunk]) -> tupl
     (`_reusable`): reading a file again on its own costs only its changed chunks. Without an
     embedding model, or if it fails, the document is still searchable by keyword and a later
     reindex adds the vectors."""
-    if not await ctx.run(_can_embed, bool(chunks)):
+    if not await _can_embed(ctx, work, bool(chunks)):
         await ctx.skip_stage("embedding")
         return None
     async with system_ctx(ctx.state) as own:
