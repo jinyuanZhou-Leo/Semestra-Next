@@ -107,6 +107,11 @@ log = structlog.get_logger()
 REPEAT_BLOCK = 3  # the same call with the same arguments this many times in a row: not run
 REPEAT_PAUSE = 5  # ... this many times: the turn pauses
 TOOL_RETRIES = 5  # unknown tools and bad search arguments, per tool and run
+# How long the provider keeps a conversation's prompt cache. A student often asks again after more
+# than five minutes (the providers' default), and the next turn then pays for the whole
+# conversation again; an hour costs more to write (Anthropic 2x the input price, not 1.25x) and
+# pays back on the first later turn. A routine's run is not continued, so it keeps the default.
+CHAT_CACHE = "1h"
 TITLE_MAX_CHARS = 20
 
 PAUSE_NOTES: dict[str, str] = {
@@ -478,7 +483,8 @@ def _skill(skill: skills.Skill) -> Bundle[Turn]:
 def _agent(
     turn: Turn, available: list[Capability], visible: list[skills.Skill]
 ) -> Agent[Turn, Any]:
-    capabilities: list[AbstractCapability[Turn]] = [_Hooks(), Caching()]
+    retention = CHAT_CACHE if turn.permission is None else True
+    capabilities: list[AbstractCapability[Turn]] = [_Hooks(), Caching(retention=retention)]
     toolsets = []
     if turn.model.supports_tools:
         viewer = _view if turn.model.vision else None
@@ -500,7 +506,9 @@ def _agent(
         toolsets=toolsets,
         capabilities=capabilities,
         retries={"tools": TOOL_RETRIES, "output": 1},
-        model_settings=ModelSettings(openai_prompt_cache_key=turn.session_id),  # pyright: ignore[reportCallIssue]
+        # Per user, not per conversation: OpenAI routes by the key, so a new conversation or a
+        # routine's run finds the tools and instructions the user's last one cached.
+        model_settings=ModelSettings(openai_prompt_cache_key=turn.user_id),  # pyright: ignore[reportCallIssue]
     )
 
 
