@@ -179,8 +179,7 @@ class Ctx(_BaseCtx):
             end_read(self.db)
             return result
 
-        async with session_turn(self.db):
-            return await db_thread(self.state, call)
+        return await session_thread(self.state, self.db, call)
 
     async def commit(self) -> None:
         """Commits this ctx's transaction (in a database thread). Nothing to do when none is
@@ -246,8 +245,19 @@ async def db_thread[*A, R](state: State, fn: Callable[[*A], R], /, *args: *A) ->
     """Runs `fn(*args)` in a worker thread, where database code runs (M00 §3.4): never on the
     event loop. At most `DB_THREADS` at once (`app.state.db_threads`); the pool never makes a
     thread wait for a connection (`core/db.py`). Not abandoned when cancelled: a transaction is
-    never left half done. Code with a ctx uses `Ctx.run`; this is for a session of its own."""
+    never left half done. Code with a ctx uses `Ctx.run`, code with a bare session
+    `session_thread`; this is for work that opens its own."""
     return await anyio.to_thread.run_sync(fn, *args, limiter=state.db_threads)
+
+
+async def session_thread[*A, R](
+    state: State, db: Session, fn: Callable[[*A], R], /, *args: *A
+) -> R:
+    """`db_thread` for work with `db`, taking its turn (`session_turn`): what is done with a
+    session outside `Ctx.run`, such as signing in before a ctx exists, so that no two threads
+    are ever in one session."""
+    async with session_turn(db):
+        return await db_thread(state, fn, *args)
 
 
 async def own_session[*A, R](state: State, fn: Callable[[Session, *A], R], /, *args: *A) -> R:
@@ -452,7 +462,7 @@ async def system_ctx(state: State, user_id: str | None = None) -> AsyncGenerator
     try:
         user = None
         if user_id is not None:
-            user = await db_thread(state, _load_user, db, user_id)
+            user = await session_thread(state, db, _load_user, db, user_id)
         yield Ctx(
             db=db,
             user=user,

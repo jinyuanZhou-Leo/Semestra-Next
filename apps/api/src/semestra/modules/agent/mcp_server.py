@@ -36,7 +36,7 @@ from starlette.types import Receive, Scope, Send
 
 from semestra.core.capability import Capability, registry
 from semestra.core.config import Settings
-from semestra.core.context import AuthInfo, Ctx, Identity, SyncCtx, close_session, db_thread
+from semestra.core.context import AuthInfo, Ctx, Identity, SyncCtx, close_session, session_thread
 from semestra.core.errors import AppError
 from semestra.modules.agent import mcp_elicit, outcome, service, skills, tools, view
 from semestra.modules.agent.context import instructions, prompt
@@ -482,10 +482,12 @@ async def _authenticate(request: Request) -> Identity | None:
         if token.startswith(PAT_PREFIX):
             identity = await state.authenticator(request, Response(), db, state.now())
         elif token.startswith(ACCESS_PREFIX):
-            identity = await db_thread(state, authenticate_access_token, db, token, state.now())
+            identity = await session_thread(
+                state, db, authenticate_access_token, db, token, state.now()
+            )
         else:
             identity = None
-        await db_thread(state, db.commit)
+        await session_thread(state, db, db.commit)
     finally:
         await close_session(state, db)
     return identity if identity is not None and identity.auth.kind == "pat" else None
