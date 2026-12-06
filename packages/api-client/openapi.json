@@ -6266,7 +6266,7 @@
           "ai"
         ],
         "summary": "List the models a provider offers.",
-        "description": "Cached for an hour. Not for agents.",
+        "description": "Cached for an hour; a provider that cannot list them gives an empty list to type into, asked again after five minutes. Not for agents.",
         "operationId": "aiProviderListModels",
         "security": [
           {

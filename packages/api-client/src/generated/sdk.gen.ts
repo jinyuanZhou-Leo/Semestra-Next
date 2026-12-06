@@ -2474,7 +2474,7 @@ export const aiProviderUpdate = <ThrowOnError extends boolean = false>(options: 
 /**
  * List the models a provider offers.
  *
- * Cached for an hour. Not for agents.
+ * Cached for an hour; a provider that cannot list them gives an empty list to type into, asked again after five minutes. Not for agents.
  */
 export const aiProviderListModels = <ThrowOnError extends boolean = false>(options: Options<AiProviderListModelsData, ThrowOnError>): RequestResult<AiProviderListModelsResponses, AiProviderListModelsErrors, ThrowOnError> => (options.client ?? client).get<AiProviderListModelsResponses, AiProviderListModelsErrors, ThrowOnError>({
     security: [{

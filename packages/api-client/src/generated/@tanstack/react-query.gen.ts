@@ -2423,7 +2423,7 @@ export const aiProviderListModelsQueryKey = (options: Options<AiProviderListMode
 /**
  * List the models a provider offers.
  *
- * Cached for an hour. Not for agents.
+ * Cached for an hour; a provider that cannot list them gives an empty list to type into, asked again after five minutes. Not for agents.
  */
 export const aiProviderListModelsOptions = (options: Options<AiProviderListModelsData>) => queryOptions<AiProviderListModelsResponse, AiProviderListModelsError, AiProviderListModelsResponse, ReturnType<typeof aiProviderListModelsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

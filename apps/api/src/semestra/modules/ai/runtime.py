@@ -27,6 +27,9 @@ log = structlog.get_logger()
 
 WRITE_ATTEMPTS = 3
 MODELS_CACHE_TTL = timedelta(hours=1)
+# A provider that could not list its models (a key that stopped working, an endpoint that is down)
+# is asked again after this; until then its models are typed by name.
+MODELS_FAILED_TTL = timedelta(minutes=5)
 # How often an unchanged provider health is written again, so "last checked" stays roughly true.
 HEALTH_REFRESH = timedelta(minutes=15)
 
@@ -34,7 +37,8 @@ HEALTH_REFRESH = timedelta(minutes=15)
 @dataclass(frozen=True)
 class _CachedModels:
     fetched_at: datetime
-    models: list[ModelInfo]
+    # None: the provider could not list them.
+    models: list[ModelInfo] | None
 
 
 class AiRuntime:
@@ -188,13 +192,16 @@ class AiRuntime:
         while running := [t for t in self._tasks if not t.done()]:
             await asyncio.gather(*running, return_exceptions=True)
 
-    def cached_models(self, key: tuple[str, str], now: datetime) -> list[ModelInfo] | None:
+    def cached_models(self, key: tuple[str, str], now: datetime) -> _CachedModels | None:
         entry = self._models.get(key)
-        if entry is None or now - entry.fetched_at > MODELS_CACHE_TTL:
+        ttl = MODELS_CACHE_TTL if entry and entry.models is not None else MODELS_FAILED_TTL
+        if entry is None or now - entry.fetched_at > ttl:
             return None
-        return entry.models
+        return entry
 
-    def cache_models(self, key: tuple[str, str], now: datetime, models: list[ModelInfo]) -> None:
+    def cache_models(
+        self, key: tuple[str, str], now: datetime, models: list[ModelInfo] | None
+    ) -> None:
         self._models[key] = _CachedModels(now, models)
 
 

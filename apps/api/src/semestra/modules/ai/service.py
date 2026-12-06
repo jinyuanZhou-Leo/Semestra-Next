@@ -311,13 +311,20 @@ async def provider_models(ctx: Ctx, provider_id: str) -> ModelList:
     row = await ctx.run(_get_row, provider_id)
     rt = runtime(ctx.state)
     key = (row.id, row.updated_at.isoformat())
-    models = rt.cached_models(key, ctx.now)
-    if models is None:
-        models = await _fetch_models(ctx, endpoint_for(ctx.settings, row))
+    cached = rt.cached_models(key, ctx.now)
+    if cached is not None:
+        models = cached.models
+    else:
+        try:
+            models = await _fetch_models(ctx, endpoint_for(ctx.settings, row))
+        except AppError:
+            # Not an error of this request: the model is typed by name, and the provider is not
+            # asked again for a few minutes, so opening the models page never waits on it.
+            models = None
         rt.cache_models(key, ctx.now, models)
     return ModelList(
-        items=[ModelOption(id=m.id, display_name=m.display_name) for m in models],
-        manual_entry=row.kind in catalog.COMPATIBLE_KINDS and not models,
+        items=[ModelOption(id=m.id, display_name=m.display_name) for m in models or []],
+        manual_entry=not models and (models is None or row.kind in catalog.COMPATIBLE_KINDS),
     )
 
 

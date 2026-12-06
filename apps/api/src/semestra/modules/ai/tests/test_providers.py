@@ -19,7 +19,7 @@ from semestra.modules.ai.tests.conftest import (
     LoginAs,
     models_ok,
 )
-from semestra.testing import MakeUser, collect_events, direct_session
+from semestra.testing import Clock, MakeUser, collect_events, direct_session
 
 
 async def test_create_checks_the_key_and_stores_it_encrypted(
@@ -310,6 +310,25 @@ async def test_test_and_models_endpoints(ai: Ai, mock: respx.MockRouter):
     assert (check["ok"], check["error_code"]) == (False, "ai.invalid_key")
     listed = (await ai.call("GET", "/ai/providers"))["items"][0]
     assert listed["last_error_code"] == "ai.invalid_key"
+
+
+async def test_models_a_provider_cannot_list_are_typed_and_not_asked_for_again(
+    ai: Ai, mock: respx.MockRouter, clock: Clock
+):
+    # A key that stopped working: the models page must not wait on the provider every time.
+    models_ok(mock)
+    created = await ai.provider("anthropic")
+    route = mock.get(f"{ANTHROPIC}/v1/models").mock(return_value=Response(401))
+    count = route.call_count
+    models = await ai.call("GET", f"/ai/providers/{created['id']}/models")
+    assert models == {"items": [], "manual_entry": True}
+    await ai.call("GET", f"/ai/providers/{created['id']}/models")
+    assert route.call_count == count + 1
+
+    clock.advance(minutes=6)
+    route.mock(return_value=Response(200, json={"data": [{"id": "claude-x", "display_name": "X"}]}))
+    models = await ai.call("GET", f"/ai/providers/{created['id']}/models")
+    assert models["items"] == [{"id": "claude-x", "display_name": "X"}]
 
 
 async def test_capabilities_are_http_only():
