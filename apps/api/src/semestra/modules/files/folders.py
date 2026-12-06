@@ -108,16 +108,6 @@ def check_in_course(ctx: SyncCtx, course_id: str, folder_id: str | None) -> None
         service.get_folder(ctx, folder_id, course_id)
 
 
-def find_folder(ctx: SyncCtx, course_id: str, folder_id: str) -> FilesFolder | None:
-    return ctx.db.scalar(
-        select(FilesFolder).where(
-            FilesFolder.id == folder_id,
-            FilesFolder.user_id == ctx.user_id,
-            FilesFolder.course_id == course_id,
-        )
-    )
-
-
 def folder_names(ctx: SyncCtx, folder_ids: Sequence[str]) -> dict[str, str]:
     """The names of the ctx user's folders with these ids (gone ones left out)."""
     if not folder_ids:
