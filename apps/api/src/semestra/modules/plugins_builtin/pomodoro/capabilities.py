@@ -1,5 +1,5 @@
 from semestra.core.capability import Http, capability
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.plugins_builtin.pomodoro import service
 from semestra.modules.plugins_builtin.pomodoro.schemas import (
     PLUGIN_ID,
@@ -23,8 +23,8 @@ log time the user only mentions in chat: sessions come from the timer.""",
     tags=TAGS,
     plugin_id=PLUGIN_ID,
 )
-async def session_record(ctx: Ctx, inp: SessionRecordInput) -> SessionRecorded:
-    return await service.record(ctx, inp)
+def session_record(ctx: SyncCtx, inp: SessionRecordInput) -> SessionRecorded:
+    return service.record(ctx, inp)
 
 
 @capability(
@@ -38,5 +38,5 @@ last 7 days. Days follow the Program's time zone.""",
     tags=TAGS,
     plugin_id=PLUGIN_ID,
 )
-async def stats(ctx: Ctx, inp: StatsInput) -> PomodoroSessionSummarize:
-    return await service.stats(ctx, inp)
+def stats(ctx: SyncCtx, inp: StatsInput) -> PomodoroSessionSummarize:
+    return service.stats(ctx, inp)

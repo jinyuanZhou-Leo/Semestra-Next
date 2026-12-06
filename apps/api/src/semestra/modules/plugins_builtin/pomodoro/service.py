@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import service as academics
 from semestra.modules.plugins_builtin import instances
@@ -26,9 +26,9 @@ from semestra.modules.settings import service as settings_service
 CLOCK_SKEW = timedelta(seconds=120)
 
 
-async def record(ctx: Ctx, inp: SessionRecordInput) -> SessionRecorded:
+def record(ctx: SyncCtx, inp: SessionRecordInput) -> SessionRecorded:
     """Store a finished session. Recording the same session twice (two tabs) is harmless."""
-    await instances.get_card_instance(ctx, inp.instance_id, card_ids=CARD_IDS)
+    instances.get_card_instance(ctx, inp.instance_id, card_ids=CARD_IDS)
     started, ended = inp.started_at, inp.ended_at
     if started.tzinfo is None or ended.tzinfo is None:
         raise AppError("pomodoro.session_invalid", 422)
@@ -41,14 +41,14 @@ async def record(ctx: Ctx, inp: SessionRecordInput) -> SessionRecorded:
     course_id = inp.course_id
     if course_id is not None:
         try:
-            await ctx.run(academics.get_course_row, course_id)
+            academics.get_course_row(ctx, course_id)
         except AppError as exc:
             if exc.status != 404:
                 raise
             course_id = None
 
-    async def existing() -> PomodoroSession | None:
-        return await ctx.db.scalar(
+    def existing() -> PomodoroSession | None:
+        return ctx.db.scalar(
             select(PomodoroSession).where(
                 PomodoroSession.user_id == ctx.user_id,
                 PomodoroSession.instance_id == inp.instance_id,
@@ -56,7 +56,7 @@ async def record(ctx: Ctx, inp: SessionRecordInput) -> SessionRecorded:
             )
         )
 
-    if found := await existing():
+    if found := existing():
         return SessionRecorded(id=found.id, duplicate=True)
     row = PomodoroSession(
         user_id=ctx.user_id,
@@ -68,37 +68,37 @@ async def record(ctx: Ctx, inp: SessionRecordInput) -> SessionRecorded:
         mode=inp.mode,
     )
     try:
-        async with ctx.db.begin_nested():
+        with ctx.db.begin_nested():
             ctx.db.add(row)
     except IntegrityError:  # two tabs recorded the same session at once
-        if found := await existing():
+        if found := existing():
             return SessionRecorded(id=found.id, duplicate=True)
         raise
     return SessionRecorded(id=row.id, duplicate=False)
 
 
-async def _timezone(ctx: Ctx, program_id: str | None) -> str:
+def _timezone(ctx: SyncCtx, program_id: str | None) -> str:
     """The zone that defines days: the given Program, else the active or first one, else UTC."""
     if program_id is None:
-        program_id = (await ctx.run(settings_service.get_preferences)).active_program_id
+        program_id = (settings_service.get_preferences(ctx)).active_program_id
     if program_id is not None:
         try:
-            return (await ctx.run(academics.get_program_row, program_id)).timezone
+            return (academics.get_program_row(ctx, program_id)).timezone
         except AppError:
             pass  # a stale active Program: use the first one
-    programs = await ctx.run(academics.list_programs)
+    programs = academics.list_programs(ctx)
     return programs[0].timezone if programs else "UTC"
 
 
-async def stats(ctx: Ctx, inp: StatsInput) -> PomodoroSessionSummarize:
+def stats(ctx: SyncCtx, inp: StatsInput) -> PomodoroSessionSummarize:
     if inp.program_id is not None:
-        await ctx.run(academics.get_program_row, inp.program_id)
+        academics.get_program_row(ctx, inp.program_id)
     program_id = inp.program_id
     if inp.course_id is not None:
         # Days of a course's statistics follow the zone of the Program the course belongs to.
-        course = await ctx.run(academics.get_course_row, inp.course_id)
+        course = academics.get_course_row(ctx, inp.course_id)
         program_id = program_id or course.program_id
-    tz_name = await _timezone(ctx, program_id)
+    tz_name = _timezone(ctx, program_id)
     zone = ZoneInfo(tz_name)
     today = ctx.now.astimezone(zone).date()
     to_date = inp.to_date or today
@@ -119,7 +119,7 @@ async def stats(ctx: Ctx, inp: StatsInput) -> PomodoroSessionSummarize:
 
     per_day: dict[date, list[int]] = {}
     per_course: dict[str | None, list[int]] = {}
-    for row in await ctx.db.scalars(query):
+    for row in ctx.db.scalars(query):
         day = row.ended_at.astimezone(zone).date()
         for bucket, key in ((per_day, day), (per_course, row.course_id)):
             entry = bucket.setdefault(key, [0, 0])  # pyright: ignore[reportArgumentType]
@@ -140,5 +140,5 @@ async def stats(ctx: Ctx, inp: StatsInput) -> PomodoroSessionSummarize:
     )
 
 
-async def purge(ctx: Ctx, user_id: str) -> None:
-    await ctx.db.execute(delete(PomodoroSession).where(PomodoroSession.user_id == user_id))
+def purge(ctx: SyncCtx, user_id: str) -> None:
+    ctx.db.execute(delete(PomodoroSession).where(PomodoroSession.user_id == user_id))

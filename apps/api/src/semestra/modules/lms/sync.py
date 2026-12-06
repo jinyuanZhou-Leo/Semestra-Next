@@ -882,7 +882,9 @@ async def sync_due(ctx: Ctx) -> None:
         )
     ).all()
     active = await ctx.run(auth.active_user_ids, list(users), ctx.now - INACTIVE)
-    listening = await notifications.users_with_devices(ctx, [u for u in users if u not in active])
+    listening = await ctx.run(
+        notifications.users_with_devices, [u for u in users if u not in active]
+    )
     room = PER_TICK
     for user_id in users:
         if room <= 0 or (user_id not in active and user_id not in listening):
@@ -891,7 +893,7 @@ async def sync_due(ctx: Ctx) -> None:
 
         async def due(sys: Ctx, room: int = room, listens: bool = user_id in listening) -> None:
             nonlocal queued
-            if listens and (await notifications.settings_of(sys)).lms == "off":
+            if listens and (await sys.run(notifications.settings_of)).lms == "off":
                 return  # away and not told: nothing to sync for
             # Calendars never read go first (§4.8).
             queued = await _queue_first_calendar_reads(sys, await first_calendar_reads(sys), room)

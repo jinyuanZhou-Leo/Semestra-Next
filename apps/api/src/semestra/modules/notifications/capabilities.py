@@ -1,7 +1,7 @@
 """Device capabilities (M18 §3). HTTP only: a browser subscribes itself; agents have no say."""
 
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.modules.notifications import reminders, service, webpush
 from semestra.modules.notifications.schemas import (
     DeviceIn,
@@ -25,7 +25,7 @@ TAGS = ("notifications",)
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def config_get(ctx: Ctx, inp: NoInput) -> PushConfig:
+def config_get(ctx: SyncCtx, inp: NoInput) -> PushConfig:
     return PushConfig(public_key=webpush.public_key(ctx.settings))
 
 
@@ -40,7 +40,7 @@ again on every visit to keep it current). Not for agents.""",
     tags=TAGS,
 )
 async def device_register(ctx: Ctx, inp: DeviceIn) -> DeviceRegistered:
-    if await service.register_device(ctx, inp):
+    if await ctx.run(service.register_device, inp):
         await reminders.plan(ctx)
     return DeviceRegistered()
 
@@ -54,8 +54,8 @@ async def device_register(ctx: Ctx, inp: DeviceIn) -> DeviceRegistered:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def device_unregister(ctx: Ctx, inp: DeviceRef) -> DeviceRegistered:
-    await service.unregister_device(ctx, inp)
+def device_unregister(ctx: SyncCtx, inp: DeviceRef) -> DeviceRegistered:
+    service.unregister_device(ctx, inp)
     return DeviceRegistered()
 
 

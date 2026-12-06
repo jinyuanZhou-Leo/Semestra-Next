@@ -47,21 +47,21 @@ async def _round_trip(ctx: Ctx, user_id: str) -> None:
     await db.flush()
 
     out = Capture()
-    await portability.export(ctx, out)
+    await ctx.run(portability.export, out)
     payload = out.objects[0]
-    assert await portability.preview(payload) == {"habit_checkins": 2, "pomodoro_sessions": 1}
+    assert portability.preview(payload) == {"habit_checkins": 2, "pomodoro_sessions": 1}
 
-    await portability.purge(ctx)
+    await ctx.run(portability.purge)
     for table in (HabitCheckin, PomodoroSession):
         assert await db.scalar(select(func.count()).select_from(table)) == 0
 
-    report = await portability.import_(ctx, payload, {"old-1": "new-1", "old-2": "new-2"})
+    report = await ctx.run(portability.import_, payload, {"old-1": "new-1", "old-2": "new-2"})
     assert report.imported == {"habit_checkins": 2, "pomodoro_sessions": 1}
     days = set(await db.scalars(select(HabitCheckin.instance_id)))
     assert days == {"new-1"}
 
     # Importing again changes nothing.
-    again = await portability.import_(ctx, payload, {"old-1": "new-1", "old-2": "new-2"})
+    again = await ctx.run(portability.import_, payload, {"old-1": "new-1", "old-2": "new-2"})
     assert again.imported == {"habit_checkins": 0, "pomodoro_sessions": 0}
     assert again.skipped == {"habit_checkins": 2, "pomodoro_sessions": 1}
 
@@ -85,7 +85,7 @@ async def test_a_session_of_a_course_left_out_of_the_import_is_kept_without_it(
         ],
     }
     async with system_ctx(app.state, user.id) as ctx:
-        report = await portability.import_(ctx, payload, {"old-2": "new-2"})
+        report = await ctx.run(portability.import_, payload, {"old-2": "new-2"})
         assert report.imported["pomodoro_sessions"] == 1
         assert await ctx.db.scalar(select(PomodoroSession.course_id)) is None
 
@@ -118,7 +118,7 @@ async def test_sessions_the_recording_endpoint_would_refuse_are_skipped_on_impor
         ],
     }
     async with system_ctx(app.state, user.id) as ctx:
-        report = await portability.import_(ctx, payload, {"old-2": "new-2"})
+        report = await ctx.run(portability.import_, payload, {"old-2": "new-2"})
         assert report.imported["pomodoro_sessions"] == 1
         assert report.skipped["pomodoro_sessions"] == 5
         assert await ctx.db.scalar(select(func.sum(PomodoroSession.duration_sec))) == 1500
@@ -142,6 +142,6 @@ async def test_rows_of_a_card_that_was_not_imported_are_skipped(
         ],
     }
     async with system_ctx(app.state, user.id) as ctx:
-        report = await portability.import_(ctx, payload, {})
+        report = await ctx.run(portability.import_, payload, {})
         assert report.imported == {"habit_checkins": 0, "pomodoro_sessions": 0}
         assert report.skipped == {"habit_checkins": 1, "pomodoro_sessions": 1}

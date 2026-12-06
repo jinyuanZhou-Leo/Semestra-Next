@@ -1,7 +1,7 @@
 """What other modules' events mean for notifications (M18 §4, §6). Those modules do not know
 about notifications: everything a push says is decided here."""
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.events import Event, events
 from semestra.modules.notifications import reminders, service, texts
 from semestra.modules.notifications.service import Message
@@ -20,7 +20,7 @@ _JOBS: dict[str, tuple[str | None, str | None, str]] = {
 @events.subscribe("calendar.changed")
 async def on_calendar_changed(ctx: Ctx, event: Event) -> None:
     program_id = event.data.get("program_id")
-    if ctx.user is not None and isinstance(program_id, str) and await service.has_devices(ctx):
+    if ctx.user is not None and isinstance(program_id, str) and await ctx.run(service.has_devices):
         await reminders.plan(ctx, [program_id])
 
 
@@ -31,7 +31,7 @@ async def on_settings_updated(ctx: Ctx, event: Event) -> None:
 
 
 @events.subscribe(JOB_FINISHED)
-async def on_job_finished(ctx: Ctx, event: Event) -> None:
+def on_job_finished(ctx: SyncCtx, event: Event) -> None:
     rule = _JOBS.get(str(event.data.get("kind")))
     if rule is None or event.user_id is None:
         return
@@ -52,7 +52,7 @@ _IMPORTS = {"ready": "import_ready", "failed": "import_failed"}
 
 @events.subscribe("imports.session.ready")
 @events.subscribe("imports.session.failed")
-async def on_import_read(ctx: Ctx, event: Event) -> None:
+def on_import_read(ctx: SyncCtx, event: Event) -> None:
     kind = _IMPORTS.get(str(event.data.get("status")))
     if event.user_id is None or kind is None or not event.data.get("background"):
         return
@@ -66,7 +66,7 @@ async def on_import_read(ctx: Ctx, event: Event) -> None:
 
 
 @events.subscribe("agent.proposals.created")
-async def on_proposals(ctx: Ctx, event: Event) -> None:
+def on_proposals(ctx: SyncCtx, event: Event) -> None:
     if event.user_id is None:
         return
     session_id, program_id = event.data.get("session_id"), event.data.get("program_id")
@@ -79,7 +79,7 @@ async def on_proposals(ctx: Ctx, event: Event) -> None:
 
 
 @events.subscribe("agent.routine.finished")
-async def on_routine_finished(ctx: Ctx, event: Event) -> None:
+def on_routine_finished(ctx: SyncCtx, event: Event) -> None:
     """A routine ran on its own: its result, held through quiet hours like other news. "Run now"
     is watched by the user."""
     status = event.data.get("status")
@@ -108,7 +108,7 @@ async def on_routine_finished(ctx: Ctx, event: Event) -> None:
 
 
 @events.subscribe("auth.session.created")
-async def on_sign_in(ctx: Ctx, event: Event) -> None:
+def on_sign_in(ctx: SyncCtx, event: Event) -> None:
     """Told on the account's other devices; shown even when a Semestra tab is in front there."""
     if event.user_id is None:
         return

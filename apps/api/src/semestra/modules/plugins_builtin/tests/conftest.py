@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.plugins_builtin import instances
 
 
@@ -36,8 +36,8 @@ class FakeCards:
 def cards(monkeypatch: pytest.MonkeyPatch) -> FakeCards:
     fake = FakeCards()
 
-    async def get_card_instance(
-        ctx: Ctx, instance_id: str, *, card_ids: tuple[str, ...]
+    def get_card_instance(
+        ctx: SyncCtx, instance_id: str, *, card_ids: tuple[str, ...]
     ) -> instances.CardInstance:
         from semestra.core.errors import not_found
 
@@ -50,8 +50,8 @@ def cards(monkeypatch: pytest.MonkeyPatch) -> FakeCards:
             raise not_found()
         return found
 
-    async def list_card_instances(
-        ctx: Ctx, *, card_id: str, scope_type: str, scope_id: str
+    def list_card_instances(
+        ctx: SyncCtx, *, card_id: str, scope_type: str, scope_id: str
     ) -> list[instances.CardInstance]:
         return [
             i
@@ -60,8 +60,8 @@ def cards(monkeypatch: pytest.MonkeyPatch) -> FakeCards:
             and (i.card_id, i.scope_type, i.scope_id) == (card_id, scope_type, scope_id)
         ]
 
-    async def all_card_instances(
-        ctx: Ctx, *, card_ids: tuple[str, ...]
+    def all_card_instances(
+        ctx: SyncCtx, *, card_ids: tuple[str, ...]
     ) -> list[instances.CardInstance]:
         return [
             i
@@ -69,7 +69,7 @@ def cards(monkeypatch: pytest.MonkeyPatch) -> FakeCards:
             if fake.owners[k] == ctx.user_id and i.card_id in card_ids
         ]
 
-    async def update_card_settings(ctx: Ctx, instance_id: str, patch: dict[str, Any]) -> None:
+    def update_card_settings(ctx: SyncCtx, instance_id: str, patch: dict[str, Any]) -> None:
         found = fake.items[instance_id]
         fake.items[instance_id] = instances.CardInstance(
             found.instance_id,

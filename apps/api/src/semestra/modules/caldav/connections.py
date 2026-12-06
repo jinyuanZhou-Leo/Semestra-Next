@@ -10,7 +10,6 @@ from urllib.parse import urlsplit
 from cryptography.fernet import InvalidToken
 from sqlalchemy import delete, select
 
-from semestra.core import bridge
 from semestra.core.context import AnyCtx, SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
@@ -71,13 +70,13 @@ def list_connections(ctx: SyncCtx, program_id: str) -> CaldavConnections:
         .order_by(CaldavConnection.created_at, CaldavConnection.id)
     )
     assert ctx.user is not None
-    reminders = bridge.call_async(ctx, notifications.settings_of).task_reminder != "off"
+    reminders = notifications.settings_of(ctx).task_reminder != "off"
     return CaldavConnections(
         available=ctx.settings.caldav,
         server_url=server_url(ctx),
         username=ctx.user.email,
         items=[_out(r) for r in rows] if ctx.settings.caldav else [],
-        task_notifications=reminders and bridge.call_async(ctx, notifications.has_devices),
+        task_notifications=reminders and notifications.has_devices(ctx),
     )
 
 

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Response
 from pydantic import Field
 from sqlalchemy import select
 
-from semestra.core.context import Ctx, get_anonymous_ctx
+from semestra.core.context import Ctx, SyncCtx, get_anonymous_ctx
 from semestra.core.errors import not_found
 from semestra.modules.notifications import service
 from semestra.modules.notifications.models import NotificationsDevice
@@ -25,15 +25,19 @@ class DeviceRenewal(DeviceIn):
     old_auth: str = Field(max_length=64, description="Its authentication secret, base64url")
 
 
-@router.post("/notifications/devices/renew", include_in_schema=False, status_code=204)
-async def renew_device(
-    body: DeviceRenewal, ctx: Annotated[Ctx, Depends(get_anonymous_ctx)]
-) -> Response:
-    row = await ctx.db.scalar(
+def _renew(ctx: SyncCtx, body: DeviceRenewal) -> None:
+    row = ctx.db.scalar(
         select(NotificationsDevice).where(NotificationsDevice.endpoint == body.old_endpoint)
     )
     if row is None or not hmac.compare_digest(row.auth, body.old_auth):
         raise not_found()
-    await service.replace_subscription(ctx, row, body)
+    service.replace_subscription(ctx, row, body)
+
+
+@router.post("/notifications/devices/renew", include_in_schema=False, status_code=204)
+async def renew_device(
+    body: DeviceRenewal, ctx: Annotated[Ctx, Depends(get_anonymous_ctx)]
+) -> Response:
+    await ctx.run(_renew, body)
     await ctx.db.commit()
     return Response(status_code=204)

@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram
@@ -46,19 +46,19 @@ def _board_url(instance: instances.CardInstance, program_id: str) -> str:
     }.get(instance.scope_type, base)
 
 
-async def _plan(
-    ctx: Ctx, programs: Sequence[AcademicsProgram], since: datetime, end: datetime
+def _plan(
+    ctx: SyncCtx, programs: Sequence[AcademicsProgram], since: datetime, end: datetime
 ) -> list[reminders.Planned]:
-    if not await ctx.run(plugins.is_installed, PLUGIN_ID):
+    if not plugins.is_installed(ctx, PLUGIN_ID):
         return []
     wanted = {p.id: p for p in programs}
     planned: list[reminders.Planned] = []
-    for instance in await instances.all_card_instances(ctx, card_ids=CARD_IDS):
+    for instance in instances.all_card_instances(ctx, card_ids=CARD_IDS):
         at = remind_at(instance.settings)
         if at is None:
             continue
         try:
-            program = await instances.instance_program(ctx, instance)
+            program = instances.instance_program(ctx, instance)
         except AppError:
             continue
         if program.id not in wanted:
@@ -69,7 +69,7 @@ async def _plan(
             fire_at = datetime.combine(day, at, tzinfo=zone)
             if not since <= fire_at < end:
                 continue
-            if day == today and not await service.left_today(ctx, instance, today):
+            if day == today and not service.left_today(ctx, instance, today):
                 continue
             planned.append(
                 reminders.Planned(
@@ -83,20 +83,20 @@ async def _plan(
     return planned
 
 
-async def _message(ctx: Ctx, row: NotificationsReminder) -> Message | None:
-    if not await ctx.run(plugins.is_installed, PLUGIN_ID):
+def _message(ctx: SyncCtx, row: NotificationsReminder) -> Message | None:
+    if not plugins.is_installed(ctx, PLUGIN_ID):
         return None
     try:
-        instance = await instances.get_card_instance(
+        instance = instances.get_card_instance(
             ctx, str(row.params["instance_id"]), card_ids=CARD_IDS
         )
-        program = await instances.instance_program(ctx, instance)
+        program = instances.instance_program(ctx, instance)
     except AppError:
         return None  # the card was removed
     today = academics.program_today(ctx, program)
     if remind_at(instance.settings) is None or today != date.fromisoformat(row.params["day"]):
         return None
-    left = await service.left_today(ctx, instance, today)
+    left = service.left_today(ctx, instance, today)
     if not left:
         return None
     locale = ctx.user.locale if ctx.user and ctx.user.locale else ctx.locale
@@ -114,11 +114,17 @@ async def _message(ctx: Ctx, row: NotificationsReminder) -> Message | None:
 reminders.reminder_source(KIND, reminders.ReminderSource(plan=_plan, message=_message))
 
 
+def _program_id(ctx: SyncCtx, instance_id: str) -> str | None:
+    try:
+        instance = instances.get_card_instance(ctx, instance_id, card_ids=CARD_IDS)
+        return instances.instance_program(ctx, instance).id
+    except AppError:
+        return None
+
+
 async def replan(ctx: Ctx, instance_id: str) -> None:
     """After a card's settings change: its Program's reminders again (the time may be new)."""
-    try:
-        instance = await instances.get_card_instance(ctx, instance_id, card_ids=CARD_IDS)
-        program = await instances.instance_program(ctx, instance)
-    except AppError:
+    program_id = await ctx.run(_program_id, instance_id)
+    if program_id is None:
         return
-    await reminders.plan(ctx, [program.id])
+    await reminders.plan(ctx, [program_id])

@@ -14,7 +14,7 @@ from typing import Any, Protocol
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import service as academics
 from semestra.modules.layouts import service as layouts
@@ -57,14 +57,14 @@ class ImportReport:
     skipped: dict[str, int]
 
 
-async def export(ctx: Ctx, writer: Writer) -> None:
+def export(ctx: SyncCtx, writer: Writer) -> None:
     assert ctx.user_id
-    checkins = await ctx.db.scalars(
+    checkins = ctx.db.scalars(
         select(HabitCheckin)
         .where(HabitCheckin.user_id == ctx.user_id)
         .order_by(HabitCheckin.instance_id, HabitCheckin.day)
     )
-    sessions = await ctx.db.scalars(
+    sessions = ctx.db.scalars(
         select(PomodoroSession)
         .where(PomodoroSession.user_id == ctx.user_id)
         .order_by(PomodoroSession.started_at)
@@ -87,8 +87,8 @@ async def export(ctx: Ctx, writer: Writer) -> None:
     )
 
 
-async def import_(
-    ctx: Ctx, payload: dict[str, Any], id_map: Mapping[str, str], options: Any = None
+def import_(
+    ctx: SyncCtx, payload: dict[str, Any], id_map: Mapping[str, str], options: Any = None
 ) -> ImportReport:
     """Writes the archive's rows; rows that already exist (same card and day / start) are kept."""
     del options
@@ -98,9 +98,7 @@ async def import_(
 
     have_days = {
         (c.instance_id, c.day)
-        for c in await ctx.db.scalars(
-            select(HabitCheckin).where(HabitCheckin.user_id == ctx.user_id)
-        )
+        for c in ctx.db.scalars(select(HabitCheckin).where(HabitCheckin.user_id == ctx.user_id))
     }
     known: dict[str, bool] = {}
     # Cards M13 left out on purpose (a Program that was not selected): their rows are not
@@ -109,7 +107,7 @@ async def import_(
     for row in data.habit_checkins:
         if row.instance_id in excluded:
             continue
-        instance_id = await _instance_id(ctx, row.instance_id, id_map, known)
+        instance_id = _instance_id(ctx, row.instance_id, id_map, known)
         if instance_id is None or (instance_id, row.day) in have_days:
             report.skipped["habit_checkins"] = report.skipped.get("habit_checkins", 0) + 1
             continue
@@ -119,7 +117,7 @@ async def import_(
 
     have_starts = {
         (s.instance_id, s.started_at)
-        for s in await ctx.db.scalars(
+        for s in ctx.db.scalars(
             select(PomodoroSession).where(PomodoroSession.user_id == ctx.user_id)
         )
     }
@@ -129,7 +127,7 @@ async def import_(
         if not _valid_session(srow):
             report.skipped["pomodoro_sessions"] = report.skipped.get("pomodoro_sessions", 0) + 1
             continue
-        instance_id = await _instance_id(ctx, srow.instance_id, id_map, known)
+        instance_id = _instance_id(ctx, srow.instance_id, id_map, known)
         if instance_id is None or (instance_id, srow.started_at) in have_starts:
             report.skipped["pomodoro_sessions"] = report.skipped.get("pomodoro_sessions", 0) + 1
             continue
@@ -138,7 +136,7 @@ async def import_(
             PomodoroSession(
                 user_id=ctx.user_id,
                 instance_id=instance_id,
-                course_id=await _course_id(ctx, srow.course_id, id_map),
+                course_id=_course_id(ctx, srow.course_id, id_map),
                 started_at=srow.started_at,
                 ended_at=srow.ended_at,
                 duration_sec=srow.duration_sec,
@@ -146,7 +144,7 @@ async def import_(
             )
         )
         report.imported["pomodoro_sessions"] += 1
-    await ctx.db.flush()
+    ctx.db.flush()
     return report
 
 
@@ -164,8 +162,8 @@ def _valid_session(row: SessionRow) -> bool:
     return elapsed > 0 and row.duration_sec <= elapsed + 2
 
 
-async def _instance_id(
-    ctx: Ctx, source: str, id_map: Mapping[str, str], known: dict[str, bool]
+def _instance_id(
+    ctx: SyncCtx, source: str, id_map: Mapping[str, str], known: dict[str, bool]
 ) -> str | None:
     """The card a row belongs to after import: the mapped one, or the same id if that card
     exists here. None when the card was left out of the import: no card could ever show the
@@ -174,14 +172,14 @@ async def _instance_id(
         return id_map[source]
     if source not in known:
         try:
-            await ctx.run(layouts.get_card_instance, source)
+            layouts.get_card_instance(ctx, source)
             known[source] = True
         except AppError:
             known[source] = False
     return source if known[source] else None
 
 
-async def _course_id(ctx: Ctx, source: str | None, id_map: Mapping[str, str]) -> str | None:
+def _course_id(ctx: SyncCtx, source: str | None, id_map: Mapping[str, str]) -> str | None:
     """The course a session belongs to after import: the mapped one, the same id if that course
     exists here, else none (a selective import may leave the course's Program out)."""
     if not source:
@@ -189,13 +187,13 @@ async def _course_id(ctx: Ctx, source: str | None, id_map: Mapping[str, str]) ->
     if source in id_map:
         return id_map[source]
     try:
-        await ctx.run(academics.get_course_row, source)
+        academics.get_course_row(ctx, source)
     except AppError:
         return None
     return source
 
 
-async def preview(payload: dict[str, Any]) -> dict[str, int]:
+def preview(payload: dict[str, Any]) -> dict[str, int]:
     data = PluginsPayload.model_validate(payload)
     return {
         "habit_checkins": len(data.habit_checkins),
@@ -203,10 +201,10 @@ async def preview(payload: dict[str, Any]) -> dict[str, int]:
     }
 
 
-async def purge(ctx: Ctx) -> None:
+def purge(ctx: SyncCtx) -> None:
     assert ctx.user_id
-    await habit.purge(ctx, ctx.user_id)
-    await pomodoro.purge(ctx, ctx.user_id)
+    habit.purge(ctx, ctx.user_id)
+    pomodoro.purge(ctx, ctx.user_id)
 
 
 # Registered by `plugins_builtin/__init__.py` with the tables it purges.

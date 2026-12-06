@@ -15,7 +15,7 @@ from sqlalchemy import Select, delete, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from starlette.datastructures import State
 
-from semestra.core.context import Ctx, system_ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, system_ctx
 from semestra.core.errors import AppError
 from semestra.core.events import spawn
 from semestra.core.jobs import JobCtx, enqueue, job_handler
@@ -58,22 +58,22 @@ CATEGORY: dict[str, str] = {
 }
 
 
-async def settings_of(ctx: Ctx) -> NotificationsSettings:
-    resolved = await ctx.run(settings_service.get_values, "notifications", "account", None)
+def settings_of(ctx: SyncCtx) -> NotificationsSettings:
+    resolved = settings_service.get_values(ctx, "notifications", "account", None)
     return NotificationsSettings.model_validate(resolved.values)
 
 
 # --- devices --------------------------------------------------------------------------------
 
 
-def _session_id(ctx: Ctx) -> str:
+def _session_id(ctx: AnyCtx) -> str:
     session_id = ctx.auth.session_id if ctx.auth else None
     if session_id is None:  # an API token has no session to tie the device to
         raise AppError("notifications.session_required", 403)
     return session_id
 
 
-def live(ctx: Ctx) -> Select[NotificationsDevice]:
+def live(ctx: AnyCtx) -> Select[NotificationsDevice]:
     """Devices whose sign-in session is still valid: the only ones that get anything."""
     return (
         select(NotificationsDevice)
@@ -82,12 +82,12 @@ def live(ctx: Ctx) -> Select[NotificationsDevice]:
     )
 
 
-async def has_devices(ctx: Ctx) -> bool:
+def has_devices(ctx: SyncCtx) -> bool:
     query = live(ctx).where(NotificationsDevice.user_id == ctx.user_id).limit(1)
-    return await ctx.db.scalar(query) is not None
+    return ctx.db.scalar(query) is not None
 
 
-async def users_with_devices(ctx: Ctx, user_ids: list[str]) -> set[str]:
+def users_with_devices(ctx: SyncCtx, user_ids: list[str]) -> set[str]:
     """Of these users, the ones with a live device: they hear of things while away."""
     if not user_ids:
         return set()
@@ -97,7 +97,7 @@ async def users_with_devices(ctx: Ctx, user_ids: list[str]) -> set[str]:
         .where(NotificationsDevice.user_id.in_(user_ids))
         .distinct()
     )
-    return set((await ctx.db.scalars(query)).all())
+    return set(ctx.db.scalars(query).all())
 
 
 def _check_subscription(inp: DeviceIn) -> None:
@@ -109,22 +109,22 @@ def _check_subscription(inp: DeviceIn) -> None:
         raise AppError("notifications.invalid_subscription", 422) from None
 
 
-async def replace_subscription(ctx: Ctx, row: NotificationsDevice, inp: DeviceIn) -> None:
+def replace_subscription(ctx: SyncCtx, row: NotificationsDevice, inp: DeviceIn) -> None:
     """The browser's push service replaced the device's subscription: the row (its account and
     sign-in session) moves to the new one; a row the new endpoint already has gives way."""
     _check_subscription(inp)
     if inp.endpoint != row.endpoint:
-        await ctx.db.execute(
+        ctx.db.execute(
             delete(NotificationsDevice).where(NotificationsDevice.endpoint == inp.endpoint)
         )
     row.endpoint, row.p256dh, row.auth = inp.endpoint, inp.p256dh, inp.auth
     row.last_seen_at = ctx.now
 
 
-async def register_device(ctx: Ctx, inp: DeviceIn) -> bool:
+def register_device(ctx: SyncCtx, inp: DeviceIn) -> bool:
     """Adds or refreshes this browser's subscription. True when it is the account's first."""
     _check_subscription(inp)
-    first = not await has_devices(ctx)
+    first = not has_devices(ctx)
     values = {
         "user_id": ctx.user_id,
         "session_id": _session_id(ctx),
@@ -134,7 +134,7 @@ async def register_device(ctx: Ctx, inp: DeviceIn) -> bool:
         "last_seen_at": ctx.now,
     }
     # The same browser profile signed in as someone else takes the subscription over.
-    await ctx.db.execute(
+    ctx.db.execute(
         sqlite_insert(NotificationsDevice)
         .values(**values, created_at=ctx.now)
         .on_conflict_do_update(index_elements=["endpoint"], set_=values)
@@ -142,8 +142,8 @@ async def register_device(ctx: Ctx, inp: DeviceIn) -> bool:
     return first
 
 
-async def unregister_device(ctx: Ctx, inp: DeviceRef) -> None:
-    await ctx.db.execute(
+def unregister_device(ctx: SyncCtx, inp: DeviceRef) -> None:
+    ctx.db.execute(
         delete(NotificationsDevice).where(
             NotificationsDevice.user_id == ctx.user_id,
             NotificationsDevice.endpoint == inp.endpoint,
@@ -151,13 +151,13 @@ async def unregister_device(ctx: Ctx, inp: DeviceRef) -> None:
     )
 
 
-async def _live_devices(
-    ctx: Ctx, user_id: str, exclude_session: str | None
+def _live_devices(
+    ctx: SyncCtx, user_id: str, exclude_session: str | None
 ) -> list[NotificationsDevice]:
     query = live(ctx).where(NotificationsDevice.user_id == user_id)
     if exclude_session is not None:
         query = query.where(NotificationsDevice.session_id != exclude_session)
-    return list((await ctx.db.scalars(query)).all())
+    return list(ctx.db.scalars(query).all())
 
 
 # --- delivery -------------------------------------------------------------------------------
@@ -201,17 +201,17 @@ def _wanted(cfg: NotificationsSettings, message: Message) -> bool:
     return setting is None or getattr(cfg, setting) not in (False, "off")
 
 
-async def allowed(ctx: Ctx, message: Message, cfg: NotificationsSettings | None = None) -> bool:
-    cfg = cfg or await settings_of(ctx)
+def allowed(ctx: SyncCtx, message: Message, cfg: NotificationsSettings | None = None) -> bool:
+    cfg = cfg or settings_of(ctx)
     if not _wanted(cfg, message):
         return False
-    return not in_quiet_hours(cfg, ctx.now.astimezone(await ctx.run(home_zone)))
+    return not in_quiet_hours(cfg, ctx.now.astimezone(home_zone(ctx)))
 
 
 async def deliver(ctx: Ctx, message: Message, *, exclude_session: str | None = None) -> int:
     """Pushes to every live device of the ctx user now; returns how many accepted it. Devices
     the push service no longer knows are deleted (the caller commits)."""
-    devices = await _live_devices(ctx, ctx.user_id, exclude_session)
+    devices = await ctx.run(_live_devices, ctx.user_id, exclude_session)
     if not devices:
         return 0
     locale = ctx.user.locale if ctx.user and ctx.user.locale else ctx.locale
@@ -237,12 +237,27 @@ async def deliver(ctx: Ctx, message: Message, *, exclude_session: str | None = N
     )
     gone = [d.id for d, outcome in zip(devices, outcomes, strict=True) if outcome == "gone"]
     if gone:
-        await ctx.db.execute(delete(NotificationsDevice).where(NotificationsDevice.id.in_(gone)))
+        await ctx.run(_forget, gone)
     return sum(outcome == "sent" for outcome in outcomes)
 
 
+def _forget(ctx: SyncCtx, ids: list[str]) -> None:
+    ctx.db.execute(delete(NotificationsDevice).where(NotificationsDevice.id.in_(ids)))
+
+
+def _route(ctx: SyncCtx, message: Message, exclude_session: str | None) -> bool:
+    """Holds a message that is news through quiet hours, else says whether to push it now."""
+    cfg = settings_of(ctx)
+    until = quiet_until(cfg, ctx.now.astimezone(home_zone(ctx)))
+    if message.held and until is not None and _wanted(cfg, message):
+        later = Later(message=_dump(message), exclude_session=exclude_session)
+        enqueue(ctx, LATER, later, run_after=until)
+        return False
+    return allowed(ctx, message, cfg)
+
+
 def notify_after_commit(
-    ctx: Ctx, message: Message, *, user_id: str, exclude_session: str | None = None
+    ctx: AnyCtx, message: Message, *, user_id: str, exclude_session: str | None = None
 ) -> None:
     """Sends once the caller's transaction has committed, in its own transaction and in the
     background: an event subscriber never holds the database while push services answer, and
@@ -254,12 +269,7 @@ def notify_after_commit(
             async with system_ctx(state, user_id) as own:
                 if own.user is None:
                     return
-                cfg = await settings_of(own)
-                until = quiet_until(cfg, own.now.astimezone(await own.run(home_zone)))
-                if message.held and until is not None and _wanted(cfg, message):
-                    later = Later(message=_dump(message), exclude_session=exclude_session)
-                    await own.run(enqueue, LATER, later, run_after=until)
-                elif await allowed(own, message, cfg):
+                if await own.run(_route, message, exclude_session):
                     await deliver(own, message, exclude_session=exclude_session)
                 await own.db.commit()
         except Exception:
@@ -302,6 +312,6 @@ async def send_later(ctx: JobCtx, payload: Later) -> Sent:
     """A held message, once the quiet hours are over: sent if still wanted (the settings may
     have changed meanwhile)."""
     message = Message(**payload.message)
-    if ctx.user is None or not await allowed(ctx, message):
+    if ctx.user is None or not await ctx.run(allowed, message):
         return Sent(devices=0)
     return Sent(devices=await deliver(ctx, message, exclude_session=payload.exclude_session))
