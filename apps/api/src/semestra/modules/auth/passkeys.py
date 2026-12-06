@@ -39,12 +39,11 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from semestra.core.context import SyncCtx
+from semestra.core.context import AnyCtx, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.modules.auth import ratelimit, service
 from semestra.modules.auth.models import AuthPasskey, AuthUsedWebAuthnChallenge, AuthUser
 from semestra.modules.auth.schemas import PasskeyList, PasskeyOut, WebAuthnOptions
-from semestra.modules.auth.service import AnyCtx
 
 Purpose = Literal["login", "reauth", "register"]
 

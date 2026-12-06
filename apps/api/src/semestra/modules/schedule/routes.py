@@ -80,10 +80,18 @@ async def feed(
     occurrence is built (`feeds.feed_etag`), so a calendar app that already has the file gets
     304 for a few statements. It is read before the file, so the file is never older than it."""
     row = await feeds.feed_by_token(ctx, token)
-    await ctx.db.run_sync(
-        hit, ctx.settings, ctx.now, "schedule.feed", row.id, limit=FEED_LIMIT, window=FEED_WINDOW
+    await ctx.run(
+        lambda c: hit(
+            c.db,
+            ctx.settings,
+            ctx.now,
+            "schedule.feed",
+            row.id,
+            limit=FEED_LIMIT,
+            window=FEED_WINDOW,
+        )
     )
-    user = await ctx.db.run_sync(auth.user_by_id, row.user_id)
+    user = await ctx.run(lambda c: auth.user_by_id(c.db, row.user_id))
     if user is None:
         raise not_found()
     ctx.user = user

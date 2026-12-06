@@ -5,13 +5,13 @@ redeems it (`provider.exchange_authorization_code`)."""
 from pydantic import BaseModel, Field
 
 from semestra.core.capability import Http, capability
-from semestra.core.context import SyncCtx
+from semestra.core.context import AnyCtx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.auth import crypto
 from semestra.modules.auth.models import AuthOAuthGrant
 from semestra.modules.auth.oauth import common
 from semestra.modules.auth.schemas import KnownApp, TokenScope
-from semestra.modules.auth.service import AnyCtx, require_recent_auth
+from semestra.modules.auth.service import require_recent_auth
 
 HTTP_ONLY = ("http",)
 CODE_PREFIX = "soac_"

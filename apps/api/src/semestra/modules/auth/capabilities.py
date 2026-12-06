@@ -5,7 +5,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx
 from semestra.modules.auth import passkeys, service
 from semestra.modules.auth.schemas import (
     Code,
@@ -22,7 +22,6 @@ from semestra.modules.auth.schemas import (
     UserOut,
     WebAuthnOptions,
 )
-from semestra.modules.auth.service import AnyCtx
 
 HTTP_ONLY = ("http",)
 

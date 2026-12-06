@@ -11,7 +11,7 @@ from sqlalchemy import exists, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
@@ -41,8 +41,6 @@ from semestra.modules.auth.schemas import (
 log = structlog.get_logger()
 
 # Code that only reads the request (settings, clock, user) works with either kind of ctx.
-AnyCtx = Ctx | SyncCtx
-
 CODE_TTL = timedelta(minutes=10)
 RESEND_INTERVAL = timedelta(seconds=60)
 # How long a checked code's token stays good for the step after it (profile, new password).

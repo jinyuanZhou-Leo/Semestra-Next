@@ -63,7 +63,7 @@ async def _finish(
     client: Client,
 ) -> AuthResult:
     """Commits, then answers with cookies (web) or tokens (native)."""
-    user = await ctx.db.run_sync(service.user_out, signed_in.user)
+    user = await ctx.run(lambda c: service.user_out(c.db, signed_in.user))
     result = AuthResult(status="signed_in", user=user)
     if client == "native":
         result.tokens = service.token_pair(ctx, signed_in)
