@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
 from semestra.core.capability import Http, capability
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.jobs import periodic
 from semestra.core.storage import charge, delete_after_commit, get_storage, user_key
@@ -205,12 +205,21 @@ async def snapshot_file(ctx: Ctx, session_id: str, item_id: str) -> AgentAttachm
     text counts in `size`, so it is held to the storage quota. None when the file is not the
     user's (any more). A file without readable text yet is kept with the reason in
     `parse_error`."""
+    row, new = await ctx.run(_snapshot, session_id, item_id)
+    if new:
+        await charge(ctx)
+    return row
+
+
+def _snapshot(ctx: SyncCtx, session_id: str, item_id: str) -> tuple[AgentAttachment | None, bool]:
+    """`snapshot_file`'s rows: the attachment, and whether it is a new one with pages (whose
+    size the storage quota is checked with)."""
     from semestra.modules.files import documents
 
     try:
-        item = await ctx.run(files.get_item, item_id)
+        item = files.get_item(ctx, item_id)
     except AppError:
-        return None
+        return None, False
     row = AgentAttachment(
         user_id=ctx.user_id,
         session_id=session_id,
@@ -225,13 +234,13 @@ async def snapshot_file(ctx: Ctx, session_id: str, item_id: str) -> AgentAttachm
         doc_kind=files.file_type(item.mime_type),
     )
     try:
-        document_id = await ctx.run(documents.active_document_id, item.id)
+        document_id = documents.active_document_id(ctx, item.id)
     except AppError as exc:
         row.parse_error = exc.code
         ctx.db.add(row)
-        await ctx.db.flush()
-        return row
-    kept = await ctx.db.scalar(
+        ctx.db.flush()
+        return row, False
+    kept = ctx.db.scalar(
         select(AgentAttachment).where(
             AgentAttachment.user_id == ctx.user_id,
             AgentAttachment.session_id == session_id,
@@ -240,15 +249,15 @@ async def snapshot_file(ctx: Ctx, session_id: str, item_id: str) -> AgentAttachm
         )
     )
     if kept is not None:
-        return kept
-    _, document, page_rows = await ctx.run(documents.snapshot, item.id)
+        return kept, False
+    _, document, page_rows = documents.snapshot(ctx, item.id)
     row.file_document_id = document_id
     row.char_count = document.char_count
     row.outline = document.outline
     row.page_count = len(page_rows)
     row.size = sum(len(page.markdown.encode()) for page in page_rows)
     ctx.db.add(row)
-    await ctx.db.flush()
+    ctx.db.flush()
     for page in page_rows:
         ctx.db.add(
             AgentAttachmentPage(
@@ -260,19 +269,18 @@ async def snapshot_file(ctx: Ctx, session_id: str, item_id: str) -> AgentAttachm
                 needs_ocr=page.visual or (not page.markdown.strip() and not page.ocr_used),
             )
         )
-    await charge(ctx)
-    return row
+    return row, True
 
 
-async def get_owned(ctx: Ctx, attachment_id: str) -> AgentAttachment:
-    row = await ctx.db.get(AgentAttachment, attachment_id)
+def get_owned(ctx: SyncCtx, attachment_id: str) -> AgentAttachment:
+    row = ctx.db.get(AgentAttachment, attachment_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("attachment", attachment_id)
     return row
 
 
-async def pages(
-    ctx: Ctx, attachment_id: str, page_from: int = 1, page_to: int | None = None
+def pages(
+    ctx: SyncCtx, attachment_id: str, page_from: int = 1, page_to: int | None = None
 ) -> list[AgentAttachmentPage]:
     stmt = (
         select(AgentAttachmentPage)
@@ -285,31 +293,31 @@ async def pages(
     )
     if page_to is not None:
         stmt = stmt.where(AgentAttachmentPage.page_no <= page_to)
-    return list((await ctx.db.scalars(stmt)).all())
+    return list((ctx.db.scalars(stmt)).all())
 
 
 async def open_original(ctx: Ctx, attachment_id: str) -> tuple[AgentAttachment, bytes]:
     """The uploaded file itself, for importers that read the original (M08 `attachment_ids`). A
     course file picked with `@` has none here: it is read as the course file."""
-    row = await get_owned(ctx, attachment_id)
+    row = await ctx.run(get_owned, attachment_id)
     if not row.storage_key:
         raise not_found("attachment", attachment_id)
     return row, await service.read_attachment(ctx, row)
 
 
 @periodic("agent.attachments.cleanup", every=timedelta(hours=1))
-async def cleanup_unsent(ctx: Ctx) -> None:
+def cleanup_unsent(ctx: SyncCtx) -> None:
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(AgentAttachment).where(
                 AgentAttachment.sent_at.is_(None),
                 AgentAttachment.created_at < ctx.now - UNSENT_RETENTION,
             )
         )
     ).all()
-    keys = await service.stored_keys(ctx, rows)
+    keys = service.stored_keys(ctx, rows)
     for row in rows:
-        await ctx.db.delete(row)
+        ctx.db.delete(row)
     delete_after_commit(ctx, keys)
 
 
@@ -377,7 +385,7 @@ its id to imports.session.create instead of copying its text.""",
     agent_core=True,
 )
 async def read(ctx: Ctx, inp: AttachmentReadInput) -> AttachmentRead:
-    row = await get_owned(ctx, inp.attachment_id)
+    row = await ctx.run(get_owned, inp.attachment_id)
     error = row.parse_error
     if row.doc_kind == "image":
         return AttachmentRead(
@@ -406,7 +414,7 @@ async def read(ctx: Ctx, inp: AttachmentReadInput) -> AttachmentRead:
     if made is not None:
         chosen = made[inp.page_from - 1 : last]
     else:
-        chosen = await pages(ctx, row.id, inp.page_from, last)
+        chosen = await ctx.run(pages, row.id, inp.page_from, last)
     out: list[AttachmentPageOut] = []
     size = 0
     for page in chosen:

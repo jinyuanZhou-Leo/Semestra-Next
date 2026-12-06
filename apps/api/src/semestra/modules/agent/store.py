@@ -20,6 +20,7 @@ from pydantic_ai.messages import (
     ToolReturnPart,
 )
 
+from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.modules.agent import history, service
 from semestra.modules.agent.models import AgentMessage, AgentSession
@@ -106,8 +107,9 @@ class Store:
         replayed = any(
             isinstance(p, TextPart | ToolCallPart | ThinkingPart) for p in response.parts
         )
-        async with agent_ctx(self.turn.state, self.turn.user_id, scope=None) as ctx:
-            session = await service.get_session_row(ctx, self.turn.session_id)
+
+        def write(ctx: SyncCtx) -> None:
+            session = service.get_session_row(ctx, self.turn.session_id)
             service.add_message(
                 ctx,
                 session,
@@ -120,6 +122,9 @@ class Store:
                 model_parts=history.dump(response) if replayed else None,
             )
             save_state(session, self.turn)
+
+        async with agent_ctx(self.turn.state, self.turn.user_id, scope=None) as ctx:
+            await ctx.run(write)
             await ctx.db.commit()
 
     async def partial(self, answer: Answer) -> None:
@@ -135,8 +140,9 @@ class Store:
         blocks.append(
             {"type": "timing", "thinking_ms": answer.thinking_ms or elapsed_ms(answer.started)}
         )
-        async with agent_ctx(self.turn.state, self.turn.user_id, scope=None) as ctx:
-            session = await service.get_session_row(ctx, self.turn.session_id)
+
+        def write(ctx: SyncCtx) -> None:
+            session = service.get_session_row(ctx, self.turn.session_id)
             service.add_message(
                 ctx,
                 session,
@@ -147,6 +153,9 @@ class Store:
                 model_parts=history.dump(response) if answer.text else None,
             )
             save_state(session, self.turn)
+
+        async with agent_ctx(self.turn.state, self.turn.user_id, scope=None) as ctx:
+            await ctx.run(write)
             await ctx.db.commit()
 
     def _new_results(self, message: ModelRequest) -> list[ToolReturnPart]:
@@ -196,35 +205,43 @@ class Store:
         if not new and not late:
             return
         async with agent_ctx(self.turn.state, self.turn.user_id, scope=None) as ctx:
-            session = await service.get_session_row(ctx, self.turn.session_id)
-            for row_id, stored, parts in late:
-                self.stated.update(id(p) for p in parts)
-                stored.parts = [*stored.parts, *parts]
-                row = await ctx.db.get(AgentMessage, row_id)
-                if row is not None:
-                    row.model_parts = history.dump(stored)
-            for m, parts in new:
-                self.answered.update(id(p) for p in parts)
-                stated = self._new_instructions(m)
-                self.stated.update(id(p) for p in stated)
-                kept = [*parts, *reveals(m, parts), *stated]
-                request = replace(m, parts=kept) if len(kept) != len(m.parts) else m
-                blocks = history.request_blocks(request)
-                history.strip_full(request)
-                row = service.add_message(
-                    ctx,
-                    session,
-                    "tool",
-                    blocks,
-                    message_id=new_id(),  # known before the flush, for `rows`
-                    model_parts=history.dump(request),
-                )
-                self.turn.rows.mark(request, row.id)
-                # A copy: the run's own request goes on changing.
-                saved = replace(request, parts=list(request.parts))
-                self.rows.update((id(p), (row.id, saved)) for p in parts)
-            save_state(session, self.turn)
+            await ctx.run(self._write_rows, new, late)
             await ctx.db.commit()
+
+    def _write_rows(
+        self,
+        ctx: SyncCtx,
+        new: list[tuple[ModelRequest, list[ToolReturnPart]]],
+        late: list[tuple[str, ModelRequest, list[InstructionDeltaPart]]],
+    ) -> None:
+        session = service.get_session_row(ctx, self.turn.session_id)
+        for row_id, stored, parts in late:
+            self.stated.update(id(p) for p in parts)
+            stored.parts = [*stored.parts, *parts]
+            row = ctx.db.get(AgentMessage, row_id)
+            if row is not None:
+                row.model_parts = history.dump(stored)
+        for m, parts in new:
+            self.answered.update(id(p) for p in parts)
+            stated = self._new_instructions(m)
+            self.stated.update(id(p) for p in stated)
+            kept = [*parts, *reveals(m, parts), *stated]
+            request = replace(m, parts=kept) if len(kept) != len(m.parts) else m
+            blocks = history.request_blocks(request)
+            history.strip_full(request)
+            row = service.add_message(
+                ctx,
+                session,
+                "tool",
+                blocks,
+                message_id=new_id(),  # known before the flush, for `rows`
+                model_parts=history.dump(request),
+            )
+            self.turn.rows.mark(request, row.id)
+            # A copy: the run's own request goes on changing.
+            saved = replace(request, parts=list(request.parts))
+            self.rows.update((id(p), (row.id, saved)) for p in parts)
+        save_state(session, self.turn)
 
 
 def reveals(

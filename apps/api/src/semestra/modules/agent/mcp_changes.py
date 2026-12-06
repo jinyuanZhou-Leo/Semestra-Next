@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 
 from semestra.core.capability import Capability, Http, capability
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.jobs import periodic
 from semestra.modules.agent import display, service
 from semestra.modules.agent.models import AgentMcpChange
@@ -37,7 +37,7 @@ async def _target(ctx: Ctx, cap: Capability, args: dict[str, Any]) -> list[str]:
 
 class McpTokenPolicy:
     async def check(self, ctx: Ctx, cap: Capability) -> None:
-        await service.check_token_call(ctx, cap)
+        await ctx.run(service.check_token_call, cap)
 
     async def write(
         self, ctx: Ctx, cap: Capability, inp: BaseModel, run: Callable[[], Awaitable[Any]]
@@ -64,10 +64,8 @@ class McpTokenPolicy:
 
 
 @periodic("agent.mcp_changes.cleanup", every=timedelta(days=1), first_after=timedelta(minutes=15))
-async def cleanup(ctx: Ctx) -> None:
-    await ctx.db.execute(
-        delete(AgentMcpChange).where(AgentMcpChange.created_at < ctx.now - RETENTION)
-    )
+def cleanup(ctx: SyncCtx) -> None:
+    ctx.db.execute(delete(AgentMcpChange).where(AgentMcpChange.created_at < ctx.now - RETENTION))
 
 
 # --- capability -----------------------------------------------------------------------------
@@ -105,11 +103,11 @@ class McpChangeList(BaseModel):
     expose=("http",),
     tags=("agent",),
 )
-async def list_changes(ctx: Ctx, inp: McpChangeListInput) -> McpChangeList:
+def list_changes(ctx: SyncCtx, inp: McpChangeListInput) -> McpChangeList:
     query = select(AgentMcpChange).where(AgentMcpChange.user_id == ctx.user_id)
     if inp.token_id is not None:
         query = query.where(AgentMcpChange.token_id == inp.token_id)
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         query.order_by(AgentMcpChange.created_at.desc(), AgentMcpChange.id.desc()).limit(LIST_LIMIT)
     )
     return McpChangeList(

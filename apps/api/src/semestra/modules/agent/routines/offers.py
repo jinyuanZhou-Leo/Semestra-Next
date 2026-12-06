@@ -3,7 +3,7 @@
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import Event, events
 from semestra.modules.agent.models import AgentPresetOff, AgentPresetOffer
@@ -13,7 +13,7 @@ from semestra.modules.agent.routines.schemas import RoutineCreateInput
 
 
 @events.subscribe("lms.program.bound")
-async def on_program_bound(ctx: Ctx, event: Event) -> None:
+def on_program_bound(ctx: SyncCtx, event: Event) -> None:
     """A Program newly bound to a learning platform gets the routine that finds what its
     announcements change (the preset `announcement_changes`), as reading them was on by default
     before it was a routine and as upgraded accounts got it (migration 0088): it is listed on the
@@ -27,7 +27,7 @@ async def on_program_bound(ctx: Ctx, event: Event) -> None:
     if not event.data.get("added") or ctx.user is None:
         return
     program_id = str(event.data["program_id"])
-    offered = await ctx.db.scalar(
+    offered = ctx.db.scalar(
         select(AgentPresetOffer.id).where(
             AgentPresetOffer.user_id == ctx.user_id,
             AgentPresetOffer.program_id == program_id,
@@ -47,18 +47,18 @@ async def on_program_bound(ctx: Ctx, event: Event) -> None:
     preset = preset_out(BY_ID[ANNOUNCEMENT_PRESET], ctx.user.locale or ctx.locale)
     # Off for a user who had turned reading announcements off before it was a routine; else on
     # only when it can run: with a model to run it and a free place among the routines on.
-    turned_off = await ctx.db.scalar(
+    turned_off = ctx.db.scalar(
         select(AgentPresetOff.id).where(
             AgentPresetOff.user_id == ctx.user_id, AgentPresetOff.preset == ANNOUNCEMENT_PRESET
         )
     )
-    enabled = turned_off is None and await ctx.run(ai.available, "chat")
+    enabled = turned_off is None and ai.available(ctx, "chat")
     if enabled:
         try:
-            await editing.check_limit(ctx, program_id)
+            editing.check_limit(ctx, program_id)
         except AppError:
             enabled = False
-    await editing.create(
+    editing.create(
         ctx,
         RoutineCreateInput(
             program_id=program_id,

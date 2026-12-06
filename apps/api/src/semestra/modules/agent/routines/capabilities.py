@@ -4,7 +4,7 @@ clients have their own), their runs (HTTP), presets, and a run's own `agent.rout
 from sqlalchemy import select
 
 from semestra.core.capability import Http, capability
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.modules.agent import current
 from semestra.modules.agent.models import AgentRoutine, AgentRoutineRun
@@ -44,12 +44,12 @@ when it runs next and how its last run went.""",
     expose=AGENT_AND_HTTP,
     tags=TAGS,
 )
-async def routine_list(ctx: Ctx, inp: RoutineListInput) -> RoutineList:
+def routine_list(ctx: SyncCtx, inp: RoutineListInput) -> RoutineList:
     stmt = select(AgentRoutine).where(AgentRoutine.user_id == ctx.user_id)
     if inp.program_id:
         stmt = stmt.where(AgentRoutine.program_id == inp.program_id)
-    rows = list(await ctx.db.scalars(stmt.order_by(AgentRoutine.created_at)))
-    return RoutineList(items=await views.routines_out(ctx, rows))
+    rows = list(ctx.db.scalars(stmt.order_by(AgentRoutine.created_at)))
+    return RoutineList(items=views.routines_out(ctx, rows))
 
 
 @capability(
@@ -61,8 +61,8 @@ async def routine_list(ctx: Ctx, inp: RoutineListInput) -> RoutineList:
     expose=AGENT_AND_HTTP,
     tags=TAGS,
 )
-async def routine_get(ctx: Ctx, inp: RoutineRef) -> RoutineOut:
-    return await views.routine_out(ctx, await views.get_row(ctx, inp.id))
+def routine_get(ctx: SyncCtx, inp: RoutineRef) -> RoutineOut:
+    return views.routine_out(ctx, views.get_row(ctx, inp.id))
 
 
 @capability(
@@ -88,8 +88,8 @@ permission. At most {editing.MAX_ENABLED} routines can be on across all Programs
     check=editing.check_create,
     always_ask=True,
 )
-async def routine_create(ctx: Ctx, inp: RoutineCreateInput) -> RoutineOut:
-    return await views.routine_out(ctx, await editing.create(ctx, inp))
+def routine_create(ctx: SyncCtx, inp: RoutineCreateInput) -> RoutineOut:
+    return views.routine_out(ctx, editing.create(ctx, inp))
 
 
 @capability(
@@ -104,8 +104,8 @@ async def routine_create(ctx: Ctx, inp: RoutineCreateInput) -> RoutineOut:
     check=editing.check_update,
     always_ask=True,
 )
-async def routine_update(ctx: Ctx, inp: RoutineUpdateInput) -> RoutineOut:
-    return await views.routine_out(ctx, await editing.update_routine(ctx, inp))
+def routine_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> RoutineOut:
+    return views.routine_out(ctx, editing.update_routine(ctx, inp))
 
 
 @capability(
@@ -118,8 +118,8 @@ async def routine_update(ctx: Ctx, inp: RoutineUpdateInput) -> RoutineOut:
     tags=TAGS,
     preview=previews.preview_delete,
 )
-async def routine_delete(ctx: Ctx, inp: RoutineRef) -> Deleted:
-    await editing.delete_routine(ctx, inp.id)
+def routine_delete(ctx: SyncCtx, inp: RoutineRef) -> Deleted:
+    editing.delete_routine(ctx, inp.id)
     return Deleted(deleted=True)
 
 
@@ -132,17 +132,17 @@ async def routine_delete(ctx: Ctx, inp: RoutineRef) -> Deleted:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def run_list(ctx: Ctx, inp: RoutineRunListInput) -> RoutineRunList:
-    await views.get_row(ctx, inp.id)
+def run_list(ctx: SyncCtx, inp: RoutineRunListInput) -> RoutineRunList:
+    views.get_row(ctx, inp.id)
     rows = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(AgentRoutineRun)
             .where(AgentRoutineRun.routine_id == inp.id)
             .order_by(AgentRoutineRun.scheduled_for.desc(), AgentRoutineRun.created_at.desc())
             .limit(inp.limit)
         )
     )
-    return RoutineRunList(items=await views.runs_out(ctx, rows))
+    return RoutineRunList(items=views.runs_out(ctx, rows))
 
 
 @capability(
@@ -155,11 +155,11 @@ once the month's AI cost reached the user's limit.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def run_now(ctx: Ctx, inp: RoutineRef) -> RunStarted:
-    row = await views.get_row(ctx, inp.id)
+def run_now(ctx: SyncCtx, inp: RoutineRef) -> RunStarted:
+    row = views.get_row(ctx, inp.id)
     if row.schedule is None:  # an event's routine runs on what happened: "Run again" a run
         raise AppError("agent.routine_on_event", 409)
-    run = await running.start_now(ctx, row)
+    run = running.start_now(ctx, row)
     return RunStarted(run_id=run.id)
 
 
@@ -173,14 +173,14 @@ Refused with ai.usage_limit_reached once the month's AI cost reached the user's 
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def run_again(ctx: Ctx, inp: RunRef) -> RunStarted:
-    before = await ctx.db.get(AgentRoutineRun, inp.id)
+def run_again(ctx: SyncCtx, inp: RunRef) -> RunStarted:
+    before = ctx.db.get(AgentRoutineRun, inp.id)
     if before is None or before.user_id != ctx.user_id:
         raise not_found()
-    row = await views.get_row(ctx, before.routine_id)
+    row = views.get_row(ctx, before.routine_id)
     if before.trigger is None or before.status in states.OPEN:
         raise AppError("agent.routine_run_not_again", 409)
-    run = await running.start_now(ctx, row, before.trigger)
+    run = running.start_now(ctx, row, before.trigger)
     return RunStarted(run_id=run.id)
 
 
@@ -198,8 +198,12 @@ should see or decide; answer briefly as usual after calling it.""",
 )
 async def routine_quiet(ctx: Ctx, inp: QuietInput) -> Quiet:
     del inp
-    session_id = current.conversation.get()
-    run = await states.running_in(ctx, session_id) if session_id else None
+    # The conversation the loop runs the tool in (`current`), read on the event loop.
+    return await ctx.run(_quiet, current.conversation.get())
+
+
+def _quiet(ctx: SyncCtx, session_id: str | None) -> Quiet:
+    run = states.running_in(ctx, session_id) if session_id else None
     if run is None:
         raise AppError("agent.not_a_routine_run", 409)
     states.mark(run, states.QUIET)
@@ -216,6 +220,6 @@ Add one with agent.routine.create and its `preset`.""",
     expose=AGENT_AND_HTTP,
     tags=TAGS,
 )
-async def preset_list(ctx: Ctx, inp: PresetListInput) -> PresetList:
+def preset_list(ctx: SyncCtx, inp: PresetListInput) -> PresetList:
     locale = inp.locale or (ctx.user.locale if ctx.user else None) or ctx.locale
     return PresetList(items=[preset_out(p, locale) for p in PRESETS])

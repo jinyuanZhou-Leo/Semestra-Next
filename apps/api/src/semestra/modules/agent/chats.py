@@ -21,7 +21,7 @@ from sqlalchemy import ColumnElement, func, or_, select, true
 from sqlalchemy.orm import load_only
 
 from semestra.core.capability import capability
-from semestra.core.context import Ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx
 from semestra.core.errors import AppError, agent_hints, not_found
 from semestra.core.labels import owned_names, resolver
 from semestra.modules.academics import service as academics
@@ -60,24 +60,24 @@ agent_hints(
 resolver("id", module="agent.session")(owned_names(AgentSession, lambda row: row.title))
 
 
-async def enabled(ctx: Ctx) -> bool:
-    resolved = await ctx.run(settings_service.get_values, "memory", "account", None)
+def enabled(ctx: SyncCtx) -> bool:
+    resolved = settings_service.get_values(ctx, "memory", "account", None)
     return MemorySettings.model_validate(resolved.values).search_chats
 
 
-async def offered(ctx: Ctx, session: AgentSession) -> bool:
+def offered(ctx: SyncCtx, session: AgentSession) -> bool:
     """Whether the conversation has the chat tools: decided when it starts and kept in its state,
     so the tool list stays the same for the whole conversation (prompt caching). Turned off
     later, the tools refuse (`_check`)."""
     state = dict(session.state or {})
     if "chats" not in state:
-        state["chats"] = not session.temporary and await enabled(ctx)
+        state["chats"] = not session.temporary and enabled(ctx)
         session.state = state
     return bool(state["chats"])
 
 
-async def _check(ctx: Ctx) -> None:
-    if not await enabled(ctx):
+def _check(ctx: SyncCtx) -> None:
+    if not enabled(ctx):
         raise AppError("agent.chat_search_off", 409)
 
 
@@ -205,7 +205,7 @@ def _terms(query: str | None) -> list[str]:
     return list(dict.fromkeys(w.lower() for w in (query or "").split()))[:MAX_TERMS]
 
 
-def _visible(ctx: Ctx) -> list[ColumnElement[bool]]:
+def _visible(ctx: AnyCtx) -> list[ColumnElement[bool]]:
     """The conversations Sem may look at: the user's, not temporary, not this one, in this
     Program."""
     clauses = [
@@ -219,11 +219,11 @@ def _visible(ctx: Ctx) -> list[ColumnElement[bool]]:
     return clauses
 
 
-async def _term_names(ctx: Ctx, sessions: Sequence[AgentSession]) -> dict[str, str]:
+def _term_names(ctx: SyncCtx, sessions: Sequence[AgentSession]) -> dict[str, str]:
     ids = {s.scope["term_id"] for s in sessions if s.scope and s.scope.get("term_id")}
     if not ids:
         return {}
-    rows = await ctx.db.execute(
+    rows = ctx.db.execute(
         select(AcademicsTerm.id, AcademicsTerm.name).where(
             AcademicsTerm.id.in_(ids), AcademicsTerm.user_id == ctx.user_id
         )
@@ -236,7 +236,7 @@ def _term(session: AgentSession, names: dict[str, str]) -> str | None:
     return names.get(term_id) if term_id else None
 
 
-async def _first_words(ctx: Ctx, session_ids: Sequence[str]) -> dict[str, str]:
+def _first_words(ctx: SyncCtx, session_ids: Sequence[str]) -> dict[str, str]:
     """The start of each conversation's first user message."""
     if not session_ids:
         return {}
@@ -246,7 +246,7 @@ async def _first_words(ctx: Ctx, session_ids: Sequence[str]) -> dict[str, str]:
         .group_by(AgentMessage.session_id)
         .subquery()
     )
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(AgentMessage).join(
             first,
             (AgentMessage.session_id == first.c.session_id)
@@ -271,8 +271,11 @@ def _citation(
 # --- search ---------------------------------------------------------------------------------
 
 
-async def _hits(
-    ctx: Ctx, terms: Sequence[str], inp: ChatSearchInput
+def _hits(
+    ctx: SyncCtx,
+    terms: Sequence[str],
+    inp: ChatSearchInput,
+    visible: list[ColumnElement[bool]],
 ) -> list[tuple[str, str, Role, datetime, str]]:
     """(message id, conversation id, role, time, text) of the text blocks of visible
     conversations that hold any of `terms`, newest first."""
@@ -290,7 +293,7 @@ async def _hits(
         .join(block, true())
         .where(
             AgentMessage.user_id == ctx.user_id,
-            AgentMessage.session_id.in_(select(AgentSession.id).where(*_visible(ctx))),
+            AgentMessage.session_id.in_(select(AgentSession.id).where(*visible)),
             AgentMessage.role.in_(("user", "assistant")),
             func.json_extract(block.c.value, "$.type") == "text",
             or_(*(func.instr(func.lower(body), t) > 0 for t in terms)),
@@ -302,7 +305,7 @@ async def _hits(
         stmt = stmt.where(AgentMessage.created_at > inp.after)
     if inp.before:
         stmt = stmt.where(AgentMessage.created_at < inp.before)
-    rows = await ctx.db.execute(stmt)
+    rows = ctx.db.execute(stmt)
     return [(r[0], r[1], cast(Role, r[2]), r[3], r[4] or "") for r in rows.all()]
 
 
@@ -317,13 +320,13 @@ _LISTED = load_only(
 )
 
 
-async def _in_program_zone(ctx: Ctx, inp: ChatSearchInput) -> ChatSearchInput:
+def _in_program_zone(ctx: SyncCtx, inp: ChatSearchInput) -> ChatSearchInput:
     """`after`/`before` without an offset (a bare date) are times in the Program's zone."""
     if all(t is None or t.tzinfo is not None for t in (inp.after, inp.before)):
         return inp
     zone: tzinfo = UTC
     if ctx.scope is not None:
-        zone = ZoneInfo((await ctx.run(academics.get_program_row, ctx.scope.program_id)).timezone)
+        zone = ZoneInfo((academics.get_program_row(ctx, ctx.scope.program_id)).timezone)
     return inp.model_copy(
         update={
             k: t.replace(tzinfo=zone)
@@ -352,23 +355,30 @@ def _in_range(at: datetime, inp: ChatSearchInput) -> bool:
     untrusted=True,
 )
 async def search(ctx: Ctx, inp: ChatSearchInput) -> ChatSearchResult:
-    await _check(ctx)
-    inp = await _in_program_zone(ctx, inp)
+    # This conversation is left out: the loop sets it around the call (`current`).
+    return await ctx.run(_search, inp, _visible(ctx))
+
+
+def _search(
+    ctx: SyncCtx, inp: ChatSearchInput, visible: list[ColumnElement[bool]]
+) -> ChatSearchResult:
+    _check(ctx)
+    inp = _in_program_zone(ctx, inp)
     terms = _terms(inp.query)
-    stmt = select(AgentSession).options(_LISTED).where(*_visible(ctx))
+    stmt = select(AgentSession).options(_LISTED).where(*visible)
     if not terms:
         if inp.after:
             stmt = stmt.where(AgentSession.updated_at > inp.after)
         if inp.before:
             stmt = stmt.where(AgentSession.updated_at < inp.before)
         stmt = stmt.order_by(AgentSession.updated_at.desc()).limit(inp.limit)
-        sessions = list((await ctx.db.scalars(stmt)).all())
-        return await _results(ctx, sessions, {})
+        sessions = list((ctx.db.scalars(stmt)).all())
+        return _results(ctx, sessions, {})
 
-    sessions = {s.id: s for s in (await ctx.db.scalars(stmt)).all()}
+    sessions = {s.id: s for s in (ctx.db.scalars(stmt)).all()}
     if not sessions:
         return ChatSearchResult(items=[])
-    hits = await _hits(ctx, terms, inp)
+    hits = _hits(ctx, terms, inp, visible)
     matched: dict[str, set[str]] = {}
     found: dict[str, list[ChatMatch]] = {}
     latest: dict[str, datetime] = {}
@@ -392,14 +402,14 @@ async def search(ctx: Ctx, inp: ChatSearchInput) -> ChatSearchResult:
             latest.setdefault(s.id, s.updated_at)
     ranked = sorted(matched, key=lambda i: (len(matched[i]), latest[i]), reverse=True)
     chosen = [sessions[i] for i in ranked[: inp.limit]]
-    return await _results(ctx, chosen, found)
+    return _results(ctx, chosen, found)
 
 
-async def _results(
-    ctx: Ctx, sessions: Sequence[AgentSession], found: dict[str, list[ChatMatch]]
+def _results(
+    ctx: SyncCtx, sessions: Sequence[AgentSession], found: dict[str, list[ChatMatch]]
 ) -> ChatSearchResult:
-    names = await _term_names(ctx, sessions)
-    first = await _first_words(ctx, [s.id for s in sessions])
+    names = _term_names(ctx, sessions)
+    first = _first_words(ctx, [s.id for s in sessions])
     return ChatSearchResult(
         citations=[
             _citation(s, first.get(s.id, ""), m.message_id, m.excerpt)
@@ -438,15 +448,17 @@ async def _results(
     untrusted=True,
 )
 async def read(ctx: Ctx, inp: ChatReadInput) -> ChatTranscript:
-    await _check(ctx)
-    session = await ctx.db.scalar(
-        select(AgentSession).where(AgentSession.id == inp.id, *_visible(ctx))
-    )
+    return await ctx.run(_read, inp, _visible(ctx))
+
+
+def _read(ctx: SyncCtx, inp: ChatReadInput, visible: list[ColumnElement[bool]]) -> ChatTranscript:
+    _check(ctx)
+    session = ctx.db.scalar(select(AgentSession).where(AgentSession.id == inp.id, *visible))
     if session is None:
         raise not_found("session", inp.id)
     rows = list(
         (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(AgentMessage)
                 .options(
                     load_only(AgentMessage.role, AgentMessage.content, AgentMessage.created_at)
@@ -466,7 +478,7 @@ async def read(ctx: Ctx, inp: ChatReadInput) -> ChatTranscript:
         if at is None:
             raise not_found("message", inp.from_message)
         start = max(0, at - LEAD_IN)
-    names = await _term_names(ctx, [session])
+    names = _term_names(ctx, [session])
     return ChatTranscript(
         id=session.id,
         title=session.title,

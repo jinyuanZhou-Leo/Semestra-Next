@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from pydantic_ai.messages import BinaryContent
 
 from semestra.core.capability import registry
-from semestra.core.context import Ctx, system_ctx
+from semestra.core.context import SyncCtx, system_ctx
 from semestra.core.errors import AppError
 from semestra.core.jobs import run_periodic
 from semestra.core.storage import get_storage
@@ -297,10 +297,10 @@ async def test_a_lost_race_on_the_client_key_returns_the_winner(
     real = service._session_by_key
     calls = 0
 
-    async def miss_once(ctx: Ctx, key: str) -> AgentSession | None:
+    def miss_once(ctx: SyncCtx, key: str) -> AgentSession | None:
         nonlocal calls
         calls += 1
-        return None if calls == 1 else await real(ctx, key)
+        return None if calls == 1 else real(ctx, key)
 
     # The lookup misses (the other request had not committed yet); the insert then hits the
     # unique index and the winner's session is returned.
@@ -492,7 +492,7 @@ async def test_an_image_is_rendered_once_on_upload_and_goes_with_it(chat: Chat):
     session_id = await session_of(chat, await chat.program())
     shot = await chat.attach(session_id, "shot.png", make_png(), "image/png")
     async with system_ctx(chat.app.state, chat.user_id) as ctx:
-        [page] = await attachments.pages(ctx, shot["id"], 1, None)
+        [page] = await ctx.run(attachments.pages, shot["id"], 1, None)
         assert page.image_key is not None
         assert await get_storage(ctx).exists(page.image_key)
 

@@ -1,6 +1,6 @@
 """Sessions, transcript rows, proposals, attachments and preferences (M12 §2, §4)."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from semestra.core.capability import Capability, registry
-from semestra.core.context import Ctx, ScopeRef, SyncCtx
+from semestra.core.context import AnyCtx, Ctx, ScopeRef, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.storage import delete_after_commit, get_storage, storage_usage_provider
 from semestra.modules.agent import history, shown, skills
@@ -62,11 +62,11 @@ def session_out(row: AgentSession, routine: SessionRoutine | None = None) -> Age
     )
 
 
-async def routine_runs(ctx: Ctx, session_ids: Sequence[str]) -> dict[str, SessionRoutine]:
+def routine_runs(ctx: SyncCtx, session_ids: Sequence[str]) -> dict[str, SessionRoutine]:
     """The routine run each of these conversations is, if any, with the Program's day it ran."""
     if not session_ids:
         return {}
-    rows = await ctx.db.execute(
+    rows = ctx.db.execute(
         select(AgentRoutineRun, AgentRoutine.program_id)
         .join(AgentRoutine, AgentRoutine.id == AgentRoutineRun.routine_id)
         .where(AgentRoutineRun.user_id == ctx.user_id, AgentRoutineRun.session_id.in_(session_ids))
@@ -79,7 +79,7 @@ async def routine_runs(ctx: Ctx, session_ids: Sequence[str]) -> dict[str, Sessio
         if run.session_id is None:
             continue
         if program_id not in zones:
-            program = await ctx.run(academics.get_program_row, program_id)
+            program = academics.get_program_row(ctx, program_id)
             zones[program_id] = ZoneInfo(program.timezone)
         out[run.session_id] = SessionRoutine(
             routine_id=run.routine_id,
@@ -90,8 +90,8 @@ async def routine_runs(ctx: Ctx, session_ids: Sequence[str]) -> dict[str, Sessio
     return out
 
 
-async def session_out_with_routine(ctx: Ctx, row: AgentSession) -> AgentSessionOut:
-    return session_out(row, (await routine_runs(ctx, [row.id])).get(row.id))
+def session_out_with_routine(ctx: SyncCtx, row: AgentSession) -> AgentSessionOut:
+    return session_out(row, (routine_runs(ctx, [row.id])).get(row.id))
 
 
 def scope_ref(row: AgentSession) -> ScopeRef | None:
@@ -100,15 +100,15 @@ def scope_ref(row: AgentSession) -> ScopeRef | None:
     return ScopeRef(row.scope["program_id"], row.scope.get("term_id"))
 
 
-async def check_scope(ctx: Ctx, scope: AgentScope | None) -> None:
+def check_scope(ctx: SyncCtx, scope: AgentScope | None) -> None:
     """The scope must be the user's own Program and term."""
     if scope is None:
         return
     from semestra.modules.academics import service as academics
 
-    await ctx.run(academics.get_program_row, scope.program_id)
+    academics.get_program_row(ctx, scope.program_id)
     if scope.term_id:
-        term = await ctx.run(academics.get_term_row, scope.term_id)
+        term = academics.get_term_row(ctx, scope.term_id)
         if term.program_id != scope.program_id:
             raise not_found()
 
@@ -175,9 +175,11 @@ async def chip_blocks(
                     }
                 )
         else:
-            get = academics.get_course_row if ref.kind == "course" else academics.get_term_row
             try:
-                await ctx.run(_load_row, get, ref.id)
+                if ref.kind == "course":
+                    await ctx.run(academics.get_course_row, ref.id)
+                else:
+                    await ctx.run(academics.get_term_row, ref.id)
             except AppError:
                 continue
             reference_blocks.append(
@@ -186,18 +188,14 @@ async def chip_blocks(
     return skill_blocks, reference_blocks
 
 
-def _load_row(ctx: SyncCtx, get: Callable[[SyncCtx, str], object], row_id: str) -> object:
-    return get(ctx, row_id)
-
-
-async def get_session_row(ctx: Ctx, session_id: str) -> AgentSession:
-    row = await ctx.db.get(AgentSession, session_id)
+def get_session_row(ctx: SyncCtx, session_id: str) -> AgentSession:
+    row = ctx.db.get(AgentSession, session_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("session", session_id)
     return row
 
 
-async def list_sessions(ctx: Ctx, inp: AgentSessionListInput) -> list[AgentSessionOut]:
+def list_sessions(ctx: SyncCtx, inp: AgentSessionListInput) -> list[AgentSessionOut]:
     stmt = select(AgentSession).where(AgentSession.user_id == ctx.user_id)
     stmt = stmt.where(
         AgentSession.archived_at.is_not(None)
@@ -207,20 +205,20 @@ async def list_sessions(ctx: Ctx, inp: AgentSessionListInput) -> list[AgentSessi
     if inp.query:
         stmt = stmt.where(func.lower(AgentSession.title).contains(inp.query.lower()))
     stmt = stmt.order_by(AgentSession.updated_at.desc()).limit(inp.limit)
-    rows = (await ctx.db.scalars(stmt)).all()
-    runs = await routine_runs(ctx, [r.id for r in rows])
+    rows = (ctx.db.scalars(stmt)).all()
+    runs = routine_runs(ctx, [r.id for r in rows])
     return [session_out(r, runs.get(r.id)) for r in rows]
 
 
-async def create_session(
-    ctx: Ctx,
+def create_session(
+    ctx: SyncCtx,
     scope: AgentScope | None,
     client_key: str | None = None,
     *,
     temporary: bool = False,
 ) -> AgentSession:
-    await check_scope(ctx, scope)
-    if client_key is not None and (existing := await _session_by_key(ctx, client_key)):
+    check_scope(ctx, scope)
+    if client_key is not None and (existing := _session_by_key(ctx, client_key)):
         return existing
     row = AgentSession(
         user_id=ctx.user_id,
@@ -233,28 +231,28 @@ async def create_session(
         updated_at=ctx.now,
     )
     try:
-        async with ctx.db.begin_nested():
+        with ctx.db.begin_nested():
             ctx.db.add(row)
-            await ctx.db.flush()
+            ctx.db.flush()
     except IntegrityError:
         # A concurrent request with the same key won (unique per user): use its session.
-        existing = await _session_by_key(ctx, client_key or "")
+        existing = _session_by_key(ctx, client_key or "")
         if existing is None:
             raise
         return existing
     return row
 
 
-async def _session_by_key(ctx: Ctx, client_key: str) -> AgentSession | None:
-    return await ctx.db.scalar(
+def _session_by_key(ctx: SyncCtx, client_key: str) -> AgentSession | None:
+    return ctx.db.scalar(
         select(AgentSession).where(
             AgentSession.user_id == ctx.user_id, AgentSession.client_key == client_key
         )
     )
 
 
-async def update_session(ctx: Ctx, inp: AgentSessionUpdateInput) -> AgentSession:
-    row = await get_session_row(ctx, inp.id)
+def update_session(ctx: SyncCtx, inp: AgentSessionUpdateInput) -> AgentSession:
+    row = get_session_row(ctx, inp.id)
     fields = inp.model_fields_set
     if "title" in fields:
         row.title = (inp.title or "").strip() or None
@@ -263,52 +261,52 @@ async def update_session(ctx: Ctx, inp: AgentSessionUpdateInput) -> AgentSession
     if "archived" in fields and inp.archived is not None:
         row.archived_at = ctx.now if inp.archived else None
     if "scope" in fields:
-        await check_scope(ctx, inp.scope)
+        check_scope(ctx, inp.scope)
         row.scope = inp.scope.model_dump() if inp.scope else None
         row.program_id = inp.scope.program_id if inp.scope else None
-    await ctx.db.flush()
+    ctx.db.flush()
     return row
 
 
-async def delete_session(ctx: Ctx, session_id: str) -> None:
-    row = await get_session_row(ctx, session_id)
+def delete_session(ctx: SyncCtx, session_id: str) -> None:
+    row = get_session_row(ctx, session_id)
     if ctx.state.agent.generating(row.id):
         raise AppError("agent.busy", 429)
     atts = (
-        await ctx.db.scalars(select(AgentAttachment).where(AgentAttachment.session_id == row.id))
+        ctx.db.scalars(select(AgentAttachment).where(AgentAttachment.session_id == row.id))
     ).all()
-    keys = await stored_keys(ctx, atts)
-    await ctx.db.execute(delete(AgentProposal).where(AgentProposal.session_id == row.id))
-    await ctx.db.execute(delete(AgentAttachment).where(AgentAttachment.session_id == row.id))
-    await ctx.db.execute(delete(AgentMessage).where(AgentMessage.session_id == row.id))
-    await ctx.db.delete(row)
+    keys = stored_keys(ctx, atts)
+    ctx.db.execute(delete(AgentProposal).where(AgentProposal.session_id == row.id))
+    ctx.db.execute(delete(AgentAttachment).where(AgentAttachment.session_id == row.id))
+    ctx.db.execute(delete(AgentMessage).where(AgentMessage.session_id == row.id))
+    ctx.db.delete(row)
     delete_after_commit(ctx, keys)
 
 
 # --- transcript ----------------------------------------------------------------------------
 
 
-async def messages(ctx: Ctx, session_id: str) -> list[AgentMessage]:
+def messages(ctx: SyncCtx, session_id: str) -> list[AgentMessage]:
     stmt = (
         select(AgentMessage)
         .where(AgentMessage.session_id == session_id, AgentMessage.user_id == ctx.user_id)
         .order_by(AgentMessage.created_at, AgentMessage.id)
     )
-    return list((await ctx.db.scalars(stmt)).all())
+    return list((ctx.db.scalars(stmt)).all())
 
 
-async def last_message_id(ctx: Ctx, session_id: str) -> str | None:
+def last_message_id(ctx: SyncCtx, session_id: str) -> str | None:
     stmt = (
         select(AgentMessage.id)
         .where(AgentMessage.session_id == session_id, AgentMessage.user_id == ctx.user_id)
         .order_by(AgentMessage.created_at.desc(), AgentMessage.id.desc())
         .limit(1)
     )
-    return await ctx.db.scalar(stmt)
+    return ctx.db.scalar(stmt)
 
 
 def add_message(
-    ctx: Ctx,
+    ctx: SyncCtx,
     session: AgentSession,
     role: str,
     content: list[dict[str, Any]],
@@ -381,7 +379,7 @@ async def edit_message(
     cards included). Changes that already ran stay: they are listed in a `note` block on the
     edited message so the model does not repeat them. Attachments are kept; attachments only the
     dropped messages used are deleted."""
-    rows = await messages(ctx, session.id)
+    rows = await ctx.run(messages, session.id)
     index = next(
         (i for i, r in enumerate(rows) if r.id == message_id and history.is_typed(r)), None
     )
@@ -401,9 +399,21 @@ async def edit_message(
     if not any(b.get("type") != "note" for b in blocks):
         raise AppError("common.validation", 422, errors=[{"loc": ["text"], "code": "missing"}])
 
+    await ctx.run(_replace_message, session, rows, index, blocks)
+
+
+def _replace_message(
+    ctx: SyncCtx,
+    session: AgentSession,
+    rows: list[AgentMessage],
+    index: int,
+    blocks: list[dict[str, Any]],
+) -> None:
+    """`edit_message` once the new blocks are known: drops what follows the message."""
+    row = rows[index]
     later = rows[index + 1 :]
     dropped = [r.id for r in later]
-    props = [p for p in await proposals(ctx, session.id) if p.message_id in dropped]
+    props = [p for p in proposals(ctx, session.id) if p.message_id in dropped]
     done = applied_writes(later, props)
     if done:
         # The model no longer sees those turns; it must not do the same thing again.
@@ -415,9 +425,9 @@ async def edit_message(
             }
         )
     if dropped:
-        await ctx.db.execute(delete(AgentProposal).where(AgentProposal.message_id.in_(dropped)))
-        await ctx.db.execute(delete(AgentMessage).where(AgentMessage.id.in_(dropped)))
-    await _drop_unreferenced_attachments(ctx, session, [*rows[:index], row], later, blocks)
+        ctx.db.execute(delete(AgentProposal).where(AgentProposal.message_id.in_(dropped)))
+        ctx.db.execute(delete(AgentMessage).where(AgentMessage.id.in_(dropped)))
+    _drop_unreferenced_attachments(ctx, session, [*rows[:index], row], later, blocks)
     row.content = blocks
     row.created_at = ctx.now  # what the `[Sent …]` note shows
     st = dict(session.state or {})
@@ -431,7 +441,7 @@ async def edit_message(
         st.pop("cleared_until", None)
     session.state = st
     session.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
 
 
 def applied_writes(rows: Sequence[AgentMessage], props: Sequence[AgentProposal]) -> list[str]:
@@ -506,8 +516,8 @@ def regenerable(rows: Sequence[AgentMessage], props: Sequence[AgentProposal]) ->
     return None if changed_data(after, [p for p in props if p.message_id in ids]) else first.id
 
 
-async def _drop_unreferenced_attachments(
-    ctx: Ctx,
+def _drop_unreferenced_attachments(
+    ctx: SyncCtx,
     session: AgentSession,
     kept: Sequence[AgentMessage],
     dropped: Sequence[AgentMessage],
@@ -522,10 +532,10 @@ async def _drop_unreferenced_attachments(
     ids = gone - still
     if not ids:
         return
-    rows = [a for a in await attachments(ctx, session.id) if a.id in ids]
-    keys = await stored_keys(ctx, rows)
+    rows = [a for a in attachments(ctx, session.id) if a.id in ids]
+    keys = stored_keys(ctx, rows)
     for a in rows:
-        await ctx.db.delete(a)
+        ctx.db.delete(a)
     delete_after_commit(ctx, keys)
 
 
@@ -563,19 +573,19 @@ def proposal_out(row: AgentProposal) -> AgentProposalOut:
     )
 
 
-async def proposals(ctx: Ctx, session_id: str) -> list[AgentProposal]:
+def proposals(ctx: SyncCtx, session_id: str) -> list[AgentProposal]:
     stmt = (
         select(AgentProposal)
         .where(AgentProposal.session_id == session_id, AgentProposal.user_id == ctx.user_id)
         .order_by(AgentProposal.created_at, AgentProposal.id)
     )
-    rows = list((await ctx.db.scalars(stmt)).all())
+    rows = list((ctx.db.scalars(stmt)).all())
     for row in rows:
         settle(ctx, row)
     return rows
 
 
-def settle(ctx: Ctx, row: AgentProposal) -> None:
+def settle(ctx: AnyCtx, row: AgentProposal) -> None:
     """What time and a lost turn did to a card while no one looked: a card left pending too long
     has expired, and one still executing when its turn is gone (the server stopped mid-write)
     was interrupted."""
@@ -585,8 +595,8 @@ def settle(ctx: Ctx, row: AgentProposal) -> None:
         row.status, row.error_code = "failed", "agent.interrupted"
 
 
-async def get_proposal(ctx: Ctx, session_id: str, proposal_id: str) -> AgentProposal:
-    row = await ctx.db.get(AgentProposal, proposal_id)
+def get_proposal(ctx: SyncCtx, session_id: str, proposal_id: str) -> AgentProposal:
+    row = ctx.db.get(AgentProposal, proposal_id)
     if row is None or row.user_id != ctx.user_id or row.session_id != session_id:
         raise not_found("proposal", proposal_id)
     settle(ctx, row)
@@ -600,7 +610,7 @@ def check_pending(row: AgentProposal) -> None:
         raise AppError("agent.proposal_not_pending", 409, current=row.status)
 
 
-async def claim_proposal(ctx: Ctx, row: AgentProposal, *, reject: bool) -> None:
+def claim_proposal(ctx: SyncCtx, row: AgentProposal, *, reject: bool) -> None:
     """Takes a pending proposal before its write runs, so a second decision (another tab, a
     retried request) cannot run it again. An approved one is `executing` until its outcome is
     stored (`settle` turns it into interrupted if the turn ends first)."""
@@ -608,7 +618,7 @@ async def claim_proposal(ctx: Ctx, row: AgentProposal, *, reject: bool) -> None:
         "status": "rejected" if reject else "executing",
         "decided_at": ctx.now,
     }
-    result = await ctx.db.execute(
+    result = ctx.db.execute(
         update(AgentProposal)
         .where(AgentProposal.id == row.id, AgentProposal.status == "pending")
         .values(**values)
@@ -633,28 +643,28 @@ def attachment_out(row: AgentAttachment) -> AgentAttachmentOut:
     )
 
 
-async def attachments(ctx: Ctx, session_id: str) -> list[AgentAttachment]:
+def attachments(ctx: SyncCtx, session_id: str) -> list[AgentAttachment]:
     stmt = select(AgentAttachment).where(
         AgentAttachment.session_id == session_id, AgentAttachment.user_id == ctx.user_id
     )
-    return list((await ctx.db.scalars(stmt)).all())
+    return list((ctx.db.scalars(stmt)).all())
 
 
-async def delete_attachment(ctx: Ctx, attachment_id: str) -> None:
-    row = await ctx.db.get(AgentAttachment, attachment_id)
+def delete_attachment(ctx: SyncCtx, attachment_id: str) -> None:
+    row = ctx.db.get(AgentAttachment, attachment_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("attachment", attachment_id)
     if row.sent_at is not None:
         raise AppError("agent.attachment_in_use", 409)
-    keys = await stored_keys(ctx, [row])
-    await ctx.db.delete(row)
+    keys = stored_keys(ctx, [row])
+    ctx.db.delete(row)
     delete_after_commit(ctx, keys)
 
 
-async def stored_keys(ctx: Ctx, rows: Sequence[AgentAttachment]) -> list[str]:
+def stored_keys(ctx: SyncCtx, rows: Sequence[AgentAttachment]) -> list[str]:
     """What the attachments keep in storage: each upload and its page images (attachments
     module). Read before deleting the rows: their pages go with them."""
-    images = await ctx.db.scalars(
+    images = ctx.db.scalars(
         select(AgentAttachmentPage.image_key).where(
             AgentAttachmentPage.attachment_id.in_([a.id for a in rows]),
             AgentAttachmentPage.image_key.is_not(None),
@@ -681,14 +691,14 @@ async def _storage_used(ctx: Ctx) -> int:
 # --- detail --------------------------------------------------------------------------------
 
 
-async def detail(ctx: Ctx, session_id: str) -> AgentSessionDetail:
-    row = await get_session_row(ctx, session_id)
-    rows, props = await messages(ctx, row.id), await proposals(ctx, row.id)
+def detail(ctx: SyncCtx, session_id: str) -> AgentSessionDetail:
+    row = get_session_row(ctx, session_id)
+    rows, props = messages(ctx, row.id), proposals(ctx, row.id)
     return AgentSessionDetail(
-        session=await session_out_with_routine(ctx, row),
+        session=session_out_with_routine(ctx, row),
         messages=[message_out(m) for m in rows],
         proposals=[proposal_out(p) for p in props],
-        attachments=[attachment_out(a) for a in await attachments(ctx, row.id)],
+        attachments=[attachment_out(a) for a in attachments(ctx, row.id)],
         generating=ctx.state.agent.generating(row.id),
         regenerable=regenerable(rows, props),
         compactable=compactable(row, rows),
@@ -721,12 +731,12 @@ def _compaction(session: AgentSession, rows: Sequence[AgentMessage]) -> Compacti
 # --- preferences ---------------------------------------------------------------------------
 
 
-async def preferences_row(ctx: Ctx) -> AgentPreferences | None:
-    return await ctx.db.get(AgentPreferences, ctx.user_id)
+def preferences_row(ctx: SyncCtx) -> AgentPreferences | None:
+    return ctx.db.get(AgentPreferences, ctx.user_id)
 
 
-async def get_preferences(ctx: Ctx) -> AgentPreferencesOut:
-    row = await preferences_row(ctx)
+def get_preferences(ctx: SyncCtx) -> AgentPreferencesOut:
+    row = preferences_row(ctx)
     if row is None:
         return AgentPreferencesOut(auto_approve=[], mcp_allow_destructive=False)
     # A name saved before a capability was renamed or removed is dropped, so it neither blocks
@@ -737,10 +747,10 @@ async def get_preferences(ctx: Ctx) -> AgentPreferencesOut:
     )
 
 
-async def check_token_call(ctx: Ctx, cap: Capability) -> None:
+def check_token_call(ctx: SyncCtx, cap: Capability) -> None:
     """The registry's token gate: delete actions need the user's "allow MCP clients to delete"
     preference, on `/mcp` and on REST routes alike."""
-    if cap.effect == "destructive" and not (await get_preferences(ctx)).mcp_allow_destructive:
+    if cap.effect == "destructive" and not (get_preferences(ctx)).mcp_allow_destructive:
         raise AppError("auth.token_scope", 403, required="destructive")
 
 
@@ -763,8 +773,8 @@ def _check_auto_approve(names: Sequence[str]) -> list[str]:
     return sorted(set(names))
 
 
-async def update_preferences(ctx: Ctx, inp: AgentPreferenceUpdateInput) -> AgentPreferencesOut:
-    row = await preferences_row(ctx)
+def update_preferences(ctx: SyncCtx, inp: AgentPreferenceUpdateInput) -> AgentPreferencesOut:
+    row = preferences_row(ctx)
     if row is None:
         row = AgentPreferences(
             user_id=ctx.user_id, auto_approve=[], mcp_allow_destructive=False, updated_at=ctx.now
@@ -775,13 +785,13 @@ async def update_preferences(ctx: Ctx, inp: AgentPreferenceUpdateInput) -> Agent
     if inp.mcp_allow_destructive is not None:
         row.mcp_allow_destructive = inp.mcp_allow_destructive
     row.updated_at = ctx.now
-    await ctx.db.flush()
-    return await get_preferences(ctx)
+    ctx.db.flush()
+    return get_preferences(ctx)
 
 
-async def remember_auto_approve(ctx: Ctx, capability: str) -> None:
-    prefs = await get_preferences(ctx)
+def remember_auto_approve(ctx: SyncCtx, capability: str) -> None:
+    prefs = get_preferences(ctx)
     if capability not in prefs.auto_approve:
-        await update_preferences(
+        update_preferences(
             ctx, AgentPreferenceUpdateInput(auto_approve=[*prefs.auto_approve, capability])
         )

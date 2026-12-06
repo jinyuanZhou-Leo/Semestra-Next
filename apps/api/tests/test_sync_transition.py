@@ -15,9 +15,8 @@ import semestra
 
 USERS: dict[str, int] = {
     "core/events.py": 1,  # publish_in_transaction: in-transaction subscribers still async
-    # A session without a ctx (rate limits before sign-in, test login, an agent step's own
-    # session): becomes a plain synchronous session at the engine swap.
-    "modules/agent/runtime.py": 1,
+    # A session without a ctx (rate limits before sign-in, test login): becomes a plain
+    # synchronous session at the engine swap.
     "modules/ai/usage_limit.py": 1,  # the usage write's own session
     "modules/auth/oauth/provider.py": 1,
     "modules/auth/oauth/routes.py": 1,
@@ -25,7 +24,6 @@ USERS: dict[str, int] = {
     "modules/imports/service/committing.py": 1,  # the savepoint around moving a file to storage
     "modules/lms/announcement_changes.py": 1,
     "modules/lms/sync.py": 1,
-    "modules/portability/tables.py": 1,
     "core/jobs.py": 1,  # on_failure hooks: some still async
 }
 

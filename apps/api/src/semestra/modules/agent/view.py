@@ -149,7 +149,7 @@ async def _source(ctx: Ctx, inp: ViewInput) -> tuple[str, bytes]:
             return meta.name, data
         item_id = in_course.id
     if inp.attachment_id is not None:
-        att = await attachments.get_owned(ctx, inp.attachment_id)
+        att = await ctx.run(attachments.get_owned, inp.attachment_id)
         if att.storage_key:
             return att.name, await service.read_attachment(ctx, att)
         item_id = att.file_item_id  # a course file picked with `@`: the attachment is its text

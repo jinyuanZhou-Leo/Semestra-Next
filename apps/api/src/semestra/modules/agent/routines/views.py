@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, select, update
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import not_found
 from semestra.modules.agent.models import AgentMessage, AgentRoutine, AgentRoutineRun
 from semestra.modules.agent.routines import states
@@ -13,17 +13,17 @@ from semestra.modules.agent.routines.schemas import RoutineOut, RoutineRunOut, T
 from semestra.modules.agent.schemas import MessageReference
 
 
-async def get_row(ctx: Ctx, routine_id: str) -> AgentRoutine:
-    row = await ctx.db.get(AgentRoutine, routine_id)
+def get_row(ctx: SyncCtx, routine_id: str) -> AgentRoutine:
+    row = ctx.db.get(AgentRoutine, routine_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found()
     return row
 
 
-async def zone_of(ctx: Ctx, program_id: str) -> ZoneInfo:
+def zone_of(ctx: SyncCtx, program_id: str) -> ZoneInfo:
     from semestra.modules.academics import service as academics
 
-    return ZoneInfo((await ctx.run(academics.get_program_row, program_id)).timezone)
+    return ZoneInfo((academics.get_program_row(ctx, program_id)).timezone)
 
 
 def schedule_of(row: AgentRoutine) -> Schedule | None:
@@ -34,10 +34,10 @@ def event_of(row: AgentRoutine) -> EventTrigger | None:
     return EventTrigger.model_validate(row.event) if row.event is not None else None
 
 
-async def answer_text(ctx: Ctx, session_id: str) -> str:
+def answer_text(ctx: SyncCtx, session_id: str) -> str:
     """The text of Sem's last answer in a conversation."""
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(AgentMessage)
             .where(AgentMessage.session_id == session_id, AgentMessage.role == "assistant")
             .order_by(AgentMessage.created_at.desc(), AgentMessage.id.desc())
@@ -50,12 +50,12 @@ async def answer_text(ctx: Ctx, session_id: str) -> str:
     return "\n\n".join(p for p in parts if p).strip()
 
 
-async def runs_out(ctx: Ctx, rows: list[AgentRoutineRun]) -> list[RoutineRunOut]:
+def runs_out(ctx: SyncCtx, rows: list[AgentRoutineRun]) -> list[RoutineRunOut]:
     out: list[RoutineRunOut] = []
     for r in rows:
         summary = ""
         if r.session_id and r.status not in states.OPEN:
-            summary = (await answer_text(ctx, r.session_id)).split("\n", 1)[0][:200]
+            summary = (answer_text(ctx, r.session_id)).split("\n", 1)[0][:200]
         out.append(
             RoutineRunOut(
                 id=r.id,
@@ -76,7 +76,7 @@ async def runs_out(ctx: Ctx, rows: list[AgentRoutineRun]) -> list[RoutineRunOut]
     return out
 
 
-async def routines_out(ctx: Ctx, rows: list[AgentRoutine]) -> list[RoutineOut]:
+def routines_out(ctx: SyncCtx, rows: list[AgentRoutine]) -> list[RoutineOut]:
     ids = [r.id for r in rows]
     unread: dict[str, int] = {}
     last: dict[str, AgentRoutineRun] = {}
@@ -84,7 +84,7 @@ async def routines_out(ctx: Ctx, rows: list[AgentRoutine]) -> list[RoutineOut]:
         unread = {
             routine_id: count
             for routine_id, count in (
-                await ctx.db.execute(
+                ctx.db.execute(
                     select(AgentRoutineRun.routine_id, func.count())
                     .where(AgentRoutineRun.routine_id.in_(ids), states.unread())
                     .group_by(AgentRoutineRun.routine_id)
@@ -97,7 +97,7 @@ async def routines_out(ctx: Ctx, rows: list[AgentRoutine]) -> list[RoutineOut]:
             .group_by(AgentRoutineRun.routine_id)
             .subquery()
         )
-        for run in await ctx.db.scalars(
+        for run in ctx.db.scalars(
             select(AgentRoutineRun).join(
                 newest,
                 and_(
@@ -107,7 +107,7 @@ async def routines_out(ctx: Ctx, rows: list[AgentRoutine]) -> list[RoutineOut]:
             )
         ):
             last[run.routine_id] = run
-    runs = await runs_out(ctx, list(last.values()))
+    runs = runs_out(ctx, list(last.values()))
     by_routine = {r.routine_id: r for r in runs}
     return [
         RoutineOut(
@@ -131,13 +131,13 @@ async def routines_out(ctx: Ctx, rows: list[AgentRoutine]) -> list[RoutineOut]:
     ]
 
 
-async def routine_out(ctx: Ctx, row: AgentRoutine) -> RoutineOut:
-    return (await routines_out(ctx, [row]))[0]
+def routine_out(ctx: SyncCtx, row: AgentRoutine) -> RoutineOut:
+    return (routines_out(ctx, [row]))[0]
 
 
-async def mark_seen(ctx: Ctx, session_id: str) -> None:
+def mark_seen(ctx: SyncCtx, session_id: str) -> None:
     """The user opened a run's conversation: it is no longer unread."""
-    result = await ctx.db.execute(
+    result = ctx.db.execute(
         update(AgentRoutineRun)
         .where(
             AgentRoutineRun.user_id == ctx.user_id,
@@ -149,4 +149,4 @@ async def mark_seen(ctx: Ctx, session_id: str) -> None:
         .returning(AgentRoutineRun.routine_id)
     )
     for routine_id in {r for (r,) in result.all()}:
-        await states.announce(ctx, routine_id)
+        states.announce(ctx, routine_id)

@@ -5,7 +5,7 @@ from datetime import datetime
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import Event, events
 from semestra.modules.agent.models import AgentRoutine
@@ -18,12 +18,12 @@ from semestra.modules.agent.routines.schemas import RoutineCreateInput, RoutineU
 MAX_ENABLED = 10
 
 
-async def check_limit(ctx: Ctx, program_id: str, *, besides: str | None = None) -> None:
+def check_limit(ctx: SyncCtx, program_id: str, *, besides: str | None = None) -> None:
     """At most `MAX_ENABLED` routines are on across the account. The error says how many of them
     are in other Programs, as the page lists one Program's."""
     rows = (
         (
-            await ctx.db.execute(
+            ctx.db.execute(
                 select(AgentRoutine.program_id).where(
                     AgentRoutine.user_id == ctx.user_id,
                     AgentRoutine.enabled.is_(True),
@@ -39,7 +39,7 @@ async def check_limit(ctx: Ctx, program_id: str, *, besides: str | None = None) 
         raise AppError("agent.routine_limit", 409, limit=MAX_ENABLED, elsewhere=elsewhere)
 
 
-async def plan(ctx: Ctx, row: AgentRoutine, *, was_on: bool = False) -> None:
+def plan(ctx: SyncCtx, row: AgentRoutine, *, was_on: bool = False) -> None:
     """Sets when it runs next; a `once` routine whose time has passed turns off. One turned on
     (`was_on`: it was on before) starts looking at what happens from now."""
     if row.enabled and not was_on:
@@ -48,7 +48,7 @@ async def plan(ctx: Ctx, row: AgentRoutine, *, was_on: bool = False) -> None:
     if not row.enabled or schedule is None:
         row.next_run_at = None
         return
-    row.next_run_at = next_run(schedule, await views.zone_of(ctx, row.program_id), ctx.now)
+    row.next_run_at = next_run(schedule, views.zone_of(ctx, row.program_id), ctx.now)
     if row.next_run_at is None:
         row.enabled = False
 
@@ -62,44 +62,44 @@ def _check_once(schedule: Schedule, when: datetime | None) -> None:
         )
 
 
-async def _check_event(ctx: Ctx, program_id: str, event: EventTrigger) -> None:
+def _check_event(ctx: SyncCtx, program_id: str, event: EventTrigger) -> None:
     """The courses an event's routine names are the Program's."""
     from semestra.modules.academics import service as academics
 
     for course_id in event.course_ids or []:
-        course = await ctx.run(academics.get_course_row, course_id)
+        course = academics.get_course_row(ctx, course_id)
         if course.program_id != program_id:
             raise not_found("course", course_id)
 
 
-async def check_create(ctx: Ctx, inp: RoutineCreateInput) -> None:
+def check_create(ctx: SyncCtx, inp: RoutineCreateInput) -> None:
     from semestra.modules.academics import service as academics
 
-    await ctx.run(academics.get_program_row, inp.program_id)
+    academics.get_program_row(ctx, inp.program_id)
     if inp.enabled:
-        await check_limit(ctx, inp.program_id)
+        check_limit(ctx, inp.program_id)
     if inp.event is not None:
-        await _check_event(ctx, inp.program_id, inp.event)
+        _check_event(ctx, inp.program_id, inp.event)
     if inp.enabled and inp.schedule is not None:
         _check_once(
-            inp.schedule, next_run(inp.schedule, await views.zone_of(ctx, inp.program_id), ctx.now)
+            inp.schedule, next_run(inp.schedule, views.zone_of(ctx, inp.program_id), ctx.now)
         )
 
 
-async def check_update(ctx: Ctx, inp: RoutineUpdateInput) -> None:
-    row = await views.get_row(ctx, inp.id)
+def check_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> None:
+    row = views.get_row(ctx, inp.id)
     enabled = row.enabled if inp.enabled is None else inp.enabled
     if enabled and not row.enabled:
-        await check_limit(ctx, row.program_id, besides=row.id)
+        check_limit(ctx, row.program_id, besides=row.id)
     if inp.event is not None:
-        await _check_event(ctx, row.program_id, inp.event)
+        _check_event(ctx, row.program_id, inp.event)
     schedule = inp.schedule or (views.schedule_of(row) if inp.event is None else None)
     if enabled and schedule is not None and (inp.schedule is not None or inp.enabled):
-        _check_once(schedule, next_run(schedule, await views.zone_of(ctx, row.program_id), ctx.now))
+        _check_once(schedule, next_run(schedule, views.zone_of(ctx, row.program_id), ctx.now))
 
 
-async def create(ctx: Ctx, inp: RoutineCreateInput) -> AgentRoutine:
-    await check_create(ctx, inp)
+def create(ctx: SyncCtx, inp: RoutineCreateInput) -> AgentRoutine:
+    check_create(ctx, inp)
     row = AgentRoutine(
         user_id=ctx.user_id,
         program_id=inp.program_id,
@@ -114,16 +114,16 @@ async def create(ctx: Ctx, inp: RoutineCreateInput) -> AgentRoutine:
         created_at=ctx.now,
         updated_at=ctx.now,
     )
-    await plan(ctx, row)
+    plan(ctx, row)
     ctx.db.add(row)
-    await ctx.db.flush()
-    await states.announce(ctx, row.id)
+    ctx.db.flush()
+    states.announce(ctx, row.id)
     return row
 
 
-async def update_routine(ctx: Ctx, inp: RoutineUpdateInput) -> AgentRoutine:
-    await check_update(ctx, inp)
-    row = await views.get_row(ctx, inp.id)
+def update_routine(ctx: SyncCtx, inp: RoutineUpdateInput) -> AgentRoutine:
+    check_update(ctx, inp)
+    row = views.get_row(ctx, inp.id)
     was_on = row.enabled
     if inp.title is not None:
         row.title = inp.title
@@ -151,30 +151,30 @@ async def update_routine(ctx: Ctx, inp: RoutineUpdateInput) -> AgentRoutine:
         row.permission = inp.permission
     if inp.enabled is not None:
         row.enabled = inp.enabled
-    await plan(ctx, row, was_on=was_on)
+    plan(ctx, row, was_on=was_on)
     row.updated_at = ctx.now
-    await ctx.db.flush()
-    await states.announce(ctx, row.id)
+    ctx.db.flush()
+    states.announce(ctx, row.id)
     return row
 
 
-async def delete_routine(ctx: Ctx, routine_id: str) -> None:
-    row = await views.get_row(ctx, routine_id)
-    await ctx.db.delete(row)
-    await ctx.db.flush()
+def delete_routine(ctx: SyncCtx, routine_id: str) -> None:
+    row = views.get_row(ctx, routine_id)
+    ctx.db.delete(row)
+    ctx.db.flush()
     events.publish(ctx, states.UPDATED, {"routine_id": routine_id, "deleted": True})
 
 
 @events.subscribe("academics.program.updated")
-async def on_program_updated(ctx: Ctx, event: Event) -> None:
+def on_program_updated(ctx: SyncCtx, event: Event) -> None:
     """Times are wall-clock in the Program's time zone: a new zone moves the next run."""
     if "timezone" not in (event.data.get("fields") or []):
         return
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(AgentRoutine).where(
             AgentRoutine.program_id == event.data["program_id"], AgentRoutine.enabled.is_(True)
         )
     )
     for row in rows:
-        await plan(ctx, row)
-        await states.announce(ctx, row.id)
+        plan(ctx, row)
+        states.announce(ctx, row.id)

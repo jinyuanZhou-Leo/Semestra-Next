@@ -306,7 +306,7 @@ async def test_imported_memories_are_converted_checked_and_kept_to_the_limit(
             "created_at": "2026-10-20T00:00:00+00:00",
         }
         [upgraded] = _v1_to_v2({"memories": [old]}, None)["memories"]  # pyright: ignore[reportArgumentType]
-        converted = await _memory(ctx, upgraded, None)  # pyright: ignore[reportArgumentType]
+        converted = await ctx.run(_memory, upgraded, None)  # pyright: ignore[reportArgumentType]
         assert converted is not None
         assert converted["name"] == "memory-0000abcd"
         assert converted["type"] == "project"
@@ -314,19 +314,21 @@ async def test_imported_memories_are_converted_checked_and_kept_to_the_limit(
         assert converted["description"].endswith("…")
         assert converted["body"] == long  # nothing is lost
         row = {"id": "x", "name": "major", "type": "user", "description": "ECE", "body": ""}
-        assert await _memory(ctx, row, None) == row  # pyright: ignore[reportArgumentType]
+        assert await ctx.run(_memory, row, None) == row  # pyright: ignore[reportArgumentType]
         for bad in (
             {**row, "name": "Major"},
             {**row, "type": "goal"},
             {**row, "description": "Student number 1004567890"},
         ):
-            assert await _memory(ctx, bad, None) is None  # pyright: ignore[reportArgumentType]
+            assert await ctx.run(_memory, bad, None) is None  # pyright: ignore[reportArgumentType]
         for i in range(memory.MAX_MEMORIES):
-            await memory.save(ctx, name=f"m{i}", type="user", description=f"Fact {i}", body=None)
+            await ctx.run(
+                memory.save, name=f"m{i}", type="user", description=f"Fact {i}", body=None
+            )
         # Full: a new name is left out, an existing one still replaces its memory.
-        assert await _memory(ctx, row, None) is None  # pyright: ignore[reportArgumentType]
+        assert await ctx.run(_memory, row, None) is None  # pyright: ignore[reportArgumentType]
         same = {**row, "name": "m0", "description": "Fact zero"}
-        assert await _memory(ctx, same, None) == same  # pyright: ignore[reportArgumentType]
+        assert await ctx.run(_memory, same, None) == same  # pyright: ignore[reportArgumentType]
 
 
 async def test_two_calls_saving_one_new_name_do_not_crash(
@@ -334,16 +336,22 @@ async def test_two_calls_saving_one_new_name_do_not_crash(
 ):
     user = await make_user()
     async with system_ctx(app.state, user.id) as ctx:
-        await memory.save(ctx, name="major", type="user", description="Majors in ECE.", body=None)
+        await ctx.run(
+            memory.save, name="major", type="user", description="Majors in ECE.", body=None
+        )
         await ctx.db.commit()
 
-        async def missed(ctx: Any, name: str) -> None:  # the other call has not saved it yet
+        def missed(ctx: Any, name: str) -> None:  # the other call has not saved it yet
             return None
 
         monkeypatch.setattr(memory, "by_name", missed)
         with pytest.raises(AppError) as err:
-            await memory.save(
-                ctx, name="major", type="user", description="Electrical engineering.", body=None
+            await ctx.run(
+                memory.save,
+                name="major",
+                type="user",
+                description="Electrical engineering.",
+                body=None,
             )
         assert err.value.code == "agent.memory_name_taken"
 

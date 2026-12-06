@@ -20,6 +20,7 @@ anything when the user turns memory off (the `memory` settings namespace).
 """
 
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any, Literal
 
@@ -29,7 +30,7 @@ from sqlalchemy import Exists, Select, delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import Ctx, system_ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, system_ctx
 from semestra.core.errors import AppError, agent_hints
 from semestra.core.jobs import periodic
 from semestra.modules.agent import current
@@ -192,15 +193,15 @@ def memory_out(row: AgentMemory) -> MemoryOut:
     )
 
 
-async def enabled(ctx: Ctx) -> bool:
-    resolved = await ctx.run(settings_service.get_values, "memory", "account", None)
+def enabled(ctx: SyncCtx) -> bool:
+    resolved = settings_service.get_values(ctx, "memory", "account", None)
     return MemorySettings.model_validate(resolved.values).enabled
 
 
-async def memories(ctx: Ctx) -> list[AgentMemory]:
+def memories(ctx: SyncCtx) -> list[AgentMemory]:
     """Newest first."""
     return list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(AgentMemory)
             .where(AgentMemory.user_id == ctx.user_id)
             .order_by(AgentMemory.updated_at.desc(), AgentMemory.id.desc())
@@ -208,14 +209,14 @@ async def memories(ctx: Ctx) -> list[AgentMemory]:
     )
 
 
-async def by_name(ctx: Ctx, name: str) -> AgentMemory | None:
-    return await ctx.db.scalar(
+def by_name(ctx: SyncCtx, name: str) -> AgentMemory | None:
+    return ctx.db.scalar(
         select(AgentMemory).where(AgentMemory.user_id == ctx.user_id, AgentMemory.name == name)
     )
 
 
-async def _row(ctx: Ctx, memory_id: str) -> AgentMemory:
-    row = await ctx.db.get(AgentMemory, memory_id)
+def _row(ctx: SyncCtx, memory_id: str) -> AgentMemory:
+    row = ctx.db.get(AgentMemory, memory_id)
     if row is None or row.user_id != ctx.user_id:
         raise AppError("common.not_found", 404)
     return row
@@ -243,8 +244,8 @@ class Saved(BaseModel):
     previous: MemoryOut | None = None
 
 
-async def save(
-    ctx: Ctx,
+def save(
+    ctx: SyncCtx,
     *,
     name: str,
     type: MemoryType | None,
@@ -255,7 +256,7 @@ async def save(
     """Creates the memory `name`, or updates it when it exists. `None` keeps a field as it is
     (a new memory needs `type` and `description`); `body=""` clears the body. A new memory whose
     line is the same as an existing one's returns that one unchanged."""
-    row = await by_name(ctx, name)
+    row = by_name(ctx, name)
     if row is not None:
         before = memory_out(row)
         new_type = type or row.type
@@ -266,13 +267,13 @@ async def save(
             return Saved(memory=before, created=False)
         row.type, row.description, row.body = new_type, new_description, new_body
         row.updated_at = ctx.now
-        await ctx.db.flush()
+        ctx.db.flush()
         return Saved(memory=memory_out(row), created=False, previous=before)
     if type is None or description is None:
         raise _invalid("type" if type is None else "description", "missing")
     line, text = _line(description), _body(body or "")
     check(name, line, text)
-    existing = await memories(ctx)
+    existing = memories(ctx)
     same = next((m for m in existing if m.description.casefold() == line.casefold()), None)
     if same is not None:
         return Saved(memory=memory_out(same), created=False)
@@ -290,7 +291,7 @@ async def save(
     )
     ctx.db.add(row)
     try:
-        await ctx.db.flush()
+        ctx.db.flush()
     except IntegrityError:
         # Another call saved this name since `by_name` (two calls in one batch): saving again
         # updates that one.
@@ -298,8 +299,8 @@ async def save(
     return Saved(memory=memory_out(row), created=True)
 
 
-async def update(
-    ctx: Ctx,
+def update(
+    ctx: SyncCtx,
     memory_id: str,
     *,
     name: str | None = None,
@@ -307,7 +308,7 @@ async def update(
     description: str | None = None,
     body: str | None = None,
 ) -> AgentMemory:
-    row = await _row(ctx, memory_id)
+    row = _row(ctx, memory_id)
     new_name = name or row.name
     new_description = row.description if description is None else _line(description)
     new_body = row.body if body is None else _body(body)
@@ -320,38 +321,38 @@ async def update(
         row.body,
     ):
         return row  # nothing changed: the index keeps its date
-    if new_name != row.name and await by_name(ctx, new_name) is not None:
+    if new_name != row.name and by_name(ctx, new_name) is not None:
         raise AppError("agent.memory_name_taken", 409, name=new_name)
     row.name, row.type = new_name, new_type
     row.description, row.body = new_description, new_body
     row.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     return row
 
 
-async def remove(ctx: Ctx, memory_id: str) -> AgentMemory:
-    row = await _row(ctx, memory_id)
-    await ctx.db.delete(row)
-    await ctx.db.flush()
+def remove(ctx: SyncCtx, memory_id: str) -> AgentMemory:
+    row = _row(ctx, memory_id)
+    ctx.db.delete(row)
+    ctx.db.flush()
     return row
 
 
-async def clear(ctx: Ctx) -> int:
-    result = await ctx.db.execute(delete(AgentMemory).where(AgentMemory.user_id == ctx.user_id))
+def clear(ctx: SyncCtx) -> int:
+    result = ctx.db.execute(delete(AgentMemory).where(AgentMemory.user_id == ctx.user_id))
     return int(getattr(result, "rowcount", 0) or 0)
 
 
-async def active(ctx: Ctx, session: AgentSession) -> bool:
-    return not session.temporary and await enabled(ctx)
+def active(ctx: SyncCtx, session: AgentSession) -> bool:
+    return not session.temporary and enabled(ctx)
 
 
-async def snapshot(ctx: Ctx, session: AgentSession, tz: tzinfo = UTC) -> str:
+def snapshot(ctx: SyncCtx, session: AgentSession, tz: tzinfo = UTC) -> str:
     """The memory part of the work context, taken once when the conversation starts and kept
     in its state; empty for temporary conversations or with memory turned off. Dates are in
     `tz`, the zone of the work context's "today"."""
     state = dict(session.state or {})
     if "memory" not in state:
-        rows = await memories(ctx) if await active(ctx, session) else None
+        rows = memories(ctx) if active(ctx, session) else None
         state["memory"] = None if rows is None else render(rows, tz)
         session.state = state
     return state["memory"] or ""
@@ -484,7 +485,7 @@ def _routine_run() -> Exists:
     return exists().where(AgentRoutineRun.session_id == AgentSession.id)
 
 
-def _pending(ctx: Ctx) -> Select[AgentSession]:
+def _pending(ctx: AnyCtx) -> Select[AgentSession]:
     """The user's conversations with something new since they were last read, idle for `IDLE`
     so a conversation still going on is read once it is over."""
     return select(AgentSession).where(
@@ -500,19 +501,19 @@ def _pending(ctx: Ctx) -> Select[AgentSession]:
     )
 
 
-async def _new_words(ctx: Ctx, session: AgentSession) -> tuple[str, datetime]:
+def _new_words(ctx: SyncCtx, session: AgentSession) -> tuple[str, datetime]:
     """What the user said in `session` since it was last read, and the time of its newest
     message (read up to that, not `now`: one written while the model runs is read next time)."""
     since = [AgentMessage.session_id == session.id]
     if session.memory_processed_at is not None:
         since.append(AgentMessage.created_at > session.memory_processed_at)
     # Only the user's text: assistant rows carry tool results in `model_parts`, which can be large.
-    contents = await ctx.db.scalars(
+    contents = ctx.db.scalars(
         select(AgentMessage.content)
         .where(*since, AgentMessage.role == "user")
         .order_by(AgentMessage.created_at, AgentMessage.id)
     )
-    newest = await ctx.db.scalar(select(func.max(AgentMessage.created_at)).where(*since))
+    newest = ctx.db.scalar(select(func.max(AgentMessage.created_at)).where(*since))
     return _transcript(list(contents)), newest or ctx.now
 
 
@@ -522,22 +523,10 @@ async def dream(ctx: Ctx) -> bool:
     Nothing is written before the model answers: a pending write would hold SQLite's write lock
     for the whole call and every other write would fail with `database is locked`. A call that
     fails writes nothing either, and the next round tries again."""
-    if not await enabled(ctx):
+    found = await ctx.run(_dream_input)
+    if found is None:
         return False
-    prefs = await ctx.db.get(AgentPreferences, ctx.user_id)
-    last = prefs.memory_dreamed_at if prefs is not None else None
-    if last is not None and ctx.now - last < DREAM_EVERY:
-        return False
-    sessions = list(await ctx.db.scalars(_pending(ctx).order_by(AgentSession.updated_at.desc())))
-    # Started with memory off (or before memory was on): that conversation stays out of memory
-    # even when memory is turned back on later.
-    skipped = [s for s in sessions if (s.state or {}).get("memory") is None]
-    sessions = [s for s in sessions if (s.state or {}).get("memory") is not None]
-    settings = await ctx.run(settings_service.get_values, "memory", "account", None)
-    if len(sessions) < DREAM_SESSIONS[MemorySettings.model_validate(settings.values).auto_dream]:
-        return False
-    words = [(session, *await _new_words(ctx, session)) for session in sessions]
-    rows = await memories(ctx)
+    prefs, skipped, words, rows = found
     listing = _listing(rows)
     # The version of each memory the model sees: one changed while it answers is left alone.
     seen = {m.name: m.updated_at for m in rows}
@@ -575,6 +564,48 @@ async def dream(ctx: Ctx) -> bool:
             # the conversations it read count as read.
             updates = MemoryUpdates()
             break
+    await ctx.run(_dreamt, prefs, skipped, read, updates, seen)
+    return True
+
+
+type _DreamInput = tuple[
+    AgentPreferences | None,
+    list[AgentSession],
+    list[tuple[AgentSession, str, datetime]],
+    list[AgentMemory],
+]
+
+
+def _dream_input(ctx: SyncCtx) -> _DreamInput | None:
+    """What a due dream reads before the model is asked; None when no dream is due."""
+    if not enabled(ctx):
+        return None
+    prefs = ctx.db.get(AgentPreferences, ctx.user_id)
+    last = prefs.memory_dreamed_at if prefs is not None else None
+    if last is not None and ctx.now - last < DREAM_EVERY:
+        return None
+    sessions = list(ctx.db.scalars(_pending(ctx).order_by(AgentSession.updated_at.desc())))
+    # Started with memory off (or before memory was on): that conversation stays out of memory
+    # even when memory is turned back on later.
+    skipped = [s for s in sessions if (s.state or {}).get("memory") is None]
+    sessions = [s for s in sessions if (s.state or {}).get("memory") is not None]
+    settings = settings_service.get_values(ctx, "memory", "account", None)
+    if len(sessions) < DREAM_SESSIONS[MemorySettings.model_validate(settings.values).auto_dream]:
+        return None
+    words = [(session, *_new_words(ctx, session)) for session in sessions]
+    rows = memories(ctx)
+    return prefs, skipped, words, rows
+
+
+def _dreamt(
+    ctx: SyncCtx,
+    prefs: AgentPreferences | None,
+    skipped: list[AgentSession],
+    read: list[tuple[AgentSession, datetime]],
+    updates: MemoryUpdates,
+    seen: dict[str, datetime],
+) -> None:
+    """What a dream writes once the model has answered."""
     for session in skipped:
         session.memory_processed_at = session.updated_at
     for session, until in read:
@@ -585,8 +616,7 @@ async def dream(ctx: Ctx) -> bool:
         )
         ctx.db.add(prefs)
     prefs.memory_dreamed_at = ctx.now
-    await _apply(ctx, updates, seen)
-    return True
+    _apply(ctx, updates, seen)
 
 
 def _fit(
@@ -607,14 +637,14 @@ def _fit(
     return parts, read
 
 
-async def _apply(ctx: Ctx, updates: MemoryUpdates, seen: dict[str, datetime]) -> None:
+def _apply(ctx: SyncCtx, updates: MemoryUpdates, seen: dict[str, datetime]) -> None:
     """Deletes first, so a merge (save one, delete the others) fits in a full store. A memory
     changed or created since the model read the store (in a conversation, or on the settings
     page) is left as it is: the next dream sees it."""
     ops = sorted(updates.operations, key=lambda op: op.action != "delete")
     for op in ops:
         # Read from the database, not the session's copy loaded before the model answered.
-        now = await ctx.db.scalar(
+        now = ctx.db.scalar(
             select(AgentMemory.updated_at).where(
                 AgentMemory.user_id == ctx.user_id, AgentMemory.name == op.name
             )
@@ -622,13 +652,13 @@ async def _apply(ctx: Ctx, updates: MemoryUpdates, seen: dict[str, datetime]) ->
         if now is not None and seen.get(op.name) != now:
             log.info("agent.memory.operation_skipped", action=op.action, code="changed")
             continue
-        row = await by_name(ctx, op.name)
+        row = by_name(ctx, op.name)
         try:
             if op.action == "delete":
                 if row is not None:
-                    await remove(ctx, row.id)
+                    remove(ctx, row.id)
             else:
-                await save(
+                save(
                     ctx,
                     name=op.name,
                     type=op.type,
@@ -643,8 +673,19 @@ async def _apply(ctx: Ctx, updates: MemoryUpdates, seen: dict[str, datetime]) ->
 @periodic("agent.memory.dream", every=timedelta(hours=1))
 async def dream_due(ctx: Ctx) -> None:
     """Users with new conversations to read; each dreams when its turn has come (`dream`)."""
-    users = (
-        await ctx.db.scalars(
+    for user_id in await ctx.run(_dreamers):
+        try:
+            async with system_ctx(ctx.state, user_id) as uctx:
+                if await dream(uctx):
+                    await uctx.db.commit()
+        except Exception:
+            # One broken store must not stop the round; it is tried again next round.
+            log.exception("agent.memory.dream_error", user_id=user_id)
+
+
+def _dreamers(ctx: SyncCtx) -> Sequence[str]:
+    return (
+        ctx.db.scalars(
             select(AgentSession.user_id)
             .outerjoin(AgentPreferences, AgentPreferences.user_id == AgentSession.user_id)
             .where(
@@ -665,14 +706,6 @@ async def dream_due(ctx: Ctx) -> None:
             .having(func.count() >= min(DREAM_SESSIONS.values()))
         )
     ).all()
-    for user_id in users:
-        try:
-            async with system_ctx(ctx.state, user_id) as uctx:
-                if await dream(uctx):
-                    await uctx.db.commit()
-        except Exception:
-            # One broken store must not stop the round; it is tried again next round.
-            log.exception("agent.memory.dream_error", user_id=user_id)
 
 
 def _mark_read(ctx: Ctx, conversation: str, name: str, updated_at: datetime) -> None:
@@ -795,19 +828,12 @@ class Cleared(BaseModel):
     agent_core=True,
 )
 async def remember(ctx: Ctx, inp: RememberInput) -> Remembered:
-    # The tool stays in a conversation's tool list when memory is turned off midway (changing
-    # the list would break the prompt cache), so the switch is checked here.
-    if not await enabled(ctx):
-        raise AppError("agent.memory_off", 409)
     conversation = current.conversation.get()
-    if inp.body is not None and conversation is not None:
-        # Like editing a file in Claude Code: a body is replaced only by one who has read it
-        # as it is now (the index shows descriptions only, and Auto Dream may have changed it).
-        row = await by_name(ctx, inp.name)
-        if row is not None and row.body and not _has_read(ctx, conversation, row):
-            raise AppError("agent.memory_unread", 409, name=inp.name)
-    saved = await save(
-        ctx,
+    row = await ctx.run(_to_remember, inp, conversation)
+    if row is not None and row.body and not _has_read(ctx, conversation or "", row):
+        raise AppError("agent.memory_unread", 409, name=inp.name)
+    saved = await ctx.run(
+        save,
         name=inp.name,
         type=inp.type,
         description=inp.description,
@@ -828,6 +854,20 @@ async def remember(ctx: Ctx, inp: RememberInput) -> Remembered:
     )
 
 
+def _to_remember(ctx: SyncCtx, inp: RememberInput, conversation: str | None) -> AgentMemory | None:
+    """`remember`'s check: memory must be on; the memory a new body would replace, which the
+    conversation must have read as it is now."""
+    # The tool stays in a conversation's tool list when memory is turned off midway (changing
+    # the list would break the prompt cache), so the switch is checked here.
+    if not enabled(ctx):
+        raise AppError("agent.memory_off", 409)
+    if inp.body is not None and conversation is not None:
+        # Like editing a file in Claude Code: a body is replaced only by one who has read it
+        # as it is now (the index shows descriptions only, and Auto Dream may have changed it).
+        return by_name(ctx, inp.name)
+    return None
+
+
 @capability(
     name=FORGET,
     summary="Forget one of the memories, by its name.",
@@ -838,11 +878,11 @@ async def remember(ctx: Ctx, inp: RememberInput) -> Remembered:
     tags=TAGS,
     agent_core=True,
 )
-async def forget(ctx: Ctx, inp: MemoryNameInput) -> MemoryOut:
-    row = await by_name(ctx, inp.name)
+def forget(ctx: SyncCtx, inp: MemoryNameInput) -> MemoryOut:
+    row = by_name(ctx, inp.name)
     if row is None:
         raise AppError("common.not_found", 404)
-    return memory_out(await remove(ctx, row.id))
+    return memory_out(remove(ctx, row.id))
 
 
 @capability(
@@ -859,7 +899,7 @@ async def forget(ctx: Ctx, inp: MemoryNameInput) -> MemoryOut:
     untrusted=True,
 )
 async def memory_get(ctx: Ctx, inp: MemoryNameInput) -> MemoryRecord:
-    row = await by_name(ctx, inp.name)
+    row = await ctx.run(by_name, inp.name)
     if row is None:
         raise AppError("common.not_found", 404)
     conversation = current.conversation.get()
@@ -868,18 +908,22 @@ async def memory_get(ctx: Ctx, inp: MemoryNameInput) -> MemoryRecord:
     names = [n for n in links(f"{row.description}\n{row.body}") if n != row.name]
     found: dict[str, str] = {}
     if names:
-        found = {
-            m.name: m.description
-            for m in await ctx.db.scalars(
-                select(AgentMemory).where(
-                    AgentMemory.user_id == ctx.user_id, AgentMemory.name.in_(names)
-                )
-            )
-        }
+        found = await ctx.run(_descriptions, names)
     return MemoryRecord(
         **memory_out(row).model_dump(),
         links=[MemoryLink(name=n, description=found.get(n), exists=n in found) for n in names],
     )
+
+
+def _descriptions(ctx: SyncCtx, names: list[str]) -> dict[str, str]:
+    return {
+        m.name: m.description
+        for m in ctx.db.scalars(
+            select(AgentMemory).where(
+                AgentMemory.user_id == ctx.user_id, AgentMemory.name.in_(names)
+            )
+        )
+    }
 
 
 @capability(
@@ -891,8 +935,8 @@ async def memory_get(ctx: Ctx, inp: MemoryNameInput) -> MemoryRecord:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def memory_list(ctx: Ctx, inp: NoInput) -> MemoryList:
-    return MemoryList(items=[memory_out(m) for m in await memories(ctx)], limit=MAX_MEMORIES)
+def memory_list(ctx: SyncCtx, inp: NoInput) -> MemoryList:
+    return MemoryList(items=[memory_out(m) for m in memories(ctx)], limit=MAX_MEMORIES)
 
 
 @capability(
@@ -905,9 +949,9 @@ async def memory_list(ctx: Ctx, inp: NoInput) -> MemoryList:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def memory_update(ctx: Ctx, inp: MemoryUpdateInput) -> MemoryOut:
+def memory_update(ctx: SyncCtx, inp: MemoryUpdateInput) -> MemoryOut:
     return memory_out(
-        await update(
+        update(
             ctx,
             inp.id,
             name=inp.name,
@@ -927,8 +971,8 @@ async def memory_update(ctx: Ctx, inp: MemoryUpdateInput) -> MemoryOut:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def memory_delete(ctx: Ctx, inp: MemoryIdInput) -> MemoryOut:
-    return memory_out(await remove(ctx, inp.id))
+def memory_delete(ctx: SyncCtx, inp: MemoryIdInput) -> MemoryOut:
+    return memory_out(remove(ctx, inp.id))
 
 
 @capability(
@@ -940,5 +984,5 @@ async def memory_delete(ctx: Ctx, inp: MemoryIdInput) -> MemoryOut:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def memory_clear(ctx: Ctx, inp: NoInput) -> Cleared:
-    return Cleared(deleted=await clear(ctx))
+def memory_clear(ctx: SyncCtx, inp: NoInput) -> Cleared:
+    return Cleared(deleted=clear(ctx))

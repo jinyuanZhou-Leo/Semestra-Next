@@ -21,15 +21,14 @@ UUIDs, so they cannot be confused with other text.
 """
 
 import re
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from typing import Any, Literal
 
 from sqlalchemy import JSON, Date, DateTime, Time, delete, inspect, not_, select
 
-from semestra.core import bridge
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import Ctx, SyncCtx, is_async
 from semestra.core.db import Base, new_id
 from semestra.modules.portability.registry import (
     IdMap,
@@ -46,10 +45,8 @@ becomes null instead. `scope`: like required, but '' and null (the account level
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
-Transform = (
-    Callable[[Ctx, dict[str, Any], ImportOptions], Awaitable[dict[str, Any] | None]]
-    | Callable[[SyncCtx, dict[str, Any], ImportOptions], dict[str, Any] | None]
-)
+# Synchronous: rows are transformed inside the import's synchronous writes.
+Transform = Callable[[SyncCtx, dict[str, Any], ImportOptions], dict[str, Any] | None]
 
 
 @dataclass(frozen=True)
@@ -78,6 +75,10 @@ class Table:
     on_export: Callable[[Any, dict[str, Any]], dict[str, Any]] | None = None
     # Most rows one user may have, when the module caps it; shown with the data overview's count.
     limit: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.transform is not None and is_async(self.transform):
+            raise TypeError(f"{self.transform!r}: a row transform is synchronous")
 
 
 def remap_value(value: Any, id_map: Mapping[str, str]) -> Any:
@@ -208,7 +209,7 @@ class TableAdapter:
         if outcome == "skipped":
             return "skipped"
         if table.transform is not None:
-            transformed = bridge.call_sync(ctx, table.transform, row, opts)
+            transformed = table.transform(ctx, row, opts)
             if transformed is None:
                 return exclude()
             row = transformed

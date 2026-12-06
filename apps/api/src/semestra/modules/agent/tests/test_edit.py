@@ -6,7 +6,9 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
+from semestra.core.context import SyncCtx
 from semestra.modules.agent import attachment_context
+from semestra.modules.agent.models import AgentMessage
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, events_named, say
 from semestra.modules.files.tests.conftest import make_pdf
 
@@ -67,8 +69,8 @@ async def test_editing_keeps_the_skill_and_forgets_a_stale_summary(
     from semestra.modules.agent import service
     from semestra.modules.agent.runtime import agent_ctx
 
-    async with agent_ctx(app.state, user_id, scope=None) as ctx:
-        row = await service.get_session_row(ctx, session["id"])
+    def write(ctx: SyncCtx) -> AgentMessage:
+        row = service.get_session_row(ctx, session["id"])
         first = service.add_message(
             ctx,
             row,
@@ -76,8 +78,12 @@ async def test_editing_keeps_the_skill_and_forgets_a_stale_summary(
             [{"type": "skill", "name": "s", "title": {"en": "S"}, "body": "do it"}],
         )
         answer = service.add_message(ctx, row, "assistant", [{"type": "text", "text": "ok"}])
-        await ctx.db.flush()
+        ctx.db.flush()
         row.state = {"summary": "old", "summarized_until": answer.id}
+        return first
+
+    async with agent_ctx(app.state, user_id, scope=None) as ctx:
+        first = await ctx.run(write)
         await ctx.db.commit()
         first_id = first.id
 
@@ -87,7 +93,7 @@ async def test_editing_keeps_the_skill_and_forgets_a_stale_summary(
     detail = await agent.detail(session["id"])
     assert [b["type"] for b in detail["messages"][0]["content"]] == ["skill", "text"]
     async with agent_ctx(app.state, user_id, scope=None) as ctx:
-        state = (await service.get_session_row(ctx, session["id"])).state
+        state = (await ctx.run(service.get_session_row, session["id"])).state
     assert "summary" not in state
     assert "summarized_until" not in state
 
@@ -290,9 +296,13 @@ async def test_an_edit_keeps_a_skill_that_is_no_longer_available(
     from semestra.modules.agent.runtime import agent_ctx
 
     old = {"type": "skill", "name": "gone", "title": {"en": "Gone"}, "label": "Gone", "body": "x"}
+
+    def write(ctx: SyncCtx) -> AgentMessage:
+        row = service.get_session_row(ctx, session["id"])
+        return service.add_message(ctx, row, "user", [old, {"type": "text", "text": "/Gone a"}])
+
     async with agent_ctx(app.state, user_id, scope=None) as ctx:
-        row = await service.get_session_row(ctx, session["id"])
-        first = service.add_message(ctx, row, "user", [old, {"type": "text", "text": "/Gone a"}])
+        first = await ctx.run(write)
         await ctx.db.commit()
         first_id = first.id
 

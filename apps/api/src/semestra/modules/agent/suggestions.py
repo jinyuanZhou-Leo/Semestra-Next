@@ -18,7 +18,7 @@ import structlog
 from sqlalchemy import select
 from starlette.datastructures import State
 
-from semestra.core.context import Ctx, run_after_commit
+from semestra.core.context import Ctx, SyncCtx, run_after_commit
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.modules import ai
@@ -99,19 +99,17 @@ class _Scope:
         return self.level == "program" or course_id is None or course_id in self.course_ids
 
 
-async def _scope(ctx: Ctx, program_id: str, term_id: str | None) -> _Scope:
+def _scope(ctx: SyncCtx, program_id: str, term_id: str | None) -> _Scope:
     """The courses a scope covers: a term's, or the current term's for a Program."""
-    program = await ctx.run(academics.get_program_row, program_id)
+    program = academics.get_program_row(ctx, program_id)
     level = "term" if term_id is not None else "program"
     if level == "program":
         term = academic_rules.current_term(
-            await ctx.run(academics.program_terms, program.id),
+            academics.program_terms(ctx, program.id),
             academics.program_today(ctx, program),
         )
         term_id = term.id if term else None
-    courses = (
-        await ctx.run(academics.program_courses, program.id, term_id) if term_id is not None else []
-    )
+    courses = academics.program_courses(ctx, program.id, term_id) if term_id is not None else []
     return _Scope(
         program_id=program.id,
         term_id=term_id,
@@ -206,15 +204,22 @@ def pick(found: list[Fact], worded: list[dict[str, str | None]], scope: _Scope) 
     return out[:LIMIT]
 
 
-async def _ai_on(ctx: Ctx) -> bool:
-    resolved = await ctx.run(settings_service.get_values, "assistant", "account", None)
+def _ai_on(ctx: SyncCtx) -> bool:
+    resolved = settings_service.get_values(ctx, "assistant", "account", None)
     if not AssistantSettings.model_validate(resolved.values).ai_suggestions:
         return False
-    return await ctx.run(ai.available, "title")
+    return ai.available(ctx, "title")
 
 
-async def _row(ctx: Ctx, program_id: str) -> AgentSuggestions | None:
-    return await ctx.db.scalar(
+def _stored_wording(ctx: SyncCtx, program_id: str) -> tuple[bool, AgentSuggestions | None]:
+    """Whether the small model words the suggestions, and its last wording for the Program."""
+    if not _ai_on(ctx):
+        return False, None
+    return True, _row(ctx, program_id)
+
+
+def _row(ctx: SyncCtx, program_id: str) -> AgentSuggestions | None:
+    return ctx.db.scalar(
         select(AgentSuggestions).where(
             AgentSuggestions.user_id == ctx.user_id, AgentSuggestions.program_id == program_id
         )
@@ -222,11 +227,11 @@ async def _row(ctx: Ctx, program_id: str) -> AgentSuggestions | None:
 
 
 async def list_suggestions(ctx: Ctx, inp: AgentScope) -> SuggestionList:
-    scope = await _scope(ctx, inp.program_id, inp.term_id)
+    scope = await ctx.run(_scope, inp.program_id, inp.term_id)
     found = await facts(ctx, scope)
     worded: list[dict[str, str | None]] = []
-    if await _ai_on(ctx):
-        row = await _row(ctx, scope.program_id)
+    on, row = await ctx.run(_stored_wording, scope.program_id)
+    if on:
         if row is not None and row.locale == ctx.locale:
             worded = row.items
         if row is None or row.locale != ctx.locale or ctx.now - row.generated_at >= REFRESH:
@@ -310,22 +315,9 @@ async def _rewrite(state: State, user_id: str, program_id: str, locale: str) -> 
     previous wording, if in that language, until the next attempt 12 hours later."""
     items: list[dict[str, str | None]] | None = None
     async with agent_ctx(state, user_id, scope=None) as ctx:
-        scope = await _scope(ctx, program_id, None)
+        scope = await ctx.run(_scope, program_id, None)
         found = (await facts(ctx, scope))[:MAX_FACTS]
-        titles = list(
-            await ctx.db.scalars(
-                select(AgentSession.title)
-                .where(
-                    AgentSession.user_id == user_id,
-                    AgentSession.program_id == program_id,
-                    AgentSession.temporary.is_(False),
-                    AgentSession.title.is_not(None),
-                )
-                .order_by(AgentSession.updated_at.desc())
-                .limit(MAX_HISTORY)
-            )
-        )
-        titles = [t for t in titles if t]
+        titles = await ctx.run(_titles, program_id)
         await ctx.db.commit()  # no transaction open during the call
         if not found and not titles:
             items = []  # nothing to word
@@ -337,18 +329,45 @@ async def _rewrite(state: State, user_id: str, program_id: str, locale: str) -> 
             except AppError as exc:
                 log.info("agent_suggestions_failed", code=exc.code)
     async with agent_ctx(state, user_id, scope=None) as ctx:
-        row = await _row(ctx, program_id)
-        if row is None:
-            if await ctx.db.get(AcademicsProgram, program_id) is None:
-                return  # deleted meanwhile
-            row = AgentSuggestions(user_id=user_id, program_id=program_id, locale=locale, items=[])
-            ctx.db.add(row)
-        if items is None and row.locale != locale:
-            items = []
-        row.generated_at = ctx.now
-        row.locale = locale
-        if items is not None:
-            row.items = items
-        events.publish(ctx, "agent.suggestions.updated", {"program_id": program_id})
+        if not await ctx.run(_store, program_id, locale, items):
+            return  # deleted meanwhile
         await ctx.db.commit()
         await run_after_commit(ctx)
+
+
+def _titles(ctx: SyncCtx, program_id: str) -> list[str]:
+    """The user's latest conversation titles in the Program."""
+    titles = list(
+        ctx.db.scalars(
+            select(AgentSession.title)
+            .where(
+                AgentSession.user_id == ctx.user_id,
+                AgentSession.program_id == program_id,
+                AgentSession.temporary.is_(False),
+                AgentSession.title.is_not(None),
+            )
+            .order_by(AgentSession.updated_at.desc())
+            .limit(MAX_HISTORY)
+        )
+    )
+    return [t for t in titles if t]
+
+
+def _store(
+    ctx: SyncCtx, program_id: str, locale: str, items: list[dict[str, str | None]] | None
+) -> bool:
+    """Keeps the wording (or the attempt); False when the Program was deleted meanwhile."""
+    row = _row(ctx, program_id)
+    if row is None:
+        if ctx.db.get(AcademicsProgram, program_id) is None:
+            return False
+        row = AgentSuggestions(user_id=ctx.user_id, program_id=program_id, locale=locale, items=[])
+        ctx.db.add(row)
+    if items is None and row.locale != locale:
+        items = []
+    row.generated_at = ctx.now
+    row.locale = locale
+    if items is not None:
+        row.items = items
+    events.publish(ctx, "agent.suggestions.updated", {"program_id": program_id})
+    return True

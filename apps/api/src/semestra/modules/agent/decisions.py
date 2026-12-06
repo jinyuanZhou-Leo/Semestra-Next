@@ -13,7 +13,7 @@ from pydantic_ai.messages import ModelRequest, ToolCallPart, ToolReturnPart
 from starlette.datastructures import State
 
 from semestra.core.capability import Capability, registry
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.agent import history, outcome, service, tools
 from semestra.modules.agent.display import make_preview
@@ -46,7 +46,7 @@ def edited(prop: AgentProposal, called: dict[str, Any]) -> bool:
 
 
 def close_calls(
-    ctx: Ctx,
+    ctx: SyncCtx,
     session: AgentSession,
     calls: Sequence[ToolCallPart],
     props: dict[str, AgentProposal],
@@ -73,13 +73,13 @@ def close_calls(
     return request, row.id
 
 
-async def close_open_calls(ctx: Ctx, session: AgentSession) -> None:
+def close_open_calls(ctx: SyncCtx, session: AgentSession) -> None:
     """Before a new user message: the calls of the last answer that still wait get a result."""
-    rows = await service.messages(ctx, session.id)
+    rows = service.messages(ctx, session.id)
     stored = [m for m in map(history.load, rows) if m is not None]
     calls = history.open_calls(stored)
     if calls:
-        props = history.open_proposals(rows, await service.proposals(ctx, session.id))
+        props = history.open_proposals(rows, service.proposals(ctx, session.id))
         close_calls(ctx, session, calls, props)
 
 
@@ -111,14 +111,8 @@ async def claim(state: State, user_id: str, session_id: str, decisions: Sequence
     arguments that do not validate) is its error response. The writes run in `run`, as part of
     the turn, which every client can follow."""
     async with agent_ctx(state, user_id, scope=None) as ctx:
-        session = await service.get_session_row(ctx, session_id)
+        session, rows = await ctx.run(_claimed_rows, session_id, [d.proposal_id for d in decisions])
         scope = service.scope_ref(session)
-        ids = [d.proposal_id for d in decisions]
-        if len(set(ids)) != len(ids):
-            raise AppError(
-                "common.validation", 422, errors=[{"loc": ["decisions"], "code": "duplicate"}]
-            )
-        rows = [await service.get_proposal(ctx, session.id, i) for i in ids]
         for row in rows:
             if row.status == "expired":
                 await ctx.db.commit()
@@ -136,10 +130,25 @@ async def claim(state: State, user_id: str, session_id: str, decisions: Sequence
                         "common.validation", 422, errors=[{"loc": ["args"], "code": "missing"}]
                     )
                 edited_preview[row.id] = await make_preview(ctx, cap, d.args)  # validates
-        for d, row in zip(decisions, rows, strict=True):
-            await service.claim_proposal(ctx, row, reject=d.decision == "reject")
+        await ctx.run(_take, decisions, rows)
         await ctx.db.commit()
     return Claimed(decisions, rows, cap_by_id, edited_preview, scope, {r.message_id for r in rows})
+
+
+def _claimed_rows(
+    ctx: SyncCtx, session_id: str, ids: list[str]
+) -> tuple[AgentSession, list[AgentProposal]]:
+    session = service.get_session_row(ctx, session_id)
+    if len(set(ids)) != len(ids):
+        raise AppError(
+            "common.validation", 422, errors=[{"loc": ["decisions"], "code": "duplicate"}]
+        )
+    return session, [service.get_proposal(ctx, session.id, i) for i in ids]
+
+
+def _take(ctx: SyncCtx, decisions: Sequence[Any], rows: list[AgentProposal]) -> None:
+    for d, row in zip(decisions, rows, strict=True):
+        service.claim_proposal(ctx, row, reject=d.decision == "reject")
 
 
 def _capability(row: AgentProposal) -> Capability | None:
@@ -200,49 +209,65 @@ async def run(
         )
         if d.remember and cap is not None and cap.effect == "write" and result.ok:
             async with agent_ctx(state, user_id, scope=None) as ctx:
-                await service.remember_auto_approve(ctx, cap.name)
+                await ctx.run(service.remember_auto_approve, cap.name)
                 await ctx.db.commit()
 
     async with agent_ctx(state, user_id, scope=None) as ctx:
-        session = await service.get_session_row(ctx, session_id)
-        messages = await service.messages(ctx, session.id)
-        stored = [m for m in map(history.load, messages) if m is not None]
-        open_ids = {c.tool_call_id for c in history.open_calls(stored)}
-        props = history.open_proposals(messages, await service.proposals(ctx, session.id))
-        still_open = {p.id for p in props.values() if p.call_id in open_ids}
-        for row, result in results:
-            fresh = await service.get_proposal(ctx, session.id, row.id)
-            part = ToolReturnPart(
-                tools.tool_name(row.capability),
-                result.content,
-                tool_call_id=row.call_id,
-                metadata=outcome.result_meta(cap_by_id[row.id], result),
-            )
-            out += result_event(row.message_id, part)
-            out.append(
-                {"event": "proposal", "data": service.proposal_out(fresh).model_dump(mode="json")}
-            )
-            if row.id not in still_open:
-                # The conversation moved on before this decision: the model hears it as a note.
-                # `late` marks what ran here: regenerating or editing must not drop it silently.
-                note = history.late_note(row.capability, result.content, not result.ok)
-                late = {
-                    "capability": row.capability,
-                    "args": row.args,
-                    "ran": result.ran,
-                    "ok": result.ok,
-                }
-                service.add_message(
-                    ctx, session, "user", [{"type": "note", "text": note, "late": late}]
-                )
-        await ctx.db.flush()
-        still_pending = [
-            p
-            for p in await service.proposals(ctx, session.id)
-            if p.message_id in message_ids and p.status == "pending" and p.id in still_open
-        ]
+        out, still_pending = await ctx.run(
+            _results, session_id, results, cap_by_id, message_ids, out
+        )
         await ctx.db.commit()
     return out, not still_pending
+
+
+def _results(
+    ctx: SyncCtx,
+    session_id: str,
+    results: list[tuple[AgentProposal, Outcome]],
+    cap_by_id: dict[str, Capability | None],
+    message_ids: set[str],
+    out: list[Event],
+) -> tuple[list[Event], list[AgentProposal]]:
+    """`run`'s end: the events of the decided cards, and the cards of the answer still pending;
+    a decision the conversation moved past becomes a note."""
+    session = service.get_session_row(ctx, session_id)
+    messages = service.messages(ctx, session.id)
+    stored = [m for m in map(history.load, messages) if m is not None]
+    open_ids = {c.tool_call_id for c in history.open_calls(stored)}
+    props = history.open_proposals(messages, service.proposals(ctx, session.id))
+    still_open = {p.id for p in props.values() if p.call_id in open_ids}
+    for row, result in results:
+        fresh = service.get_proposal(ctx, session.id, row.id)
+        part = ToolReturnPart(
+            tools.tool_name(row.capability),
+            result.content,
+            tool_call_id=row.call_id,
+            metadata=outcome.result_meta(cap_by_id[row.id], result),
+        )
+        out += result_event(row.message_id, part)
+        out.append(
+            {"event": "proposal", "data": service.proposal_out(fresh).model_dump(mode="json")}
+        )
+        if row.id not in still_open:
+            # The conversation moved on before this decision: the model hears it as a note.
+            # `late` marks what ran here: regenerating or editing must not drop it silently.
+            note = history.late_note(row.capability, result.content, not result.ok)
+            late = {
+                "capability": row.capability,
+                "args": row.args,
+                "ran": result.ran,
+                "ok": result.ok,
+            }
+            service.add_message(
+                ctx, session, "user", [{"type": "note", "text": note, "late": late}]
+            )
+    ctx.db.flush()
+    still_pending = [
+        p
+        for p in service.proposals(ctx, session.id)
+        if p.message_id in message_ids and p.status == "pending" and p.id in still_open
+    ]
+    return out, still_pending
 
 
 async def _record(
@@ -255,8 +280,9 @@ async def _record(
     preview: dict[str, Any] | None,
 ) -> None:
     """Stores a decided card's outcome in its own transaction."""
-    async with agent_ctx(state, user_id, scope=None) as ctx:
-        fresh = await service.get_proposal(ctx, session_id, row.id)
+
+    def write(ctx: SyncCtx) -> None:
+        fresh = service.get_proposal(ctx, session_id, row.id)
         fresh.status = status
         fresh.args = row.args
         if preview is not None:
@@ -267,17 +293,24 @@ async def _record(
         fresh.result = result.payload
         fresh.error_code = result.error_code
         fresh.display = result.display or None
+
+    async with agent_ctx(state, user_id, scope=None) as ctx:
+        await ctx.run(write)
         await ctx.db.commit()
 
 
 async def continue_turn(state: State, user_id: str, session_id: str) -> None:
     """Continue after a pause: the counts start afresh and the model is told to go on."""
-    async with agent_ctx(state, user_id, scope=None) as ctx:
-        session = await service.get_session_row(ctx, session_id)
-        rows = await service.messages(ctx, session.id)
+
+    def write(ctx: SyncCtx) -> None:
+        session = service.get_session_row(ctx, session_id)
+        rows = service.messages(ctx, session.id)
         last = rows[-1] if rows else None
         if last is None or not any(b.get("type") == "paused" for b in last.content):
             raise AppError("agent.not_paused", 409)
         service.reset_turn(session)
         service.add_message(ctx, session, "user", [{"type": "note", "text": CONTINUE_NOTE}])
+
+    async with agent_ctx(state, user_id, scope=None) as ctx:
+        await ctx.run(write)
         await ctx.db.commit()

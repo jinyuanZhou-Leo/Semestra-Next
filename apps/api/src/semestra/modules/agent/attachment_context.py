@@ -31,7 +31,7 @@ import anyio.to_thread
 from pydantic_ai.messages import BinaryContent, UserContent
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import service as academics
 from semestra.modules.agent import attachments, service, tools
@@ -121,7 +121,7 @@ async def _document(
         return [f"{manifest(att)}\n{_unreadable(code)}"], 0
     # A large document is never given whole: only the pages it can show are read.
     whole = att.char_count <= FULL_TEXT_CHARS
-    rows = await attachments.pages(ctx, att.id, 1, None if whole else PREVIEW_PAGES)
+    rows = await ctx.run(attachments.pages, att.id, 1, None if whole else PREVIEW_PAGES)
     head = manifest(att, chars=att.char_count)
     texts = [_page_text(r) for r in rows]
     if whole and sum(map(len, texts)) <= budget:
@@ -230,7 +230,7 @@ def _lacking(pages: list[AgentAttachmentPage], name: str, *, unread: str) -> str
 async def _image_parts(ctx: Ctx, att: AgentAttachment) -> list[UserContent]:
     """The image as rendered on upload: upright, within what every provider takes; a long one
     (a screenshot of a chat or page) in parts, the first few shown."""
-    rows = await attachments.pages(ctx, att.id, 1, attachments.SHOWN_IMAGES)
+    rows = await ctx.run(attachments.pages, att.id, 1, attachments.SHOWN_IMAGES)
     total = att.page_count or 0
     out: list[UserContent] = []
     for row in rows:
@@ -270,7 +270,7 @@ async def calendar(ctx: Ctx, att: AgentAttachment) -> Calendar | None:
     hold thousands of events."""
     from semestra.modules.imports.ics import parse_ics
 
-    tz, terms = await _frame(ctx, att)
+    tz, terms = await ctx.run(_frame, att)
     span = (min(t.start for t in terms), max(t.end for t in terms))
     key = (att.id, tz, span)
     if key not in _calendars:
@@ -395,7 +395,7 @@ def calendar_pages(result: IcsResult, terms: Sequence[TermDates]) -> list[str]:
     return pages
 
 
-async def _frame(ctx: Ctx, att: AgentAttachment) -> tuple[str, list[TermDates]]:
+def _frame(ctx: SyncCtx, att: AgentAttachment) -> tuple[str, list[TermDates]]:
     """The conversation's Program's time zone (the meetings' weekdays and dates depend on it)
     and the dates to read: its terms (with their weeks and breaks, as the importer sees them),
     else a year either side of today as one plain term (a calendar app's export reaches back
@@ -403,21 +403,21 @@ async def _frame(ctx: Ctx, att: AgentAttachment) -> tuple[str, list[TermDates]]:
     from semestra.modules.imports.dates import TermDates, TermWeekSpan
     from semestra.modules.imports.service.context import term_dates_of
 
-    program_id = await ctx.db.scalar(
+    program_id = ctx.db.scalar(
         select(AgentSession.program_id).where(AgentSession.id == att.session_id)
     )
     tz: str | None = None
     terms: list[Any] = []
     if program_id is not None:
         with contextlib.suppress(AppError):
-            tz = (await ctx.run(academics.get_program_row, program_id)).timezone
-            terms = await ctx.run(academics.program_terms, program_id)
+            tz = (academics.get_program_row(ctx, program_id)).timezone
+            terms = academics.program_terms(ctx, program_id)
     try:
         zone = str(ZoneInfo(tz)) if tz else "UTC"
     except ZoneInfoNotFoundError, ValueError:
         zone = "UTC"
     if terms:
-        return zone, [await ctx.run(term_dates_of, t) for t in terms]
+        return zone, [term_dates_of(ctx, t) for t in terms]
     today = ctx.now.astimezone(ZoneInfo(zone)).date()
     start, end = today - timedelta(days=365), today + timedelta(days=365)
     monday = start - timedelta(days=start.weekday())
