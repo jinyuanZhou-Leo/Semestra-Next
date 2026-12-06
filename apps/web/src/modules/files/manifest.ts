@@ -71,12 +71,12 @@ const ORGANIZE = [
 const PROCESS_KINDS = new Set(['files.process', 'files.process_synced'])
 
 const INVALIDATIONS = {
-  // The list of files being read changes when one is queued, starts or ends; progress within a
-  // file comes through the job's own query (`useJob`).
+  // The files being read (the line's summary, the panel's list) change when one is queued,
+  // starts or ends; progress within a file comes through the job's own query (`useJob`).
   'core.job.progress': [
     (data: Readonly<Record<string, unknown>>) =>
       PROCESS_KINDS.has(data.kind as string) && (data.status !== 'running' || data.progress === 0)
-        ? ['filesProcessingList']
+        ? ['filesProcessingSummary', 'filesProcessingList']
         : [],
   ],
   'files.organization.updated': ['filesOrganizationGet', 'filesOrganizationList'],
