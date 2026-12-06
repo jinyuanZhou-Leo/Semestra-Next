@@ -84,6 +84,7 @@ from sqlalchemy.orm import Mapped, aliased, mapped_column
 from sqlalchemy.sql import Subquery
 from starlette.datastructures import State
 
+from semestra.core import bridge
 from semestra.core.capability import Http, capability
 from semestra.core.context import Ctx, SyncCtx, run_after_commit, run_as_system, system_ctx
 from semestra.core.db import Base, OwnedMixin, UTCDateTime, new_id
@@ -439,9 +440,9 @@ def _finished(job: CoreJob) -> Event:
     return Event(JOB_FINISHED, data, job.user_id)
 
 
-async def _on_failure(ctx: Ctx, job: CoreJob) -> None:
+def _on_failure(ctx: SyncCtx, job: CoreJob) -> None:
     """The handler's `on_failure` for a job that has ended failed or cancelled, in `ctx`'s
-    transaction."""
+    transaction. Hooks may still be async while modules move (one opens a ctx of its own)."""
     handler = _handlers.get(job.kind)
     if handler is None or handler.on_failure is None or job.status not in ("failed", "cancelled"):
         return  # succeeded, or pending again after a crash it will be retried from
@@ -449,7 +450,7 @@ async def _on_failure(ctx: Ctx, job: CoreJob) -> None:
         payload = handler.payload_model.model_validate(job.payload)
     except ValidationError:
         return  # nothing to clean up for a payload the handler could never have run with
-    await ctx.call(handler.on_failure, payload, job)
+    bridge.call_sync(ctx, handler.on_failure, payload, job)
 
 
 def enqueue(
@@ -958,7 +959,7 @@ class JobRunner:
                 )
                 if row is None:  # another worker ended it first
                     return
-                await _on_failure(ctx, row)
+                await ctx.run(_on_failure, row)
                 await _run_again(ctx, row, key)
                 await ctx.db.commit()
         except Exception:
@@ -1046,7 +1047,7 @@ class JobRunner:
             if row is None:
                 await _discard(ctx)  # lease lost: another worker owns the job now
                 return None
-            await _on_failure(ctx, row)
+            await ctx.run(_on_failure, row)
             await _run_again(ctx, row, job.dedupe_key)
             await ctx.db.commit()
             return row
@@ -1236,20 +1237,20 @@ its next checkpoint, so it may still finish. Cancelling a finished job changes n
     tags=("jobs",),
     agent_output_fields=("id", "kind", "status", "cancel_requested"),
 )
-async def job_cancel(ctx: Ctx, inp: JobRef) -> JobOut:
-    job = await ctx.run(_own_job, inp.job_id)
+def job_cancel(ctx: SyncCtx, inp: JobRef) -> JobOut:
+    job = _own_job(ctx, inp.job_id)
     if job.status == "pending":
         job.status = "cancelled"
         job.cancel_requested = True
         for key, value in _end_values(ctx.now).items():
             setattr(job, key, value)
-        await ctx.db.flush()
+        ctx.db.flush()
         # It never ran: what the handler would have done on cancelling happens here.
-        await _on_failure(ctx, job)
+        _on_failure(ctx, job)
         events.publish(ctx, JOB_PROGRESS, _event(job).data)
         events.publish(ctx, JOB_FINISHED, _finished(job).data)
     elif job.status == "running":
         job.cancel_requested = True
-        await ctx.db.flush()
+        ctx.db.flush()
         events.publish(ctx, JOB_PROGRESS, _event(job).data)
     return JobOut.of(job)

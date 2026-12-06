@@ -569,8 +569,8 @@ def processing_list(ctx: SyncCtx, inp: NoInput) -> processing.ProcessingList:
     expose=("http",),
     tags=TAGS,
 )
-async def processing_cancel_all(ctx: Ctx, inp: NoInput) -> processing.CancelledAll:
-    return await processing.cancel_all(ctx)
+def processing_cancel_all(ctx: SyncCtx, inp: NoInput) -> processing.CancelledAll:
+    return processing.cancel_all(ctx)
 
 
 @capability(

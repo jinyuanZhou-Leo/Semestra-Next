@@ -13,12 +13,13 @@ from typing import Annotated, Any, Literal, Protocol, get_args, get_origin, get_
 from fastapi import APIRouter, Body, Depends, FastAPI, Path, Query
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
-from semestra.core import agent_output, bridge
+from semestra.core import agent_output
 from semestra.core.context import (
     Ctx,
     SyncCtx,
     get_capability_ctx,
     get_http_capability_ctx,
+    is_async,
     run_after_commit,
 )
 from semestra.core.errors import AppError, validation_error
@@ -142,7 +143,8 @@ class Capability:
 
 
 # Returns the plugin ids the ctx user has installed (registered by M10's plugins module).
-PluginGate = Part[set[str]]
+# Synchronous: it only reads the database, and `require_plugin` runs in synchronous code.
+PluginGate = Callable[[SyncCtx], set[str]]
 
 
 # Raises when the user has not allowed their personal access tokens this capability (M12
@@ -255,6 +257,8 @@ class Registry:
         """Capabilities with a `plugin_id` are refused (`plugins.not_installed`) and left out of
         `available()` unless the gate lists that plugin. Without a gate every plugin counts as
         installed."""
+        if gate is not None and is_async(gate):
+            raise TypeError(f"{gate!r}: the plugin gate is synchronous (def taking SyncCtx)")
         self._plugin_gate = gate
 
     def set_token_policy(self, policy: TokenPolicy | None) -> None:
@@ -269,7 +273,7 @@ class Registry:
         gate = self._plugin_gate
         if plugin_id is None or gate is None:
             return
-        if plugin_id not in bridge.call_sync(ctx, gate):
+        if plugin_id not in gate(ctx):
             raise AppError("plugins.not_installed", 403, plugin_id=plugin_id)
 
     def register(self, cap: Capability) -> None:
@@ -295,7 +299,7 @@ class Registry:
         caps = self.list(expose)
         if self._plugin_gate is None or not any(c.plugin_id for c in caps):
             return caps
-        installed = await ctx.call(self._plugin_gate)
+        installed = await ctx.run(self._plugin_gate)
         return [c for c in caps if c.plugin_id is None or c.plugin_id in installed]
 
     async def invoke(
@@ -325,7 +329,7 @@ class Registry:
         if (
             cap.plugin_id is not None
             and gate is not None
-            and cap.plugin_id not in await ctx.call(gate)
+            and cap.plugin_id not in await ctx.run(gate)
         ):
             raise AppError("plugins.not_installed", 403, plugin_id=cap.plugin_id)
         inp = await self.validate(ctx, cap, raw_args, surface)

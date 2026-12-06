@@ -365,7 +365,7 @@ async def test_an_uninstalled_plugins_settings_are_refused(
     await signed_in(client, make_user, login_as)
     previous = registry._plugin_gate  # pyright: ignore[reportPrivateUsage]
 
-    async def nothing_installed(ctx: Any) -> set[str]:
+    def nothing_installed(ctx: Any) -> set[str]:
         return set()
 
     registry.set_plugin_gate(nothing_installed)
