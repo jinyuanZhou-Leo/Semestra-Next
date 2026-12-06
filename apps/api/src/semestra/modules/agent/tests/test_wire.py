@@ -15,7 +15,13 @@ from semestra.modules.agent.tests.conftest import Agent
 from semestra.modules.ai import catalog
 from semestra.modules.ai.adapters import base
 from semestra.modules.ai.models import AiUsageEvent
-from semestra.modules.ai.tests.conftest import ANTHROPIC, ANTHROPIC_KEY, models_ok
+from semestra.modules.ai.tests.conftest import (
+    ANTHROPIC,
+    ANTHROPIC_KEY,
+    OPENAI,
+    OPENAI_KEY,
+    models_ok,
+)
 from semestra.testing import direct_session
 
 FRESH = {"input_tokens": 100, "output_tokens": 0}
@@ -161,3 +167,76 @@ async def test_usage_rows_name_the_conversation_and_the_cache_writes(
     assert row.cost_usd_estimate != catalog.estimate_cost(
         "anthropic", None, model, 4000, row.output_tokens, 3000, 900, at=row.created_at
     )
+
+
+def _openai_sse(text: str) -> Response:
+    head = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "gpt-5"}
+    chunks = [
+        {**head, "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}}]},
+        {
+            **head,
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
+        },
+    ]
+    body = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+    return Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+
+async def test_the_chat_cache_lasts_as_long_as_the_user_chose(
+    agent: Agent, app: FastAPI, monkeypatch: Any
+):
+    """The provider's default (5 minutes) unless the user picked an hour: an hour costs more to
+    write and saves only when they come back 5 to 60 minutes later."""
+    monkeypatch.setattr(base, "RETRY_BASE_SECONDS", 0)
+    app.state.agent.chat_model = runtime._chat_model  # pyright: ignore[reportPrivateUsage]
+    ttls: list[set[str]] = []
+    with respx.mock(assert_all_called=False, assert_all_mocked=True) as mock:
+        models_ok(mock)  # pyright: ignore[reportArgumentType]
+        await agent.call(
+            "POST",
+            "/ai/providers",
+            json={"kind": "anthropic", "display_name": "Anthropic", "api_key": ANTHROPIC_KEY},
+        )
+        route = mock.post(f"{ANTHROPIC}/v1/messages").mock(
+            return_value=_sse({"type": "text", "text": "Hi."}, stop="end_turn")
+        )
+        for choice in (None, "1h"):
+            if choice:
+                await agent.call(
+                    "PATCH", "/me/settings/assistant", json={"values": {"prompt_cache": choice}}
+                )
+            session = await agent.session()
+            await agent.send(session["id"], "hello")
+            sent = json.loads(route.calls[-1].request.content)
+            blocks = [sent, *sent["tools"], *sent["system"]]
+            ttls.append(
+                {b["cache_control"].get("ttl", "5m") for b in blocks if "cache_control" in b}
+            )
+
+    assert ttls == [{"5m"}, {"1h"}]
+
+
+async def test_a_users_conversations_share_one_openai_cache_key(
+    agent: Agent, app: FastAPI, monkeypatch: Any
+):
+    """OpenAI routes by the key: a new conversation finds what the user's last one cached."""
+    monkeypatch.setattr(base, "RETRY_BASE_SECONDS", 0)
+    app.state.agent.chat_model = runtime._chat_model  # pyright: ignore[reportPrivateUsage]
+    with respx.mock(assert_all_called=False, assert_all_mocked=True) as mock:
+        models_ok(mock)  # pyright: ignore[reportArgumentType]
+        await agent.call(
+            "POST",
+            "/ai/providers",
+            json={"kind": "openai", "display_name": "OpenAI", "api_key": OPENAI_KEY},
+        )
+        route = mock.post(f"{OPENAI}/chat/completions").mock(
+            side_effect=lambda _: _openai_sse("Hi.")
+        )
+        for _ in range(2):
+            session = await agent.session()
+            await agent.send(session["id"], "hello")
+
+    keys = {json.loads(c.request.content)["prompt_cache_key"] for c in route.calls}
+    assert len(route.calls) == 2
+    assert len(keys) == 1

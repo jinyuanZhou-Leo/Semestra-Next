@@ -164,3 +164,11 @@ didn't finish or had nothing new can be run again on the same events.
 When a conversation gets long, Sem summarizes the earlier part and keeps the latest messages as
 they are, so you can keep going. To do it yourself, type `/compact`, optionally followed by what
 the summary must keep.
+
+## Conversation cache
+
+Providers keep the start of a conversation cached for a while, and continuing it then costs much
+less. With Anthropic you can change **Conversation cache** from 5 minutes to 1 hour in global
+settings → **AI → Sem → Conversations**. Writing an hour-long cache costs more (twice the input
+price, against 1.25 times for 5 minutes), so it only saves when you often come back to a chat after
+5 to 60 minutes; that is why 5 minutes is the default. Other providers ignore the setting.
