@@ -355,6 +355,56 @@ async def test_local_ocr_reads_again_only_pages_whose_images_changed(
     assert fake_ai.ocr_calls == 0
 
 
+async def test_local_ocr_that_fails_naming_page_images_reads_them_all_again(
+    fx: Fx, fake_ai: FakeAi, monkeypatch: pytest.MonkeyPatch
+):
+    from semestra.modules.ai import local_ocr
+    from semestra.modules.files import pipeline
+    from semestra.modules.files.parse import ParseError
+    from semestra.modules.files.parse.isolated import Recognized
+    from semestra.modules.files.parse.render import OcrLine
+
+    read: list[int] = []
+    sessions: list[str] = []
+    naming_fails = False
+
+    class Session:
+        async def digests(self, numbers: list[int], **limits: float) -> dict[int, str]:
+            if naming_fails:  # the child crashed or a page ran out of time
+                raise ParseError("files.too_complex")
+            return {index: f"page-{number}" for index, number in enumerate(numbers)}
+
+        async def read(self, numbers: list[int], **limits: float):
+            for index, number in enumerate(numbers):
+                read.append(number)
+                lines = [OcrLine(f"Scanned page {number}", 0.95, (0, 0, 10, 10))]
+                yield Recognized(index, lines, f"page-{number}")
+
+    @asynccontextmanager
+    async def ocr_session(model: str, data: bytes, **options: Any):
+        sessions.append(model)
+        yield Session()
+
+    monkeypatch.setattr(local_ocr, "available", lambda settings: True)
+    monkeypatch.setattr(local_ocr, "downloaded", lambda model: True)
+    monkeypatch.setattr(pipeline, "ocr_session", ocr_session)
+    scanned = make_pdf(["scan one", "scan two"], scanned={0, 1})
+    item = await fx.upload_ready("scan.pdf", scanned)
+    read.clear()
+    sessions.clear()
+
+    naming_fails = True
+    await read_again_on_its_own(fx, item["id"])
+    # As if there were no earlier reading: a new child reads every page.
+    assert read == [0, 1]
+    assert len(sessions) == 2
+    item = await fx.call("GET", f"/files/{item['id']}")
+    assert item["doc_status"] == "ready"
+    assert item["ocr_skipped_pages"] == 0
+    pages = (await fx.call("GET", f"/files/{item['id']}/document"))["pages"]
+    assert [p["markdown"] for p in pages] == ["Scanned page 0", "Scanned page 1"]
+
+
 def _local(status: dict[str, Any], purpose: str = "ocr") -> dict[str, Any]:
     return next(entry for entry in status["local"] if entry["purpose"] == purpose)
 

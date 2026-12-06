@@ -939,6 +939,39 @@ async def test_the_feed_etag_follows_every_change_to_the_file(api: Api, app: Fas
         assert (await api.client.get(path, headers={"If-None-Match": etag})).status_code == 304
 
 
+async def test_the_feed_etag_follows_a_change_committed_after_a_later_one(
+    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs, clock: Clock
+):
+    """Writers set `updated_at` to the time their request or job started, so a write that started
+    first can commit last (an LMS sync moving a due date while the user edits another task). The
+    ETag still changes when it commits."""
+    user = await make_user()
+    await login_as(client, user)
+    api = Api(client)
+    program_id, _, _ = await api.setup()
+    first, second = [
+        await api.call(
+            "POST", f"/programs/{program_id}/tasks", json={"title": t, "due_date": "2026-01-20"}
+        )
+        for t in ("Lab 1", "Lab 2")
+    ]
+    created = await api.call("POST", f"/programs/{program_id}/calendar-feed", json={})
+    path = created["url"].removeprefix("https://test")
+    clock.advance(minutes=1)
+    async with system_ctx(app.state, user.id) as job:  # starts now, commits last
+        clock.advance(minutes=1)
+        await api.call("PATCH", f"/tasks/{second['id']}", json={"title": "Lab 2 report"})
+        etag = (await client.get(path)).headers["etag"]
+        await registry.invoke(
+            job, "tasks.item.update", {"task_id": first["id"], "due_date": "2026-01-27"}
+        )
+        await job.db.commit()
+    r = await client.get(path, headers={"If-None-Match": etag})
+    assert r.status_code == 200
+    assert "20260127" in r.text
+    assert r.headers["etag"] != etag
+
+
 async def test_feed_window_moves_with_today(api: Api, clock: Clock):
     """The feed covers the last 12 months: a class from a year and a half ago drops out."""
     program_id, term_id, course_id = await api.setup()

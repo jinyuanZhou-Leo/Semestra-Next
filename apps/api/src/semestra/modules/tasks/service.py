@@ -1,6 +1,7 @@
 """Lists and tasks (M05). Capabilities, subscribers and the auto-task sync call into here."""
 
 from collections.abc import Iterable, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import Any, cast
@@ -257,11 +258,19 @@ def update_list(ctx: SyncCtx, inp: TaskListUpdateInput) -> TaskList:
     return _list_out(row)
 
 
-def delete_list(ctx: SyncCtx, list_id: str, *, delete_tasks: bool) -> TaskListDeleteResult:
+def delete_list(
+    ctx: SyncCtx, list_id: str, *, delete_tasks: bool, only: AbstractSet[str] | None = None
+) -> TaskListDeleteResult:
+    """Deletes a list. Its tasks move to the inbox, or with `delete_tasks` are deleted; `only`
+    limits that to the named tasks (those a CalDAV device showed), the rest move to the inbox."""
     row = get_list_row(ctx, list_id)
     items = list(ctx.db.scalars(select(TasksItem).where(TasksItem.list_id == row.id)))
     # An assessment's task goes only with its assessment, so it moves to the inbox instead.
-    doomed = [r for r in items if r.assessment_id is None] if delete_tasks else []
+    doomed = (
+        [r for r in items if r.assessment_id is None and (only is None or r.id in only)]
+        if delete_tasks
+        else []
+    )
     kept = [r for r in items if r not in doomed]
     result = TaskListDeleteResult(deleted_task_count=len(doomed), moved_task_count=len(kept))
     delete_rows(ctx, row.program_id, doomed)

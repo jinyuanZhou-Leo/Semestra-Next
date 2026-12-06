@@ -28,7 +28,7 @@ from semestra.modules.imports.schemas import (
     SessionCreateInput,
     SessionTarget,
 )
-from semestra.modules.imports.service.context import build_context, revalidate, term_dates_of
+from semestra.modules.imports.service.context import build_context, revalidate, terms_dates
 from semestra.modules.imports.service.rows import (
     AGENT_PAGE,
     detail,
@@ -271,9 +271,7 @@ def retry(ctx: SyncCtx, session_id: str) -> ImportSessionDetail:
 def _ics_plan(ctx: SyncCtx, row: ImportsSession) -> _IcsPlan:
     program = academics.get_program_row(ctx, row.program_id)
     context = build_context(ctx, row)
-    program_terms = {
-        t.id: term_dates_of(ctx, t) for t in academics.program_terms(ctx, row.program_id)
-    }
+    program_terms = terms_dates(ctx, academics.program_terms(ctx, row.program_id))
     terms = build.ics_terms(context, program_terms)
     if not terms:
         raise AppError("import.term_unresolved", 422)
@@ -318,22 +316,57 @@ def validated_data(type_: str, data: dict[str, Any], *, strict: bool = False) ->
         raise validation_error(exc, ("data",)) from exc
 
 
+def check_course_refs(ctx: SyncCtx, row: ImportsSession, data: Sequence[dict[str, Any]]) -> None:
+    """A `course:<id>` ref names one of the session's Program courses: the review checks an
+    item against that Program's courses and terms, and the commit writes it there."""
+    refs = {
+        ref
+        for d in data
+        if isinstance(ref := d.get("course_ref"), str) and ref.startswith("course:")
+    }
+    if not refs:
+        return
+    ids = [ref.removeprefix("course:") for ref in refs]
+    found = {
+        f"course:{c.id}"
+        for c in academics.courses_by_id(ctx, ids)
+        if c.program_id == row.program_id
+    }
+    if missing := sorted(refs - found):
+        raise AppError("import.course_ref_missing", 422, ref=missing[0])
+
+
+def check_new_items(
+    ctx: SyncCtx, row: ImportsSession, new: Sequence[NewItem], existing_ids: set[str]
+) -> None:
+    """What adding refuses, in one place (the Sem card runs it too): an `item:` ref to nothing in
+    the session or the batch, a `course:` ref outside the session's Program."""
+    known = existing_ids | {n.key for n in new if n.key}
+    for n in new:
+        for name in ("course_ref", "category_ref"):
+            ref = n.data.get(name)
+            if (
+                isinstance(ref, str)
+                and ref.startswith("item:")
+                and ref.removeprefix("item:") not in known
+            ):
+                raise AppError("import.course_ref_missing", 422, ref=ref)
+    check_course_refs(ctx, row, [n.data for n in new])
+
+
 def add_items(ctx: SyncCtx, row: ImportsSession, new: Sequence[NewItem]) -> list[ImportsItem]:
     """Appends items; `item:<key>` references between them become `item:<id>`."""
     existing = session_items(ctx, row.id)
     position = max((i.position for i in existing), default=-1) + 1
     ids = {n.key: new_id() for n in new if n.key}
-    known = {i.id for i in existing} | set(ids.values())
+    known = {i.id for i in existing}
 
     def resolve(ref: Any) -> Any:
         if isinstance(ref, str) and ref.startswith("item:"):
-            local = ref.removeprefix("item:")
-            if local in ids:
-                return f"item:{ids[local]}"
-            if local not in known:
-                raise AppError("import.course_ref_missing", 422, ref=ref)
+            return f"item:{ids.get(ref.removeprefix('item:'), ref.removeprefix('item:'))}"
         return ref
 
+    check_new_items(ctx, row, new, known)
     rows: list[ImportsItem] = []
     for offset, n in enumerate(new):
         data = dict(n.data)
