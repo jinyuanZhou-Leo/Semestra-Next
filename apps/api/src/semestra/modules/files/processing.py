@@ -155,22 +155,28 @@ class _Round:
 
 
 def _round(ctx: SyncCtx) -> _Round:
+    """The list and the summary both start here, so they pick the same jobs: only those of
+    files that still exist (a deleted file's job ends on its own, and is neither listed nor
+    counted)."""
     found = ctx.db.execute(
         select(
             CoreJob.id,
-            CoreJob.subject_id,
+            FilesItem.id,
             CoreJob.kind,
             CoreJob.status,
             CoreJob.created_at,
             CoreJob.run_after,
             CoreJob.started_at,
             CoreJob.finished_at,
-        ).where(
+        )
+        .join(FilesItem, FilesItem.id == CoreJob.subject_id)
+        .where(
             *_mine(ctx),
+            FilesItem.user_id == ctx.user_id,
             or_(CoreJob.status.in_(ACTIVE), CoreJob.finished_at >= ctx.now - ENDED_WITHIN),
         )
     )
-    jobs = [_Job(row.id, _subject(row.id, row.subject_id), *row[2:]) for row in found.all()]
+    jobs = [_Job(*row) for row in found.all()]
     since = _round_start(jobs)
     # Each file's latest job (a file read again has several).
     latest: dict[str, _Job] = {}
@@ -253,13 +259,6 @@ def processing_summary(ctx: SyncCtx) -> ProcessingSummary:
     )
 
 
-def _subject(job_id: str, subject_id: str | None) -> str:
-    """The file a processing job is about: its handler declares it as the job's subject."""
-    if subject_id is None:
-        raise RuntimeError(f"processing job {job_id} has no subject")
-    return subject_id
-
-
 def _files(ctx: SyncCtx, jobs: list[tuple[CoreJob, str]]) -> list[ProcessingFile]:
     ids = {item_id for _, item_id in jobs}
     items = {
@@ -285,7 +284,7 @@ def _files(ctx: SyncCtx, jobs: list[tuple[CoreJob, str]]) -> list[ProcessingFile
         item = items.get(item_id)
         course = courses.get(item.course_id) if item else None
         if item is None or course is None:
-            continue  # the file was deleted meanwhile; its job ends on its own
+            continue  # not the case: `_round` picks only jobs of files that exist
         out.append(
             ProcessingFile(
                 job=JobOut.of(job),
