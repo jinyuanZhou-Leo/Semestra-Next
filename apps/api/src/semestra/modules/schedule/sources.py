@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, and_, or_, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram, AcademicsTerm
@@ -48,8 +48,8 @@ from semestra.modules.schedule.schemas import (
 )
 
 
-async def _range_terms(
-    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+def _range_terms(
+    ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame
 ) -> list[AcademicsTerm]:
     tz = frame.tz
     first = q.range_start.astimezone(tz).date()
@@ -59,7 +59,7 @@ async def _range_terms(
     # count too.
     moved_into = set(
         (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(ScheduleSection.term_id)
                 .join(ScheduleMeeting, ScheduleMeeting.section_id == ScheduleSection.id)
                 .join(ScheduleMeetingException)
@@ -81,7 +81,7 @@ async def _range_terms(
 
 
 def meetings_version(
-    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+    ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame
 ) -> list[Select[str]]:
     """The sections of the Program's terms, their meetings and the meetings' exceptions."""
     in_terms = ScheduleSection.term_id.in_([t.id for t in frame.terms])
@@ -98,16 +98,16 @@ def meetings_version(
 
 
 @calendar_source("schedule.meetings", kinds=("class",), version=meetings_version)
-async def meetings_source(
-    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+def meetings_source(
+    ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame
 ) -> list[Occurrence]:
     tz = frame.tz
-    terms = await _range_terms(ctx, q, frame)
+    terms = _range_terms(ctx, q, frame)
     if not terms:
         return []
     courses = {c.id: c for c in frame.courses}
     pairs = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(ScheduleMeeting, ScheduleSection)
             .join(ScheduleSection, ScheduleSection.id == ScheduleMeeting.section_id)
             .where(
@@ -118,13 +118,13 @@ async def meetings_source(
         )
     ).all()
     rows = [(m, s) for m, s in pairs if s.course_id in courses and q.wants_course(s.course_id)]
-    exceptions = await exceptions_of(ctx, [m.id for m, _ in rows])
+    exceptions = exceptions_of(ctx, [m.id for m, _ in rows])
     infos = {t.id: term_info(t, frame.weeks(t)) for t in terms}
     out: list[Occurrence] = []
     for row, section in rows:
         course = courses[section.course_id]
         by_date = {e.original_date: e for e in exceptions.get(row.id, [])}
-        for md in await meeting_dates(ctx, section, row, infos[section.term_id]):
+        for md in meeting_dates(ctx, section, row, infos[section.term_id]):
             exc = by_date.get(md.day)
             day, start_t, end_t, location = md.day, row.start_time, row.end_time, row.location
             status = None
@@ -182,7 +182,7 @@ def _day_after(moment: datetime, tz: ZoneInfo) -> date:
 
 
 def events_version(
-    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+    ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame
 ) -> list[Select[str]]:
     """The Program's one-off events and its event types (their colors)."""
     return [
@@ -196,12 +196,12 @@ def events_version(
 
 
 @calendar_source("schedule.events", kinds=("event",), version=events_version)
-async def events_source(
-    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+def events_source(
+    ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame
 ) -> list[Occurrence]:
     tz = frame.tz
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(ScheduleEvent).where(
                 ScheduleEvent.user_id == ctx.user_id,
                 ScheduleEvent.program_id == q.program_id,
@@ -222,7 +222,7 @@ async def events_source(
         rows = [r for r in rows if r.term_id in (None, q.term_id)]
     if q.course_ids is not None:
         rows = [r for r in rows if q.wants_course(r.course_id)]
-    type_colors = {t.code: t.color for t in await type_rows(ctx, q.program_id)}
+    type_colors = {t.code: t.color for t in type_rows(ctx, q.program_id)}
     out: list[Occurrence] = []
     for r in rows:
         start_at, end_at = event_moments(r, tz)

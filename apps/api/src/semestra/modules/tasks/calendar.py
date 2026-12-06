@@ -6,7 +6,7 @@ from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import Select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.modules.academics import service as academics
 from semestra.modules.schedule.calendar import (
     Occurrence,
@@ -20,7 +20,9 @@ from semestra.modules.tasks import rules, service
 from semestra.modules.tasks.models import TasksItem
 
 
-def due_version(ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame) -> list[Select[str]]:
+def due_version(
+    ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame
+) -> list[Select[str]]:
     return [
         stamp(ctx, TasksItem).where(
             TasksItem.user_id == ctx.user_id, TasksItem.program_id == q.program_id

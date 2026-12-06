@@ -79,7 +79,7 @@ async def feed(
     first so they cannot create limiter rows. The ETag is read from the data before any
     occurrence is built (`feeds.feed_etag`), so a calendar app that already has the file gets
     304 for a few statements. It is read before the file, so the file is never older than it."""
-    row = await feeds.feed_by_token(ctx, token)
+    row = await ctx.run(feeds.feed_by_token, token)
     await ctx.run(
         lambda c: hit(
             c.db,
@@ -97,7 +97,7 @@ async def feed(
     ctx.user = user
     frame = await ctx.run(academics.load_frame, row.program_id)
     q, names = feeds.feed_query(ctx, frame, row)
-    etag = await feeds.feed_etag(ctx, frame, q, names)
+    etag = await ctx.run(feeds.feed_etag, frame, q, names)
     feeds.mark_fetched(ctx, row)
     await ctx.db.commit()
     await run_after_commit(ctx)

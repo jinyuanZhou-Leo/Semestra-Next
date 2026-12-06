@@ -26,7 +26,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.orm import aliased
 
-from semestra.core.context import Ctx
+from semestra.core import bridge
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import rules as academic_rules
 from semestra.modules.academics import service as academics
@@ -138,16 +139,16 @@ def ctag(collection: Collection, items: list[Item]) -> str:
 
 
 class Store:
-    def __init__(self, ctx: Ctx, program: AcademicsProgram) -> None:
+    def __init__(self, ctx: SyncCtx, program: AcademicsProgram) -> None:
         self.ctx = ctx
         self.program = program
         self.zone = ZoneInfo(program.timezone)
         self._term_id: str | None = None
         self._term_loaded = False
 
-    async def term_id(self) -> str | None:
+    def term_id(self) -> str | None:
         if not self._term_loaded:
-            terms = await self.ctx.run(academics.program_terms, self.program.id)
+            terms = academics.program_terms(self.ctx, self.program.id)
             term = academic_rules.current_term(
                 terms, academics.program_today(self.ctx, self.program)
             )
@@ -157,9 +158,9 @@ class Store:
 
     # --- collections ----------------------------------------------------------------------
 
-    async def records(self) -> list[CaldavCollection]:
+    def records(self) -> list[CaldavCollection]:
         """What devices stored about this Program's calendars (`CaldavCollection`)."""
-        rows = await self.ctx.db.scalars(
+        rows = self.ctx.db.scalars(
             select(CaldavCollection).where(
                 CaldavCollection.user_id == self.ctx.user_id,
                 CaldavCollection.program_id == self.program.id,
@@ -167,9 +168,9 @@ class Store:
         )
         return list(rows)
 
-    async def collections(self) -> list[Collection]:
-        term_id = await self.term_id()
-        records = {r.list_id: r for r in await self.records()}
+    def collections(self) -> list[Collection]:
+        term_id = self.term_id()
+        records = {r.list_id: r for r in self.records()}
         inbox = Collection(
             INBOX,
             INBOX_NAMES.get(self.ctx.locale, "Inbox"),
@@ -178,7 +179,7 @@ class Store:
             0,
             records[None].properties if None in records else {},
         )
-        rows = await self.ctx.db.scalars(
+        rows = self.ctx.db.scalars(
             select(TasksList)
             .where(
                 TasksList.user_id == self.ctx.user_id,
@@ -201,12 +202,12 @@ class Store:
         ]
         return [inbox, *lists]
 
-    async def collection(self, key: str) -> Collection | None:
-        return next((c for c in await self.collections() if c.key == key), None)
+    def collection(self, key: str) -> Collection | None:
+        return next((c for c in self.collections() if c.key == key), None)
 
     # --- items ----------------------------------------------------------------------------
 
-    async def _members(self, collection: Collection) -> Select[TasksItem]:
+    def _members(self, collection: Collection) -> Select[TasksItem]:
         """The tasks of a list: its open ones and those finished in the last 30 days."""
         stmt = select(TasksItem).where(
             TasksItem.user_id == self.ctx.user_id,
@@ -220,25 +221,25 @@ class Store:
             stmt = stmt.where(TasksItem.list_id.is_(None))
         else:
             stmt = stmt.where(TasksItem.list_id == collection.list_id)
-        row = await self.ctx.db.get(TasksList, collection.list_id) if collection.list_id else None
+        row = self.ctx.db.get(TasksList, collection.list_id) if collection.list_id else None
         if row is None or row.term_id is None:
-            term_id = await self.term_id()
+            term_id = self.term_id()
             stmt = stmt.where(or_(TasksItem.term_id.is_(None), TasksItem.term_id == term_id))
         return stmt
 
-    async def _rows(self, collection: Collection) -> list[TasksItem]:
-        stmt = await self._members(collection)
-        return list(await self.ctx.db.scalars(stmt.order_by(TasksItem.position)))
+    def _rows(self, collection: Collection) -> list[TasksItem]:
+        stmt = self._members(collection)
+        return list(self.ctx.db.scalars(stmt.order_by(TasksItem.position)))
 
     def _item(self, task: TasksItem, mapping: CaldavItem | None) -> Item:
         if mapping is None:
             return Item(f"{task.id}.ics", task, task.id, None, self.zone)
         return Item(mapping.name, task, mapping.uid, mapping.ical, self.zone)
 
-    async def items(self, collection: Collection) -> list[Item]:
-        members = (await self._members(collection)).subquery()
+    def items(self, collection: Collection) -> list[Item]:
+        members = (self._members(collection)).subquery()
         task = aliased(TasksItem, members)
-        rows = await self.ctx.db.execute(
+        rows = self.ctx.db.execute(
             select(task, CaldavItem)
             .outerjoin(
                 CaldavItem,
@@ -248,10 +249,10 @@ class Store:
         )
         return [self._item(t, m) for t, m in rows]
 
-    async def item(self, collection: Collection, name: str) -> Item | None:
+    def item(self, collection: Collection, name: str) -> Item | None:
         """The member stored under `name`: a name a device gave it, or `<task id>.ics` when it
         has none. One row, without reading the rest of the list."""
-        stmt = (await self._members(collection)).add_columns(CaldavItem)
+        stmt = (self._members(collection)).add_columns(CaldavItem)
         stmt = stmt.outerjoin(
             CaldavItem,
             and_(CaldavItem.task_id == TasksItem.id, CaldavItem.user_id == self.ctx.user_id),
@@ -261,15 +262,13 @@ class Store:
                 and_(CaldavItem.task_id.is_(None), TasksItem.id == name.removesuffix(".ics")),
             )
         )
-        found = (await self.ctx.db.execute(stmt)).first()
+        found = (self.ctx.db.execute(stmt)).first()
         return self._item(*found) if found is not None else None
 
-    async def _by_name_or_uid(
-        self, name: str, uid: str
-    ) -> tuple[TasksItem, CaldavItem | None] | None:
+    def _by_name_or_uid(self, name: str, uid: str) -> tuple[TasksItem, CaldavItem | None] | None:
         """The task a write names, wherever it is now (a device moves a task to another list by
         writing it there under the same UID)."""
-        mapping = await self.ctx.db.scalar(
+        mapping = self.ctx.db.scalar(
             select(CaldavItem).where(
                 CaldavItem.user_id == self.ctx.user_id,
                 or_(CaldavItem.name == name, CaldavItem.uid == uid),
@@ -278,7 +277,7 @@ class Store:
         # A task the device has not written yet has its id as name and UID.
         candidates = [mapping.task_id] if mapping else [name.removesuffix(".ics"), uid]
         for task_id in candidates:
-            task = await self.ctx.db.get(TasksItem, task_id)
+            task = self.ctx.db.get(TasksItem, task_id)
             if (
                 task is not None
                 and task.user_id == self.ctx.user_id
@@ -289,7 +288,7 @@ class Store:
 
     # --- writes ---------------------------------------------------------------------------
 
-    async def put(
+    def put(
         self,
         collection: Collection,
         name: str,
@@ -302,8 +301,8 @@ class Store:
         fields, kept = vtodo.parse(body, self.zone)
         if not fields.title:
             raise vtodo.InvalidTodo("empty title")
-        found = await self._by_name_or_uid(name, fields.uid)
-        here = await self.item(collection, name)
+        found = self._by_name_or_uid(name, fields.uid)
+        here = self.item(collection, name)
         if if_none_match == "*" and here is not None:
             raise PreconditionFailed
         if if_match and if_match != "*" and (here is None or here.etag not in _tags(if_match)):
@@ -311,25 +310,26 @@ class Store:
         if if_match == "*" and here is None:
             raise PreconditionFailed
         if found is None:
-            task = await self._create(collection, fields)
+            task = self._create(collection, fields)
             created = True
         else:
             task = found[0]
-            await self._update(task, collection, fields)
+            self._update(task, collection, fields)
             created = False
-        await self._remember(task.id, fields.uid, name, kept)
+        self._remember(task.id, fields.uid, name, kept)
         return created
 
-    async def _create(self, collection: Collection, fields: vtodo.TodoFields) -> TasksItem:
-        course_id = await self._course_named(fields.title)
+    def _create(self, collection: Collection, fields: vtodo.TodoFields) -> TasksItem:
+        course_id = self._course_named(fields.title)
         flagged = False
-        repeating = await self._repeating(collection, fields) if fields.completed else None
+        repeating = self._repeating(collection, fields) if fields.completed else None
         if repeating is not None:
             # Reminders completes a repeat by writing a finished copy under a new UID and moving
             # the original on: the copy is that occurrence, with its course and flag.
             course_id, flagged = repeating.course_id, repeating.flagged
-        created = await tasks.create_task(
+        created = bridge.call_async(
             self.ctx,
+            tasks.create_task,
             self.program.id,
             TaskFields(
                 title=fields.title,
@@ -346,12 +346,10 @@ class Store:
             ),
         )
         if fields.completed:
-            await tasks.set_completed(self.ctx, created.id, True)
-        return await tasks.get_item_row(self.ctx, created.id)
+            bridge.call_async(self.ctx, tasks.set_completed, created.id, True)
+        return bridge.call_async(self.ctx, tasks.get_item_row, created.id)
 
-    async def _update(
-        self, task: TasksItem, collection: Collection, fields: vtodo.TodoFields
-    ) -> None:
+    def _update(self, task: TasksItem, collection: Collection, fields: vtodo.TodoFields) -> None:
         changes: dict[str, object] = {}
         if fields.notes != task.notes:
             changes["notes"] = fields.notes
@@ -374,8 +372,8 @@ class Store:
             repeat_changed = not fields.completed and repeat != tasks.repeat_out(task.repeat_rule)
         elif fields.due_date is not None and due != (task.due_date, task.due_time):
             # The assessment's deadline is the task's due date (auto.py brings the task along).
-            await self.ctx.run(
-                grading.update_assessment,
+            grading.update_assessment(
+                self.ctx,
                 AssessmentUpdateInput.model_validate(
                     {
                         "assessment_id": task.assessment_id,
@@ -387,35 +385,39 @@ class Store:
         reopened = task.completed_at is not None and not fields.completed
         if reopened:
             # Open first: only an open task takes a repeat.
-            await tasks.set_completed(self.ctx, task.id, False)
+            bridge.call_async(self.ctx, tasks.set_completed, task.id, False)
         if repeat_changed:
             # With the date, so a date moved past the old end date arrives with its new end.
             changes["repeat"] = repeat
         if changes:
-            await self._apply(task, changes)
+            self._apply(task, changes)
         if fields.completed and task.completed_at is None:
-            await tasks.set_completed(self.ctx, task.id, True)
+            bridge.call_async(self.ctx, tasks.set_completed, task.id, True)
 
-    async def _apply(self, task: TasksItem, changes: dict[str, object]) -> None:
+    def _apply(self, task: TasksItem, changes: dict[str, object]) -> None:
         """The device's changes; its repeat only if Semestra does not hold it elsewhere: an older
         copy of a task that already made its next one does not start the repeat over (M05 §11)."""
         try:
-            await tasks.update_task(
-                self.ctx, TaskUpdateInput.model_validate({"task_id": task.id, **changes})
+            bridge.call_async(
+                self.ctx,
+                tasks.update_task,
+                TaskUpdateInput.model_validate({"task_id": task.id, **changes}),
             )
         except AppError as e:
             if e.code != "tasks.repeat_continues":
                 raise
             rest = {k: v for k, v in changes.items() if k != "repeat"}
             if rest:
-                await tasks.update_task(
-                    self.ctx, TaskUpdateInput.model_validate({"task_id": task.id, **rest})
+                bridge.call_async(
+                    self.ctx,
+                    tasks.update_task,
+                    TaskUpdateInput.model_validate({"task_id": task.id, **rest}),
                 )
 
-    async def _remember(self, task_id: str, uid: str, name: str, kept: str) -> None:
+    def _remember(self, task_id: str, uid: str, name: str, kept: str) -> None:
         """Keeps the device's name, UID and text for the task (another task that had this name
         or UID gave it up: the device replaced it)."""
-        stale = await self.ctx.db.scalars(
+        stale = self.ctx.db.scalars(
             select(CaldavItem).where(
                 CaldavItem.user_id == self.ctx.user_id,
                 CaldavItem.task_id != task_id,
@@ -423,16 +425,16 @@ class Store:
             )
         )
         for row in stale:
-            await self.ctx.db.delete(row)
-        await self.ctx.db.flush()
-        row = await self.ctx.db.get(CaldavItem, task_id)
+            self.ctx.db.delete(row)
+        self.ctx.db.flush()
+        row = self.ctx.db.get(CaldavItem, task_id)
         if row is None:
             row = CaldavItem(task_id=task_id, user_id=self.ctx.user_id, uid=uid, name=name, ical="")
             self.ctx.db.add(row)
         row.uid, row.name, row.ical = uid, name, kept
-        await self.ctx.db.flush()
+        self.ctx.db.flush()
 
-    async def move(
+    def move(
         self,
         source: Collection,
         name: str,
@@ -444,51 +446,50 @@ class Store:
     ) -> bool:
         """A device moving a task to another list (MOVE, RFC 4918 §9.9): only its list changes,
         so its course, links and the device's text stay. False when there is no such task."""
-        item = await self.item(source, name)
+        item = self.item(source, name)
         if item is None:
             return False
         if if_match and if_match != "*" and item.etag not in _tags(if_match):
             raise PreconditionFailed
-        there = await self.item(target, new_name)
+        there = self.item(target, new_name)
         if there is not None and there.task.id != item.task.id:
             # Replacing another task by moving onto it is not something lists do.
             raise PreconditionFailed if not overwrite else Forbidden
         if item.task.list_id != target.list_id:
-            await tasks.update_task(
+            bridge.call_async(
                 self.ctx,
+                tasks.update_task,
                 TaskUpdateInput.model_validate(
                     {"task_id": item.task.id, "list_id": target.list_id}
                 ),
             )
-        mapping = await self.ctx.db.get(CaldavItem, item.task.id)
+        mapping = self.ctx.db.get(CaldavItem, item.task.id)
         if mapping is not None:
             mapping.name = new_name
         elif new_name != name:
             uid = item.task.id
-            await self._remember(item.task.id, uid, new_name, "")
-        await self.ctx.db.flush()
+            self._remember(item.task.id, uid, new_name, "")
+        self.ctx.db.flush()
         return True
 
-    async def delete(self, collection: Collection, name: str, *, if_match: str | None) -> bool:
+    def delete(self, collection: Collection, name: str, *, if_match: str | None) -> bool:
         """False when there is no such task here."""
-        item = await self.item(collection, name)
+        item = self.item(collection, name)
         if item is None:
             return False
         if if_match and if_match != "*" and item.etag not in _tags(if_match):
             raise PreconditionFailed
         try:
-            await tasks.delete_task(self.ctx, item.task.id)
+            bridge.call_async(self.ctx, tasks.delete_task, item.task.id)
         except AppError as e:
             # A task made from an assessment goes with the assessment.
             raise Forbidden from e
         return True
 
-    async def _repeating(
-        self, collection: Collection, fields: vtodo.TodoFields
-    ) -> TasksItem | None:
+    def _repeating(self, collection: Collection, fields: vtodo.TodoFields) -> TasksItem | None:
         """The open repeating task in this list with the same title, which a finished copy
         written by the device belongs to."""
-        rows = await self._rows(collection)
+        rows = self._rows(collection)
         return next(
             (
                 r
@@ -501,13 +502,13 @@ class Store:
             None,
         )
 
-    async def _course_named(self, title: str) -> str | None:
+    def _course_named(self, title: str) -> str | None:
         """The course whose code the title names, like a task typed in the app (M05 §5)."""
-        settings = await tasks.program_settings(self.ctx, self.program.id)
-        term_id = await self.term_id()
+        settings = bridge.call_async(self.ctx, tasks.program_settings, self.program.id)
+        term_id = self.term_id()
         if not settings.smart_parsing or term_id is None:
             return None
-        courses = await self.ctx.run(academics.program_courses, self.program.id, term_id)
+        courses = academics.program_courses(self.ctx, self.program.id, term_id)
         return course_for_title(title, courses)
 
 

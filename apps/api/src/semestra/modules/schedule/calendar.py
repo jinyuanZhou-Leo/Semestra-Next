@@ -4,12 +4,15 @@
 from semestra.modules.schedule.calendar import calendar_source, Occurrence, OccurrenceQuery
 from semestra.modules.schedule.calendar import stamp
 
-def due_version(ctx: Ctx, q: OccurrenceQuery, frame: ProgramFrame) -> list[Select[str]]:
+def due_version(ctx: SyncCtx, q: OccurrenceQuery, frame: ProgramFrame) -> list[Select[str]]:
     return [stamp(ctx, TasksItem).where(TasksItem.program_id == q.program_id)]
 
 @calendar_source("tasks.due", kinds=("task",), version=due_version)
-async def due_tasks(ctx: Ctx, q: OccurrenceQuery, frame: ProgramFrame) -> list[Occurrence]: ...
+def due_tasks(ctx: SyncCtx, q: OccurrenceQuery, frame: ProgramFrame) -> list[Occurrence]: ...
 ```
+A source that waits on the network is `async def` taking a `Ctx` instead; a source that only reads
+the database is a plain `def` taking a `SyncCtx`. The registry takes either (`collect` calls it with
+`ctx.call`). `version=` only builds statements, so it is always a plain `def` taking a `SyncCtx`.
 `kinds` lists what the source can return, so a query for other kinds skips it. `version` gives the
 `stamp` of every table the source reads, so that `version` below changes whenever the source
 could return something else for `q` (what `frame` holds is added there); covering the whole
@@ -34,7 +37,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Select, func, inspect, select
 
 from semestra.core.changes import change_count
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx, is_async
 from semestra.core.events import events
 from semestra.modules.academics import service as academics
 from semestra.modules.schedule.rules import overlaps
@@ -113,9 +116,12 @@ class OccurrenceQuery:
 
 # A source gets the Program's terms and courses in `frame` (read once for all sources) and reads
 # only its own data.
-Source = Callable[[Ctx, OccurrenceQuery, academics.ProgramFrame], Awaitable[list[Occurrence]]]
+Source = (
+    Callable[[Ctx, OccurrenceQuery, academics.ProgramFrame], Awaitable[list[Occurrence]]]
+    | Callable[[SyncCtx, OccurrenceQuery, academics.ProgramFrame], list[Occurrence]]
+)
 # The `stamp`s of the rows a source reads (`version` below).
-Version = Callable[[Ctx, OccurrenceQuery, academics.ProgramFrame], Sequence[Select[str]]]
+Version = Callable[[SyncCtx, OccurrenceQuery, academics.ProgramFrame], Sequence[Select[str]]]
 
 
 class SourceRegistry:
@@ -134,6 +140,8 @@ class SourceRegistry:
     ) -> None:
         if name in self._items:
             raise ValueError(f"duplicate calendar source {name!r}")
+        if is_async(version):
+            raise TypeError(f"{version!r}: a calendar source's version is synchronous")
         self._items[name] = fn
         self._kinds[name] = frozenset(kinds) if kinds is not None else None
         self._versions[name] = version
@@ -156,17 +164,17 @@ class SourceRegistry:
 sources = SourceRegistry()
 
 
-def calendar_source(
+def calendar_source[S: Source](
     name: str, *, kinds: Iterable[OccurrenceKind] | None = None, version: Version
-) -> Callable[[Source], Source]:
-    def decorate(fn: Source) -> Source:
+) -> Callable[[S], S]:
+    def decorate(fn: S) -> S:
         sources.register(name, fn, kinds, version=version)
         return fn
 
     return decorate
 
 
-def stamp(ctx: Ctx, model: Any) -> Select[str]:
+def stamp(ctx: SyncCtx, model: Any) -> Select[str]:
     """What a source's rows of a table are, as one text; add the joins and conditions that pick
     them. The user's change count of the table (`core/changes.py`) moves with every committed
     insert, update and delete, whatever timestamps the writer set; the row count and newest id
@@ -192,8 +200,8 @@ def frame_digest(frame: academics.ProgramFrame) -> list[object]:
     ]
 
 
-async def version(
-    ctx: Ctx, q: OccurrenceQuery, wanted: Iterable[str], frame: academics.ProgramFrame
+def version(
+    ctx: SyncCtx, q: OccurrenceQuery, wanted: Iterable[str], frame: academics.ProgramFrame
 ) -> str:
     """A digest that changes whenever `collect(ctx, q, wanted, frame=frame)` could return
     something else, read without building any occurrence: the query, the frame and each source's
@@ -206,7 +214,7 @@ async def version(
         assert fn is not None
         stamps.extend(fn(ctx, q, frame))
     # All sources' tables in one statement.
-    row = (await ctx.db.execute(select(*(p.scalar_subquery() for p in stamps)))).one()
+    row = (ctx.db.execute(select(*(p.scalar_subquery() for p in stamps)))).one()
     parts: list[object] = [
         [q.program_id, q.range_start, q.range_end, q.term_id, sorted(q.course_ids or ())],
         q.course_ids is None,
@@ -271,7 +279,7 @@ async def collect(
     for name in names:
         fn = sources.get(name)
         if fn is not None and (kept is None or sources.may_return(name, kept)):
-            items.extend(await fn(ctx, q, frame))
+            items.extend(await ctx.call(fn, q, frame))
     if kept is not None:
         items = [o for o in items if o.kind in kept]
     items.sort(key=_sort_key)

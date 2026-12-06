@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 from cryptography.fernet import InvalidToken
 from sqlalchemy import delete, select
 
-from semestra.core.context import Ctx
+from semestra.core import bridge
+from semestra.core.context import AnyCtx, SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
@@ -43,12 +44,12 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _require_available(ctx: Ctx) -> None:
+def _require_available(ctx: AnyCtx) -> None:
     if not ctx.settings.caldav:
         raise AppError("caldav.unavailable", 404)
 
 
-def server_url(ctx: Ctx) -> str:
+def server_url(ctx: SyncCtx) -> str:
     return f"{ctx.settings.public_api_origin.rstrip('/')}{ROOT}"
 
 
@@ -62,53 +63,53 @@ def _out(row: CaldavConnection) -> CaldavConnectionOut:
     )
 
 
-async def list_connections(ctx: Ctx, program_id: str) -> CaldavConnections:
-    await ctx.run(academics.get_program_row, program_id)
-    rows = await ctx.db.scalars(
+def list_connections(ctx: SyncCtx, program_id: str) -> CaldavConnections:
+    academics.get_program_row(ctx, program_id)
+    rows = ctx.db.scalars(
         select(CaldavConnection)
         .where(CaldavConnection.user_id == ctx.user_id, CaldavConnection.program_id == program_id)
         .order_by(CaldavConnection.created_at, CaldavConnection.id)
     )
     assert ctx.user is not None
-    reminders = (await notifications.settings_of(ctx)).task_reminder != "off"
+    reminders = bridge.call_async(ctx, notifications.settings_of).task_reminder != "off"
     return CaldavConnections(
         available=ctx.settings.caldav,
         server_url=server_url(ctx),
         username=ctx.user.email,
         items=[_out(r) for r in rows] if ctx.settings.caldav else [],
-        task_notifications=reminders and await notifications.has_devices(ctx),
+        task_notifications=reminders and bridge.call_async(ctx, notifications.has_devices),
     )
 
 
-async def create_connection(ctx: Ctx, program_id: str) -> CaldavNewConnection:
+def create_connection(ctx: SyncCtx, program_id: str) -> CaldavNewConnection:
     _require_available(ctx)
-    await ctx.run(academics.get_program_row, program_id)
+    academics.get_program_row(ctx, program_id)
     token = secrets.token_urlsafe(24)
     row = CaldavConnection(id=new_id(), user_id=ctx.user_id, program_id=program_id)
     _set_password(ctx, row, token)
     ctx.db.add(row)
-    await ctx.db.flush()
-    await _announce(ctx, row)
+    ctx.db.flush()
+    _announce(ctx, row)
     return CaldavNewConnection(
         **_out(row).model_dump(), password=token, setup=_setup_link(ctx, row, token)
     )
 
 
-async def reset_connection(ctx: Ctx, connection_id: str) -> CaldavNewConnection:
+def reset_connection(ctx: SyncCtx, connection_id: str) -> CaldavNewConnection:
     """A new password for a device being set up again; the old one stops working at once."""
     _require_available(ctx)
-    row = await _own(ctx, connection_id)
+    row = _own(ctx, connection_id)
     token = secrets.token_urlsafe(24)
     _set_password(ctx, row, token)
     row.client, row.last_seen_at = None, None
-    await ctx.db.flush()
-    await _announce(ctx, row)
+    ctx.db.flush()
+    _announce(ctx, row)
     return CaldavNewConnection(
         **_out(row).model_dump(), password=token, setup=_setup_link(ctx, row, token)
     )
 
 
-def _set_password(ctx: Ctx, row: CaldavConnection, token: str) -> None:
+def _set_password(ctx: SyncCtx, row: CaldavConnection, token: str) -> None:
     """The device signs in as the account's email (what setup shows it) with `token`."""
     assert ctx.user is not None
     row.token_hash = _hash(token)
@@ -118,28 +119,28 @@ def _set_password(ctx: Ctx, row: CaldavConnection, token: str) -> None:
     row.created_at = ctx.now
 
 
-async def _own(ctx: Ctx, connection_id: str) -> CaldavConnection:
-    row = await ctx.db.get(CaldavConnection, connection_id)
+def _own(ctx: SyncCtx, connection_id: str) -> CaldavConnection:
+    row = ctx.db.get(CaldavConnection, connection_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("connection", connection_id)
     return row
 
 
-async def delete_connection(ctx: Ctx, connection_id: str) -> None:
+def delete_connection(ctx: SyncCtx, connection_id: str) -> None:
     """The device stops syncing; what it has stays on it."""
-    row = await _own(ctx, connection_id)
-    await ctx.db.delete(row)
-    await ctx.db.flush()
-    await _announce(ctx, row)
+    row = _own(ctx, connection_id)
+    ctx.db.delete(row)
+    ctx.db.flush()
+    _announce(ctx, row)
 
 
-async def _announce(ctx: Ctx, row: CaldavConnection) -> None:
+def _announce(ctx: AnyCtx, row: CaldavConnection) -> None:
     events.publish(
         ctx, "caldav.connection.changed", {"connection_id": row.id, "program_id": row.program_id}
     )
 
 
-def _setup_link(ctx: Ctx, row: CaldavConnection, password: str) -> CaldavSetupLink:
+def _setup_link(ctx: SyncCtx, row: CaldavConnection, password: str) -> CaldavSetupLink:
     """Good for 15 minutes; it carries the connection id and password, encrypted (the server
     keeps no copy of the password to put in the profile)."""
     code = seal_for(ctx.settings, f"{row.id}\n{password}", ctx.now)
@@ -150,29 +151,31 @@ def _setup_link(ctx: Ctx, row: CaldavConnection, password: str) -> CaldavSetupLi
     )
 
 
-async def setup_link(ctx: Ctx, connection_id: str, password: str) -> CaldavSetupLink:
+def setup_link(ctx: SyncCtx, connection_id: str, password: str) -> CaldavSetupLink:
     """A fresh link while the setup is still open (the page holds the password it was given)."""
     _require_available(ctx)
-    row = await _own(ctx, connection_id)
+    row = _own(ctx, connection_id)
     if not secrets.compare_digest(row.token_hash, _hash(password)):
         raise not_found("connection", connection_id)
     return _setup_link(ctx, row, password)
 
 
-async def connection_by_setup_code(ctx: Ctx, code: str) -> tuple[CaldavConnection, str]:
+def connection_by_setup_code(ctx: SyncCtx, code: str) -> tuple[CaldavConnection, str]:
     _require_available(ctx)
     try:
         sealed = unseal_within(ctx.settings, code, SETUP_SECONDS, ctx.now)
     except InvalidToken:
         raise not_found() from None
     connection_id, _, password = sealed.partition("\n")
-    row = await ctx.db.get(CaldavConnection, connection_id)
+    row = ctx.db.get(CaldavConnection, connection_id)
     if row is None or not secrets.compare_digest(row.token_hash, _hash(password)):
         raise not_found()
     return row, password
 
 
-def profile(ctx: Ctx, row: CaldavConnection, password: str, email: str, program_name: str) -> bytes:
+def profile(
+    ctx: AnyCtx, row: CaldavConnection, password: str, email: str, program_name: str
+) -> bytes:
     """An Apple configuration profile with one CalDAV account (Settings opens it to install).
     Unsigned, so the device shows it as unverified; the identifiers are fixed per connection,
     so installing it again replaces the account instead of adding a second one."""
@@ -206,24 +209,24 @@ def profile(ctx: Ctx, row: CaldavConnection, password: str, email: str, program_
     )
 
 
-async def authenticate(ctx: Ctx, password: str) -> CaldavConnection | None:
+def authenticate(ctx: SyncCtx, password: str) -> CaldavConnection | None:
     """The connection a device's password belongs to (the user name is not checked: the
     password alone is long enough to name it)."""
     if not ctx.settings.caldav or not password:
         return None
-    return await ctx.db.scalar(
+    return ctx.db.scalar(
         select(CaldavConnection).where(CaldavConnection.token_hash == _hash(password))
     )
 
 
-async def authenticate_digest(
-    ctx: Ctx, credentials: digest.Credentials, method: str
+def authenticate_digest(
+    ctx: SyncCtx, credentials: digest.Credentials, method: str
 ) -> CaldavConnection | None:
     """The connection whose password produced this Digest response (the user name narrows it
     to that person's devices; the password tells them apart)."""
     if not ctx.settings.caldav:
         return None
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(CaldavConnection).where(CaldavConnection.username == credentials.username)
     )
     for row in rows:
@@ -238,7 +241,7 @@ async def authenticate_digest(
     return None
 
 
-def mark_seen(ctx: Ctx, row: CaldavConnection, user_agent: str) -> bool:
+def mark_seen(ctx: AnyCtx, row: CaldavConnection, user_agent: str) -> bool:
     """Records the device and when it last synced; True when that changed what users see."""
     changed = False
     if row.client is None:
@@ -260,14 +263,14 @@ def _client(user_agent: str) -> str:
     return "other"
 
 
-async def announce_seen(ctx: Ctx, row: CaldavConnection) -> None:
-    await _announce(ctx, row)
+def announce_seen(ctx: AnyCtx, row: CaldavConnection) -> None:
+    _announce(ctx, row)
 
 
 @periodic("caldav.cleanup", every=timedelta(hours=1))
-async def cleanup(ctx: Ctx) -> None:
+def cleanup(ctx: SyncCtx) -> None:
     """Removes connections no device ever signed in with (`UNUSED_KEPT`)."""
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(CaldavConnection).where(
             CaldavConnection.last_seen_at.is_(None),
             CaldavConnection.created_at < ctx.now - UNUSED_KEPT,

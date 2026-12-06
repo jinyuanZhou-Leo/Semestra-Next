@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, func, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.events import events
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.schemas import Course
@@ -142,7 +142,7 @@ register_sync_stage("calendar", stage, order=50, parts=(AREA,), reads=_reads)
 
 
 def lms_events_version(
-    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+    ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame
 ) -> list[Select[str]]:
     """The stored events of the Program's courses that sync. Not the links themselves: the sync
     writes its progress on them every round; what the source reads of them (which course,

@@ -2,7 +2,7 @@
 the user, never by Sem or an MCP client."""
 
 from semestra.core.capability import Http, capability
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.caldav import connections
 from semestra.modules.caldav.schemas import (
     CaldavConnectionDeleted,
@@ -26,8 +26,8 @@ TAGS = ("caldav",)
     expose=("http",),
     tags=TAGS,
 )
-async def connection_list(ctx: Ctx, inp: CaldavProgramRef) -> CaldavConnections:
-    return await connections.list_connections(ctx, inp.program_id)
+def connection_list(ctx: SyncCtx, inp: CaldavProgramRef) -> CaldavConnections:
+    return connections.list_connections(ctx, inp.program_id)
 
 
 @capability(
@@ -40,8 +40,8 @@ the device signs in. Connections no device has used within a day are removed."""
     expose=("http",),
     tags=TAGS,
 )
-async def connection_create(ctx: Ctx, inp: CaldavProgramRef) -> CaldavNewConnection:
-    return await connections.create_connection(ctx, inp.program_id)
+def connection_create(ctx: SyncCtx, inp: CaldavProgramRef) -> CaldavNewConnection:
+    return connections.create_connection(ctx, inp.program_id)
 
 
 @capability(
@@ -53,8 +53,8 @@ async def connection_create(ctx: Ctx, inp: CaldavProgramRef) -> CaldavNewConnect
     expose=("http",),
     tags=TAGS,
 )
-async def connection_delete(ctx: Ctx, inp: CaldavConnectionRef) -> CaldavConnectionDeleted:
-    await connections.delete_connection(ctx, inp.connection_id)
+def connection_delete(ctx: SyncCtx, inp: CaldavConnectionRef) -> CaldavConnectionDeleted:
+    connections.delete_connection(ctx, inp.connection_id)
     return CaldavConnectionDeleted()
 
 
@@ -67,8 +67,8 @@ async def connection_delete(ctx: Ctx, inp: CaldavConnectionRef) -> CaldavConnect
     expose=("http",),
     tags=TAGS,
 )
-async def connection_reset(ctx: Ctx, inp: CaldavConnectionRef) -> CaldavNewConnection:
-    return await connections.reset_connection(ctx, inp.connection_id)
+def connection_reset(ctx: SyncCtx, inp: CaldavConnectionRef) -> CaldavNewConnection:
+    return connections.reset_connection(ctx, inp.connection_id)
 
 
 @capability(
@@ -81,5 +81,5 @@ Needs the password from the create response, which the server does not keep.""",
     expose=("http",),
     tags=TAGS,
 )
-async def connection_setup_link(ctx: Ctx, inp: CaldavSetupLinkIn) -> CaldavSetupLink:
-    return await connections.setup_link(ctx, inp.connection_id, inp.password)
+def connection_setup_link(ctx: SyncCtx, inp: CaldavSetupLinkIn) -> CaldavSetupLink:
+    return connections.setup_link(ctx, inp.connection_id, inp.password)

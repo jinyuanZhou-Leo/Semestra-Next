@@ -142,13 +142,13 @@ async def test_every_source_version_covers_the_tables_it_reads(
             assert version is not None
             event.listen(app.state.engine.sync_engine, "before_cursor_execute", record)
             try:
-                found = await fn(ctx, q, frame)
+                found = await ctx.call(fn, q, frame)
             finally:
                 event.remove(app.state.engine.sync_engine, "before_cursor_execute", record)
             assert found, f"{name} returned nothing: seed a row it shows"
             read = {t for s in statements for t in _TABLE.findall(s)}
             stamped: set[str] = set()
-            for part in version(ctx, q, frame):
+            for part in await ctx.run(version, q, frame):
                 sql = part.compile(dialect=sqlite.dialect(), compile_kwargs={"literal_binds": True})
                 stamped |= set(_STAMPED.findall(str(sql)))
             excused = {t for (source, t) in NOT_STAMPED if source == name}

@@ -2,7 +2,7 @@
 
 from semestra.core.agent_output import CHANGED
 from semestra.core.capability import Http, capability
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import agent_hints
 from semestra.core.labels import owned_row
 from semestra.modules.schedule import (
@@ -173,8 +173,8 @@ async def calendar_occurrences(ctx: Ctx, inp: OccurrencesInput) -> Occurrences:
     tags=TAGS,
     agent_output_fields=("items.id", "items.code", "items.name", "items.builtin"),
 )
-async def event_type_list(ctx: Ctx, inp: ProgramRef) -> EventTypeList:
-    return EventTypeList(items=await event_types.list_event_types(ctx, inp.program_id))
+def event_type_list(ctx: SyncCtx, inp: ProgramRef) -> EventTypeList:
+    return EventTypeList(items=event_types.list_event_types(ctx, inp.program_id))
 
 
 @capability(
@@ -186,8 +186,8 @@ async def event_type_list(ctx: Ctx, inp: ProgramRef) -> EventTypeList:
     tags=TAGS,
     agent_output_fields=("id", "code", "name"),
 )
-async def event_type_create(ctx: Ctx, inp: EventTypeCreateInput) -> EventType:
-    return await event_types.create_event_type(ctx, inp)
+def event_type_create(ctx: SyncCtx, inp: EventTypeCreateInput) -> EventType:
+    return event_types.create_event_type(ctx, inp)
 
 
 @capability(
@@ -202,8 +202,8 @@ async def event_type_create(ctx: Ctx, inp: EventTypeCreateInput) -> EventType:
     tags=TAGS,
     agent_output_fields=("id", "code", "name", CHANGED),
 )
-async def event_type_update(ctx: Ctx, inp: EventTypeUpdateInput) -> EventType:
-    return await event_types.update_event_type(ctx, inp)
+def event_type_update(ctx: SyncCtx, inp: EventTypeUpdateInput) -> EventType:
+    return event_types.update_event_type(ctx, inp)
 
 
 @capability(
@@ -215,8 +215,8 @@ async def event_type_update(ctx: Ctx, inp: EventTypeUpdateInput) -> EventType:
     preview=event_types.preview_event_type_delete,
     tags=TAGS,
 )
-async def event_type_delete(ctx: Ctx, inp: EventTypeRef) -> Deleted:
-    await event_types.delete_event_type(ctx, inp.event_type_id)
+def event_type_delete(ctx: SyncCtx, inp: EventTypeRef) -> Deleted:
+    event_types.delete_event_type(ctx, inp.event_type_id)
     return Deleted()
 
 
@@ -229,9 +229,9 @@ async def event_type_delete(ctx: Ctx, inp: EventTypeRef) -> Deleted:
     http=Http("PUT", "/programs/{program_id}/event-types:order"),
     tags=TAGS,
 )
-async def event_type_reorder(ctx: Ctx, inp: EventTypeOrderInput) -> EventTypeList:
+def event_type_reorder(ctx: SyncCtx, inp: EventTypeOrderInput) -> EventTypeList:
     return EventTypeList(
-        items=await event_types.reorder_event_types(ctx, inp.program_id, inp.event_type_ids)
+        items=event_types.reorder_event_types(ctx, inp.program_id, inp.event_type_ids)
     )
 
 
@@ -249,8 +249,8 @@ before changing or cancelling a class. A section (e.g. LEC0101) has one or more 
     tags=TAGS,
     agent_output_fields=tuple(f"items.{f}" for f in _SECTION_FIELDS),
 )
-async def section_list(ctx: Ctx, inp: SectionListInput) -> SectionList:
-    return SectionList(items=await sections.list_sections(ctx, inp.course_id, inp.term_id))
+def section_list(ctx: SyncCtx, inp: SectionListInput) -> SectionList:
+    return SectionList(items=sections.list_sections(ctx, inp.course_id, inp.term_id))
 
 
 @capability(
@@ -262,8 +262,8 @@ async def section_list(ctx: Ctx, inp: SectionListInput) -> SectionList:
     expose=("http",),
     tags=TAGS,
 )
-async def section_list_for_term(ctx: Ctx, inp: TermSectionListInput) -> SectionList:
-    return SectionList(items=await sections.list_term_sections(ctx, inp.term_id))
+def section_list_for_term(ctx: SyncCtx, inp: TermSectionListInput) -> SectionList:
+    return SectionList(items=sections.list_term_sections(ctx, inp.term_id))
 
 
 @capability(
@@ -288,8 +288,8 @@ schedule.event.create_many instead.""",
         "items.meetings.start_time",
     ),
 )
-async def section_create_many(ctx: Ctx, inp: SectionCreateManyInput) -> SectionCreateManyResult:
-    return await sections.create_sections(ctx, inp.course_id, inp.sections)
+def section_create_many(ctx: SyncCtx, inp: SectionCreateManyInput) -> SectionCreateManyResult:
+    return sections.create_sections(ctx, inp.course_id, inp.sections)
 
 
 @capability(
@@ -303,8 +303,8 @@ schedule.meeting tools.""",
     http=Http("PUT", "/courses/{course_id}/sections"),
     tags=TAGS,
 )
-async def section_save(ctx: Ctx, inp: SectionSaveInput) -> Section:
-    return await sections.save_section(ctx, inp)
+def section_save(ctx: SyncCtx, inp: SectionSaveInput) -> Section:
+    return sections.save_section(ctx, inp)
 
 
 @capability(
@@ -319,8 +319,8 @@ schedule.exception.upsert.""",
     tags=TAGS,
     agent_output_fields=("id", "section_code", CHANGED),
 )
-async def section_update(ctx: Ctx, inp: SectionUpdateInput) -> Section:
-    return await sections.update_section(ctx, inp)
+def section_update(ctx: SyncCtx, inp: SectionUpdateInput) -> Section:
+    return sections.update_section(ctx, inp)
 
 
 @capability(
@@ -333,8 +333,8 @@ instead; to cancel one class use schedule.exception.upsert.""",
     preview=sections.preview_section_delete,
     tags=TAGS,
 )
-async def section_delete(ctx: Ctx, inp: SectionRef) -> Deleted:
-    await sections.delete_section(ctx, inp.section_id)
+def section_delete(ctx: SyncCtx, inp: SectionRef) -> Deleted:
+    sections.delete_section(ctx, inp.section_id)
     return Deleted()
 
 
@@ -348,8 +348,8 @@ and mention any overlap.""",
     tags=TAGS,
     agent_output_fields=("id", "section_id", "weekday", "start_time", "end_time"),
 )
-async def meeting_create(ctx: Ctx, inp: MeetingCreateInput) -> Meeting:
-    return await meetings.create_meeting(ctx, inp)
+def meeting_create(ctx: SyncCtx, inp: MeetingCreateInput) -> Meeting:
+    return meetings.create_meeting(ctx, inp)
 
 
 @capability(
@@ -363,8 +363,8 @@ change or cancel a single date use schedule.exception.upsert instead.""",
     tags=TAGS,
     agent_output_fields=("id", "section_id", CHANGED),
 )
-async def meeting_update(ctx: Ctx, inp: MeetingUpdateInput) -> Meeting:
-    return await meetings.update_meeting(ctx, inp)
+def meeting_update(ctx: SyncCtx, inp: MeetingUpdateInput) -> Meeting:
+    return meetings.update_meeting(ctx, inp)
 
 
 @capability(
@@ -378,8 +378,8 @@ schedule.meeting.set_enabled.""",
     preview=meetings.preview_meeting_delete,
     tags=TAGS,
 )
-async def meeting_delete(ctx: Ctx, inp: MeetingRef) -> Deleted:
-    await meetings.delete_meeting(ctx, inp.meeting_id)
+def meeting_delete(ctx: SyncCtx, inp: MeetingRef) -> Deleted:
+    meetings.delete_meeting(ctx, inp.meeting_id)
     return Deleted()
 
 
@@ -395,9 +395,9 @@ whose state changed (empty when they already were as asked).""",
     tags=TAGS,
     agent_output_fields=("items.id", "items.section_id", "items.enabled"),
 )
-async def meeting_set_enabled(ctx: Ctx, inp: MeetingSetEnabledInput) -> MeetingList:
+def meeting_set_enabled(ctx: SyncCtx, inp: MeetingSetEnabledInput) -> MeetingList:
     return MeetingList(
-        items=await meetings.set_enabled(
+        items=meetings.set_enabled(
             ctx, inp.course_id, inp.meeting_ids, inp.enabled, inp.other_meeting_ids
         )
     )
@@ -415,8 +415,8 @@ meeting.""",
     tags=TAGS,
     agent_output_fields=("id", "section_id", *_EXCEPTION_FIELDS),
 )
-async def exception_upsert(ctx: Ctx, inp: ExceptionUpsertInput) -> Meeting:
-    return await meetings.upsert_exception(ctx, inp)
+def exception_upsert(ctx: SyncCtx, inp: ExceptionUpsertInput) -> Meeting:
+    return meetings.upsert_exception(ctx, inp)
 
 
 @capability(
@@ -430,8 +430,8 @@ moved with schedule.exception.upsert takes place after all.""",
     tags=TAGS,
     agent_output_fields=("id", "section_id", *_EXCEPTION_FIELDS),
 )
-async def exception_delete(ctx: Ctx, inp: ExceptionRef) -> Meeting:
-    return await meetings.delete_exception(ctx, inp.meeting_id, inp.original_date)
+def exception_delete(ctx: SyncCtx, inp: ExceptionRef) -> Meeting:
+    return meetings.delete_exception(ctx, inp.meeting_id, inp.original_date)
 
 
 @capability(
@@ -443,8 +443,8 @@ that share at least one date count.""",
     http=Http("GET", "/terms/{term_id}/schedule-conflicts"),
     tags=TAGS,
 )
-async def schedule_conflicts(ctx: Ctx, inp: TermRef) -> ConflictList:
-    return ConflictList(items=await meetings.conflicts(ctx, inp.term_id))
+def schedule_conflicts(ctx: SyncCtx, inp: TermRef) -> ConflictList:
+    return ConflictList(items=meetings.conflicts(ctx, inp.term_id))
 
 
 # --- one-off events -------------------------------------------------------------------------
@@ -460,8 +460,8 @@ calendar.occurrence.list.""",
     tags=TAGS,
     agent_output_fields=tuple(f"items.{f}" for f in _EVENT_FIELDS),
 )
-async def event_list(ctx: Ctx, inp: EventListInput) -> OneOffEventList:
-    return OneOffEventList(items=await one_off.list_events(ctx, inp))
+def event_list(ctx: SyncCtx, inp: EventListInput) -> OneOffEventList:
+    return OneOffEventList(items=one_off.list_events(ctx, inp))
 
 
 @capability(
@@ -473,8 +473,8 @@ async def event_list(ctx: Ctx, inp: EventListInput) -> OneOffEventList:
     expose=("http",),
     tags=TAGS,
 )
-async def event_get(ctx: Ctx, inp: EventRef) -> OneOffEvent:
-    return await one_off.get_event(ctx, inp.event_id)
+def event_get(ctx: SyncCtx, inp: EventRef) -> OneOffEvent:
+    return one_off.get_event(ctx, inp.event_id)
 
 
 @capability(
@@ -489,8 +489,8 @@ schedule.meeting.create.""",
     http=Http("POST", "/programs/{program_id}/events"),
     tags=TAGS,
 )
-async def event_create(ctx: Ctx, inp: EventCreateInput) -> OneOffEvent:
-    return await one_off.create_event(ctx, inp)
+def event_create(ctx: SyncCtx, inp: EventCreateInput) -> OneOffEvent:
+    return one_off.create_event(ctx, inp)
 
 
 @capability(
@@ -507,8 +507,8 @@ same source_kind and source_ref as an existing event of the Program updates it."
     tags=TAGS,
     agent_output_fields=("created_ids", "updated_ids", "items.id", "items.title"),
 )
-async def event_create_many(ctx: Ctx, inp: EventCreateManyInput) -> EventCreateManyResult:
-    return await one_off.create_events(ctx, inp.program_id, inp.events)
+def event_create_many(ctx: SyncCtx, inp: EventCreateManyInput) -> EventCreateManyResult:
+    return one_off.create_events(ctx, inp.program_id, inp.events)
 
 
 @capability(
@@ -525,8 +525,8 @@ schedule.exception.upsert.""",
     tags=TAGS,
     agent_output_fields=("id", "title", CHANGED),
 )
-async def event_update(ctx: Ctx, inp: EventUpdateInput) -> OneOffEvent:
-    return await one_off.update_event(ctx, inp)
+def event_update(ctx: SyncCtx, inp: EventUpdateInput) -> OneOffEvent:
+    return one_off.update_event(ctx, inp)
 
 
 @capability(
@@ -540,8 +540,8 @@ schedule.meeting.delete.""",
     preview=one_off.preview_event_delete,
     tags=TAGS,
 )
-async def event_delete(ctx: Ctx, inp: EventRef) -> Deleted:
-    await one_off.delete_event(ctx, inp.event_id)
+def event_delete(ctx: SyncCtx, inp: EventRef) -> Deleted:
+    one_off.delete_event(ctx, inp.event_id)
     return Deleted()
 
 
@@ -557,8 +557,8 @@ async def event_delete(ctx: Ctx, inp: EventRef) -> Deleted:
     expose=("http",),
     tags=TAGS,
 )
-async def feed_get(ctx: Ctx, inp: ProgramRef) -> FeedState:
-    return FeedState(feed=await feeds.get_feed(ctx, inp.program_id))
+def feed_get(ctx: SyncCtx, inp: ProgramRef) -> FeedState:
+    return FeedState(feed=feeds.get_feed(ctx, inp.program_id))
 
 
 @capability(
@@ -570,8 +570,8 @@ async def feed_get(ctx: Ctx, inp: ProgramRef) -> FeedState:
     expose=("http",),
     tags=TAGS,
 )
-async def feed_create(ctx: Ctx, inp: FeedCreateInput) -> Feed:
-    return await feeds.create_feed(ctx, inp)
+def feed_create(ctx: SyncCtx, inp: FeedCreateInput) -> Feed:
+    return feeds.create_feed(ctx, inp)
 
 
 @capability(
@@ -583,8 +583,8 @@ async def feed_create(ctx: Ctx, inp: FeedCreateInput) -> Feed:
     expose=("http",),
     tags=TAGS,
 )
-async def feed_update(ctx: Ctx, inp: FeedUpdateInput) -> Feed:
-    return await feeds.update_feed(ctx, inp)
+def feed_update(ctx: SyncCtx, inp: FeedUpdateInput) -> Feed:
+    return feeds.update_feed(ctx, inp)
 
 
 @capability(
@@ -596,8 +596,8 @@ async def feed_update(ctx: Ctx, inp: FeedUpdateInput) -> Feed:
     expose=("http",),
     tags=TAGS,
 )
-async def feed_reset(ctx: Ctx, inp: FeedRef) -> Feed:
-    return await feeds.reset_feed(ctx, inp.feed_id)
+def feed_reset(ctx: SyncCtx, inp: FeedRef) -> Feed:
+    return feeds.reset_feed(ctx, inp.feed_id)
 
 
 @capability(
@@ -609,5 +609,5 @@ async def feed_reset(ctx: Ctx, inp: FeedRef) -> Feed:
     expose=("http",),
     tags=TAGS,
 )
-async def feed_revoke(ctx: Ctx, inp: FeedRef) -> Feed:
-    return await feeds.revoke_feed(ctx, inp.feed_id)
+def feed_revoke(ctx: SyncCtx, inp: FeedRef) -> Feed:
+    return feeds.revoke_feed(ctx, inp.feed_id)
