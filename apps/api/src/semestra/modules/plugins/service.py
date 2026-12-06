@@ -5,7 +5,7 @@ from datetime import datetime
 from sqlalchemy import delete, literal, null, select
 from sqlalchemy.dialects.sqlite import insert
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.modules.plugins import catalog
@@ -18,7 +18,7 @@ from semestra.modules.plugins.schemas import (
 )
 
 
-async def _installations(ctx: Ctx) -> dict[str, datetime]:
+def _installations(ctx: SyncCtx) -> dict[str, datetime]:
     """When each of the user's plugins was installed. Reads the installations and the default
     offers in one query; a `default_installed` plugin never offered to the user before (a new
     account, or a plugin that became default later) is installed and offered here, and an offered
@@ -31,9 +31,7 @@ async def _installations(ctx: Ctx) -> dict[str, datetime]:
     )
     out: dict[str, datetime] = {}
     seen: set[str] = set()
-    for plugin_id, installed_at, is_installation in await ctx.db.execute(
-        installed.union_all(offered)
-    ):
+    for plugin_id, installed_at, is_installation in ctx.db.execute(installed.union_all(offered)):
         if is_installation:
             out[plugin_id] = installed_at
         else:
@@ -45,8 +43,8 @@ async def _installations(ctx: Ctx) -> dict[str, datetime]:
     )
     if new:
         rows = [{"user_id": ctx.user_id, "plugin_id": pid} for pid in new]
-        await ctx.db.execute(insert(PluginsDefaultOffer).values(rows).on_conflict_do_nothing())
-        await ctx.db.execute(
+        ctx.db.execute(insert(PluginsDefaultOffer).values(rows).on_conflict_do_nothing())
+        ctx.db.execute(
             insert(PluginsInstallation)
             .values([{**row, "installed_at": ctx.now} for row in rows])
             .on_conflict_do_nothing()
@@ -59,30 +57,30 @@ async def _installations(ctx: Ctx) -> dict[str, datetime]:
 _CACHE_KEY = "plugins.installed_ids"
 
 
-async def installed_ids(ctx: Ctx) -> set[str]:
+def installed_ids(ctx: SyncCtx) -> set[str]:
     """Ids of the plugins the ctx user can use: installed plugins and every core module.
     Worked out once per request: the capability gate, plugin settings and boards all ask."""
     key = (_CACHE_KEY, ctx.user_id)
     cached = ctx.cache.get(key)
     if cached is None:
-        installed = set(await _installations(ctx))
+        installed = set(_installations(ctx))
         cached = installed | {m.id for m in catalog.modules() if m.info.kind == "core"}
         ctx.cache[key] = cached
     return set(cached)
 
 
-async def is_installed(ctx: Ctx, module_id: str) -> bool:
-    return module_id in await installed_ids(ctx)
+def is_installed(ctx: SyncCtx, module_id: str) -> bool:
+    return module_id in installed_ids(ctx)
 
 
-async def require_installed(ctx: Ctx, plugin_id: str) -> None:
+def require_installed(ctx: SyncCtx, plugin_id: str) -> None:
     """Raises `plugins.not_installed` unless the user can use the plugin (M10 §3)."""
-    if not await is_installed(ctx, plugin_id):
+    if not is_installed(ctx, plugin_id):
         raise AppError("plugins.not_installed", 403, plugin_id=plugin_id)
 
 
-async def list_catalog(ctx: Ctx) -> PluginCatalog:
-    installs = await _installations(ctx)
+def list_catalog(ctx: SyncCtx) -> PluginCatalog:
+    installs = _installations(ctx)
     capabilities = catalog.capabilities_by_module()
     items: list[PluginOut] = []
     for m in catalog.modules():
@@ -119,34 +117,34 @@ def _plugin(plugin_id: str) -> catalog.ModuleDef:
     return found
 
 
-async def _out(ctx: Ctx, plugin_id: str) -> PluginOut:
-    return next(p for p in (await list_catalog(ctx)).items if p.id == plugin_id)
+def _out(ctx: SyncCtx, plugin_id: str) -> PluginOut:
+    return next(p for p in (list_catalog(ctx)).items if p.id == plugin_id)
 
 
-async def install(ctx: Ctx, plugin_id: str) -> PluginOut:
+def install(ctx: SyncCtx, plugin_id: str) -> PluginOut:
     _plugin(plugin_id)
     ctx.cache.pop((_CACHE_KEY, ctx.user_id), None)
-    installs = await _installations(ctx)
+    installs = _installations(ctx)
     if plugin_id not in installs:
-        await ctx.db.execute(
+        ctx.db.execute(
             insert(PluginsInstallation)
             .values(user_id=ctx.user_id, plugin_id=plugin_id, installed_at=ctx.now)
             .on_conflict_do_nothing()
         )
         events.publish(ctx, "plugins.installed", {"plugin_id": plugin_id})
-    return await _out(ctx, plugin_id)
+    return _out(ctx, plugin_id)
 
 
-async def uninstall(ctx: Ctx, inp: UninstallInput) -> PluginOut:
+def uninstall(ctx: SyncCtx, inp: UninstallInput) -> PluginOut:
     """Hides the plugin's pages, cards and capabilities; its data stays unless purged, so a
     reinstall brings everything back. Purging runs `plugins.purge` in this transaction for every
     module that keeps data for the plugin (settings, card instances, the plugin's own tables), so
     a failing cleanup fails the whole uninstall instead of leaving half the data behind."""
     _plugin(inp.plugin_id)
     ctx.cache.pop((_CACHE_KEY, ctx.user_id), None)
-    installs = await _installations(ctx)
+    installs = _installations(ctx)
     if inp.plugin_id in installs:
-        await ctx.db.execute(
+        ctx.db.execute(
             delete(PluginsInstallation).where(
                 PluginsInstallation.user_id == ctx.user_id,
                 PluginsInstallation.plugin_id == inp.plugin_id,
@@ -155,6 +153,6 @@ async def uninstall(ctx: Ctx, inp: UninstallInput) -> PluginOut:
         events.publish(ctx, "plugins.uninstalled", {"plugin_id": inp.plugin_id})
     if inp.purge_data:
         data = {"plugin_id": inp.plugin_id}
-        await ctx.run(events.publish_in_transaction, "plugins.purge", data)
+        events.publish_in_transaction(ctx, "plugins.purge", data)
         events.publish(ctx, "plugins.purged", data)
-    return await _out(ctx, inp.plugin_id)
+    return _out(ctx, inp.plugin_id)

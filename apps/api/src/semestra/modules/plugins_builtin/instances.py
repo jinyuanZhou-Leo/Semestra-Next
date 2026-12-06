@@ -21,7 +21,7 @@ async def get_card_instance(
     ctx: Ctx, instance_id: str, *, card_ids: tuple[str, ...]
 ) -> CardInstance:
     """The user's card instance, which must be one of `card_ids`; `common.not_found` otherwise."""
-    found = await layouts.get_card_instance(ctx, instance_id)
+    found = await ctx.run(layouts.get_card_instance, instance_id)
     if found.card_id not in card_ids:
         raise not_found()
     return found
@@ -50,20 +50,20 @@ async def list_card_instances(
     A board that still follows the template only generates its cards; reading them stores them,
     so a card the user can see is listed even if nothing was ever saved for it.
     """
-    board = await layouts.get_board(
-        ctx, BoardRef(scope_type=cast(Any, scope_type), scope_id=scope_id)
+    board = await ctx.run(
+        layouts.get_board, BoardRef(scope_type=cast(Any, scope_type), scope_id=scope_id)
     )
     for card in board.cards:
         if card.card_id == card_id:
-            await layouts.get_card_instance(ctx, card.instance_id)
-    return await layouts.list_card_instances(ctx, card_id, scope_type, scope_id)
+            await ctx.run(layouts.get_card_instance, card.instance_id)
+    return await ctx.run(layouts.list_card_instances, card_id, scope_type, scope_id)
 
 
 async def update_card_settings(ctx: Ctx, instance_id: str, patch: dict[str, Any]) -> None:
     """Merge `patch` into the card's settings; M10 validates the result with the card's schema."""
-    current = await layouts.get_card_instance(ctx, instance_id)
-    await layouts.update_card_settings(
-        ctx,
+    current = await ctx.run(layouts.get_card_instance, instance_id)
+    await ctx.run(
+        layouts.update_card_settings,
         CardSettingsUpdateInput(
             instance_id=instance_id,
             settings=cast(Any, {**current.settings, **patch}),
@@ -74,4 +74,4 @@ async def update_card_settings(ctx: Ctx, instance_id: str, patch: dict[str, Any]
 async def all_card_instances(ctx: Ctx, *, card_ids: tuple[str, ...]) -> list[CardInstance]:
     """Every stored instance of `card_ids` of the user, on any board (a card its board still
     generates from the template has its default settings, so nothing to find there)."""
-    return [i for card_id in card_ids for i in await layouts.list_card_instances(ctx, card_id)]
+    return [i for card_id in card_ids for i in await ctx.run(layouts.list_card_instances, card_id)]
