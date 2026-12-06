@@ -6,15 +6,14 @@ course finds its term and Program through `set_scope_resolver`.
 """
 
 import re
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from semestra.core import bridge
 from semestra.core.config import Settings
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import SyncCtx, is_async
 from semestra.core.errors import AppError
 
 # Narrows a namespace's JSON schema to what this server offers (choices the deployment does not
@@ -129,10 +128,7 @@ class ScopeChain:
 # exist or belongs to someone else. For a course, M02 returns its Program and its current term (a
 # year-long course: the term containing today); a course without a current term has
 # `term_id=None`.
-ScopeResolver = (
-    Callable[[Ctx, ScopeType, Sequence[str]], Awaitable[dict[str, ScopeChain]]]
-    | Callable[[SyncCtx, ScopeType, Sequence[str]], dict[str, ScopeChain]]
-)
+ScopeResolver = Callable[[SyncCtx, ScopeType, Sequence[str]], dict[str, ScopeChain]]
 
 
 def _unavailable(
@@ -146,7 +142,10 @@ _resolver: ScopeResolver = _unavailable
 
 
 def set_scope_resolver(resolver: ScopeResolver) -> None:
+    """Synchronous: settings code resolves scopes inside its own synchronous reads."""
     global _resolver
+    if is_async(resolver):
+        raise TypeError(f"{resolver!r}: the scope resolver is synchronous (def taking SyncCtx)")
     _resolver = resolver
 
 
@@ -155,7 +154,7 @@ def resolve_scope(ctx: SyncCtx, scope_type: ScopeType, scope_id: str | None) -> 
         return ScopeChain()
     if not scope_id:
         raise AppError("common.validation", 422, errors=[{"loc": ["scope_id"], "code": "missing"}])
-    return bridge.call_sync(ctx, _resolver, scope_type, [scope_id])[scope_id]
+    return _resolver(ctx, scope_type, [scope_id])[scope_id]
 
 
 def resolve_scopes(
@@ -166,4 +165,4 @@ def resolve_scopes(
         return dict.fromkeys(scope_ids, ScopeChain())
     if not scope_ids:
         return {}
-    return bridge.call_sync(ctx, _resolver, scope_type, list(dict.fromkeys(scope_ids)))
+    return _resolver(ctx, scope_type, list(dict.fromkeys(scope_ids)))
