@@ -1,11 +1,10 @@
 """What building and validating import items needs to know (M08)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
 from semestra.core.context import Ctx
-from semestra.core.errors import AppError
 from semestra.modules.academics import service as academics
 from semestra.modules.grading import service as grading
 from semestra.modules.imports import build, dates, deps
@@ -42,43 +41,43 @@ async def _term_dates(ctx: Ctx, target: SessionTarget) -> dates.TermDates | None
 
 
 async def term_dates_of(ctx: Ctx, term: Any) -> dates.TermDates:
-    weeks = await ctx.run(academics.weeks_of, term)
-    return dates.TermDates(
-        term.start_date,
-        term.end_date,
-        [
-            dates.TermWeekSpan(w.number, w.start_date, w.end_date, w.break_ is not None)
-            for w in weeks
-        ],
-        [
-            (date.fromisoformat(b["start_date"]), date.fromisoformat(b["end_date"]))
-            for b in term.breaks
-        ],
-    )
+    return (await terms_dates(ctx, [term]))[term.id]
 
 
-async def _existing_assessments(
-    ctx: Ctx, course_ids: Sequence[str]
+async def terms_dates(ctx: Ctx, terms: Sequence[Any]) -> dict[str, dates.TermDates]:
+    """Each term's dates and weeks, by id (the user's first day of the week read once)."""
+    start = await ctx.run(academics.week_start)
+    return {
+        term.id: dates.TermDates(
+            term.start_date,
+            term.end_date,
+            [
+                dates.TermWeekSpan(w.number, w.start_date, w.end_date, w.break_ is not None)
+                for w in academics.term_weeks(term, start)
+            ],
+            [
+                (date.fromisoformat(b["start_date"]), date.fromisoformat(b["end_date"]))
+                for b in term.breaks
+            ],
+        )
+        for term in terms
+    }
+
+
+def _existing_assessments(
+    rows: Mapping[str, Sequence[grading.CourseAssessment]],
 ) -> dict[str, dict[str, ExistingAssessment]]:
     """The courses' assessments by normalised title (the plain list: no gradebook maths, which
     every review edit would otherwise pay for). Of two with one title, one that can still be
     bound to a platform assignment is kept."""
-    if not course_ids or not deps.has_capability("grading.assessment.list"):
-        return {}
     out: dict[str, dict[str, ExistingAssessment]] = {}
-    for course_id in course_ids:
-        try:
-            page = await deps.call(
-                ctx, "grading.assessment.list", {"course_id": course_id, "limit": 500}
-            )
-        except AppError:
-            continue
+    for course_id, found in rows.items():
         titles: dict[str, ExistingAssessment] = {}
-        for a in page.get("items", []):
-            found = ExistingAssessment(a["id"], a["title"], a.get("source_kind") != "lms")
-            key = build.norm_title(a["title"])
-            if key not in titles or (found.bindable and not titles[key].bindable):
-                titles[key] = found
+        for a in found:
+            each = ExistingAssessment(a.id, a.title, a.source_kind != "lms")
+            key = build.norm_title(a.title)
+            if key not in titles or (each.bindable and not titles[key].bindable):
+                titles[key] = each
         out[course_id] = titles
     return out
 
@@ -116,7 +115,9 @@ async def build_context(ctx: Ctx, row: ImportsSession) -> build.BuildContext:
         type_codes=type_codes,
         existing_assessments={
             course_id: set(titles)
-            for course_id, titles in (await _existing_assessments(ctx, ids)).items()
+            for course_id, titles in _existing_assessments(
+                await ctx.run(grading.course_assessments, ids)
+            ).items()
         },
         categories={
             course_id or "": await ctx.run(grading.course_categories, row.program_id, course_id)
@@ -144,37 +145,36 @@ async def _validation_context(
             if str(i.data.get("course_ref", "")).startswith("course:")
         }
     )
-    course_terms: dict[str, list[str]] = {}
-    for course_id in course_ids:
-        try:
-            course = await ctx.run(
-                academics.course_out, await ctx.run(academics.get_course_row, course_id)
-            )
-        except AppError:
-            continue
-        course_terms[course_id] = list(course.term_ids)
+    # Read for all the courses at once: an edit checks the whole session again (M08 §4).
+    courses = await ctx.run(academics.program_courses, row.program_id)
+    course_terms = {c.id: list(c.term_ids) for c in courses if c.id in course_ids}
     term_ids = {t for terms in course_terms.values() for t in terms}
     term_ids |= {str(t) for i in items if i.type == "course" for t in i.data.get("term_ids") or []}
-    terms: dict[str, dates.TermDates] = {}
-    for term_id in sorted(term_ids - {target.term_id}):
-        try:
-            terms[term_id] = await term_dates_of(
-                ctx, await ctx.run(academics.get_term_row, term_id)
-            )
-        except AppError:
-            continue
+    terms = await terms_dates(
+        ctx,
+        [
+            t
+            for t in await ctx.run(academics.program_terms, row.program_id)
+            if t.id in term_ids - {target.term_id}
+        ],
+    )
     term = await _term_dates(ctx, target)
     if term is not None and target.term_id is not None:
         terms[target.term_id] = term
+    assessments = await ctx.run(grading.course_assessments, list(course_terms))
     return ValidationContext(
         target_kind=target.kind,
         target_term_id=target.term_id,
-        existing_assessments=await _existing_assessments(ctx, course_ids),
-        existing_weights=await ctx.run(grading.counted_weights, course_ids),
+        existing_assessments=_existing_assessments(assessments),
+        existing_weights={
+            course_id: [a.weight for a in found if not a.dropped]
+            for course_id, found in assessments.items()
+        },
         course_term_counts={c: len(t) for c, t in course_terms.items()},
         target_term=term,
         course_terms=course_terms,
         terms=terms,
+        missing_courses=frozenset(set(course_ids) - {c.id for c in courses}),
     )
 
 

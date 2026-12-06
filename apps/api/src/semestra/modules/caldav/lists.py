@@ -244,7 +244,10 @@ async def taken(store: Store, key: str) -> bool:
 
 
 async def remove(store: Store, collection: Collection) -> None:
-    """DELETE of a calendar: the list and its tasks (the inbox stays)."""
+    """DELETE of a calendar: the list and the tasks the device showed in it (the inbox stays).
+    The list's other tasks, which the device never had (another term's, finished more than 30
+    days ago), move to the inbox, as when the list is deleted in the app."""
     if collection.list_id is None:
         raise Forbidden
-    await tasks.delete_list(store.ctx, collection.list_id, delete_tasks=True)
+    shown = {item.task.id for item in await store.items(collection)}
+    await tasks.delete_list(store.ctx, collection.list_id, delete_tasks=True, only=shown)

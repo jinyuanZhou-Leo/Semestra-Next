@@ -7,7 +7,7 @@ step makes it the item's active document and removes the previous one.
 
 import hashlib
 from collections.abc import Sequence
-from contextlib import aclosing, nullcontext
+from contextlib import AsyncExitStack, aclosing
 from dataclasses import dataclass, field
 
 import anyio.to_thread
@@ -529,21 +529,31 @@ async def _ocr(
     size = OCR_BATCH if local is None else LOCAL_OCR_BATCH
     # Local OCR keeps one child, which renders the pages and keeps its engine loaded, for the
     # whole document.
-    session_cm = (
-        ocr_session(local, data, pdf=kind == "pdf", load_limit=LOCAL_OCR_LOAD_SECONDS)
-        if local is not None
-        else nullcontext(None)
-    )
-    async with session_cm as session:
+    async with AsyncExitStack() as children:
+
+        async def start_child(model: str) -> OcrSession:
+            child = ocr_session(model, data, pdf=kind == "pdf", load_limit=LOCAL_OCR_LOAD_SECONDS)
+            return await children.enter_async_context(child)
+
+        session = await start_child(local) if local is not None else None
         for start in range(0, len(needed), size):
             if stopped:
                 break
             await ctx.check_cancelled()
             await ctx.stage("ocr", current=start, total=len(needed))
             batch = needed[start : start + size]
-            if session is not None:
+            if session is not None and local is not None:
                 if earlier:
-                    batch = await take_earlier_locally(session, batch)
+                    try:
+                        batch = await take_earlier_locally(session, batch)
+                    except ParseError as exc:
+                        # The child crashed or a page ran out of time while being named: read
+                        # the rest as if there were no earlier reading, in a new child (this
+                        # one cannot be asked again), so the file is still read.
+                        log.warning("files_local_ocr_naming_failed", code=exc.code, model=local)
+                        earlier = {}
+                        await children.aclose()
+                        session = await start_child(local)
                 await read_locally(session, batch, start)
                 continue
             try:

@@ -50,6 +50,8 @@ class ValidationContext:
     # Dates and weeks of every term a meeting may land in (target, course items' `term_ids`,
     # existing courses' terms).
     terms: Mapping[str, TermDates] = field(default_factory=lambda: {})
+    # `course:<id>` refs of the session that name no course of the Program (deleted since).
+    missing_courses: frozenset[str] = frozenset()
 
 
 def _issue(code: str, **params: Any) -> dict[str, Any]:
@@ -129,9 +131,13 @@ def validate(
     }
 
 
-def _ref_missing(item: ImportsItem, by_id: dict[str, ImportsItem]) -> bool:
+def _ref_missing(item: ImportsItem, by_id: dict[str, ImportsItem], ctx: ValidationContext) -> bool:
     ref = item.data.get("course_ref")
-    if not isinstance(ref, str) or not ref.startswith("item:"):
+    if not isinstance(ref, str):
+        return False
+    if ref.startswith("course:"):
+        return ref.removeprefix("course:") in ctx.missing_courses
+    if not ref.startswith("item:"):
         return False
     return not _live(by_id.get(ref.removeprefix("item:")))
 
@@ -148,7 +154,7 @@ def _item_issues(
     if item.type == "course" and data.get("existing_course_id"):
         found.append(_issue("import.duplicate_course", course_id=data["existing_course_id"]))
     if item.type in ("meeting", "event", "assessment", "category", "task") and _ref_missing(
-        item, by_id
+        item, by_id, ctx
     ):
         found.append(_issue("import.course_ref_missing"))
     if item.type == "assessment":
