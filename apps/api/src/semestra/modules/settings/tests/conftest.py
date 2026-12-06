@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel, Field, model_validator
 
 from semestra.core.capability import registry as capabilities
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.settings import registry
 from semestra.modules.settings.registry import (
@@ -87,8 +87,8 @@ def demo_plugin_installed(app: FastAPI) -> Iterator[None]:
     del app
     previous = capabilities._plugin_gate  # pyright: ignore[reportPrivateUsage]
 
-    async def gate(ctx: Ctx) -> set[str]:
-        return (await ctx.call(previous) if previous else set()) | {"demo-timer"}
+    def gate(ctx: SyncCtx) -> set[str]:
+        return (previous(ctx) if previous else set()) | {"demo-timer"}
 
     capabilities.set_plugin_gate(gate)
     yield
