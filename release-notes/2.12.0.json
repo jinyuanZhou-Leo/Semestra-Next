@@ -1,0 +1,127 @@
+{
+  "version": "2.12.0",
+  "date": "2026-12-05",
+  "level": "minor",
+  "items": [
+    {
+      "kind": "improved",
+      "area": "tasks",
+      "en": "Self-hosted: manage lists from Apple Reminders.",
+      "zh": "自部署版支持在 Apple 提醒事项中管理列表。"
+    },
+    {
+      "kind": "improved",
+      "area": "ai",
+      "en": "AI usage details are kept for this month and the 12 full months before it.",
+      "zh": "AI 用量明细保留本月和之前的 12 个完整月。"
+    },
+    {
+      "kind": "fixed",
+      "area": "general",
+      "en": "Fixed screen readers not announcing the custom color button.",
+      "zh": "修复了读屏软件读不出自定义颜色按钮的问题。"
+    },
+    {
+      "kind": "fixed",
+      "area": "general",
+      "en": "Faster loading of pages and dialogs.",
+      "zh": "优化了页面和对话框的打开速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "general",
+      "en": "Smoother pages while files are processed.",
+      "zh": "优化了处理文件时的页面流畅度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "sem",
+      "en": "Faster Sem replies in conversations with long attached documents.",
+      "zh": "优化了附有长文档时 Sem 的回答速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "courses",
+      "en": "Faster deletion of programs and terms.",
+      "zh": "优化了删除 Program 和学期的速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "calendar",
+      "en": "Faster update checks for calendar subscriptions.",
+      "zh": "优化了日历订阅的更新检查速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "tasks",
+      "en": "Faster syncing with Apple Reminders.",
+      "zh": "优化了与 Apple 提醒事项的同步速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "files",
+      "en": "Faster uploads of several files at once.",
+      "zh": "优化了多个文件一起上传的速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "files",
+      "en": "Faster loading of the “Processing files” status.",
+      "zh": "优化了“处理文件”状态的加载速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "files",
+      "en": "Faster re-reading of updated course files, with less AI usage.",
+      "zh": "优化了课程文件更新后的重新读取速度，并减少 AI 用量。"
+    },
+    {
+      "kind": "fixed",
+      "area": "files",
+      "en": "Faster search for short words in course files.",
+      "zh": "优化了课程文件短关键词搜索速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "imports",
+      "en": "Faster imports and bulk adding.",
+      "zh": "优化了导入和批量添加的速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "imports",
+      "en": "Faster edits while reviewing an import.",
+      "zh": "优化了导入审核时修改条目的速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "canvas",
+      "en": "Faster Canvas sync and sync status.",
+      "zh": "优化了 Canvas 同步和同步状态的加载速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "settings",
+      "en": "Smoother settings search.",
+      "zh": "优化了设置搜索的加载。"
+    },
+    {
+      "kind": "fixed",
+      "area": "self-hosting",
+      "en": "Lower server CPU usage when idle.",
+      "zh": "优化了服务器空闲时的 CPU 占用。"
+    },
+    {
+      "kind": "fixed",
+      "area": "self-hosting",
+      "en": "Fixed a memory leak in Sem.",
+      "zh": "修复了 Sem 内存泄漏问题。"
+    },
+    {
+      "kind": "fixed",
+      "area": "self-hosting",
+      "en": "Lower disk usage of the database log.",
+      "zh": "优化了数据库日志的磁盘占用。"
+    }
+  ]
+}

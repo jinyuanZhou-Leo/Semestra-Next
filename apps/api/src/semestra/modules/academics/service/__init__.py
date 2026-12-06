@@ -71,6 +71,7 @@ from semestra.modules.academics.service.weeks import (
     calendar_info,
     term_breaks,
     term_week_of,
+    term_weeks,
     week_start,
     weeks_of,
 )
@@ -125,6 +126,7 @@ __all__ = [
     "term_usage",
     "term_usage_kinds",
     "term_week_of",
+    "term_weeks",
     "terms_by_id",
     "update_course",
     "update_program",

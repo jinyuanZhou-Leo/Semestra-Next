@@ -115,15 +115,16 @@ def make_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
 
 
 def import_all_models() -> None:
-    """Import every `models` module under `semestra.modules` (and the core job table) so
-    `Base.metadata` holds all tables: Alembic autogenerate, `alembic check` and metadata tests
-    rely on it. Module templates are skipped."""
+    """Import every `models` module under `semestra.modules` (and the core job and change-count
+    tables) so `Base.metadata` holds all tables: Alembic autogenerate, `alembic check` and
+    metadata tests rely on it. Module templates are skipped."""
     import importlib
     import pkgutil
 
     import semestra.modules
 
     importlib.import_module("semestra.core.jobs")
+    importlib.import_module("semestra.core.changes")
     for info in pkgutil.walk_packages(semestra.modules.__path__, "semestra.modules."):
         if info.name.endswith(".models") and "._template" not in info.name:
             importlib.import_module(info.name)

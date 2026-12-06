@@ -151,13 +151,15 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   const searchWanted = searchWords(deferredQuery).length > 0
   const paneKey = path.pending ? '' : `${level}:${scopeIdAt(level, path) ?? ''}`
   // Search reads the rendered text, so it waits for every section of the level to have its code
-  // and data (no time limit: a half-loaded result would match wrongly and then grow). The pane
-  // shows a spinner meanwhile; focusing the field starts the loading before the first letter.
+  // and data, but like a group switch for at most READY_TIMEOUT_MS: a section that reads an
+  // external service (models, Canvas courses) may take far longer, and its results are matched
+  // again when it fills in. The pane shows a spinner meanwhile; focusing the field starts the
+  // loading before the first letter.
   const allSections = groups.flatMap((group) => group.sections)
   const searchReady = useReadyValue(
     searchWanted && paneKey !== '' ? paneKey : undefined,
     undefined,
-    () => loadSections(allSections, scope, queryClient, modules),
+    () => sectionsReady(allSections, scope, queryClient, modules),
   )
   const searching = searchWanted && searchReady?.key === paneKey
   const searchLoading = searchWanted && !searching
