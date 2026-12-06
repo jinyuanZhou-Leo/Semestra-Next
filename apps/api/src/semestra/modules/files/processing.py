@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.core.jobs import CoreJob, JobOut, JobRef, job_cancel
@@ -230,12 +230,12 @@ def _files(ctx: SyncCtx, jobs: list[tuple[CoreJob, str]]) -> list[ProcessingFile
     return out
 
 
-async def cancel_all(ctx: Ctx) -> CancelledAll:
+def cancel_all(ctx: SyncCtx) -> CancelledAll:
     """Every running or queued file is stopped; each is left marked as not read
     (`files.cancelled`) and can be read again later."""
-    ids = await ctx.run(_cancellable)
+    ids = _cancellable(ctx)
     for job_id in ids:
-        await job_cancel(ctx, JobRef(job_id=job_id))
+        job_cancel(ctx, JobRef(job_id=job_id))
     return CancelledAll(cancelled=len(ids))
 
 
