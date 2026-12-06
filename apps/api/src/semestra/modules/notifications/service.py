@@ -59,7 +59,7 @@ CATEGORY: dict[str, str] = {
 
 
 async def settings_of(ctx: Ctx) -> NotificationsSettings:
-    resolved = await settings_service.get_values(ctx, "notifications", "account", None)
+    resolved = await ctx.run(settings_service.get_values, "notifications", "account", None)
     return NotificationsSettings.model_validate(resolved.values)
 
 

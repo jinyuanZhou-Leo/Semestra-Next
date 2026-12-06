@@ -9,7 +9,7 @@ from sqlalchemy import delete, or_, select
 
 from semestra.core.capability import registry
 from semestra.core.config import Settings
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.modules.auth.service import set_locale_cache
@@ -58,11 +58,11 @@ def _preferences_out(row: SettingsPreferences | None) -> Preferences:
     return Preferences.model_validate(row, from_attributes=True)
 
 
-async def get_preferences(ctx: Ctx) -> Preferences:
-    return _preferences_out(await ctx.db.get(SettingsPreferences, ctx.user_id))
+def get_preferences(ctx: SyncCtx) -> Preferences:
+    return _preferences_out(ctx.db.get(SettingsPreferences, ctx.user_id))
 
 
-async def update_preferences(ctx: Ctx, inp: PreferencesUpdateInput) -> Preferences:
+def update_preferences(ctx: SyncCtx, inp: PreferencesUpdateInput) -> Preferences:
     sent = inp.model_fields_set
     bad = sorted(f for f in sent if getattr(inp, f) is None and f not in _NULLABLE_PREFERENCES)
     if bad:
@@ -71,7 +71,7 @@ async def update_preferences(ctx: Ctx, inp: PreferencesUpdateInput) -> Preferenc
             422,
             errors=[{"loc": [f], "code": "none_not_allowed"} for f in bad],
         )
-    row = await ctx.db.get(SettingsPreferences, ctx.user_id)
+    row = ctx.db.get(SettingsPreferences, ctx.user_id)
     current = _preferences_out(row)
     changed = sorted(f for f in sent if getattr(current, f) != getattr(inp, f))
     if not changed:
@@ -84,7 +84,7 @@ async def update_preferences(ctx: Ctx, inp: PreferencesUpdateInput) -> Preferenc
     row.updated_at = ctx.now
     if "locale" in changed:
         set_locale_cache(ctx, row.locale)
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(ctx, "settings.preferences.updated", {"fields": changed})
     return _preferences_out(row)
 
@@ -112,15 +112,15 @@ def _layers(definition: SettingsDef, chain: ScopeChain) -> list[tuple[ScopeType,
     ]
 
 
-async def _layer_rows_many(
-    ctx: Ctx, definition: SettingsDef, chains: Sequence[ScopeChain]
+def _layer_rows_many(
+    ctx: SyncCtx, definition: SettingsDef, chains: Sequence[ScopeChain]
 ) -> list[list[tuple[ScopeType, SettingsValue | None]]]:
     """For each chain, the rows of its levels, lowest priority first: one read for all."""
     layers = [_layers(definition, chain) for chain in chains]
     wanted = {pair for chain_layers in layers for pair in chain_layers}
     rows = (
         (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(SettingsValue).where(
                     SettingsValue.user_id == ctx.user_id,
                     SettingsValue.namespace == definition.namespace,
@@ -141,11 +141,11 @@ async def _layer_rows_many(
     return [[(level, by_scope.get((level, sid))) for level, sid in ls] for ls in layers]
 
 
-async def _layer_rows(
-    ctx: Ctx, definition: SettingsDef, chain: ScopeChain
+def _layer_rows(
+    ctx: SyncCtx, definition: SettingsDef, chain: ScopeChain
 ) -> list[tuple[ScopeType, SettingsValue | None]]:
     """Rows of the levels that apply to the chain, lowest priority first."""
-    return (await _layer_rows_many(ctx, definition, [chain]))[0]
+    return (_layer_rows_many(ctx, definition, [chain]))[0]
 
 
 def _effective(
@@ -209,47 +209,45 @@ def _resolved_from(
     )
 
 
-async def _resolved(
-    ctx: Ctx,
+def _resolved(
+    ctx: SyncCtx,
     definition: SettingsDef,
     chain: ScopeChain,
     scope_type: ScopeType,
     scope_id: str | None,
 ) -> ResolvedSettings:
-    return _resolved_from(
-        definition, await _layer_rows(ctx, definition, chain), scope_type, scope_id
-    )
+    return _resolved_from(definition, _layer_rows(ctx, definition, chain), scope_type, scope_id)
 
 
-async def get_values(
-    ctx: Ctx, namespace: str, scope_type: ScopeType, scope_id: str | None
+def get_values(
+    ctx: SyncCtx, namespace: str, scope_type: ScopeType, scope_id: str | None
 ) -> ResolvedSettings:
     definition = settings_registry.get(namespace)
-    await ctx.run(registry.require_plugin, definition.plugin_id)
-    chain = await resolve_scope(ctx, scope_type, scope_id)
-    return await _resolved(ctx, definition, chain, scope_type, scope_id)
+    registry.require_plugin(ctx, definition.plugin_id)
+    chain = resolve_scope(ctx, scope_type, scope_id)
+    return _resolved(ctx, definition, chain, scope_type, scope_id)
 
 
-async def get_values_many(
-    ctx: Ctx, namespace: str, scope_type: ScopeType, scope_ids: Sequence[str]
+def get_values_many(
+    ctx: SyncCtx, namespace: str, scope_type: ScopeType, scope_ids: Sequence[str]
 ) -> dict[str, ResolvedSettings]:
     """`get_values` for several scopes of one type (the LMS status of every linked course), by
     id in the order given, in a fixed number of reads however many there are."""
     definition = settings_registry.get(namespace)
-    await ctx.run(registry.require_plugin, definition.plugin_id)
-    chains = await resolve_scopes(ctx, scope_type, scope_ids)
+    registry.require_plugin(ctx, definition.plugin_id)
+    chains = resolve_scopes(ctx, scope_type, scope_ids)
     ids = list(dict.fromkeys(scope_ids))  # in the order asked, once each
-    layers = await _layer_rows_many(ctx, definition, [chains[i] for i in ids])
+    layers = _layer_rows_many(ctx, definition, [chains[i] for i in ids])
     return {
         i: _resolved_from(definition, rows, scope_type, i)
         for i, rows in zip(ids, layers, strict=True)
     }
 
 
-async def _own_row(
-    ctx: Ctx, namespace: str, scope_type: ScopeType, stored_scope_id: str
+def _own_row(
+    ctx: SyncCtx, namespace: str, scope_type: ScopeType, stored_scope_id: str
 ) -> SettingsValue | None:
-    return await ctx.db.scalar(
+    return ctx.db.scalar(
         select(SettingsValue).where(
             SettingsValue.user_id == ctx.user_id,
             SettingsValue.namespace == namespace,
@@ -259,17 +257,17 @@ async def _own_row(
     )
 
 
-async def update_values(
-    ctx: Ctx,
+def update_values(
+    ctx: SyncCtx,
     namespace: str,
     scope_type: ScopeType,
     scope_id: str | None,
     values: dict[str, JsonValue],
 ) -> ResolvedSettings:
     definition = settings_registry.get(namespace)
-    await ctx.run(registry.require_plugin, definition.plugin_id)
+    registry.require_plugin(ctx, definition.plugin_id)
     _check_level(definition, scope_type)
-    chain = await resolve_scope(ctx, scope_type, scope_id)
+    chain = resolve_scope(ctx, scope_type, scope_id)
     unknown = sorted(set(values) - set(definition.schema.model_fields))
     if unknown:
         raise AppError(
@@ -279,7 +277,7 @@ async def update_values(
         )
     # Validate the result the user would end up with (what they inherit plus this change), so a
     # rule across fields, such as start before end, sees the inherited values and not defaults.
-    effective, _ = _effective(definition, await _layer_rows(ctx, definition, chain))
+    effective, _ = _effective(definition, _layer_rows(ctx, definition, chain))
     try:
         validated = definition.schema.model_validate({**effective, **values})
     except ValidationError as exc:
@@ -289,7 +287,7 @@ async def update_values(
     clean = validated.model_dump(mode="json", include=set(values))
     changed = sorted(key for key, value in clean.items() if effective.get(key) != value)
     stored_id = _scope_id_for_storage(scope_type, chain.id_for(scope_type))
-    row = await _own_row(ctx, namespace, scope_type, stored_id)
+    row = _own_row(ctx, namespace, scope_type, stored_id)
     if row is None:
         ctx.db.add(
             SettingsValue(
@@ -302,37 +300,37 @@ async def update_values(
         )
     else:
         row.data = {**row.data, **clean}
-    await ctx.db.flush()
-    await _publish_values_updated(ctx, namespace, scope_type, stored_id, changed)
-    return await _resolved(ctx, definition, chain, scope_type, scope_id)
+    ctx.db.flush()
+    _publish_values_updated(ctx, namespace, scope_type, stored_id, changed)
+    return _resolved(ctx, definition, chain, scope_type, scope_id)
 
 
-async def reset_value(
-    ctx: Ctx, namespace: str, key: str, scope_type: ScopeType, scope_id: str | None
+def reset_value(
+    ctx: SyncCtx, namespace: str, key: str, scope_type: ScopeType, scope_id: str | None
 ) -> ResolvedSettings:
     definition = settings_registry.get(namespace)
-    await ctx.run(registry.require_plugin, definition.plugin_id)
+    registry.require_plugin(ctx, definition.plugin_id)
     _check_level(definition, scope_type)
     if key not in definition.schema.model_fields:
         raise AppError(
             "settings.invalid_value", 422, errors=[{"loc": [key], "code": "extra_forbidden"}]
         )
-    chain = await resolve_scope(ctx, scope_type, scope_id)
+    chain = resolve_scope(ctx, scope_type, scope_id)
     stored_id = _scope_id_for_storage(scope_type, chain.id_for(scope_type))
-    row = await _own_row(ctx, namespace, scope_type, stored_id)
+    row = _own_row(ctx, namespace, scope_type, stored_id)
     if row is not None and key in row.data:
         remaining = {k: v for k, v in row.data.items() if k != key}
         if remaining:
             row.data = remaining
         else:
-            await ctx.db.delete(row)
-        await ctx.db.flush()
-        await _publish_values_updated(ctx, namespace, scope_type, stored_id, [key])
-    return await _resolved(ctx, definition, chain, scope_type, scope_id)
+            ctx.db.delete(row)
+        ctx.db.flush()
+        _publish_values_updated(ctx, namespace, scope_type, stored_id, [key])
+    return _resolved(ctx, definition, chain, scope_type, scope_id)
 
 
-async def _publish_values_updated(
-    ctx: Ctx, namespace: str, scope_type: ScopeType, stored_id: str, changed: list[str]
+def _publish_values_updated(
+    ctx: SyncCtx, namespace: str, scope_type: ScopeType, stored_id: str, changed: list[str]
 ) -> None:
     """`changed`: the keys whose effective value at this scope changed (or was reset).
     Subscribers that must change with the settings (or stop the change) run in this
@@ -342,7 +340,7 @@ async def _publish_values_updated(
         "scope": {"type": scope_type, "id": stored_id or None},
         "changed": changed,
     }
-    await ctx.run(events.publish_in_transaction, "settings.values.updated", data)
+    events.publish_in_transaction(ctx, "settings.values.updated", data)
     events.publish(
         ctx,
         "settings.values.updated",
@@ -350,7 +348,7 @@ async def _publish_values_updated(
     )
 
 
-async def check_update(ctx: Ctx, inp: ValuesUpdateInput) -> None:
+def check_update(ctx: SyncCtx, inp: ValuesUpdateInput) -> None:
     """Sem and MCP clients (tokens on REST routes too) cannot change namespaces registered with
     `agent_writable=False`."""
     if ctx.delegated and not settings_registry.get(inp.namespace).agent_writable:
@@ -375,11 +373,11 @@ def list_schemas(settings: Settings) -> SettingsSchemaList:
 # --- cleanup (event subscribers and tests) ---------------------------------------------------
 
 
-async def purge_scope(
-    ctx: Ctx, user_id: str, scope_type: ScopeType, scope_ids: Sequence[str]
+def purge_scope(
+    ctx: SyncCtx, user_id: str, scope_type: ScopeType, scope_ids: Sequence[str]
 ) -> None:
     """Remove every value stored for scopes that no longer exist."""
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(SettingsValue).where(
             SettingsValue.user_id == user_id,
             SettingsValue.scope_type == scope_type,
@@ -388,10 +386,10 @@ async def purge_scope(
     )
 
 
-async def purge_plugin(ctx: Ctx, user_id: str, plugin_id: str) -> None:
+def purge_plugin(ctx: SyncCtx, user_id: str, plugin_id: str) -> None:
     """Remove the configuration of an uninstalled plugin (`plugins.purge`)."""
     namespace = f"plugin.{plugin_id}"
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(SettingsValue).where(
             SettingsValue.user_id == user_id,
             or_(
@@ -402,18 +400,18 @@ async def purge_plugin(ctx: Ctx, user_id: str, plugin_id: str) -> None:
     )
 
 
-async def forget_ui_state(ctx: Ctx, user_id: str, keys: Sequence[str]) -> None:
+def forget_ui_state(ctx: SyncCtx, user_id: str, keys: Sequence[str]) -> None:
     """Remove these remembered UI state keys (what was kept for files that are gone, say)."""
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(SettingsUiState).where(
             SettingsUiState.user_id == user_id, SettingsUiState.key.in_(keys)
         )
     )
 
 
-async def purge_ui_state(ctx: Ctx, user_id: str, prefix: str) -> None:
+def purge_ui_state(ctx: SyncCtx, user_id: str, prefix: str) -> None:
     """Remove the remembered UI state under `prefix` (a plugin's timers, say) with its data."""
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(SettingsUiState).where(
             SettingsUiState.user_id == user_id,
             SettingsUiState.key.startswith(prefix, autoescape=True),
@@ -421,8 +419,8 @@ async def purge_ui_state(ctx: Ctx, user_id: str, prefix: str) -> None:
     )
 
 
-async def forget_active_program(ctx: Ctx, user_id: str, program_id: str) -> None:
-    row = await ctx.db.get(SettingsPreferences, user_id)
+def forget_active_program(ctx: SyncCtx, user_id: str, program_id: str) -> None:
+    row = ctx.db.get(SettingsPreferences, user_id)
     if row is not None and row.active_program_id == program_id:
         row.active_program_id = None
         row.updated_at = ctx.now
@@ -431,26 +429,26 @@ async def forget_active_program(ctx: Ctx, user_id: str, program_id: str) -> None
 # --- UI state -------------------------------------------------------------------------------
 
 
-async def get_ui_state(ctx: Ctx, keys: list[str], prefixes: list[str]) -> UiStateItems:
+def get_ui_state(ctx: SyncCtx, keys: list[str], prefixes: list[str]) -> UiStateItems:
     if not keys and not prefixes:
         return UiStateItems(items={})
     conditions = [SettingsUiState.key.in_(keys)] if keys else []
     conditions += [SettingsUiState.key.startswith(p, autoescape=True) for p in prefixes]
     rows = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(SettingsUiState).where(SettingsUiState.user_id == ctx.user_id, or_(*conditions))
         )
     ).all()
     return UiStateItems(items={r.key: r.value for r in rows})
 
 
-async def set_ui_state(ctx: Ctx, key: str, value: JsonValue) -> None:
+def set_ui_state(ctx: SyncCtx, key: str, value: JsonValue) -> None:
     if len(json.dumps(value, separators=(",", ":")).encode()) > UI_STATE_VALUE_MAX_BYTES:
         raise AppError("settings.ui_state_too_large", 413, key=key)
-    row = await ctx.db.get(SettingsUiState, (ctx.user_id, key))
+    row = ctx.db.get(SettingsUiState, (ctx.user_id, key))
     if row is None:
         ctx.db.add(SettingsUiState(user_id=ctx.user_id, key=key, value=value))
     else:
         row.value = value
         row.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()

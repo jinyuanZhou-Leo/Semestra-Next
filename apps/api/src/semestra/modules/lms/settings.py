@@ -56,7 +56,7 @@ def offered(settings: Settings, schema: dict[str, Any]) -> dict[str, Any]:
 
 
 async def account(ctx: Ctx) -> LmsSettings:
-    resolved = await settings_service.get_values(ctx, "lms", "account", None)
+    resolved = await ctx.run(settings_service.get_values, "lms", "account", None)
     return LmsSettings.model_validate(resolved.values)
 
 
@@ -118,11 +118,13 @@ class MaterialSettings(BaseModel):
 
 
 async def materials(ctx: Ctx, course_id: str) -> MaterialSettings:
-    resolved = await settings_service.get_values(ctx, "lms.materials", "course", course_id)
+    resolved = await ctx.run(settings_service.get_values, "lms.materials", "course", course_id)
     return MaterialSettings.model_validate(resolved.values)
 
 
 async def materials_of(ctx: Ctx, course_ids: Sequence[str]) -> dict[str, MaterialSettings]:
     """`materials` of several courses, read together."""
-    resolved = await settings_service.get_values_many(ctx, "lms.materials", "course", course_ids)
+    resolved = await ctx.run(
+        settings_service.get_values_many, "lms.materials", "course", course_ids
+    )
     return {cid: MaterialSettings.model_validate(r.values) for cid, r in resolved.items()}

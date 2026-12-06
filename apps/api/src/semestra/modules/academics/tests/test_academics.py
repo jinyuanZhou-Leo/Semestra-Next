@@ -499,25 +499,27 @@ async def test_scope_resolver_for_settings(api: Api, app: FastAPI):
     single = await api.course(program["id"], [fall["id"]])
     user_id = (await api.call("GET", "/account/me"))["id"]
     async with system_ctx(app.state, user_id) as ctx:
-        assert await resolve_scope(ctx, "program", program["id"]) == ScopeChain(program["id"])
-        assert await resolve_scope(ctx, "term", fall["id"]) == ScopeChain(program["id"], fall["id"])
+        assert await ctx.run(resolve_scope, "program", program["id"]) == ScopeChain(program["id"])
+        assert await ctx.run(resolve_scope, "term", fall["id"]) == ScopeChain(
+            program["id"], fall["id"]
+        )
         # The clock is in January: the year-long course is in its winter term.
-        assert await resolve_scope(ctx, "course", year["id"]) == ScopeChain(
+        assert await ctx.run(resolve_scope, "course", year["id"]) == ScopeChain(
             program["id"], winter["id"], year["id"]
         )
-        assert await resolve_scope(ctx, "course", single["id"]) == ScopeChain(
+        assert await ctx.run(resolve_scope, "course", single["id"]) == ScopeChain(
             program["id"], fall["id"], single["id"]
         )
-        assert await resolve_scopes(ctx, "course", [year["id"], single["id"]]) == {
+        assert await ctx.run(resolve_scopes, "course", [year["id"], single["id"]]) == {
             year["id"]: ScopeChain(program["id"], winter["id"], year["id"]),
             single["id"]: ScopeChain(program["id"], fall["id"], single["id"]),
         }
         with pytest.raises(AppError):
-            await resolve_scope(ctx, "course", "missing")
+            await ctx.run(resolve_scope, "course", "missing")
     async with system_ctx(app.state, None) as anonymous:
         anonymous.user = (await make_other(app)).user
         with pytest.raises(AppError):
-            await resolve_scope(anonymous, "program", program["id"])
+            await anonymous.run(resolve_scope, "program", program["id"])
 
 
 async def make_other(app: FastAPI) -> Ctx:

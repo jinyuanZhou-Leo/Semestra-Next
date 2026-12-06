@@ -251,7 +251,7 @@ async def _message(ctx: Ctx, row: NotificationsReminder) -> service.Message | No
     if program is None:
         return None
     zone = ZoneInfo(program.timezone)
-    prefs = await settings_service.get_preferences(ctx)
+    prefs = await ctx.run(settings_service.get_preferences)
     locale = ctx.user.locale if ctx.user and ctx.user.locale else ctx.locale
     if row.kind == "digest":
         return await digest.message(ctx, program, locale, prefs.time_format)

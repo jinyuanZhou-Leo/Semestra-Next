@@ -17,9 +17,10 @@ USERS: dict[str, int] = {
     "core/capability.py": 1,  # require_plugin: the plugin gate is still async
     "core/events.py": 1,  # publish_in_transaction: in-transaction subscribers still async
     "modules/imports/service/committing.py": 2,
-    "modules/layouts/service.py": 7,
+    "modules/layouts/service.py": 6,
     "modules/lms/announcement_changes.py": 1,
     "modules/lms/sync.py": 1,
+    "modules/settings/registry.py": 2,
 }
 
 # A call through the module, a name imported from it, the async savepoint, or a session's

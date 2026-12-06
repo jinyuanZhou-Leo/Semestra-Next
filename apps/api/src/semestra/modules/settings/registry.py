@@ -12,8 +12,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from semestra.core import bridge
 from semestra.core.config import Settings
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 
 # Narrows a namespace's JSON schema to what this server offers (choices the deployment does not
@@ -128,11 +129,14 @@ class ScopeChain:
 # exist or belongs to someone else. For a course, M02 returns its Program and its current term (a
 # year-long course: the term containing today); a course without a current term has
 # `term_id=None`.
-ScopeResolver = Callable[[Ctx, ScopeType, Sequence[str]], Awaitable[dict[str, ScopeChain]]]
+ScopeResolver = (
+    Callable[[Ctx, ScopeType, Sequence[str]], Awaitable[dict[str, ScopeChain]]]
+    | Callable[[SyncCtx, ScopeType, Sequence[str]], dict[str, ScopeChain]]
+)
 
 
-async def _unavailable(
-    ctx: Ctx, scope_type: ScopeType, scope_ids: Sequence[str]
+def _unavailable(
+    ctx: SyncCtx, scope_type: ScopeType, scope_ids: Sequence[str]
 ) -> dict[str, ScopeChain]:
     # Until M02 registers the real resolver nothing can vouch that a scope belongs to the user.
     raise AppError("common.not_found", 404)
@@ -146,18 +150,20 @@ def set_scope_resolver(resolver: ScopeResolver) -> None:
     _resolver = resolver
 
 
-async def resolve_scope(ctx: Ctx, scope_type: ScopeType, scope_id: str | None) -> ScopeChain:
+def resolve_scope(ctx: SyncCtx, scope_type: ScopeType, scope_id: str | None) -> ScopeChain:
     if scope_type == "account":
         return ScopeChain()
     if not scope_id:
         raise AppError("common.validation", 422, errors=[{"loc": ["scope_id"], "code": "missing"}])
-    return (await _resolver(ctx, scope_type, [scope_id]))[scope_id]
+    return bridge.call_sync(ctx, _resolver, scope_type, [scope_id])[scope_id]
 
 
-async def resolve_scopes(
-    ctx: Ctx, scope_type: ScopeType, scope_ids: Sequence[str]
+def resolve_scopes(
+    ctx: SyncCtx, scope_type: ScopeType, scope_ids: Sequence[str]
 ) -> dict[str, ScopeChain]:
     """`resolve_scope` for several scopes of one type, read together."""
     if scope_type == "account":
         return dict.fromkeys(scope_ids, ScopeChain())
-    return await _resolver(ctx, scope_type, list(dict.fromkeys(scope_ids))) if scope_ids else {}
+    if not scope_ids:
+        return {}
+    return bridge.call_sync(ctx, _resolver, scope_type, list(dict.fromkeys(scope_ids)))

@@ -10,4 +10,4 @@ async def on_plugin_purged(ctx: Ctx, event: Event) -> None:
     if event.user_id and event.data.get("plugin_id") == PLUGIN_ID:
         await service.purge(ctx, event.user_id)
         # Timer state lives in UI preferences (`pomodoro.<instanceId>`, `pomodoro.active`).
-        await settings.purge_ui_state(ctx, event.user_id, "pomodoro.")
+        await ctx.run(settings.purge_ui_state, event.user_id, "pomodoro.")
