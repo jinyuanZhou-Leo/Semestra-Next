@@ -1942,3 +1942,124 @@ async def test_a_failing_item_does_not_take_the_category_its_batch_made(app: Fas
         ("Quiz 2", None),
     ]
     assert (done["created"], done["failed"]) == (3, 1)
+
+
+async def test_a_course_ref_names_a_course_of_the_import_program(app: FastAPI, api: Api):
+    # The review checks an item against its Program's courses and terms, and the commit writes it
+    # there: a course of another Program is refused when added or edited.
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    mine = await api.course(program_id, term_id)
+    other_program = await api.program()
+    elsewhere = await api.course(other_program, await api.term(other_program), code="PHY131H1")
+    me = await api.call("GET", "/account/me")
+    async with system_ctx(app.state, me["id"]) as ctx:
+        ctx.actor = "agent"
+        session = await registry.invoke(
+            ctx,
+            "imports.session.create",
+            {"program_id": program_id, "source_kind": "agent",
+             "target": {"kind": "term", "term_id": term_id}},
+            "agent",
+        )  # fmt: skip
+        assert isinstance(session, dict)
+
+        def quiz(course: dict[str, Any]) -> dict[str, Any]:
+            return {"type": "assessment",
+                    "data": {"course_ref": f"course:{course['id']}", "title": "Quiz"}}  # fmt: skip
+
+        with pytest.raises(AppError) as err:
+            await registry.invoke(
+                ctx,
+                "imports.item.add_many",
+                {"session_id": session["id"], "items": [quiz(mine), quiz(elsewhere)]},
+                "agent",
+            )
+        assert err.value.code == "import.course_ref_missing"
+        added = await registry.invoke(
+            ctx, "imports.item.add_many", {"session_id": session["id"], "items": [quiz(mine)]},
+            "agent",
+        )  # fmt: skip
+        await ctx.db.commit()
+    assert isinstance(added, dict)
+    item = added["items"][0]
+    refused = await api.call(
+        "PATCH",
+        f"/imports/{session['id']}/items/{item['id']}",
+        422,
+        json={"data": {"course_ref": f"course:{elsewhere['id']}"}},
+    )
+    assert refused["error"]["code"] == "import.course_ref_missing"
+
+
+async def test_a_deleted_course_is_an_item_problem_not_a_blocked_edit(app: FastAPI, api: Api):
+    # The course an item points at is deleted while the import is open: the item shows the same
+    # `import.course_ref_missing` problem as any unresolved ref, the user can still edit it
+    # (pick another course) or reject it; only a ref outside the Program is refused.
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    gone = await api.course(program_id, term_id)
+    kept = await api.course(program_id, term_id, code="PHY131H1")
+    other_program = await api.program()
+    elsewhere = await api.course(other_program, await api.term(other_program), code="CHM135H1")
+    me = await api.call("GET", "/account/me")
+    async with system_ctx(app.state, me["id"]) as ctx:
+        ctx.actor = "agent"
+        session = await registry.invoke(
+            ctx,
+            "imports.session.create",
+            {"program_id": program_id, "source_kind": "agent",
+             "target": {"kind": "term", "term_id": term_id}},
+            "agent",
+        )  # fmt: skip
+        assert isinstance(session, dict)
+        added = await registry.invoke(
+            ctx,
+            "imports.item.add_many",
+            {"session_id": session["id"], "items": [
+                {"type": "assessment",
+                 "data": {"course_ref": f"course:{gone['id']}", "title": "Quiz"}}]},
+            "agent",
+        )  # fmt: skip
+        await ctx.db.commit()
+    assert isinstance(added, dict)
+    item = added["items"][0]
+    await api.call("DELETE", f"/courses/{gone['id']}")
+    path = f"/imports/{session['id']}/items/{item['id']}"
+    renamed = await api.call("PATCH", path, json={"data": {"title": "Quiz 1"}})
+    edited = next(i for i in renamed["items"] if i["id"] == item["id"])
+    assert edited["data"]["title"] == "Quiz 1"
+    assert "import.course_ref_missing" in [p["code"] for p in edited["issues"]]
+    refused = await api.call(
+        "PATCH", path, 422, json={"data": {"course_ref": f"course:{elsewhere['id']}"}}
+    )
+    assert refused["error"]["code"] == "import.course_ref_missing"
+    fixed = await api.call("PATCH", path, json={"data": {"course_ref": f"course:{kept['id']}"}})
+    repaired = next(i for i in fixed["items"] if i["id"] == item["id"])
+    assert "import.course_ref_missing" not in [p["code"] for p in repaired["issues"]]
+
+
+async def test_the_add_card_refuses_what_adding_refuses(app: FastAPI, api: Api):
+    from semestra.modules.agent.display import make_preview
+
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    other_program = await api.program()
+    elsewhere = await api.course(other_program, await api.term(other_program), code="CHM135H1")
+    me = await api.call("GET", "/account/me")
+    async with system_ctx(app.state, me["id"]) as ctx:
+        ctx.actor = "agent"
+        session = await registry.invoke(
+            ctx,
+            "imports.session.create",
+            {"program_id": program_id, "source_kind": "agent",
+             "target": {"kind": "term", "term_id": term_id}},
+            "agent",
+        )  # fmt: skip
+        assert isinstance(session, dict)
+        for ref in (f"course:{elsewhere['id']}", "item:nope"):
+            args = {"session_id": session["id"], "items": [
+                {"type": "assessment", "data": {"course_ref": ref, "title": "Quiz"}}]}  # fmt: skip
+            with pytest.raises(AppError) as err:
+                await make_preview(ctx, registry.get("imports.item.add_many"), args)
+            assert err.value.code == "import.course_ref_missing"
