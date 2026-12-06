@@ -17,7 +17,10 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from icalendar import Calendar
 
+import semestra
 from semestra.core.jobs import run_periodic
+from semestra.modules.caldav import store as caldav_store
+from semestra.modules.caldav import vtodo as caldav_vtodo
 from semestra.modules.caldav.store import course_for_title
 from semestra.modules.caldav.vtodo import OWNED, TaskState, render
 from semestra.testing import TEST_ORIGIN, Clock, MakeUser, UserHandle
@@ -791,9 +794,9 @@ def test_text_kept_before_location_was_owned_takes_the_task_location():
 async def test_every_owned_property_moves_the_etag(
     app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None
 ):
-    """ETags are hashed from what the text is made of, not from the text (M05 §11): every change
-    to a property Semestra writes must still reach the device as a new ETag, for the member and
-    for its list's ctag."""
+    """ETags are remembered by what the text is made of (M05 §11): every change to a property
+    Semestra writes must still reach the device as a new ETag, for the member and for its list's
+    ctag."""
     s = await setup(client)
     pid = s["program"]
     task = await call(
@@ -837,6 +840,81 @@ async def test_every_owned_property_moves_the_etag(
         assert after[0] != before[0], prop
         assert after[2] != before[2], prop
         before = after
+
+
+async def _release(
+    monkeypatch: pytest.MonkeyPatch, version: str, render: Callable[..., bytes] | None = None
+) -> None:
+    """Start the next release: another version, maybe another way of writing VTODOs, and a new
+    process (nothing remembered from the old one)."""
+    monkeypatch.setattr(semestra, "__version__", version)
+    monkeypatch.setattr(caldav_store, "_ETAGS", {})
+    if render is not None:
+        monkeypatch.setattr(caldav_vtodo, "render", render)
+
+
+async def _one_task(app: FastAPI, client: AsyncClient) -> tuple[Device, str, bytes]:
+    s = await setup(client)
+    pid = s["program"]
+    task = await call(
+        client,
+        "POST",
+        f"/programs/{pid}/tasks",
+        json={"title": "Lab report", "due_date": "2026-01-20"},
+    )
+    device = await connect(app, client, pid)
+    href = f"{(await device.lists())['Inbox']['href']}{task['id']}.ics"
+    edit = vtodo(task["id"], "Lab report v2", "DUE;VALUE=DATE:20260120")
+    return device, href, edit
+
+
+async def test_a_release_that_writes_the_same_text_keeps_etags(
+    app: FastAPI,
+    client: AsyncClient,
+    user: UserHandle,
+    caldav_on: None,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The ETag changes only when the text the device gets does (M05 §11): after a release
+    that writes VTODOs the same way, an edit the device made against the old ETag still saves."""
+    device, href, edit = await _one_task(app, client)
+    before = await device.request("GET", href)
+    ctag = (await device.lists())["Inbox"]["ctag"]
+
+    await _release(monkeypatch, "99.0.0")
+    after = await device.request("GET", href)
+    assert after.content == before.content
+    assert after.headers["etag"] == before.headers["etag"]
+    assert (await device.lists())["Inbox"]["ctag"] == ctag
+    r = await device.request("PUT", href, edit, **{"If-Match": before.headers["etag"]})
+    assert r.status_code == 204, r.text
+
+
+async def test_a_release_that_writes_other_text_moves_etags(
+    app: FastAPI,
+    client: AsyncClient,
+    user: UserHandle,
+    caldav_on: None,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A release that writes VTODOs differently gives new ETags and ctags, so devices read the
+    new text, and an edit made against the old text is refused for the device to read it first."""
+    device, href, edit = await _one_task(app, client)
+    before = await device.request("GET", href)
+    ctag = (await device.lists())["Inbox"]["ctag"]
+
+    old = caldav_vtodo.render
+
+    def render(*args: Any) -> bytes:
+        return old(*args).replace(b"\r\nSUMMARY:", b"\r\nX-NEW:1\r\nSUMMARY:")
+
+    await _release(monkeypatch, "99.0.0", render)
+    after = await device.request("GET", href)
+    assert after.content != before.content
+    assert after.headers["etag"] != before.headers["etag"]
+    assert (await device.lists())["Inbox"]["ctag"] != ctag
+    r = await device.request("PUT", href, edit, **{"If-Match": before.headers["etag"]})
+    assert r.status_code == 412
 
 
 A = "{http://apple.com/ns/ical/}"
@@ -1006,3 +1084,50 @@ async def test_lists_made_and_changed_on_the_device(
     assert list(await task_lists(client, pid)) == ["Chores"]
     assert "Milk" not in await tasks(client, pid)
     assert list(await other.lists()) == ["Inbox", "Chores"]
+
+
+async def test_removing_a_list_on_the_device_keeps_what_the_device_never_showed(
+    app: FastAPI,
+    client: AsyncClient,
+    user: UserHandle,
+    login_as: LoginAs,
+    clock: Clock,
+    caldav_on: None,
+):
+    """A device deletes the to-dos it showed; the list's others (another term's, finished more
+    than 30 days ago) move to the inbox, as when the list is deleted in the app (M05 §11)."""
+    s = await setup(client)
+    pid = s["program"]
+    fall = await call(
+        client,
+        "POST",
+        f"/programs/{pid}/terms",
+        json={"name": "Fall 2025", "start_date": "2025-09-02", "end_date": "2025-12-20"},
+    )
+    old_course = await call(
+        client,
+        "POST",
+        f"/programs/{pid}/courses",
+        json={"title": "Calculus", "code": "MAT186H1", "term_ids": [fall["term"]["id"]]},
+    )
+    errands = {"list_id": s["errands"]}
+    await call(
+        client,
+        "POST",
+        f"/programs/{pid}/tasks",
+        json={"title": "Last term", "course_id": old_course["id"], **errands},
+    )
+    done = await call(client, "POST", f"/programs/{pid}/tasks", json={"title": "Done", **errands})
+    await call(client, "POST", f"/tasks/{done['id']}:complete", json={"completed": True})
+    await call(client, "POST", f"/programs/{pid}/tasks", json={"title": "Visible", **errands})
+    clock.advance(days=31)
+    await login_as(client, user)
+    device = await connect(app, client, pid)
+    href = (await device.lists())["Errands"]["href"]
+    assert set(await device.todos(href)) == {"Visible"}
+
+    assert (await device.request("DELETE", href)).status_code == 204
+    assert "Errands" not in await task_lists(client, pid)
+    left = await tasks(client, pid)
+    assert set(left) == {"Last term", "Done"}
+    assert {t["list_id"] for t in left.values()} == {None}

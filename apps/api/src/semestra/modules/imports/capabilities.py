@@ -34,8 +34,8 @@ agent_hints(
         "import.session_not_ready": "Extraction is still running or failed; wait or start again.",
         "import.session_changed": "The review changed while committing; nothing was written. "
         "Commit again.",
-        "import.course_ref_missing": "An item points at a course that is not in this import; fix "
-        "course_ref.",
+        "import.course_ref_missing": "An item points at a course that is not in this import or "
+        "this import's Program; fix course_ref.",
         "import.term_unresolved": "Could not tell which term this belongs to; give a term or a "
         "first_date.",
         "import.target_unavailable": "The module that would store this is not available; leave "
