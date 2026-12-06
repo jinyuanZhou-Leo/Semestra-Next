@@ -11,11 +11,14 @@ SQL run on the event loop fails the test: database code runs in a thread (`Ctx.r
 A test sets up or checks rows itself with `direct_session(app)`, the one exception. So does
 waiting on the network while a ctx up the call stack holds a database connection
 (`network_wait`).
+
+`--shard K/N` runs the K-th of N parts of the collected tests (CI spreads them over N jobs).
 """
 
 import asyncio
 import shutil
 import sys
+import zlib
 from collections.abc import AsyncIterator, Awaitable, Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -88,6 +91,29 @@ class FakeGoogle:
         if id_token not in self.tokens:
             raise AppError("auth.google_invalid_token", 401)
         return self.tokens[id_token]
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--shard",
+        default="1/1",
+        help="K/N: run only the K-th of N parts of the tests (CI runs the parts in parallel jobs)",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Keeps the tests of this `--shard`. A test's part comes from a hash of its id, so every
+    xdist worker and every job agrees on it without sharing anything; with thousands of tests the
+    parts come out about the same size, and a parametrized matrix is spread over all of them."""
+    k, _, n = str(config.getoption("shard")).partition("/")
+    shard, shards = int(k), int(n)
+    if not 1 <= shard <= shards:
+        raise pytest.UsageError(f"--shard {k}/{n}: K must be between 1 and N")
+    if shards == 1:
+        return
+    mine = [zlib.crc32(i.nodeid.encode()) % shards == shard - 1 for i in items]
+    config.hook.pytest_deselected(items=[i for i, m in zip(items, mine, strict=True) if not m])
+    items[:] = [i for i, m in zip(items, mine, strict=True) if m]
 
 
 # Production argon2 settings cost ~0.1 s per hash; tests hash and verify hundreds of passwords.
