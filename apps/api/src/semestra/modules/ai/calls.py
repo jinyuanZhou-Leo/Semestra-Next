@@ -150,6 +150,7 @@ def _finish(
         usage.output_tokens,
         usage.cached_tokens,
         usage.cache_write_tokens,
+        cache_write_1h_tokens=usage.cache_write_1h_tokens,
         at=now,
     )
     rt = runtime(ctx.state)

@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from semestra.modules.agent import runtime
 from semestra.modules.agent.tests.conftest import Agent
+from semestra.modules.ai import catalog
 from semestra.modules.ai.adapters import base
 from semestra.modules.ai.models import AiUsageEvent
 from semestra.modules.ai.tests.conftest import ANTHROPIC, ANTHROPIC_KEY, models_ok
@@ -117,13 +118,14 @@ async def test_usage_rows_name_the_conversation_and_the_cache_writes(
     agent: Agent, app: FastAPI, monkeypatch: Any
 ):
     """Hit rate and cost per conversation, and what caching cost: the provider's cache writes are
-    billed above the input price."""
+    billed above the input price, one-hour writes higher again."""
     monkeypatch.setattr(base, "RETRY_BASE_SECONDS", 0)
     app.state.agent.chat_model = runtime._chat_model  # pyright: ignore[reportPrivateUsage]
     usage = {
         "input_tokens": 100,
         "cache_read_input_tokens": 3000,
         "cache_creation_input_tokens": 900,
+        "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 900},
         "output_tokens": 0,
     }
     with respx.mock(assert_all_called=False, assert_all_mocked=True) as mock:
@@ -144,3 +146,18 @@ async def test_usage_rows_name_the_conversation_and_the_cache_writes(
         row = db.scalars(select(AiUsageEvent).where(AiUsageEvent.purpose == "chat")).one()
     assert row.source_ref == session["id"]
     assert (row.input_tokens, row.cached_tokens, row.cache_write_tokens) == (4000, 3000, 900)
+    model = row.model
+    assert row.cost_usd_estimate == catalog.estimate_cost(
+        "anthropic",
+        None,
+        model,
+        4000,
+        row.output_tokens,
+        3000,
+        900,
+        cache_write_1h_tokens=900,
+        at=row.created_at,
+    )
+    assert row.cost_usd_estimate != catalog.estimate_cost(
+        "anthropic", None, model, 4000, row.output_tokens, 3000, 900, at=row.created_at
+    )
