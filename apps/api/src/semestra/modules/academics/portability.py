@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.academics.models import (
     AcademicsCourse,
     AcademicsCourseTerm,
@@ -19,12 +19,12 @@ from semestra.modules.portability import ImportOptions, Table, table_adapter
 IMPORTED_SUFFIX = {"zh-CN": "（导入）", "en": " (imported)"}  # noqa: RUF001
 
 
-async def _program(ctx: Ctx, row: dict[str, Any], options: ImportOptions) -> dict[str, Any] | None:
+def _program(ctx: SyncCtx, row: dict[str, Any], options: ImportOptions) -> dict[str, Any] | None:
     """Only the selected Programs; a merged one whose name is taken gets a suffix (M13 §4)."""
     if options.program_ids is not None and row.get("id") not in options.program_ids:
         return None
     if options.mode == "merge":
-        taken = await ctx.db.scalar(
+        taken = ctx.db.scalar(
             select(AcademicsProgram.id).where(
                 AcademicsProgram.user_id == ctx.user_id, AcademicsProgram.name == row.get("name")
             )
