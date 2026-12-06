@@ -53,8 +53,8 @@ async def message(
     today = local.date()
     day_end = datetime.combine(today + timedelta(days=1), time(), tzinfo=zone)
 
-    rows = await tasks.program_rows(
-        ctx, program.id, open_only=True, due_to=today + timedelta(days=EXAM_DAYS)
+    rows = await ctx.run(
+        tasks.program_rows, program.id, open_only=True, due_to=today + timedelta(days=EXAM_DAYS)
     )
     # Imported here: the LMS sync sends notifications, so the modules import each other.
     from semestra.modules.lms import assignment as lms_assignment

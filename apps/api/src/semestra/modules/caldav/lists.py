@@ -175,7 +175,7 @@ async def update(store: Store, collection: Collection, updates: list[PropUpdate]
         if changes.color is not None:
             fields["color"] = changes.color[0]
         try:
-            await tasks.update_list(store.ctx, TaskListUpdateInput.model_validate(fields))
+            await store.ctx.run(tasks.update_list, TaskListUpdateInput.model_validate(fields))
         except AppError as e:
             if e.code != "tasks.list_name_conflict":
                 raise
@@ -196,7 +196,7 @@ async def _move(store: Store, collection: Collection, order: int) -> None:
     at = min(max(order - 1 - start, 0), len(others))
     wanted = [*others[:at], collection.list_id, *others[at:]]
     if wanted != group:
-        await tasks.reorder_lists(store.ctx, store.program.id, [i for i in wanted if i])
+        await store.ctx.run(tasks.reorder_lists, store.program.id, [i for i in wanted if i])
 
 
 async def make(store: Store, key: str, updates: list[PropUpdate]) -> None:
@@ -212,8 +212,8 @@ async def make(store: Store, key: str, updates: list[PropUpdate]) -> None:
         raise Forbidden
     name = changes.name or NEW_LIST_NAMES.get(store.ctx.locale, "New list")
     try:
-        made = await tasks.create_list(
-            store.ctx,
+        made = await store.ctx.run(
+            tasks.create_list,
             TaskListCreateInput(
                 program_id=store.program.id,
                 name=name,
@@ -247,4 +247,4 @@ async def remove(store: Store, collection: Collection) -> None:
     """DELETE of a calendar: the list and its tasks (the inbox stays)."""
     if collection.list_id is None:
         raise Forbidden
-    await tasks.delete_list(store.ctx, collection.list_id, delete_tasks=True)
+    await store.ctx.run(tasks.delete_list, collection.list_id, delete_tasks=True)

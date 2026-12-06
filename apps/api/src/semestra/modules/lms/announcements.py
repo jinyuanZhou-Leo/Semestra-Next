@@ -433,7 +433,7 @@ async def _out(
             for r in rows
             if by_id[r.link_id].program_id == program_id
         ]
-        made.update(await tasks.existing_by_source(ctx, program_id, wanted))
+        made.update(await ctx.run(tasks.existing_by_source, program_id, wanted))
     out: list[CourseAnnouncement] = []
     for r in rows:
         mine = targets.get(r.link_id, {})
@@ -652,11 +652,11 @@ async def add_task(ctx: Ctx, inp: AnnouncementTaskInput) -> Task:
         source_kind=TASK_SOURCE,
         source_ref=task_ref(link, row.external_id),
     )
-    made = await tasks.create_tasks(ctx, link.program_id, [fields])
+    made = await ctx.run(tasks.create_tasks, link.program_id, [fields])
     await _updated(ctx, link)
     if made.created:
         return made.created[0]
-    return await tasks.item_out(ctx, await tasks.get_item_row(ctx, made.skipped[0].task_id))
+    return await ctx.run(tasks.item_out, await ctx.run(tasks.get_item_row, made.skipped[0].task_id))
 
 
 async def task_targets(ctx: Ctx, program_id: str) -> AnnouncementTasks:
@@ -664,7 +664,7 @@ async def task_targets(ctx: Ctx, program_id: str) -> AnnouncementTasks:
     (deleted on the platform) is still given: its course's page says it was deleted. While its
     course is not linked the course has no announcements here, so the to-do has no link; it
     comes back when the course is linked again."""
-    made = await tasks.program_by_source_kind(ctx, program_id, TASK_SOURCE)
+    made = await ctx.run(tasks.program_by_source_kind, program_id, TASK_SOURCE)
     if not made:
         return AnnouncementTasks(items=[])
     linked = {li.course_id for li in await service.program_links(ctx, program_id)}

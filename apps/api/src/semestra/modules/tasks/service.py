@@ -21,7 +21,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm.attributes import set_committed_value
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
@@ -63,15 +63,15 @@ from semestra.modules.tasks.settings import TasksSettings
 # --- loading --------------------------------------------------------------------------------
 
 
-async def get_item_row(ctx: Ctx, task_id: str) -> TasksItem:
-    row = await ctx.db.get(TasksItem, task_id)
+def get_item_row(ctx: SyncCtx, task_id: str) -> TasksItem:
+    row = ctx.db.get(TasksItem, task_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("task", task_id)
     return row
 
 
-async def get_list_row(ctx: Ctx, list_id: str) -> TasksList:
-    row = await ctx.db.get(TasksList, list_id)
+def get_list_row(ctx: SyncCtx, list_id: str) -> TasksList:
+    row = ctx.db.get(TasksList, list_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("list", list_id)
     return row
@@ -80,22 +80,22 @@ async def get_list_row(ctx: Ctx, list_id: str) -> TasksList:
 # Targets for the assistant's confirmation cards of deletes (M12 §3.5): what goes, by name.
 
 
-async def preview_item_delete(ctx: Ctx, inp: TaskRef) -> dict[str, Any]:
-    row = await get_item_row(ctx, inp.task_id)
+def preview_item_delete(ctx: SyncCtx, inp: TaskRef) -> dict[str, Any]:
+    row = get_item_row(ctx, inp.task_id)
     return {"target": row.title, "changes": []}
 
 
-async def preview_list_delete(ctx: Ctx, inp: TaskListDeleteInput) -> dict[str, Any]:
-    row = await get_list_row(ctx, inp.list_id)
+def preview_list_delete(ctx: SyncCtx, inp: TaskListDeleteInput) -> dict[str, Any]:
+    row = get_list_row(ctx, inp.list_id)
     return {"target": row.name, "changes": [{"field": "delete_tasks", "after": inp.delete_tasks}]}
 
 
-async def program_settings(ctx: Ctx, program_id: str) -> TasksSettings:
-    resolved = await ctx.run(settings_service.get_values, "tasks", "program", program_id)
+def program_settings(ctx: SyncCtx, program_id: str) -> TasksSettings:
+    resolved = settings_service.get_values(ctx, "tasks", "program", program_id)
     return TasksSettings.model_validate(resolved.values)
 
 
-def _now_local(ctx: Ctx, program: AcademicsProgram) -> datetime:
+def _now_local(ctx: SyncCtx, program: AcademicsProgram) -> datetime:
     return ctx.now.astimezone(ZoneInfo(program.timezone))
 
 
@@ -145,8 +145,8 @@ def task_out(row: TasksItem, now_local: datetime) -> Task:
     )
 
 
-async def item_out(ctx: Ctx, row: TasksItem) -> Task:
-    program = await ctx.run(academics.get_program_row, row.program_id)
+def item_out(ctx: SyncCtx, row: TasksItem) -> Task:
+    program = academics.get_program_row(ctx, row.program_id)
     return task_out(row, _now_local(ctx, program))
 
 
@@ -167,8 +167,8 @@ def _list_out(row: TasksList) -> TaskList:
 # --- events ---------------------------------------------------------------------------------
 
 
-async def announce_item(
-    ctx: Ctx, kind: str, row: TasksItem, *, calendar: bool, changed: Sequence[str] = ()
+def announce_item(
+    ctx: SyncCtx, kind: str, row: TasksItem, *, calendar: bool, changed: Sequence[str] = ()
 ) -> None:
     data = {
         "task_id": row.id,
@@ -184,8 +184,8 @@ async def announce_item(
 # --- lists ----------------------------------------------------------------------------------
 
 
-async def _program_lists(ctx: Ctx, program_id: str) -> list[TasksList]:
-    rows = await ctx.db.scalars(
+def _program_lists(ctx: SyncCtx, program_id: str) -> list[TasksList]:
+    rows = ctx.db.scalars(
         select(TasksList)
         .where(TasksList.user_id == ctx.user_id, TasksList.program_id == program_id)
         .order_by(TasksList.position, TasksList.created_at, TasksList.id)
@@ -193,16 +193,16 @@ async def _program_lists(ctx: Ctx, program_id: str) -> list[TasksList]:
     return list(rows)
 
 
-async def list_lists(ctx: Ctx, program_id: str) -> TaskListOut:
-    await ctx.run(academics.get_program_row, program_id)
-    return TaskListOut(items=[_list_out(r) for r in await _program_lists(ctx, program_id)])
+def list_lists(ctx: SyncCtx, program_id: str) -> TaskListOut:
+    academics.get_program_row(ctx, program_id)
+    return TaskListOut(items=[_list_out(r) for r in _program_lists(ctx, program_id)])
 
 
-async def _ensure_unique_name(
-    ctx: Ctx, program_id: str, term_id: str | None, name: str, exclude_id: str | None = None
+def _ensure_unique_name(
+    ctx: SyncCtx, program_id: str, term_id: str | None, name: str, exclude_id: str | None = None
 ) -> None:
     wanted = academic_rules.normalize(name)
-    for other in await _program_lists(ctx, program_id):
+    for other in _program_lists(ctx, program_id):
         if (
             other.id != exclude_id
             and other.term_id == term_id
@@ -211,14 +211,14 @@ async def _ensure_unique_name(
             raise AppError("tasks.list_name_conflict", 409, name=name)
 
 
-async def create_list(ctx: Ctx, inp: TaskListCreateInput) -> TaskList:
-    program = await ctx.run(academics.get_program_row, inp.program_id)
+def create_list(ctx: SyncCtx, inp: TaskListCreateInput) -> TaskList:
+    program = academics.get_program_row(ctx, inp.program_id)
     if inp.term_id is not None:
-        term = await ctx.run(academics.get_term_row, inp.term_id)
+        term = academics.get_term_row(ctx, inp.term_id)
         if term.program_id != program.id:
             raise not_found()
-    await _ensure_unique_name(ctx, program.id, inp.term_id, inp.name)
-    existing = await _program_lists(ctx, program.id)
+    _ensure_unique_name(ctx, program.id, inp.term_id, inp.name)
+    existing = _program_lists(ctx, program.id)
     row = TasksList(
         id=new_id(),
         user_id=ctx.user_id,
@@ -232,53 +232,53 @@ async def create_list(ctx: Ctx, inp: TaskListCreateInput) -> TaskList:
         updated_at=ctx.now,
     )
     ctx.db.add(row)
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(ctx, "tasks.list.created", {"list_id": row.id, "program_id": program.id})
     return _list_out(row)
 
 
-async def update_list(ctx: Ctx, inp: TaskListUpdateInput) -> TaskList:
-    row = await get_list_row(ctx, inp.list_id)
+def update_list(ctx: SyncCtx, inp: TaskListUpdateInput) -> TaskList:
+    row = get_list_row(ctx, inp.list_id)
     sent = inp.model_fields_set - {"list_id"}
     if "name" in sent:
         if inp.name is None:
             raise AppError(
                 "common.validation", 422, errors=[{"loc": ["name"], "code": "none_not_allowed"}]
             )
-        await _ensure_unique_name(ctx, row.program_id, row.term_id, inp.name, row.id)
+        _ensure_unique_name(ctx, row.program_id, row.term_id, inp.name, row.id)
         row.name = inp.name
     if "color" in sent:
         row.color = inp.color
     if "icon" in sent:
         row.icon = inp.icon
     row.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(ctx, "tasks.list.updated", {"list_id": row.id, "program_id": row.program_id})
     return _list_out(row)
 
 
-async def delete_list(ctx: Ctx, list_id: str, *, delete_tasks: bool) -> TaskListDeleteResult:
-    row = await get_list_row(ctx, list_id)
-    items = list(await ctx.db.scalars(select(TasksItem).where(TasksItem.list_id == row.id)))
+def delete_list(ctx: SyncCtx, list_id: str, *, delete_tasks: bool) -> TaskListDeleteResult:
+    row = get_list_row(ctx, list_id)
+    items = list(ctx.db.scalars(select(TasksItem).where(TasksItem.list_id == row.id)))
     # An assessment's task goes only with its assessment, so it moves to the inbox instead.
     doomed = [r for r in items if r.assessment_id is None] if delete_tasks else []
     kept = [r for r in items if r not in doomed]
     result = TaskListDeleteResult(deleted_task_count=len(doomed), moved_task_count=len(kept))
-    await delete_rows(ctx, row.program_id, doomed)
-    await _to_inbox(ctx, kept)
-    await ctx.db.delete(row)
-    await ctx.db.flush()
+    delete_rows(ctx, row.program_id, doomed)
+    _to_inbox(ctx, kept)
+    ctx.db.delete(row)
+    ctx.db.flush()
     events.publish(ctx, "tasks.list.deleted", {"list_id": list_id, "program_id": row.program_id})
     return result
 
 
-async def delete_rows(ctx: Ctx, program_id: str, rows: Sequence[TasksItem]) -> None:
+def delete_rows(ctx: SyncCtx, program_id: str, rows: Sequence[TasksItem]) -> None:
     """Deletes tasks in one statement and announces them as one `tasks.item.deleted` with
     `task_ids` (the LMS module forgets what it imported as those tasks)."""
     if not rows:
         return
     ids = [r.id for r in rows]
-    await ctx.db.execute(delete(TasksItem).where(TasksItem.id.in_(ids)))
+    ctx.db.execute(delete(TasksItem).where(TasksItem.id.in_(ids)))
     events.publish(
         ctx, "tasks.item.deleted", {"task_ids": ids, "program_id": program_id, "changed": []}
     )
@@ -286,12 +286,12 @@ async def delete_rows(ctx: Ctx, program_id: str, rows: Sequence[TasksItem]) -> N
         events.publish(ctx, "calendar.changed", {"program_id": program_id})
 
 
-async def _to_inbox(ctx: Ctx, items: Iterable[TasksItem]) -> None:
+def _to_inbox(ctx: SyncCtx, items: Iterable[TasksItem]) -> None:
     """Moves tasks to the end of the Program's inbox, keeping their relative order."""
     ordered = sorted(items, key=lambda i: (i.position, i.created_at))
     if not ordered:
         return
-    top = await ctx.db.scalar(
+    top = ctx.db.scalar(
         select(func.max(TasksItem.position)).where(
             TasksItem.user_id == ctx.user_id,
             TasksItem.program_id == ordered[0].program_id,
@@ -304,12 +304,12 @@ async def _to_inbox(ctx: Ctx, items: Iterable[TasksItem]) -> None:
         item.list_id = None
         item.position = top
         item.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
 
 
-async def reorder_lists(ctx: Ctx, program_id: str, list_ids: Sequence[str]) -> TaskListOut:
-    await ctx.run(academics.get_program_row, program_id)
-    rows = await _program_lists(ctx, program_id)
+def reorder_lists(ctx: SyncCtx, program_id: str, list_ids: Sequence[str]) -> TaskListOut:
+    academics.get_program_row(ctx, program_id)
+    rows = _program_lists(ctx, program_id)
     by_id = {r.id: r for r in rows}
     missing = next((i for i in list_ids if i not in by_id), None)
     if missing is not None:
@@ -318,7 +318,7 @@ async def reorder_lists(ctx: Ctx, program_id: str, list_ids: Sequence[str]) -> T
     order = [by_id[i] for i in named] + [r for r in rows if r.id not in set(named)]
     for position, row in enumerate(order):
         row.position = position
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(ctx, "tasks.list.updated", {"list_id": None, "program_id": program_id})
     return TaskListOut(items=[_list_out(r) for r in order])
 
@@ -330,8 +330,8 @@ def _clean_time(value: time | None) -> time | None:
     return None if value is None else value.replace(second=0, microsecond=0, tzinfo=None)
 
 
-async def _next_position(
-    ctx: Ctx, program_id: str, list_id: str | None, *, exclude: str | None = None
+def _next_position(
+    ctx: SyncCtx, program_id: str, list_id: str | None, *, exclude: str | None = None
 ) -> float:
     stmt = select(func.max(TasksItem.position)).where(
         TasksItem.user_id == ctx.user_id, TasksItem.program_id == program_id
@@ -339,7 +339,7 @@ async def _next_position(
     stmt = stmt.where(TasksItem.list_id == list_id if list_id else TasksItem.list_id.is_(None))
     if exclude:
         stmt = stmt.where(TasksItem.id != exclude)
-    top = await ctx.db.scalar(stmt)
+    top = ctx.db.scalar(stmt)
     return rules.position_between(top, None)
 
 
@@ -347,15 +347,15 @@ class EndOfLists:
     """Positions at the end of a Program's lists for tasks added one after another: each list's
     last position is read once, the first time a task goes into it (a batch reads it once)."""
 
-    def __init__(self, ctx: Ctx, program_id: str) -> None:
+    def __init__(self, ctx: SyncCtx, program_id: str) -> None:
         self._ctx, self._program_id = ctx, program_id
         self._last: dict[str | None, float] = {}
 
-    async def next(self, list_id: str | None) -> float:
+    def next(self, list_id: str | None) -> float:
         if list_id in self._last:
             self._last[list_id] = rules.position_between(self._last[list_id], None)
         else:
-            self._last[list_id] = await _next_position(self._ctx, self._program_id, list_id)
+            self._last[list_id] = _next_position(self._ctx, self._program_id, list_id)
         return self._last[list_id]
 
 
@@ -382,24 +382,24 @@ class TermLookup:
         return terms[0].id
 
 
-async def term_lookup(ctx: Ctx, program: AcademicsProgram, course_ids: Iterable[str]) -> TermLookup:
-    rows = await ctx.run(academics.courses_by_id, list(dict.fromkeys(course_ids)))
-    courses = await ctx.run(academics.courses_out, program, rows)
+def term_lookup(ctx: SyncCtx, program: AcademicsProgram, course_ids: Iterable[str]) -> TermLookup:
+    rows = academics.courses_by_id(ctx, list(dict.fromkeys(course_ids)))
+    courses = academics.courses_out(ctx, program, rows)
     return TermLookup(
-        terms=await ctx.run(academics.program_terms, program.id),
+        terms=academics.program_terms(ctx, program.id),
         course_terms={c.id: set(c.term_ids) for c in courses},
         today=academics.program_today(ctx, program),
     )
 
 
-async def infer_term(
-    ctx: Ctx, program: AcademicsProgram, course_id: str, due: date | None
+def infer_term(
+    ctx: SyncCtx, program: AcademicsProgram, course_id: str, due: date | None
 ) -> str | None:
-    return (await term_lookup(ctx, program, [course_id])).infer(course_id, due)
+    return (term_lookup(ctx, program, [course_id])).infer(course_id, due)
 
 
-async def _check_refs(
-    ctx: Ctx,
+def _check_refs(
+    ctx: SyncCtx,
     program: AcademicsProgram,
     *,
     term_id: str | None,
@@ -408,16 +408,16 @@ async def _check_refs(
 ) -> TasksList | None:
     """Every referenced entity must exist and belong to the Program. Returns the list row."""
     if term_id is not None:
-        term = await ctx.run(academics.get_term_row, term_id)
+        term = academics.get_term_row(ctx, term_id)
         if term.program_id != program.id:
             raise not_found()
     if course_id is not None:
-        course = await ctx.run(academics.get_course_row, course_id)
+        course = academics.get_course_row(ctx, course_id)
         if course.program_id != program.id:
             raise AppError("tasks.course_not_in_program", 422, course_id=course_id)
     if list_id is None:
         return None
-    row = await get_list_row(ctx, list_id)
+    row = get_list_row(ctx, list_id)
     if row.program_id != program.id:
         raise not_found()
     return row
@@ -438,8 +438,8 @@ def _ended_before(repeat: str, due_date: date) -> bool:
     return rule is not None and rule.until is not None and rule.until < due_date
 
 
-async def create_task_row(
-    ctx: Ctx,
+def create_task_row(
+    ctx: SyncCtx,
     program: AcademicsProgram,
     fields: TaskFields,
     *,
@@ -456,13 +456,13 @@ async def create_task_row(
     _check_due(fields.due_date, fields.due_time, repeat_rule)
     if repeat_rule is not None and completed_at is not None:
         raise AppError("tasks.repeat_needs_open", 409)
-    list_row = await _check_refs(
+    list_row = _check_refs(
         ctx, program, term_id=fields.term_id, course_id=fields.course_id, list_id=fields.list_id
     )
     term_id = fields.term_id
     if term_id is None and fields.course_id is not None:
         if terms is None:
-            terms = await term_lookup(ctx, program, [fields.course_id])
+            terms = term_lookup(ctx, program, [fields.course_id])
         term_id = terms.infer(fields.course_id, fields.due_date)
     if term_id is None and list_row is not None:
         term_id = list_row.term_id
@@ -483,7 +483,7 @@ async def create_task_row(
         completed_at=completed_at,
         repeat_rule=repeat_rule,
         repeat_series=new_id() if repeat_rule is not None else None,
-        position=await (ends or EndOfLists(ctx, program.id)).next(fields.list_id),
+        position=(ends or EndOfLists(ctx, program.id)).next(fields.list_id),
         source_kind=fields.source_kind,
         source_ref=fields.source_ref,
         assessment_id=assessment_id,
@@ -499,7 +499,7 @@ async def create_task_row(
 _APP_SOURCES = {"lms", "lms_announcement"}
 
 
-def _caller_source(ctx: Ctx, fields: TaskFields, loc: list[str | int]) -> TaskFields:
+def _caller_source(ctx: SyncCtx, fields: TaskFields, loc: list[str | int]) -> TaskFields:
     """The source kind an assistant or MCP client may give: agent by default, never one the app
     manages itself. The user (the app, imports) keeps what it sends."""
     if not ctx.delegated:
@@ -513,38 +513,38 @@ def _caller_source(ctx: Ctx, fields: TaskFields, loc: list[str | int]) -> TaskFi
     return fields
 
 
-async def check_create(ctx: Ctx, inp: TaskCreateInput) -> None:
+def check_create(ctx: SyncCtx, inp: TaskCreateInput) -> None:
     _caller_source(ctx, inp, [])
 
 
-async def check_create_many(ctx: Ctx, inp: TaskCreateManyInput) -> None:
+def check_create_many(ctx: SyncCtx, inp: TaskCreateManyInput) -> None:
     for i, fields in enumerate(inp.items):
         _caller_source(ctx, fields, ["items", i])
 
 
-async def check_update(ctx: Ctx, inp: TaskUpdateInput) -> None:
-    _guard_managed(await get_item_row(ctx, inp.task_id), inp)
+def check_update(ctx: SyncCtx, inp: TaskUpdateInput) -> None:
+    _guard_managed(get_item_row(ctx, inp.task_id), inp)
 
 
-async def create_task(ctx: Ctx, program_id: str, fields: TaskFields) -> Task:
+def create_task(ctx: SyncCtx, program_id: str, fields: TaskFields) -> Task:
     fields = _caller_source(ctx, fields, [])
-    program = await ctx.run(academics.get_program_row, program_id)
-    defaults = await program_settings(ctx, program.id)
-    row = await create_task_row(ctx, program, fields, default_priority=defaults.default_priority)
-    await ctx.db.flush()
-    await announce_item(ctx, "created", row, calendar=row.due_date is not None)
+    program = academics.get_program_row(ctx, program_id)
+    defaults = program_settings(ctx, program.id)
+    row = create_task_row(ctx, program, fields, default_priority=defaults.default_priority)
+    ctx.db.flush()
+    announce_item(ctx, "created", row, calendar=row.due_date is not None)
     return task_out(row, _now_local(ctx, program))
 
 
-async def existing_by_source(
-    ctx: Ctx, program_id: str, keys: Iterable[tuple[str, str]]
+def existing_by_source(
+    ctx: SyncCtx, program_id: str, keys: Iterable[tuple[str, str]]
 ) -> dict[tuple[str, str], TasksItem]:
     """The Program's tasks with these (source kind, source ref) pairs, in one query. A source
     is looked up only in its Program: Programs never share a to-do (M05 §3)."""
     wanted = set(keys)
     if not wanted:
         return {}
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(TasksItem).where(
             TasksItem.user_id == ctx.user_id,
             TasksItem.program_id == program_id,
@@ -558,10 +558,10 @@ async def existing_by_source(
     }
 
 
-async def program_by_source_kind(ctx: Ctx, program_id: str, source_kind: str) -> list[TasksItem]:
+def program_by_source_kind(ctx: SyncCtx, program_id: str, source_kind: str) -> list[TasksItem]:
     """The ctx user's tasks of a Program made from one kind of source (open or done)."""
     return list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(TasksItem).where(
                 TasksItem.user_id == ctx.user_id,
                 TasksItem.program_id == program_id,
@@ -571,33 +571,33 @@ async def program_by_source_kind(ctx: Ctx, program_id: str, source_kind: str) ->
     )
 
 
-async def create_tasks(
-    ctx: Ctx, program_id: str, items: Sequence[TaskFields]
+def create_tasks(
+    ctx: SyncCtx, program_id: str, items: Sequence[TaskFields]
 ) -> TaskCreateManyResult:
     items = [_caller_source(ctx, f, ["items", i]) for i, f in enumerate(items)]
-    program = await ctx.run(academics.get_program_row, program_id)
-    defaults = await program_settings(ctx, program.id)
+    program = academics.get_program_row(ctx, program_id)
+    defaults = program_settings(ctx, program.id)
     now_local = _now_local(ctx, program)
     created: list[TasksItem] = []
     skipped: list[TaskSkipped] = []
     seen = {
         key: row.id
         for key, row in (
-            await existing_by_source(
+            existing_by_source(
                 ctx,
                 program.id,
                 ((f.source_kind, f.source_ref) for f in items if f.source_ref is not None),
             )
         ).items()
     }
-    terms = await term_lookup(ctx, program, (f.course_id for f in items if f.course_id))
+    terms = term_lookup(ctx, program, (f.course_id for f in items if f.course_id))
     ends = EndOfLists(ctx, program.id)
     for index, fields in enumerate(items):
         key = (fields.source_kind, fields.source_ref) if fields.source_ref is not None else None
         if key is not None and key in seen:
             skipped.append(TaskSkipped(index=index, task_id=seen[key]))
             continue
-        row = await create_task_row(
+        row = create_task_row(
             ctx,
             program,
             fields,
@@ -608,9 +608,9 @@ async def create_tasks(
         if key is not None:
             seen[key] = row.id
         created.append(row)
-    await ctx.db.flush()
+    ctx.db.flush()
     for row in created:
-        await announce_item(ctx, "created", row, calendar=row.due_date is not None)
+        announce_item(ctx, "created", row, calendar=row.due_date is not None)
     return TaskCreateManyResult(created=[task_out(r, now_local) for r in created], skipped=skipped)
 
 
@@ -618,9 +618,9 @@ _REQUIRED = {"title", "notes", "priority", "flagged"}
 _EDITABLE = {"title", "notes", "location", "due_date", "due_time", "priority", "flagged"}
 
 
-async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
-    row = await get_item_row(ctx, inp.task_id)
-    program = await ctx.run(academics.get_program_row, row.program_id)
+def update_task(ctx: SyncCtx, inp: TaskUpdateInput) -> Task:
+    row = get_item_row(ctx, inp.task_id)
+    program = academics.get_program_row(ctx, row.program_id)
     sent = inp.model_fields_set - {"task_id"}
     bad = sorted(f for f in sent & _REQUIRED if getattr(inp, f) is None)
     if bad:
@@ -644,7 +644,7 @@ async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
     _guard_managed(row, inp)
     list_id = inp.list_id if "list_id" in sent else row.list_id
     term_id = inp.term_id if "term_id" in sent else row.term_id
-    list_row = await _check_refs(
+    list_row = _check_refs(
         ctx,
         program,
         term_id=inp.term_id if "term_id" in sent else None,
@@ -665,11 +665,11 @@ async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
         changed.append("due")
     if row.repeat_rule != repeat_rule:
         if row.repeat_rule is None:
-            row.repeat_series = await _resumed_series(ctx, row)
+            row.repeat_series = _resumed_series(ctx, row)
         row.repeat_rule = repeat_rule
         changed.append("repeat")
     if "term_id" not in sent and ("course_id" in sent or "due" in changed) and course_id:
-        term_id = await infer_term(ctx, program, course_id, due_date)
+        term_id = infer_term(ctx, program, course_id, due_date)
     elif "term_id" not in sent and "list_id" in sent and list_row and list_row.term_id:
         term_id = list_row.term_id
     for name, value in (("term_id", term_id), ("course_id", course_id)):
@@ -678,12 +678,12 @@ async def update_task(ctx: Ctx, inp: TaskUpdateInput) -> Task:
             changed.append(name)
     if row.list_id != list_id:
         row.list_id = list_id
-        row.position = await _next_position(ctx, row.program_id, list_id, exclude=row.id)
+        row.position = _next_position(ctx, row.program_id, list_id, exclude=row.id)
         changed.append("list_id")
     if changed:
         row.updated_at = ctx.now
-        await ctx.db.flush()
-        await announce_item(
+        ctx.db.flush()
+        announce_item(
             ctx,
             "updated",
             row,
@@ -728,14 +728,14 @@ def _guard_managed(row: TasksItem, inp: TaskUpdateInput) -> None:
         )
 
 
-async def _resumed_series(ctx: Ctx, row: TasksItem) -> str:
+def _resumed_series(ctx: SyncCtx, row: TasksItem) -> str:
     """The repeat a task without one takes up: its own repeat again (one of its tasks may hold it
     only while no later task does, M05 §3.4), or a new one. A done task has none."""
     if row.completed_at is not None:
         raise AppError("tasks.repeat_needs_open", 409)
     if row.repeat_series is None:
         return new_id()
-    going_on = await ctx.db.scalar(
+    going_on = ctx.db.scalar(
         select(TasksItem.id).where(
             TasksItem.user_id == ctx.user_id,
             TasksItem.repeat_series == row.repeat_series,
@@ -748,46 +748,46 @@ async def _resumed_series(ctx: Ctx, row: TasksItem) -> str:
     return row.repeat_series
 
 
-async def set_completed(ctx: Ctx, task_id: str, completed: bool) -> Task:
-    row = await get_item_row(ctx, task_id)
+def set_completed(ctx: SyncCtx, task_id: str, completed: bool) -> Task:
+    row = get_item_row(ctx, task_id)
     if completed and row.completed_at is None:
-        await _finish(ctx, [row])
+        _finish(ctx, [row])
     elif not completed and row.completed_at is not None:
         row.completed_at = None
         row.updated_at = ctx.now
-        await ctx.db.flush()
-        await announce_item(
+        ctx.db.flush()
+        announce_item(
             ctx, "updated", row, calendar=row.due_date is not None, changed=["completed_at"]
         )
-    return await item_out(ctx, row)
+    return item_out(ctx, row)
 
 
-async def _finish(ctx: Ctx, rows: Sequence[TasksItem]) -> None:
+def _finish(ctx: SyncCtx, rows: Sequence[TasksItem]) -> None:
     """Completes open tasks. A repeating one hands its repeat to a new task due on the next
     repeat date (M05 §3.4), so the completed one stays as it was done."""
     following: list[TasksItem] = []
     for row in rows:
-        rule = await _take_repeat(ctx, row)
+        rule = _take_repeat(ctx, row)
         row.completed_at = row.updated_at = ctx.now
         if rule is not None:
-            next_row = await _next_occurrence(ctx, row, rule)
+            next_row = _next_occurrence(ctx, row, rule)
             if next_row is not None:
                 following.append(next_row)
-    await ctx.db.flush()
+    ctx.db.flush()
     for row in rows:
-        await announce_item(
+        announce_item(
             ctx, "completed", row, calendar=row.due_date is not None, changed=["completed_at"]
         )
     for row in following:
-        await announce_item(ctx, "created", row, calendar=True)
+        announce_item(ctx, "created", row, calendar=True)
 
 
-async def _take_repeat(ctx: Ctx, row: TasksItem) -> str | None:
+def _take_repeat(ctx: SyncCtx, row: TasksItem) -> str | None:
     """Takes the repeat off a task being completed, in one statement that only one completion
     can win: the rule, or None when the task had none (or another completion took it)."""
     if row.repeat_rule is None:
         return None
-    taken = await ctx.db.execute(
+    taken = ctx.db.execute(
         update(TasksItem)
         .where(TasksItem.id == row.id, TasksItem.repeat_rule == row.repeat_rule)
         .values(repeat_rule=None)
@@ -798,12 +798,12 @@ async def _take_repeat(ctx: Ctx, row: TasksItem) -> str | None:
     return rule
 
 
-async def _next_occurrence(ctx: Ctx, row: TasksItem, text: str) -> TasksItem | None:
+def _next_occurrence(ctx: SyncCtx, row: TasksItem, text: str) -> TasksItem | None:
     """The task after `row` in its repeat, or None once the repeat has ended."""
     rule = rules.parse_rule(text)
     if rule is None or row.due_date is None:
         return None
-    program = await ctx.run(academics.get_program_row, row.program_id)
+    program = academics.get_program_row(ctx, row.program_id)
     due = rules.next_due(rule, row.due_date, _now_local(ctx, program).date())
     if due is None:
         return None
@@ -812,7 +812,7 @@ async def _next_occurrence(ctx: Ctx, row: TasksItem, text: str) -> TasksItem | N
     text = rules.rule_text(rules.anchored(rule, due, rule))
     term_id = row.term_id
     if row.course_id is not None:
-        term_id = await infer_term(ctx, program, row.course_id, due) or term_id
+        term_id = infer_term(ctx, program, row.course_id, due) or term_id
     next_row = TasksItem(
         id=new_id(),
         user_id=ctx.user_id,
@@ -829,7 +829,7 @@ async def _next_occurrence(ctx: Ctx, row: TasksItem, text: str) -> TasksItem | N
         flagged=row.flagged,
         repeat_rule=text,
         repeat_series=row.repeat_series or new_id(),
-        position=await _next_position(ctx, row.program_id, row.list_id),
+        position=_next_position(ctx, row.program_id, row.list_id),
         # An import or an announcement matches its own task once; the next task is the user's own.
         source_kind="manual" if row.source_kind in _APP_SOURCES else row.source_kind,
         source_ref=None,
@@ -840,31 +840,31 @@ async def _next_occurrence(ctx: Ctx, row: TasksItem, text: str) -> TasksItem | N
     return next_row
 
 
-async def complete_open(
-    ctx: Ctx, *, task_ids: Sequence[str] = (), assessment_ids: Sequence[str] = ()
+def complete_open(
+    ctx: SyncCtx, *, task_ids: Sequence[str] = (), assessment_ids: Sequence[str] = ()
 ) -> None:
     """Finishes the open ones among these tasks and the tasks of these assessments (for M09,
     when the platform shows the assignments handed in)."""
     if not task_ids and not assessment_ids:
         return
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(TasksItem).where(
             TasksItem.user_id == ctx.user_id,
             TasksItem.completed_at.is_(None),
             or_(TasksItem.id.in_(task_ids), TasksItem.assessment_id.in_(assessment_ids)),
         )
     )
-    await _finish(ctx, list(rows))
+    _finish(ctx, list(rows))
 
 
-async def move_task(ctx: Ctx, inp: TaskMoveInput) -> Task:
-    row = await get_item_row(ctx, inp.task_id)
-    program = await ctx.run(academics.get_program_row, row.program_id)
+def move_task(ctx: SyncCtx, inp: TaskMoveInput) -> Task:
+    row = get_item_row(ctx, inp.task_id)
+    program = academics.get_program_row(ctx, row.program_id)
     list_id = inp.list_id if "list_id" in inp.model_fields_set else row.list_id
-    list_row = await _check_refs(ctx, program, term_id=None, course_id=None, list_id=list_id)
+    list_row = _check_refs(ctx, program, term_id=None, course_id=None, list_id=list_id)
     siblings = sorted(
         (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(TasksItem).where(
                     TasksItem.user_id == ctx.user_id,
                     TasksItem.program_id == row.program_id,
@@ -899,27 +899,27 @@ async def move_task(ctx: Ctx, inp: TaskMoveInput) -> Task:
             changed.append("term_id")
     row.position = position
     row.updated_at = ctx.now
-    await ctx.db.flush()
-    await announce_item(ctx, "updated", row, calendar=False, changed=[*changed, "position"])
+    ctx.db.flush()
+    announce_item(ctx, "updated", row, calendar=False, changed=[*changed, "position"])
     return task_out(row, _now_local(ctx, program))
 
 
-async def delete_task(ctx: Ctx, task_id: str) -> None:
-    row = await get_item_row(ctx, task_id)
+def delete_task(ctx: SyncCtx, task_id: str) -> None:
+    row = get_item_row(ctx, task_id)
     if row.assessment_id is not None:
         # It goes with its assessment (or when the assessment loses its due date).
         raise AppError(
             "tasks.managed_by_assessment", 409, assessment_id=row.assessment_id, fields=["delete"]
         )
     had_due = row.due_date is not None
-    await ctx.db.delete(row)
-    await ctx.db.flush()
-    await announce_item(ctx, "deleted", row, calendar=had_due)
+    ctx.db.delete(row)
+    ctx.db.flush()
+    announce_item(ctx, "deleted", row, calendar=had_due)
 
 
-async def _completed_rows(ctx: Ctx, inp: TaskClearInput) -> list[TasksItem]:
+def _completed_rows(ctx: SyncCtx, inp: TaskClearInput) -> list[TasksItem]:
     """The completed tasks `clear_completed` deletes (its card counts the same rows)."""
-    term_id = await _term_for_view(ctx, inp.term_id, inp.list_id)
+    term_id = _term_for_view(ctx, inp.term_id, inp.list_id)
     stmt = _program_query(
         select(TasksItem),
         ctx,
@@ -928,22 +928,22 @@ async def _completed_rows(ctx: Ctx, inp: TaskClearInput) -> list[TasksItem]:
         course_id=inp.course_id,
         list_id=inp.list_id,
     ).where(TasksItem.completed_at.is_not(None), TasksItem.assessment_id.is_(None))
-    return list(await ctx.db.scalars(stmt.order_by(TasksItem.completed_at.desc())))
+    return list(ctx.db.scalars(stmt.order_by(TasksItem.completed_at.desc())))
 
 
-async def preview_clear_completed(ctx: Ctx, inp: TaskClearInput) -> dict[str, Any]:
+def preview_clear_completed(ctx: SyncCtx, inp: TaskClearInput) -> dict[str, Any]:
     """The assistant's confirmation card (M12 §3.5): how many tasks go, the latest by title."""
-    await ctx.run(academics.get_program_row, inp.program_id)
-    titles = [r.title for r in await _completed_rows(ctx, inp)]
+    academics.get_program_row(ctx, inp.program_id)
+    titles = [r.title for r in _completed_rows(ctx, inp)]
     return {
         "changes": [{"field": "tasks", "before": titles[:10], "after": None, "count": len(titles)}]
     }
 
 
-async def clear_completed(ctx: Ctx, inp: TaskClearInput) -> TaskClearResult:
-    program = await ctx.run(academics.get_program_row, inp.program_id)
-    rows = await _completed_rows(ctx, inp)
-    await delete_rows(ctx, program.id, rows)
+def clear_completed(ctx: SyncCtx, inp: TaskClearInput) -> TaskClearResult:
+    program = academics.get_program_row(ctx, inp.program_id)
+    rows = _completed_rows(ctx, inp)
+    delete_rows(ctx, program.id, rows)
     return TaskClearResult(deleted=len(rows))
 
 
@@ -957,17 +957,17 @@ def _term_filter(term_id: str | None) -> Any:
     return (TasksItem.term_id == term_id) | TasksItem.term_id.is_(None)
 
 
-async def _term_for_view(ctx: Ctx, term_id: str | None, list_id: str | None) -> str | None:
+def _term_for_view(ctx: SyncCtx, term_id: str | None, list_id: str | None) -> str | None:
     """The term filter of a view. A term's own list shows all of its tasks: one whose course
     puts it in another term (a year-long course) is still in the list it was filed in."""
     if term_id is None or list_id is None:
         return term_id
-    row = await ctx.db.get(TasksList, list_id)
+    row = ctx.db.get(TasksList, list_id)
     return None if row is not None and row.term_id is not None else term_id
 
 
-async def program_rows(
-    ctx: Ctx,
+def program_rows(
+    ctx: SyncCtx,
     program_id: str,
     *,
     term_id: str | None = None,
@@ -985,7 +985,7 @@ async def program_rows(
     )
     if open_only:
         stmt = stmt.where(TasksItem.completed_at.is_(None))
-    return list(await ctx.db.scalars(_due_range(stmt, due_from, due_to)))
+    return list(ctx.db.scalars(_due_range(stmt, due_from, due_to)))
 
 
 def _due_range[S: Select[Any]](stmt: S, due_from: date | None, due_to: date | None) -> S:
@@ -998,7 +998,7 @@ def _due_range[S: Select[Any]](stmt: S, due_from: date | None, due_to: date | No
 
 def _program_query[S: Select[Any]](
     stmt: S,
-    ctx: Ctx,
+    ctx: SyncCtx,
     program_id: str,
     *,
     term_id: str | None = None,
@@ -1070,12 +1070,12 @@ def _sorted(rows: list[TasksItem], sort: str, view: View) -> list[TasksItem]:
     return rows
 
 
-async def query_tasks(ctx: Ctx, inp: TaskQueryInput) -> TaskPage:
+def query_tasks(ctx: SyncCtx, inp: TaskQueryInput) -> TaskPage:
     """Filters, orders and pages in SQL; only a fuzzy search or the title order (both
     normalized in Python) read every matching row."""
-    program = await ctx.run(academics.get_program_row, inp.program_id)
+    program = academics.get_program_row(ctx, inp.program_id)
     now_local = _now_local(ctx, program)
-    term_id = await _term_for_view(ctx, inp.term_id, inp.list_id)
+    term_id = _term_for_view(ctx, inp.term_id, inp.list_id)
     stmt = _program_query(
         select(TasksItem),
         ctx,
@@ -1102,7 +1102,7 @@ async def query_tasks(ctx: Ctx, inp: TaskQueryInput) -> TaskPage:
     stmt = _due_range(stmt, inp.due_from, inp.due_to).order_by(*_order_by(inp.sort, inp.view))
     offset = int(inp.cursor) if inp.cursor and inp.cursor.isdigit() else 0
     if inp.search or (inp.sort == "title" and inp.view != "completed"):
-        wanted = list(await ctx.db.scalars(stmt))
+        wanted = list(ctx.db.scalars(stmt))
         if inp.search:
             search = inp.search
             wanted = [r for r in wanted if rules.match_score(search, r.title, r.notes) >= 0.35]
@@ -1110,11 +1110,9 @@ async def query_tasks(ctx: Ctx, inp: TaskQueryInput) -> TaskPage:
         total = len(wanted)
         page = wanted[offset : offset + inp.limit]
     else:
-        total = await ctx.db.scalar(
-            select(func.count()).select_from(stmt.order_by(None).subquery())
-        )
+        total = ctx.db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery()))
         total = total or 0
-        page = list(await ctx.db.scalars(stmt.offset(offset).limit(inp.limit)))
+        page = list(ctx.db.scalars(stmt.offset(offset).limit(inp.limit)))
     more = offset + inp.limit < total
     return TaskPage(
         items=[task_out(r, now_local) for r in page],
@@ -1123,16 +1121,16 @@ async def query_tasks(ctx: Ctx, inp: TaskQueryInput) -> TaskPage:
     )
 
 
-async def find_tasks(ctx: Ctx, inp: TaskFindInput) -> TaskCandidates:
+def find_tasks(ctx: SyncCtx, inp: TaskFindInput) -> TaskCandidates:
     program_id = inp.program_id or (ctx.scope.program_id if ctx.scope else None)
     if program_id is None:
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["program_id"], "code": "missing"}]
         )
-    await ctx.run(academics.get_program_row, program_id)
+    academics.get_program_row(ctx, program_id)
     scored = [
         (rules.match_score(inp.query, r.title, r.notes), r)
-        for r in await program_rows(ctx, program_id, open_only=not inp.include_completed)
+        for r in program_rows(ctx, program_id, open_only=not inp.include_completed)
     ]
     best = sorted(
         ((s, r) for s, r in scored if s >= 0.35), key=lambda pair: (-pair[0], pair[1].id)
@@ -1154,10 +1152,10 @@ async def find_tasks(ctx: Ctx, inp: TaskFindInput) -> TaskCandidates:
     )
 
 
-async def counts(
-    ctx: Ctx, program_id: str, term_id: str | None, course_id: str | None = None
+def counts(
+    ctx: SyncCtx, program_id: str, term_id: str | None, course_id: str | None = None
 ) -> TaskCounts:
-    program = await ctx.run(academics.get_program_row, program_id)
+    program = academics.get_program_row(ctx, program_id)
     now_local = _now_local(ctx, program)
     today = now_local.date()
     open_ = TasksItem.completed_at.is_(None)
@@ -1181,17 +1179,17 @@ async def counts(
         n(TasksItem.completed_at.is_not(None)),
     )
     stmt = _program_query(columns, ctx, program.id, term_id=term_id, course_id=course_id)
-    totals = tuple((await ctx.db.execute(stmt)).one())
+    totals = tuple((ctx.db.execute(stmt)).one())
 
-    async def per(column: Any) -> dict[str, int]:
+    def per(column: Any) -> dict[str, int]:
         grouped: Any = select(column, func.count())
         stmt: Any = _program_query(grouped, ctx, program.id, term_id=term_id, course_id=course_id)
         stmt = stmt.where(open_, column.is_not(None)).group_by(column)
-        result: Any = await ctx.db.execute(stmt)
+        result: Any = ctx.db.execute(stmt)
         return dict(result.all())
 
-    lists = await per(TasksItem.list_id)
-    courses = await per(TasksItem.course_id)
+    lists = per(TasksItem.list_id)
+    courses = per(TasksItem.course_id)
     if term_id is not None:
         # A term's own lists count all their tasks, as the list shows them (`_term_for_view`).
         own = select(TasksList.id).where(
@@ -1205,7 +1203,7 @@ async def counts(
         )
         if course_id is not None:
             per_list = per_list.where(TasksItem.course_id == course_id)
-        for list_id, count in (await ctx.db.execute(per_list.group_by(TasksItem.list_id))).all():
+        for list_id, count in (ctx.db.execute(per_list.group_by(TasksItem.list_id))).all():
             if list_id is not None:
                 lists[list_id] = count
     today_n, overdue_n, scheduled_n, all_n, inbox_n, flagged_n, completed_n = totals
@@ -1225,12 +1223,12 @@ async def counts(
 # --- cleanup after academic changes ---------------------------------------------------------
 
 
-async def detach_courses(ctx: Ctx, course_ids: Sequence[str]) -> None:
+def detach_courses(ctx: SyncCtx, course_ids: Sequence[str]) -> None:
     """The courses' own tasks stay, without them. Their assessments go with them (in one
     statement, without `grading.assessment.deleted`) and their tasks with them; they are deleted
     here so the deletion is announced (the foreign key would take them silently)."""
     managed = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(TasksItem).where(
                 TasksItem.user_id == ctx.user_id,
                 TasksItem.course_id.in_(course_ids),
@@ -1239,43 +1237,43 @@ async def detach_courses(ctx: Ctx, course_ids: Sequence[str]) -> None:
         )
     )
     if managed:
-        await delete_rows(ctx, managed[0].program_id, managed)
-    await ctx.db.execute(
+        delete_rows(ctx, managed[0].program_id, managed)
+    ctx.db.execute(
         update(TasksItem)
         .where(TasksItem.user_id == ctx.user_id, TasksItem.course_id.in_(course_ids))
         .values(course_id=None, updated_at=ctx.now)
     )
 
 
-async def remove_terms(ctx: Ctx, term_ids: Sequence[str]) -> None:
+def remove_terms(ctx: SyncCtx, term_ids: Sequence[str]) -> None:
     """The terms' lists go; their tasks (and the terms' other tasks) lose the term and the
     former land in the inbox."""
     lists = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(TasksList).where(
                 TasksList.user_id == ctx.user_id, TasksList.term_id.in_(term_ids)
             )
         )
     )
     for list_row in lists:
-        items = await ctx.db.scalars(select(TasksItem).where(TasksItem.list_id == list_row.id))
-        await _to_inbox(ctx, items)
-        await ctx.db.delete(list_row)
-    await ctx.db.execute(
+        items = ctx.db.scalars(select(TasksItem).where(TasksItem.list_id == list_row.id))
+        _to_inbox(ctx, items)
+        ctx.db.delete(list_row)
+    ctx.db.execute(
         update(TasksItem)
         .where(TasksItem.user_id == ctx.user_id, TasksItem.term_id.in_(term_ids))
         .values(term_id=None, updated_at=ctx.now)
     )
-    await ctx.db.flush()
+    ctx.db.flush()
 
 
-async def remove_program(ctx: Ctx, program_id: str) -> None:
-    await ctx.db.execute(
+def remove_program(ctx: SyncCtx, program_id: str) -> None:
+    ctx.db.execute(
         delete(TasksItem).where(
             TasksItem.user_id == ctx.user_id, TasksItem.program_id == program_id
         )
     )
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(TasksList).where(
             TasksList.user_id == ctx.user_id, TasksList.program_id == program_id
         )

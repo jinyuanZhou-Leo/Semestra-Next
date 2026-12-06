@@ -2,7 +2,7 @@
 
 from semestra.core.agent_output import CHANGED
 from semestra.core.capability import Http, capability
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import agent_hints
 from semestra.core.labels import owned_row
 from semestra.modules.tasks import service
@@ -77,8 +77,8 @@ in the inbox, which is not a list row.""",
     tags=TAGS,
     agent_output_fields=("items.id", "items.term_id", "items.name"),
 )
-async def list_list(ctx: Ctx, inp: ProgramRef) -> TaskListOut:
-    return await service.list_lists(ctx, inp.program_id)
+def list_list(ctx: SyncCtx, inp: ProgramRef) -> TaskListOut:
+    return service.list_lists(ctx, inp.program_id)
 
 
 @capability(
@@ -92,8 +92,8 @@ tasks in the inbox unless the user names a list.""",
     tags=TAGS,
     agent_output_fields=("id", "name", "term_id"),
 )
-async def list_create(ctx: Ctx, inp: TaskListCreateInput) -> TaskList:
-    return await service.create_list(ctx, inp)
+def list_create(ctx: SyncCtx, inp: TaskListCreateInput) -> TaskList:
+    return service.create_list(ctx, inp)
 
 
 @capability(
@@ -107,8 +107,8 @@ tasks.list.list. Tasks are moved between lists with tasks.item.move.""",
     tags=TAGS,
     agent_output_fields=("id", "name", CHANGED),
 )
-async def list_update(ctx: Ctx, inp: TaskListUpdateInput) -> TaskList:
-    return await service.update_list(ctx, inp)
+def list_update(ctx: SyncCtx, inp: TaskListUpdateInput) -> TaskList:
+    return service.update_list(ctx, inp)
 
 
 @capability(
@@ -121,8 +121,8 @@ it when the user asked for that. By default the tasks are kept in the inbox.""",
     preview=service.preview_list_delete,
     tags=TAGS,
 )
-async def list_delete(ctx: Ctx, inp: TaskListDeleteInput) -> TaskListDeleteResult:
-    return await service.delete_list(ctx, inp.list_id, delete_tasks=inp.delete_tasks)
+def list_delete(ctx: SyncCtx, inp: TaskListDeleteInput) -> TaskListDeleteResult:
+    return service.delete_list(ctx, inp.list_id, delete_tasks=inp.delete_tasks)
 
 
 @capability(
@@ -134,8 +134,8 @@ async def list_delete(ctx: Ctx, inp: TaskListDeleteInput) -> TaskListDeleteResul
     http=Http("PUT", "/programs/{program_id}/task-list-order"),
     tags=TAGS,
 )
-async def list_reorder(ctx: Ctx, inp: TaskListOrderInput) -> TaskListOut:
-    return await service.reorder_lists(ctx, inp.program_id, inp.list_ids)
+def list_reorder(ctx: SyncCtx, inp: TaskListOrderInput) -> TaskListOut:
+    return service.reorder_lists(ctx, inp.program_id, inp.list_ids)
 
 
 # --- tasks ----------------------------------------------------------------------------------
@@ -164,8 +164,8 @@ completed tasks are hidden unless the view is `completed` or `completed` is incl
         "completed_at",
     ),
 )
-async def item_query(ctx: Ctx, inp: TaskQueryInput) -> TaskPage:
-    return await service.query_tasks(ctx, inp)
+def item_query(ctx: SyncCtx, inp: TaskQueryInput) -> TaskPage:
+    return service.query_tasks(ctx, inp)
 
 
 @capability(
@@ -177,8 +177,8 @@ async def item_query(ctx: Ctx, inp: TaskQueryInput) -> TaskPage:
     tags=TAGS,
     agent_output_fields=_TASK_FIELDS,
 )
-async def item_get(ctx: Ctx, inp: TaskRef) -> Task:
-    return await service.item_out(ctx, await service.get_item_row(ctx, inp.task_id))
+def item_get(ctx: SyncCtx, inp: TaskRef) -> Task:
+    return service.item_out(ctx, service.get_item_row(ctx, inp.task_id))
 
 
 @capability(
@@ -195,8 +195,8 @@ task per week. Use tasks.item.create_many for several tasks.""",
     agent_output_fields=("id", "title", "due_date", "list_id", "course_id"),
     check=service.check_create,
 )
-async def item_create(ctx: Ctx, inp: TaskCreateInput) -> Task:
-    return await service.create_task(ctx, inp.program_id, inp)
+def item_create(ctx: SyncCtx, inp: TaskCreateInput) -> Task:
+    return service.create_task(ctx, inp.program_id, inp)
 
 
 @capability(
@@ -212,8 +212,8 @@ are skipped and returned with that task's id, so repeating an import does not du
     agent_output_fields=("created.id", "created.title", "created.due_date", "skipped"),
     check=service.check_create_many,
 )
-async def item_create_many(ctx: Ctx, inp: TaskCreateManyInput) -> TaskCreateManyResult:
-    return await service.create_tasks(ctx, inp.program_id, inp.items)
+def item_create_many(ctx: SyncCtx, inp: TaskCreateManyInput) -> TaskCreateManyResult:
+    return service.create_tasks(ctx, inp.program_id, inp.items)
 
 
 @capability(
@@ -233,8 +233,8 @@ assessment instead.""",
     agent_output_fields=("id", "title", CHANGED),
     check=service.check_update,
 )
-async def item_update(ctx: Ctx, inp: TaskUpdateInput) -> Task:
-    return await service.update_task(ctx, inp)
+def item_update(ctx: SyncCtx, inp: TaskUpdateInput) -> Task:
+    return service.update_task(ctx, inp)
 
 
 @capability(
@@ -248,8 +248,8 @@ repeat on; the completed task no longer repeats.""",
     tags=TAGS,
     agent_output_fields=("id", "title", "completed_at"),
 )
-async def item_complete(ctx: Ctx, inp: TaskCompleteInput) -> Task:
-    return await service.set_completed(ctx, inp.task_id, inp.completed)
+def item_complete(ctx: SyncCtx, inp: TaskCompleteInput) -> Task:
+    return service.set_completed(ctx, inp.task_id, inp.completed)
 
 
 @capability(
@@ -263,8 +263,8 @@ current one. before_task_id places the task right before that task, otherwise it
     tags=TAGS,
     agent_output_fields=("id", "title", "term_id", "course_id", "list_id"),
 )
-async def item_move(ctx: Ctx, inp: TaskMoveInput) -> Task:
-    return await service.move_task(ctx, inp)
+def item_move(ctx: SyncCtx, inp: TaskMoveInput) -> Task:
+    return service.move_task(ctx, inp)
 
 
 @capability(
@@ -278,8 +278,8 @@ changes.""",
     preview=service.preview_item_delete,
     tags=TAGS,
 )
-async def item_delete(ctx: Ctx, inp: TaskRef) -> TaskDeleted:
-    await service.delete_task(ctx, inp.task_id)
+def item_delete(ctx: SyncCtx, inp: TaskRef) -> TaskDeleted:
+    service.delete_task(ctx, inp.task_id)
     return TaskDeleted()
 
 
@@ -293,8 +293,8 @@ or clean up completed tasks.""",
     preview=service.preview_clear_completed,
     tags=TAGS,
 )
-async def item_clear_completed(ctx: Ctx, inp: TaskClearInput) -> TaskClearResult:
-    return await service.clear_completed(ctx, inp)
+def item_clear_completed(ctx: SyncCtx, inp: TaskClearInput) -> TaskClearResult:
+    return service.clear_completed(ctx, inp)
 
 
 @capability(
@@ -306,8 +306,8 @@ best candidates score similarly, ask which one is meant.""",
     http=Http("GET", "/programs/{program_id}/task-matches"),
     tags=TAGS,
 )
-async def item_find(ctx: Ctx, inp: TaskFindInput) -> TaskCandidates:
-    return await service.find_tasks(ctx, inp)
+def item_find(ctx: SyncCtx, inp: TaskFindInput) -> TaskCandidates:
+    return service.find_tasks(ctx, inp)
 
 
 @capability(
@@ -318,5 +318,5 @@ async def item_find(ctx: Ctx, inp: TaskFindInput) -> TaskCandidates:
     http=Http("GET", "/programs/{program_id}/task-counts"),
     tags=TAGS,
 )
-async def counts(ctx: Ctx, inp: TaskCountsInput) -> TaskCounts:
-    return await service.counts(ctx, inp.program_id, inp.term_id, inp.course_id)
+def counts(ctx: SyncCtx, inp: TaskCountsInput) -> TaskCounts:
+    return service.counts(ctx, inp.program_id, inp.term_id, inp.course_id)

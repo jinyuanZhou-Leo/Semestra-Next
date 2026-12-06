@@ -13,7 +13,7 @@ from datetime import date, time
 
 from sqlalchemy import select, tuple_
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourse, AcademicsProgram
@@ -54,8 +54,8 @@ def _info(row: GradingAssessment, course: AcademicsCourse) -> AssessmentInfo:
     )
 
 
-async def _same_source(
-    ctx: Ctx, infos: Sequence[AssessmentInfo]
+def _same_source(
+    ctx: SyncCtx, infos: Sequence[AssessmentInfo]
 ) -> dict[tuple[str, str, str], TasksItem]:
     """To-dos of no assessment imported from the same items as these assessments, by (Program,
     source kind, source ref): an assessment takes over a to-do only in its own Program."""
@@ -66,7 +66,7 @@ async def _same_source(
     }
     if not keys:
         return {}
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(TasksItem).where(
             TasksItem.user_id == ctx.user_id,
             TasksItem.assessment_id.is_(None),
@@ -80,38 +80,36 @@ async def _same_source(
     }
 
 
-async def sync(ctx: Ctx, assessment_ids: Sequence[str]) -> None:
+def sync(ctx: SyncCtx, assessment_ids: Sequence[str]) -> None:
     """Brings the tasks of these assessments in line with them (after any change to them),
     reading what they need once for the whole batch."""
     ids = list(dict.fromkeys(assessment_ids))
     if not ids:
         return
-    assessments = await ctx.run(grading.find_assessment_rows, ids)
+    assessments = grading.find_assessment_rows(ctx, ids)
     courses = {
         c.id: c
-        for c in await ctx.run(
-            academics.courses_by_id, list({a.course_id for a in assessments.values()})
-        )
+        for c in academics.courses_by_id(ctx, list({a.course_id for a in assessments.values()}))
     }
     infos = {
         a.id: _info(a, courses[a.course_id]) for a in assessments.values() if a.course_id in courses
     }
     existing = {
         r.assessment_id: r
-        for r in await ctx.db.scalars(
+        for r in ctx.db.scalars(
             select(TasksItem).where(
                 TasksItem.user_id == ctx.user_id, TasksItem.assessment_id.in_(ids)
             )
         )
     }
-    same_source = await _same_source(ctx, list(infos.values()))
+    same_source = _same_source(ctx, list(infos.values()))
     lookups: dict[str, _Program] = {}
     for program_id in {i.program_id for i in infos.values() if i.due_date is not None}:
-        program = await ctx.run(academics.get_program_row, program_id)
+        program = academics.get_program_row(ctx, program_id)
         course_ids = [i.course_id for i in infos.values() if i.program_id == program_id]
         lookups[program_id] = _Program(
             program,
-            await service.term_lookup(ctx, program, course_ids),
+            service.term_lookup(ctx, program, course_ids),
             service.EndOfLists(ctx, program_id),
         )
     created: list[TasksItem] = []
@@ -129,21 +127,21 @@ async def sync(ctx: Ctx, assessment_ids: Sequence[str]) -> None:
             if imported is not None:
                 if task is not None:
                     changed.extend(_merge(imported, task))
-                    await _drop(ctx, task)
+                    _drop(ctx, task)
                 task = imported
                 task.assessment_id = info.id
                 changed.append("assessment_id")
         if info is None or info.due_date is None:
             if task is not None:
-                await _drop(ctx, task)
+                _drop(ctx, task)
             continue
-        made = await _apply(ctx, info, task, changed, lookups[info.program_id])
+        made = _apply(ctx, info, task, changed, lookups[info.program_id])
         if made is not None:
             created.append(made)
-    await ctx.db.flush()
+    ctx.db.flush()
     for row in created:
         # Finished ones stay on the calendar too (marked done), so it always changes.
-        await service.announce_item(ctx, "created", row, calendar=True)
+        service.announce_item(ctx, "created", row, calendar=True)
 
 
 @dataclass(frozen=True)
@@ -178,8 +176,8 @@ def _merge(into: TasksItem, other: TasksItem) -> list[str]:
     return changed
 
 
-async def _apply(
-    ctx: Ctx,
+def _apply(
+    ctx: SyncCtx,
     info: AssessmentInfo,
     task: TasksItem | None,
     changed: list[str],
@@ -202,7 +200,7 @@ async def _apply(
             source_kind="manual",
         )
         try:
-            return await service.create_task_row(
+            return service.create_task_row(
                 ctx,
                 program.row,
                 fields,
@@ -230,15 +228,15 @@ async def _apply(
         changed.append("completed_at")
     if changed:
         task.updated_at = ctx.now
-        await ctx.db.flush()
-        await service.announce_item(ctx, "updated", task, calendar=True, changed=changed)
+        ctx.db.flush()
+        service.announce_item(ctx, "updated", task, calendar=True, changed=changed)
     return None
 
 
-async def drop(ctx: Ctx, assessment_ids: Sequence[str]) -> None:
+def drop(ctx: SyncCtx, assessment_ids: Sequence[str]) -> None:
     """The tasks of these assessments go with them."""
     rows = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(TasksItem).where(
                 TasksItem.user_id == ctx.user_id, TasksItem.assessment_id.in_(assessment_ids)
             )
@@ -248,10 +246,10 @@ async def drop(ctx: Ctx, assessment_ids: Sequence[str]) -> None:
     for row in rows:
         by_program.setdefault(row.program_id, []).append(row)
     for program_id, group in by_program.items():
-        await service.delete_rows(ctx, program_id, group)
+        service.delete_rows(ctx, program_id, group)
 
 
-async def _drop(ctx: Ctx, row: TasksItem) -> None:
-    await ctx.db.delete(row)
-    await ctx.db.flush()
-    await service.announce_item(ctx, "deleted", row, calendar=row.due_date is not None)
+def _drop(ctx: SyncCtx, row: TasksItem) -> None:
+    ctx.db.delete(row)
+    ctx.db.flush()
+    service.announce_item(ctx, "deleted", row, calendar=row.due_date is not None)
