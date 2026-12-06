@@ -12,7 +12,7 @@ def due_tasks(ctx: SyncCtx, q: OccurrenceQuery, frame: ProgramFrame) -> list[Occ
 ```
 A source that waits on the network is `async def` taking a `Ctx` instead; a source that only reads
 the database is a plain `def` taking a `SyncCtx`. The registry takes either (`collect` calls it with
-`ctx.call`; `version` with `bridge.call_sync`).
+`ctx.call`). `version=` only builds statements, so it is always a plain `def` taking a `SyncCtx`.
 `kinds` lists what the source can return, so a query for other kinds skips it. `version` gives the
 `stamp` of every table the source reads, so that `version` below changes whenever the source
 could return something else for `q` (what `frame` holds is added there); covering the whole
@@ -35,8 +35,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 from sqlalchemy import Select, func, inspect, select
 
-from semestra.core import bridge
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import Ctx, SyncCtx, is_async
 from semestra.core.events import events
 from semestra.modules.academics import service as academics
 from semestra.modules.schedule.rules import overlaps
@@ -120,10 +119,7 @@ Source = (
     | Callable[[SyncCtx, OccurrenceQuery, academics.ProgramFrame], list[Occurrence]]
 )
 # The `stamp`s of the rows a source reads (`version` below).
-Version = (
-    Callable[[Ctx, OccurrenceQuery, academics.ProgramFrame], Sequence[Select[str]]]
-    | Callable[[SyncCtx, OccurrenceQuery, academics.ProgramFrame], Sequence[Select[str]]]
-)
+Version = Callable[[SyncCtx, OccurrenceQuery, academics.ProgramFrame], Sequence[Select[str]]]
 
 
 class SourceRegistry:
@@ -142,6 +138,8 @@ class SourceRegistry:
     ) -> None:
         if name in self._items:
             raise ValueError(f"duplicate calendar source {name!r}")
+        if is_async(version):
+            raise TypeError(f"{version!r}: a calendar source's version is synchronous")
         self._items[name] = fn
         self._kinds[name] = frozenset(kinds) if kinds is not None else None
         self._versions[name] = version
@@ -210,7 +208,7 @@ def version(
     for name in names:
         fn = sources.version_of(name)
         assert fn is not None
-        stamps.extend(bridge.call_sync(ctx, fn, q, frame))
+        stamps.extend(fn(ctx, q, frame))
     # All sources' tables in one statement.
     row = (ctx.db.execute(select(*(p.scalar_subquery() for p in stamps)))).one()
     parts: list[object] = [
