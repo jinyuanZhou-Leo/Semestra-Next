@@ -157,18 +157,20 @@ class Ctx(_BaseCtx[AsyncSession]):
         periodic tasks, job hooks) call their entries with this."""
         if is_async(fn):
             return await fn(self, *args, **kwargs)
-        result = await self.run(fn, *args, **kwargs)
-        refuse_awaitable(fn, result)
-        return result
+        return await self.run(fn, *args, **kwargs)
 
     async def run[**P, R](
         self, fn: Callable[Concatenate[SyncCtx, P], R], /, *args: P.args, **kwargs: P.kwargs
     ) -> R:
         """Runs synchronous database code, `fn(sync_ctx, *args, **kwargs)`, in this ctx's
-        transaction and returns its result: the one way code on the event loop enters it."""
+        transaction and returns its result: the one way code on the event loop enters it.
+        Refuses an `fn` that hands back an awaitable (an async function), which would otherwise
+        come back unawaited and look like a truthy result."""
 
         def call(session: Session) -> R:
-            return fn(self.sync_view(session), *args, **kwargs)
+            result = fn(self.sync_view(session), *args, **kwargs)
+            refuse_awaitable(fn, result)
+            return result
 
         return await self.db.run_sync(call)
 
