@@ -41,7 +41,7 @@ class Model:
         self.answers: dict[str, list[dict[str, Any]] | AppError] = {}
         self.shown: list[tuple[str, str]] = []  # (instructions, text)
 
-        async def available(ctx: Any, purpose: str) -> bool:
+        def available(ctx: Any, purpose: str) -> bool:
             return True
 
         async def extract(ctx: Any, purpose: str, schema: Any, **kw: Any) -> Any:

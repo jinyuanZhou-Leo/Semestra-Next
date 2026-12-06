@@ -661,7 +661,7 @@ async def extract_syllabus(
     just the course's own fields."""
     purpose: ai.Purpose = "extraction"
     if images:
-        if await ai.available(ctx, "vision"):
+        if await ctx.run(ai.available, "vision"):
             purpose = "vision"
         elif pages:
             images = ()
@@ -698,7 +698,7 @@ async def extract_dates(
     worked out by `_dated_items`."""
     purpose: ai.Purpose = "extraction"
     if images:
-        if await ai.available(ctx, "vision"):
+        if await ctx.run(ai.available, "vision"):
             purpose = "vision"
         elif pages:
             images = ()

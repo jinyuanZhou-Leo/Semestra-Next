@@ -232,7 +232,7 @@ async def _semantic(
     """Chunk ids by meaning, or None when semantic search is not available right now."""
     store = get_vector_store()
     try:
-        if not await ai.available(ctx, "embedding"):
+        if not await ctx.run(ai.available, "embedding"):
             _restore_local_model(ctx)
             return None
         if not await store.available(ctx.db):

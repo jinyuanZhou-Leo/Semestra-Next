@@ -73,7 +73,7 @@ async def test_auto_uses_the_default_model_once_it_is_here(
 
     # Not here yet: features that need vectors wait (files are indexed by keyword meanwhile).
     async with ai.ctx() as ctx:
-        assert not await ai_module.available(ctx, "embedding")
+        assert not await ctx.run(ai_module.available, "embedding")
         with pytest.raises(AppError) as missing:
             await ai_module.embed(ctx, ["x"], source_module="test")
         assert missing.value.code == "ai.local_model_missing"
@@ -83,10 +83,10 @@ async def test_auto_uses_the_default_model_once_it_is_here(
     assert local["fetched"] == ["multilingual-e5-small"]
 
     async with ai.ctx() as ctx:
-        assert await ai_module.available(ctx, "embedding")
+        assert await ctx.run(ai_module.available, "embedding")
         result = await ai_module.embed(ctx, ["a", "b"], source_module="test")
         query = await ai_module.embed(ctx, ["q"], source_module="test", query=True)
-        assert await ai_module.embedding_model(ctx) == (
+        assert await ctx.run(ai_module.embedding_model) == (
             "local",
             "local:multilingual-e5-small@model",
         )
@@ -127,7 +127,7 @@ async def test_a_deleted_model_is_gone_until_it_is_needed_again(
     entry = _entry(await ai.call("GET", "/ai/status"))
     assert (entry["downloaded"], entry["sizes"]) == ([], {})
     async with ai.ctx() as ctx:
-        assert not await ai_module.available(ctx, "embedding")
+        assert not await ctx.run(ai_module.available, "embedding")
     await ai.call("POST", "/ai/local-models/delete", json=body, status=404)
 
     # Search brings it back (files keep their vectors, so nothing else would), unless the last

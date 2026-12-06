@@ -166,7 +166,7 @@ async def retry_vectors(ctx: Ctx) -> None:
         async def again(user_ctx: Ctx) -> None:
             # A local model that is not here yet is fetched first; its download rebuilds.
             await user_ctx.run(ai.local_jobs.prepare_embedding)
-            if await ai.available(user_ctx, "embedding"):
+            if await user_ctx.run(ai.available, "embedding"):
                 await user_ctx.run(
                     enqueue,
                     "files.reindex_vectors",

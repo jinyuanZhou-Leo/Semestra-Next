@@ -488,13 +488,9 @@ async def structured[T: BaseModel](
 # --- embeddings -----------------------------------------------------------------------------
 
 
-async def embedding_model(ctx: Ctx) -> tuple[str, str]:
+def embedding_model(ctx: SyncCtx) -> tuple[str, str]:
     """`(provider kind, model)` naming the vector space `embed` writes for this user now
     ("local" for a model this server runs). Raises `ai.not_configured` when there is none."""
-    return await ctx.run(_embedding_model)
-
-
-def _embedding_model(ctx: SyncCtx) -> tuple[str, str]:
     config = load_config(ctx)
     local = local_embedding.choice(ctx.settings, config)
     if local is not None:
@@ -605,13 +601,9 @@ def _smaller_batch(error: AppError, size: int) -> tuple[int, bool] | None:
 # --- for other modules ----------------------------------------------------------------------
 
 
-async def available(ctx: Ctx, purpose: Purpose) -> bool:
+def available(ctx: SyncCtx, purpose: Purpose) -> bool:
     """Whether a feature that needs `purpose` can run for this user right now. A local embedding
     model counts once it is on this server (`local_jobs.prepare_embedding` fetches it)."""
-    return await ctx.run(_available, purpose)
-
-
-def _available(ctx: SyncCtx, purpose: Purpose) -> bool:
     config = load_config(ctx)
     if purpose == "embedding" and (local := local_embedding.choice(ctx.settings, config)):
         return local_embedding.downloaded(ctx.settings, local)

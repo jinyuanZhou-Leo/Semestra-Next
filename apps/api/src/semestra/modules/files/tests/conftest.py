@@ -354,7 +354,7 @@ class FakeAi:
 def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
     fake = FakeAi()
 
-    async def available(ctx: Any, purpose: str) -> bool:
+    def available(ctx: Any, purpose: str) -> bool:
         return purpose in fake.enabled
 
     def resolve_provider(ctx: Any, purpose: str) -> Any:
@@ -379,7 +379,7 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
         fake.ocr_requests.append((messages, kwargs))
         return await complete(ctx, "ocr", messages, **kwargs)
 
-    async def embedding_model(ctx: Any) -> tuple[str, str]:
+    def embedding_model(ctx: Any) -> tuple[str, str]:
         return "fake", fake.model
 
     async def embed(

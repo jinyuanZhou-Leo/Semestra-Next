@@ -68,7 +68,7 @@ def _chat_model(ctx: Ctx) -> AbstractAsyncContextManager[ChatLike]:
 
 
 async def _chat_available(ctx: Ctx) -> bool:
-    return await ai.available(ctx, "chat")
+    return await ctx.run(ai.available, "chat")
 
 
 async def _small_complete(ctx: Ctx, messages: list[Message]) -> str:

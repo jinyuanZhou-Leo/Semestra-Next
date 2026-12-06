@@ -136,7 +136,7 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     answers: list[dict[str, Any]] = []
     calls: list[dict[str, Any]] = []
 
-    async def available(ctx: Any, purpose: str) -> bool:
+    def available(ctx: Any, purpose: str) -> bool:
         return True
 
     async def run_extract(ctx: Any, purpose: str, schema: Any, **kwargs: Any) -> Any:
