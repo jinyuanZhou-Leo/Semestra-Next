@@ -3,7 +3,7 @@ import {
   filesProcessingListOptions,
   filesProcessingSummaryOptions,
 } from '@semestra/api-client/react-query'
-import { useQuery } from '@tanstack/react-query'
+import { type QueryClient, useQuery } from '@tanstack/react-query'
 import { CircleAlert, CircleCheck, CircleStop, Clock3, FileText } from 'lucide-react'
 import { type StatusItem, preloadable } from '@/app/extensions'
 import { endedLately, useDoneClock, useSeenFailures } from '@/app/host/status-lifecycle'
@@ -61,6 +61,8 @@ export function useProcessingLine(): StatusItem | null {
     icon: FileText,
     label: m.files_processing_title(),
     Panel: ProcessingPanel,
+    // The line reads the summary; the panel's files are fetched as the pointer reaches the line.
+    prefetch: (queryClient: QueryClient) => queryClient.prefetchQuery(processingOptions()),
     // What the panel lists as failed or stopped is seen once it closes.
     failures: failed.map((failure) => failure.job_id),
   }

@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CircleAlert, School, Timer } from 'lucide-react'
@@ -460,6 +461,39 @@ test('a line stays with its panel while the panel is open, and goes once it clos
   await user.hover(bar)
   await user.unhover(bar)
   await waitFor(() => expect(line()).toHaveAttribute('data-shown', 'false'))
+})
+
+test('a line fetches what its panel reads on hover, and the panel opens once it is there', async () => {
+  const user = userEvent.setup()
+  const queryKey = ['panel-data']
+  const fetched = vi.fn<() => void>()
+  let arrive: (value: string) => void = () => undefined
+  function DataPanel() {
+    const data = useQuery({ queryKey, queryFn: () => '', enabled: false }).data
+    return <p>{data ? `Loaded ${data}` : 'Empty'}</p>
+  }
+  renderDriven(() => ({
+    icon: School,
+    label: 'Reading',
+    Panel: DataPanel,
+    prefetch: (queryClient) =>
+      queryClient.prefetchQuery({
+        queryKey,
+        queryFn: () => {
+          fetched()
+          return new Promise<string>((resolve) => (arrive = resolve))
+        },
+      }),
+  }))
+  const line = await screen.findByRole('button', { name: 'Reading' })
+  await user.hover(line)
+  expect(fetched).toHaveBeenCalledTimes(1)
+  await user.click(line)
+  // Not open while what it reads is on its way.
+  expect(screen.queryByText('Empty')).not.toBeInTheDocument()
+  act(() => arrive('3 files'))
+  expect(await screen.findByText('Loaded 3 files')).toBeInTheDocument()
+  expect(fetched).toHaveBeenCalledTimes(1)
 })
 
 test('the failures a panel listed count as seen once it closes', async () => {
