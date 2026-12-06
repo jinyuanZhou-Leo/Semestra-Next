@@ -1,7 +1,7 @@
 """Page order, boards, default layouts and card settings (M10 §4)."""
 
 from semestra.core.capability import Http, capability
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import agent_hints
 from semestra.modules.layouts import service
 from semestra.modules.layouts.schemas import (
@@ -49,8 +49,8 @@ agent_hints(
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def nav_get(ctx: Ctx, inp: NavRef) -> Nav:
-    return await service.get_nav(ctx, inp.scope_type)
+def nav_get(ctx: SyncCtx, inp: NavRef) -> Nav:
+    return service.get_nav(ctx, inp.scope_type)
 
 
 @capability(
@@ -62,8 +62,8 @@ async def nav_get(ctx: Ctx, inp: NavRef) -> Nav:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def nav_update(ctx: Ctx, inp: NavUpdateInput) -> Nav:
-    return await service.update_nav(ctx, inp)
+def nav_update(ctx: SyncCtx, inp: NavUpdateInput) -> Nav:
+    return service.update_nav(ctx, inp)
 
 
 # --- boards ---------------------------------------------------------------------------------
@@ -86,8 +86,8 @@ sticky notes or habit trackers a course has, before calling a card-specific tool
         "cards.settings",
     ),
 )
-async def board_get(ctx: Ctx, inp: BoardRef) -> Board:
-    return await service.get_board(ctx, inp)
+def board_get(ctx: SyncCtx, inp: BoardRef) -> Board:
+    return service.get_board(ctx, inp)
 
 
 @capability(
@@ -101,8 +101,8 @@ name and a label (a habit's name, a note's first line).""",
     expose=("agent", "mcp"),
     tags=TAGS,
 )
-async def card_list(ctx: Ctx, inp: CardInstanceListInput) -> CardInstanceList:
-    return await service.list_program_cards(ctx, inp)
+def card_list(ctx: SyncCtx, inp: CardInstanceListInput) -> CardInstanceList:
+    return service.list_program_cards(ctx, inp)
 
 
 @capability(
@@ -114,8 +114,8 @@ async def card_list(ctx: Ctx, inp: CardInstanceListInput) -> CardInstanceList:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def board_update(ctx: Ctx, inp: BoardUpdateInput) -> Board:
-    return await service.update_board(ctx, inp)
+def board_update(ctx: SyncCtx, inp: BoardUpdateInput) -> Board:
+    return service.update_board(ctx, inp)
 
 
 @capability(
@@ -129,8 +129,8 @@ with plugins.catalog.list that its plugin is installed.""",
     tags=TAGS,
     agent_output_fields=("instance_id", "card_id", "settings"),
 )
-async def card_add(ctx: Ctx, inp: CardAddInput) -> BoardCard:
-    return await service.add_card(ctx, inp)
+def card_add(ctx: SyncCtx, inp: CardAddInput) -> BoardCard:
+    return service.add_card(ctx, inp)
 
 
 @capability(
@@ -143,8 +143,8 @@ layouts.board.get.""",
     preview=service.preview_card_remove,
     tags=TAGS,
 )
-async def card_remove(ctx: Ctx, inp: CardRef) -> Removed:
-    return await service.remove_card(ctx, inp.instance_id)
+def card_remove(ctx: SyncCtx, inp: CardRef) -> Removed:
+    return service.remove_card(ctx, inp.instance_id)
 
 
 @capability(
@@ -156,8 +156,8 @@ async def card_remove(ctx: Ctx, inp: CardRef) -> Removed:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def card_settings_get(ctx: Ctx, inp: CardRef) -> CardSettings:
-    return await service.get_card_settings(ctx, inp.instance_id)
+def card_settings_get(ctx: SyncCtx, inp: CardRef) -> CardSettings:
+    return service.get_card_settings(ctx, inp.instance_id)
 
 
 @capability(
@@ -169,8 +169,8 @@ async def card_settings_get(ctx: Ctx, inp: CardRef) -> CardSettings:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def card_settings_update(ctx: Ctx, inp: CardSettingsUpdateInput) -> CardSettings:
-    return await service.update_card_settings(ctx, inp)
+def card_settings_update(ctx: SyncCtx, inp: CardSettingsUpdateInput) -> CardSettings:
+    return service.update_card_settings(ctx, inp)
 
 
 # --- default layouts ------------------------------------------------------------------------
@@ -185,8 +185,8 @@ async def card_settings_update(ctx: Ctx, inp: CardSettingsUpdateInput) -> CardSe
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def template_get(ctx: Ctx, inp: TemplateRef) -> Template:
-    return await service.get_template(ctx, inp.scope_type)
+def template_get(ctx: SyncCtx, inp: TemplateRef) -> Template:
+    return service.get_template(ctx, inp.scope_type)
 
 
 @capability(
@@ -198,8 +198,8 @@ async def template_get(ctx: Ctx, inp: TemplateRef) -> Template:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def template_save_from_board(ctx: Ctx, inp: TemplateFromBoardInput) -> Template:
-    return await service.save_template_from_board(ctx, inp)
+def template_save_from_board(ctx: SyncCtx, inp: TemplateFromBoardInput) -> Template:
+    return service.save_template_from_board(ctx, inp)
 
 
 @capability(
@@ -211,5 +211,5 @@ async def template_save_from_board(ctx: Ctx, inp: TemplateFromBoardInput) -> Tem
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def template_reset(ctx: Ctx, inp: TemplateRef) -> Template:
-    return await service.reset_template(ctx, inp.scope_type)
+def template_reset(ctx: SyncCtx, inp: TemplateRef) -> Template:
+    return service.reset_template(ctx, inp.scope_type)

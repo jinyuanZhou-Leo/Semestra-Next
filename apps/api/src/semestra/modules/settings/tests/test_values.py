@@ -87,13 +87,13 @@ async def test_several_scopes_read_together_match_one_by_one(
     await patch(client, ("program", "P1"), {"show_weekends": False})
     await patch(client, ("term", "T1"), {"default_view": "day"})
     async with system_ctx(app.state, user.id) as ctx:
-        many = await service.get_values_many(ctx, "demo_calendar", "course", ["C1", "C2", "C1"])
+        many = await ctx.run(service.get_values_many, "demo_calendar", "course", ["C1", "C2", "C1"])
         assert list(many) == ["C1", "C2"]
         for course_id, resolved in many.items():
-            one = await service.get_values(ctx, "demo_calendar", "course", course_id)
+            one = await ctx.run(service.get_values, "demo_calendar", "course", course_id)
             assert resolved == one
         with pytest.raises(AppError) as missing:
-            await service.get_values_many(ctx, "demo_calendar", "course", ["C1", "nope"])
+            await ctx.run(service.get_values_many, "demo_calendar", "course", ["C1", "nope"])
     assert missing.value.code == "common.not_found"
 
 

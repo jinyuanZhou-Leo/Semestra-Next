@@ -64,7 +64,7 @@ def _month(now: datetime, zone: ZoneInfo) -> _Month:
 
 
 async def _limit(ctx: Ctx) -> float | None:
-    values = await settings_service.get_values(ctx, NAMESPACE, "account", None)
+    values = await ctx.run(settings_service.get_values, NAMESPACE, "account", None)
     return UsageSettings.model_validate(values.values).monthly_limit_usd
 
 

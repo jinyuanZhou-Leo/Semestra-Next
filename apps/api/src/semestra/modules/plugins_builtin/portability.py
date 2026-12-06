@@ -174,7 +174,7 @@ async def _instance_id(
         return id_map[source]
     if source not in known:
         try:
-            await layouts.get_card_instance(ctx, source)
+            await ctx.run(layouts.get_card_instance, source)
             known[source] = True
         except AppError:
             known[source] = False

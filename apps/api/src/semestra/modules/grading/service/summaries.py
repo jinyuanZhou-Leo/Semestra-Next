@@ -76,7 +76,7 @@ async def _counts_in_progress(ctx: Ctx, program_id: str, given: bool | None) -> 
     """An explicit choice, or else the Program's "count unfinished courses" setting."""
     if given is not None:
         return given
-    resolved = await settings_service.get_values(ctx, "grading", "program", program_id)
+    resolved = await ctx.run(settings_service.get_values, "grading", "program", program_id)
     return bool(resolved.values.get("count_in_progress", False))
 
 

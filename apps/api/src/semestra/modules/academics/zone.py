@@ -51,7 +51,7 @@ async def output_zone(ctx: Ctx, inp: BaseModel, out: BaseModel) -> tzinfo | None
 async def home_zone(ctx: Ctx) -> ZoneInfo:
     """The user's own time zone where no Program is named (quiet hours, the AI usage month): the
     Program they are in, else their first one, else UTC."""
-    prefs = await settings_service.get_preferences(ctx)
+    prefs = await ctx.run(settings_service.get_preferences)
     rows = await program_rows(ctx)
     row = next((r for r in rows if r.id == prefs.active_program_id), rows[0] if rows else None)
     return ZoneInfo(row.timezone) if row else ZoneInfo("UTC")
