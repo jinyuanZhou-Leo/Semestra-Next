@@ -15,6 +15,12 @@ answers deterministically:
   title and a day, time or room changes it ("Lab 3 is extended to Monday 23:59").
 - Images (vision, OCR): a few lines of Markdown with LaTeX formulas.
 - Embeddings: hashed bag of words, so texts sharing words are close.
+- Prompt cache (OpenAI-style automatic caching): `usage.prompt_tokens_details.cached_tokens` is the
+  longest prefix a request shares with an earlier one of the same `prompt_cache_key` (one shared
+  key if absent), in 128-token blocks, 0 below 1024 tokens (four characters a token; the prompt is
+  the tools, then the messages). Entries live 5 minutes after their last use, 24 h with
+  `prompt_cache_retention: "24h"`. `python -m devtools fake --server ai clock '{"advance": 600}'`
+  moves the cache's clock ahead; `fake --server ai reset` clears it.
 
 Real-model checks still use a real provider (the cheapest model); this server only exercises
 Semestra's side. Faults and the request log: `devtools/control.py`.
@@ -465,17 +471,93 @@ def reply(body: Json) -> tuple[Json, str]:
     return {"role": "assistant", "content": _answer(messages, tools)}, "stop"
 
 
-def _usage(body: Json, message: Json) -> Json:
-    prompt = sum(len(_text(m.get("content"))) for m in body.get("messages", [])) // 4 + 1
+def render_prompt(body: Json) -> str:
+    """The request as the provider sees it, in request order: tools, then the messages (system
+    included). Deterministic, so two requests share a prefix exactly when the provider would."""
+    parts = [json.dumps(body.get("tools") or [], sort_keys=True, separators=(",", ":"))]
+    for m in body.get("messages", []):
+        parts.append(json.dumps({**m, "content": _text(m.get("content"))}, ensure_ascii=False))
+    return "\n".join(parts)
+
+
+def tokens_of(text: str) -> int:
+    """The fake's token estimate: four characters a token."""
+    return len(text) // 4
+
+
+CACHE_BLOCK = 128  # tokens: a hit covers whole blocks
+CACHE_MIN = 1024  # tokens: shorter prefixes are not cached
+CACHE_KEEP = {"in_memory": 300.0, "24h": 24 * 3600.0}  # seconds an entry lives after its last use
+CACHE_ENTRIES = 64  # per key
+
+
+class PrefixCache:
+    """A provider prefix cache the way OpenAI's automatic caching behaves: per cache key, the
+    prompts seen recently; a request's cached tokens are its longest common prefix with a live
+    entry, in whole blocks, and nothing below the minimum. An entry lives for the retention
+    window after its last use (a hit renews it). `advance` moves this clock for tests and
+    `python -m devtools fake clock`."""
+
+    def __init__(self) -> None:
+        self.offset = 0.0
+        self.entries: dict[str, list[tuple[str, float, float]]] = {}  # text, last used, keep
+        self.keep = CACHE_KEEP["in_memory"]  # default retention, set by `reset`
+
+    def now(self) -> float:
+        return time.time() + self.offset
+
+    def advance(self, seconds: float) -> None:
+        self.offset += seconds
+
+    def reset(self, keep: float | None = None) -> None:
+        """Empty, with the clock back at zero; `keep` changes the default retention (seconds),
+        to stand in for another provider's tier, e.g. Anthropic's 1 hour."""
+        self.offset = 0.0
+        self.entries.clear()
+        self.keep = CACHE_KEEP["in_memory"] if keep is None else keep
+
+    def lookup(self, key: str, prompt: str, retention: str | None) -> int:
+        """The cached tokens for this request; records the prompt for later ones."""
+        now = self.now()
+        live = [e for e in self.entries.get(key, []) if now - e[1] <= e[2]]
+        best, best_at = 0, -1
+        for i, (text, _, _) in enumerate(live):
+            common = _common_chars(text, prompt) // 4
+            if common > best:
+                best, best_at = common, i
+        cached = best // CACHE_BLOCK * CACHE_BLOCK
+        if cached < CACHE_MIN:
+            cached = 0
+        elif best_at >= 0:
+            text, _, keep = live[best_at]
+            live[best_at] = (text, now, keep)
+        keep = CACHE_KEEP["24h"] if retention == "24h" else self.keep
+        live.append((prompt, now, keep))
+        self.entries[key] = live[-CACHE_ENTRIES:]
+        return cached
+
+
+def _common_chars(a: str, b: str) -> int:
+    n = 0
+    for x, y in zip(a, b, strict=False):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def _usage(body: Json, message: Json, cached: int = 0) -> Json:
+    prompt = tokens_of(render_prompt(body)) + 1
     completion = len(json.dumps(message)) // 4 + 1
     return {
         "prompt_tokens": prompt,
         "completion_tokens": completion,
         "total_tokens": prompt + completion,
+        "prompt_tokens_details": {"cached_tokens": min(cached, prompt)},
     }
 
 
-def _chunks(body: Json, message: Json, finish: str) -> Iterator[bytes]:
+def _chunks(body: Json, message: Json, finish: str, cached: int) -> Iterator[bytes]:
     base = {
         "id": "chatcmpl-fake",
         "object": "chat.completion.chunk",
@@ -499,7 +581,7 @@ def _chunks(body: Json, message: Json, finish: str) -> Iterator[bytes]:
         yield event({"role": "assistant", "content": ""})
         for i in range(0, len(text), 24):
             yield event({"content": text[i : i + 24]})
-    yield event({}, finish, usage=_usage(body, message))
+    yield event({}, finish, usage=_usage(body, message, cached))
     yield b"data: [DONE]\n\n"
 
 
@@ -529,8 +611,16 @@ async def models(request: Request) -> Response:
 async def chat(request: Request) -> Response:
     body = await request.json()
     message, finish = reply(body)
+    cache: PrefixCache = request.app.state.cache
+    cached = cache.lookup(
+        str(body.get("prompt_cache_key") or ""),
+        render_prompt(body),
+        body.get("prompt_cache_retention"),
+    )
     if body.get("stream"):
-        return StreamingResponse(_chunks(body, message, finish), media_type="text/event-stream")
+        return StreamingResponse(
+            _chunks(body, message, finish, cached), media_type="text/event-stream"
+        )
     return JSONResponse(
         {
             "id": "chatcmpl-fake",
@@ -538,7 +628,7 @@ async def chat(request: Request) -> Response:
             "created": int(time.time()),
             "model": body.get("model", MODELS[0]),
             "choices": [{"index": 0, "message": message, "finish_reason": finish}],
-            "usage": _usage(body, message),
+            "usage": _usage(body, message, cached),
         }
     )
 
@@ -564,12 +654,28 @@ async def embeddings(request: Request) -> Response:
     )
 
 
+async def clock(request: Request) -> Response:
+    cache: PrefixCache = request.app.state.cache
+    if request.method == "POST":
+        cache.advance(float((await request.json()).get("advance", 0)))
+    return JSONResponse({"offset_seconds": cache.offset, "cache_keys": len(cache.entries)})
+
+
+async def reset(request: Request) -> Response:
+    body = await request.json() if await request.body() else {}
+    keep = body.get("keep_seconds")
+    request.app.state.cache.reset(None if keep is None else float(keep))
+    return JSONResponse({"offset_seconds": 0, "keep_seconds": request.app.state.cache.keep})
+
+
 def create_app(control: Control | None = None) -> ControlMiddleware:
     routes = [
+        Route("/_fake/clock", clock, methods=["GET", "POST"]),
+        Route("/_fake/reset", reset, methods=["POST"]),
         Route("/v1/models", models),
         Route("/v1/chat/completions", chat, methods=["POST"]),
         Route("/v1/embeddings", embeddings, methods=["POST"]),
     ]
-    return ControlMiddleware(
-        Starlette(routes=routes), control or Control(), error_body, canvas=False
-    )
+    app = Starlette(routes=routes)
+    app.state.cache = PrefixCache()
+    return ControlMiddleware(app, control or Control(), error_body, canvas=False)

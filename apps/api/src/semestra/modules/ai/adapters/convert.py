@@ -86,4 +86,6 @@ def usage(raw: RequestUsage | RunUsage) -> Usage:
         input_tokens=raw.input_tokens,
         output_tokens=raw.output_tokens,
         cached_tokens=raw.cache_read_tokens or None,
+        cache_write_tokens=raw.cache_write_tokens or None,
+        cache_write_1h_tokens=raw.cache_write_1h_tokens or None,
     )

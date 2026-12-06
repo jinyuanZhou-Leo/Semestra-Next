@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 
+import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 
@@ -141,6 +142,26 @@ def test_cost_comes_from_genai_prices():
     cached = catalog.estimate_cost("openai", None, "gpt-5-mini", 1_000_000, 0, 1_000_000)
     assert cached is not None
     assert cached < full
+    # Cache writes cost more than fresh input where the provider bills them (Anthropic).
+    fresh = catalog.estimate_cost("anthropic", None, "claude-haiku-4-5", 1_000_000, 0)
+    written = catalog.estimate_cost(
+        "anthropic", None, "claude-haiku-4-5", 1_000_000, 0, cache_write_tokens=1_000_000
+    )
+    assert fresh is not None
+    assert written is not None
+    assert written > fresh
+    # One-hour writes cost more again (2x input rather than 1.25x).
+    hour = catalog.estimate_cost(
+        "anthropic",
+        None,
+        "claude-haiku-4-5",
+        1_000_000,
+        0,
+        cache_write_tokens=1_000_000,
+        cache_write_1h_tokens=1_000_000,
+    )
+    assert hour is not None
+    assert hour == pytest.approx(fresh * 2)
     # A compatible endpoint is recognised by its URL; a proxy for a first-party kind falls back.
     assert catalog.estimate_cost(
         "openai_compatible", "https://api.deepseek.com/v1", "deepseek-chat", 1000, 1000
