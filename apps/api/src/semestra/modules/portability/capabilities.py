@@ -3,7 +3,7 @@
 from pydantic import BaseModel
 
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.jobs import JobOut
 from semestra.modules.portability import service
 from semestra.modules.portability.schemas import (
@@ -36,9 +36,9 @@ agents.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def counts_get(ctx: Ctx, inp: NoInput) -> DataCounts:
+def counts_get(ctx: SyncCtx, inp: NoInput) -> DataCounts:
     del inp
-    return await service.data_counts(ctx)
+    return service.data_counts(ctx)
 
 
 @capability(
@@ -50,8 +50,8 @@ async def counts_get(ctx: Ctx, inp: NoInput) -> DataCounts:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def export_start(ctx: Ctx, inp: ExportStartInput) -> ExportOut:
-    return await service.start_export(ctx, inp.include_files)
+def export_start(ctx: SyncCtx, inp: ExportStartInput) -> ExportOut:
+    return service.start_export(ctx, inp.include_files)
 
 
 @capability(
@@ -63,8 +63,8 @@ async def export_start(ctx: Ctx, inp: ExportStartInput) -> ExportOut:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def export_list(ctx: Ctx, inp: NoInput) -> ExportList:
-    return ExportList(items=await service.list_exports(ctx))
+def export_list(ctx: SyncCtx, inp: NoInput) -> ExportList:
+    return ExportList(items=service.list_exports(ctx))
 
 
 @capability(
@@ -76,8 +76,8 @@ async def export_list(ctx: Ctx, inp: NoInput) -> ExportList:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def import_get(ctx: Ctx, inp: ImportRef) -> ImportOut:
-    return await service.get_import(ctx, inp.id)
+def import_get(ctx: SyncCtx, inp: ImportRef) -> ImportOut:
+    return service.get_import(ctx, inp.id)
 
 
 @capability(
@@ -89,8 +89,8 @@ async def import_get(ctx: Ctx, inp: ImportRef) -> ImportOut:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def import_start(ctx: Ctx, inp: ImportStartInput) -> ImportOut:
-    return await service.start_import(ctx, inp)
+def import_start(ctx: SyncCtx, inp: ImportStartInput) -> ImportOut:
+    return service.start_import(ctx, inp)
 
 
 @capability(
@@ -117,5 +117,5 @@ background job. Not for agents.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def account_delete(ctx: Ctx, inp: AccountDeleteInput) -> JobOut:
-    return await service.delete_account(ctx, inp)
+def account_delete(ctx: SyncCtx, inp: AccountDeleteInput) -> JobOut:
+    return service.delete_account(ctx, inp)
