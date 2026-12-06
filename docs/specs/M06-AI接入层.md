@@ -44,10 +44,10 @@ ai_model_assignments               # 每个用途用哪个模型
 
 ai_usage_events
   id, user_id, purpose, provider_kind, model, source_module, source_ref?,
-  input_tokens, output_tokens, cached_tokens?, cost_usd_estimate?, duration_ms,
+  input_tokens, output_tokens, cached_tokens?, cache_write_tokens?, cost_usd_estimate?, duration_ms,
   status ('ok'|'error'), error_code?, created_at
 ```
-- 模型价格来自 Pydantic 维护的 `genai-prices` 库（按服务商与模型匹配，缓存读取单独计价，按调用时间取当时的价格），只用于估算显示；找不到价格时 cost 为空。
+- 模型价格来自 Pydantic 维护的 `genai-prices` 库（按服务商与模型匹配，缓存读取与缓存写入单独计价（Anthropic 的写入高于输入价），按调用时间取当时的价格），只用于估算显示；找不到价格时 cost 为空。
 - 模型列表：调用提供方的 list models 接口获取（Anthropic/OpenAI/Gemini/Ollama 都有），结果缓存 1 小时；兼容端点失败时允许手填模型名。
 
 ## 4. 解析规则（`resolve_provider(ctx, purpose)`）

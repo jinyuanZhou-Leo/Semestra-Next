@@ -1,5 +1,6 @@
 """What the assistant sends a real provider (Anthropic, through respx): finding a tool must not
-change the tool list, or the provider's prompt cache misses (M12 §4.2)."""
+change the tool list, or the provider's prompt cache misses (M12 §4.2); and what it records of
+the provider's answer."""
 
 import json
 from typing import Any
@@ -7,14 +8,19 @@ from typing import Any
 import respx
 from fastapi import FastAPI
 from httpx import Response
+from sqlalchemy import select
 
 from semestra.modules.agent import runtime
 from semestra.modules.agent.tests.conftest import Agent
 from semestra.modules.ai.adapters import base
+from semestra.modules.ai.models import AiUsageEvent
 from semestra.modules.ai.tests.conftest import ANTHROPIC, ANTHROPIC_KEY, models_ok
+from semestra.testing import direct_session
+
+FRESH = {"input_tokens": 100, "output_tokens": 0}
 
 
-def _sse(*blocks: dict[str, Any], stop: str) -> Response:
+def _sse(*blocks: dict[str, Any], stop: str, usage: dict[str, int] = FRESH) -> Response:
     events: list[dict[str, Any]] = [
         {
             "type": "message_start",
@@ -24,7 +30,7 @@ def _sse(*blocks: dict[str, Any], stop: str) -> Response:
                 "role": "assistant",
                 "content": [],
                 "model": "claude-sonnet-5-5",
-                "usage": {"input_tokens": 100, "output_tokens": 0},
+                "usage": usage,
             },
         }
     ]
@@ -105,3 +111,36 @@ async def test_finding_a_tool_keeps_the_anthropic_tool_list(
     assert sections.get("defer_loading") is True
     assert second["tools"] == first["tools"]
     assert second["system"] == first["system"]
+
+
+async def test_usage_rows_name_the_conversation_and_the_cache_writes(
+    agent: Agent, app: FastAPI, monkeypatch: Any
+):
+    """Hit rate and cost per conversation, and what caching cost: the provider's cache writes are
+    billed above the input price."""
+    monkeypatch.setattr(base, "RETRY_BASE_SECONDS", 0)
+    app.state.agent.chat_model = runtime._chat_model  # pyright: ignore[reportPrivateUsage]
+    usage = {
+        "input_tokens": 100,
+        "cache_read_input_tokens": 3000,
+        "cache_creation_input_tokens": 900,
+        "output_tokens": 0,
+    }
+    with respx.mock(assert_all_called=False, assert_all_mocked=True) as mock:
+        models_ok(mock)  # pyright: ignore[reportArgumentType]
+        await agent.call(
+            "POST",
+            "/ai/providers",
+            json={"kind": "anthropic", "display_name": "Anthropic", "api_key": ANTHROPIC_KEY},
+        )
+        mock.post(f"{ANTHROPIC}/v1/messages").mock(
+            return_value=_sse({"type": "text", "text": "Hi."}, stop="end_turn", usage=usage)
+        )
+        session = await agent.session()
+        await agent.send(session["id"], "hello")
+    await app.state.ai.drain()
+
+    with direct_session(app) as db:
+        row = db.scalars(select(AiUsageEvent).where(AiUsageEvent.purpose == "chat")).one()
+    assert row.source_ref == session["id"]
+    assert (row.input_tokens, row.cached_tokens, row.cache_write_tokens) == (4000, 3000, 900)

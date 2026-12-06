@@ -149,6 +149,7 @@ def _finish(
         usage.input_tokens,
         usage.output_tokens,
         usage.cached_tokens,
+        usage.cache_write_tokens,
         at=now,
     )
     rt = runtime(ctx.state)
@@ -165,6 +166,7 @@ def _finish(
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
             cached_tokens=usage.cached_tokens,
+            cache_write_tokens=usage.cache_write_tokens,
             cost_usd_estimate=cost,
             instance=ep.provider_id is None,
             duration_ms=duration_ms,
@@ -672,16 +674,21 @@ def _limited(ctx: Ctx, resolved: Resolved, gate: Gate) -> Gate:
 
 @asynccontextmanager
 async def agent_model(
-    ctx: Ctx, purpose: Purpose = "chat", *, source_module: str = "agent"
+    ctx: Ctx,
+    purpose: Purpose = "chat",
+    *,
+    source_module: str = "agent",
+    source_ref: str | None = None,
 ) -> AsyncIterator[AgentModel]:
     """The model for one assistant turn; the HTTP client it sends through lives for the block.
+    `source_ref` (the conversation) goes on each request's usage row.
     The monthly limit (`usage_limit`) is checked before every request, as for any other call:
     the turn ends with `ai.usage_limit_reached` once it is reached."""
     resolved = await ctx.run(resolve_provider, purpose)
     ep = resolved.endpoint
 
     def record(started: float, response: ModelResponse | None, error: AppError | None) -> None:
-        call = _Call(ctx, resolved, source_module, None, started)
+        call = _Call(ctx, resolved, source_module, source_ref, started)
         if response is None:
             _finish(call, Usage(), error=error)
             return

@@ -74,12 +74,17 @@ class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
     cached_tokens: int | None = None
+    # The part of `input_tokens` written to the provider's prompt cache (charged above the
+    # input price by providers that bill writes, such as Anthropic).
+    cache_write_tokens: int | None = None
 
     def add(self, other: Usage) -> None:
         self.input_tokens += other.input_tokens
         self.output_tokens += other.output_tokens
         if other.cached_tokens is not None:
             self.cached_tokens = (self.cached_tokens or 0) + other.cached_tokens
+        if other.cache_write_tokens is not None:
+            self.cache_write_tokens = (self.cache_write_tokens or 0) + other.cache_write_tokens
 
 
 @dataclass

@@ -197,13 +197,17 @@ def estimate_cost(
     input_tokens: int,
     output_tokens: int,
     cached_tokens: int | None = None,
+    cache_write_tokens: int | None = None,
     at: datetime | None = None,
 ) -> float | None:
-    """USD estimate from genai-prices (cache reads at their own rate, the price in force at `at`),
-    or None when the provider or model has no known price. Local models (ollama) are free."""
+    """USD estimate from genai-prices (cache reads and writes at their own rates, the price in
+    force at `at`), or None when the provider or model has no known price. Local models (ollama)
+    are free."""
+    read = min(cached_tokens or 0, input_tokens)
     usage = Usage(
         input_tokens=input_tokens,
-        cache_read_tokens=min(cached_tokens or 0, input_tokens),
+        cache_read_tokens=read,
+        cache_write_tokens=min(cache_write_tokens or 0, input_tokens - read),
         output_tokens=output_tokens,
     )
     price = _price(kind, base_url, model, usage, at)
