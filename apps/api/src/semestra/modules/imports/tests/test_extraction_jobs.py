@@ -255,11 +255,11 @@ async def test_a_file_ready_before_the_wait_was_saved_still_starts_the_session(
     real = deps.course_file_ready
     seen: list[str] = []
 
-    async def first_not_ready(ctx, item: str) -> bool:
+    def first_not_ready(ctx, item: str) -> bool:
         # The job saw the file still processing; its ready event fired (and found no waiting
         # session) before the job's "waiting" was committed, so no event will come again.
         seen.append(item)
-        return False if len(seen) == 1 else await real(ctx, item)
+        return False if len(seen) == 1 else real(ctx, item)
 
     monkeypatch.setattr(deps, "course_file_ready", first_not_ready)
     session = await api.create(

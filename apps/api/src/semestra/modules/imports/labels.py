@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.labels import owned_names, resolver
 from semestra.modules.imports import service
@@ -21,13 +21,17 @@ async def item(ctx: Ctx, ids: list[str], args: dict[str, Any]) -> dict[str, str]
     session_id = args.get("session_id")
     if not isinstance(session_id, str):
         return {}
+    return await ctx.run(_item_names, ids, session_id)
+
+
+def _item_names(ctx: SyncCtx, ids: list[str], session_id: str) -> dict[str, str]:
     try:
-        await service.get_session_row(ctx, session_id)
+        service.get_session_row(ctx, session_id)
     except AppError:
         return {}
     wanted = set(ids)
     out: dict[str, str] = {}
-    for row in await service.session_items(ctx, session_id):
+    for row in service.session_items(ctx, session_id):
         if row.id not in wanted:
             continue
         data = row.data

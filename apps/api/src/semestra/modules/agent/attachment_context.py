@@ -417,7 +417,7 @@ async def _frame(ctx: Ctx, att: AgentAttachment) -> tuple[str, list[TermDates]]:
     except ZoneInfoNotFoundError, ValueError:
         zone = "UTC"
     if terms:
-        return zone, [await term_dates_of(ctx, t) for t in terms]
+        return zone, [await ctx.run(term_dates_of, t) for t in terms]
     today = ctx.now.astimezone(ZoneInfo(zone)).date()
     start, end = today - timedelta(days=365), today + timedelta(days=365)
     monday = start - timedelta(days=start.weekday())

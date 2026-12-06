@@ -5,7 +5,7 @@ from datetime import datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.academics import service as academics
 from semestra.modules.imports import build, deps
 from semestra.modules.imports.models import ImportsSession
@@ -85,19 +85,19 @@ def event_fields(event: dict[str, Any], tz: ZoneInfo) -> dict[str, Any]:
     }
 
 
-async def imported_events(
-    ctx: Ctx, program_id: str, source_kind: str, wanted: dict[str, int]
+def imported_events(
+    ctx: SyncCtx, program_id: str, source_kind: str, wanted: dict[str, int]
 ) -> list[tuple[int, dict[str, Any], dict[str, Any]]]:
     """The events an earlier import wrote with these sources (`wanted`: source → item index):
     each with its item's index and its values as an import names them (`event_fields`)."""
     if not wanted or not deps.has_capability("schedule.event.list"):
         return []
-    listed = await deps.call(
+    listed = deps.call(
         ctx,
         "schedule.event.list",
         {"program_id": program_id, "source_kind": source_kind, "source_refs": list(wanted)[:500]},
     )
-    tz = ZoneInfo((await ctx.run(academics.get_program_row, program_id)).timezone)
+    tz = ZoneInfo(academics.get_program_row(ctx, program_id).timezone)
     return [
         (wanted[event["source_ref"]], event_fields(event, tz), event)
         for event in listed.get("items", [])
@@ -105,7 +105,7 @@ async def imported_events(
     ]
 
 
-async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) -> list[NewItem]:
+def patch_imported(ctx: SyncCtx, row: ImportsSession, items: list[NewItem]) -> list[NewItem]:
     """Each to-do and event item whose source an earlier import already wrote (as the commit
     writes it) becomes a `task_patch`/`event_patch` of that one, listing only what would change;
     one that would change nothing is left out. Items of a new course have nothing yet."""
@@ -119,7 +119,7 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
         wanted[item.type][ref] = index
     found: dict[int, NewItem | None] = {}  # None: nothing would change
     if wanted["task"] and deps.has_capability("tasks.item.query"):
-        page = await deps.call(
+        page = deps.call(
             ctx,
             "tasks.item.query",
             {
@@ -149,7 +149,7 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
                 if changes
                 else None
             )
-    for index, now, event in await imported_events(
+    for index, now, event in imported_events(
         ctx, row.program_id, build.written_source_kind("event", row.source_kind), wanted["event"]
     ):
         data = DATA_MODELS["event"].model_validate(items[index].data).model_dump(mode="json")

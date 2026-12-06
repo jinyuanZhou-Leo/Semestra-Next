@@ -8,7 +8,7 @@ from datetime import timedelta
 
 from fastapi import FastAPI
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.jobs import periodic
 from semestra.modules.imports import (  # noqa: F401
     capabilities,
@@ -25,8 +25,8 @@ __all__ = ["CommitHook", "register", "register_commit_hook"]
 
 
 @periodic("imports.cleanup", every=timedelta(hours=6))
-async def _cleanup(ctx: Ctx) -> None:
-    await cleanup(ctx)
+def _cleanup(ctx: SyncCtx) -> None:
+    cleanup(ctx)
 
 
 def register(app: FastAPI) -> None:

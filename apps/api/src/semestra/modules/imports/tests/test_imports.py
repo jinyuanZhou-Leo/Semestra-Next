@@ -1185,7 +1185,7 @@ async def test_a_course_item_takes_its_meetings_to_its_own_term(app: FastAPI, ap
         {"session_id": session_id, "item_id": year_meeting["id"], "decision": "pending"},
     )
     async with system_ctx(app.state, me["id"]) as ctx:
-        preview = await service.commit_preview(ctx, session_id)
+        preview = await ctx.run(service.commit_preview, session_id)
     assert preview == {
         "target": "Winter 2026",
         "changes": [

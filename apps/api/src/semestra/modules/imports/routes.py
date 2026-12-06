@@ -77,7 +77,7 @@ async def upload_content(
     upload_id: Annotated[str, Path(min_length=1, max_length=64)],
     ctx: Annotated[Ctx, Depends(get_ctx)],
 ) -> StreamingResponse:
-    upload = await service.get_upload(ctx, upload_id)
+    upload = await ctx.run(service.get_upload, upload_id)
     headers = {
         "Content-Disposition": "inline",
         "Cache-Control": "private, max-age=3600",

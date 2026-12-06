@@ -1,12 +1,14 @@
 """Creating import sessions and their items (M08 §2-§3)."""
 
 from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 import anyio.to_thread
 from pydantic import ValidationError
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found, validation_error
 from semestra.core.jobs import enqueue
@@ -15,7 +17,7 @@ from semestra.modules import ai
 from semestra.modules.academics import rules as academics_rules
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourse, AcademicsProgram
-from semestra.modules.imports import build, deps, paste
+from semestra.modules.imports import build, dates, deps, paste
 from semestra.modules.imports.ics import parse_ics
 from semestra.modules.imports.models import ImportsItem, ImportsSession, ImportsUpload
 from semestra.modules.imports.schemas import (
@@ -39,9 +41,7 @@ from semestra.modules.imports.sources import SOURCES, source
 from semestra.modules.imports.states import CLOSED, announce, move
 
 
-async def _check_target(
-    ctx: Ctx, program: AcademicsProgram, target: SessionTarget
-) -> SessionTarget:
+def _check_target(ctx: SyncCtx, program: AcademicsProgram, target: SessionTarget) -> SessionTarget:
     program_id = program.id
     if target.kind == "term_wizard" and ctx.delegated:
         # The new-term wizard in the app creates the term and its courses before the commit;
@@ -52,46 +52,39 @@ async def _check_target(
     if target.kind == "term" and target.term_id is None:
         # The Program's current term, as the app shows it ("Week 5" is read against it).
         today = academics.program_today(ctx, program)
-        term = academics_rules.current_term(
-            await ctx.run(academics.program_terms, program_id), today
-        )
+        term = academics_rules.current_term(academics.program_terms(ctx, program_id), today)
         if term is None:
             raise AppError("common.validation", 422, errors=[{"loc": ["target", "term_id"]}])
         target = target.model_copy(update={"term_id": term.id})
     if target.kind == "course" and target.course_id is None:
         raise AppError("common.validation", 422, errors=[{"loc": ["target", "course_id"]}])
     if target.term_id is not None:
-        term = await ctx.run(academics.get_term_row, target.term_id)
+        term = academics.get_term_row(ctx, target.term_id)
         if term.program_id != program_id:
             raise not_found("term", target.term_id)
     if target.course_id is not None:
-        course = await ctx.run(academics.get_course_row, target.course_id)
+        course = academics.get_course_row(ctx, target.course_id)
         if course.program_id != program_id:
             raise not_found("course", target.course_id)
         if target.term_id is None:
-            target = target.model_copy(update={"term_id": await _course_term(ctx, program, course)})
+            target = target.model_copy(update={"term_id": _course_term(ctx, program, course)})
     if target.kind != "term_wizard":
         target = target.model_copy(update={"start_date": None, "end_date": None})
     return target
 
 
-async def _course_term(ctx: Ctx, program: AcademicsProgram, course: AcademicsCourse) -> str | None:
+def _course_term(ctx: SyncCtx, program: AcademicsProgram, course: AcademicsCourse) -> str | None:
     """The term a course import reads its dates against ("Week 5", "Oct 3"): the course's term
     that has not ended yet (a full-year course's current or next one), else its last."""
-    terms = [
-        await ctx.run(academics.get_term_row, t)
-        for t in (await ctx.run(academics.course_out, course)).term_ids
-    ]
+    terms = [academics.get_term_row(ctx, t) for t in academics.course_out(ctx, course).term_ids]
     today = academics.program_today(ctx, program)
     return next((t.id for t in terms if t.end_date >= today), terms[-1].id if terms else None)
 
 
-async def _claim_uploads(
-    ctx: Ctx, session_id: str, upload_ids: Sequence[str]
-) -> list[ImportsUpload]:
+def _claim_uploads(ctx: SyncCtx, session_id: str, upload_ids: Sequence[str]) -> list[ImportsUpload]:
     uploads: list[ImportsUpload] = []
     for upload_id in upload_ids:
-        upload = await ctx.db.get(ImportsUpload, upload_id)
+        upload = ctx.db.get(ImportsUpload, upload_id)
         if upload is None or upload.user_id != ctx.user_id or upload.session_id is not None:
             raise not_found()
         upload.session_id = session_id
@@ -112,7 +105,7 @@ async def _attachment_uploads(
             yield data
 
         out = await store_upload(ctx, filename=filename, chunks=chunks())
-        upload = await get_upload(ctx, out.id)
+        upload = await ctx.run(get_upload, out.id)
         upload.session_id = session_id
         uploads.append(upload)
     return uploads
@@ -122,13 +115,34 @@ async def read_upload_bytes(ctx: Ctx, upload: ImportsUpload) -> bytes:
     return b"".join([chunk async for chunk in get_storage(ctx).open(upload.storage_key)])
 
 
+@dataclass(frozen=True)
+class _IcsPlan:
+    """What reading the ICS uploads needs from the database, worked out before they are read."""
+
+    timezone: str
+    context: build.BuildContext
+    terms: dict[str, dates.TermDates]
+    span: tuple[date, date]
+
+
 async def create_session(
     ctx: Ctx, inp: SessionCreateInput, *, module_meta: dict[str, Any] | None = None
 ) -> ImportSessionDetail:
     """`module_meta`: what the calling module (M09) keeps with the session for its commit hook;
     only code calling this function can set it, never a capability's input."""
-    program = await ctx.run(academics.get_program_row, inp.program_id)
-    target = await _check_target(ctx, program, inp.target)
+    row, purpose, uploads = await ctx.run(_begin, inp, module_meta)
+    uploads += await _attachment_uploads(ctx, row.id, inp.attachment_ids)
+    planned = await ctx.run(_read_sources, row, inp, uploads, purpose)
+    if isinstance(planned, _IcsPlan):
+        return await _ics_items(ctx, row, uploads, planned)
+    return planned
+
+
+def _begin(
+    ctx: SyncCtx, inp: SessionCreateInput, module_meta: dict[str, Any] | None
+) -> tuple[ImportsSession, ai.Purpose | None, list[ImportsUpload]]:
+    program = academics.get_program_row(ctx, inp.program_id)
+    target = _check_target(ctx, program, inp.target)
     kind = inp.source_kind
     about = SOURCES[kind]
     if about.module and module_meta is None:
@@ -149,11 +163,11 @@ async def create_session(
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["source_meta", "only"], "code": "dates"}]
         )
-    await paste.check(ctx, inp)
+    paste.check(ctx, inp)
     if kind == "text" and not (inp.text or "").strip():
         raise AppError("common.validation", 422, errors=[{"loc": ["text"], "code": "missing"}])
     purpose = about.purpose
-    if purpose is not None and not await ctx.run(ai.available, purpose):
+    if purpose is not None and not ai.available(ctx, purpose):
         raise AppError("ai.not_configured", 409, purpose=purpose)
 
     row = ImportsSession(
@@ -171,15 +185,26 @@ async def create_session(
         updated_at=ctx.now,
     )
     ctx.db.add(row)
-    await ctx.db.flush()
-    await announce(ctx, row)
-    uploads = await _claim_uploads(ctx, row.id, inp.upload_ids)
-    uploads += await _attachment_uploads(ctx, row.id, inp.attachment_ids)
+    ctx.db.flush()
+    announce(ctx, row)
+    uploads = _claim_uploads(ctx, row.id, inp.upload_ids)
+    return row, purpose, uploads
+
+
+def _read_sources(
+    ctx: SyncCtx,
+    row: ImportsSession,
+    inp: SessionCreateInput,
+    uploads: list[ImportsUpload],
+    purpose: ai.Purpose | None,
+) -> ImportSessionDetail | _IcsPlan:
+    kind = inp.source_kind
+    about = SOURCES[kind]
     refs: list[dict[str, Any]] = [
         {"upload_id": u.id, "filename": u.filename, "status": "pending"} for u in uploads
     ]
     for item_id in inp.file_item_ids:
-        item = await deps.call(ctx, "files.item.get", {"item_id": item_id})
+        item = deps.call(ctx, "files.item.get", {"item_id": item_id})
         refs.append(
             {"file_item_id": item_id, "filename": item.get("display_name"), "status": "pending"}
         )
@@ -188,28 +213,32 @@ async def create_session(
     row.source_refs = refs
 
     if kind == "ics":
-        await _ics_items(ctx, row, uploads)
+        return _ics_plan(ctx, row)
     elif purpose is not None:
         from semestra.modules.imports.jobs import ExtractPayload
 
-        job = await ctx.run(enqueue, "imports.extract", ExtractPayload(session_id=row.id))
+        job = enqueue(ctx, "imports.extract", ExtractPayload(session_id=row.id))
         row.job_id = job.id
     else:
-        await move(ctx, row, "ready")
-        await revalidate(ctx, row, [])
-    return await detail(ctx, row, limit=AGENT_PAGE if for_agent(ctx) else None)
+        move(ctx, row, "ready")
+        revalidate(ctx, row, [])
+    return _session_detail(ctx, row)
 
 
-async def retry(ctx: Ctx, session_id: str) -> ImportSessionDetail:
+def _session_detail(ctx: SyncCtx, row: ImportsSession) -> ImportSessionDetail:
+    return detail(ctx, row, limit=AGENT_PAGE if for_agent(ctx) else None)
+
+
+def retry(ctx: SyncCtx, session_id: str) -> ImportSessionDetail:
     """Reads a failed import's sources again (they are kept until it is discarded), as a new
     reading of the same import: the user started it, so the AI is checked as when creating it."""
-    row = await get_session_row(ctx, session_id)
+    row = get_session_row(ctx, session_id)
     if row.status != "failed":
         raise AppError("import.session_closed", 409, state=row.status)
     purpose = source(row.source_kind).purpose
     if purpose is None:
         raise AppError("import.session_closed", 409, state=row.status)
-    if not await ctx.run(ai.available, purpose):
+    if not ai.available(ctx, purpose):
         raise AppError("ai.not_configured", 409, purpose=purpose)
     from semestra.modules.imports.jobs import ExtractPayload
 
@@ -219,36 +248,49 @@ async def retry(ctx: Ctx, session_id: str) -> ImportSessionDetail:
     ]
     row.error_code = None
     row.readings = {}
-    job = await ctx.run(enqueue, "imports.extract", ExtractPayload(session_id=row.id))
+    job = enqueue(ctx, "imports.extract", ExtractPayload(session_id=row.id))
     row.job_id = job.id
     row.updated_at = ctx.now
-    await move(ctx, row, "extracting")
-    return await detail(ctx, row, limit=AGENT_PAGE if for_agent(ctx) else None)
+    move(ctx, row, "extracting")
+    return _session_detail(ctx, row)
 
 
-async def _ics_items(ctx: Ctx, row: ImportsSession, uploads: Sequence[ImportsUpload]) -> None:
-    program = await ctx.run(academics.get_program_row, row.program_id)
-    context = await build_context(ctx, row)
-    program_terms = await terms_dates(ctx, await ctx.run(academics.program_terms, row.program_id))
+def _ics_plan(ctx: SyncCtx, row: ImportsSession) -> _IcsPlan:
+    program = academics.get_program_row(ctx, row.program_id)
+    context = build_context(ctx, row)
+    program_terms = terms_dates(ctx, academics.program_terms(ctx, row.program_id))
     terms = build.ics_terms(context, program_terms)
     if not terms:
         raise AppError("import.term_unresolved", 422)
     # Only the dates of these terms are read: a calendar app's export reaches back years.
     span = (min(t.start for t in terms.values()), max(t.end for t in terms.values()))
+    return _IcsPlan(program.timezone, context, terms, span)
+
+
+async def _ics_items(
+    ctx: Ctx, row: ImportsSession, uploads: Sequence[ImportsUpload], plan: _IcsPlan
+) -> ImportSessionDetail:
     new: list[NewItem] = []
     refs = list(row.source_refs)
     for index, upload in enumerate(uploads):
         data = await read_upload_bytes(ctx, upload)
-        result = await anyio.to_thread.run_sync(parse_ics, data, program.timezone, span)
-        new += build.from_ics(result, context, terms)
+        result = await anyio.to_thread.run_sync(parse_ics, data, plan.timezone, plan.span)
+        new += build.from_ics(result, plan.context, plan.terms)
         refs[index] = {**refs[index], "status": "done"}
         if result.truncated:
             refs[index]["warning_code"] = "import.ics_truncated"
+    return await ctx.run(_ics_added, row, refs, new)
+
+
+def _ics_added(
+    ctx: SyncCtx, row: ImportsSession, refs: list[dict[str, Any]], new: list[NewItem]
+) -> ImportSessionDetail:
     row.source_refs = refs
     if not new:
         raise AppError("import.no_content", 422)
-    await add_items(ctx, row, new)
-    await move(ctx, row, "ready")
+    add_items(ctx, row, new)
+    move(ctx, row, "ready")
+    return _session_detail(ctx, row)
 
 
 def validated_data(type_: str, data: dict[str, Any], *, strict: bool = False) -> dict[str, Any]:
@@ -261,7 +303,7 @@ def validated_data(type_: str, data: dict[str, Any], *, strict: bool = False) ->
         raise validation_error(exc, ("data",)) from exc
 
 
-async def check_course_refs(ctx: Ctx, row: ImportsSession, data: Sequence[dict[str, Any]]) -> None:
+def check_course_refs(ctx: SyncCtx, row: ImportsSession, data: Sequence[dict[str, Any]]) -> None:
     """A `course:<id>` ref names one of the session's Program courses: the review checks an
     item against that Program's courses and terms, and the commit writes it there."""
     refs = {
@@ -274,15 +316,15 @@ async def check_course_refs(ctx: Ctx, row: ImportsSession, data: Sequence[dict[s
     ids = [ref.removeprefix("course:") for ref in refs]
     found = {
         f"course:{c.id}"
-        for c in await ctx.run(academics.courses_by_id, ids)
+        for c in academics.courses_by_id(ctx, ids)
         if c.program_id == row.program_id
     }
     if missing := sorted(refs - found):
         raise AppError("import.course_ref_missing", 422, ref=missing[0])
 
 
-async def check_new_items(
-    ctx: Ctx, row: ImportsSession, new: Sequence[NewItem], existing_ids: set[str]
+def check_new_items(
+    ctx: SyncCtx, row: ImportsSession, new: Sequence[NewItem], existing_ids: set[str]
 ) -> None:
     """What adding refuses, in one place (the Sem card runs it too): an `item:` ref to nothing in
     the session or the batch, a `course:` ref outside the session's Program."""
@@ -296,12 +338,12 @@ async def check_new_items(
                 and ref.removeprefix("item:") not in known
             ):
                 raise AppError("import.course_ref_missing", 422, ref=ref)
-    await check_course_refs(ctx, row, [n.data for n in new])
+    check_course_refs(ctx, row, [n.data for n in new])
 
 
-async def add_items(ctx: Ctx, row: ImportsSession, new: Sequence[NewItem]) -> list[ImportsItem]:
+def add_items(ctx: SyncCtx, row: ImportsSession, new: Sequence[NewItem]) -> list[ImportsItem]:
     """Appends items; `item:<key>` references between them become `item:<id>`."""
-    existing = await session_items(ctx, row.id)
+    existing = session_items(ctx, row.id)
     position = max((i.position for i in existing), default=-1) + 1
     ids = {n.key: new_id() for n in new if n.key}
     known = {i.id for i in existing}
@@ -311,7 +353,7 @@ async def add_items(ctx: Ctx, row: ImportsSession, new: Sequence[NewItem]) -> li
             return f"item:{ids.get(ref.removeprefix('item:'), ref.removeprefix('item:'))}"
         return ref
 
-    await check_new_items(ctx, row, new, known)
+    check_new_items(ctx, row, new, known)
     rows: list[ImportsItem] = []
     for offset, n in enumerate(new):
         data = dict(n.data)
@@ -342,9 +384,9 @@ async def add_items(ctx: Ctx, row: ImportsSession, new: Sequence[NewItem]) -> li
         )
         ctx.db.add(item)
         rows.append(item)
-    await ctx.db.flush()
+    ctx.db.flush()
     items = [*existing, *rows]
-    await revalidate(ctx, row, items)
+    revalidate(ctx, row, items)
     # Already in the gradebook (M08 §5): an item from a source is bound to the assessment made
     # by hand (each one once), any other is left out unless the user ticks it. Only when added,
     # so a later edit never undoes the user's choice.
@@ -358,7 +400,7 @@ async def add_items(ctx: Ctx, row: ImportsSession, new: Sequence[NewItem]) -> li
                 taken.add(match)
             else:
                 item.decision = "reject"
-        await revalidate(ctx, row, items)
+        revalidate(ctx, row, items)
     return rows
 
 
@@ -370,14 +412,14 @@ def _duplicate_of(item: ImportsItem) -> str | None:
     return None
 
 
-async def add_items_capability(
-    ctx: Ctx, session_id: str, new: Sequence[NewItem]
+def add_items_capability(
+    ctx: SyncCtx, session_id: str, new: Sequence[NewItem]
 ) -> ImportSessionDetail:
-    row = await get_session_row(ctx, session_id)
+    row = get_session_row(ctx, session_id)
     require_open(row)
-    added = await add_items(ctx, row, new)
+    added = add_items(ctx, row, new)
     # The assistant gets the items it added (their ids), not the whole session again.
-    return await detail(ctx, row, item_ids={i.id for i in added} if for_agent(ctx) else None)
+    return detail(ctx, row, item_ids={i.id for i in added} if for_agent(ctx) else None)
 
 
 def require_open(row: ImportsSession) -> None:

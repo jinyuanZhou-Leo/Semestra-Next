@@ -201,7 +201,7 @@ async def write(ctx: Ctx, ref: LmsImportedRef, name: str, value: Any) -> None:
     """Sets one field of the ref's object, through its module's capability."""
     kind = ref.target_kind
     capability = "grading.assessment.update" if kind == "assessment" else "tasks.item.update"
-    await deps.call(ctx, capability, {f"{kind}_id": ref.target_id, **_args(name, value)})
+    await ctx.run(deps.call, capability, {f"{kind}_id": ref.target_id, **_args(name, value)})
 
 
 async def rezone(ctx: Ctx, refs: Iterable[LmsImportedRef], tz: ZoneInfo) -> bool:
@@ -710,7 +710,7 @@ async def resolve(ctx: Ctx, ref_id: str, choice: str) -> str:
     if choice == "delete":
         name = "grading.assessment.delete" if kind == "assessment" else "tasks.item.delete"
         await assignment_refs.enter(ctx, ref, "delete", link=link, external_id=ext)
-        await deps.call(ctx, name, {f"{kind}_id": target_id})
+        await ctx.run(deps.call, name, {f"{kind}_id": target_id})
     else:
         # The object stays as made by hand; the assignment's content stays with it (§3.2).
         await assignment_refs.enter(ctx, ref, "keep", link=link, external_id=ext, hold=True)

@@ -69,7 +69,7 @@ async def _session(
         SessionCreateInput(program_id=program_id, source_kind="lms", target=target),
         module_meta=meta,
     )
-    return await imports.get_session_row(ctx, detail.id)
+    return await ctx.run(imports.get_session_row, detail.id)
 
 
 async def _fill(
@@ -81,7 +81,7 @@ async def _fill(
 ) -> ImportStarted:
     if not new:
         raise AppError("import.no_content", 422)
-    items = await imports.add_items(ctx, row, new)
+    items = await ctx.run(imports.add_items, row, new)
     ids = {n.key: item.id for item, n in zip(items, new, strict=True) if n.key}
     meta = dict(row.source_meta)
     lms = dict(meta.get("lms", {}))
@@ -624,7 +624,7 @@ async def on_commit(ctx: Ctx, row: ImportsSession, created: dict[str, str]) -> N
         return
     if kind != "assignments":
         return
-    items = {i.id: i for i in await imports.session_items(ctx, row.id)}
+    items = {i.id: i for i in await ctx.run(imports.session_items, row.id)}
     bound = {
         str(i.data["existing_assessment_id"])
         for i in items.values()

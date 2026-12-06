@@ -4,7 +4,7 @@ announced as `imports.session.<status>` (what lists of imports follow)."""
 
 from typing import Any
 
-from semestra.core.context import Ctx
+from semestra.core.context import AnyCtx
 from semestra.core.events import events
 from semestra.modules.imports.models import ImportsSession
 from semestra.modules.imports.schemas import SessionStatus
@@ -52,7 +52,7 @@ def event_data(row: ImportsSession) -> dict[str, Any]:
     }
 
 
-async def announce(ctx: Ctx, row: ImportsSession, extra: dict[str, Any] | None = None) -> None:
+def announce(ctx: AnyCtx, row: ImportsSession, extra: dict[str, Any] | None = None) -> None:
     """Sends the session's status as `imports.session.<status>` (after commit). A new session
     sends `imports.session.extracting`."""
     events.publish(
@@ -63,12 +63,12 @@ async def announce(ctx: Ctx, row: ImportsSession, extra: dict[str, Any] | None =
     )
 
 
-async def move(
-    ctx: Ctx, row: ImportsSession, to: SessionStatus, extra: dict[str, Any] | None = None
+def move(
+    ctx: AnyCtx, row: ImportsSession, to: SessionStatus, extra: dict[str, Any] | None = None
 ) -> None:
     if not can_move(row.status, to):
         raise InvalidTransition(f"import session {row.id}: {row.status} → {to}")
     row.status = to
     # `committing` holds the session inside the commit's own transaction: never seen outside.
     if to != "committing":
-        await announce(ctx, row, extra)
+        announce(ctx, row, extra)

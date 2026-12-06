@@ -63,7 +63,7 @@ async def test_sessions_left_for_later_are_cleaned_up(app: FastAPI, api: Api):
         )
         await ctx.db.commit()
     async with system_ctx(app.state) as ctx:
-        await service.cleanup(ctx)
+        await ctx.run(service.cleanup)
         await ctx.db.commit()
         for fn in ctx.after_commit:
             await fn()
@@ -82,7 +82,7 @@ async def test_a_commit_that_lost_the_race_writes_nothing(app: FastAPI, api: Api
     me = await api.call("GET", "/account/me")
     async with system_ctx(app.state, me["id"]) as late:
         # This request read the session before the other one committed it.
-        row = await service.get_session_row(late, session["id"])
+        row = await late.run(service.get_session_row, session["id"])
         seen = (row.status, row.updated_at)
         done = await api.commit(session["id"])
         assert done["created"] == 8
@@ -240,7 +240,7 @@ async def test_a_commit_sent_while_an_item_was_edited_asks_to_retry(app: FastAPI
     )  # fmt: skip
     me = await api.call("GET", "/account/me")
     async with system_ctx(app.state, me["id"]) as late:
-        row = await service.get_session_row(late, session["id"])
+        row = await late.run(service.get_session_row, session["id"])
         seen = row.updated_at
         # Another tab edits an item after this request read the session.
         item = session["items"][0]
