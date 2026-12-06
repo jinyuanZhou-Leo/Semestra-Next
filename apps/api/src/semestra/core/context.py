@@ -5,6 +5,7 @@ by the authenticator that the auth module (M01) installs on `app.state.authentic
 knows the protocol so that it never imports a feature module at runtime.
 """
 
+import asyncio
 import inspect
 import re
 import uuid
@@ -178,20 +179,21 @@ class Ctx(_BaseCtx):
             end_read(self.db)
             return result
 
-        return await db_thread(self.state, call)
+        async with session_turn(self.db):
+            return await db_thread(self.state, call)
 
     async def commit(self) -> None:
         """Commits this ctx's transaction (in a database thread). Nothing to do when none is
         open, as after a read that `run` already ended (`end_read`)."""
-        if session_idle(self.db):
-            return
-        await db_thread(self.state, self.db.commit)
+        async with session_turn(self.db):
+            if not session_idle(self.db):
+                await db_thread(self.state, self.db.commit)
 
     async def rollback(self) -> None:
         """Rolls this ctx's transaction back (in a database thread), when one is open."""
-        if session_idle(self.db):
-            return
-        await db_thread(self.state, self.db.rollback)
+        async with session_turn(self.db):
+            if not session_idle(self.db):
+                await db_thread(self.state, self.db.rollback)
 
     async def close(self) -> None:
         """Ends this ctx's session early (rolling back what was not committed), giving its
@@ -216,6 +218,20 @@ def end_read(db: Session) -> None:
     if getattr(dbapi, "in_transaction", True):  # another driver: assume it began one
         return
     db.commit()
+
+
+def session_turn(db: Session) -> asyncio.Lock:
+    """Held while a database thread works with `db`: a session is not thread-safe, and code
+    that waits on several things at once with one ctx (the parts of an AI extraction, each
+    checking the usage limit) would otherwise have two threads in it at once. Its calls take
+    turns instead, in the order they came."""
+    lock = db.info.get(_TURN)
+    if lock is None:
+        lock = db.info[_TURN] = asyncio.Lock()
+    return cast(asyncio.Lock, lock)
+
+
+_TURN = "semestra.turn"
 
 
 def session_idle(db: Session) -> bool:
@@ -250,11 +266,12 @@ async def close_session(state: State, session: Session) -> None:
     """Closes a session of its own (giving its connection back, rolling back what was not
     committed), in a database thread, even when the caller is being cancelled. An idle
     session (`session_idle`) holds no connection: closing it is done in place."""
-    if session_idle(session):
-        session.close()
-        return
     with anyio.CancelScope(shield=True):
-        await db_thread(state, session.close)
+        async with session_turn(session):
+            if session_idle(session):
+                session.close()
+            else:
+                await db_thread(state, session.close)
 
 
 async def run_after_commit(ctx: Ctx) -> None:
