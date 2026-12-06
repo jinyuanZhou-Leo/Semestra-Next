@@ -17,7 +17,8 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.sqlite import insert
 
-from semestra.core.context import Ctx
+from semestra.core import bridge
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.modules.layouts import grid, jsonschema
@@ -77,11 +78,11 @@ class CardInstance:
 # --- scopes ---------------------------------------------------------------------------------
 
 
-async def check_scope(ctx: Ctx, scope_type: str, scope_id: str) -> None:
+def check_scope(ctx: SyncCtx, scope_type: str, scope_id: str) -> None:
     """`common.not_found` unless the Program, term or course exists and is the user's."""
     from semestra.modules.settings.registry import resolve_scope
 
-    await ctx.run(resolve_scope, "program" if scope_type == "today" else scope_type, scope_id)  # pyright: ignore[reportArgumentType]
+    resolve_scope(ctx, "program" if scope_type == "today" else scope_type, scope_id)
 
 
 def _template_id(scope_type: str, scope_id: str, index: int, card_id: str) -> str:
@@ -204,29 +205,29 @@ def builtin_template(scope_type: str) -> list[TemplateCard]:
     return [TemplateCard(card_id=p.card_id, size=p.size, x=p.x, y=p.y) for p in grid.pack(slots)]
 
 
-async def _template_row(ctx: Ctx, scope_type: str) -> LayoutsTemplate | None:
-    return await ctx.db.get(LayoutsTemplate, (ctx.user_id, scope_type))
+def _template_row(ctx: SyncCtx, scope_type: str) -> LayoutsTemplate | None:
+    return ctx.db.get(LayoutsTemplate, (ctx.user_id, scope_type))
 
 
-async def _template_cards(ctx: Ctx, scope_type: str) -> list[TemplateCard]:
-    row = await _template_row(ctx, scope_type)
+def _template_cards(ctx: SyncCtx, scope_type: str) -> list[TemplateCard]:
+    row = _template_row(ctx, scope_type)
     if row is None:
         return builtin_template(scope_type)
     return [TemplateCard.model_validate(c) for c in row.cards]
 
 
-async def get_template(ctx: Ctx, scope_type: BoardScopeType) -> Template:
-    row = await _template_row(ctx, scope_type)
+def get_template(ctx: SyncCtx, scope_type: BoardScopeType) -> Template:
+    row = _template_row(ctx, scope_type)
     return Template(
         scope_type=scope_type,
-        cards=await _template_cards(ctx, scope_type),
+        cards=_template_cards(ctx, scope_type),
         customized=row is not None,
     )
 
 
-async def _generated(ctx: Ctx, scope_type: str, scope_id: str, installed: set[str]) -> list[Placed]:
+def _generated(ctx: SyncCtx, scope_type: str, scope_id: str, installed: set[str]) -> list[Placed]:
     """The board a scope gets from the template: visible cards only, one of each single card."""
-    template = await _template_cards(ctx, scope_type)
+    template = _template_cards(ctx, scope_type)
     return _from_template(template, scope_type, scope_id, installed)
 
 
@@ -245,47 +246,47 @@ def _from_template(
     return grid.compact(_visible(placed, scope_type, installed))
 
 
-async def save_template_from_board(ctx: Ctx, inp: TemplateFromBoardInput) -> Template:
-    board = await get_board(ctx, BoardRef(scope_type=inp.scope_type, scope_id=inp.scope_id))
+def save_template_from_board(ctx: SyncCtx, inp: TemplateFromBoardInput) -> Template:
+    board = get_board(ctx, BoardRef(scope_type=inp.scope_type, scope_id=inp.scope_id))
     cards = [{"card_id": c.card_id, "size": c.size, "x": c.x, "y": c.y} for c in board.cards]
     # Cards of uninstalled plugins are not on the visible board; keep the ones the board (or,
     # while it follows the template, the template) holds, so a reinstall brings them back.
-    installed = await installed_ids(ctx)
-    stored = await _board_row(ctx, inp.scope_type, inp.scope_id)
+    installed = installed_ids(ctx)
+    stored = _board_row(ctx, inp.scope_type, inp.scope_id)
     source = (
         [{k: e[k] for k in ("card_id", "size", "x", "y")} for e in stored.cards]
         if stored is not None
-        else [c.model_dump() for c in await _template_cards(ctx, inp.scope_type)]
+        else [c.model_dump() for c in _template_cards(ctx, inp.scope_type)]
     )
     for entry in source:
         card = catalog.card(entry["card_id"])
         if card is not None and card.module_id not in installed:
             cards.append(entry)
-    row = await _template_row(ctx, inp.scope_type)
+    row = _template_row(ctx, inp.scope_type)
     if row is None:
         ctx.db.add(LayoutsTemplate(user_id=ctx.user_id, scope_type=inp.scope_type, cards=cards))
     else:
         row.cards = cards
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(ctx, "layouts.template.updated", {"scope_type": inp.scope_type})
-    return await get_template(ctx, inp.scope_type)
+    return get_template(ctx, inp.scope_type)
 
 
-async def reset_template(ctx: Ctx, scope_type: BoardScopeType) -> Template:
-    await ctx.db.execute(
+def reset_template(ctx: SyncCtx, scope_type: BoardScopeType) -> Template:
+    ctx.db.execute(
         delete(LayoutsTemplate).where(
             LayoutsTemplate.user_id == ctx.user_id, LayoutsTemplate.scope_type == scope_type
         )
     )
     events.publish(ctx, "layouts.template.updated", {"scope_type": scope_type})
-    return await get_template(ctx, scope_type)
+    return get_template(ctx, scope_type)
 
 
 # --- boards ---------------------------------------------------------------------------------
 
 
-async def _board_row(ctx: Ctx, scope_type: str, scope_id: str) -> LayoutsBoard | None:
-    return await ctx.db.scalar(
+def _board_row(ctx: SyncCtx, scope_type: str, scope_id: str) -> LayoutsBoard | None:
+    return ctx.db.scalar(
         select(LayoutsBoard).where(
             LayoutsBoard.user_id == ctx.user_id,
             LayoutsBoard.scope_type == scope_type,
@@ -294,20 +295,20 @@ async def _board_row(ctx: Ctx, scope_type: str, scope_id: str) -> LayoutsBoard |
     )
 
 
-async def _ensure_board(ctx: Ctx, scope_type: str, scope_id: str) -> LayoutsBoard:
+def _ensure_board(ctx: SyncCtx, scope_type: str, scope_id: str) -> LayoutsBoard:
     """The stored board, created from the template (keeping the generated ids) if needed.
 
     Two requests can store the same board for the first time at once (two tabs, or a card
     saving its settings while the user drags another): the second insert is skipped and reads
     the board the first one stored."""
-    row = await _board_row(ctx, scope_type, scope_id)
+    row = _board_row(ctx, scope_type, scope_id)
     if row is not None:
         return row
     # Every module counts here: cards of plugins uninstalled meanwhile are stored too (hidden
     # until reinstalled), as they would be on a board stored before the uninstall.
     every_module = {m.id for m in catalog.modules()}
-    placed = await _generated(ctx, scope_type, scope_id, every_module)
-    created = await ctx.db.execute(
+    placed = _generated(ctx, scope_type, scope_id, every_module)
+    created = ctx.db.execute(
         insert(LayoutsBoard)
         .values(
             user_id=ctx.user_id, scope_type=scope_type, scope_id=scope_id, cards=_entries(placed)
@@ -315,7 +316,7 @@ async def _ensure_board(ctx: Ctx, scope_type: str, scope_id: str) -> LayoutsBoar
         .on_conflict_do_nothing()
     )
     if created.rowcount and placed:  # pyright: ignore[reportAttributeAccessIssue]
-        await ctx.db.execute(
+        ctx.db.execute(
             insert(LayoutsCardSetting)
             .values(
                 [
@@ -332,15 +333,15 @@ async def _ensure_board(ctx: Ctx, scope_type: str, scope_id: str) -> LayoutsBoar
             )
             .on_conflict_do_nothing()
         )
-    row = await _board_row(ctx, scope_type, scope_id)
+    row = _board_row(ctx, scope_type, scope_id)
     assert row is not None
     return row
 
 
-async def _settings_by_instance(
-    ctx: Ctx, scope_type: str, scope_id: str
+def _settings_by_instance(
+    ctx: SyncCtx, scope_type: str, scope_id: str
 ) -> dict[str, LayoutsCardSetting]:
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(LayoutsCardSetting).where(
             LayoutsCardSetting.user_id == ctx.user_id,
             LayoutsCardSetting.scope_type == scope_type,
@@ -350,16 +351,16 @@ async def _settings_by_instance(
     return {r.instance_id: r for r in rows}
 
 
-async def get_board(ctx: Ctx, ref: BoardRef) -> Board:
-    await check_scope(ctx, ref.scope_type, ref.scope_id)
-    installed = await installed_ids(ctx)
-    row = await _board_row(ctx, ref.scope_type, ref.scope_id)
+def get_board(ctx: SyncCtx, ref: BoardRef) -> Board:
+    check_scope(ctx, ref.scope_type, ref.scope_id)
+    installed = installed_ids(ctx)
+    row = _board_row(ctx, ref.scope_type, ref.scope_id)
     if row is None:
-        placed = await _generated(ctx, ref.scope_type, ref.scope_id, installed)
+        placed = _generated(ctx, ref.scope_type, ref.scope_id, installed)
         settings: dict[str, LayoutsCardSetting] = {}
     else:
         placed = grid.compact(_visible(_placed(row.cards), ref.scope_type, installed))
-        settings = await _settings_by_instance(ctx, ref.scope_type, ref.scope_id)
+        settings = _settings_by_instance(ctx, ref.scope_type, ref.scope_id)
     return Board(
         scope_type=ref.scope_type,
         scope_id=ref.scope_id,
@@ -380,7 +381,7 @@ async def get_board(ctx: Ctx, ref: BoardRef) -> Board:
     )
 
 
-async def _publish_card_deleted(ctx: Ctx, rows: list[LayoutsCardSetting]) -> None:
+def _publish_card_deleted(ctx: SyncCtx, rows: list[LayoutsCardSetting]) -> None:
     for r in rows:
         events.publish(
             ctx,
@@ -394,11 +395,11 @@ async def _publish_card_deleted(ctx: Ctx, rows: list[LayoutsCardSetting]) -> Non
         )
 
 
-async def _delete_instances(ctx: Ctx, rows: list[LayoutsCardSetting]) -> None:
+def _delete_instances(ctx: SyncCtx, rows: list[LayoutsCardSetting]) -> None:
     for r in rows:
-        await ctx.db.delete(r)
-    await ctx.db.flush()
-    await _publish_card_deleted(ctx, rows)
+        ctx.db.delete(r)
+    ctx.db.flush()
+    _publish_card_deleted(ctx, rows)
 
 
 def _not_multiple(placed: list[Placed]) -> None:
@@ -410,13 +411,13 @@ def _not_multiple(placed: list[Placed]) -> None:
         seen.add(p.card_id)
 
 
-async def update_board(ctx: Ctx, inp: BoardUpdateInput) -> Board:
+def update_board(ctx: SyncCtx, inp: BoardUpdateInput) -> Board:
     """Replaces the visible layout. Cards of uninstalled plugins are kept as they are."""
-    await check_scope(ctx, inp.scope_type, inp.scope_id)
-    installed = await installed_ids(ctx)
-    row = await _ensure_board(ctx, inp.scope_type, inp.scope_id)
+    check_scope(ctx, inp.scope_type, inp.scope_id)
+    installed = installed_ids(ctx)
+    row = _ensure_board(ctx, inp.scope_type, inp.scope_id)
     existing = {e["instance_id"]: e for e in row.cards}
-    settings = await _settings_by_instance(ctx, inp.scope_type, inp.scope_id)
+    settings = _settings_by_instance(ctx, inp.scope_type, inp.scope_id)
     visible = {p.instance_id for p in _visible(_placed(row.cards), inp.scope_type, installed)}
 
     placed: list[Placed] = []
@@ -462,19 +463,19 @@ async def update_board(ctx: Ctx, inp: BoardUpdateInput) -> Board:
     row.cards = _entries(placed) + hidden
     row.updated_at = ctx.now
     ctx.db.add_all(new_rows)
-    await _delete_instances(ctx, removed)
+    _delete_instances(ctx, removed)
     events.publish(
         ctx, "layouts.board.updated", {"scope_type": inp.scope_type, "scope_id": inp.scope_id}
     )
-    return await get_board(ctx, BoardRef(scope_type=inp.scope_type, scope_id=inp.scope_id))
+    return get_board(ctx, BoardRef(scope_type=inp.scope_type, scope_id=inp.scope_id))
 
 
-async def add_card(ctx: Ctx, inp: CardAddInput) -> BoardCard:
-    await check_scope(ctx, inp.scope_type, inp.scope_id)
-    installed = await installed_ids(ctx)
+def add_card(ctx: SyncCtx, inp: CardAddInput) -> BoardCard:
+    check_scope(ctx, inp.scope_type, inp.scope_id)
+    installed = installed_ids(ctx)
     card = _card_def(inp.card_id)
     _check_card(card, inp.scope_type, inp.size, installed)
-    row = await _ensure_board(ctx, inp.scope_type, inp.scope_id)
+    row = _ensure_board(ctx, inp.scope_type, inp.scope_id)
     visible = grid.compact(_visible(_placed(row.cards), inp.scope_type, installed))
     if not card.multiple and any(p.card_id == card.id for p in visible):
         raise AppError("layouts.card_not_multiple", 422, card_id=card.id)
@@ -494,7 +495,7 @@ async def add_card(ctx: Ctx, inp: CardAddInput) -> BoardCard:
             settings=settings,
         )
     )
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(
         ctx, "layouts.board.updated", {"scope_type": inp.scope_type, "scope_id": inp.scope_id}
     )
@@ -503,25 +504,25 @@ async def add_card(ctx: Ctx, inp: CardAddInput) -> BoardCard:
     )
 
 
-async def _instance_row(ctx: Ctx, instance_id: str) -> LayoutsCardSetting:
+def _instance_row(ctx: SyncCtx, instance_id: str) -> LayoutsCardSetting:
     """The stored instance; a generated id stores its board first."""
     generated = _parse_template_id(instance_id)
     if generated is not None:
-        await check_scope(ctx, *generated)
-        await _ensure_board(ctx, *generated)
-    row = await ctx.db.get(LayoutsCardSetting, instance_id)
+        check_scope(ctx, *generated)
+        _ensure_board(ctx, *generated)
+    row = ctx.db.get(LayoutsCardSetting, instance_id)
     if row is None or row.user_id != ctx.user_id:
         raise AppError("common.not_found", 404)
     return row
 
 
-async def get_card_instance(ctx: Ctx, instance_id: str) -> CardInstance:
+def get_card_instance(ctx: SyncCtx, instance_id: str) -> CardInstance:
     """A card instance of the ctx user, for modules keeping data per card (M14).
 
     Raises `common.not_found` for unknown ids and other users' cards. A card that its board
     still generates from the template gets stored on the way.
     """
-    row = await _instance_row(ctx, instance_id)
+    row = _instance_row(ctx, instance_id)
     return CardInstance(row.instance_id, row.card_id, row.scope_type, row.scope_id, row.settings)
 
 
@@ -546,26 +547,26 @@ def _clip(text: str) -> str:
     return text if len(text) <= NAME_CHARS else f"{text[: NAME_CHARS - 1]}…"
 
 
-async def _scope_name(ctx: Ctx, scope_type: str, scope_id: str) -> str | None:
+def _scope_name(ctx: SyncCtx, scope_type: str, scope_id: str) -> str | None:
     from semestra.modules.academics import service as academics
 
     try:
         if scope_type in ("program", "today"):
-            return (await academics.get_program_row(ctx, scope_id)).name
+            return (bridge.call_async(ctx, academics.get_program_row, scope_id)).name
         if scope_type == "term":
-            return (await academics.get_term_row(ctx, scope_id)).name
+            return (bridge.call_async(ctx, academics.get_term_row, scope_id)).name
         if scope_type == "course":
-            course = await academics.get_course_row(ctx, scope_id)
+            course = bridge.call_async(ctx, academics.get_course_row, scope_id)
             return course.code or course.title
     except AppError:
         return None
     return None
 
 
-async def preview_card_remove(ctx: Ctx, inp: CardRef) -> dict[str, Any]:
+def preview_card_remove(ctx: SyncCtx, inp: CardRef) -> dict[str, Any]:
     """The assistant's confirmation card (M12 §3.5): the card by its name and its board; the
     UI names the kind of card (`card`) in its language."""
-    row = await ctx.db.get(LayoutsCardSetting, inp.instance_id)
+    row = ctx.db.get(LayoutsCardSetting, inp.instance_id)
     if row is not None and row.user_id == ctx.user_id:
         card_id, scope, settings = row.card_id, (row.scope_type, row.scope_id), row.settings
     else:
@@ -574,22 +575,22 @@ async def preview_card_remove(ctx: Ctx, inp: CardRef) -> dict[str, Any]:
         scope = _parse_template_id(inp.instance_id)
         if scope is None:
             raise AppError("common.not_found", 404)
-        await check_scope(ctx, *scope)
+        check_scope(ctx, *scope)
         every_module = {m.id for m in catalog.modules()}
-        placed = await _generated(ctx, *scope, every_module)
+        placed = _generated(ctx, *scope, every_module)
         found = next((p for p in placed if p.instance_id == inp.instance_id), None)
         if found is None:
             raise AppError("common.not_found", 404)
         card_id, settings = found.card_id, {}
-    names = (card_name(settings), await _scope_name(ctx, *scope))
+    names = (card_name(settings), _scope_name(ctx, *scope))
     return {
         "target": " · ".join(n for n in names if n),
         "changes": [{"field": "card", "before": card_id, "after": None}],
     }
 
 
-async def list_card_instances(
-    ctx: Ctx, card_id: str, scope_type: str | None = None, scope_id: str | None = None
+def list_card_instances(
+    ctx: SyncCtx, card_id: str, scope_type: str | None = None, scope_id: str | None = None
 ) -> list[CardInstance]:
     """Stored instances of a card (boards still following the template have none)."""
     query = select(LayoutsCardSetting).where(
@@ -599,13 +600,13 @@ async def list_card_instances(
         query = query.where(LayoutsCardSetting.scope_type == scope_type)
     if scope_id is not None:
         query = query.where(LayoutsCardSetting.scope_id == scope_id)
-    rows = await ctx.db.scalars(query.order_by(LayoutsCardSetting.instance_id))
+    rows = ctx.db.scalars(query.order_by(LayoutsCardSetting.instance_id))
     return [
         CardInstance(r.instance_id, r.card_id, r.scope_type, r.scope_id, r.settings) for r in rows
     ]
 
 
-async def list_program_cards(ctx: Ctx, inp: CardInstanceListInput) -> CardInstanceList:
+def list_program_cards(ctx: SyncCtx, inp: CardInstanceListInput) -> CardInstanceList:
     """Every card on the boards of a Program (its overview, Today, its terms and courses), so
     the assistant finds a card without guessing its board. Generated boards are read, not
     stored. Courses have no archived state, so every course of every term is searched (past
@@ -613,34 +614,36 @@ async def list_program_cards(ctx: Ctx, inp: CardInstanceListInput) -> CardInstan
     read once for all of them."""
     from semestra.modules.academics import service as academics
 
-    program = await academics.get_program_row(ctx, inp.program_id)
+    program = bridge.call_async(ctx, academics.get_program_row, inp.program_id)
     boards: list[tuple[str, str, str]] = [
         ("program", program.id, program.name),
         ("today", program.id, program.name),
     ]
-    boards += [("term", t.id, t.name) for t in await academics.program_terms(ctx, program.id)]
+    boards += [
+        ("term", t.id, t.name) for t in bridge.call_async(ctx, academics.program_terms, program.id)
+    ]
     boards += [
         ("course", c.id, c.code or c.title)
-        for c in await academics.program_courses(ctx, program.id)
+        for c in bridge.call_async(ctx, academics.program_courses, program.id)
     ]
-    installed = await installed_ids(ctx)
+    installed = installed_ids(ctx)
     ids = {scope_id for _, scope_id, _ in boards}
     stored = {
         (r.scope_type, r.scope_id): r
-        for r in await ctx.db.scalars(
+        for r in ctx.db.scalars(
             select(LayoutsBoard).where(
                 LayoutsBoard.user_id == ctx.user_id, LayoutsBoard.scope_id.in_(ids)
             )
         )
     }
     settings: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
-    for r in await ctx.db.scalars(
+    for r in ctx.db.scalars(
         select(LayoutsCardSetting).where(
             LayoutsCardSetting.user_id == ctx.user_id, LayoutsCardSetting.scope_id.in_(ids)
         )
     ):
         settings.setdefault((r.scope_type, r.scope_id), {})[r.instance_id] = r.settings
-    templates = {t: await _template_cards(ctx, t) for t in {b[0] for b in boards}}
+    templates = {t: _template_cards(ctx, t) for t in {b[0] for b in boards}}
     items: list[CardInstanceSummary] = []
     for scope_type, scope_id, name in boards:
         row = stored.get((scope_type, scope_id))
@@ -664,38 +667,38 @@ async def list_program_cards(ctx: Ctx, inp: CardInstanceListInput) -> CardInstan
     return CardInstanceList(items=items)
 
 
-async def remove_card(ctx: Ctx, instance_id: str) -> Removed:
-    row = await _instance_row(ctx, instance_id)
+def remove_card(ctx: SyncCtx, instance_id: str) -> Removed:
+    row = _instance_row(ctx, instance_id)
     # A hidden card of an uninstalled plugin stays as it is, so a reinstall brings it back.
     card = catalog.card(row.card_id)
-    if card is not None and card.module_id not in await installed_ids(ctx):
+    if card is not None and card.module_id not in installed_ids(ctx):
         raise AppError("plugins.not_installed", 403, plugin_id=card.module_id)
-    board = await _ensure_board(ctx, row.scope_type, row.scope_id)
+    board = _ensure_board(ctx, row.scope_type, row.scope_id)
     board.cards = [e for e in board.cards if e["instance_id"] != instance_id]
     board.updated_at = ctx.now
-    await _delete_instances(ctx, [row])
+    _delete_instances(ctx, [row])
     events.publish(
         ctx, "layouts.board.updated", {"scope_type": row.scope_type, "scope_id": row.scope_id}
     )
     return Removed(instance_id=instance_id)
 
 
-async def get_card_settings(ctx: Ctx, instance_id: str) -> CardSettings:
-    row = await _instance_row(ctx, instance_id)
+def get_card_settings(ctx: SyncCtx, instance_id: str) -> CardSettings:
+    row = _instance_row(ctx, instance_id)
     card = catalog.card(row.card_id)
-    if card is not None and card.module_id not in await installed_ids(ctx):
+    if card is not None and card.module_id not in installed_ids(ctx):
         raise AppError("plugins.not_installed", 403, plugin_id=card.module_id)
     return CardSettings(instance_id=row.instance_id, card_id=row.card_id, settings=row.settings)
 
 
-async def update_card_settings(ctx: Ctx, inp: CardSettingsUpdateInput) -> CardSettings:
-    row = await _instance_row(ctx, inp.instance_id)
+def update_card_settings(ctx: SyncCtx, inp: CardSettingsUpdateInput) -> CardSettings:
+    row = _instance_row(ctx, inp.instance_id)
     card = _card_def(row.card_id)
-    if card.module_id not in await installed_ids(ctx):
+    if card.module_id not in installed_ids(ctx):
         raise AppError("plugins.not_installed", 403, plugin_id=card.module_id)
     row.settings = validate_settings(card, dict(inp.settings))
     row.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(
         ctx,
         "layouts.card.settings_updated",
@@ -711,22 +714,22 @@ def _unique(ids: list[str]) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
-async def get_nav(ctx: Ctx, scope_type: NavScopeType) -> Nav:
-    row = await ctx.db.get(LayoutsNav, (ctx.user_id, scope_type))
+def get_nav(ctx: SyncCtx, scope_type: NavScopeType) -> Nav:
+    row = ctx.db.get(LayoutsNav, (ctx.user_id, scope_type))
     if row is None:
         return Nav(scope_type=scope_type, order=[], hidden=[])
     return Nav(scope_type=scope_type, order=row.order, hidden=row.hidden)
 
 
-async def update_nav(ctx: Ctx, inp: NavUpdateInput) -> Nav:
+def update_nav(ctx: SyncCtx, inp: NavUpdateInput) -> Nav:
     """Unknown page ids are kept: they may belong to a plugin that is not installed now."""
-    row = await ctx.db.get(LayoutsNav, (ctx.user_id, inp.scope_type))
+    row = ctx.db.get(LayoutsNav, (ctx.user_id, inp.scope_type))
     if row is None:
         row = LayoutsNav(user_id=ctx.user_id, scope_type=inp.scope_type)
         ctx.db.add(row)
     row.order = _unique(inp.order)
     row.hidden = _unique(inp.hidden)
-    await ctx.db.flush()
+    ctx.db.flush()
     events.publish(ctx, "layouts.nav.updated", {"scope_type": inp.scope_type})
     return Nav(scope_type=inp.scope_type, order=row.order, hidden=row.hidden)
 
@@ -734,11 +737,11 @@ async def update_nav(ctx: Ctx, inp: NavUpdateInput) -> Nav:
 # --- cleanup --------------------------------------------------------------------------------
 
 
-async def delete_scope(ctx: Ctx, scope_type: str, scope_ids: Sequence[str]) -> None:
+def delete_scope(ctx: SyncCtx, scope_type: str, scope_ids: Sequence[str]) -> None:
     """Deletes these scopes' boards and card instances (a Program also takes its Today board)."""
     scope_types = ["program", "today"] if scope_type == "program" else [scope_type]
     rows = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LayoutsCardSetting).where(
                 LayoutsCardSetting.user_id == ctx.user_id,
                 LayoutsCardSetting.scope_type.in_(scope_types),
@@ -746,28 +749,28 @@ async def delete_scope(ctx: Ctx, scope_type: str, scope_ids: Sequence[str]) -> N
             )
         )
     )
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(LayoutsBoard).where(
             LayoutsBoard.user_id == ctx.user_id,
             LayoutsBoard.scope_type.in_(scope_types),
             LayoutsBoard.scope_id.in_(scope_ids),
         )
     )
-    await _delete_instances(ctx, rows)
+    _delete_instances(ctx, rows)
 
 
-async def purge_plugin(ctx: Ctx, plugin_id: str) -> None:
+def purge_plugin(ctx: SyncCtx, plugin_id: str) -> None:
     """Removes a plugin's cards from every board and template of the user, for good."""
     module = catalog.module(plugin_id)
     card_ids = {c.id for c in module.cards} if module else set[str]()
     if not card_ids:
         return
-    boards = await ctx.db.scalars(select(LayoutsBoard).where(LayoutsBoard.user_id == ctx.user_id))
+    boards = ctx.db.scalars(select(LayoutsBoard).where(LayoutsBoard.user_id == ctx.user_id))
     for board in boards:
         kept = [e for e in board.cards if e["card_id"] not in card_ids]
         if len(kept) != len(board.cards):
             board.cards = kept
-    templates = await ctx.db.scalars(
+    templates = ctx.db.scalars(
         select(LayoutsTemplate).where(LayoutsTemplate.user_id == ctx.user_id)
     )
     for template in templates:
@@ -775,11 +778,11 @@ async def purge_plugin(ctx: Ctx, plugin_id: str) -> None:
         if len(kept) != len(template.cards):
             template.cards = kept
     rows = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LayoutsCardSetting).where(
                 LayoutsCardSetting.user_id == ctx.user_id,
                 LayoutsCardSetting.card_id.in_(card_ids),
             )
         )
     )
-    await _delete_instances(ctx, rows)
+    _delete_instances(ctx, rows)

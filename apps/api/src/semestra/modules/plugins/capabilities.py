@@ -1,7 +1,7 @@
 """Plugin catalog and installation capabilities (M10 §4)."""
 
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.plugins import service
 from semestra.modules.plugins.schemas import PluginCatalog, PluginOut, PluginRef, UninstallInput
 
@@ -25,8 +25,8 @@ always installed.""",
         "items.provides",
     ),
 )
-async def catalog_list(ctx: Ctx, inp: NoInput) -> PluginCatalog:
-    return await service.list_catalog(ctx)
+def catalog_list(ctx: SyncCtx, inp: NoInput) -> PluginCatalog:
+    return service.list_catalog(ctx)
 
 
 @capability(
@@ -38,8 +38,8 @@ async def catalog_list(ctx: Ctx, inp: NoInput) -> PluginCatalog:
     expose=("http",),
     tags=TAGS,
 )
-async def install(ctx: Ctx, inp: PluginRef) -> PluginOut:
-    return await service.install(ctx, inp.plugin_id)
+def install(ctx: SyncCtx, inp: PluginRef) -> PluginOut:
+    return service.install(ctx, inp.plugin_id)
 
 
 @capability(
@@ -52,5 +52,5 @@ kept and comes back on reinstall.""",
     expose=("http",),
     tags=TAGS,
 )
-async def uninstall(ctx: Ctx, inp: UninstallInput) -> PluginOut:
-    return await service.uninstall(ctx, inp)
+def uninstall(ctx: SyncCtx, inp: UninstallInput) -> PluginOut:
+    return service.uninstall(ctx, inp)
