@@ -5,7 +5,7 @@ from semestra.modules.schedule.calendar import calendar_source, Occurrence, Occu
 from semestra.modules.schedule.calendar import stamp
 
 def due_version(ctx: Ctx, q: OccurrenceQuery, frame: ProgramFrame) -> list[Select[str]]:
-    return [stamp(TasksItem).where(TasksItem.program_id == q.program_id)]
+    return [stamp(ctx, TasksItem).where(TasksItem.program_id == q.program_id)]
 
 @calendar_source("tasks.due", kinds=("task",), version=due_version)
 async def due_tasks(ctx: Ctx, q: OccurrenceQuery, frame: ProgramFrame) -> list[Occurrence]: ...
@@ -13,7 +13,8 @@ async def due_tasks(ctx: Ctx, q: OccurrenceQuery, frame: ProgramFrame) -> list[O
 `kinds` lists what the source can return, so a query for other kinds skips it. `version` gives the
 `stamp` of every table the source reads, so that `version` below changes whenever the source
 could return something else for `q` (what `frame` holds is added there); covering the whole
-Program rather than the range, it may change more often than the result, never less.
+Program rather than the range (and, through the change count, every row of the user's table), it
+may change more often than the result, never less.
 
 A source returns the occurrences of its Program that start in `[range_start, range_end)` (and,
 with `include_overdue`, unfinished overdue items before the range: tasks). It publishes
@@ -32,6 +33,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 from sqlalchemy import Select, func, inspect, select
 
+from semestra.core.changes import change_count
 from semestra.core.context import Ctx
 from semestra.core.events import events
 from semestra.modules.academics import service as academics
@@ -164,13 +166,15 @@ def calendar_source(
     return decorate
 
 
-def stamp(model: Any) -> Select[str]:
-    """The row count, the newest id and the newest `updated_at` of a table's rows, as one text;
-    add the joins and conditions that pick a source's rows. Every write changes it: an update
-    moves `updated_at`, an insert the newest id (UUIDv7 ids grow with time, also for restored
-    rows) and a delete the count. The table needs `updated_at` (`TimestampMixin`)."""
+def stamp(ctx: Ctx, model: Any) -> Select[str]:
+    """What a source's rows of a table are, as one text; add the joins and conditions that pick
+    them. The user's change count of the table (`core/changes.py`) moves with every committed
+    insert, update and delete, whatever timestamps the writer set; the row count and newest id
+    move when the joins or conditions pick other rows without a write to the table itself (a
+    course that stops syncing). The table needs the change-count triggers (`count_changes_sql`
+    in a migration)."""
     return select(
-        func.printf("%d|%s|%s", func.count(), func.max(model.id), func.max(model.updated_at))
+        func.printf("%d|%s|%d", func.count(), func.max(model.id), change_count(ctx.user_id, model))
     ).select_from(model)
 
 
