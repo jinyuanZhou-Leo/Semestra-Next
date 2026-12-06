@@ -88,10 +88,10 @@ async def test_assignments_the_sync_missed_before_are_not_told_as_new(
     one = sync_assignments._one  # pyright: ignore[reportPrivateUsage]
     failing = True
 
-    async def flaky(*args: object, **kwargs: object) -> None:
+    def flaky(*args: object, **kwargs: object) -> None:
         if failing and args[3] == "a5":
             raise RuntimeError("bug")
-        await one(*args, **kwargs)  # pyright: ignore[reportArgumentType]
+        one(*args, **kwargs)  # pyright: ignore[reportArgumentType]
 
     monkeypatch.setattr(sync_assignments, "_one", flaky)
     listed.append(lab5)

@@ -1,9 +1,10 @@
 """The course stage of the course sync (M09 §4.1); assignments are in `sync_assignments.py`,
 announcements in `announcements.py`."""
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.modules.lms import service
 from semestra.modules.lms.models import LmsCourseLink
+from semestra.modules.lms.schemas.dto import LmsCourse
 from semestra.modules.lms.service import Bound
 from semestra.modules.lms.sync import StageResult, hold, one_item, register_sync_stage
 from semestra.modules.lms.sync_round import SyncRound
@@ -16,10 +17,14 @@ async def course(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound)
     other stages go on if it fails."""
     external = await service.read_course(ctx, link, b)
     sync_round.part("course", "whole")
+    return await ctx.run(_write, link, b, external)
+
+
+def _write(ctx: SyncCtx, link: LmsCourseLink, b: Bound, external: LmsCourse) -> StageResult:
     result = StageResult()
-    await hold(ctx, link)
-    async with one_item(ctx, link, result, "course", link.external_course_id):
-        await service.refresh_link(ctx, link, b, external)
+    hold(ctx, link)
+    with one_item(ctx, link, result, "course", link.external_course_id):
+        service.refresh_link(ctx, link, b, external)
     return result
 
 

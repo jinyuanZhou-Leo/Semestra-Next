@@ -6,7 +6,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response, StreamingResponse
 
-from semestra.core.context import Ctx, get_ctx, run_after_commit
+from semestra.core.context import Ctx, SyncCtx, get_ctx, run_after_commit
 from semestra.modules.files import sources
 from semestra.modules.lms import announcements, assignment, files, reads, refs, service
 from semestra.modules.lms.schemas.dto import FileMeta
@@ -51,13 +51,13 @@ async def _stream(
     return StreamingResponse(chunks, media_type=media, headers=headers)
 
 
-async def _kept_copy(
-    ctx: Ctx, course_id: str, file_id: str, download: bool, check: bool
+def _kept_copy(
+    ctx: SyncCtx, course_id: str, file_id: str, download: bool, check: bool
 ) -> Response | None:
     """A file the course files keep a current local copy of opens from that copy, without
     asking the platform."""
-    link, _ = await service.require_link(ctx, course_id)
-    item = await files.course_item(ctx, link, refs.make("file", file_id))
+    link, _ = service.require_link(ctx, course_id)
+    item = files.course_item(ctx, link, refs.make("file", file_id))
     chunks = sources.current_copy(ctx, item) if item is not None else None
     if item is None or chunks is None:
         return None
@@ -66,8 +66,18 @@ async def _kept_copy(
     media, headers = _headers(
         item.display_name, item.mime_type or "application/octet-stream", item.size_bytes, download
     )
-    await ctx.db.commit()
+    ctx.db.commit()
     return StreamingResponse(chunks, media_type=media, headers=headers)
+
+
+def _open_here(
+    ctx: SyncCtx, course_id: str, file_id: str, download: bool, check: bool
+) -> tuple[Response | None, FileMeta | None]:
+    """The local copy's response (`_kept_copy`), else what the kept announcements tell of the
+    file: an announcement's attachment opens from the address the announcement gave."""
+    if (kept := _kept_copy(ctx, course_id, file_id, download, check)) is not None:
+        return kept, None
+    return None, announcements.attachment_meta(ctx, course_id, file_id)
 
 
 Download = Annotated[bool, Query(description="Send as an attachment")]
@@ -88,10 +98,9 @@ async def file_content(
     download: Download = False,
     check: Check = False,
 ) -> Response:
-    if (kept := await _kept_copy(ctx, course_id, file_id, download, check)) is not None:
+    kept, known = await ctx.run(_open_here, course_id, file_id, download, check)
+    if kept is not None:
         return kept
-    # An announcement's attachment opens from the address the announcement gave.
-    known = await announcements.attachment_meta(ctx, course_id, file_id)
     return await _stream(ctx, course_id, known, file_id, download, check)
 
 

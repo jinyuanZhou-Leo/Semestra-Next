@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 from sqlalchemy import func, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.files import sources
 from semestra.modules.files.models import FilesItem
 from semestra.modules.lms import rules, sync
@@ -217,7 +217,7 @@ def _area(link: LmsCourseLink, area: str, count: int = 0) -> Area:
     return Area(area, _at(entry.get("whole_at")) or _at(entry.get("read_at")), count)
 
 
-async def items_of(ctx: Ctx, links: Sequence[LmsCourseLink]) -> list[Item]:
+def items_of(ctx: SyncCtx, links: Sequence[LmsCourseLink]) -> list[Item]:
     """The items in Semestra whose last single read did not get them, for the platform's sake
     (row 9): the materials in a course's files (where its materials sync) and the imported
     assignments. One of a closed area stays while the area does (3c, note)."""
@@ -226,7 +226,7 @@ async def items_of(ctx: Ctx, links: Sequence[LmsCourseLink]) -> list[Item]:
     by_id = {li.id: li for li in links}
     checks = {
         (c.link_id, c.kind, c.external_id): c
-        for c in await ctx.db.scalars(
+        for c in ctx.db.scalars(
             select(LmsItemCheck).where(
                 LmsItemCheck.user_id == ctx.user_id,
                 LmsItemCheck.link_id.in_(list(by_id)),
@@ -244,11 +244,11 @@ async def items_of(ctx: Ctx, links: Sequence[LmsCourseLink]) -> list[Item]:
         return rules.area_closed(by_id[check.link_id].area_reads, area)
 
     out: list[Item] = []
-    settings = await materials_of(ctx, [li.course_id for li in links])
+    settings = materials_of(ctx, [li.course_id for li in links])
     syncing = [li.id for li in links if settings[li.course_id].sync]
     mats = [
         m
-        for m in await ctx.db.scalars(
+        for m in ctx.db.scalars(
             select(LmsMaterial)
             .where(
                 LmsMaterial.user_id == ctx.user_id,
@@ -261,9 +261,7 @@ async def items_of(ctx: Ctx, links: Sequence[LmsCourseLink]) -> list[Item]:
         if (c := checks.get((m.link_id, m.kind, m.external_id))) is not None
         and still(c, AREA_OF.get(m.kind, "files"))
     ]
-    files = {
-        r.id: r for r in await ctx.run(sources.find_items, [m.item_id for m in mats if m.item_id])
-    }
+    files = {r.id: r for r in sources.find_items(ctx, [m.item_id for m in mats if m.item_id])}
     for m in mats:
         c = checks[(m.link_id, m.kind, m.external_id)]
         out.append(
@@ -277,7 +275,7 @@ async def items_of(ctx: Ctx, links: Sequence[LmsCourseLink]) -> list[Item]:
                 c.unavailable_since,
             )
         )
-    for ref in await ctx.db.scalars(
+    for ref in ctx.db.scalars(
         select(LmsImportedRef).where(
             LmsImportedRef.user_id == ctx.user_id,
             LmsImportedRef.link_id.in_(list(by_id)),
@@ -302,13 +300,13 @@ async def items_of(ctx: Ctx, links: Sequence[LmsCourseLink]) -> list[Item]:
     return out
 
 
-async def _counts(ctx: Ctx, areas: list[tuple[LmsCourseLink, str]]) -> dict[tuple[str, str], int]:
+def _counts(ctx: SyncCtx, areas: list[tuple[LmsCourseLink, str]]) -> dict[tuple[str, str], int]:
     """How much each closed area keeps that the panel counts: a course's announcements, its
     assignments not imported."""
     out: dict[tuple[str, str], int] = {}
     announced = [li.id for li, a in areas if a == "announcements"]
     if announced:
-        rows = await ctx.db.execute(
+        rows = ctx.db.execute(
             select(LmsAnnouncement.link_id, func.count())
             .where(LmsAnnouncement.user_id == ctx.user_id, LmsAnnouncement.link_id.in_(announced))
             .group_by(LmsAnnouncement.link_id)
@@ -318,13 +316,13 @@ async def _counts(ctx: Ctx, areas: list[tuple[LmsCourseLink, str]]) -> dict[tupl
     if assigned:
         imported = {
             (r.link_id, r.external_id)
-            for r in await ctx.db.scalars(
+            for r in ctx.db.scalars(
                 select(LmsImportedRef).where(
                     LmsImportedRef.link_id.in_(assigned), LmsImportedRef.target_id.is_not(None)
                 )
             )
         }
-        for row in await ctx.db.scalars(
+        for row in ctx.db.scalars(
             select(LmsAssignment).where(
                 LmsAssignment.user_id == ctx.user_id, LmsAssignment.link_id.in_(assigned)
             )
@@ -336,14 +334,14 @@ async def _counts(ctx: Ctx, areas: list[tuple[LmsCourseLink, str]]) -> dict[tupl
     return out
 
 
-async def course_syncs(
-    ctx: Ctx, links: Sequence[LmsCourseLink], visited: set[str] | None = None
+def course_syncs(
+    ctx: SyncCtx, links: Sequence[LmsCourseLink], visited: set[str] | None = None
 ) -> dict[str, CourseSync]:
     """Each link's `CourseSync`, by link id. `visited`: the links the sync still visits (None:
     those of an active term, `sync.active_course_ids`); of the others only what the sync still
     reads counts (§4.8)."""
     if visited is None:
-        active = await sync.active_course_ids(ctx)
+        active = sync.active_course_ids(ctx)
         visited = {li.id for li in links if li.course_id in active}
     out = {li.id: CourseSync(li) for li in links}
     whole: list[LmsCourseLink] = []
@@ -360,23 +358,23 @@ async def course_syncs(
             # its last visit left would otherwise stay listed, never to read back.
             whole.append(li)
     closed = [(li, a) for li in whole for a in areas_of(li)]
-    counts = await _counts(ctx, closed)
+    counts = _counts(ctx, closed)
     for li, a in closed:
         out[li.id].areas.append(_area(li, a, counts.get((li.id, a), 0)))
-    for item in await items_of(ctx, whole):
+    for item in items_of(ctx, whole):
         owner = item.material if item.material is not None else item.ref
         assert owner is not None
         out[owner.link_id].items.append(item)
     return out
 
 
-async def states(ctx: Ctx, links: Sequence[LmsCourseLink]) -> dict[str, State]:
+def states(ctx: SyncCtx, links: Sequence[LmsCourseLink]) -> dict[str, State]:
     """Each link's `CourseSync.state`, by link id (`CourseLink.sync_state`)."""
-    return {k: v.state for k, v in (await course_syncs(ctx, links)).items()}
+    return {k: v.state for k, v in (course_syncs(ctx, links)).items()}
 
 
-async def assignment_behind(
-    ctx: Ctx, link: LmsCourseLink, external_id: str
+def assignment_behind(
+    ctx: SyncCtx, link: LmsCourseLink, external_id: str
 ) -> tuple[bool, datetime | None]:
     """Whether the last sync left one assignment of the course's mirror behind (M09 表 5c, §7.3):
     not written for a problem of Semestra's, its list not read back, or its own read not getting
@@ -392,7 +390,7 @@ async def assignment_behind(
         or (reads.get("assignments") or {}).get("result") == "unavailable"
     )
     if not behind:
-        check = await ctx.db.scalar(
+        check = ctx.db.scalar(
             select(LmsItemCheck).where(
                 LmsItemCheck.link_id == link.id,
                 LmsItemCheck.kind == "assignment",

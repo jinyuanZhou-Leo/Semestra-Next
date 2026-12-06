@@ -317,7 +317,7 @@ async def test_import_courses_rolls_back_with_its_links(api: Api, monkeypatch: p
         json={"external_course_ids": ["101"], "term_id": term_id},
     )  # fmt: skip
 
-    async def broken(*args: Any, **kwargs: Any) -> Any:
+    def broken(*args: Any, **kwargs: Any) -> Any:
         raise AppError("common.internal", 500)
 
     monkeypatch.setattr(service, "create_link", broken)
@@ -486,17 +486,17 @@ async def test_portability_round_trip(api: Api, app: FastAPI):
 
     writer = Writer()
     async with system_ctx(app.state, user_id) as ctx:
-        await portability.export(ctx, writer)
-        await portability.purge(ctx)
+        await ctx.run(portability.export, writer)
+        await ctx.run(portability.purge)
         await ctx.db.commit()
     assert "good-token-1" not in str(writer.payload)
-    assert await portability.preview(writer.payload) == {
+    assert portability.preview(writer.payload) == {
         "connections": 1, "bindings": 1, "links": 1, "refs": 0, "materials": 0,
         "announcements": 0, "announcement_flags": 1, "calendar_events": 0, "assignments": 0,
     }  # fmt: skip
     identity = {program_id: program_id, course: course}
     async with system_ctx(app.state, user_id) as ctx:
-        report = await portability.import_(ctx, writer.payload, identity)
+        report = await ctx.run(portability.import_, writer.payload, identity)
         await ctx.db.commit()
     assert report.imported == {
         "connections": 1, "bindings": 1, "links": 1, "refs": 0, "materials": 0,
@@ -535,8 +535,12 @@ async def test_deleted_tasks_can_be_imported_again(api: Api, app: FastAPI):
         await ctx.db.commit()
     async with system_ctx(app.state, owner.user_id) as ctx:
         # One task, then a bulk clear (M05 sends `task_ids`).
-        await on_task_deleted(ctx, Event("tasks.item.deleted", {"task_id": "t1"}, owner.user_id))
-        await on_task_deleted(ctx, Event("tasks.item.deleted", {"task_ids": ["t2"]}, owner.user_id))
+        await ctx.run(
+            on_task_deleted, Event("tasks.item.deleted", {"task_id": "t1"}, owner.user_id)
+        )
+        await ctx.run(
+            on_task_deleted, Event("tasks.item.deleted", {"task_ids": ["t2"]}, owner.user_id)
+        )
         await ctx.db.commit()
         left = await ctx.db.scalars(select(LmsImportedRef.target_id))
         assert list(left) == ["t3"]
@@ -641,7 +645,7 @@ async def test_check_results_announce_error_changes_within_a_status(
     conn = await api.connection()
     seen: list[tuple[str, str | None]] = []
 
-    async def changed(ctx: Any, row: LmsConnection) -> None:
+    def changed(ctx: Any, row: LmsConnection) -> None:
         seen.append((row.status, row.last_error_code))
 
     monkeypatch.setattr(service, "_status_changed", changed)
@@ -649,7 +653,7 @@ async def test_check_results_announce_error_changes_within_a_status(
         row = await ctx.db.get(LmsConnection, conn["id"])
         assert row is not None
         for code in ("lms.unreachable", "lms.unreachable", "lms.rate_limited", None, None):
-            await service._record(ctx, row, code)  # pyright: ignore[reportPrivateUsage]
+            await ctx.run(service._record, row, code)  # pyright: ignore[reportPrivateUsage]
     # Still "connected" throughout, but each new error and the recovery are announced once.
     assert seen == [
         ("connected", "lms.unreachable"),

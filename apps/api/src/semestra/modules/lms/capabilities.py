@@ -2,7 +2,7 @@
 through agents or MCP clients."""
 
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.modules.lms import (
     announcement_changes,
     announcements,
@@ -130,7 +130,7 @@ _LINK_FIELDS = ("course_id", "program_connection_id", *(f"link.{f}" for f in _LI
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def providers_list(ctx: Ctx, inp: NoInput) -> ProviderList:
+def providers_list(ctx: SyncCtx, inp: NoInput) -> ProviderList:
     return ProviderList(items=service.providers(ctx.settings))
 
 
@@ -158,8 +158,8 @@ async def connection_sign_in_start(ctx: Ctx, inp: SignInStartInput) -> SignInSta
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def connection_list(ctx: Ctx, inp: NoInput) -> ConnectionList:
-    return ConnectionList(items=await service.list_connections(ctx))
+def connection_list(ctx: SyncCtx, inp: NoInput) -> ConnectionList:
+    return ConnectionList(items=service.list_connections(ctx))
 
 
 @capability(
@@ -199,8 +199,8 @@ and files stay. Not for agents.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def connection_delete(ctx: Ctx, inp: ConnectionDeleteInput) -> ConnectionDeleted:
-    return await service.delete_connection(ctx, inp.id, inp.detach_all)
+def connection_delete(ctx: SyncCtx, inp: ConnectionDeleteInput) -> ConnectionDeleted:
+    return service.delete_connection(ctx, inp.id, inp.detach_all)
 
 
 @capability(
@@ -229,8 +229,8 @@ manages connections in settings.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def binding_get(ctx: Ctx, inp: ProgramRef) -> ProgramBinding:
-    return await service.get_binding(ctx, inp.program_id)
+def binding_get(ctx: SyncCtx, inp: ProgramRef) -> ProgramBinding:
+    return service.get_binding(ctx, inp.program_id)
 
 
 @capability(
@@ -243,8 +243,8 @@ Afterwards link courses with lms.course.link.set.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def binding_set(ctx: Ctx, inp: BindingSetInput) -> ProgramBinding:
-    return await service.set_binding(ctx, inp)
+def binding_set(ctx: SyncCtx, inp: BindingSetInput) -> ProgramBinding:
+    return service.set_binding(ctx, inp)
 
 
 @capability(
@@ -257,8 +257,8 @@ them with lms.course.link.delete first. The connection itself stays.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def binding_clear(ctx: Ctx, inp: ProgramRef) -> ProgramBinding:
-    return await service.clear_binding(ctx, inp.program_id)
+def binding_clear(ctx: SyncCtx, inp: ProgramRef) -> ProgramBinding:
+    return service.clear_binding(ctx, inp.program_id)
 
 
 # --- external courses and links -------------------------------------------------------------
@@ -310,8 +310,8 @@ lms.course.link.set.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def link_get(ctx: Ctx, inp: CourseRef) -> CourseLinkState:
-    return await service.link_state(ctx, inp.course_id)
+def link_get(ctx: SyncCtx, inp: CourseRef) -> CourseLinkState:
+    return service.link_state(ctx, inp.course_id)
 
 
 @capability(
@@ -325,8 +325,8 @@ says which connection the Program uses.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def link_list(ctx: Ctx, inp: LinkListInput) -> CourseLinkList:
-    return await service.link_list(ctx, inp.program_id, inp.term_id)
+def link_list(ctx: SyncCtx, inp: LinkListInput) -> CourseLinkList:
+    return service.link_list(ctx, inp.program_id, inp.term_id)
 
 
 @capability(
@@ -361,8 +361,8 @@ To remove the link altogether use lms.course.link.delete.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def link_update(ctx: Ctx, inp: LinkUpdateInput) -> CourseLinkState:
-    return await service.update_link(ctx, inp.course_id, inp.sync_enabled)
+def link_update(ctx: SyncCtx, inp: LinkUpdateInput) -> CourseLinkState:
+    return service.update_link(ctx, inp.course_id, inp.sync_enabled)
 
 
 @capability(
@@ -376,8 +376,8 @@ keep reading, use lms.course.link.update instead.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def link_delete(ctx: Ctx, inp: CourseRef) -> CourseLinkState:
-    return await service.delete_link(ctx, inp.course_id)
+def link_delete(ctx: SyncCtx, inp: CourseRef) -> CourseLinkState:
+    return service.delete_link(ctx, inp.course_id)
 
 
 # --- reads ----------------------------------------------------------------------------------
@@ -407,11 +407,11 @@ one read. Not for agents.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def course_refresh(ctx: Ctx, inp: CourseRef) -> CourseLinkState:
-    await reads.refresh_course(ctx, inp.course_id)
-    state = await service.link_state(ctx, inp.course_id)
+def course_refresh(ctx: SyncCtx, inp: CourseRef) -> CourseLinkState:
+    reads.refresh_course(ctx, inp.course_id)
+    state = service.link_state(ctx, inp.course_id)
     if state.link is not None:
-        await sync.request_sync(ctx, state.link.program_id, inp.course_id, force=True)
+        sync.request_sync(ctx, state.link.program_id, inp.course_id, force=True)
     return state
 
 
@@ -424,8 +424,8 @@ async def course_refresh(ctx: Ctx, inp: CourseRef) -> CourseLinkState:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def announcements_list(ctx: Ctx, inp: AnnouncementsInput) -> AnnouncementList:
-    return await announcements.course_list(ctx, inp.course_id, inp.since)
+def announcements_list(ctx: SyncCtx, inp: AnnouncementsInput) -> AnnouncementList:
+    return announcements.course_list(ctx, inp.course_id, inp.since)
 
 
 @capability(
@@ -457,8 +457,8 @@ lms.announcement.list.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def term_announcements_list(ctx: Ctx, inp: TermAnnouncementsInput) -> TermAnnouncementList:
-    return await announcements.term_list(ctx, inp.term_id)
+def term_announcements_list(ctx: SyncCtx, inp: TermAnnouncementsInput) -> TermAnnouncementList:
+    return announcements.term_list(ctx, inp.term_id)
 
 
 @capability(
@@ -471,8 +471,8 @@ tab's count). Not for agents.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def announcements_unread(ctx: Ctx, inp: UnreadInput) -> UnreadCounts:
-    return await announcements.unread(ctx, inp.program_id, inp.term_id)
+def announcements_unread(ctx: SyncCtx, inp: UnreadInput) -> UnreadCounts:
+    return announcements.unread(ctx, inp.program_id, inp.term_id)
 
 
 @capability(
@@ -485,8 +485,8 @@ things there (account setting `lms.allow_writes`). Not for agents.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def announcement_mark_read(ctx: Ctx, inp: AnnouncementReadInput) -> CourseAnnouncement:
-    return await announcements.mark_read(ctx, inp.course_id, inp.announcement_id)
+def announcement_mark_read(ctx: SyncCtx, inp: AnnouncementReadInput) -> CourseAnnouncement:
+    return announcements.mark_read(ctx, inp.course_id, inp.announcement_id)
 
 
 @capability(
@@ -502,8 +502,8 @@ are listed by lms.flag.list.""",
     untrusted=True,
     tags=TAGS,
 )
-async def announcement_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> CourseAnnouncement:
-    return await announcements.set_flag(ctx, inp)
+def announcement_flag(ctx: SyncCtx, inp: AnnouncementFlagInput) -> CourseAnnouncement:
+    return announcements.set_flag(ctx, inp)
 
 
 @capability(
@@ -515,8 +515,8 @@ async def announcement_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> CourseAnnou
     untrusted=True,
     tags=TAGS,
 )
-async def announcements_flagged(ctx: Ctx, inp: LmsFlaggedInput) -> LmsFlaggedList:
-    return await announcements.flagged(ctx, inp)
+def announcements_flagged(ctx: SyncCtx, inp: LmsFlaggedInput) -> LmsFlaggedList:
+    return announcements.flagged(ctx, inp)
 
 
 @capability(
@@ -529,8 +529,8 @@ agents: they create to-dos with tasks.item.create.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def announcement_add_task(ctx: Ctx, inp: AnnouncementTaskInput) -> Task:
-    return await announcements.add_task(ctx, inp)
+def announcement_add_task(ctx: SyncCtx, inp: AnnouncementTaskInput) -> Task:
+    return announcements.add_task(ctx, inp)
 
 
 @capability(
@@ -542,8 +542,8 @@ async def announcement_add_task(ctx: Ctx, inp: AnnouncementTaskInput) -> Task:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def announcement_tasks(ctx: Ctx, inp: ProgramRef) -> AnnouncementTasks:
-    return await announcements.task_targets(ctx, inp.program_id)
+def announcement_tasks(ctx: SyncCtx, inp: ProgramRef) -> AnnouncementTasks:
+    return announcements.task_targets(ctx, inp.program_id)
 
 
 @capability(
@@ -606,8 +606,8 @@ database): what their rows open with lms.assignment.get.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def assignment_targets(ctx: Ctx, inp: ProgramRef) -> AssignmentTargets:
-    return await assignment.targets(ctx, inp.program_id)
+def assignment_targets(ctx: SyncCtx, inp: ProgramRef) -> AssignmentTargets:
+    return assignment.targets(ctx, inp.program_id)
 
 
 @capability(
@@ -848,8 +848,8 @@ or bound again.""",
     preview=previews.preview_assignment_unbind,
     tags=TAGS,
 )
-async def unbind_assignment(ctx: Ctx, inp: AssessmentRef) -> AssignmentBinding:
-    return await imports.unbind_assignment(ctx, inp)
+def unbind_assignment(ctx: SyncCtx, inp: AssessmentRef) -> AssignmentBinding:
+    return imports.unbind_assignment(ctx, inp)
 
 
 @capability(
@@ -878,8 +878,8 @@ async def import_syllabus(ctx: Ctx, inp: CourseRef) -> ImportStarted:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def sync_get(ctx: Ctx, inp: ProgramRef) -> SyncStatus:
-    return await sync_status.status(ctx, inp.program_id)
+def sync_get(ctx: SyncCtx, inp: ProgramRef) -> SyncStatus:
+    return sync_status.status(ctx, inp.program_id)
 
 
 @capability(
@@ -892,8 +892,8 @@ asks on opening); with it all of them (the user's "Sync now"). Runs in the backg
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def sync_request(ctx: Ctx, inp: SyncRequestInput) -> SyncQueued:
-    queued = await sync.request_sync(
+def sync_request(ctx: SyncCtx, inp: SyncRequestInput) -> SyncQueued:
+    queued = sync.request_sync(
         ctx, inp.program_id, inp.course_id, force=inp.force, stages=inp.stages
     )
     return SyncQueued(queued=queued)
@@ -908,9 +908,9 @@ async def sync_request(ctx: Ctx, inp: SyncRequestInput) -> SyncQueued:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def sync_resolve(ctx: Ctx, inp: SyncResolveInput) -> SyncStatus:
-    program_id = await sync_assignments.resolve(ctx, inp.item_id, inp.choice)
-    return await sync_status.status(ctx, program_id)
+def sync_resolve(ctx: SyncCtx, inp: SyncResolveInput) -> SyncStatus:
+    program_id = sync_assignments.resolve(ctx, inp.item_id, inp.choice)
+    return sync_status.status(ctx, program_id)
 
 
 @capability(
@@ -922,9 +922,9 @@ async def sync_resolve(ctx: Ctx, inp: SyncResolveInput) -> SyncStatus:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def sync_dismiss(ctx: Ctx, inp: SyncDismissInput) -> SyncStatus:
-    await sync_assignments.dismiss(ctx, inp.program_id, inp.assignment_ids, inp.dismissed)
-    return await sync_status.status(ctx, inp.program_id)
+def sync_dismiss(ctx: SyncCtx, inp: SyncDismissInput) -> SyncStatus:
+    sync_assignments.dismiss(ctx, inp.program_id, inp.assignment_ids, inp.dismissed)
+    return sync_status.status(ctx, inp.program_id)
 
 
 @capability(
@@ -938,9 +938,9 @@ A value taken from the platform is logged as a recent change, so it can be put b
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def sync_field_resolve(ctx: Ctx, inp: SyncFieldResolveInput) -> SyncStatus:
-    program_id = await sync_assignments.answer(ctx, inp.item_id, inp.field, inp.choice)
-    return await sync_status.status(ctx, program_id)
+def sync_field_resolve(ctx: SyncCtx, inp: SyncFieldResolveInput) -> SyncStatus:
+    program_id = sync_assignments.answer(ctx, inp.item_id, inp.field, inp.choice)
+    return sync_status.status(ctx, program_id)
 
 
 @capability(
@@ -952,9 +952,9 @@ async def sync_field_resolve(ctx: Ctx, inp: SyncFieldResolveInput) -> SyncStatus
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def sync_material_restore(ctx: Ctx, inp: MaterialRef) -> SyncStatus:
-    program_id = await material_items.restore(ctx, inp.material_id)
-    return await sync_status.status(ctx, program_id)
+def sync_material_restore(ctx: SyncCtx, inp: MaterialRef) -> SyncStatus:
+    program_id = material_items.restore(ctx, inp.material_id)
+    return sync_status.status(ctx, program_id)
 
 
 @capability(
@@ -967,9 +967,9 @@ materials don't sync are left alone).""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def sync_material_restore_all(ctx: Ctx, inp: ProgramRef) -> SyncStatus:
-    await material_items.restore_all(ctx, inp.program_id)
-    return await sync_status.status(ctx, inp.program_id)
+def sync_material_restore_all(ctx: SyncCtx, inp: ProgramRef) -> SyncStatus:
+    material_items.restore_all(ctx, inp.program_id)
+    return sync_status.status(ctx, inp.program_id)
 
 
 @capability(
@@ -982,9 +982,9 @@ deleted, and it is not brought back until restored.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def sync_material_remove(ctx: Ctx, inp: MaterialRef) -> SyncStatus:
-    program_id = await material_items.remove_unreadable(ctx, inp.material_id)
-    return await sync_status.status(ctx, program_id)
+def sync_material_remove(ctx: SyncCtx, inp: MaterialRef) -> SyncStatus:
+    program_id = material_items.remove_unreadable(ctx, inp.material_id)
+    return sync_status.status(ctx, program_id)
 
 
 @capability(
@@ -997,9 +997,9 @@ are left alone.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def sync_material_remove_all(ctx: Ctx, inp: ProgramRef) -> SyncStatus:
-    await material_items.remove_all_unreadable(ctx, inp.program_id)
-    return await sync_status.status(ctx, inp.program_id)
+def sync_material_remove_all(ctx: SyncCtx, inp: ProgramRef) -> SyncStatus:
+    material_items.remove_all_unreadable(ctx, inp.program_id)
+    return sync_status.status(ctx, inp.program_id)
 
 
 @capability(
@@ -1012,8 +1012,8 @@ or every linked course.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def materials_held(ctx: Ctx, inp: MaterialsScope) -> HeldMaterials:
-    return await material_items.held(ctx, inp.course_id)
+def materials_held(ctx: SyncCtx, inp: MaterialsScope) -> HeldMaterials:
+    return material_items.held(ctx, inp.course_id)
 
 
 @capability(
@@ -1026,8 +1026,8 @@ on again brings them back.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def materials_remove(ctx: Ctx, inp: MaterialsScope) -> HeldMaterials:
-    return await material_items.remove_held(ctx, inp.course_id)
+def materials_remove(ctx: SyncCtx, inp: MaterialsScope) -> HeldMaterials:
+    return material_items.remove_held(ctx, inp.course_id)
 
 
 @capability(
@@ -1040,9 +1040,9 @@ instead of replacing it.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def sync_revert(ctx: Ctx, inp: SyncChangeRef) -> SyncStatus:
-    program_id = await sync_assignments.revert(ctx, inp.change_id)
-    return await sync_status.status(ctx, program_id)
+def sync_revert(ctx: SyncCtx, inp: SyncChangeRef) -> SyncStatus:
+    program_id = sync_assignments.revert(ctx, inp.change_id)
+    return sync_status.status(ctx, program_id)
 
 
 @capability(
@@ -1055,6 +1055,6 @@ again.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def sync_reapply(ctx: Ctx, inp: SyncChangeRef) -> SyncStatus:
-    program_id = await sync_assignments.revert(ctx, inp.change_id, undone=False)
-    return await sync_status.status(ctx, program_id)
+def sync_reapply(ctx: SyncCtx, inp: SyncChangeRef) -> SyncStatus:
+    program_id = sync_assignments.revert(ctx, inp.change_id, undone=False)
+    return sync_status.status(ctx, program_id)

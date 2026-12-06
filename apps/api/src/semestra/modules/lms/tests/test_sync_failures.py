@@ -370,10 +370,10 @@ async def test_row8_the_stage_s_own_record_failing_fails_the_stage(
     _canaries(fake)
     save = SyncRound.save
 
-    async def broken(self: SyncRound, ctx: Any, link: Any, readable: Any = ()) -> None:
+    def broken(self: SyncRound, ctx: Any, link: Any, readable: Any = ()) -> None:
         if "page" in readable:
             raise RuntimeError("the database is full")
-        await save(self, ctx, link, readable)
+        save(self, ctx, link, readable)
 
     monkeypatch.setattr(SyncRound, "save", broken)
     status = await api.sync(program_id)

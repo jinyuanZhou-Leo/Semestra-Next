@@ -343,7 +343,7 @@ async def test_opening_a_file_renews_a_refused_token(
             "course",
             "1",
             meta=FileMeta(external_id="1", name="a.pdf", download_url=f"{CANVAS}/files/1/download"),
-            linked=(cast(LmsCourseLink, link), await service.bound(ctx, row)),
+            linked=(cast(LmsCourseLink, link), service.bound(ctx, row)),
         )
         assert b"".join([chunk async for chunk in chunks]) == b"hello"
 

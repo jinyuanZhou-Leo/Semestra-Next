@@ -15,7 +15,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.lms import rules, service
 from semestra.modules.lms.answers import (
@@ -217,29 +217,25 @@ class SyncRound:
 
     # --- single reads ---------------------------------------------------------------------
 
-    async def _load(self, ctx: Ctx, link: LmsCourseLink) -> dict[Key, Check]:
+    def _load(self, ctx: SyncCtx, link: LmsCourseLink) -> dict[Key, Check]:
         if self._checks is None:
             self._checks = {
                 (c.kind, c.external_id): Check(c.result, c.at, c.reason)  # type: ignore[arg-type]
-                for c in await ctx.db.scalars(
-                    select(LmsItemCheck).where(LmsItemCheck.link_id == link.id)
-                )
+                for c in ctx.db.scalars(select(LmsItemCheck).where(LmsItemCheck.link_id == link.id))
             }
         return self._checks
 
-    async def last(
-        self, ctx: Ctx, link: LmsCourseLink, kind: str, external_id: str
-    ) -> Check | None:
+    def last(self, ctx: SyncCtx, link: LmsCourseLink, kind: str, external_id: str) -> Check | None:
         """The item's last single read: this round's, else the one before."""
         key = (kind, external_id)
         if (mine := self._new.get(key)) is not None:
             return Check(mine.result, mine.at, mine.reason)  # type: ignore[arg-type]
-        return (await self._load(ctx, link)).get(key)
+        return (self._load(ctx, link)).get(key)
 
-    async def oldest_first(self, ctx: Ctx, link: LmsCourseLink, keys: Iterable[Key]) -> list[Key]:
+    def oldest_first(self, ctx: SyncCtx, link: LmsCourseLink, keys: Iterable[Key]) -> list[Key]:
         """`keys` in the order the budget goes: never read on their own first, then by the time
         of their last single read."""
-        checks = await self._load(ctx, link)
+        checks = self._load(ctx, link)
         floor = datetime.min.replace(tzinfo=None)
 
         def when(key: Key) -> tuple[int, datetime]:
@@ -299,7 +295,9 @@ class SyncRound:
         if key is not None and key not in self.bug_items:
             self.bug_items.append(key)
 
-    def _record(self, ctx: Ctx, b: Bound, kind: str, external_id: str, got: object) -> ItemAnswer:
+    def _record(
+        self, ctx: AnyCtx, b: Bound, kind: str, external_id: str, got: object
+    ) -> ItemAnswer:
         if isinstance(got, AppError):
             self._note(got, key=(kind, external_id))
             area = self.areas.get(AREA_OF.get(kind, ""))
@@ -320,10 +318,34 @@ class SyncRound:
         self._reasons.pop(part, None)
         self._dropped.add(part)
 
-    def read_another_way(self, ctx: Ctx, kind: str, external_id: str) -> None:
+    def read_another_way(self, ctx: AnyCtx, kind: str, external_id: str) -> None:
         """Records an item got this round by a read not addressed by it (the front page by the
         way to it, M09 §4.6): its single read of this round (table 3c, row 4)."""
         self._new[(kind, external_id)] = _Read("present", None, ctx.now)
+
+    def _verdicts(
+        self, ctx: SyncCtx, link: LmsCourseLink, items: list[Asked], results: list[AreaResult]
+    ) -> tuple[dict[Key, Presence], list[Key]]:
+        """`judge`'s first step: each item judged by `rules.presence`, and those to read on
+        their own, oldest first up to the round's budget (spent here)."""
+        verdicts: dict[Key, Presence] = {}
+        wanted: list[Key] = []
+        for item in items:
+            key = (item.kind, item.external_id)
+            verdict = presence(
+                listed=item.listed,
+                areas=results,
+                now=ctx.now,
+                read=self.read_this_round(*key),
+                last=self.last(ctx, link, *key),
+                before_lookback=item.before_lookback,
+            )
+            if verdict == "check":
+                if item.readable:
+                    wanted.append(key)
+                verdict = "unknown"
+            verdicts[key] = verdict
+        return verdicts, self.spend(self.oldest_first(ctx, link, wanted))
 
     async def judge(
         self,
@@ -342,24 +364,7 @@ class SyncRound:
         not read this round is not judged (`unknown`). `areas`: the areas these items may be
         listed in."""
         results = self.results(areas)
-        verdicts: dict[Key, Presence] = {}
-        wanted: list[Key] = []
-        for item in items:
-            key = (item.kind, item.external_id)
-            verdict = presence(
-                listed=item.listed,
-                areas=results,
-                now=ctx.now,
-                read=self.read_this_round(*key),
-                last=await self.last(ctx, link, *key),
-                before_lookback=item.before_lookback,
-            )
-            if verdict == "check":
-                if item.readable:
-                    wanted.append(key)
-                verdict = "unknown"
-            verdicts[key] = verdict
-        ordered = self.spend(await self.oldest_first(ctx, link, wanted))
+        verdicts, ordered = await ctx.run(self._verdicts, link, list(items), results)
         answers: dict[Key, ItemAnswer] = {}
         for kind in dict.fromkeys(k for k, _ in ordered):
             ids = [e for k, e in ordered if k == kind]
@@ -374,7 +379,7 @@ class SyncRound:
 
     # --- writing --------------------------------------------------------------------------
 
-    async def save(self, ctx: Ctx, link: LmsCourseLink, kinds: Iterable[str] | None = None) -> None:
+    def save(self, ctx: SyncCtx, link: LmsCourseLink, kinds: Iterable[str] | None = None) -> None:
         """Writes the single reads of these kinds (all when None) and the areas read so far:
         under the stage's write lock (`sync.hold`)."""
         wanted = set(kinds) if kinds is not None else None
@@ -382,9 +387,7 @@ class SyncRound:
         if todo:
             rows = {
                 (c.kind, c.external_id): c
-                for c in await ctx.db.scalars(
-                    select(LmsItemCheck).where(LmsItemCheck.link_id == link.id)
-                )
+                for c in ctx.db.scalars(select(LmsItemCheck).where(LmsItemCheck.link_id == link.id))
             }
             for (kind, external_id), r in todo.items():
                 row = rows.get((kind, external_id))

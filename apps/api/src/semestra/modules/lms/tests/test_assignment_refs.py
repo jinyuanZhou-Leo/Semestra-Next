@@ -59,7 +59,7 @@ async def test_t4b_cell(
     async with system_ctx(app.state, user_id) as ctx:
         link = await ctx.db.scalar(select(LmsCourseLink))
         assert link is not None
-        ref = await assignment_refs.ref_of(ctx, link.id, "a1")
+        ref = await ctx.run(assignment_refs.ref_of, link.id, "a1")
         assert ref is not None
         match state:
             case None:
@@ -75,8 +75,8 @@ async def test_t4b_cell(
         await ctx.db.flush()
 
         async def apply() -> LmsImportedRef | None:
-            return await assignment_refs.enter(
-                ctx,
+            return await ctx.run(
+                assignment_refs.enter,
                 ref,
                 event,
                 link=link,

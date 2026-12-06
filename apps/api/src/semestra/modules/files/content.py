@@ -17,8 +17,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from starlette.datastructures import State
 
-from semestra.core import bridge
-from semestra.core.context import Ctx, SyncCtx, run_as_system
+from semestra.core.context import Ctx, SyncCtx, is_async, run_as_system
 from semestra.core.errors import AppError, not_found
 from semestra.core.storage import get_storage
 from semestra.modules.files.models import FilesItem
@@ -29,10 +28,7 @@ ContentOpener = Callable[[Ctx, FilesItem], Awaitable[AsyncIterator[bytes]]]
 
 # The name the source goes by in each of these courses (an LMS platform's), for the courses it
 # keeps items in.
-SourceNames = (
-    Callable[[Ctx, Sequence[str]], Awaitable[dict[str, str]]]
-    | Callable[[SyncCtx, Sequence[str]], dict[str, str]]
-)
+SourceNames = Callable[[SyncCtx, Sequence[str]], dict[str, str]]
 
 
 @dataclass(frozen=True)
@@ -47,6 +43,8 @@ _sources: dict[str, _Source] = {}
 def register_content_source(kind: str, opener: ContentOpener, names: SourceNames) -> None:
     if kind in _sources:
         raise ValueError(f"duplicate content source {kind!r}")
+    if is_async(names):
+        raise TypeError(f"{names!r}: a source's names are synchronous (def taking SyncCtx)")
     _sources[kind] = _Source(opener, names)
 
 
@@ -62,7 +60,7 @@ def source_names(ctx: SyncCtx, rows: Sequence[FilesItem]) -> dict[str, str]:
         mine = [r for r in rows if r.source_kind == kind]
         if not mine:
             continue
-        names = bridge.call_sync(ctx, source.names, sorted({r.course_id for r in mine}))
+        names = source.names(ctx, sorted({r.course_id for r in mine}))
         out |= {r.id: names[r.course_id] for r in mine if r.course_id in names}
     return out
 

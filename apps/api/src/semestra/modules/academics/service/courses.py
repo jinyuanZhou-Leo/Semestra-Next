@@ -1,12 +1,11 @@
 """Courses: create, list, find, update, their terms and delete (M02 §2-§3), and what other
 modules register about them (where else their material is, what leaving a term deletes)."""
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable, Sequence
 
 from sqlalchemy import delete, select
 
-from semestra.core import bridge
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import SyncCtx, is_async
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
@@ -234,16 +233,16 @@ def find_courses(ctx: SyncCtx, query: str, program_id: str | None, limit: int) -
 
 # Other modules tell the assistant where else a course's material is (M09: `lms` for a course
 # linked to Canvas): course ids in, a source name per course out. academics knows none of them.
-CourseSources = (
-    Callable[[Ctx, list[str]], Awaitable[set[str]]] | Callable[[SyncCtx, list[str]], set[str]]
-)
+CourseSources = Callable[[SyncCtx, list[str]], set[str]]
 
 
 _course_sources: dict[str, CourseSources] = {}
 
 
 def register_course_source(name: str, linked: CourseSources) -> None:
-    """`linked` returns which of the given courses have material in `name`."""
+    """`linked` returns which of the given courses have material in `name` (synchronous)."""
+    if is_async(linked):
+        raise TypeError(f"{linked!r}: a course source is synchronous (def taking SyncCtx)")
     _course_sources[name] = linked
 
 
@@ -251,17 +250,17 @@ def register_course_source(name: str, linked: CourseSources) -> None:
 # and class changes there), counted by the same rule their `academics.course.terms_removing`
 # subscriber deletes by: everything of the course outside the terms it keeps. Each kind has the
 # texts `term_usage_<name>_<kind>` and `..._one` in the web app's messages (a test checks).
-TermUsageCount = (
-    Callable[[Ctx, str, list[str]], Awaitable[dict[str, int]]]
-    | Callable[[SyncCtx, str, list[str]], dict[str, int]]
-)
+TermUsageCount = Callable[[SyncCtx, str, list[str]], dict[str, int]]
 
 
 _term_usage: dict[str, tuple[tuple[str, ...], TermUsageCount]] = {}
 
 
 def register_term_usage(name: str, kinds: tuple[str, ...], count: TermUsageCount) -> None:
-    """`count(ctx, course_id, kept_term_ids)` returns how many of each of `kinds` would go."""
+    """`count(ctx, course_id, kept_term_ids)` returns how many of each of `kinds` would go
+    (synchronous)."""
+    if is_async(count):
+        raise TypeError(f"{count!r}: a term usage count is synchronous (def taking SyncCtx)")
     _term_usage[name] = (kinds, count)
 
 
@@ -272,7 +271,7 @@ def term_usage_kinds() -> list[str]:
 def term_usage(ctx: SyncCtx, course_id: str, kept_term_ids: list[str]) -> list[TermUsage]:
     out: list[TermUsage] = []
     for name, (kinds, count) in sorted(_term_usage.items()):
-        counts = bridge.call_sync(ctx, count, course_id, kept_term_ids)
+        counts = count(ctx, course_id, kept_term_ids)
         out += [TermUsage(kind=f"{name}.{k}", count=counts[k]) for k in kinds if counts.get(k)]
     return out
 
@@ -280,7 +279,7 @@ def term_usage(ctx: SyncCtx, course_id: str, kept_term_ids: list[str]) -> list[T
 def _sources(ctx: SyncCtx, course_ids: list[str]) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for name in sorted(_course_sources):
-        for course_id in bridge.call_sync(ctx, _course_sources[name], course_ids):
+        for course_id in _course_sources[name](ctx, course_ids):
             out.setdefault(course_id, []).append(name)
     return out
 

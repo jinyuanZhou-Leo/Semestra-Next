@@ -28,7 +28,7 @@ import structlog
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.sqlite import insert
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.errors import AppError
 from semestra.core.events import events, spawn
 from semestra.modules.academics import service as academics
@@ -124,27 +124,41 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) 
     listed = {a.external_id for a in found}
     # Not listed this round: gone only as `rules.presence` says (one read alone when the list is
     # closed); posted before the window, never asked about.
-    stored = list(
-        await ctx.db.scalars(select(LmsAnnouncement).where(LmsAnnouncement.link_id == link.id))
-    )
+    stored = await ctx.run(_stored, link)
     unlisted = {
         r.external_id: (r.posted_at is not None and r.posted_at < since)
         for r in stored
         if r.external_id not in listed
     }
     gone = await _gone(ctx, link, b, sync_round, unlisted)
-    await hold(ctx, link)
-    await sync_round.save(ctx, link, ["announcement"])
+    return await ctx.run(_apply, link, b, sync_round, found, gone, got is not None)
+
+
+def _stored(ctx: SyncCtx, link: LmsCourseLink) -> list[LmsAnnouncement]:
+    return list(ctx.db.scalars(select(LmsAnnouncement).where(LmsAnnouncement.link_id == link.id)))
+
+
+def _apply(
+    ctx: SyncCtx,
+    link: LmsCourseLink,
+    b: Bound,
+    sync_round: SyncRound,
+    found: list[Announcement],
+    gone: set[str],
+    read: bool,
+) -> StageResult:
+    """What the stage read, written under the write lock."""
+    now, ext = ctx.now, link.external_course_id
+    hold(ctx, link)
+    sync_round.save(ctx, link, ["announcement"])
     rows = {
         r.external_id: r
-        for r in await ctx.db.scalars(
-            select(LmsAnnouncement).where(LmsAnnouncement.link_id == link.id)
-        )
+        for r in ctx.db.scalars(select(LmsAnnouncement).where(LmsAnnouncement.link_id == link.id))
     }
     first = link.watched_at is None
 
-    async def marks() -> bool:
-        return "mark_read" in b.provider.features and await writes_allowed(ctx)
+    def marks(c: SyncCtx) -> bool:
+        return "mark_read" in b.provider.features and writes_allowed(c)
 
     platform_marks = Shared(marks)
     result = StageResult()
@@ -155,8 +169,8 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) 
         if not a.external_id or a.external_course_id not in ("", ext) or a.external_id in seen:
             continue
         seen.add(a.external_id)
-        async with one_item(ctx, link, result, KIND, a.external_id, a.title) as item:
-            wrote, news, row = await _write(
+        with one_item(ctx, link, result, KIND, a.external_id, a.title) as item:
+            wrote, news, row = _write(
                 ctx, link, b, a, rows.get(a.external_id), first, platform_marks
             )
         if item.ok:
@@ -168,22 +182,22 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) 
     for external_id in gone:
         if (row := rows.get(external_id)) is None or external_id in seen:
             continue
-        async with one_item(ctx, link, result, KIND, external_id, row.title) as item:
-            await ctx.db.delete(row)
-            await ctx.db.execute(_flag_query(link.course_id, external_id, delete))
-            await ctx.db.flush()
+        with one_item(ctx, link, result, KIND, external_id, row.title) as item:
+            ctx.db.delete(row)
+            ctx.db.execute(_flag_query(link.course_id, external_id, delete))
+            ctx.db.flush()
         changed |= item.ok
     # A first read of a course whose list was closed has read nothing yet.
-    if got is not None:
+    if read:
         link.watched_at = now
     # The first read also changes what the lists say (no longer "not read yet").
     if changed or first:
-        await _updated(ctx, link)
+        _updated(ctx, link)
     return result
 
 
-async def _write(
-    ctx: Ctx,
+def _write(
+    ctx: SyncCtx,
     link: LmsCourseLink,
     b: Bound,
     a: Announcement,
@@ -222,10 +236,10 @@ async def _write(
             if getattr(row, name) != value:
                 setattr(row, name, value)
                 changed = True
-    if not a.unread and row.read_at is None and await platform_marks.get():
+    if not a.unread and row.read_at is None and platform_marks.get(ctx):
         row.read_at = now
         changed = True
-    await ctx.db.flush()
+    ctx.db.flush()
     return changed, news, row
 
 
@@ -280,11 +294,11 @@ async def _gone(
     return {e for (_, e), verdict in judged.verdicts.items() if verdict == "gone"}
 
 
-async def _updated(ctx: Ctx, link: LmsCourseLink) -> None:
+def _updated(ctx: SyncCtx, link: LmsCourseLink) -> None:
     events.publish(ctx, UPDATED, {"course_id": link.course_id, "program_id": link.program_id})
 
 
-async def _announces(ctx: Ctx, link: LmsCourseLink, b: Bound) -> bool:
+def _announces(ctx: SyncCtx, link: LmsCourseLink, b: Bound) -> bool:
     del ctx, link
     return "announcements" in b.provider.features
 
@@ -308,34 +322,32 @@ register_sync_stage(
 # --- reads ----------------------------------------------------------------------------------
 
 
-async def course_list(ctx: Ctx, course_id: str, since: datetime | None = None) -> AnnouncementList:
-    link = await service.link_row(ctx, course_id)
+def course_list(ctx: SyncCtx, course_id: str, since: datetime | None = None) -> AnnouncementList:
+    link = service.link_row(ctx, course_id)
     if link is None:
         raise lms_error("lms.course_not_linked")
     query = select(LmsAnnouncement).where(LmsAnnouncement.link_id == link.id)
     if since is not None:
         query = query.where(LmsAnnouncement.posted_at > since)
-    rows = list(await ctx.db.scalars(query))
-    return AnnouncementList(
-        items=await _out(ctx, rows, [link]), not_read=await _not_read(ctx, [link])
-    )
+    rows = list(ctx.db.scalars(query))
+    return AnnouncementList(items=_out(ctx, rows, [link]), not_read=_not_read(ctx, [link]))
 
 
-async def term_list(ctx: Ctx, term_id: str) -> TermAnnouncementList:
-    links = await service.term_links(ctx, term_id)
+def term_list(ctx: SyncCtx, term_id: str) -> TermAnnouncementList:
+    links = service.term_links(ctx, term_id)
     rows = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LmsAnnouncement).where(LmsAnnouncement.link_id.in_([li.id for li in links]))
         )
     )
     return TermAnnouncementList(
-        items=await _out(ctx, rows, links),
+        items=_out(ctx, rows, links),
         linked_course_ids=sorted(li.course_id for li in links),
-        not_read=await _not_read(ctx, links),
+        not_read=_not_read(ctx, links),
     )
 
 
-async def _not_read(ctx: Ctx, links: Sequence[LmsCourseLink]) -> NotRead | None:
+def _not_read(ctx: SyncCtx, links: Sequence[LmsCourseLink]) -> NotRead | None:
     """Why the announcements of these courses are not here yet: a course the sync has never read
     that it will read (`waiting`), or won't on its own because its term ended (`ended`, a manual
     sync still reads it) or its sync is off (`paused`). None: every course was read (or its
@@ -345,13 +357,11 @@ async def _not_read(ctx: Ctx, links: Sequence[LmsCourseLink]) -> NotRead | None:
         for li in links
         if li.watched_at is None
         and "announcements"
-        in service.provider_features(
-            (await service.get_connection_row(ctx, li.connection_id)).provider
-        )
+        in service.provider_features((service.get_connection_row(ctx, li.connection_id)).provider)
     ]
     if not unread:
         return None
-    active = await active_course_ids(ctx)
+    active = active_course_ids(ctx)
     reasons = {
         "paused" if not li.sync_enabled else "waiting" if li.course_id in active else "ended"
         for li in unread
@@ -359,14 +369,14 @@ async def _not_read(ctx: Ctx, links: Sequence[LmsCourseLink]) -> NotRead | None:
     return next(r for r in get_args(NotRead) if r in reasons)
 
 
-async def attachment_meta(ctx: Ctx, course_id: str, file_id: str) -> FileMeta | None:
+def attachment_meta(ctx: SyncCtx, course_id: str, file_id: str) -> FileMeta | None:
     """An attachment of one of the course's stored announcements, as the file proxy opens it:
     from the address the announcement gave (no file lookup, which a course with its files
     hidden refuses). None: not an attachment kept here."""
-    link = await service.link_row(ctx, course_id)
+    link = service.link_row(ctx, course_id)
     if link is None:
         return None
-    rows = await ctx.db.scalars(select(LmsAnnouncement).where(LmsAnnouncement.link_id == link.id))
+    rows = ctx.db.scalars(select(LmsAnnouncement).where(LmsAnnouncement.link_id == link.id))
     for row in rows:
         for meta in attachment_files(row):
             if meta.external_id == file_id and meta.download_url:
@@ -374,22 +384,22 @@ async def attachment_meta(ctx: Ctx, course_id: str, file_id: str) -> FileMeta | 
     return None
 
 
-async def find(ctx: Ctx, course_id: str, external_id: str) -> CourseAnnouncement:
-    link = await service.link_row(ctx, course_id)
-    row = await _row(ctx, link, external_id) if link is not None else None
+def find(ctx: SyncCtx, course_id: str, external_id: str) -> CourseAnnouncement:
+    link = service.link_row(ctx, course_id)
+    row = _row(ctx, link, external_id) if link is not None else None
     if link is None or row is None:
         raise lms_error("lms.not_found")
-    return (await _out(ctx, [row], [link]))[0]
+    return (_out(ctx, [row], [link]))[0]
 
 
-async def unread(ctx: Ctx, program_id: str, term_id: str | None) -> UnreadCounts:
+def unread(ctx: SyncCtx, program_id: str, term_id: str | None) -> UnreadCounts:
     links = (
-        await service.term_links(ctx, term_id)
+        service.term_links(ctx, term_id)
         if term_id is not None
-        else await service.program_links(ctx, program_id)
+        else service.program_links(ctx, program_id)
     )
     by_link = {li.id: li.course_id for li in links if li.program_id == program_id}
-    counts = await ctx.db.execute(
+    counts = ctx.db.execute(
         select(LmsAnnouncement.link_id, func.count())
         .where(
             LmsAnnouncement.user_id == ctx.user_id,
@@ -403,16 +413,16 @@ async def unread(ctx: Ctx, program_id: str, term_id: str | None) -> UnreadCounts
     )
 
 
-async def _row(ctx: Ctx, link: LmsCourseLink, external_id: str) -> LmsAnnouncement | None:
-    return await ctx.db.scalar(
+def _row(ctx: SyncCtx, link: LmsCourseLink, external_id: str) -> LmsAnnouncement | None:
+    return ctx.db.scalar(
         select(LmsAnnouncement).where(
             LmsAnnouncement.link_id == link.id, LmsAnnouncement.external_id == external_id
         )
     )
 
 
-async def _out(
-    ctx: Ctx, rows: Sequence[LmsAnnouncement], links: Iterable[LmsCourseLink]
+def _out(
+    ctx: SyncCtx, rows: Sequence[LmsAnnouncement], links: Iterable[LmsCourseLink]
 ) -> list[CourseAnnouncement]:
     """The rows newest first, with what their links and attachments are in the app."""
     by_id = {li.id: li for li in links}
@@ -423,9 +433,9 @@ async def _out(
         wanted = asked.setdefault(r.link_id, set())
         wanted.update(marks[r.id])
         wanted.update(("file", str(x.get("external_id"))) for x in r.attachments)
-    targets = await _targets(ctx, by_id, asked)
+    targets = _targets(ctx, by_id, asked)
     task_refs = {r.id: task_ref(by_id[r.link_id], r.external_id) for r in rows}
-    flags = await _flags(ctx, {by_id[r.link_id].course_id for r in rows})
+    flags = _flags(ctx, {by_id[r.link_id].course_id for r in rows})
     made: dict[tuple[str, str], TasksItem] = {}
     for program_id in {li.program_id for li in by_id.values()}:
         wanted = [
@@ -433,7 +443,7 @@ async def _out(
             for r in rows
             if by_id[r.link_id].program_id == program_id
         ]
-        made.update(await ctx.run(tasks.existing_by_source, program_id, wanted))
+        made.update(tasks.existing_by_source(ctx, program_id, wanted))
     out: list[CourseAnnouncement] = []
     for r in rows:
         mine = targets.get(r.link_id, {})
@@ -474,12 +484,12 @@ def _marks(html: str | None) -> list[tuple[str, str]]:
     return [(htmllib.unescape(k), htmllib.unescape(v)) for k, v in _MARK.findall(html or "")]
 
 
-async def link_targets(ctx: Ctx, link: LmsCourseLink, html: str | None) -> list[LinkTarget]:
+def link_targets(ctx: SyncCtx, link: LmsCourseLink, html: str | None) -> list[LinkTarget]:
     """What the platform links marked in `html` (an item of `link`'s course) are in the app."""
     marks = _marks(html)
     if not marks:
         return []
-    mine = (await _targets(ctx, {link.id: link}, {link.id: set(marks)})).get(link.id, {})
+    mine = (_targets(ctx, {link.id: link}, {link.id: set(marks)})).get(link.id, {})
     return [
         LinkTarget(kind=kind, ref=ref, target=mine[(kind, ref)])
         for kind, ref in dict.fromkeys(marks)
@@ -487,8 +497,8 @@ async def link_targets(ctx: Ctx, link: LmsCourseLink, html: str | None) -> list[
     ]
 
 
-async def _targets(
-    ctx: Ctx, links: dict[str, LmsCourseLink], asked: dict[str, set[tuple[str, str]]]
+def _targets(
+    ctx: SyncCtx, links: dict[str, LmsCourseLink], asked: dict[str, set[tuple[str, str]]]
 ) -> dict[str, dict[tuple[str, str], AppTarget]]:
     """What each `(kind, external id)` asked of a link is in the app, by link id: files and
     pages the course's files have, assignments imported. Anything else is left out."""
@@ -498,7 +508,7 @@ async def _targets(
         materials_of = {ref for kind, ref in wanted if kind in ("file", "page")}
         assignments = {ref for kind, ref in wanted if kind == "assignment"}
         if materials_of:
-            for m in await ctx.db.scalars(
+            for m in ctx.db.scalars(
                 select(LmsMaterial).where(
                     LmsMaterial.link_id == link_id,
                     LmsMaterial.kind.in_(("file", "page")),
@@ -509,7 +519,7 @@ async def _targets(
                 if (m.kind, m.external_id) in wanted and m.item_id is not None:
                     materials.setdefault(m.item_id, []).append((link_id, (m.kind, m.external_id)))
         if assignments:
-            for r in await ctx.db.scalars(
+            for r in ctx.db.scalars(
                 select(LmsImportedRef).where(
                     LmsImportedRef.link_id == link_id,
                     LmsImportedRef.external_id.in_(assignments),
@@ -522,7 +532,7 @@ async def _targets(
                         id=r.target_id,
                         course_id=links[link_id].course_id,
                     )
-    for item in await ctx.run(files.find_items, list(materials)):
+    for item in files.find_items(ctx, list(materials)):
         for link_id, key in materials[item.id]:
             out.setdefault(link_id, {})[key] = AppTarget(
                 kind="file", id=item.id, course_id=item.course_id, folder_id=item.folder_id
@@ -533,18 +543,18 @@ async def _targets(
 # --- writes ---------------------------------------------------------------------------------
 
 
-async def mark_read(ctx: Ctx, course_id: str, external_id: str) -> CourseAnnouncement:
+def mark_read(ctx: SyncCtx, course_id: str, external_id: str) -> CourseAnnouncement:
     """Marks it read here, and on the platform when the user allows writes: after the commit,
     in the background (best effort: it is read here either way), so the platform's answer never
     holds the database's write lock."""
-    write_back = await writes_allowed(ctx)  # read before the first write
-    link = await service.link_row(ctx, course_id)
-    row = await _row(ctx, link, external_id) if link is not None else None
+    write_back = writes_allowed(ctx)  # read before the first write
+    link = service.link_row(ctx, course_id)
+    row = _row(ctx, link, external_id) if link is not None else None
     if link is None or row is None:
         raise lms_error("lms.not_found")
     if row.read_at is None:
         row.read_at = ctx.now
-        await _updated(ctx, link)
+        _updated(ctx, link)
         if write_back:
             state, user_id = ctx.state, ctx.user_id
 
@@ -555,15 +565,15 @@ async def mark_read(ctx: Ctx, course_id: str, external_id: str) -> CourseAnnounc
                 )
 
             ctx.after_commit.append(after)
-    return (await _out(ctx, [row], [link]))[0]
+    return (_out(ctx, [row], [link]))[0]
 
 
 async def _mark_on_platform(ctx: Ctx, course_id: str, external_id: str) -> None:
-    link = await service.link_row(ctx, course_id)
+    link = await ctx.run(service.link_row, course_id)
     if link is None:
         return
     try:
-        b = await service.bound(ctx, await service.get_connection_row(ctx, link.connection_id))
+        b = service.bound(ctx, await ctx.run(service.get_connection_row, link.connection_id))
         if "mark_read" not in b.provider.features:
             return
         await service.call(
@@ -577,11 +587,11 @@ async def _mark_on_platform(ctx: Ctx, course_id: str, external_id: str) -> None:
         log.info("lms.mark_read_failed", code=exc.code, course_id=link.course_id)
 
 
-async def _linked_row(
-    ctx: Ctx, course_id: str, external_id: str
+def _linked_row(
+    ctx: SyncCtx, course_id: str, external_id: str
 ) -> tuple[LmsCourseLink, LmsAnnouncement]:
-    link = await service.link_row(ctx, course_id)
-    row = await _row(ctx, link, external_id) if link is not None else None
+    link = service.link_row(ctx, course_id)
+    row = _row(ctx, link, external_id) if link is not None else None
     if link is None or row is None:
         raise lms_error("lms.not_found")
     return link, row
@@ -594,9 +604,9 @@ def _flag_query(course_id: str, external_id: str, verb: Any = select) -> Any:
     )
 
 
-async def _flags(ctx: Ctx, course_ids: Iterable[str]) -> set[tuple[str, str]]:
+def _flags(ctx: SyncCtx, course_ids: Iterable[str]) -> set[tuple[str, str]]:
     """The flagged announcements of these courses, as (course id, platform id)."""
-    rows = await ctx.db.execute(
+    rows = ctx.db.execute(
         select(LmsAnnouncementFlag.course_id, LmsAnnouncementFlag.external_id).where(
             LmsAnnouncementFlag.course_id.in_(list(course_ids))
         )
@@ -604,9 +614,9 @@ async def _flags(ctx: Ctx, course_ids: Iterable[str]) -> set[tuple[str, str]]:
     return {(c, e) for c, e in rows}
 
 
-async def set_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> CourseAnnouncement:
+def set_flag(ctx: SyncCtx, inp: AnnouncementFlagInput) -> CourseAnnouncement:
     """Flags it, or takes the flag off: the app's own, the platform is not told (M09 §4.3)."""
-    link, row = await _linked_row(ctx, inp.course_id, inp.announcement_id)
+    link, row = _linked_row(ctx, inp.course_id, inp.announcement_id)
     # One statement either way: the page and Sem flagging it at once both succeed.
     if inp.flagged:
         stmt: Any = (
@@ -621,25 +631,25 @@ async def set_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> CourseAnnouncement:
         )
     else:
         stmt = _flag_query(link.course_id, row.external_id, delete)
-    if (await ctx.db.execute(stmt)).rowcount:  # pyright: ignore[reportAttributeAccessIssue]
-        await _updated(ctx, link)
-    return (await _out(ctx, [row], [link]))[0]
+    if (ctx.db.execute(stmt)).rowcount:  # pyright: ignore[reportAttributeAccessIssue]
+        _updated(ctx, link)
+    return (_out(ctx, [row], [link]))[0]
 
 
-async def preview_flag(ctx: Ctx, inp: AnnouncementFlagInput) -> dict[str, Any]:
+def preview_flag(ctx: SyncCtx, inp: AnnouncementFlagInput) -> dict[str, Any]:
     """The assistant's confirmation card (M12 §3.5): the announcement by its title."""
-    link, row = await _linked_row(ctx, inp.course_id, inp.announcement_id)
-    flagged = await ctx.db.scalar(_flag_query(link.course_id, row.external_id)) is not None
+    link, row = _linked_row(ctx, inp.course_id, inp.announcement_id)
+    flagged = ctx.db.scalar(_flag_query(link.course_id, row.external_id)) is not None
     return {
         "target": row.title,
         "changes": [{"field": "flagged", "before": flagged, "after": inp.flagged}],
     }
 
 
-async def add_task(ctx: Ctx, inp: AnnouncementTaskInput) -> Task:
+def add_task(ctx: SyncCtx, inp: AnnouncementTaskInput) -> Task:
     """A to-do in the announcement's course that links back to it (M09 §4.3). An announcement
     has one: asked again, the one it has is given."""
-    link, row = await _linked_row(ctx, inp.course_id, inp.announcement_id)
+    link, row = _linked_row(ctx, inp.course_id, inp.announcement_id)
     fields = TaskFields(
         title=inp.title,
         due_date=inp.due_date,
@@ -652,22 +662,22 @@ async def add_task(ctx: Ctx, inp: AnnouncementTaskInput) -> Task:
         source_kind=TASK_SOURCE,
         source_ref=task_ref(link, row.external_id),
     )
-    made = await ctx.run(tasks.create_tasks, link.program_id, [fields])
-    await _updated(ctx, link)
+    made = tasks.create_tasks(ctx, link.program_id, [fields])
+    _updated(ctx, link)
     if made.created:
         return made.created[0]
-    return await ctx.run(tasks.item_out, await ctx.run(tasks.get_item_row, made.skipped[0].task_id))
+    return tasks.item_out(ctx, tasks.get_item_row(ctx, made.skipped[0].task_id))
 
 
-async def task_targets(ctx: Ctx, program_id: str) -> AnnouncementTasks:
+def task_targets(ctx: SyncCtx, program_id: str) -> AnnouncementTasks:
     """Which announcement each to-do made from one is: what its link opens. One no longer kept
     (deleted on the platform) is still given: its course's page says it was deleted. While its
     course is not linked the course has no announcements here, so the to-do has no link; it
     comes back when the course is linked again."""
-    made = await ctx.run(tasks.program_by_source_kind, program_id, TASK_SOURCE)
+    made = tasks.program_by_source_kind(ctx, program_id, TASK_SOURCE)
     if not made:
         return AnnouncementTasks(items=[])
-    linked = {li.course_id for li in await service.program_links(ctx, program_id)}
+    linked = {li.course_id for li in service.program_links(ctx, program_id)}
     items: list[AnnouncementTask] = []
     for t in made:
         m = refs.SOURCE.match(t.source_ref or "")
@@ -680,22 +690,20 @@ async def task_targets(ctx: Ctx, program_id: str) -> AnnouncementTasks:
     return AnnouncementTasks(items=items)
 
 
-async def flagged(ctx: Ctx, inp: LmsFlaggedInput) -> LmsFlaggedList:
+def flagged(ctx: SyncCtx, inp: LmsFlaggedInput) -> LmsFlaggedList:
     """The flagged announcements of a Program, a term or a course, most recently flagged
     first."""
     if inp.course_id is not None:
-        link = await service.link_row(ctx, inp.course_id)
+        link = service.link_row(ctx, inp.course_id)
         links = [link] if link is not None and link.program_id == inp.program_id else []
     elif inp.term_id is not None:
         links = [
-            li
-            for li in await service.term_links(ctx, inp.term_id)
-            if li.program_id == inp.program_id
+            li for li in service.term_links(ctx, inp.term_id) if li.program_id == inp.program_id
         ]
     else:
-        links = list(await service.program_links(ctx, inp.program_id))
+        links = list(service.program_links(ctx, inp.program_id))
     by_id = {li.id: li for li in links}
-    rows = await ctx.db.execute(
+    rows = ctx.db.execute(
         select(LmsAnnouncement, LmsAnnouncementFlag.flagged_at)
         .join(LmsCourseLink, LmsCourseLink.id == LmsAnnouncement.link_id)
         .join(
@@ -708,7 +716,7 @@ async def flagged(ctx: Ctx, inp: LmsFlaggedInput) -> LmsFlaggedList:
     )
     courses = {
         c.id: c.code or c.title
-        for c in await ctx.run(academics.courses_by_id, [li.course_id for li in links])
+        for c in academics.courses_by_id(ctx, [li.course_id for li in links])
     }
     return LmsFlaggedList(
         items=[

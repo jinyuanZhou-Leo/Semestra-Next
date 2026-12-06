@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import service as academics
 from semestra.modules.files import documents, sources
@@ -63,7 +63,7 @@ from semestra.modules.lms.schemas.agent import (
     LmsSkipped,
 )
 from semestra.modules.lms.schemas.dto import DiscussionDetail, Module, ModuleItem
-from semestra.modules.lms.schemas.io import CourseOverview
+from semestra.modules.lms.schemas.io import CourseAnnouncement, CourseOverview
 from semestra.modules.lms.service import Bound
 from semestra.modules.lms.sync_assignments import has_feedback
 
@@ -101,11 +101,11 @@ def _down_hint(code: str) -> str | None:
     return _RECONNECT if code in BROKEN_ON_READ else None
 
 
-async def _linked(ctx: Ctx, course_id: str) -> tuple[LmsCourseLink, Bound] | None:
+def _linked(ctx: SyncCtx, course_id: str) -> tuple[LmsCourseLink, Bound] | None:
     """The course's link, or None when it has none (any more): what the app kept of it (the
     teacher's feedback) is still read."""
     try:
-        return await service.require_link(ctx, course_id)
+        return service.require_link(ctx, course_id)
     except AppError as exc:
         if exc.code != "lms.course_not_linked":
             raise
@@ -133,11 +133,11 @@ def _md(html: str | None) -> str:
 # --- what the course's files have ------------------------------------------------------------
 
 
-async def _kept(ctx: Ctx, link: LmsCourseLink) -> dict[str, FilesItem]:
+def _kept(ctx: SyncCtx, link: LmsCourseLink) -> dict[str, FilesItem]:
     """The platform files and pages of the course that its files have (the sync follows them
     there), by ref. Whether each one's text can be read there is `_readable`."""
     found = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(LmsMaterial.kind, LmsMaterial.external_id, LmsMaterial.item_id).where(
                 LmsMaterial.link_id == link.id,
                 LmsMaterial.state == "synced",
@@ -146,7 +146,7 @@ async def _kept(ctx: Ctx, link: LmsCourseLink) -> dict[str, FilesItem]:
             )
         )
     ).all()
-    rows = {r.id: r for r in await ctx.run(sources.find_items, [i for _, _, i in found if i])}
+    rows = {r.id: r for r in sources.find_items(ctx, [i for _, _, i in found if i])}
     return {
         refs.make(kind, ext): rows[item_id]  # pyright: ignore[reportArgumentType]
         for kind, ext, item_id in found
@@ -199,7 +199,7 @@ def _open_areas(overview: CourseOverview) -> set[str] | None:
 
 
 async def _course(ctx: Ctx, course_id: str, refresh: bool) -> _Course:
-    linked = await service.require_link(ctx, course_id)
+    linked = await ctx.run(service.require_link, course_id)
     overview = await reads.overview(ctx, course_id, refresh)
     course = _Course(
         link=linked[0],
@@ -297,7 +297,7 @@ def _page(page: LmsOutlinePage, kept: dict[str, FilesItem]) -> LmsOutlinePage:
 
 async def outline(ctx: Ctx, inp: LmsOutlineInput) -> LmsCourseOutline:
     course = await _course(ctx, inp.course_id, inp.refresh)
-    kept = await _kept(ctx, course.link)
+    kept = await ctx.run(_kept, course.link)
     start = int(inp.cursor) if inp.cursor and inp.cursor.isdigit() else 0
     modules: list[LmsOutlineModule] = []
     count, next_cursor = 0, None
@@ -400,13 +400,36 @@ class _Docs:
         return have
 
 
-async def search(ctx: Ctx, inp: LmsSearchInput) -> LmsSearchResults:
-    linked = await _linked(ctx, inp.course_id)
-    feedback = await _feedback(ctx, inp.course_id)
+def _search_local(
+    ctx: SyncCtx, inp: LmsSearchInput, wanted: set[str]
+) -> tuple[
+    tuple[LmsCourseLink, Bound] | None,
+    list[Facts],
+    dict[str, FilesItem],
+    list[CourseAnnouncement] | None,
+]:
+    """What `search` reads of what the app keeps before the platform: the link, the kept
+    feedback, the course's files that follow the platform, the kept announcements (when
+    wanted)."""
+    linked = _linked(ctx, inp.course_id)
+    feedback = _feedback(ctx, inp.course_id)
     if linked is None and not feedback:
         raise lms_error("lms.course_not_linked")
+    kept = _kept(ctx, linked[0]) if linked else {}
+    posts = None
+    if (
+        linked is not None
+        and "announcement" in wanted
+        and "announcements" in linked[1].provider.features
+    ):
+        posts = announcements.course_list(ctx, inp.course_id).items
+    return linked, feedback, kept, posts
+
+
+async def search(ctx: Ctx, inp: LmsSearchInput) -> LmsSearchResults:
     wanted: set[str] = set(inp.kinds or get_args(ContentKind))
-    docs = _Docs(await _kept(ctx, linked[0]) if linked else {})
+    linked, feedback, kept, posts = await ctx.run(_search_local, inp, wanted)
+    docs = _Docs(kept)
     skipped: list[LmsSkipped] = []
 
     if linked is None:
@@ -417,8 +440,8 @@ async def search(ctx: Ctx, inp: LmsSearchInput) -> LmsSearchResults:
         )
     else:
         # What the app keeps is searched without the platform.
-        if "announcement" in wanted and "announcements" in linked[1].provider.features:
-            for a in (await announcements.course_list(ctx, inp.course_id)).items:
+        if posts is not None:
+            for a in posts:
                 ref = refs.make("announcement", a.external_id)
                 docs.add(
                     "announcement",
@@ -638,11 +661,11 @@ async def _search_platform(
 # --- the teacher's feedback, as the app keeps it --------------------------------------------
 
 
-async def _feedback(ctx: Ctx, course_id: str) -> list[Facts]:
+def _feedback(ctx: SyncCtx, course_id: str) -> list[Facts]:
     """The course's assignments with the teacher's feedback that the app keeps: the mirror's,
     and what is held for its assessments and to-dos (a course unlinked keeps only those)."""
-    link = await service.link_row(ctx, course_id)
-    rows = await ctx.db.scalars(
+    link = service.link_row(ctx, course_id)
+    rows = ctx.db.scalars(
         select(LmsAssignment).where(
             LmsAssignment.user_id == ctx.user_id, LmsAssignment.course_id == course_id
         )
@@ -686,10 +709,15 @@ async def read(ctx: Ctx, inp: LmsReadInput) -> LmsContentDetail:
     return detail
 
 
-async def _read(ctx: Ctx, inp: LmsReadInput) -> LmsContentDetail:
-    linked = await _linked(ctx, inp.course_id)
+type _ToRead = tuple[LmsCourseLink, Bound, refs.RefKind, str, FilesItem | None]
+
+
+def _read_here(ctx: SyncCtx, inp: LmsReadInput) -> LmsContentDetail | _ToRead:
+    """`_read` from what the app keeps when it can (the course unlinked, the item's text in the
+    course's files); else what to read from the platform: the link, the item, its course file."""
+    linked = _linked(ctx, inp.course_id)
     if linked is None:
-        return await _read_unlinked(ctx, inp)
+        return _read_unlinked(ctx, inp)
     link, b = linked
     if inp.ref is not None:
         kind, item_id = refs.parse(inp.ref)
@@ -703,9 +731,17 @@ async def _read(ctx: Ctx, inp: LmsReadInput) -> LmsContentDetail:
         kind, item_id = refs.parse(ref)
     in_course = None
     if kind in ("file", "page", "syllabus"):
-        in_course = await files.course_item(ctx, link, refs.make(kind, item_id))
+        in_course = files.course_item(ctx, link, refs.make(kind, item_id))
         if (in_files := _readable(in_course)) is not None:
-            return await _from_files(ctx, refs.make(kind, item_id), kind, in_files)
+            return _from_files(ctx, refs.make(kind, item_id), kind, in_files)
+    return link, b, kind, item_id, in_course
+
+
+async def _read(ctx: Ctx, inp: LmsReadInput) -> LmsContentDetail:
+    here = await ctx.run(_read_here, inp)
+    if isinstance(here, LmsContentDetail):
+        return here
+    link, b, kind, item_id, in_course = here
     detail = await _READERS[kind](ctx, inp, (link, b), item_id)
     if kind in ("file", "page"):
         detail.note = " ".join(n for n in (_not_kept_note(in_course), detail.note) if n)
@@ -716,10 +752,10 @@ async def _read(ctx: Ctx, inp: LmsReadInput) -> LmsContentDetail:
     return detail
 
 
-async def _from_files(ctx: Ctx, ref: str, kind: ContentKind, item: FilesItem) -> LmsContentDetail:
+def _from_files(ctx: SyncCtx, ref: str, kind: ContentKind, item: FilesItem) -> LmsContentDetail:
     """A platform file or page the course's files have: their text and citations (M07), the
     same as `files.document.read` gives."""
-    doc = await ctx.run(documents.read_document, item.id, 1, None)
+    doc = documents.read_document(ctx, item.id, 1, None)
     note = "From the course files: cite a page by its id in `citations`."
     if doc.next_page is not None:
         note += f" The rest: files.document.read(item_id, page_from={doc.next_page})."
@@ -736,12 +772,12 @@ async def _from_files(ctx: Ctx, ref: str, kind: ContentKind, item: FilesItem) ->
     )
 
 
-async def _read_unlinked(ctx: Ctx, inp: LmsReadInput) -> LmsContentDetail:
+def _read_unlinked(ctx: SyncCtx, inp: LmsReadInput) -> LmsContentDetail:
     """A course no longer linked: only an assignment's kept feedback is left to read."""
     if inp.ref is not None:
         kind, item_id = refs.parse(inp.ref)
         if kind == "assignment":
-            for f in await _feedback(ctx, inp.course_id):
+            for f in _feedback(ctx, inp.course_id):
                 if f.external_id == item_id:
                     return _assignment_detail(f, _UNLINKED)
     raise lms_error("lms.course_not_linked")
@@ -808,7 +844,7 @@ async def _read_announcement(
     platform when it can be reached."""
     discussions = "discussions" in linked[1].provider.features
     try:
-        a = await announcements.find(ctx, inp.course_id, item_id)
+        a = await ctx.run(announcements.find, inp.course_id, item_id)
     except AppError as exc:
         if exc.code != "lms.not_found" or not discussions:
             raise
@@ -839,6 +875,18 @@ async def _read_announcement(
     )
 
 
+def _kept_assignments(ctx: SyncCtx, course_id: str, external_id: str) -> list[LmsAssignment]:
+    return list(
+        ctx.db.scalars(
+            select(LmsAssignment).where(
+                LmsAssignment.user_id == ctx.user_id,
+                LmsAssignment.course_id == course_id,
+                LmsAssignment.external_id == external_id,
+            )
+        )
+    )
+
+
 async def _read_assignment(
     ctx: Ctx, inp: LmsReadInput, linked: tuple[LmsCourseLink, Bound], item_id: str
 ) -> LmsContentDetail:
@@ -850,13 +898,7 @@ async def _read_assignment(
     except AppError as exc:
         if exc.code not in _PLATFORM_DOWN:
             raise
-        rows = await ctx.db.scalars(
-            select(LmsAssignment).where(
-                LmsAssignment.user_id == ctx.user_id,
-                LmsAssignment.course_id == inp.course_id,
-                LmsAssignment.external_id == item_id,
-            )
-        )
+        rows = await ctx.run(_kept_assignments, inp.course_id, item_id)
         row = next(iter(sorted(rows, key=lambda r: r.link_id is None)), None)
         if row is None:
             raise
@@ -1009,20 +1051,29 @@ _READERS: dict[str, _Reader] = {
 # --- activity --------------------------------------------------------------------------------
 
 
-async def activity(ctx: Ctx, inp: LmsActivityInput) -> LmsActivityList:
+def _activity_here(
+    ctx: SyncCtx, inp: LmsActivityInput
+) -> tuple[datetime, list[str], dict[str, str], list[LmsActivityItem]]:
+    """What `activity` reads of what the app keeps: since when, which courses (and their
+    labels), and the materials the sync kept."""
     if inp.course_id is not None:
-        await service.require_link(ctx, inp.course_id)
+        service.require_link(ctx, inp.course_id)
         course_ids = [inp.course_id]
-        zone = await reads.course_zone(ctx, inp.course_id)
+        zone = reads.course_zone(ctx, inp.course_id)
     else:
-        term = await ctx.run(academics.get_term_row, inp.term_id or "")
-        course_ids = await _term_courses(ctx, term.id)
-        zone = ZoneInfo((await ctx.run(academics.get_program_row, term.program_id)).timezone)
+        term = academics.get_term_row(ctx, inp.term_id or "")
+        course_ids = _term_courses(ctx, term.id)
+        zone = ZoneInfo(academics.get_program_row(ctx, term.program_id).timezone)
     since = reads.aware(inp.since, zone) or ctx.now - ACTIVITY_WINDOW
-    rows = {c.id: c for c in await ctx.run(academics.courses_by_id, course_ids)}
+    rows = {c.id: c for c in academics.courses_by_id(ctx, course_ids)}
     labels = {c.id: c.code or c.title for c in rows.values()}
     # Kept here by the sync: listed even when the platform can't be reached now.
-    items = await _material_activity(ctx, course_ids, labels, since)
+    items = _material_activity(ctx, course_ids, labels, since)
+    return since, course_ids, labels, items
+
+
+async def activity(ctx: Ctx, inp: LmsActivityInput) -> LmsActivityList:
+    since, course_ids, labels, items = await ctx.run(_activity_here, inp)
     skipped: list[LmsSkipped] = []
     for course_id in course_ids:
         label = labels[course_id]
@@ -1045,13 +1096,13 @@ _MATERIAL_REFS: dict[str, refs.RefKind] = {"file": "file", "page": "page"}
 _ON_LMS = frozenset(("added", "duplicate", "updated"))  # still there to read
 
 
-async def _material_activity(
-    ctx: Ctx, course_ids: list[str], labels: dict[str, str], since: datetime
+def _material_activity(
+    ctx: SyncCtx, course_ids: list[str], labels: dict[str, str], since: datetime
 ) -> list[LmsActivityItem]:
     """What the sync lately did to the courses' materials, as the sync panel lists it."""
-    links = [li for c in course_ids if (li := await service.link_row(ctx, c)) is not None]
+    links = [li for c in course_ids if (li := service.link_row(ctx, c)) is not None]
     out: list[LmsActivityItem] = []
-    for news in await sync_status.material_changes(ctx, links, since):
+    for news in sync_status.material_changes(ctx, links, since):
         m = news.material
         kind = _MATERIAL_REFS.get(m.kind)
         out.append(
@@ -1069,12 +1120,12 @@ async def _material_activity(
     return out
 
 
-async def _term_courses(ctx: Ctx, term_id: str) -> list[str]:
-    term = await ctx.run(academics.get_term_row, term_id)
-    links = await service.program_links(ctx, term.program_id)
-    program = await ctx.run(academics.get_program_row, term.program_id)
-    rows = await ctx.run(academics.courses_by_id, [li.course_id for li in links])
-    courses = await ctx.run(academics.courses_out, program, rows)
+def _term_courses(ctx: SyncCtx, term_id: str) -> list[str]:
+    term = academics.get_term_row(ctx, term_id)
+    links = service.program_links(ctx, term.program_id)
+    program = academics.get_program_row(ctx, term.program_id)
+    rows = academics.courses_by_id(ctx, [li.course_id for li in links])
+    courses = academics.courses_out(ctx, program, rows)
     ordered = sorted(courses, key=lambda c: (c.code or c.title).lower())
     return [c.id for c in ordered if term_id in c.term_ids]
 
@@ -1082,7 +1133,7 @@ async def _term_courses(ctx: Ctx, term_id: str) -> list[str]:
 async def _course_activity(
     ctx: Ctx, course_id: str, label: str, since: datetime, refresh: bool
 ) -> list[LmsActivityItem]:
-    linked = await service.require_link(ctx, course_id)
+    linked = await ctx.run(service.require_link, course_id)
     b = linked[1]
     out: list[LmsActivityItem] = []
 
@@ -1109,7 +1160,7 @@ async def _course_activity(
 
     if "announcements" in b.provider.features:
         try:
-            for a in (await announcements.course_list(ctx, course_id)).items:
+            for a in (await ctx.run(announcements.course_list, course_id)).items:
                 if a.posted_at and a.posted_at >= since:
                     text = " ".join(_md(a.html).split())
                     ref = refs.make("announcement", a.external_id)
@@ -1121,7 +1172,7 @@ async def _course_activity(
         got = await facts.course(ctx, course_id, refresh=refresh, linked=linked)
         # New: what the app offers to import (M09 table 3e), changed lately.
         fresh = set(
-            assignment.new_ids(got.items, await assignment.imported(ctx, linked[0].id), ctx.now)
+            assignment.new_ids(got.items, await ctx.run(assignment.imported, linked[0].id), ctx.now)
         )
         for f in got.items:
             a = f.assignment

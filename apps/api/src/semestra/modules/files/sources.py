@@ -22,14 +22,14 @@ the course is no longer linked): a file stored here becomes the user's own.
 """
 
 import hashlib
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
-from semestra.core.context import AnyCtx, Ctx, SyncCtx, run_as_system
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, is_async, run_as_system
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.events import events
@@ -752,28 +752,25 @@ class Home:
     source_name: str
 
 
-HomeFinder = Callable[[Ctx, str], Awaitable[list[Home]]] | Callable[[SyncCtx, str], list[Home]]
+HomeFinder = Callable[[SyncCtx, str], list[Home]]
 # Told the folder each item was moved back to: it is where the source put it now.
-MovedBack = (
-    Callable[[Ctx, Mapping[str, str | None]], Awaitable[None]]
-    | Callable[[SyncCtx, Mapping[str, str | None]], None]
-)
+MovedBack = Callable[[SyncCtx, Mapping[str, str | None]], None]
 _home_finders: dict[str, tuple[HomeFinder, MovedBack]] = {}
 
 
 def register_homes(source_kind: str, finder: HomeFinder, moved_back: MovedBack) -> None:
     """`finder(ctx, course_id)` gives the course's items of this source that sit where the
     source once put them, away from their place on it; `moved_back(ctx, {item: folder})` is
-    told when the user moves them back (by "Organize")."""
+    told when the user moves them back (by "Organize"). Both are synchronous."""
+    if is_async(finder) or is_async(moved_back):
+        raise TypeError(f"{source_kind}: home finders are synchronous (def taking SyncCtx)")
     _home_finders[source_kind] = (finder, moved_back)
 
 
-async def homes(ctx: Ctx, course_id: str) -> list[Home]:
-    return [
-        home for finder, _ in _home_finders.values() for home in await ctx.call(finder, course_id)
-    ]
+def homes(ctx: SyncCtx, course_id: str) -> list[Home]:
+    return [home for finder, _ in _home_finders.values() for home in finder(ctx, course_id)]
 
 
-async def moved_back(ctx: Ctx, source_kind: str, placed: Mapping[str, str | None]) -> None:
+def moved_back(ctx: SyncCtx, source_kind: str, placed: Mapping[str, str | None]) -> None:
     if (known := _home_finders.get(source_kind)) is not None:
-        await ctx.call(known[1], placed)
+        known[1](ctx, placed)
