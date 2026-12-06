@@ -4,6 +4,6 @@
 
 <!-- area: ai -->
 <!-- en -->
-Faster opening of the AI models settings when a provider can't list its models.
+Faster opening of the AI models settings.
 <!-- zh -->
-优化了服务商无法列出模型时“模型”设置的打开速度。
+优化了 AI 模型设置的打开速度。
