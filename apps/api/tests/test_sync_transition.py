@@ -25,6 +25,7 @@ USERS: dict[str, int] = {
     "modules/imports/service/committing.py": 2,
     "modules/lms/announcement_changes.py": 1,
     "modules/lms/sync.py": 1,
+    "modules/portability/tables.py": 1,
     "core/jobs.py": 1,  # on_failure hooks: some still async
 }
 

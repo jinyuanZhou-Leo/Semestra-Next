@@ -28,7 +28,8 @@ from typing import Any, Literal
 
 from sqlalchemy import JSON, Date, DateTime, Time, delete, inspect, not_, select
 
-from semestra.core.context import Ctx
+from semestra.core import bridge
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.db import Base, new_id
 from semestra.modules.portability.registry import (
     IdMap,
@@ -45,7 +46,10 @@ becomes null instead. `scope`: like required, but '' and null (the account level
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
-Transform = Callable[[Ctx, dict[str, Any], ImportOptions], Awaitable[dict[str, Any] | None]]
+Transform = (
+    Callable[[Ctx, dict[str, Any], ImportOptions], Awaitable[dict[str, Any] | None]]
+    | Callable[[SyncCtx, dict[str, Any], ImportOptions], dict[str, Any] | None]
+)
 
 
 @dataclass(frozen=True)
@@ -137,12 +141,15 @@ class TableAdapter:
         ]
 
     async def export(self, ctx: Ctx, writer: Writer) -> None:
+        await ctx.run(self._export, writer)
+
+    def _export(self, ctx: SyncCtx, writer: Writer) -> None:
         out: dict[str, Any] = {"schema_version": self.schema_version}
         for table in self.tables:
             if not table.exported:
                 continue
             model: Any = table.model
-            rows = await ctx.db.scalars(select(model).where(model.user_id == ctx.user_id))
+            rows = ctx.db.scalars(select(model).where(model.user_id == ctx.user_id))
             items: list[dict[str, Any]] = []
             for obj in rows:
                 item = {c.key: _dump(getattr(obj, c.key)) for c in self._columns(table)}
@@ -153,11 +160,16 @@ class TableAdapter:
             out[table.key] = items
         writer.write_json(out)
 
-    async def preview(self, payload: dict[str, Any]) -> dict[str, int]:
+    def preview(self, payload: dict[str, Any]) -> dict[str, int]:
         return {t.key: len(payload.get(t.key) or []) for t in self.tables if t.exported}
 
     async def import_(
         self, ctx: Ctx, payload: dict[str, Any], id_map: Mapping[str, str], options: Any
+    ) -> ImportReport:
+        return await ctx.run(self._import, payload, id_map, options)
+
+    def _import(
+        self, ctx: SyncCtx, payload: dict[str, Any], id_map: Mapping[str, str], options: Any
     ) -> ImportReport:
         assert isinstance(id_map, IdMap)
         opts: ImportOptions = options
@@ -167,16 +179,16 @@ class TableAdapter:
                 continue
             report.imported[table.key] = 0
             for raw in payload.get(table.key) or []:
-                outcome = await self._import_row(ctx, table, raw, id_map, opts)
+                outcome = self._import_row(ctx, table, raw, id_map, opts)
                 if outcome == "imported":
                     report.imported[table.key] += 1
                 elif outcome == "skipped":
                     report.skipped[table.key] = report.skipped.get(table.key, 0) + 1
-            await ctx.db.flush()
+            ctx.db.flush()
         return report
 
-    async def _import_row(
-        self, ctx: Ctx, table: Table, raw: Any, id_map: IdMap, opts: ImportOptions
+    def _import_row(
+        self, ctx: SyncCtx, table: Table, raw: Any, id_map: IdMap, opts: ImportOptions
     ) -> Literal["imported", "skipped", "excluded"]:
         if not isinstance(raw, dict):
             return "skipped"
@@ -196,7 +208,7 @@ class TableAdapter:
         if outcome == "skipped":
             return "skipped"
         if table.transform is not None:
-            transformed = await table.transform(ctx, row, opts)
+            transformed = bridge.call_sync(ctx, table.transform, row, opts)
             if transformed is None:
                 return exclude()
             row = transformed
@@ -206,7 +218,7 @@ class TableAdapter:
                 return "skipped"
             values[table.id_column] = id_map.setdefault(old_id, new_id())
         values["user_id"] = ctx.user_id
-        if not await _upsert(ctx, table, values, old_id, id_map):
+        if not _upsert(ctx, table, values, old_id, id_map):
             model: Any = table.model
             ctx.db.add(model(**values))
         return "imported"
@@ -230,11 +242,17 @@ class TableAdapter:
         return values
 
     async def purge(self, ctx: Ctx) -> None:
+        await ctx.run(self._purge)
+
+    def _purge(self, ctx: SyncCtx) -> None:
         for table in reversed(self.tables):
             model: Any = table.model
-            await ctx.db.execute(delete(model).where(model.user_id == ctx.user_id))
+            ctx.db.execute(delete(model).where(model.user_id == ctx.user_id))
 
     async def purge_content(self, ctx: Ctx, preferences: bool) -> None:
+        await ctx.run(self._purge_content, preferences)
+
+    def _purge_content(self, ctx: SyncCtx, preferences: bool) -> None:
         for table in reversed(self.tables):
             if not table.exported:
                 continue
@@ -245,7 +263,7 @@ class TableAdapter:
                     continue
                 if table.preferences is not False:
                     stmt = stmt.where(not_(_preference_clause(table)))
-            await ctx.db.execute(stmt)
+            ctx.db.execute(stmt)
 
 
 def _remap_refs(
@@ -270,14 +288,12 @@ def _remap_refs(
     return "ok"
 
 
-async def _upsert(
-    ctx: Ctx, table: Table, values: dict[str, Any], old_id: Any, id_map: IdMap
-) -> bool:
+def _upsert(ctx: SyncCtx, table: Table, values: dict[str, Any], old_id: Any, id_map: IdMap) -> bool:
     """Updates the row that `upsert_on` matches, if there is one; returns whether it did."""
     if table.upsert_on is None:
         return False
     model: Any = table.model
-    existing = await ctx.db.scalar(
+    existing = ctx.db.scalar(
         select(model).where(
             model.user_id == ctx.user_id,
             *(getattr(model, k) == values.get(k) for k in table.upsert_on),
