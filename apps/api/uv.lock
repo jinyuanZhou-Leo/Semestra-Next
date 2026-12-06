@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.14"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'darwin' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'",
@@ -10,13 +10,8 @@ resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'win32' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'",
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'emscripten' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'emscripten' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'",
-    "(python_full_version >= '3.15' and platform_machine != 'aarch64' and platform_python_implementation != 'PyPy' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr') or (python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')",
-    "(python_full_version >= '3.15' and platform_machine != 'aarch64' and platform_python_implementation == 'PyPy' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr') or (python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')",
-    "python_full_version < '3.15' and sys_platform == 'darwin' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'",
-    "python_full_version < '3.15' and platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'",
-    "python_full_version < '3.15' and sys_platform == 'win32' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'",
-    "python_full_version < '3.15' and sys_platform == 'emscripten' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'",
-    "(python_full_version < '3.15' and platform_machine != 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr') or (python_full_version < '3.15' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')",
+    "python_full_version >= '3.15' and ((platform_machine != 'aarch64' and platform_python_implementation != 'PyPy' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr') or (platform_python_implementation != 'PyPy' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'))",
+    "python_full_version >= '3.15' and ((platform_machine != 'aarch64' and platform_python_implementation == 'PyPy' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr') or (platform_python_implementation == 'PyPy' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'))",
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'darwin' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'darwin' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
     "python_full_version >= '3.15' and platform_machine == 'aarch64' and platform_python_implementation != 'PyPy' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
@@ -25,15 +20,20 @@ resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'win32' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'emscripten' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'emscripten' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
-    "(python_full_version >= '3.15' and platform_machine != 'aarch64' and platform_python_implementation != 'PyPy' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr') or (python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr')",
-    "(python_full_version >= '3.15' and platform_machine != 'aarch64' and platform_python_implementation == 'PyPy' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr') or (python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr')",
+    "python_full_version >= '3.15' and ((platform_machine != 'aarch64' and platform_python_implementation != 'PyPy' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr') or (platform_python_implementation != 'PyPy' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'))",
+    "python_full_version >= '3.15' and ((platform_machine != 'aarch64' and platform_python_implementation == 'PyPy' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr') or (platform_python_implementation == 'PyPy' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'))",
+    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and extra != 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
+    "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and extra != 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
+    "python_full_version < '3.15' and sys_platform == 'darwin' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'",
+    "python_full_version < '3.15' and platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'",
+    "python_full_version < '3.15' and sys_platform == 'win32' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'",
+    "python_full_version < '3.15' and sys_platform == 'emscripten' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'",
+    "python_full_version < '3.15' and ((platform_machine != 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr') or (sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr'))",
     "python_full_version < '3.15' and sys_platform == 'darwin' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
     "python_full_version < '3.15' and platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
     "python_full_version < '3.15' and sys_platform == 'win32' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
     "python_full_version < '3.15' and sys_platform == 'emscripten' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
-    "(python_full_version < '3.15' and platform_machine != 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr') or (python_full_version < '3.15' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr')",
-    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and extra != 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
-    "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and extra != 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
+    "python_full_version < '3.15' and ((platform_machine != 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr') or (sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'))",
     "python_full_version < '3.15' and extra != 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr'",
 ]
 conflicts = [[
@@ -253,7 +253,7 @@ version = "4.16.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "idna" },
-    { name = "typing-extensions", marker = "python_full_version < '3.15' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.15'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a1/98/7e457a3b014976887a050561955c0b76e1e7e2d6e27b78ecef2ef80518f2/anyio-4.16.0.tar.gz", hash = "sha256:59bb03251907983d1603d27c3087ddb1e93299ea2163adcdba37899a4fb12ffb", size = 310971, upload-time = "2026-11-01T11:20:07.282Z" }
 wheels = [
@@ -415,7 +415,7 @@ name = "cffi"
 version = "2.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser", marker = "implementation_name != 'PyPy' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')" },
+    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9e/ef/008a1939e372c06329a3fce4279c02f328488f3526744906eeec3da7ad5f/cffi-2.1.1.tar.gz", hash = "sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be", size = 530807, upload-time = "2026-08-03T21:21:18.939Z" }
 wheels = [
@@ -683,7 +683,7 @@ name = "cryptography"
 version = "51.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cffi", marker = "platform_python_implementation != 'PyPy' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')" },
+    { name = "cffi", marker = "platform_python_implementation != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/e5/a7/3c9b78fd33e9c264b88fb9233dba784eb3516c892386b404f93e4cb5c68b/cryptography-51.0.1.tar.gz", hash = "sha256:1f763c5bcb70bd3edcf94ba085ea576de3e1f8ca77703b7c06838a67762d7483", size = 909613, upload-time = "2026-12-04T04:10:42.507Z" }
 wheels = [
@@ -1051,8 +1051,8 @@ name = "httpcore2"
 version = "2.18.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "h11", marker = "sys_platform != 'emscripten' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-embedding' and extra != 'extra-12-semestra-api-ocr') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr') or (extra != 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr')" },
-    { name = "truststore", marker = "sys_platform != 'emscripten' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-embedding' and extra != 'extra-12-semestra-api-ocr') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr') or (extra != 'extra-12-semestra-api-local-cuda' and extra != 'extra-12-semestra-api-ocr')" },
+    { name = "h11" },
+    { name = "truststore" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/05/38/48d4836fd8711f0ab56f33a4018dcd1a3bea4ba783780c8750f4c2ecbd62/httpcore2-2.18.0.tar.gz", hash = "sha256:b1214ec379c7f96d8c7c587fb4d7fe13489c399899705c2f2d99a1a1051d3e18", size = 72522, upload-time = "2026-12-04T11:08:49.627Z" }
 wheels = [
@@ -1139,11 +1139,11 @@ name = "httpx2"
 version = "2.18.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "anyio", marker = "sys_platform != 'emscripten' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')" },
-    { name = "httpcore2", marker = "sys_platform != 'emscripten' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')" },
-    { name = "httpx2-jsfetch", marker = "sys_platform == 'emscripten' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')" },
+    { name = "anyio", marker = "sys_platform != 'emscripten'" },
+    { name = "httpcore2", marker = "sys_platform != 'emscripten'" },
+    { name = "httpx2-jsfetch", marker = "sys_platform == 'emscripten'" },
     { name = "idna" },
-    { name = "truststore", marker = "sys_platform != 'emscripten' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')" },
+    { name = "truststore", marker = "sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/4b/4d/9ed9d75337432185bb42e00b615ad6054db6a9e09157533cce0cc71ce824/httpx2-2.18.0.tar.gz", hash = "sha256:a979cb9e0b67d5de238b5abb039f5342c2501fd2d09772843947ebe7bc699601", size = 106421, upload-time = "2026-12-04T11:08:50.931Z" }
 wheels = [
@@ -1569,12 +1569,12 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "python-multipart" },
-    { name = "pywin32", marker = "sys_platform == 'win32' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "sse-starlette" },
     { name = "starlette" },
     { name = "typing-extensions" },
     { name = "typing-inspection" },
-    { name = "uvicorn", marker = "sys_platform != 'emscripten' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')" },
+    { name = "uvicorn", marker = "sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9d/8d/e0d339616f4810e9051d4aba6887afab289ab1f81875fe908b606cdfd0e3/mcp-2.3.0.tar.gz", hash = "sha256:8b147a50441cf059dc88c684e0aeed3687f0aa0f39c6cde7b90330effd2b34d8", size = 4171955, upload-time = "2026-10-02T22:06:56.091Z" }
 wheels = [
@@ -2372,7 +2372,7 @@ dependencies = [
     { name = "opentelemetry-api" },
     { name = "pydantic" },
     { name = "pydantic-graph" },
-    { name = "truststore", marker = "sys_platform != 'emscripten' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')" },
+    { name = "truststore", marker = "sys_platform != 'emscripten'" },
     { name = "typing-inspection" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/51/e8/ecafcbf3d7eaacd6ccb2fd6d71e871e332429b5035ba19db106f367166e1/pydantic_ai_slim-2.79.0.tar.gz", hash = "sha256:c86c3bb17cacce9ff7d84b3bb634e3287407ebc27b383e8e883fac946cf8dd8b", size = 3115567, upload-time = "2026-12-04T21:58:57.165Z" }
@@ -2608,7 +2608,7 @@ name = "pytest"
 version = "9.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
     { name = "iniconfig" },
     { name = "packaging" },
     { name = "pluggy" },
@@ -3026,7 +3026,7 @@ wheels = [
 
 [[package]]
 name = "semestra-api"
-version = "2.11.0"
+version = "2.12.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },
@@ -3072,7 +3072,7 @@ dependencies = [
     { name = "structlog" },
     { name = "tzdata" },
     { name = "uvicorn" },
-    { name = "uvloop", marker = "sys_platform != 'win32' or (extra == 'extra-12-semestra-api-embedding' and extra == 'extra-12-semestra-api-local-cuda') or (extra == 'extra-12-semestra-api-local-cuda' and extra == 'extra-12-semestra-api-ocr')" },
+    { name = "uvloop", marker = "sys_platform != 'win32'" },
     { name = "watchfiles" },
     { name = "webauthn" },
     { name = "websockets" },

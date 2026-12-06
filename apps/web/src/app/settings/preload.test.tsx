@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { Info } from 'lucide-react'
 import type { ReactElement } from 'react'
@@ -139,4 +139,25 @@ test('search waits for every section of the level, then shows the results at onc
   release()
   expect(await screen.findByText('preferences form')).toBeInTheDocument()
   expect(screen.getByText('account form')).toBeInTheDocument()
+})
+
+test('search does not wait longer than a second for a section whose data never arrives', async () => {
+  const { module } = demoModule(['account', 'preferences'], {
+    preferences: () => new Promise<void>(() => {}),
+  })
+  const { router } = renderWithRouter(
+    <AuthProvider>
+      <ModuleRegistry value={[module]}>
+        <SettingsDialog />
+      </ModuleRegistry>
+    </AuthProvider>,
+  )
+  await act(() => router.navigate({ to: '/', search: { settings: 'account' } as never }))
+  expect(await screen.findByText('account form')).toBeInTheDocument()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'form' } })
+  expect(screen.getByRole('status')).toBeInTheDocument()
+  await act(() => vi.advanceTimersByTimeAsync(1100))
+  expect(screen.getByText('account form')).toBeInTheDocument()
+  expect(screen.getByText('preferences form')).toBeInTheDocument()
 })
