@@ -1,6 +1,9 @@
 """Synchronous database code under asynchronous callers: `Ctx.run` enters it in a database
 thread, in the caller's transaction (M00 §3.4)."""
 
+import asyncio
+import time
+
 import pytest
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
@@ -60,6 +63,24 @@ async def test_several_runs_share_one_transaction(app: FastAPI, make_user: MakeU
         assert await ctx.run(_name) == "two"
         await ctx.rollback()
         assert await ctx.run(_name) == "Ada"  # all of it rolled back together
+
+
+async def test_runs_started_together_on_one_ctx_take_turns(app: FastAPI, make_user: MakeUser):
+    """A session is not thread-safe: code that waits on several things at once with one ctx (the
+    parts of an AI extraction) has its database work run one call at a time."""
+    user = await make_user(display_name="Ada")
+    inside: list[int] = []
+
+    def busy(ctx: SyncCtx) -> int:
+        inside.append(1)
+        try:
+            time.sleep(0.05)
+            return len(inside)
+        finally:
+            inside.pop()
+
+    async with system_ctx(app.state, user.id) as ctx:
+        assert await asyncio.gather(*(ctx.run(busy) for _ in range(3))) == [1, 1, 1]
 
 
 async def test_sync_subscribers_run_in_and_after_the_transaction(app: FastAPI, make_user: MakeUser):
