@@ -13,14 +13,15 @@ as usual. A run missed while the server was down is made up once if it was due w
 `rules.CATCH_UP`; older ones are recorded as missed.
 """
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import structlog
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import Row, delete, func, select, update
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.jobs import CoreJob, periodic
 from semestra.modules.agent.models import AgentRoutine, AgentRoutineRun, AgentSession
 from semestra.modules.agent.routines import running, states, views
@@ -58,20 +59,20 @@ def _latest_due(schedule: Schedule, zone: ZoneInfo, due: datetime, now: datetime
     return latest
 
 
-async def take(ctx: Ctx, routine_id: str) -> None:
+def take(ctx: SyncCtx, routine_id: str) -> None:
     """Runs a due routine: moves it to its next time (only if no one else did, so two ticks never
     take it twice) and records the run. After a while away only the most recent due time runs,
     when it is no more than `CATCH_UP` late; the ones before it are recorded once as missed. A
     run is skipped while the routine's previous one still goes."""
-    row = await ctx.db.get(AgentRoutine, routine_id)
+    row = ctx.db.get(AgentRoutine, routine_id)
     if row is None or not row.enabled or row.next_run_at is None or row.next_run_at > ctx.now:
         return
     due = row.next_run_at
-    schedule, zone = views.schedule_of(row), await views.zone_of(ctx, row.program_id)
+    schedule, zone = views.schedule_of(row), views.zone_of(ctx, row.program_id)
     if schedule is None:
         return
     following = next_run(schedule, zone, ctx.now)
-    taken = await ctx.db.execute(
+    taken = ctx.db.execute(
         update(AgentRoutine)
         .where(AgentRoutine.id == row.id, AgentRoutine.next_run_at == due)
         .values(next_run_at=following, enabled=following is not None)
@@ -85,25 +86,25 @@ async def take(ctx: Ctx, routine_id: str) -> None:
     reason: str | None = None
     if ctx.now - latest > CATCH_UP:
         status = "missed"
-    elif await states.running_of(ctx, row.id) is not None:
+    elif states.running_of(ctx, row.id) is not None:
         status, reason = "skipped", "agent.routine_running"
     if latest != due and status != "missed":
-        await states.record(ctx, row, "missed", scheduled_for=due)
-    run = await states.record(ctx, row, status, scheduled_for=latest, reason=reason)
+        states.record(ctx, row, "missed", scheduled_for=due)
+    run = states.record(ctx, row, status, scheduled_for=latest, reason=reason)
     if status == "running":
-        await running.queue(ctx, run)
+        running.queue(ctx, run)
 
 
 # --- an event's runs ------------------------------------------------------------------------
 
 
-async def _day_runs(ctx: Ctx, row: AgentRoutine) -> int:
+def _day_runs(ctx: SyncCtx, row: AgentRoutine) -> int:
     """How many times the event's routine started today (the Program's day), on its own."""
-    zone = await views.zone_of(ctx, row.program_id)
+    zone = views.zone_of(ctx, row.program_id)
     local = ctx.now.astimezone(zone)
     start = datetime.combine(local.date(), datetime.min.time(), tzinfo=zone)
     return (
-        await ctx.db.scalar(
+        ctx.db.scalar(
             select(func.count()).where(
                 AgentRoutineRun.routine_id == row.id,
                 AgentRoutineRun.manual.is_(False),
@@ -116,50 +117,48 @@ async def _day_runs(ctx: Ctx, row: AgentRoutine) -> int:
     )
 
 
-async def _reading(ctx: Ctx, trigger: list[dict[str, Any]] | None) -> bool:
+def _reading(ctx: SyncCtx, trigger: list[dict[str, Any]] | None) -> bool:
     """Whether a file the run is about is still being read (M07 `pending`/`processing`)."""
     from semestra.modules.files import service as files
 
     ids = [str(i["ref"]) for i in trigger or [] if i.get("event") == "file"]
     if not ids:
         return False
-    return any(
-        r.doc_status in ("pending", "processing") for r in await ctx.run(files.find_items, ids)
-    )
+    return any(r.doc_status in ("pending", "processing") for r in files.find_items(ctx, ids))
 
 
-async def start(ctx: Ctx, run_id: str) -> None:
+def start(ctx: SyncCtx, run_id: str) -> None:
     """Starts an event's run once its gathering is over. It waits while the routine's previous
     run goes, and at most `FILE_WAIT` for the files it is about to be read; it is skipped when
     the routine was turned off meanwhile or ran its `DAILY_RUNS` today."""
-    run = await ctx.db.get(AgentRoutineRun, run_id)
+    run = ctx.db.get(AgentRoutineRun, run_id)
     if run is None or run.status != "queued" or run.scheduled_for > ctx.now:
         return
-    row = await ctx.db.get(AgentRoutine, run.routine_id)
+    row = ctx.db.get(AgentRoutine, run.routine_id)
     if row is None:
         return
     if row.enabled:
-        if await states.running_of(ctx, row.id) is not None:
+        if states.running_of(ctx, row.id) is not None:
             return
-        if run.created_at > ctx.now - FILE_WAIT and await _reading(ctx, run.trigger):
+        if run.created_at > ctx.now - FILE_WAIT and _reading(ctx, run.trigger):
             return
     status: RunStatus = "running"
     reason: str | None = None
     if not row.enabled:
         status, reason = "skipped", "agent.routine_off"
-    elif await _day_runs(ctx, row) >= DAILY_RUNS:
+    elif _day_runs(ctx, row) >= DAILY_RUNS:
         status, reason = "skipped", "agent.routine_daily_limit"
-    if await states.take(ctx, run, status, reason, scheduled_for=ctx.now) and status == "running":
-        await running.queue(ctx, run)
+    if states.take(ctx, run, status, reason, scheduled_for=ctx.now) and status == "running":
+        running.queue(ctx, run)
 
 
 # --- runs going -----------------------------------------------------------------------------
 
 
-async def _job_going(ctx: Ctx, run_id: str) -> bool:
+def _job_going(ctx: SyncCtx, run_id: str) -> bool:
     """Whether the job that opens the run's conversation is still to run or running (it waits a
     minute at a time while the user's conversations are busy)."""
-    job = await ctx.db.scalar(
+    job = ctx.db.scalar(
         select(CoreJob.id).where(
             CoreJob.user_id == ctx.user_id,
             CoreJob.kind == running.RUN_JOB,
@@ -175,20 +174,20 @@ async def watch(ctx: Ctx, run_id: str) -> None:
     its turn nor the job that starts it is still going (the server restarted): the same rule as
     a card left executing (`service.settle`). A turn that goes on past `RUN_TIME_LIMIT` is
     stopped, and the run ends not finished (`states.TIME_LIMIT`)."""
-    run = await ctx.db.get(AgentRoutineRun, run_id)
+    run = await ctx.run(_get, AgentRoutineRun, run_id)
     if run is None or run.status != "running":
         return
     rt: AgentRuntime = ctx.state.agent
     if run.session_id is None:
-        going = await _job_going(ctx, run.id)
+        going = await ctx.run(_job_going, run.id)
     else:
         going = rt.generation(run.session_id) is not None
     if not going:
-        await running.finish(ctx, run, "failed", "agent.interrupted")
+        await ctx.run(running.finish, run, "failed", "agent.interrupted")
         return
     if run.session_id is None or run.reason == states.TIME_LIMIT:
         return
-    session = await ctx.db.get(AgentSession, run.session_id)
+    session = await ctx.run(_get, AgentSession, run.session_id)
     if (
         session is not None
         and session.created_at <= ctx.now - RUN_TIME_LIMIT
@@ -210,27 +209,7 @@ async def watch(ctx: Ctx, run_id: str) -> None:
 
 @periodic("agent.routines.tick", every=timedelta(minutes=1), first_after=timedelta(seconds=10))
 async def tick(ctx: Ctx) -> None:
-    going = (
-        await ctx.db.execute(
-            select(AgentRoutineRun.id, AgentRoutineRun.user_id).where(
-                AgentRoutineRun.status == "running"
-            )
-        )
-    ).all()
-    due = (
-        await ctx.db.execute(
-            select(AgentRoutine.id, AgentRoutine.user_id).where(
-                AgentRoutine.enabled.is_(True), AgentRoutine.next_run_at <= ctx.now
-            )
-        )
-    ).all()
-    gathered = (
-        await ctx.db.execute(
-            select(AgentRoutineRun.id, AgentRoutineRun.user_id)
-            .where(AgentRoutineRun.status == "queued", AgentRoutineRun.scheduled_for <= ctx.now)
-            .order_by(AgentRoutineRun.scheduled_for)
-        )
-    ).all()
+    going, due, gathered = await ctx.run(_tick_rows)
     await ctx.db.rollback()  # no read transaction left open while each one is taken
     for run_id, user_id in going:
         try:
@@ -249,9 +228,40 @@ async def tick(ctx: Ctx) -> None:
             log.exception("agent.routine.start_failed", run_id=run_id)
 
 
+type _Ids = Sequence[Row[str, str]]
+
+
+def _tick_rows(ctx: SyncCtx) -> tuple[_Ids, _Ids, _Ids]:
+    """Runs going, routines due and gathered runs due, each with its user."""
+    going = (
+        ctx.db.execute(
+            select(AgentRoutineRun.id, AgentRoutineRun.user_id).where(
+                AgentRoutineRun.status == "running"
+            )
+        )
+    ).all()
+    due = (
+        ctx.db.execute(
+            select(AgentRoutine.id, AgentRoutine.user_id).where(
+                AgentRoutine.enabled.is_(True), AgentRoutine.next_run_at <= ctx.now
+            )
+        )
+    ).all()
+    gathered = (
+        ctx.db.execute(
+            select(AgentRoutineRun.id, AgentRoutineRun.user_id)
+            .where(AgentRoutineRun.status == "queued", AgentRoutineRun.scheduled_for <= ctx.now)
+            .order_by(AgentRoutineRun.scheduled_for)
+        )
+    ).all()
+    return going, due, gathered
+
+
+def _get[T](ctx: SyncCtx, model: type[T], row_id: str) -> T | None:
+    return ctx.db.get(model, row_id)
+
+
 @periodic("agent.routines.cleanup", every=timedelta(days=1), first_after=timedelta(minutes=5))
-async def cleanup(ctx: Ctx) -> None:
+def cleanup(ctx: SyncCtx) -> None:
     """Runs are kept for 90 days; their conversations stay like any other."""
-    await ctx.db.execute(
-        delete(AgentRoutineRun).where(AgentRoutineRun.created_at < ctx.now - RETENTION)
-    )
+    ctx.db.execute(delete(AgentRoutineRun).where(AgentRoutineRun.created_at < ctx.now - RETENTION))

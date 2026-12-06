@@ -35,7 +35,7 @@ from starlette.types import Receive, Scope, Send
 
 from semestra.core.capability import Capability, registry
 from semestra.core.config import Settings
-from semestra.core.context import AuthInfo, Ctx, Identity
+from semestra.core.context import AuthInfo, Ctx, Identity, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.agent import mcp_elicit, outcome, service, skills, tools, view
 from semestra.modules.agent.context import instructions, prompt
@@ -80,12 +80,16 @@ VIEW_NEEDS = "files.document.read"
 
 async def _tools_for(ctx: Ctx, ident: McpIdentity) -> list[Capability]:
     """The tools to list: what `Registry.invoke` would let this token call."""
+    return await ctx.run(_callable, await registry.available(ctx, "mcp"), ident)
+
+
+def _callable(ctx: SyncCtx, caps: list[Capability], ident: McpIdentity) -> list[Capability]:
     out: list[Capability] = []
-    for cap in await registry.available(ctx, "mcp"):
+    for cap in caps:
         if cap.effect != "read" and not ident.can_write:
             continue
         try:
-            await service.check_token_call(ctx, cap)
+            service.check_token_call(ctx, cap)
         except AppError:
             continue
         out.append(cap)

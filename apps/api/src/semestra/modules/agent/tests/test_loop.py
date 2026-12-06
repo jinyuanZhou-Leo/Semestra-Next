@@ -39,7 +39,7 @@ from semestra.modules.agent import (
     tools,
 )
 from semestra.modules.agent.context import STATIC_PROMPT
-from semestra.modules.agent.models import AgentPreferences
+from semestra.modules.agent.models import AgentMessage, AgentPreferences
 from semestra.modules.agent.runtime import agent_ctx
 from semestra.modules.agent.schemas import Decision
 from semestra.modules.agent.tests.conftest import (
@@ -480,8 +480,9 @@ async def test_a_write_cut_off_before_its_result_blocks_regenerate(app: FastAPI,
     """An auto-approved write may have run when the stream was cut before its result was saved."""
     _, _, lab = await agent.course_with_lab()
     session = await agent.session()
-    async with agent_ctx(app.state, await _me(agent), scope=None) as ctx:
-        row = await service.get_session_row(ctx, session["id"])
+
+    def write(ctx: SyncCtx) -> AgentMessage:
+        row = service.get_session_row(ctx, session["id"])
         service.add_message(ctx, row, "user", [{"type": "text", "text": "make it 70"}])
         answer = service.add_message(
             ctx,
@@ -496,6 +497,10 @@ async def test_a_write_cut_off_before_its_result_blocks_regenerate(app: FastAPI,
                 }
             ],
         )
+        return answer
+
+    async with agent_ctx(app.state, await _me(agent), scope=None) as ctx:
+        answer = await ctx.run(write)
         await ctx.db.commit()
         answer_id = answer.id
     out = await agent.stream(
@@ -527,9 +532,12 @@ async def test_calls_cut_off_before_they_ran_get_a_result(
 
 
 async def _note(app: FastAPI, agent: Agent, session_id: str) -> None:
-    async with agent_ctx(app.state, await _me(agent), scope=None) as ctx:
-        row = await service.get_session_row(ctx, session_id)
+    def write(ctx: SyncCtx) -> None:
+        row = service.get_session_row(ctx, session_id)
         service.add_message(ctx, row, "user", [{"type": "note", "text": "A note"}])
+
+    async with agent_ctx(app.state, await _me(agent), scope=None) as ctx:
+        await ctx.run(write)
         await ctx.db.commit()
 
 
@@ -1120,10 +1128,14 @@ async def test_the_regenerable_answer_skips_notes(agent: Agent, model: FakeModel
     detail = await agent.detail(session["id"])
     assert detail["regenerable"] == detail["messages"][1]["id"]
     user = await _me(agent)
-    async with agent_ctx(agent.app.state, user, scope=None) as ctx:
-        row = await service.get_session_row(ctx, session["id"])
+
+    def write(ctx: SyncCtx) -> None:
+        row = service.get_session_row(ctx, session["id"])
         service.add_message(ctx, row, "user", [{"type": "note", "text": "paused"}])
         service.add_message(ctx, row, "assistant", [{"type": "text", "text": "more"}])
+
+    async with agent_ctx(agent.app.state, user, scope=None) as ctx:
+        await ctx.run(write)
         await ctx.db.commit()
     detail = await agent.detail(session["id"])
     assert detail["regenerable"] == detail["messages"][1]["id"]
@@ -1134,9 +1146,13 @@ async def test_the_regenerable_answer_skips_notes(agent: Agent, model: FakeModel
 
 async def _add_user(app: FastAPI, agent: Agent, session_id: str, text: str = "hi") -> str:
     user = await _me(agent)
-    async with agent_ctx(app.state, user, scope=None) as ctx:
-        row = await service.get_session_row(ctx, session_id)
+
+    def write(ctx: SyncCtx) -> None:
+        row = service.get_session_row(ctx, session_id)
         service.add_message(ctx, row, "user", [{"type": "text", "text": text}])
+
+    async with agent_ctx(app.state, user, scope=None) as ctx:
+        await ctx.run(write)
         await ctx.db.commit()
     return user
 
@@ -1377,7 +1393,7 @@ async def test_stop_while_thinking_keeps_the_thought_for_display(
     assert content[0] == {"type": "reasoning", "text": "Weighing the options"}
     assert content[1]["type"] == "timing"
     async with agent_ctx(app.state, user, scope=None) as ctx:
-        rows = await service.messages(ctx, session["id"])
+        rows = await ctx.run(service.messages, session["id"])
     assert rows[-1].model_parts is None
 
 
@@ -1447,7 +1463,7 @@ async def test_compaction_summarizes_old_turns(app: FastAPI, agent: Agent, model
     assert "schedule__section__list" in model.tools_of(-1)
     # The stored history is not rewritten; the summary is reused on the next request.
     async with agent_ctx(app.state, await _me(agent), scope=None) as ctx:
-        state = (await service.get_session_row(ctx, session["id"])).state
+        state = (await ctx.run(service.get_session_row, session["id"])).state
     assert state["summary"] == "Lab score"
     model.then(say("still fine"))
     await agent.send(session["id"], "question 4")
@@ -1472,7 +1488,7 @@ async def test_the_summary_is_kept_when_the_next_request_fails(
     events = await agent.send(session["id"], "question 3")
     assert events_named(events, "error")[0]["code"] == "ai.rate_limited"
     async with agent_ctx(app.state, await _me(agent), scope=None) as ctx:
-        state = (await service.get_session_row(ctx, session["id"])).state
+        state = (await ctx.run(service.get_session_row, session["id"])).state
     assert state["summary"] == "Lab score"
 
 

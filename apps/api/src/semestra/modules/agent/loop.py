@@ -58,7 +58,7 @@ from pydantic_ai.usage import UsageLimits
 from starlette.datastructures import State
 
 from semestra.core.capability import Capability, registry
-from semestra.core.context import Ctx, run_after_commit
+from semestra.core.context import Ctx, SyncCtx, run_after_commit
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, validation_error
 from semestra.core.events import events
@@ -74,10 +74,11 @@ from semestra.modules.agent import (
     view,
 )
 from semestra.modules.agent.compaction import compact, compact_in_turn, compact_now
-from semestra.modules.agent.context import STATIC_PROMPT, sent_note, work_context
+from semestra.modules.agent.context import STATIC_PROMPT, WorkContext, sent_note, work_context
 from semestra.modules.agent.decisions import close_calls, edited
 from semestra.modules.agent.display import make_preview
 from semestra.modules.agent.models import (
+    AgentAttachment,
     AgentMessage,
     AgentProposal,
     AgentRoutine,
@@ -87,6 +88,7 @@ from semestra.modules.agent.outcome import Outcome
 from semestra.modules.agent.routines import states as routine_states
 from semestra.modules.agent.routines.rules import QUIET_TOOL, Permission, allows
 from semestra.modules.agent.runtime import ChatLike, agent_ctx
+from semestra.modules.agent.schemas import AgentPreferencesOut
 from semestra.modules.agent.store import (
     Answer,
     Event,
@@ -228,7 +230,7 @@ async def _read_result(ctx: RunContext[Turn], call_id: str, offset: int) -> str:
     found = turn.full.get(call_id)
     if found is None:
         async with agent_ctx(turn.state, turn.user_id, scope=None) as c:
-            rows = await service.messages(c, turn.session_id)
+            rows = await c.run(service.messages, turn.session_id)
         block = next(  # the latest: ids can repeat across answers (`history.open_calls`)
             (
                 b
@@ -313,10 +315,16 @@ async def _in_routine_run(
 
 async def _note_skipped(turn: Turn, name: str) -> None:
     """Adds what was not run to the run's list, in a transaction of its own."""
-    async with agent_ctx(turn.state, turn.user_id, scope=None) as c:
-        run = await routine_states.running_in(c, turn.session_id)
+
+    def add(c: SyncCtx) -> bool:
+        run = routine_states.running_in(c, turn.session_id)
         if run is not None and name not in (run.skipped or []):
             run.skipped = [*(run.skipped or []), name]
+            return True
+        return False
+
+    async with agent_ctx(turn.state, turn.user_id, scope=None) as c:
+        if await c.run(add):
             await c.db.commit()
 
 
@@ -507,15 +515,26 @@ class Prepared:
     resume: DeferredToolResults | None
 
 
+def _history_rows(
+    ctx: SyncCtx, session: AgentSession, *, proposals: bool
+) -> tuple[list[AgentMessage], list[AgentProposal] | None, WorkContext, list[AgentAttachment]]:
+    """What the model's history is made from: the rows, their cards (when asked), the work
+    context and the conversation's attachments."""
+    rows = service.messages(ctx, session.id)
+    props = service.proposals(ctx, session.id) if proposals else None
+    work = work_context(ctx, ctx.scope)
+    return rows, props, work, service.attachments(ctx, session.id)
+
+
 async def _messages(
     ctx: Ctx,
-    session: AgentSession,
+    attachments: Sequence[AgentAttachment],
     rows: Sequence[AgentMessage],
     model: ChatLike,
     tz: Any,
     marks: Rows,
 ) -> list[ModelMessage]:
-    atts = {a.id: a for a in await service.attachments(ctx, session.id)}
+    atts = {a.id: a for a in attachments}
     out: list[ModelMessage] = []
     for row in rows:
         if row.role == "user":
@@ -537,31 +556,55 @@ async def _messages(
     return out
 
 
-async def _routine_run(ctx: Ctx, session_id: str) -> Permission | None:
+def _routine_run(ctx: SyncCtx, session_id: str) -> Permission | None:
     """What the routine whose run this conversation is may do; None outside a run."""
-    run = await routine_states.running_in(ctx, session_id)
-    routine = await ctx.db.get(AgentRoutine, run.routine_id) if run is not None else None
+    run = routine_states.running_in(ctx, session_id)
+    routine = ctx.db.get(AgentRoutine, run.routine_id) if run is not None else None
     return cast(Permission, routine.permission) if routine is not None else None
+
+
+def _close_and_remember(
+    ctx: SyncCtx,
+    session: AgentSession,
+    calls: Sequence[ToolCallPart] | None,
+    props: dict[str, AgentProposal],
+    tz: Any,
+) -> tuple[tuple[ModelRequest, str] | None, str]:
+    """`_prepare`'s writes before the tool list: a result for each open call (when `calls`),
+    and the memory snapshot."""
+    closed = close_calls(ctx, session, calls, props) if calls is not None else None
+    return closed, memory.snapshot(ctx, session, tz)
+
+
+def _turn_settings(
+    ctx: SyncCtx, session: AgentSession
+) -> tuple[bool, Permission | None, AgentPreferencesOut]:
+    """Whether the chat tools are offered, the routine run's permission, the preferences."""
+    offered = chats.offered(ctx, session)
+    return offered, _routine_run(ctx, session.id), service.get_preferences(ctx)
 
 
 async def _prepare(
     ctx: Ctx, session: AgentSession, model: ChatLike, cancel: asyncio.Event
 ) -> Prepared:
-    rows = await service.messages(ctx, session.id)
-    props = history.open_proposals(rows, await service.proposals(ctx, session.id))
-    work = await work_context(ctx, ctx.scope)
+    rows, stored_props, work, atts = await ctx.run(_history_rows, session, proposals=True)
+    props = history.open_proposals(rows, stored_props or [])
     marks = Rows()
-    messages = await _messages(ctx, session, rows, model, work.timezone, marks)
+    messages = await _messages(ctx, atts, rows, model, work.timezone, marks)
     resume: DeferredToolResults | None = None
     changed: dict[str, dict[str, Any]] = {}
     calls = history.open_calls(messages)
-    if any(
+    close = any(
         props.get(c.tool_call_id) is None or props[c.tool_call_id].status == "pending"
         for c in calls
-    ):
+    )
+    closed, remembered = await ctx.run(
+        _close_and_remember, session, calls if close else None, props, work.timezone
+    )
+    if closed is not None:
         # Not resumable (a card still waits, or the stream was cut before the tools ran):
         # every call gets its result now, so the model can go on.
-        request, row_id = close_calls(ctx, session, calls, props)
+        request, row_id = closed
         marks.mark(request, row_id)
         messages.append(request)
     elif calls:
@@ -576,17 +619,15 @@ async def _prepare(
                 text = outcome.proposal_outcome(prop).content
                 resume.approvals[c.tool_call_id] = ToolDenied(text)
         _keep_callable(messages, calls)
-    remembered = await memory.snapshot(ctx, session, work.timezone)
     available = await registry.available(ctx, "agent")
+    offered, permission, prefs = await ctx.run(_turn_settings, session)
     if not remembered:  # a temporary conversation, or memory turned off
         available = [c for c in available if c.name not in memory.TOOLS]
-    if not await chats.offered(ctx, session):
+    if not offered:
         available = [c for c in available if c.name not in chats.TOOLS]
     # The quiet tool is offered in a routine's run, never elsewhere.
-    permission = await _routine_run(ctx, session.id)
     if permission is None:
         available = [c for c in available if c.name != QUIET_TOOL]
-    prefs = await service.get_preferences(ctx)
     visible = skills.visible_skills(available)
     st = dict(session.state or {})
     turn = Turn(
@@ -695,7 +736,7 @@ async def _generate(
     state: State, user_id: str, session_id: str, cancel: asyncio.Event
 ) -> AsyncIterator[Event]:
     async with agent_ctx(state, user_id, scope=None) as ctx:
-        session = await service.get_session_row(ctx, session_id)
+        session = await ctx.run(service.get_session_row, session_id)
         if not session.title:
             # Alongside the first answer, not after it: the chat is free as soon as the
             # answer is; the title reaches the list as an event whenever it is ready.
@@ -715,13 +756,12 @@ async def compact_session(
     summarized now. Its events come from `compaction` (running, done); skipped when there is
     nothing to compact or the user stopped it."""
     async with agent_ctx(state, user_id, scope=None) as ctx:
-        session = await service.get_session_row(ctx, session_id)
+        session = await ctx.run(service.get_session_row, session_id)
         ctx.scope = service.scope_ref(session)
         async with state.agent.chat_model(ctx) as model:
-            rows = await service.messages(ctx, session.id)
-            work = await work_context(ctx, ctx.scope)
+            rows, _, work, atts = await ctx.run(_history_rows, session, proposals=False)
             marks = Rows()
-            messages = await _messages(ctx, session, rows, model, work.timezone, marks)
+            messages = await _messages(ctx, atts, rows, model, work.timezone, marks)
             memo = dict(session.state or {})
             await ctx.db.commit()  # no transaction open during the call
             done = await compact_now(
@@ -731,11 +771,15 @@ async def compact_session(
         yield event("compaction", status="skipped")
     if done != "done":
         return  # when stopped, compaction announced it
-    async with agent_ctx(state, user_id, scope=None) as ctx:
-        session = await service.get_session_row(ctx, session_id)
+
+    def keep(c: SyncCtx) -> None:
+        session = service.get_session_row(c, session_id)
         keys = ("summary", "summarized_until", "revealed", "cleared_until", "context", "overhead")
         st = {k: v for k, v in (session.state or {}).items() if k not in keys}
         session.state = {**st, **{k: memo[k] for k in keys if k in memo}}
+
+    async with agent_ctx(state, user_id, scope=None) as ctx:
+        await ctx.run(keep)
         await ctx.db.commit()
 
 
@@ -859,7 +903,7 @@ async def _keep(store: Store, answer: Answer | None, run: AgentRun[Turn, Any] | 
 
 async def _save_memo(turn: Turn) -> None:
     async with agent_ctx(turn.state, turn.user_id, scope=None) as ctx:
-        save_state(await service.get_session_row(ctx, turn.session_id), turn)
+        await ctx.run(lambda c: save_state(service.get_session_row(c, turn.session_id), turn))
         await ctx.db.commit()
 
 
@@ -867,12 +911,17 @@ async def _close(prepared: Prepared, messages: list[ModelMessage]) -> AsyncItera
     turn = prepared.turn
     cancel = turn.cancel
     reason = turn.counters.pause or "loop"
-    async with agent_ctx(turn.state, turn.user_id, scope=None) as ctx:
-        session = await service.get_session_row(ctx, turn.session_id)
+
+    def add(c: SyncCtx) -> AgentMessage:
+        session = service.get_session_row(c, turn.session_id)
         row = service.add_message(
-            ctx, session, "user", [{"type": "note", "text": PAUSE_NOTES[reason]}]
+            c, session, "user", [{"type": "note", "text": PAUSE_NOTES[reason]}]
         )
         save_state(session, turn)
+        return row
+
+    async with agent_ctx(turn.state, turn.user_id, scope=None) as ctx:
+        row = await ctx.run(add)
         await ctx.db.commit()
         note = history.note_request(PAUSE_NOTES[reason])
         turn.rows.mark(note, row.id)
@@ -930,8 +979,9 @@ async def _propose(
         for p in m.parts
         if isinstance(p, ToolCallPart)
     }
-    async with agent_ctx(turn.state, turn.user_id, scope=turn.scope) as ctx:
-        session = await service.get_session_row(ctx, turn.session_id)
+
+    def add(ctx: SyncCtx) -> list[AgentProposal]:
+        session = service.get_session_row(ctx, turn.session_id)
         rows: list[AgentProposal] = []
         for call in requests.approvals:
             meta = requests.metadata.get(call.tool_call_id) or {}
@@ -951,6 +1001,10 @@ async def _propose(
         if rows:
             data = {"session_id": session.id, "program_id": session.program_id, "count": len(rows)}
             events.publish(ctx, "agent.proposals.created", data)
+        return rows
+
+    async with agent_ctx(turn.state, turn.user_id, scope=turn.scope) as ctx:
+        rows = await ctx.run(add)
         await ctx.db.commit()
         await run_after_commit(ctx)
         return [
@@ -963,7 +1017,7 @@ async def _title(state: State, user_id: str, session_id: str) -> None:
     """Names a new conversation from the user's first message, with the small model, whenever it
     arrives: during the turn or after it."""
     async with agent_ctx(state, user_id, scope=None) as ctx:
-        rows = await service.messages(ctx, session_id)
+        rows = await ctx.run(service.messages, session_id)
         first = next(
             (
                 b["text"]
@@ -997,7 +1051,7 @@ async def _title(state: State, user_id: str, session_id: str) -> None:
         title = first.strip().splitlines()[0]
     title = title[:TITLE_MAX_CHARS]
     async with agent_ctx(state, user_id, scope=None) as ctx:
-        session = await service.get_session_row(ctx, session_id)
+        session = await ctx.run(service.get_session_row, session_id)
         if session.title:  # renamed by the user meanwhile
             return
         session.title = title

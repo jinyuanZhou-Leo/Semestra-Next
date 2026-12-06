@@ -22,7 +22,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.modules.agent import memory
@@ -68,7 +68,7 @@ def _v1_to_v2(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     return {**payload, "memories": memories}
 
 
-async def _memory(ctx: Ctx, row: dict[str, Any], opts: ImportOptions) -> dict[str, Any] | None:
+def _memory(ctx: SyncCtx, row: dict[str, Any], opts: ImportOptions) -> dict[str, Any] | None:
     """A row a conversation could not have saved (a bad name, sensitive text) or one past the
     limit is left out; a row with an existing name replaces that memory."""
     del opts
@@ -83,8 +83,8 @@ async def _memory(ctx: Ctx, row: dict[str, Any], opts: ImportOptions) -> dict[st
         return None
     if len(description) > memory.MAX_DESCRIPTION or len(body) > memory.MAX_BODY:
         return None
-    if await memory.by_name(ctx, name) is None:
-        count = await ctx.db.scalar(
+    if memory.by_name(ctx, name) is None:
+        count = ctx.db.scalar(
             select(func.count()).select_from(AgentMemory).where(AgentMemory.user_id == ctx.user_id)
         )
         if (count or 0) >= memory.MAX_MEMORIES:
@@ -92,7 +92,7 @@ async def _memory(ctx: Ctx, row: dict[str, Any], opts: ImportOptions) -> dict[st
     return row
 
 
-async def _routine(ctx: Ctx, row: dict[str, Any], opts: ImportOptions) -> dict[str, Any] | None:
+def _routine(ctx: SyncCtx, row: dict[str, Any], opts: ImportOptions) -> dict[str, Any] | None:
     del ctx, opts
     return {**row, "enabled": False, "next_run_at": None, "armed_at": None}
 

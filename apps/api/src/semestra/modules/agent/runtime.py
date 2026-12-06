@@ -309,16 +309,19 @@ async def agent_ctx(
     async with state.session_factory() as db:
         from semestra.modules.auth.service import user_by_id
 
-        user = await db.run_sync(user_by_id, user_id)
-        if user is None:
-            raise AppError("common.unauthenticated", 401)
-        yield Ctx(
+        ctx = Ctx(
             db=db,
-            user=user,
-            locale=pick_locale(None, user.locale),
+            user=None,
+            locale=pick_locale(None, None),
             now=state.now(),
             scope=scope,
             actor=actor,  # pyright: ignore[reportArgumentType]
             request_id=str(uuid.uuid7()),
             state=state,
         )
+        user = await ctx.run(lambda c: user_by_id(c.db, user_id))
+        if user is None:
+            raise AppError("common.unauthenticated", 401)
+        ctx.user = user
+        ctx.locale = pick_locale(None, user.locale)
+        yield ctx

@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.agent.routines import views
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, next_run
 from semestra.modules.agent.routines.schemas import (
@@ -17,39 +17,39 @@ def _link(program_id: str, routine_id: str | None = None) -> dict[str, str]:
     return {"to": f"{to}/{routine_id}" if routine_id else to}
 
 
-async def _next_change(
-    ctx: Ctx, program_id: str, schedule: Schedule | None, enabled: bool
+def _next_change(
+    ctx: SyncCtx, program_id: str, schedule: Schedule | None, enabled: bool
 ) -> list[Any]:
     if not enabled or schedule is None:
         return []
-    when = next_run(schedule, await views.zone_of(ctx, program_id), ctx.now)
+    when = next_run(schedule, views.zone_of(ctx, program_id), ctx.now)
     return [{"field": "next_run_at", "after": when.isoformat()}] if when else []
 
 
-async def _event_value(ctx: Ctx, event: EventTrigger) -> dict[str, Any]:
+def _event_value(ctx: SyncCtx, event: EventTrigger) -> dict[str, Any]:
     """An event as the card shows it: with the courses' names."""
     from semestra.modules.academics import service as academics
 
     names: list[str] = []
     for course_id in event.course_ids or []:
-        course = await ctx.run(academics.get_course_row, course_id)
+        course = academics.get_course_row(ctx, course_id)
         names.append(course.alias or course.code or course.title)
     return {**event.model_dump(mode="json"), "courses": names}
 
 
-async def _trigger_change(
-    ctx: Ctx, schedule: Schedule | None, event: EventTrigger | None
+def _trigger_change(
+    ctx: SyncCtx, schedule: Schedule | None, event: EventTrigger | None
 ) -> dict[str, Any]:
     if schedule is not None:
         return {"field": "schedule", "after": schedule.model_dump(mode="json")}
     assert event is not None
-    return {"field": "event", "after": await _event_value(ctx, event)}
+    return {"field": "event", "after": _event_value(ctx, event)}
 
 
-async def preview_create(ctx: Ctx, inp: RoutineCreateInput) -> dict[str, Any]:
+def preview_create(ctx: SyncCtx, inp: RoutineCreateInput) -> dict[str, Any]:
     changes: list[Any] = [
-        await _trigger_change(ctx, inp.schedule, inp.event),
-        *await _next_change(ctx, inp.program_id, inp.schedule, inp.enabled),
+        _trigger_change(ctx, inp.schedule, inp.event),
+        *_next_change(ctx, inp.program_id, inp.schedule, inp.enabled),
         {"field": "prompt", "after": inp.prompt},
         {"field": "permission", "after": inp.permission},
     ]
@@ -58,8 +58,8 @@ async def preview_create(ctx: Ctx, inp: RoutineCreateInput) -> dict[str, Any]:
     return {"target": inp.title, "changes": changes, "link": _link(inp.program_id)}
 
 
-async def preview_update(ctx: Ctx, inp: RoutineUpdateInput) -> dict[str, Any]:
-    row = await views.get_row(ctx, inp.id)
+def preview_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> dict[str, Any]:
+    row = views.get_row(ctx, inp.id)
     old, old_event = views.schedule_of(row), views.event_of(row)
     changes: list[Any] = []
     if inp.title is not None and inp.title != row.title:
@@ -67,8 +67,8 @@ async def preview_update(ctx: Ctx, inp: RoutineUpdateInput) -> dict[str, Any]:
     if (inp.schedule is not None and inp.schedule != old) or (
         inp.event is not None and inp.event != old_event
     ):
-        before = await _trigger_change(ctx, old, old_event)
-        after = await _trigger_change(ctx, inp.schedule, inp.event)
+        before = _trigger_change(ctx, old, old_event)
+        after = _trigger_change(ctx, inp.schedule, inp.event)
         if before["field"] == after["field"]:
             changes.append({**after, "before": before["after"]})
         else:
@@ -81,7 +81,7 @@ async def preview_update(ctx: Ctx, inp: RoutineUpdateInput) -> dict[str, Any]:
         changes.append({"field": "enabled", "before": row.enabled, "after": inp.enabled})
     enabled = row.enabled if inp.enabled is None else inp.enabled
     if inp.schedule is not None or (inp.enabled and inp.event is None):
-        changes += await _next_change(ctx, row.program_id, inp.schedule or old, enabled)
+        changes += _next_change(ctx, row.program_id, inp.schedule or old, enabled)
     return {
         "target": inp.title or row.title,
         "changes": changes,
@@ -89,6 +89,6 @@ async def preview_update(ctx: Ctx, inp: RoutineUpdateInput) -> dict[str, Any]:
     }
 
 
-async def preview_delete(ctx: Ctx, inp: RoutineRef) -> dict[str, Any]:
-    row = await views.get_row(ctx, inp.id)
+def preview_delete(ctx: SyncCtx, inp: RoutineRef) -> dict[str, Any]:
+    row = views.get_row(ctx, inp.id)
     return {"target": row.title, "changes": [], "link": _link(row.program_id)}

@@ -38,7 +38,7 @@ from typing import Any, Literal
 
 from sqlalchemy import ColumnElement, and_, select, update
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.events import events
 from semestra.modules.agent.models import AgentRoutine, AgentRoutineRun
 
@@ -110,12 +110,12 @@ def unread() -> ColumnElement[bool]:
     )
 
 
-async def announce(ctx: Ctx, routine_id: str) -> None:
+def announce(ctx: SyncCtx, routine_id: str) -> None:
     events.publish(ctx, UPDATED, {"routine_id": routine_id})
 
 
-async def record(
-    ctx: Ctx,
+def record(
+    ctx: SyncCtx,
     routine: AgentRoutine,
     status: RunStatus,
     *,
@@ -138,27 +138,27 @@ async def record(
         created_at=ctx.now,
     )
     ctx.db.add(run)
-    await ctx.db.flush()
-    await announce(ctx, routine.id)
+    ctx.db.flush()
+    announce(ctx, routine.id)
     return run
 
 
-async def move(ctx: Ctx, run: AgentRoutineRun, to: RunStatus, reason: str | None = None) -> None:
+def move(ctx: SyncCtx, run: AgentRoutineRun, to: RunStatus, reason: str | None = None) -> None:
     if not _can_move(run.status, to):
         raise InvalidTransition(f"routine run {run.id}: {run.status} → {to}")
     run.status = to
     run.reason = reason
-    await announce(ctx, run.routine_id)
+    announce(ctx, run.routine_id)
 
 
-async def take(
-    ctx: Ctx, run: AgentRoutineRun, to: RunStatus, reason: str | None = None, **values: Any
+def take(
+    ctx: SyncCtx, run: AgentRoutineRun, to: RunStatus, reason: str | None = None, **values: Any
 ) -> bool:
     """`move`, unless someone else changed the run's status since it was read (another
     process's tick): whether this one did."""
     if not _can_move(run.status, to):
         raise InvalidTransition(f"routine run {run.id}: {run.status} → {to}")
-    taken = await ctx.db.execute(
+    taken = ctx.db.execute(
         update(AgentRoutineRun)
         .where(AgentRoutineRun.id == run.id, AgentRoutineRun.status == run.status)
         .values(status=to, reason=reason, **values)
@@ -167,7 +167,7 @@ async def take(
     )
     if taken.first() is None:
         return False
-    await announce(ctx, run.routine_id)
+    announce(ctx, run.routine_id)
     return True
 
 
@@ -177,9 +177,9 @@ def mark(run: AgentRoutineRun, how: Mark) -> None:
     run.reason = how
 
 
-async def running_in(ctx: Ctx, session_id: str) -> AgentRoutineRun | None:
+def running_in(ctx: SyncCtx, session_id: str) -> AgentRoutineRun | None:
     """The run whose turn this conversation is having, if any."""
-    return await ctx.db.scalar(
+    return ctx.db.scalar(
         select(AgentRoutineRun).where(
             AgentRoutineRun.user_id == ctx.user_id,
             AgentRoutineRun.session_id == session_id,
@@ -188,9 +188,9 @@ async def running_in(ctx: Ctx, session_id: str) -> AgentRoutineRun | None:
     )
 
 
-async def running_of(ctx: Ctx, routine_id: str) -> str | None:
+def running_of(ctx: SyncCtx, routine_id: str) -> str | None:
     """The routine's run that is going, if any."""
-    return await ctx.db.scalar(
+    return ctx.db.scalar(
         select(AgentRoutineRun.id).where(
             AgentRoutineRun.routine_id == routine_id, AgentRoutineRun.status == "running"
         )

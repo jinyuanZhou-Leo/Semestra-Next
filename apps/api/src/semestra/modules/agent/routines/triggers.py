@@ -12,15 +12,16 @@ courses it is about gather it in a `queued` run that starts `GATHER` after its f
 what one sync finds in several courses is one run (`scheduling.start`).
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import structlog
-from sqlalchemy import select, update
+from sqlalchemy import Row, select, update
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.events import Event, events
 from semestra.core.jobs import periodic
 from semestra.modules.agent.models import AgentRoutine, AgentRoutineRun
@@ -63,7 +64,7 @@ def item(
     }
 
 
-async def offer(ctx: Ctx, program_id: str, kind: EventKind, items: list[dict[str, Any]]) -> None:
+def offer(ctx: SyncCtx, program_id: str, kind: EventKind, items: list[dict[str, Any]]) -> None:
     """Gives what happened to the Program's routines on this kind of event that are on: each
     adds what is about its courses to its gathering run, or starts one."""
     if not items:
@@ -71,8 +72,8 @@ async def offer(ctx: Ctx, program_id: str, kind: EventKind, items: list[dict[str
     # The write lock first, so what the routines' waiting runs hold is read as it is: two
     # syncs ending together would otherwise each start one (pysqlite opens the transaction
     # only at the first write).
-    await _hold(ctx, program_id)
-    rows = await ctx.db.scalars(
+    _hold(ctx, program_id)
+    rows = ctx.db.scalars(
         select(AgentRoutine).where(
             AgentRoutine.user_id == ctx.user_id,
             AgentRoutine.program_id == program_id,
@@ -87,39 +88,39 @@ async def offer(ctx: Ctx, program_id: str, kind: EventKind, items: list[dict[str
             continue
         mine = [i for i in items if event.wants(i["course_id"])]
         if mine:
-            await _gather(ctx, row, mine)
+            _gather(ctx, row, mine)
 
 
-async def _hold(ctx: Ctx, program_id: str) -> None:
-    await ctx.db.execute(
+def _hold(ctx: SyncCtx, program_id: str) -> None:
+    ctx.db.execute(
         update(AgentRoutine)
         .where(AgentRoutine.user_id == ctx.user_id, AgentRoutine.program_id == program_id)
         .values(updated_at=AgentRoutine.updated_at)
     )
 
 
-async def _gather(ctx: Ctx, row: AgentRoutine, items: list[dict[str, Any]]) -> None:
-    run = await ctx.db.scalar(
+def _gather(ctx: SyncCtx, row: AgentRoutine, items: list[dict[str, Any]]) -> None:
+    run = ctx.db.scalar(
         select(AgentRoutineRun).where(
             AgentRoutineRun.routine_id == row.id, AgentRoutineRun.status == "queued"
         )
     )
     if run is None:
-        await states.record(ctx, row, "queued", scheduled_for=ctx.now + GATHER, trigger=items)
+        states.record(ctx, row, "queued", scheduled_for=ctx.now + GATHER, trigger=items)
         return
     known = {(i["event"], i["ref"]) for i in run.trigger or []}
     new = [i for i in items if (i["event"], i["ref"]) not in known]
     if not new:
         return
     run.trigger = [*(run.trigger or []), *new]
-    await ctx.db.flush()
-    await states.announce(ctx, row.id)
+    ctx.db.flush()
+    states.announce(ctx, row.id)
 
 
-async def _course_name(ctx: Ctx, course_id: str) -> str:
+def _course_name(ctx: SyncCtx, course_id: str) -> str:
     from semestra.modules.academics import service as academics
 
-    course = await ctx.run(academics.get_course_row, course_id)
+    course = academics.get_course_row(ctx, course_id)
     return course.alias or course.code or course.title
 
 
@@ -127,7 +128,7 @@ async def _course_name(ctx: Ctx, course_id: str) -> str:
 
 
 @events.subscribe("lms.course.synced")
-async def on_course_synced(ctx: Ctx, event: Event) -> None:
+def on_course_synced(ctx: SyncCtx, event: Event) -> None:
     from semestra.modules.lms import pages as lms_pages
 
     data = event.data
@@ -136,7 +137,7 @@ async def on_course_synced(ctx: Ctx, event: Event) -> None:
         return
     course_id, program_id = str(data["course_id"]), str(data["program_id"])
     page = f"/p/{program_id}/c/{course_id}"
-    name = await _course_name(ctx, course_id)
+    name = _course_name(ctx, course_id)
     by_kind: dict[EventKind, list[dict[str, Any]]] = {}
     for n in notices:
         kind = _NOTICES.get(str(n.get("kind")))
@@ -159,21 +160,21 @@ async def on_course_synced(ctx: Ctx, event: Event) -> None:
             url = f"{page}/grades?{urlencode(query)}"
         by_kind.setdefault(kind, []).append(item(kind, course_id, name, ref, title, url, ctx.now))
     for kind, items in by_kind.items():
-        await offer(ctx, program_id, kind, items)
+        offer(ctx, program_id, kind, items)
 
 
 # --- files the user uploads -------------------------------------------------------------------
 
 
 @events.subscribe("files.item.created")
-async def on_file_created(ctx: Ctx, event: Event) -> None:
+def on_file_created(ctx: SyncCtx, event: Event) -> None:
     data = event.data
     if not data.get("uploaded") or ctx.user is None:
         return
     from semestra.modules.academics import service as academics
 
     course_id = str(data["course_id"])
-    course = await ctx.run(academics.get_course_row, course_id)
+    course = academics.get_course_row(ctx, course_id)
     page = f"/p/{course.program_id}/c/{course_id}/files"
     name = course.alias or course.code or course.title
     found = [
@@ -188,7 +189,7 @@ async def on_file_created(ctx: Ctx, event: Event) -> None:
         )
         for item_id, title in zip(data["item_ids"], data["names"], strict=True)
     ]
-    await offer(ctx, course.program_id, "file", found)
+    offer(ctx, course.program_id, "file", found)
 
 
 # --- to-dos coming due ----------------------------------------------------------------------
@@ -198,7 +199,7 @@ def _due_at(due_date: Any, due_time: time | None, zone: ZoneInfo) -> datetime:
     return datetime.combine(due_date, due_time or END_OF_DAY, tzinfo=zone).astimezone(UTC)
 
 
-async def _due_soon(ctx: Ctx, routine_id: str) -> None:
+def _due_soon(ctx: SyncCtx, routine_id: str) -> None:
     """The open to-dos of the routine's courses now within `lead` of being due, each once: one
     that came within it while the routine was on (its `lead` began after it was turned on, or the
     to-do was added or changed after that, such as one imported already due tomorrow). What was
@@ -207,7 +208,7 @@ async def _due_soon(ctx: Ctx, routine_id: str) -> None:
     from semestra.modules.academics import service as academics
     from semestra.modules.tasks import service as tasks
 
-    row = await ctx.db.get(AgentRoutine, routine_id)
+    row = ctx.db.get(AgentRoutine, routine_id)
     if row is None or not row.enabled or row.event is None:
         return
     event = EventTrigger.model_validate(row.event)
@@ -215,16 +216,16 @@ async def _due_soon(ctx: Ctx, routine_id: str) -> None:
         return
     lead = LEADS[event.lead]
     armed = row.armed_at or row.created_at
-    program = await ctx.run(academics.get_program_row, row.program_id)
+    program = academics.get_program_row(ctx, row.program_id)
     zone = ZoneInfo(program.timezone)
-    tasks_rows = await ctx.run(
-        tasks.program_rows,
+    tasks_rows = tasks.program_rows(
+        ctx,
         row.program_id,
         open_only=True,
         due_from=ctx.now.astimezone(zone).date(),
         due_to=(ctx.now + lead).astimezone(zone).date(),
     )
-    told = await _told(ctx, row.id, ctx.now - lead - GATHER)
+    told = _told(ctx, row.id, ctx.now - lead - GATHER)
     names: dict[str, str] = {}
     found: list[dict[str, Any]] = []
     for t in tasks_rows:
@@ -241,19 +242,19 @@ async def _due_soon(ctx: Ctx, routine_id: str) -> None:
         course = None
         if t.course_id is not None:
             if t.course_id not in names:
-                names[t.course_id] = await _course_name(ctx, t.course_id)
+                names[t.course_id] = _course_name(ctx, t.course_id)
             course = names[t.course_id]
         page = f"/p/{row.program_id}" + (f"/c/{t.course_id}" if t.course_id else "")
         url = f"{page}/tasks?{urlencode({'task': t.id})}"
         found.append(item("due_soon", t.course_id, course, t.id, t.title, url, ctx.now))
     if found:
-        await _hold(ctx, row.program_id)
-        await _gather(ctx, row, found)
+        _hold(ctx, row.program_id)
+        _gather(ctx, row, found)
 
 
-async def _told(ctx: Ctx, routine_id: str, since: datetime) -> dict[str, list[datetime]]:
+def _told(ctx: SyncCtx, routine_id: str, since: datetime) -> dict[str, list[datetime]]:
     """When each to-do was given to one of the routine's runs since then."""
-    runs = await ctx.db.scalars(
+    runs = ctx.db.scalars(
         select(AgentRoutineRun).where(
             AgentRoutineRun.routine_id == routine_id, AgentRoutineRun.created_at >= since
         )
@@ -265,15 +266,17 @@ async def _told(ctx: Ctx, routine_id: str, since: datetime) -> dict[str, list[da
     return told
 
 
-@periodic("agent.routines.due_soon", every=DUE_SOON_EVERY, first_after=timedelta(seconds=30))
-async def due_soon(ctx: Ctx) -> None:
-    rows = (
-        await ctx.db.execute(
-            select(AgentRoutine.id, AgentRoutine.user_id, AgentRoutine.event).where(
-                AgentRoutine.enabled.is_(True), AgentRoutine.event.is_not(None)
-            )
+def _with_events(ctx: SyncCtx) -> Sequence[Row[str, str, dict[str, Any] | None]]:
+    return ctx.db.execute(
+        select(AgentRoutine.id, AgentRoutine.user_id, AgentRoutine.event).where(
+            AgentRoutine.enabled.is_(True), AgentRoutine.event.is_not(None)
         )
     ).all()
+
+
+@periodic("agent.routines.due_soon", every=DUE_SOON_EVERY, first_after=timedelta(seconds=30))
+async def due_soon(ctx: Ctx) -> None:
+    rows = await ctx.run(_with_events)
     await ctx.db.rollback()
     for routine_id, user_id, event in rows:
         if (event or {}).get("kind") != "due_soon":

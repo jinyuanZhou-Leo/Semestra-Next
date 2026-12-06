@@ -21,7 +21,7 @@ from pathlib import Path
 from string import Template
 from zoneinfo import ZoneInfo
 
-from semestra.core.context import Ctx, ScopeRef
+from semestra.core.context import ScopeRef, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import rules
 from semestra.modules.academics import service as academics
@@ -82,17 +82,17 @@ class WorkContext:
     timezone: tzinfo
 
 
-async def _program(ctx: Ctx, scope: ScopeRef | None) -> AcademicsProgram | None:
+def _program(ctx: SyncCtx, scope: ScopeRef | None) -> AcademicsProgram | None:
     if scope is not None:
         try:
-            return await ctx.run(academics.get_program_row, scope.program_id)
+            return academics.get_program_row(ctx, scope.program_id)
         except AppError:
             return None
-    return await ctx.run(academics.only_program_row)
+    return academics.only_program_row(ctx)
 
 
-async def _scope_line(
-    ctx: Ctx,
+def _scope_line(
+    ctx: SyncCtx,
     program: AcademicsProgram | None,
     scope: ScopeRef | None,
     current: AcademicsTerm | None,
@@ -102,7 +102,7 @@ async def _scope_line(
     parts = [f"Program {_quoted(program.name)} (program_id {program.id})"]
     if scope is not None and scope.term_id:
         try:
-            term = await ctx.run(academics.get_term_row, scope.term_id)
+            term = academics.get_term_row(ctx, scope.term_id)
             # The current term's dates and breaks are on its own line below.
             about = "the current term" if current and term.id == current.id else _dates(term)
             parts.append(f"term {_quoted(term.name)} (term_id {term.id}, {about})")
@@ -113,19 +113,19 @@ async def _scope_line(
     return ", ".join(parts) + "."
 
 
-async def _current_term(ctx: Ctx, program: AcademicsProgram | None) -> AcademicsTerm | None:
+def _current_term(ctx: SyncCtx, program: AcademicsProgram | None) -> AcademicsTerm | None:
     if program is None:
         return None
     today = academics.program_today(ctx, program)
-    return rules.current_term(await ctx.run(academics.program_terms, program.id), today)
+    return rules.current_term(academics.program_terms(ctx, program.id), today)
 
 
-async def _term_line(ctx: Ctx, program: AcademicsProgram | None, term: AcademicsTerm | None) -> str:
+def _term_line(ctx: SyncCtx, program: AcademicsProgram | None, term: AcademicsTerm | None) -> str:
     if program is None:
         return "Current term: unknown."
     if term is None:
         return "The Program has no terms yet."
-    week = await ctx.run(academics.term_week_of, term, academics.program_today(ctx, program))
+    week = academics.term_week_of(ctx, term, academics.program_today(ctx, program))
     if isinstance(week, rules.BreakSpan):
         when = f"during {week.name}"
     elif week is None:
@@ -149,21 +149,21 @@ def _dates(term: AcademicsTerm) -> str:
     return f"{term.start_date} to {term.end_date}; {breaks}"
 
 
-async def work_context(ctx: Ctx, scope: ScopeRef | None) -> WorkContext:
+def work_context(ctx: SyncCtx, scope: ScopeRef | None) -> WorkContext:
     """Part 3 of the prompt: changes only with the name, the scope, the day or the interface
     language."""
-    program = await _program(ctx, scope)
+    program = _program(ctx, scope)
     tz = ZoneInfo(program.timezone) if program is not None else ZoneInfo("UTC")
     today = ctx.now.astimezone(tz)
     name = ctx.user.display_name.strip() if ctx.user is not None else ""
-    current = await _current_term(ctx, program)
+    current = _current_term(ctx, program)
     text = "\n".join(
         [
             "# Context (read when this step started)",
             *([f"- The user's name: {_quoted(name)}."] if name else []),
-            f"- You work in: {await _scope_line(ctx, program, scope, current)}",
+            f"- You work in: {_scope_line(ctx, program, scope, current)}",
             f"- Today: {today.strftime('%A %Y-%m-%d')} ({tz}).",
-            f"- {await _term_line(ctx, program, current)}",
+            f"- {_term_line(ctx, program, current)}",
             f"- Answer in the user's interface language: {_LANGUAGES.get(ctx.locale, 'English')}.",
         ]
     )

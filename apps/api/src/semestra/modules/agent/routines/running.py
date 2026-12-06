@@ -15,7 +15,7 @@ from typing import Any
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from semestra.core.context import Ctx, run_after_commit, run_as_system
+from semestra.core.context import Ctx, SyncCtx, run_after_commit, run_as_system
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.core.jobs import JobCtx, enqueue, job_handler
@@ -59,28 +59,28 @@ class RunResult(BaseModel):
     status: str
 
 
-async def queue(ctx: Ctx, run: AgentRoutineRun) -> None:
+def queue(ctx: SyncCtx, run: AgentRoutineRun) -> None:
     """Queues the job that starts a run that is now `running`."""
-    await ctx.run(enqueue, RUN_JOB, RunPayload(run_id=run.id))
+    enqueue(ctx, RUN_JOB, RunPayload(run_id=run.id))
 
 
-async def start_now(
-    ctx: Ctx, routine: AgentRoutine, trigger: list[dict[str, Any]] | None = None
+def start_now(
+    ctx: SyncCtx, routine: AgentRoutine, trigger: list[dict[str, Any]] | None = None
 ) -> AgentRoutineRun:
     """A run the user starts ("Run now", or "Run again" with an earlier run's events): at once,
     unless the month's AI limit is reached."""
-    await check_usage(ctx)
-    run = await states.record(
+    check_usage(ctx)
+    run = states.record(
         ctx, routine, "running", scheduled_for=ctx.now, manual=True, trigger=trigger
     )
-    await queue(ctx, run)
+    queue(ctx, run)
     return run
 
 
 # --- how it ends ----------------------------------------------------------------------------
 
 
-async def finish(ctx: Ctx, run: AgentRoutineRun, status: RunStatus, reason: str | None) -> None:
+def finish(ctx: SyncCtx, run: AgentRoutineRun, status: RunStatus, reason: str | None) -> None:
     """Ends a running run as its turn ended (`done`, or `failed`/`skipped` with the error), read
     with the marks it holds (`states.outcome`)."""
     status, reason = states.outcome(run, status, reason)
@@ -88,12 +88,12 @@ async def finish(ctx: Ctx, run: AgentRoutineRun, status: RunStatus, reason: str 
         # Nothing to tell: not notified, and kept out of the conversations (still in the runs).
         run.seen_at = ctx.now
         if run.session_id is not None:
-            session = await ctx.db.get(AgentSession, run.session_id)
+            session = ctx.db.get(AgentSession, run.session_id)
             if session is not None and session.archived_at is None:
                 session.archived_at = ctx.now
                 events.publish(ctx, "agent.session.updated", {"session_id": session.id})
-    await states.move(ctx, run, status, reason)
-    routine = await ctx.db.get(AgentRoutine, run.routine_id)
+    states.move(ctx, run, status, reason)
+    routine = ctx.db.get(AgentRoutine, run.routine_id)
     if routine is None or status not in states.TOLD:
         return
     events.publish(
@@ -108,9 +108,7 @@ async def finish(ctx: Ctx, run: AgentRoutineRun, status: RunStatus, reason: str 
             "status": status,
             "reason": reason,
             "manual": run.manual,
-            "summary": (await views.answer_text(ctx, run.session_id))[:400]
-            if run.session_id
-            else "",
+            "summary": (views.answer_text(ctx, run.session_id))[:400] if run.session_id else "",
         },
     )
 
@@ -119,27 +117,27 @@ async def end(state: Any, user_id: str, run_id: str, status: RunStatus, reason: 
     """`finish`, in a transaction of its own, if the run is still going: a run found interrupted
     is not finished again by a turn ending later."""
 
-    async def write(ctx: Ctx) -> None:
-        run = await ctx.db.get(AgentRoutineRun, run_id)
+    def write(ctx: SyncCtx) -> None:
+        run = ctx.db.get(AgentRoutineRun, run_id)
         if run is not None and run.status == "running":
-            await finish(ctx, run, status, reason)
+            finish(ctx, run, status, reason)
 
     await run_as_system(state, user_id, write)
 
 
-async def _on_failure(ctx: Ctx, payload: RunPayload, job: Any) -> None:
+def _on_failure(ctx: SyncCtx, payload: RunPayload, job: Any) -> None:
     """The worker died or the job was cancelled: the run did not finish."""
-    run = await ctx.db.get(AgentRoutineRun, payload.run_id)
+    run = ctx.db.get(AgentRoutineRun, payload.run_id)
     if run is not None and run.status == "running":
-        await finish(ctx, run, "failed", job.error_code or "common.internal")
+        finish(ctx, run, "failed", job.error_code or "common.internal")
 
 
 # --- its conversation -----------------------------------------------------------------------
 
 
-async def _previous(ctx: Ctx, routine_id: str, run_id: str) -> dict[str, Any] | None:
+def _previous(ctx: SyncCtx, routine_id: str, run_id: str) -> dict[str, Any] | None:
     """The last answer of this routine's previous run that finished, for "since last time"."""
-    previous = await ctx.db.scalar(
+    previous = ctx.db.scalar(
         select(AgentRoutineRun)
         .where(
             AgentRoutineRun.routine_id == routine_id,
@@ -152,7 +150,7 @@ async def _previous(ctx: Ctx, routine_id: str, run_id: str) -> dict[str, Any] | 
     )
     if previous is None or previous.session_id is None:
         return None
-    text = await views.answer_text(ctx, previous.session_id)
+    text = views.answer_text(ctx, previous.session_id)
     if not text:
         return None
     return {
@@ -163,29 +161,21 @@ async def _previous(ctx: Ctx, routine_id: str, run_id: str) -> dict[str, Any] | 
     }
 
 
-async def check_usage(ctx: Ctx) -> None:
+def check_usage(ctx: SyncCtx) -> None:
     """Raises `ai.usage_limit_reached` while the month's AI cost is at the user's limit (M06
     §7.1)."""
     from semestra.modules.ai import usage_limit
 
-    if await ctx.run(usage_limit.stops, "chat"):
+    if usage_limit.stops(ctx, "chat"):
         raise AppError("ai.usage_limit_reached", 429)
 
 
 async def _open(ctx: Ctx, payload: RunPayload) -> str:
     """Opens the run's conversation with the routine's message; raises why it does not run."""
-    run = await ctx.db.get(AgentRoutineRun, payload.run_id)
-    if run is None:
-        raise not_found()
-    routine = await ctx.db.get(AgentRoutine, run.routine_id)
-    if routine is None:
-        raise AppError("agent.routine_off", 409)
+    run, routine = await ctx.run(_run_of, payload)
     if not await ctx.state.agent.chat_available(ctx):
         raise AppError("ai.not_configured", 409, purpose="chat")
-    # Before a conversation is opened for nothing (each request checks again).
-    await check_usage(ctx)
-    session = await service.create_session(ctx, AgentScope(program_id=routine.program_id))
-    session.title = routine.title
+    session = await ctx.run(_new_session, routine)
     refs = [MessageReference.model_validate(r) for r in routine.references]
     try:
         skill_blocks, reference_blocks = await service.chip_blocks(ctx, session.id, refs)
@@ -207,22 +197,50 @@ async def _open(ctx: Ctx, payload: RunPayload) -> str:
         {"type": "text", "text": routine.prompt},
         *reference_blocks,
     ]
+    await ctx.run(_first_message, run, routine, session, blocks)
+    return session.id
+
+
+def _run_of(ctx: SyncCtx, payload: RunPayload) -> tuple[AgentRoutineRun, AgentRoutine]:
+    run = ctx.db.get(AgentRoutineRun, payload.run_id)
+    if run is None:
+        raise not_found()
+    routine = ctx.db.get(AgentRoutine, run.routine_id)
+    if routine is None:
+        raise AppError("agent.routine_off", 409)
+    return run, routine
+
+
+def _new_session(ctx: SyncCtx, routine: AgentRoutine) -> AgentSession:
+    # Before a conversation is opened for nothing (each request checks again).
+    check_usage(ctx)
+    session = service.create_session(ctx, AgentScope(program_id=routine.program_id))
+    session.title = routine.title
+    return session
+
+
+def _first_message(
+    ctx: SyncCtx,
+    run: AgentRoutineRun,
+    routine: AgentRoutine,
+    session: AgentSession,
+    blocks: list[dict[str, Any]],
+) -> None:
     if run.trigger is not None:
         # What happened is the run's subject; an earlier run was about other things.
         blocks.append({"type": "trigger", "items": run.trigger})
-    elif (previous := await _previous(ctx, routine.id, run.id)) is not None:
+    elif (previous := _previous(ctx, routine.id, run.id)) is not None:
         blocks.append(previous)
     service.add_message(ctx, session, "user", blocks)
     run.session_id = session.id
-    await states.announce(ctx, routine.id)
-    return session.id
+    states.announce(ctx, routine.id)
 
 
 async def _turn(state: Any, claim: Claim) -> AsyncIterator[dict[str, str]]:
     from semestra.modules.agent import loop, store
 
     async with agent_ctx(state, claim.user_id, scope=None) as ctx:
-        after = await service.last_message_id(ctx, claim.session_id)
+        after = await ctx.run(service.last_message_id, claim.session_id)
     yield store.sse(store.event("start", after=after))
     async for item in loop.generate(state, claim.user_id, claim.session_id, claim.cancel):
         yield store.sse(item)

@@ -4,7 +4,7 @@ manage its own sessions, and the auto-approve list must not be widened by a mode
 from pydantic import BaseModel
 
 from semestra.core.capability import Http, NoInput, capability, registry
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.modules.agent import memory, service, skills, suggestions
 from semestra.modules.agent.routines.rules import QUIET_TOOL
 from semestra.modules.agent.schemas import (
@@ -44,8 +44,8 @@ class Deleted(BaseModel):
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def session_list(ctx: Ctx, inp: AgentSessionListInput) -> AgentSessionList:
-    return AgentSessionList(items=await service.list_sessions(ctx, inp))
+def session_list(ctx: SyncCtx, inp: AgentSessionListInput) -> AgentSessionList:
+    return AgentSessionList(items=service.list_sessions(ctx, inp))
 
 
 @capability(
@@ -57,12 +57,12 @@ async def session_list(ctx: Ctx, inp: AgentSessionListInput) -> AgentSessionList
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def session_get(ctx: Ctx, inp: SessionIdInput) -> AgentSessionDetail:
+def session_get(ctx: SyncCtx, inp: SessionIdInput) -> AgentSessionDetail:
     from semestra.modules.agent.routines.views import mark_seen
 
-    await mark_seen(ctx, inp.id)
-    out = await service.detail(ctx, inp.id)
-    await ctx.db.flush()  # expired proposals
+    mark_seen(ctx, inp.id)
+    out = service.detail(ctx, inp.id)
+    ctx.db.flush()  # expired proposals
     return out
 
 
@@ -76,9 +76,9 @@ async def session_get(ctx: Ctx, inp: SessionIdInput) -> AgentSessionDetail:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def session_create(ctx: Ctx, inp: AgentSessionCreateInput) -> AgentSessionOut:
+def session_create(ctx: SyncCtx, inp: AgentSessionCreateInput) -> AgentSessionOut:
     return service.session_out(
-        await service.create_session(ctx, inp.scope, inp.client_key, temporary=inp.temporary)
+        service.create_session(ctx, inp.scope, inp.client_key, temporary=inp.temporary)
     )
 
 
@@ -91,8 +91,8 @@ async def session_create(ctx: Ctx, inp: AgentSessionCreateInput) -> AgentSession
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def session_update(ctx: Ctx, inp: AgentSessionUpdateInput) -> AgentSessionOut:
-    return await service.session_out_with_routine(ctx, await service.update_session(ctx, inp))
+def session_update(ctx: SyncCtx, inp: AgentSessionUpdateInput) -> AgentSessionOut:
+    return service.session_out_with_routine(ctx, service.update_session(ctx, inp))
 
 
 @capability(
@@ -104,8 +104,8 @@ async def session_update(ctx: Ctx, inp: AgentSessionUpdateInput) -> AgentSession
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def session_delete(ctx: Ctx, inp: SessionIdInput) -> Deleted:
-    await service.delete_session(ctx, inp.id)
+def session_delete(ctx: SyncCtx, inp: SessionIdInput) -> Deleted:
+    service.delete_session(ctx, inp.id)
     return Deleted(deleted=True)
 
 
@@ -118,8 +118,8 @@ async def session_delete(ctx: Ctx, inp: SessionIdInput) -> Deleted:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def attachment_delete(ctx: Ctx, inp: AttachmentIdInput) -> Deleted:
-    await service.delete_attachment(ctx, inp.id)
+def attachment_delete(ctx: SyncCtx, inp: AttachmentIdInput) -> Deleted:
+    service.delete_attachment(ctx, inp.id)
     return Deleted(deleted=True)
 
 
@@ -133,7 +133,7 @@ async def attachment_delete(ctx: Ctx, inp: AttachmentIdInput) -> Deleted:
     tags=TAGS,
 )
 async def session_stop(ctx: Ctx, inp: SessionIdInput) -> AgentStopResult:
-    row = await service.get_session_row(ctx, inp.id)
+    row = await ctx.run(service.get_session_row, inp.id)
     return AgentStopResult(stopped=ctx.state.agent.stop(row.id))
 
 
@@ -146,8 +146,8 @@ async def session_stop(ctx: Ctx, inp: SessionIdInput) -> AgentStopResult:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def preferences_get(ctx: Ctx, inp: NoInput) -> AgentPreferencesOut:
-    return await service.get_preferences(ctx)
+def preferences_get(ctx: SyncCtx, inp: NoInput) -> AgentPreferencesOut:
+    return service.get_preferences(ctx)
 
 
 @capability(
@@ -159,8 +159,8 @@ async def preferences_get(ctx: Ctx, inp: NoInput) -> AgentPreferencesOut:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def preferences_update(ctx: Ctx, inp: AgentPreferenceUpdateInput) -> AgentPreferencesOut:
-    return await service.update_preferences(ctx, inp)
+def preferences_update(ctx: SyncCtx, inp: AgentPreferenceUpdateInput) -> AgentPreferencesOut:
+    return service.update_preferences(ctx, inp)
 
 
 @capability(
