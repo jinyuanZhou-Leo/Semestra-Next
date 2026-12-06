@@ -7,8 +7,10 @@ knows the protocol so that it never imports a feature module at runtime.
 
 import asyncio
 import inspect
+import math
 import re
 import uuid
+import weakref
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, fields
@@ -186,13 +188,13 @@ class Ctx(_BaseCtx):
         open, as after a read that `run` already ended (`end_read`)."""
         async with session_turn(self.db):
             if not session_idle(self.db):
-                await db_thread(self.state, self.db.commit)
+                await _in_session_thread(self.state, self.db, self.db.commit)
 
     async def rollback(self) -> None:
         """Rolls this ctx's transaction back (in a database thread), when one is open."""
         async with session_turn(self.db):
             if not session_idle(self.db):
-                await db_thread(self.state, self.db.rollback)
+                await _in_session_thread(self.state, self.db, self.db.rollback)
 
     async def close(self) -> None:
         """Ends this ctx's session early (rolling back what was not committed), giving its
@@ -241,13 +243,69 @@ def session_idle(db: Session) -> bool:
     return not db.in_transaction()
 
 
+class DbThreads:
+    """The worker threads database code runs in (`app.state.db_threads`, M00 §3.4), in two lanes.
+
+    Most calls share `shared`: at most `DB_THREADS` at once. A session that has written holds
+    SQLite's write lock until it commits or rolls back, across awaits, while other writers wait
+    for that lock inside threads of the shared lane (`busy_timeout`). Were its next call to queue
+    behind them, it could not release the lock until one of them timed out (`database is
+    locked`). So a session in a write transaction (`in_write_transaction`) runs its calls in
+    `writers`, which never waits, and so does other database work of the task that holds it
+    (`own_session` reads such as a job's cancel check). SQLite admits one writer at a time, so
+    that lane holds one such session, besides one that failed to take the lock and is rolling
+    back. Which sessions are writing is noted after each of their calls (`session_thread`)."""
+
+    def __init__(self, size: int) -> None:
+        self.shared = anyio.CapacityLimiter(size)
+        self.writers = anyio.CapacityLimiter(math.inf)
+        # Sessions in a write transaction, and the task whose call began it.
+        self.writing: weakref.WeakKeyDictionary[Session, asyncio.Task[Any] | None] = (
+            weakref.WeakKeyDictionary()
+        )
+
+    def limiter(self, db: Session | None = None) -> anyio.CapacityLimiter:
+        if db is not None and db in self.writing:
+            return self.writers
+        task = asyncio.current_task()
+        if task is not None and any(holder is task for holder in self.writing.values()):
+            return self.writers
+        return self.shared
+
+    def note(self, db: Session, writing: bool) -> None:
+        if writing:
+            self.writing.setdefault(db, asyncio.current_task())
+        else:
+            self.writing.pop(db, None)
+
+
+def in_write_transaction(db: Session) -> bool:
+    """`db` began a write at the database: pysqlite began a transaction before its first write,
+    so it holds SQLite's write lock (or failed to take it and has yet to roll back). A
+    transaction that only read, or only has objects waiting to be flushed, has not. Reads no
+    more than the driver's flag, so it is cheap; called in a database thread."""
+    transaction = db.get_transaction()
+    if transaction is None:
+        return False
+    for connection in transaction.connections:
+        if connection.closed or connection.invalidated:
+            continue
+        dbapi = connection.connection.dbapi_connection
+        # Another driver: assume it began one.
+        if dbapi is not None and getattr(dbapi, "in_transaction", True):
+            return True
+    return False
+
+
 async def db_thread[*A, R](state: State, fn: Callable[[*A], R], /, *args: *A) -> R:
     """Runs `fn(*args)` in a worker thread, where database code runs (M00 §3.4): never on the
-    event loop. At most `DB_THREADS` at once (`app.state.db_threads`); the pool never makes a
-    thread wait for a connection (`core/db.py`). Not abandoned when cancelled: a transaction is
-    never left half done. Code with a ctx uses `Ctx.run`, code with a bare session
-    `session_thread`; this is for work that opens its own."""
-    return await anyio.to_thread.run_sync(fn, *args, limiter=state.db_threads)
+    event loop. At most `DB_THREADS` at once (`DbThreads`), but never behind writers waiting for
+    a lock that the calling task holds; the pool never makes a thread wait for a connection
+    (`core/db.py`). Not abandoned when cancelled: a transaction is never left half done. Code
+    with a ctx uses `Ctx.run`, code with a bare session `session_thread`; this is for work that
+    opens its own."""
+    threads: DbThreads = state.db_threads
+    return await anyio.to_thread.run_sync(fn, *args, limiter=threads.limiter())
 
 
 async def session_thread[*A, R](
@@ -255,9 +313,32 @@ async def session_thread[*A, R](
 ) -> R:
     """`db_thread` for work with `db`, taking its turn (`session_turn`): what is done with a
     session outside `Ctx.run`, such as signing in before a ctx exists, so that no two threads
-    are ever in one session."""
+    are ever in one session. A session that has written runs in the writers' lane
+    (`DbThreads`): every call on a session goes through here or `Ctx`'s methods, never a bare
+    `db_thread`, which could not tell."""
     async with session_turn(db):
-        return await db_thread(state, fn, *args)
+        return await _in_session_thread(state, db, fn, *args)
+
+
+async def _in_session_thread[*A, R](
+    state: State, db: Session, fn: Callable[[*A], R], /, *args: *A
+) -> R:
+    """`session_thread` for a caller that holds `db`'s turn already."""
+    threads: DbThreads = state.db_threads
+    writing = db in threads.writing
+
+    def call() -> R:
+        nonlocal writing
+        try:
+            return fn(*args)
+        finally:
+            writing = in_write_transaction(db)
+
+    try:
+        return await anyio.to_thread.run_sync(call, limiter=threads.limiter(db))
+    finally:
+        # Unchanged when the call was cancelled before its thread began.
+        threads.note(db, writing)
 
 
 async def own_session[*A, R](state: State, fn: Callable[[Session, *A], R], /, *args: *A) -> R:
@@ -281,7 +362,7 @@ async def close_session(state: State, session: Session) -> None:
             if session_idle(session):
                 session.close()
             else:
-                await db_thread(state, session.close)
+                await _in_session_thread(state, session, session.close)
 
 
 async def run_after_commit(ctx: Ctx) -> None:

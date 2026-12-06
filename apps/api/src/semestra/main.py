@@ -15,7 +15,7 @@ from semestra.core import events, jobs, openapi_models, storage
 from semestra.core.backup import backup_loop
 from semestra.core.capability import mount_http
 from semestra.core.config import Settings, get_settings
-from semestra.core.context import own_session
+from semestra.core.context import DbThreads, own_session
 from semestra.core.db import DB_THREADS, make_engine, make_sessionmaker, utcnow
 from semestra.core.errors import AppError, ErrorResponse, install_error_handlers
 from semestra.core.http import close_shared_transports
@@ -53,8 +53,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = make_engine(settings)
         app.state.engine = engine
         app.state.session_factory = make_sessionmaker(engine)
-        # Database code runs in these threads, one per connection (`core.context.db_thread`).
-        app.state.db_threads = anyio.CapacityLimiter(DB_THREADS)
+        # The threads database code runs in (`core.context.db_thread`).
+        app.state.db_threads = DbThreads(DB_THREADS)
         runner = jobs.JobRunner(
             app.state,
             settings.job_concurrency,
