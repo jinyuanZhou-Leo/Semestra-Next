@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, select
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.jobs import periodic
 from semestra.modules.ai.models import AiUsageEvent
 
@@ -24,15 +24,25 @@ def keep_since(now: datetime, zone: ZoneInfo) -> datetime:
     return datetime(year, month + 1, 1, tzinfo=zone).astimezone(UTC)
 
 
-async def _clear(ctx: Ctx) -> None:
+def _clear(ctx: SyncCtx) -> None:
     from semestra.modules.academics.zone import home_zone
 
-    cutoff = keep_since(ctx.now, await ctx.run(home_zone))
-    await ctx.db.execute(
+    cutoff = keep_since(ctx.now, home_zone(ctx))
+    ctx.db.execute(
         delete(AiUsageEvent).where(
             AiUsageEvent.user_id == ctx.user_id, AiUsageEvent.created_at < cutoff
         )
     )
+
+
+def _users_with_old_rows(ctx: SyncCtx, margin: datetime) -> list[str]:
+    users = list(
+        ctx.db.scalars(
+            select(AiUsageEvent.user_id).distinct().where(AiUsageEvent.created_at < margin)
+        )
+    )
+    ctx.db.rollback()
+    return users
 
 
 @periodic("ai.usage.cleanup", every=timedelta(days=1), first_after=timedelta(minutes=10))
@@ -40,11 +50,6 @@ async def cleanup(ctx: Ctx) -> None:
     # A month starts up to a day either side of UTC's, so only users with rows before this
     # margin can have any to clear.
     margin = keep_since(ctx.now, ZoneInfo("UTC")) + timedelta(days=1)
-    users = list(
-        await ctx.db.scalars(
-            select(AiUsageEvent.user_id).distinct().where(AiUsageEvent.created_at < margin)
-        )
-    )
-    await ctx.db.rollback()
+    users = await ctx.run(_users_with_old_rows, margin)
     for user_id in users:
         await run_as_system(ctx.state, user_id, _clear)

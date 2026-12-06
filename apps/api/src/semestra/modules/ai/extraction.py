@@ -552,7 +552,7 @@ async def extract[T: BaseModel](
     images = list(images or [])
     if not texts and not images:
         raise AppError("common.validation", 422, errors=[{"loc": ["texts"], "code": "missing"}])
-    resolved = await resolve_provider(ctx, purpose)
+    resolved = await ctx.run(resolve_provider, purpose)
     ep = resolved.endpoint
     window = catalog.context_window(resolved.model, ep.kind, ep.base_url)
     groups = [tuple(group) for group in parts] if parts else [None]

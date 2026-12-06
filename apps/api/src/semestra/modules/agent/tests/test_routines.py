@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.jobs import run_periodic
 from semestra.modules.agent.routines import scheduling
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, allows, next_run
@@ -148,7 +148,7 @@ async def test_at_the_monthly_ai_limit_runs_are_skipped_and_run_now_refused(
 ):  # fmt: skip
     from semestra.modules.ai import usage_limit
 
-    async def stops(ctx: Ctx, purpose: str) -> bool:
+    def stops(ctx: SyncCtx, purpose: str) -> bool:
         return True
 
     monkeypatch.setattr(usage_limit, "stops", stops)

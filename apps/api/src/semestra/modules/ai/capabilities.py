@@ -1,7 +1,7 @@
 """AI provider capabilities (M06 §6). All HTTP only: keys are never managed by agents or MCP."""
 
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.modules.ai import service
 from semestra.modules.ai.schemas import (
     AiStatusGet,
@@ -37,8 +37,8 @@ TAGS = ("ai",)
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def provider_list(ctx: Ctx, inp: NoInput) -> ProviderList:
-    return ProviderList(items=await service.list_providers(ctx))
+def provider_list(ctx: SyncCtx, inp: NoInput) -> ProviderList:
+    return ProviderList(items=service.list_providers(ctx))
 
 
 @capability(
@@ -77,8 +77,8 @@ async def provider_update(ctx: Ctx, inp: ProviderUpdateInput) -> Provider:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def provider_delete(ctx: Ctx, inp: ProviderRef) -> ProviderDeleted:
-    return await service.delete_provider(ctx, inp.id)
+def provider_delete(ctx: SyncCtx, inp: ProviderRef) -> ProviderDeleted:
+    return service.delete_provider(ctx, inp.id)
 
 
 @capability(
@@ -116,8 +116,8 @@ async def provider_models(ctx: Ctx, inp: ProviderRef) -> ModelList:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def assignment_get(ctx: Ctx, inp: NoInput) -> AssignmentList:
-    return await service.list_assignments(ctx)
+def assignment_get(ctx: SyncCtx, inp: NoInput) -> AssignmentList:
+    return service.list_assignments(ctx)
 
 
 @capability(
@@ -142,8 +142,8 @@ async def assignment_update(ctx: Ctx, inp: AssignmentUpdateInput) -> AssignmentL
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def assignment_update_params(ctx: Ctx, inp: AssignmentParamsInput) -> AssignmentList:
-    return await service.update_assignment_params(ctx, inp)
+def assignment_update_params(ctx: SyncCtx, inp: AssignmentParamsInput) -> AssignmentList:
+    return service.update_assignment_params(ctx, inp)
 
 
 @capability(
@@ -169,8 +169,8 @@ or null when the model is already here. Not for agents.""",
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def local_model_download(ctx: Ctx, inp: LocalModelDownloadInput) -> LocalModelDownload:
-    return await service.download_local_model(ctx, inp)
+def local_model_download(ctx: SyncCtx, inp: LocalModelDownloadInput) -> LocalModelDownload:
+    return service.download_local_model(ctx, inp)
 
 
 @capability(
@@ -196,5 +196,5 @@ async def local_model_delete(ctx: Ctx, inp: LocalModelDeleteInput) -> LocalModel
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def usage_summary(ctx: Ctx, inp: UsageInput) -> UsageSummary:
-    return await service.usage_summary(ctx, inp)
+def usage_summary(ctx: SyncCtx, inp: UsageInput) -> UsageSummary:
+    return service.usage_summary(ctx, inp)

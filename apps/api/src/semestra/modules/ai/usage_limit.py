@@ -20,9 +20,10 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from semestra.core.config import Settings
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.ai import catalog, local_embedding, local_ocr
 from semestra.modules.ai.llm import Purpose
@@ -63,19 +64,19 @@ def _month(now: datetime, zone: ZoneInfo) -> _Month:
     return _Month(first.astimezone(UTC), following.astimezone(UTC), following.date())
 
 
-async def _limit(ctx: Ctx) -> float | None:
-    values = await ctx.run(settings_service.get_values, NAMESPACE, "account", None)
+def _limit(ctx: SyncCtx) -> float | None:
+    values = settings_service.get_values(ctx, NAMESPACE, "account", None)
     return UsageSettings.model_validate(values.values).monthly_limit_usd
 
 
-async def _zone(ctx: Ctx) -> ZoneInfo:
+def _zone(ctx: SyncCtx) -> ZoneInfo:
     from semestra.modules.academics.zone import home_zone
 
-    return await ctx.run(home_zone)
+    return home_zone(ctx)
 
 
-async def _spent(db: AsyncSession, user_id: str, month: _Month) -> float:
-    total = await db.scalar(
+def _spent(db: Session, user_id: str, month: _Month) -> float:
+    total = db.scalar(
         select(func.sum(AiUsageEvent.cost_usd_estimate)).where(
             AiUsageEvent.user_id == user_id,
             AiUsageEvent.instance.is_(False),
@@ -86,13 +87,13 @@ async def _spent(db: AsyncSession, user_id: str, month: _Month) -> float:
     return round(float(total or 0.0), 6)
 
 
-async def state(ctx: Ctx) -> UsageLimit:
+def state(ctx: SyncCtx) -> UsageLimit:
     """This month's limit, estimated cost so far, whether paid calls are stopped, and the day
     they run again."""
     assert ctx.user_id is not None
-    month = _month(ctx.now, await _zone(ctx))
-    limit = await _limit(ctx)
-    spent = await _spent(ctx.db, ctx.user_id, month)
+    month = _month(ctx.now, _zone(ctx))
+    limit = _limit(ctx)
+    spent = _spent(ctx.db, ctx.user_id, month)
     return UsageLimit(
         monthly_limit_usd=limit,
         spent_usd=spent,
@@ -101,14 +102,14 @@ async def state(ctx: Ctx) -> UsageLimit:
     )
 
 
-async def paused(ctx: Ctx) -> bool:
+def paused(ctx: SyncCtx) -> bool:
     """Whether this month's cost has reached the user's limit, so paid calls stop."""
-    if ctx.user_id is None or (limit := await _limit(ctx)) is None:
+    if ctx.user_id is None or (limit := _limit(ctx)) is None:
         return False
-    return await _spent(ctx.db, ctx.user_id, _month(ctx.now, await _zone(ctx))) >= limit
+    return _spent(ctx.db, ctx.user_id, _month(ctx.now, _zone(ctx))) >= limit
 
 
-def counted(ctx: Ctx, resolved: Resolved) -> bool:
+def counted(ctx: Ctx | SyncCtx, resolved: Resolved) -> bool:
     """Whether calls to `resolved` stop at the limit: one of the user's own providers with a model
     not known to be free."""
     endpoint = resolved.endpoint
@@ -117,19 +118,19 @@ def counted(ctx: Ctx, resolved: Resolved) -> bool:
     )
 
 
-async def check(ctx: Ctx, resolved: Resolved) -> None:
+def check(ctx: SyncCtx, resolved: Resolved) -> None:
     """Raises `ai.usage_limit_reached` when this month's cost has reached the user's limit and the
     call would go to a model that stops at it (`counted`). Every such call is checked."""
-    if counted(ctx, resolved) and await paused(ctx):
+    if counted(ctx, resolved) and paused(ctx):
         raise AppError("ai.usage_limit_reached", 429)
 
 
-async def stops(ctx: Ctx, purpose: Purpose) -> bool:
+def stops(ctx: SyncCtx, purpose: Purpose) -> bool:
     """Whether calls for `purpose` stop now at the limit (`check` would raise for them)."""
-    return limited(ctx, await load_config(ctx), purpose) and await paused(ctx)
+    return limited(ctx, load_config(ctx), purpose) and paused(ctx)
 
 
-def limited(ctx: Ctx, config: AiConfig, purpose: Purpose) -> bool:
+def limited(ctx: Ctx | SyncCtx, config: AiConfig, purpose: Purpose) -> bool:
     """Whether calls for `purpose` go to a model that stops at the limit (`counted`). A model this
     server runs itself (local OCR or embedding, when chosen) never does."""
     if local_choice(ctx.settings, config, purpose) is not None:
@@ -150,8 +151,9 @@ def local_choice(settings: Settings, config: AiConfig, purpose: Purpose) -> str 
 async def crossed(ctx: Ctx, db: AsyncSession, cost: float, at: datetime) -> bool:
     """Whether a call that cost `cost` at `at`, just written in `db` (which holds the write lock,
     so the sum counts every call saved before it and none after), took the month to the limit."""
-    limit = await _limit(ctx)
+    limit = await ctx.run(_limit)
     if limit is None or ctx.user_id is None:
         return False
-    spent = await _spent(db, ctx.user_id, _month(at, await _zone(ctx)))
+    month = _month(at, await ctx.run(_zone))
+    spent = await db.run_sync(_spent, ctx.user_id, month)
     return spent - cost < limit <= spent

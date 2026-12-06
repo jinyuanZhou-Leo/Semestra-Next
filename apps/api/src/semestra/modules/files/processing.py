@@ -302,7 +302,7 @@ async def reread_outdated(ctx: Ctx) -> Retried:
     files" line shows them); a course material is fetched from its source again as with
     `files.item.reprocess`."""
     # Without an engine the pages that need OCR could not be read, so nothing would improve.
-    config = await ai.load_config(ctx)
+    config = await ctx.run(ai.load_config)
     local = ai.local_ocr.choice(ctx.settings, config)
     if local is None and ai.resolve(ctx.settings, config, "ocr", with_key=False) is None:
         raise AppError("files.ocr_unavailable", 409)

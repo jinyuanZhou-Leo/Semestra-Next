@@ -238,7 +238,7 @@ async def test_status_assignments_and_delete(ai: Ai, mock: respx.MockRouter, app
     assert status["chat"]["provider_id"] == anthropic["id"]
     assert not status["embedding"]["available"]
     async with ai.ctx() as ctx:
-        resolved = resolve(ctx.settings, await load_config(ctx), "chat")
+        resolved = resolve(ctx.settings, await ctx.run(load_config), "chat")
     assert resolved is not None
     assert (resolved.source, resolved.params.temperature) == ("default", 0.2)
 

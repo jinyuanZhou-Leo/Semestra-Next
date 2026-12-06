@@ -19,6 +19,7 @@ USERS: dict[str, int] = {
     # A session without a ctx (rate limits before sign-in, test login, an agent step's own
     # session): becomes a plain synchronous session at the engine swap.
     "modules/agent/runtime.py": 1,
+    "modules/ai/usage_limit.py": 1,  # the usage write's own session
     "modules/auth/oauth/provider.py": 1,
     "modules/auth/oauth/routes.py": 1,
     "testing.py": 2,

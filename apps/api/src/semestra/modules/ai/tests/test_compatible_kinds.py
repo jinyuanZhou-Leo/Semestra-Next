@@ -396,7 +396,7 @@ async def test_a_transcription_does_not_think_and_a_cut_off_one_fails(
 
     route = mock.post(f"{ANTHROPIC_COMPAT}/v1/messages").mock(return_value=reply("end_turn"))
     async with ai.ctx() as ctx:
-        resolved = await m06.resolve_provider(ctx, "ocr")
+        resolved = await ctx.run(m06.resolve_provider, "ocr")
         done = await m06.complete_with(ctx, resolved, page, source_module="files", transcribe=True)
         assert done.text == "Lecture 3"
         assert json.loads(route.calls.last.request.content)["thinking"] == {"type": "disabled"}

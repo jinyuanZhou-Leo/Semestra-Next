@@ -418,7 +418,7 @@ async def _ocr(
     if not needed or kind not in ("pdf", "image"):
         await _skip_ocr(ctx)
         return None, 0, done
-    config = await ai.load_config(ctx)
+    config = await ctx.run(ai.load_config)
     local = ai.local_ocr.choice(ctx.settings, config)
 
     if local is None and ai.resolve(ctx.settings, config, "ocr", with_key=False) is None:
@@ -434,7 +434,7 @@ async def _ocr(
             return None, len(needed), done
     else:
         await ctx.skip_stage("ocr_model")
-    resolved = None if local is not None else await ai.resolve_provider(ctx, "ocr")
+    resolved = None if local is not None else await ctx.run(ai.resolve_provider, "ocr")
     if resolved is not None:
         engine = f"{resolved.endpoint.kind}:{resolved.model}"
     else:
@@ -608,7 +608,7 @@ async def _embed(ctx: JobCtx, work: _Work, chunks: Sequence[FilesChunk]) -> tupl
     store = get_vector_store()
     if not chunks or not await ai.available(ctx, "embedding"):
         # A local model still to download: fetched in its own job, which then adds the vectors.
-        await ai.local_jobs.prepare_embedding(ctx)
+        await ctx.run(ai.local_jobs.prepare_embedding)
         await ctx.skip_stage("embedding")
         return None
     async with ctx.state.session_factory() as db:
@@ -779,7 +779,7 @@ async def reindex_vectors(ctx: JobCtx, *, retry: bool = False) -> int:
             select(FilesChunk.id).where(FilesChunk.user_id == ctx.user_id).limit(1)
         )
         if has_text is not None:
-            await ai.local_jobs.prepare_embedding(ctx)
+            await ctx.run(ai.local_jobs.prepare_embedding)
         await ctx.skip_stage("embedding")
         return 0
     async with ctx.state.session_factory() as db:
