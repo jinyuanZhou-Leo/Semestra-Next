@@ -42,6 +42,7 @@ from pydantic_ai.messages import (
     ThinkingPartDelta,
     ToolAvailabilityDeltaPart,
     ToolCallPart,
+    UserPromptPart,
 )
 from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.native_tools import SUPPORTED_NATIVE_TOOLS
@@ -74,7 +75,7 @@ from semestra.modules.agent import (
     view,
 )
 from semestra.modules.agent.compaction import compact, compact_in_turn, compact_now
-from semestra.modules.agent.context import STATIC_PROMPT, WorkContext, sent_note, work_context
+from semestra.modules.agent.context import STATIC_PROMPT, WorkContext, work_context
 from semestra.modules.agent.decisions import close_calls, edited
 from semestra.modules.agent.display import make_preview
 from semestra.modules.agent.models import (
@@ -531,7 +532,7 @@ async def _messages(
     attachments: Sequence[AgentAttachment],
     rows: Sequence[AgentMessage],
     model: ChatLike,
-    tz: Any,
+    work: WorkContext,
     marks: Rows,
 ) -> list[ModelMessage]:
     atts = {a.id: a for a in attachments}
@@ -542,7 +543,7 @@ async def _messages(
                 ctx,
                 row,
                 attachments=atts,
-                stamp=lambda at: sent_note(at, tz),
+                stamp=work.sent_note,
                 vision=model.vision,
             )
         else:
@@ -553,6 +554,10 @@ async def _messages(
             marks.mark(msg, row.id, typed=history.is_typed(row))
         if msg is not None:
             out.append(msg)
+    # Last, so the stored history before it stays the same prefix; never stored itself.
+    sent = [r.created_at for r in rows if r.role == "user"]
+    if rows and (note := work.now_note(sent[-1] if sent else None, ctx.now)):
+        out.append(ModelRequest(parts=[UserPromptPart(note)]))
     return out
 
 
@@ -590,7 +595,7 @@ async def _prepare(
     rows, stored_props, work, atts = await ctx.run(_history_rows, session, proposals=True)
     props = history.open_proposals(rows, stored_props or [])
     marks = Rows()
-    messages = await _messages(ctx, atts, rows, model, work.timezone, marks)
+    messages = await _messages(ctx, atts, rows, model, work, marks)
     resume: DeferredToolResults | None = None
     changed: dict[str, dict[str, Any]] = {}
     calls = history.open_calls(messages)
@@ -761,7 +766,7 @@ async def compact_session(
         async with state.agent.chat_model(ctx, session_id) as model:
             rows, _, work, atts = await ctx.run(_history_rows, session, proposals=False)
             marks = Rows()
-            messages = await _messages(ctx, atts, rows, model, work.timezone, marks)
+            messages = await _messages(ctx, atts, rows, model, work, marks)
             memo = dict(session.state or {})
             await ctx.commit()  # no transaction open during the call
             done = await compact_now(

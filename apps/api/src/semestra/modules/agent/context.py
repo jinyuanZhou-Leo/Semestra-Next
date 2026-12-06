@@ -4,19 +4,23 @@
    no variables at all.
 2. Tool definitions (core tools and `search_tools`/`load_capability`/`read_tool_result` in a fixed
    order; tools found later are only appended, see `tools.toolset` and `loop._tool_order`).
-3. `work_context`: the user's name, where the assistant works (Program or term), today's date
-   and current term (with its dates and breaks), the reply language. Stable for a whole day unless
-   the user renames themselves, edits the term or switches the scope.
-4. The history. Each user message carries a `[Sent …]` note made from its own stored time, so
-   earlier messages never change (nothing is persisted; see `history.user_request`).
+3. `work_context`: the user's name, where the assistant works (Program or term), the time zone,
+   the current term (with its dates and breaks), the reply language. Stable until the user renames
+   themselves, edits the term, switches the scope or a new term starts.
+4. The history. Each user message carries a `[Sent …]` note made from its own stored time: the
+   day, the time and the teaching week, so earlier messages never change (nothing is persisted;
+   see `history.user_request`). A run on a later day than the latest message (a card approved the
+   next morning) ends the request with a `[Now …]` note, also not stored.
 
-The time of day never appears in 1-3: a minute-precise "now" there would invalidate the whole
-cached prefix every minute.
+Neither the date nor the time of day appears in 1-3: a "today" there would invalidate the whole
+cached conversation at midnight, and a minute-precise "now" every minute. The latest message's
+note says when "now" is.
 """
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, tzinfo
+from datetime import date, datetime, tzinfo
 from pathlib import Path
 from string import Template
 from zoneinfo import ZoneInfo
@@ -77,9 +81,55 @@ def _quoted(name: str) -> str:
 
 
 @dataclass(frozen=True)
+class _TermWeeks:
+    start: date
+    end: date
+    weeks: tuple[rules.Week, ...]
+
+
+@dataclass(frozen=True)
 class WorkContext:
     text: str
     timezone: tzinfo
+    # The Program's terms and their weeks, for the notes on user messages.
+    terms: tuple[_TermWeeks, ...] = ()
+
+    def sent_note(self, at: datetime) -> str:
+        """The note on a user message: when it was written, in the Program's time zone, and the
+        teaching week of that day (or the break it fell in). Made from the message's own time,
+        so it reads the same in every later request."""
+        local = at.astimezone(self.timezone)
+        when = _week_note(self.terms, local.date())
+        return f"[Sent {local.strftime('%a %Y-%m-%d %H:%M')}{f', {when}' if when else ''}]"
+
+    def now_note(self, last_sent: datetime | None, now: datetime) -> str | None:
+        """The note at the end of a request when the run is on another day than the latest user
+        message (a card approved the next day, an old answer regenerated): what "today" is, so
+        relative dates are not read from that message's day. None on the same day, where the
+        message's own note already says it."""
+        today = now.astimezone(self.timezone)
+        if last_sent is not None and last_sent.astimezone(self.timezone).date() == today.date():
+            return None
+        when = _week_note(self.terms, today.date())
+        return f"[Now {today.strftime('%a %Y-%m-%d %H:%M')}{f', {when}' if when else ''}]"
+
+
+def _week_note(terms: Sequence[_TermWeeks], day: date) -> str | None:
+    term = next((t for t in terms if t.start <= day <= t.end), None)
+    week = rules.term_week_of(term.weeks, day) if term is not None else None
+    if isinstance(week, rules.BreakSpan):
+        return f"during {_quoted(week.name)}"
+    return f"teaching week {week}" if week is not None else None
+
+
+def _terms(ctx: SyncCtx, program: AcademicsProgram | None) -> tuple[_TermWeeks, ...]:
+    if program is None:
+        return ()
+    terms = sorted(academics.program_terms(ctx, program.id), key=rules.term_sort_key)
+    start = academics.week_start(ctx)
+    return tuple(
+        _TermWeeks(t.start_date, t.end_date, tuple(academics.term_weeks(t, start))) for t in terms
+    )
 
 
 def _program(ctx: SyncCtx, scope: ScopeRef | None) -> AcademicsProgram | None:
@@ -120,21 +170,13 @@ def _current_term(ctx: SyncCtx, program: AcademicsProgram | None) -> AcademicsTe
     return rules.current_term(academics.program_terms(ctx, program.id), today)
 
 
-def _term_line(ctx: SyncCtx, program: AcademicsProgram | None, term: AcademicsTerm | None) -> str:
+def _term_line(program: AcademicsProgram | None, term: AcademicsTerm | None) -> str:
+    """The current term; which teaching week it is is on each message's note."""
     if program is None:
         return "Current term: unknown."
     if term is None:
         return "The Program has no terms yet."
-    week = academics.term_week_of(ctx, term, academics.program_today(ctx, program))
-    if isinstance(week, rules.BreakSpan):
-        when = f"during {week.name}"
-    elif week is None:
-        when = "outside its dates"
-    else:
-        when = f"teaching week {week}"
-    return (
-        f"Current term: {_quoted(term.name)} (term_id {term.id}, {_dates(term)}), today is {when}."
-    )
+    return f"Current term: {_quoted(term.name)} (term_id {term.id}, {_dates(term)})."
 
 
 def _dates(term: AcademicsTerm) -> str:
@@ -150,11 +192,10 @@ def _dates(term: AcademicsTerm) -> str:
 
 
 def work_context(ctx: SyncCtx, scope: ScopeRef | None) -> WorkContext:
-    """Part 3 of the prompt: changes only with the name, the scope, the day or the interface
+    """Part 3 of the prompt: changes only with the name, the scope, the term or the interface
     language."""
     program = _program(ctx, scope)
     tz = ZoneInfo(program.timezone) if program is not None else ZoneInfo("UTC")
-    today = ctx.now.astimezone(tz)
     name = ctx.user.display_name.strip() if ctx.user is not None else ""
     current = _current_term(ctx, program)
     text = "\n".join(
@@ -162,14 +203,9 @@ def work_context(ctx: SyncCtx, scope: ScopeRef | None) -> WorkContext:
             "# Context (read when this step started)",
             *([f"- The user's name: {_quoted(name)}."] if name else []),
             f"- You work in: {_scope_line(ctx, program, scope, current)}",
-            f"- Today: {today.strftime('%A %Y-%m-%d')} ({tz}).",
-            f"- {_term_line(ctx, program, current)}",
+            f"- Time zone: {tz}. Today's date and teaching week are on the latest note.",
+            f"- {_term_line(program, current)}",
             f"- Answer in the user's interface language: {_LANGUAGES.get(ctx.locale, 'English')}.",
         ]
     )
-    return WorkContext(text, tz)
-
-
-def sent_note(at: datetime, tz: tzinfo) -> str:
-    """The note on a user message: when it was written, in the Program's time zone."""
-    return f"[Sent {at.astimezone(tz).strftime('%a %Y-%m-%d %H:%M')}]"
+    return WorkContext(text, tz, _terms(ctx, program))
