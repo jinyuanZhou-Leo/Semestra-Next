@@ -2,7 +2,7 @@
 
 from semestra.core.agent_output import CHANGED
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import agent_hints
 from semestra.core.labels import owned_row
 from semestra.modules.academics.schemas import CourseRef, Deleted, ProgramRef
@@ -105,8 +105,8 @@ grading defaults (how year-long courses count, default categories, hidden GPA)."
         "hide_grades",
     ),
 )
-async def scale_get(ctx: Ctx, inp: ProgramRef) -> GradingScale:
-    return service.scale_out(await service.get_scale_row(ctx, inp.program_id))
+def scale_get(ctx: SyncCtx, inp: ProgramRef) -> GradingScale:
+    return service.scale_out(service.get_scale_row(ctx, inp.program_id))
 
 
 @capability(
@@ -120,8 +120,8 @@ table; the ranges must not overlap and must reach from 0 to 100, with points of 
     tags=TAGS,
     agent_output_fields=("program_id", CHANGED),
 )
-async def scale_update(ctx: Ctx, inp: ScaleUpdateInput) -> GradingScale:
-    return await service.update_scale(ctx, inp)
+def scale_update(ctx: SyncCtx, inp: ScaleUpdateInput) -> GradingScale:
+    return service.update_scale(ctx, inp)
 
 
 @capability(
@@ -135,7 +135,7 @@ async def scale_update(ctx: Ctx, inp: ScaleUpdateInput) -> GradingScale:
     http=Http("GET", "/grading/scale-presets"),
     tags=TAGS,
 )
-async def scale_presets(ctx: Ctx, inp: NoInput) -> ScalePresets:
+def scale_presets(ctx: SyncCtx, inp: NoInput) -> ScalePresets:
     del ctx, inp
     return ScalePresets(items=service.list_presets())
 
@@ -166,8 +166,8 @@ grade, the forecast, or what the remaining assessments must average to reach a t
         *(f"summary.{f}" for f in _SUMMARY_FIELDS),
     ),
 )
-async def gradebook_get(ctx: Ctx, inp: CourseRef) -> Gradebook:
-    return await service.get_gradebook(ctx, inp.course_id)
+def gradebook_get(ctx: SyncCtx, inp: CourseRef) -> Gradebook:
+    return service.get_gradebook(ctx, inp.course_id)
 
 
 @capability(
@@ -185,8 +185,8 @@ the score of one assessment use grading.assessment.update.""",
     tags=TAGS,
     agent_output_fields=("course_id", CHANGED),
 )
-async def course_result_update(ctx: Ctx, inp: CourseResultUpdateInput) -> CourseResult:
-    return await service.update_result(ctx, inp)
+def course_result_update(ctx: SyncCtx, inp: CourseResultUpdateInput) -> CourseResult:
+    return service.update_result(ctx, inp)
 
 
 @capability(
@@ -198,8 +198,8 @@ async def course_result_update(ctx: Ctx, inp: CourseResultUpdateInput) -> Course
     tags=TAGS,
     agent_output_fields=("id", "key", "name"),
 )
-async def category_create(ctx: Ctx, inp: CategoryCreateInput) -> AssessmentCategory:
-    return await service.create_category(ctx, inp)
+def category_create(ctx: SyncCtx, inp: CategoryCreateInput) -> AssessmentCategory:
+    return service.create_category(ctx, inp)
 
 
 @capability(
@@ -212,8 +212,8 @@ async def category_create(ctx: Ctx, inp: CategoryCreateInput) -> AssessmentCateg
     tags=TAGS,
     agent_output_fields=("id", "name", CHANGED),
 )
-async def category_update(ctx: Ctx, inp: CategoryUpdateInput) -> AssessmentCategory:
-    return await service.update_category(ctx, inp)
+def category_update(ctx: SyncCtx, inp: CategoryUpdateInput) -> AssessmentCategory:
+    return service.update_category(ctx, inp)
 
 
 @capability(
@@ -225,8 +225,8 @@ async def category_update(ctx: Ctx, inp: CategoryUpdateInput) -> AssessmentCateg
     preview=service.preview_category_delete,
     tags=TAGS,
 )
-async def category_delete(ctx: Ctx, inp: CategoryRef) -> Deleted:
-    await service.delete_category(ctx, inp.category_id)
+def category_delete(ctx: SyncCtx, inp: CategoryRef) -> Deleted:
+    service.delete_category(ctx, inp.category_id)
     return Deleted()
 
 
@@ -239,10 +239,8 @@ async def category_delete(ctx: Ctx, inp: CategoryRef) -> Deleted:
     http=Http("PUT", "/courses/{course_id}/grading-category-order"),
     tags=TAGS,
 )
-async def category_reorder(ctx: Ctx, inp: CategoryOrderInput) -> CategoryList:
-    return CategoryList(
-        items=await service.reorder_categories(ctx, inp.course_id, inp.category_ids)
-    )
+def category_reorder(ctx: SyncCtx, inp: CategoryOrderInput) -> CategoryList:
+    return CategoryList(items=service.reorder_categories(ctx, inp.course_id, inp.category_ids))
 
 
 # --- assessments ----------------------------------------------------------------------------
@@ -265,8 +263,8 @@ assessment the user named in words ("Lab 3", "the midterm"), prefer grading.asse
         "status",
     ),
 )
-async def assessment_list(ctx: Ctx, inp: AssessmentListInput) -> AssessmentPage:
-    return await service.list_assessments(ctx, inp)
+def assessment_list(ctx: SyncCtx, inp: AssessmentListInput) -> AssessmentPage:
+    return service.list_assessments(ctx, inp)
 
 
 @capability(
@@ -282,8 +280,8 @@ user may call it something else ("Q2" for "Quiz 2").""",
     tags=TAGS,
     agent_core=True,
 )
-async def assessment_find(ctx: Ctx, inp: AssessmentFindInput) -> AssessmentCandidates:
-    return await service.find_assessments(ctx, inp)
+def assessment_find(ctx: SyncCtx, inp: AssessmentFindInput) -> AssessmentCandidates:
+    return service.find_assessments(ctx, inp)
 
 
 @capability(
@@ -297,8 +295,8 @@ assessment; use grading.assessment.update.""",
     http=Http("POST", "/courses/{course_id}/assessments"),
     tags=TAGS,
 )
-async def assessment_create(ctx: Ctx, inp: AssessmentCreateInput) -> Assessment:
-    result = await service.create_assessments(ctx, inp.course_id, [inp], dedupe=False)
+def assessment_create(ctx: SyncCtx, inp: AssessmentCreateInput) -> Assessment:
+    result = service.create_assessments(ctx, inp.course_id, [inp], dedupe=False)
     return result.created[0]
 
 
@@ -317,10 +315,10 @@ already has an assessment from the same source, so repeating an import creates n
     tags=TAGS,
     agent_output_fields=("created.id", "created.title", "skipped"),
 )
-async def assessment_create_many(
-    ctx: Ctx, inp: AssessmentCreateManyInput
+def assessment_create_many(
+    ctx: SyncCtx, inp: AssessmentCreateManyInput
 ) -> AssessmentCreateManyResult:
-    return await service.create_assessments(ctx, inp.course_id, inp.assessments, dedupe=True)
+    return service.create_assessments(ctx, inp.course_id, inp.assessments, dedupe=True)
 
 
 @capability(
@@ -336,8 +334,8 @@ change.""",
     preview=service.preview_assessment_update,
     agent_output_fields=("id", "title", "status", CHANGED),
 )
-async def assessment_update(ctx: Ctx, inp: AssessmentUpdateInput) -> Assessment:
-    return await service.update_assessment(ctx, inp)
+def assessment_update(ctx: SyncCtx, inp: AssessmentUpdateInput) -> Assessment:
+    return service.update_assessment(ctx, inp)
 
 
 @capability(
@@ -351,8 +349,8 @@ grading.assessment.find.""",
     expose=("http",),  # Sem and MCP use delete_many, with one id or more
     tags=TAGS,
 )
-async def assessment_delete(ctx: Ctx, inp: AssessmentRef) -> Deleted:
-    await service.delete_assessment(ctx, inp.assessment_id)
+def assessment_delete(ctx: SyncCtx, inp: AssessmentRef) -> Deleted:
+    service.delete_assessment(ctx, inp.assessment_id)
     return Deleted()
 
 
@@ -370,10 +368,10 @@ grading.assessment.update. All of them change, or none if one is not the course'
     preview=service.preview_assessments_update,
     agent_output_fields=("updated.id", "updated.title"),
 )
-async def assessment_update_many(
-    ctx: Ctx, inp: AssessmentUpdateManyInput
+def assessment_update_many(
+    ctx: SyncCtx, inp: AssessmentUpdateManyInput
 ) -> AssessmentUpdateManyResult:
-    return await service.update_assessments(ctx, inp)
+    return service.update_assessments(ctx, inp)
 
 
 @capability(
@@ -387,8 +385,8 @@ grading.assessment.find. All of them are deleted, or none if one is not the cour
     preview=service.preview_assessments_delete,
     tags=TAGS,
 )
-async def assessment_delete_many(ctx: Ctx, inp: AssessmentDeleteManyInput) -> Deleted:
-    await service.delete_assessments(ctx, inp)
+def assessment_delete_many(ctx: SyncCtx, inp: AssessmentDeleteManyInput) -> Deleted:
+    service.delete_assessments(ctx, inp)
     return Deleted()
 
 
@@ -402,8 +400,8 @@ left out.""",
     tags=TAGS,
     agent_output_fields=tuple(f"items.{f}" for f in ("course_id", *_ASSESSMENT_FIELDS)),
 )
-async def assessment_upcoming(ctx: Ctx, inp: UpcomingInput) -> UpcomingAssessments:
-    return await service.upcoming_assessments(ctx, inp)
+def assessment_upcoming(ctx: SyncCtx, inp: UpcomingInput) -> UpcomingAssessments:
+    return service.upcoming_assessments(ctx, inp)
 
 
 # --- what-if --------------------------------------------------------------------------------
@@ -420,8 +418,8 @@ real scores to simulate. Scores it could not use (already graded, not of this co
     tags=TAGS,
     agent_output_fields=_SUMMARY_FIELDS,
 )
-async def simulate_course(ctx: Ctx, inp: SimulateCourseInput) -> SimulatedGradebook:
-    return await service.simulate_course(ctx, inp)
+def simulate_course(ctx: SyncCtx, inp: SimulateCourseInput) -> SimulatedGradebook:
+    return service.simulate_course(ctx, inp)
 
 
 @capability(
@@ -434,8 +432,8 @@ weights do not add up.""",
     http=Http("POST", "/courses/{course_id}/gradebook:suggest"),
     tags=TAGS,
 )
-async def suggest_scores(ctx: Ctx, inp: SuggestInput) -> ScoreSuggestion:
-    return await service.suggest_scores(ctx, inp)
+def suggest_scores(ctx: SyncCtx, inp: SuggestInput) -> ScoreSuggestion:
+    return service.suggest_scores(ctx, inp)
 
 
 # --- summaries ------------------------------------------------------------------------------
@@ -451,8 +449,8 @@ courses" setting.""",
     http=Http("GET", "/terms/{term_id}/grade-summary"),
     tags=TAGS,
 )
-async def summary_term(ctx: Ctx, inp: TermSummaryInput) -> TermGrades:
-    return await service.term_grades(ctx, inp.term_id, inp.include_in_progress)
+def summary_term(ctx: SyncCtx, inp: TermSummaryInput) -> TermGrades:
+    return service.term_grades(ctx, inp.term_id, inp.include_in_progress)
 
 
 @capability(
@@ -466,8 +464,8 @@ saved.""",
     http=Http("POST", "/terms/{term_id}/grade-summary:simulate"),
     tags=TAGS,
 )
-async def simulate_term(ctx: Ctx, inp: TermSimulateInput) -> TermGradeSimulation:
-    return await service.simulate_term(ctx, inp)
+def simulate_term(ctx: SyncCtx, inp: TermSimulateInput) -> TermGradeSimulation:
+    return service.simulate_term(ctx, inp)
 
 
 @capability(
@@ -479,8 +477,8 @@ course counts once, a year-long one in the term the Program's setting names.""",
     http=Http("GET", "/programs/{program_id}/grade-summary"),
     tags=TAGS,
 )
-async def summary_program(ctx: Ctx, inp: ProgramSummaryInput) -> ProgramGrades:
-    return await service.program_grades(ctx, inp.program_id, inp.include_in_progress)
+def summary_program(ctx: SyncCtx, inp: ProgramSummaryInput) -> ProgramGrades:
+    return service.program_grades(ctx, inp.program_id, inp.include_in_progress)
 
 
 @capability(
@@ -491,5 +489,5 @@ async def summary_program(ctx: Ctx, inp: ProgramSummaryInput) -> ProgramGrades:
     http=Http("GET", "/programs/{program_id}/course-grades"),
     tags=TAGS,
 )
-async def course_summaries(ctx: Ctx, inp: ProgramSummaryInput) -> CourseGrades:
-    return await service.course_grades(ctx, inp.program_id, inp.include_in_progress)
+def course_summaries(ctx: SyncCtx, inp: ProgramSummaryInput) -> CourseGrades:
+    return service.course_grades(ctx, inp.program_id, inp.include_in_progress)

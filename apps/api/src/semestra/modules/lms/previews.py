@@ -186,7 +186,7 @@ async def preview_file_save(ctx: Ctx, inp: FileSaveInput) -> dict[str, Any]:
 
 async def _assessment(ctx: Ctx, assessment_id: str) -> tuple[str, str | None, str | None]:
     """The assessment's title and course, and the name of the assignment it follows."""
-    row = (await grading.find_assessment_rows(ctx, [assessment_id])).get(assessment_id)
+    row = (await ctx.run(grading.find_assessment_rows, [assessment_id])).get(assessment_id)
     if row is None:
         return assessment_id, None, None
     bound = None

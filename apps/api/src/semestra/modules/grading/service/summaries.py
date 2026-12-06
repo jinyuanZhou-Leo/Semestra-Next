@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.schemas import Course
 from semestra.modules.grading import engine, models
@@ -42,17 +42,17 @@ class _ProgramState:
         )
 
 
-async def _load_program(ctx: Ctx, program_id: str, term_id: str | None = None) -> _ProgramState:
+def _load_program(ctx: SyncCtx, program_id: str, term_id: str | None = None) -> _ProgramState:
     """The Program's courses with their results and assessments; with `term_id` only that term's
     courses, which is all a term's grades depend on (a year course's credits split by its own
     terms)."""
-    frame = await ctx.run(academics.load_frame, program_id)
+    frame = academics.load_frame(ctx, program_id)
     courses = frame.courses if term_id is None else frame.courses_in(term_id)
     ids = [c.id for c in courses]
     results: dict[str, models.GradingCourseResult] = {}
     if ids:
         rows = (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(models.GradingCourseResult).where(
                     models.GradingCourseResult.user_id == ctx.user_id,
                     models.GradingCourseResult.course_id.in_(ids),
@@ -60,8 +60,8 @@ async def _load_program(ctx: Ctx, program_id: str, term_id: str | None = None) -
             )
         ).all()
         results = {r.course_id: r for r in rows}
-    assessments = await assessment_rows(ctx, ids)
-    scale_row = await get_scale_row(ctx, program_id)
+    assessments = assessment_rows(ctx, ids)
+    scale_row = get_scale_row(ctx, program_id)
     return _ProgramState(
         frame=frame,
         scale_row=scale_row,
@@ -72,11 +72,11 @@ async def _load_program(ctx: Ctx, program_id: str, term_id: str | None = None) -
     )
 
 
-async def _counts_in_progress(ctx: Ctx, program_id: str, given: bool | None) -> bool:
+def _counts_in_progress(ctx: SyncCtx, program_id: str, given: bool | None) -> bool:
     """An explicit choice, or else the Program's "count unfinished courses" setting."""
     if given is not None:
         return given
-    resolved = await ctx.run(settings_service.get_values, "grading", "program", program_id)
+    resolved = settings_service.get_values(ctx, "grading", "program", program_id)
     return bool(resolved.values.get("count_in_progress", False))
 
 
@@ -122,10 +122,10 @@ def _course_grade_out(
     )
 
 
-async def term_grades(ctx: Ctx, term_id: str, include_in_progress: bool | None) -> TermGrades:
-    term = await ctx.run(academics.get_term_row, term_id)
-    state = await _load_program(ctx, term.program_id, term_id)
-    graded = _grade_all(state, await _counts_in_progress(ctx, term.program_id, include_in_progress))
+def term_grades(ctx: SyncCtx, term_id: str, include_in_progress: bool | None) -> TermGrades:
+    term = academics.get_term_row(ctx, term_id)
+    state = _load_program(ctx, term.program_id, term_id)
+    graded = _grade_all(state, _counts_in_progress(ctx, term.program_id, include_in_progress))
     rule = state.attribution
     aggregate = engine.term_aggregate(graded, term_id, rule)
     rows = [
@@ -148,12 +148,10 @@ async def term_grades(ctx: Ctx, term_id: str, include_in_progress: bool | None) 
     )
 
 
-async def simulate_term(ctx: Ctx, inp: TermSimulateInput) -> TermGradeSimulation:
-    term = await ctx.run(academics.get_term_row, inp.term_id)
-    state = await _load_program(ctx, term.program_id, inp.term_id)
-    graded = _grade_all(
-        state, await _counts_in_progress(ctx, term.program_id, inp.include_in_progress)
-    )
+def simulate_term(ctx: SyncCtx, inp: TermSimulateInput) -> TermGradeSimulation:
+    term = academics.get_term_row(ctx, inp.term_id)
+    state = _load_program(ctx, term.program_id, inp.term_id)
+    graded = _grade_all(state, _counts_in_progress(ctx, term.program_id, inp.include_in_progress))
     result = engine.simulate_term(
         graded, inp.term_id, state.attribution, state.scale, inp.scores, inp.target_gpa
     )
@@ -171,8 +169,8 @@ async def simulate_term(ctx: Ctx, inp: TermSimulateInput) -> TermGradeSimulation
     )
 
 
-async def program_grades(ctx: Ctx, program_id: str, include_in_progress: bool) -> ProgramGrades:
-    state = await _load_program(ctx, program_id)
+def program_grades(ctx: SyncCtx, program_id: str, include_in_progress: bool) -> ProgramGrades:
+    state = _load_program(ctx, program_id)
     graded = _grade_all(state, include_in_progress)
     aggregate = engine.program_aggregate(graded)
     series = engine.program_series(graded, [t.id for t in state.frame.terms], state.attribution)
@@ -205,8 +203,8 @@ async def program_grades(ctx: Ctx, program_id: str, include_in_progress: bool) -
     )
 
 
-async def course_grades(ctx: Ctx, program_id: str, include_in_progress: bool) -> CourseGrades:
-    state = await _load_program(ctx, program_id)
+def course_grades(ctx: SyncCtx, program_id: str, include_in_progress: bool) -> CourseGrades:
+    state = _load_program(ctx, program_id)
     graded = _grade_all(state, include_in_progress)
     by_course = {c.id: c for c in state.courses}
     return CourseGrades(

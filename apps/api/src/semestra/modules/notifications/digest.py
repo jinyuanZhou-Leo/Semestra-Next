@@ -61,8 +61,8 @@ async def message(
 
     done = {k for k, v in (await lms_assignment.hand_in(ctx, program.id)).items() if v == "done"}
     rows = [r for r in rows if r.id not in done and r.assessment_id not in done]
-    categories = await grading.category_keys(
-        ctx, [r.assessment_id for r in rows if r.assessment_id is not None]
+    categories = await ctx.run(
+        grading.category_keys, [r.assessment_id for r in rows if r.assessment_id is not None]
     )
     # Classes and events still to come today; an LMS event that starts with a class or to-do of
     # its course is that class or to-do (`sources.once`).

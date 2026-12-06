@@ -389,13 +389,13 @@ async def _group_categories(
 ) -> Callable[[str, str], str | None]:
     """Which course category each assignment group goes into (`build.match_category`): where
     its assignments imported before are now, else by its name or what its assignments are."""
-    categories = await grading.course_categories(ctx, program_id, course_id)
+    categories = await ctx.run(grading.course_categories, program_id, course_id)
     members: dict[str, list[dict[str, Any]]] = {}
     for a in data:
         if a.get("group_name"):
             members.setdefault(str(a.get("group_id") or a["group_name"]), []).append(a)
-    earlier = await grading.category_keys(
-        ctx, [t["id"] for t in done.values() if t["kind"] == "assessment"]
+    earlier = await ctx.run(
+        grading.category_keys, [t["id"] for t in done.values() if t["kind"] == "assessment"]
     )
 
     def category_of(group_key: str, name: str) -> str | None:
@@ -480,7 +480,7 @@ def platform_score(a: dict[str, Any]) -> dict[str, float] | None:
 
 
 async def _assessment(ctx: Ctx, assessment_id: str) -> GradingAssessment:
-    row = (await grading.find_assessment_rows(ctx, [assessment_id])).get(assessment_id)
+    row = (await ctx.run(grading.find_assessment_rows, [assessment_id])).get(assessment_id)
     if row is None:
         raise not_found("assessment", assessment_id)
     return row
@@ -521,7 +521,7 @@ async def bind_assignment(ctx: Ctx, inp: AssignmentBindInput) -> AssignmentBindi
         raise lms_error("lms.not_found")
     if inp.assignment_id in await reads.imported_targets(ctx, link.id):
         raise lms_error("lms.assignment_already_imported", title=a["name"])
-    await grading.set_source(ctx, row.id, ("lms", source_ref(row.course_id, inp.assignment_id)))
+    await ctx.run(grading.set_source, row.id, ("lms", source_ref(row.course_id, inp.assignment_id)))
     snap = bound_snapshot(snapshot(a, weights_of(data).get(inp.assignment_id)))
     await assignment_refs.enter(
         ctx,
@@ -552,7 +552,7 @@ async def unbind_assignment(ctx: Ctx, inp: AssessmentRef) -> AssignmentBinding:
             ctx, ref, "detach", link=link, external_id=ref.external_id, hold=True
         )
     # Also when the course was unlinked meanwhile (its import records went with the link).
-    await grading.set_source(ctx, row.id, None)
+    await ctx.run(grading.set_source, row.id, None)
     await ctx.db.flush()
     events.publish(ctx, "lms.course.imports_recorded", {"course_id": row.course_id})
     return AssignmentBinding(assessment_id=row.id, course_id=row.course_id, assignment_id=None)

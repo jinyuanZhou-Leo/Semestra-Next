@@ -119,7 +119,7 @@ async def build_context(ctx: Ctx, row: ImportsSession) -> build.BuildContext:
             for course_id, titles in (await _existing_assessments(ctx, ids)).items()
         },
         categories={
-            course_id or "": await grading.course_categories(ctx, row.program_id, course_id)
+            course_id or "": await ctx.run(grading.course_categories, row.program_id, course_id)
             for course_id in [None, *ids]
         },
         source_kind=row.source_kind,
@@ -170,7 +170,7 @@ async def _validation_context(
         target_kind=target.kind,
         target_term_id=target.term_id,
         existing_assessments=await _existing_assessments(ctx, course_ids),
-        existing_weights=await grading.counted_weights(ctx, course_ids),
+        existing_weights=await ctx.run(grading.counted_weights, course_ids),
         course_term_counts={c: len(t) for c, t in course_terms.items()},
         target_term=term,
         course_terms=course_terms,
