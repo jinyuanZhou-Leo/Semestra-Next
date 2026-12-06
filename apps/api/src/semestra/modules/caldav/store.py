@@ -17,7 +17,9 @@ A write answers without an ETag, so the device reads the task back and shows wha
 import hashlib
 import json
 import re
-from collections.abc import Sequence
+import threading
+from collections import OrderedDict
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 from functools import cached_property
@@ -70,12 +72,37 @@ class Collection:
     term_id: str | None = None
 
 
-# ETag of the text a set of `vtodo.render` inputs makes, by a digest of those inputs. `render` is
-# pure and this process's code does not change, so the text is made once per change of a task,
-# not on every listing; a new release starts a new process with this empty, and ETags stay the
-# same unless the release writes the text differently. Bounded: the oldest entries go first.
-_ETAGS: dict[str, str] = {}
-_ETAGS_KEPT = 50_000
+class _Etags:
+    """ETag of the text a set of `vtodo.render` inputs makes, by a digest of those inputs.
+    `render` is pure and this process's code does not change, so the text is made once per
+    change of a task, not on every listing (about 0.6 ms a task: 300 ms for a 500-task list on
+    every poll, against about 30 µs for the digest); a new release starts a new process with this
+    empty, and ETags stay the same unless the release writes the text differently. Bounded, least
+    recently used first out; keeps only digests, not the inputs. Shared by the database threads
+    that serve CalDAV requests at the same time, so every read and write holds the lock (M00
+    §3.4); the text is made outside it."""
+
+    def __init__(self, kept: int = 50_000) -> None:
+        self._kept = kept
+        self._lock = threading.Lock()
+        self._tags: OrderedDict[str, str] = OrderedDict()
+
+    def get(self, key: str, make: Callable[[], str]) -> str:
+        with self._lock:
+            found = self._tags.get(key)
+            if found is not None:
+                self._tags.move_to_end(key)
+                return found
+        found = make()
+        with self._lock:
+            self._tags[key] = found
+            self._tags.move_to_end(key)
+            while len(self._tags) > self._kept:
+                self._tags.popitem(last=False)
+        return found
+
+
+_ETAGS = _Etags()
 
 
 @dataclass(frozen=True)
@@ -115,13 +142,7 @@ class Item:
         # Exactly the arguments of `vtodo.render`: the same inputs, the same text.
         inputs = [asdict(self.state), self.uid, self.kept, self.zone.key]
         key = hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).hexdigest()
-        found = _ETAGS.get(key)
-        if found is None:
-            found = f'"{hashlib.sha256(self.body).hexdigest()[:32]}"'
-            if len(_ETAGS) >= _ETAGS_KEPT:
-                del _ETAGS[next(iter(_ETAGS))]
-            _ETAGS[key] = found
-        return found
+        return _ETAGS.get(key, lambda: f'"{hashlib.sha256(self.body).hexdigest()[:32]}"')
 
 
 def ctag(collection: Collection, items: list[Item]) -> str:
