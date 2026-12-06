@@ -326,6 +326,32 @@ async def test_worker_runs_jobs_in_the_background(
         await runner.stop()
 
 
+async def test_stopping_while_a_job_ends_stops_its_worker(
+    app: FastAPI, make_user: MakeUser, monkeypatch: pytest.MonkeyPatch
+):
+    """The heartbeat can be in the middle of writing the lease when its job ends; the worker
+    waits for it, and a stop that comes during that wait still stops the worker."""
+    writing, written = asyncio.Event(), asyncio.Event()
+
+    async def heartbeat(self: JobRunner, job_id: str) -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            writing.set()
+            await written.wait()
+
+    monkeypatch.setattr(JobRunner, "_heartbeat", heartbeat)
+    user = await make_user()
+    runner: JobRunner = app.state.jobs
+    runner.start()
+    await start(app, user.id, "test.ok")
+    await asyncio.wait_for(writing.wait(), 5)
+    stopping = asyncio.create_task(runner.stop())
+    await asyncio.sleep(0)
+    written.set()
+    await asyncio.wait_for(stopping, 5)
+
+
 class FakeSleep:
     """Stands in for an idle worker's sleep: a sleep shorter than `IDLE_SECONDS` moves the frozen
     clock on by its length and returns (a worker reads the clock just before it sleeps, so
