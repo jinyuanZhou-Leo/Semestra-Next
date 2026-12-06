@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, func, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.events import events
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.schemas import Course
@@ -50,8 +50,7 @@ _DAY = timedelta(days=1)
 async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, this_round: SyncRound) -> StageResult:
     if "calendar" not in b.provider.features:
         this_round.unsupported(AREA)
-        await hold(ctx, link)
-        await this_round.save(ctx, link)
+        await ctx.run(_unsupported, link, this_round)
         return StageResult()
     ext = link.external_course_id
     read = await this_round.area(
@@ -65,12 +64,27 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, this_round: SyncRound) 
         truncated=lambda got: got[1],
     )
     found = read[0] if read is not None else []
-    await hold(ctx, link)
+    return await ctx.run(_apply, link, b, this_round, found)
+
+
+def _unsupported(ctx: SyncCtx, link: LmsCourseLink, this_round: SyncRound) -> None:
+    hold(ctx, link)
+    this_round.save(ctx, link)
+
+
+def _apply(
+    ctx: SyncCtx,
+    link: LmsCourseLink,
+    b: Bound,
+    this_round: SyncRound,
+    found: list[CalendarEvent],
+) -> StageResult:
+    """What the stage read, written under the write lock."""
+    ext = link.external_course_id
+    hold(ctx, link)
     rows = {
         r.external_id: r
-        for r in await ctx.db.scalars(
-            select(LmsCalendarEvent).where(LmsCalendarEvent.link_id == link.id)
-        )
+        for r in ctx.db.scalars(select(LmsCalendarEvent).where(LmsCalendarEvent.link_id == link.id))
     }
     result = StageResult()
     changed = False
@@ -79,7 +93,7 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, this_round: SyncRound) 
         if not e.external_id or e.external_course_id != ext or e.external_id in seen:
             continue
         seen.add(e.external_id)
-        async with one_item(ctx, link, result, KIND, e.external_id, e.title) as item:
+        with one_item(ctx, link, result, KIND, e.external_id, e.title) as item:
             wrote = _write(ctx, link, b, e, rows.get(e.external_id))
         changed |= item.ok and wrote
     # Gone from the platform: the one rule (表 3c). Events are only ever in this list and never
@@ -89,18 +103,18 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, this_round: SyncRound) 
         listed = external_id in seen
         if presence(listed=listed, areas=areas, now=ctx.now) != "gone":
             continue
-        async with one_item(ctx, link, result, KIND, external_id, row.title) as item:
-            await ctx.db.delete(row)
-            await ctx.db.flush()
+        with one_item(ctx, link, result, KIND, external_id, row.title) as item:
+            ctx.db.delete(row)
+            ctx.db.flush()
         changed |= item.ok
-    await this_round.save(ctx, link)
+    this_round.save(ctx, link)
     if changed:
         events.publish(ctx, "calendar.changed", {"program_id": link.program_id})
     return result
 
 
 def _write(
-    ctx: Ctx, link: LmsCourseLink, b: Bound, e: CalendarEvent, row: LmsCalendarEvent | None
+    ctx: SyncCtx, link: LmsCourseLink, b: Bound, e: CalendarEvent, row: LmsCalendarEvent | None
 ) -> bool:
     """Keeps one listed event as the platform has it; whether anything changed."""
     values = {
@@ -142,7 +156,7 @@ register_sync_stage("calendar", stage, order=50, parts=(AREA,), reads=_reads)
 
 
 def lms_events_version(
-    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
+    ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame
 ) -> list[Select[str]]:
     """The stored events of the Program's courses that sync. Not the links themselves: the sync
     writes its progress on them every round; what the source reads of them (which course,
@@ -159,18 +173,16 @@ def lms_events_version(
 
 
 @calendar_source(SOURCE, kinds=("event",), version=lms_events_version)
-async def lms_events(
-    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
-) -> list[Occurrence]:
+def lms_events(ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame) -> list[Occurrence]:
     links = {
         li.id: li
-        for li in await service.program_links(ctx, q.program_id)
+        for li in service.program_links(ctx, q.program_id)
         if li.sync_enabled and q.wants_course(li.course_id)
     }
     if not links:
         return []
     rows = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LmsCalendarEvent).where(
                 LmsCalendarEvent.link_id.in_(links),
                 LmsCalendarEvent.start_at < q.range_end + _DAY,

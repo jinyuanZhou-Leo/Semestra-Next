@@ -141,8 +141,8 @@ async def _source(ctx: Ctx, inp: ViewInput) -> tuple[str, bytes]:
         kind, file_id = refs.parse(inp.ref)
         if kind != "file":
             raise AppError("agent.view_unsupported", 422)
-        linked = await lms.require_link(ctx, inp.course_id)
-        in_course = await lms_files.course_item(ctx, linked[0], inp.ref)
+        linked = await ctx.run(lms.require_link, inp.course_id)
+        in_course = await ctx.run(lms_files.course_item, linked[0], inp.ref)
         if in_course is None:
             meta = await reads.file(ctx, inp.course_id, file_id, False, linked=linked)
             data = await lms_files.download(ctx, inp.course_id, file_id, meta=meta, linked=linked)

@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select, update
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourse
 from semestra.modules.files import sources
@@ -62,10 +62,10 @@ def _due(raw: str | None) -> datetime | None:
     return datetime.fromisoformat(raw) if raw else None
 
 
-async def status(ctx: Ctx, program_id: str) -> SyncStatus:
-    program = await ctx.run(academics.get_program_row, program_id)
-    binding = await service.binding_row(ctx, program_id)
-    cfg = await account(ctx)
+def status(ctx: SyncCtx, program_id: str) -> SyncStatus:
+    program = academics.get_program_row(ctx, program_id)
+    binding = service.binding_row(ctx, program_id)
+    cfg = account(ctx)
     empty = SyncStatus(
         program_id=program_id,
         provider=None,
@@ -90,24 +90,23 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
     )
     if binding is None:
         return empty
-    connection = await service.get_connection_row(ctx, binding.connection_id)
+    connection = service.get_connection_row(ctx, binding.connection_id)
     error = None
     if not connection.credentials_encrypted:
         error = "lms.credentials_missing"
     elif connection.status == "error":
         error = connection.last_error_code
-    links = await sync.syncable_links(ctx, program_id)
-    by_link = {li.id: li for li in await service.program_links(ctx, program_id)}
+    links = sync.syncable_links(ctx, program_id)
+    by_link = {li.id: li for li in service.program_links(ctx, program_id)}
     courses = {
-        c.id: c
-        for c in await ctx.run(academics.courses_by_id, [li.course_id for li in by_link.values()])
+        c.id: c for c in academics.courses_by_id(ctx, [li.course_id for li in by_link.values()])
     }
 
     def label(course_id: str) -> str:
         return _course_label(courses.get(course_id))
 
     refs = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LmsImportedRef).where(
                 LmsImportedRef.user_id == ctx.user_id,
                 LmsImportedRef.link_id.in_(list(by_link)),
@@ -118,13 +117,13 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
     refs = [r for r in refs if r.link_id not in paused]
     tz = ZoneInfo(program.timezone)
     imported = [r for r in refs if r.target_id is not None and r.removed_at is None]
-    local = await local_values(ctx, imported)
+    local = local_values(ctx, imported)
     pending: list[SyncItem] = []
     ignored: list[SyncItem] = []
     # New assignments (table 3e) come from the mirror, by mirror row id; so do the ignored ones
     # (they would be new otherwise).
     by_ext = {(r.link_id, r.external_id): r for r in refs}
-    for row in await _mirror(ctx, [i for i in by_link if i not in paused]):
+    for row in _mirror(ctx, [i for i in by_link if i not in paused]):
         assert row.link_id is not None
         ref = by_ext.get((row.link_id, row.external_id))
         if ref is not None and ref.target_id is not None:
@@ -185,7 +184,7 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
         key=lambda i: (order[i.kind], i.due_at or datetime.max.replace(tzinfo=ctx.now.tzinfo))
     )
     rows = (
-        await ctx.db.execute(
+        ctx.db.execute(
             select(LmsSyncChange, LmsImportedRef)
             .join(LmsImportedRef, LmsImportedRef.id == LmsSyncChange.ref_id)
             .where(
@@ -197,7 +196,7 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
             .limit(RECENT_MAX)
         )
     ).all()
-    can_toggle = await toggleable(ctx, [(change, ref) for change, ref in rows])
+    can_toggle = toggleable(ctx, [(change, ref) for change, ref in rows])
     # A field whose change was put back is offered there ("redo"), not again as different.
     put_back = {
         (ref.id, change.field)
@@ -245,15 +244,15 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
         for change, ref in rows
         if ref.target_id is not None
     ]
-    materials, removed, removed_count = await _materials(
+    materials, removed, removed_count = _materials(
         ctx, [li for li in by_link.values() if li.id not in paused], label
     )
-    unreadable, problems = await _not_updated(
+    unreadable, problems = _not_updated(
         ctx, [li for li in by_link.values() if li.id not in paused], {li.id for li in links}, label
     )
     synced = [li.synced_at for li in links]
-    busy = await sync.syncing_courses(ctx, [li.course_id for li in links])
-    round_ = await sync.sync_round(ctx, [li.course_id for li in links])
+    busy = sync.syncing_courses(ctx, [li.course_id for li in links])
+    round_ = sync.sync_round(ctx, [li.course_id for li in links])
     return empty.model_copy(
         update={
             "provider": connection.provider,
@@ -264,7 +263,7 @@ async def status(ctx: Ctx, program_id: str) -> SyncStatus:
             "syncing": bool(busy),
             "round": SyncRound(done=round_[0], total=round_[1]) if round_ else None,
             "pending": pending,
-            "announcements": await _announcements(ctx, program_id),
+            "announcements": _announcements(ctx, program_id),
             "ignored": ignored,
             "recent": recent,
             "different": different,
@@ -282,15 +281,15 @@ def _course_label(course: AcademicsCourse | None) -> str:
     return (course.alias or course.code or course.title) if course is not None else ""
 
 
-async def _announcements(ctx: Ctx, program_id: str) -> list[SyncAnnouncement]:
+def _announcements(ctx: SyncCtx, program_id: str) -> list[SyncAnnouncement]:
     """The imports of announcements' changes waiting for review (M09 §4.3): each stays until the
     user goes through it (or it is 30 days old, as any import, M08), also once its course no
     longer syncs (they change the user's own objects, not the platform's); unbinding the Program
     discards them."""
-    rows = await announcement_changes.waiting(ctx, program_id)
+    rows = announcement_changes.waiting(ctx, program_id)
     # Named by their course itself: one no longer linked is not among the links' courses.
     ids = [str(row.target.get("course_id") or "") for row in rows]
-    courses = {c.id: c for c in await ctx.run(academics.courses_by_id, ids)}
+    courses = {c.id: c for c in academics.courses_by_id(ctx, ids)}
     out: list[SyncAnnouncement] = []
     for row, course_id in zip(rows, ids, strict=True):
         meta = row.meta.get("announcement") or {}
@@ -331,8 +330,8 @@ class MaterialNews:
     item: FilesItem | None
 
 
-async def material_changes(
-    ctx: Ctx, links: Sequence[LmsCourseLink], since: datetime, limit: int | None = None
+def material_changes(
+    ctx: SyncCtx, links: Sequence[LmsCourseLink], since: datetime, limit: int | None = None
 ) -> list[MaterialNews]:
     """The materials of these linked courses the sync changed since then, newest first: the
     sync panel's recent updates and the assistant's activity read this."""
@@ -340,7 +339,7 @@ async def material_changes(
     if not course_of:
         return []
     changed = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LmsMaterial)
             .where(
                 LmsMaterial.user_id == ctx.user_id,
@@ -354,8 +353,8 @@ async def material_changes(
     )
     items = {
         r.id: r
-        for r in await ctx.run(
-            sources.find_items, [m.item_id for m in changed if m.item_id and m.change != "gone"]
+        for r in sources.find_items(
+            ctx, [m.item_id for m in changed if m.item_id and m.change != "gone"]
         )
     }
     return [
@@ -370,30 +369,29 @@ async def material_changes(
     ]
 
 
-async def _materials(
-    ctx: Ctx, links: list[LmsCourseLink], label: Callable[[str], str]
+def _materials(
+    ctx: SyncCtx, links: list[LmsCourseLink], label: Callable[[str], str]
 ) -> tuple[list[SyncMaterialChange], list[SyncRemovedMaterial], int]:
     """What the platform did lately to the courses' materials, and those the user deleted (the
     newest `RECENT_MAX`, and how many) where the course's materials sync, so they can come back."""
     course_of = {li.id: li.course_id for li in links}
-    changed = await material_changes(ctx, links, ctx.now - CHANGES_KEPT, RECENT_MAX)
-    settings = await materials_of(ctx, [li.course_id for li in links])
+    changed = material_changes(ctx, links, ctx.now - CHANGES_KEPT, RECENT_MAX)
+    settings = materials_of(ctx, [li.course_id for li in links])
     syncing = [li.id for li in links if settings[li.course_id].sync]
     dismissed = (
         LmsMaterial.user_id == ctx.user_id,
         LmsMaterial.link_id.in_(syncing),
         LmsMaterial.state == "dismissed",
     )
-    removed_count = await ctx.db.scalar(select(func.count()).where(*dismissed)) or 0
-    removed_rows = await ctx.db.scalars(
+    removed_count = ctx.db.scalar(select(func.count()).where(*dismissed)) or 0
+    removed_rows = ctx.db.scalars(
         select(LmsMaterial)
         .where(*dismissed)
         .order_by(LmsMaterial.state_at.desc())
         .limit(RECENT_MAX)
     )
-    folders = await ctx.run(
-        sources.folder_names,
-        list({c.item.folder_id for c in changed if c.item and c.item.folder_id}),
+    folders = sources.folder_names(
+        ctx, list({c.item.folder_id for c in changed if c.item and c.item.folder_id})
     )
     recent: list[SyncMaterialChange] = []
     for c in changed:
@@ -424,11 +422,11 @@ async def _materials(
     return recent, removed, removed_count
 
 
-async def _mirror(ctx: Ctx, link_ids: Sequence[str]) -> list[LmsAssignment]:
+def _mirror(ctx: SyncCtx, link_ids: Sequence[str]) -> list[LmsAssignment]:
     if not link_ids:
         return []
     return list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LmsAssignment).where(
                 LmsAssignment.user_id == ctx.user_id, LmsAssignment.link_id.in_(list(link_ids))
             )
@@ -436,14 +434,14 @@ async def _mirror(ctx: Ctx, link_ids: Sequence[str]) -> list[LmsAssignment]:
     )
 
 
-async def _not_updated(
-    ctx: Ctx, links: list[LmsCourseLink], visited: set[str], label: Callable[[str], str]
+def _not_updated(
+    ctx: SyncCtx, links: list[LmsCourseLink], visited: set[str], label: Callable[[str], str]
 ) -> tuple[list[SyncUnreadable], list[SyncProblem]]:
     """What the courses' last sync left not updated (M09 表 5c, `sync_state`): the platform's
     side ("Not syncing for now", rows 5-9) and Semestra's own problems (rows 2-4), by course."""
     unreadable: list[SyncUnreadable] = []
     problems: list[SyncProblem] = []
-    for c in (await sync_state.course_syncs(ctx, links, visited)).values():
+    for c in (sync_state.course_syncs(ctx, links, visited)).values():
         course_id = c.link.course_id
         course = label(course_id)
         problems += [
@@ -530,10 +528,10 @@ async def _not_updated(
     return unreadable, problems
 
 
-async def forget_old_changes(ctx: Ctx) -> None:
+def forget_old_changes(ctx: SyncCtx) -> None:
     """The change log keeps `CHANGES_KEPT`; so do the materials' last changes."""
     old = ctx.now - CHANGES_KEPT
-    await ctx.db.execute(delete(LmsSyncChange).where(LmsSyncChange.at < old))
-    await ctx.db.execute(
+    ctx.db.execute(delete(LmsSyncChange).where(LmsSyncChange.at < old))
+    ctx.db.execute(
         update(LmsMaterial).where(LmsMaterial.changed_at < old).values(change=None, changed_at=None)
     )

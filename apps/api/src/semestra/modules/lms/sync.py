@@ -24,8 +24,8 @@ accounts used in the last weeks; a returning user's courses sync when the app op
 """
 
 import contextlib
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Sequence
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -35,7 +35,7 @@ from pydantic import BaseModel
 from sqlalchemy import ColumnElement, func, or_, select, update
 from starlette.datastructures import State
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.core.jobs import CoreJob, JobCtx, enqueue, job_handler, periodic
@@ -138,8 +138,40 @@ class Item:
     ok: bool = False
 
 
+@contextmanager
+def one_item(
+    ctx: SyncCtx,
+    link: LmsCourseLink,
+    result: StageResult,
+    kind: str,
+    external_id: str,
+    title: str | None = None,
+) -> Generator[Item]:
+    """Writes one item of a stage on its own (M09 table 5b, row 7): in a savepoint that, when
+    the block raises, takes back its writes and the events it queued (`events.savepoint`), notes
+    it in `result.skipped` and goes on with the next item. An answer about the account or the
+    connection (`STOPPING`) still ends the stage. What the block learns for the stage (its
+    notices, counts) it adds once `item.ok`. `title` names it to the user when it fails (M09
+    表 5c, row 4). Called after `hold`, which begins the transaction."""
+    item = Item()
+    course_id = link.course_id  # what the block changed goes back expired: not read after
+    try:
+        with events.savepoint(ctx):
+            yield item
+    except AppError as exc:
+        if exc.code in STOPPING:
+            raise
+        code = exc.code
+    except Exception:
+        code = "common.internal"
+    else:
+        item.ok = True
+        return
+    _skipped(ctx, link, result, course_id, kind, external_id, title, code)
+
+
 @asynccontextmanager
-async def one_item(
+async def one_item_async(
     ctx: Ctx,
     link: LmsCourseLink,
     result: StageResult,
@@ -147,12 +179,7 @@ async def one_item(
     external_id: str,
     title: str | None = None,
 ) -> AsyncGenerator[Item]:
-    """Writes one item of a stage on its own (M09 table 5b, row 7): in a savepoint that, when
-    the block raises, takes back its writes and the events it queued (`events.savepoint`), notes
-    it in `result.skipped` and goes on with the next item. An answer about the account or the
-    connection (`STOPPING`) still ends the stage. What the block learns for the stage (its
-    notices, counts) it adds once `item.ok`. `title` names it to the user when it fails (M09
-    表 5c, row 4). Called after `hold`, which begins the transaction."""
+    """`one_item` for a block that waits on something other than the database (storage)."""
     item = Item()
     course_id = link.course_id  # what the block changed goes back expired: not read after
     try:
@@ -167,6 +194,19 @@ async def one_item(
     else:
         item.ok = True
         return
+    await ctx.run(_skipped, link, result, course_id, kind, external_id, title, code)
+
+
+def _skipped(
+    ctx: SyncCtx,
+    link: LmsCourseLink,
+    result: StageResult,
+    course_id: str,
+    kind: str,
+    external_id: str,
+    title: str | None,
+    code: str,
+) -> None:
     log.error(
         "lms.sync_item_failed",
         exc_info=True,
@@ -178,7 +218,7 @@ async def one_item(
     )
     result.skipped.append(Skipped(kind, external_id, code, title))
     # What the block changed of the link went back with it: read again as committed.
-    await ctx.db.refresh(link)
+    ctx.db.refresh(link)
 
 
 class Shared[T]:
@@ -187,18 +227,18 @@ class Shared[T]:
     that needs it, once a round. When working it out fails, each item that uses it fails with
     the same error (M09 table 5b, row 6); the items that don't go on."""
 
-    def __init__(self, make: Callable[[], Awaitable[T]]) -> None:
+    def __init__(self, make: Callable[[SyncCtx], T]) -> None:
         self._make = make
         self._value: T | None = None
         self._done = False
         self._error: BaseException | None = None
 
-    async def get(self) -> T:
+    def get(self, ctx: SyncCtx) -> T:
         if self._error is not None:
             raise self._error
         if not self._done:
             try:
-                self._value = await self._make()
+                self._value = self._make(ctx)
             except Exception as exc:
                 self._error = exc
                 raise
@@ -207,7 +247,7 @@ class Shared[T]:
 
 
 StageRun = Callable[[Ctx, LmsCourseLink, Bound, SyncRound], Awaitable[StageResult]]
-StageEnabled = Callable[[Ctx, LmsCourseLink, Bound], Awaitable[bool]]
+StageEnabled = Callable[[SyncCtx, LmsCourseLink, Bound], bool]
 # The provider reads a stage will make for a course (`Call`), made ahead of it (`_prefetch`).
 StageReads = Callable[[LmsCourseLink, Bound, SyncRound], Sequence[Call]]
 
@@ -250,14 +290,14 @@ def register_sync_stage(
     _stages[name] = SyncStage(name, order, run, enabled, tuple(parts), reads)
 
 
-async def hold(ctx: Ctx, link: LmsCourseLink) -> None:
+def hold(ctx: SyncCtx, link: LmsCourseLink) -> None:
     """Takes the database's write lock for the rest of `ctx`'s transaction, so that what is read
     next stays as read until it commits. SQLite (pysqlite) opens a transaction only at the first
     write, so a sync stage and the user's answer about the same course could each read before
     the other's commit and then write over it. A stage calls it after reading the platform (not
     before: the lock would stop every write while it waits on the network), the user's answers
     before reading what they change."""
-    await ctx.db.execute(
+    ctx.db.execute(
         update(LmsCourseLink)
         .where(LmsCourseLink.id == link.id)
         .values(updated_at=LmsCourseLink.updated_at)
@@ -338,11 +378,11 @@ async def _round(
         async def run(sys: Ctx, stage: SyncStage = stage) -> None:
             nonlocal request_id
             request_id = sys.request_id
-            link = await service.link_row(sys, course_id)
-            if link is None or not link.sync_enabled:
+            linked = await sys.run(_linked, course_id, [stage])
+            if linked is None:
                 raise _Unlinked
-            b = await service.bound(sys, await service.get_connection_row(sys, link.connection_id))
-            if stage.enabled is not None and not await stage.enabled(sys, link, b):
+            link, b, enabled = linked
+            if not enabled:
                 off.add(stage.name)
                 return
             this_round.begin(sys.now)
@@ -404,8 +444,8 @@ async def _round(
         errors={stage: p["code"] for stage, p in problems.items()},
     )
 
-    async def finish(sys: Ctx) -> None:
-        link = await service.link_row(sys, course_id)
+    def finish(sys: SyncCtx) -> None:
+        link = service.link_row(sys, course_id)
         if link is None:
             return
         if only is None:
@@ -414,9 +454,9 @@ async def _round(
         # never reached (the course could not be read, the account or the connection answered):
         # not read this round, for the reason that stopped them (M09 表 5c). A stage that is off
         # for the course reads nothing and leaves its parts as they were.
-        await this_round.save(sys, link, [])
+        this_round.save(sys, link, [])
         if ended is not None:
-            off.update(await _off(sys, link, [s for s in todo if s.name not in ran | off]))
+            off.update(_off(sys, link, [s for s in todo if s.name not in ran | off]))
         reads = dict(link.area_reads)
         for stage in todo:
             exc = failed.get(stage.name) or (ended if stage.name not in ran | off else None)
@@ -434,7 +474,7 @@ async def _round(
                 )
         if reads != link.area_reads:
             link.area_reads = reads
-        await _name_items(sys, link, problems)
+        _name_items(sys, link, problems)
         # A round of some stages only says nothing new of the others.
         names = {s.name for s in todo}
         kept = {k: v for k, v in link.sync_problems.items() if k not in names}
@@ -486,16 +526,13 @@ async def _prefetch(
     or error counts as it always does (M09 table 5b)."""
 
     async def run(sys: Ctx) -> None:
-        link = await service.link_row(sys, course_id)
-        if link is None or not link.sync_enabled:
+        linked = await sys.run(_linked, course_id, [s for s in todo if s.reads is not None])
+        if linked is None:
             return
-        b = await service.bound(sys, await service.get_connection_row(sys, link.connection_id))
+        link, b, enabled = linked
         calls: list[Call] = []
-        for stage in todo:
-            if stage.reads is None:
-                continue
-            if stage.enabled is not None and not await stage.enabled(sys, link, b):
-                continue
+        for stage in enabled:
+            assert stage.reads is not None
             calls += stage.reads(link, b, this_round)
         if not calls:
             return
@@ -507,6 +544,18 @@ async def _prefetch(
     except Exception:
         # Ahead of time only: the stages read what this did not.
         log.warning("lms.sync_prefetch_failed", course_id=course_id, exc_info=True)
+
+
+def _linked(
+    ctx: SyncCtx, course_id: str, stages: Sequence[SyncStage]
+) -> tuple[LmsCourseLink, Bound, list[SyncStage]] | None:
+    """The course's link and its bound connection while the link syncs, with those of `stages`
+    that are on for the course."""
+    link = service.link_row(ctx, course_id)
+    if link is None or not link.sync_enabled:
+        return None
+    b = service.bound(ctx, service.get_connection_row(ctx, link.connection_id))
+    return link, b, [s for s in stages if s.enabled is None or s.enabled(ctx, link, b)]
 
 
 def _problem(
@@ -533,22 +582,20 @@ def _problem(
     return {"code": code, "request_id": request_id, "items": listed, "reads": list(reads)}
 
 
-async def _off(ctx: Ctx, link: LmsCourseLink, unreached: Sequence[SyncStage]) -> set[str]:
+def _off(ctx: SyncCtx, link: LmsCourseLink, unreached: Sequence[SyncStage]) -> set[str]:
     """Of the stages a round never reached, those off for the course: they would have read
     nothing. Told without reading the platform; when the connection can't be bound (no
     credentials), none is known to be off."""
     if not unreached:
         return set()
     try:
-        b = await service.bound(ctx, await service.get_connection_row(ctx, link.connection_id))
+        b = service.bound(ctx, service.get_connection_row(ctx, link.connection_id))
     except AppError:
         return set()
-    return {
-        s.name for s in unreached if s.enabled is not None and not await s.enabled(ctx, link, b)
-    }
+    return {s.name for s in unreached if s.enabled is not None and not s.enabled(ctx, link, b)}
 
 
-async def _name_items(ctx: Ctx, link: LmsCourseLink, problems: dict[str, dict[str, Any]]) -> None:
+def _name_items(ctx: SyncCtx, link: LmsCourseLink, problems: dict[str, dict[str, Any]]) -> None:
     """Names the items of `problems` that their stage did not (read on their own and not
     written): as Semestra keeps them."""
     wanted = [item for p in problems.values() for item in p.get("items") or [] if not item["title"]]
@@ -560,34 +607,34 @@ async def _name_items(ctx: Ctx, link: LmsCourseLink, problems: dict[str, dict[st
         by_kind.setdefault(item["kind"], []).append(item["external_id"])
     for kind, ids in by_kind.items():
         if kind == "assignment":
-            for row in await ctx.db.scalars(
+            for row in ctx.db.scalars(
                 select(LmsAssignment).where(
                     LmsAssignment.link_id == link.id, LmsAssignment.external_id.in_(ids)
                 )
             ):
                 names[(kind, row.external_id)] = str(row.assignment.get("name") or "")
-            for ref in await ctx.db.scalars(
+            for ref in ctx.db.scalars(
                 select(LmsImportedRef).where(
                     LmsImportedRef.link_id == link.id, LmsImportedRef.external_id.in_(ids)
                 )
             ):
                 names.setdefault((kind, ref.external_id), str(ref.snapshot.get("title") or ""))
         elif kind == "announcement":
-            for a in await ctx.db.scalars(
+            for a in ctx.db.scalars(
                 select(LmsAnnouncement).where(
                     LmsAnnouncement.link_id == link.id, LmsAnnouncement.external_id.in_(ids)
                 )
             ):
                 names[(kind, a.external_id)] = a.title
         elif kind == "calendar_event":
-            for e in await ctx.db.scalars(
+            for e in ctx.db.scalars(
                 select(LmsCalendarEvent).where(
                     LmsCalendarEvent.link_id == link.id, LmsCalendarEvent.external_id.in_(ids)
                 )
             ):
                 names[(kind, e.external_id)] = e.title
         else:
-            for m in await ctx.db.scalars(
+            for m in ctx.db.scalars(
                 select(LmsMaterial).where(
                     LmsMaterial.link_id == link.id,
                     LmsMaterial.kind == kind,
@@ -612,8 +659,8 @@ def _dedupe(course_id: str, only: Sequence[str] | None = None) -> str:
 CALENDAR_ONLY = ("course", "calendar")
 
 
-async def syncable_links(
-    ctx: Ctx, program_id: str | None = None, *, active_only: bool = True
+def syncable_links(
+    ctx: SyncCtx, program_id: str | None = None, *, active_only: bool = True
 ) -> list[LmsCourseLink]:
     """The ctx user's links a sync looks at: synced, with credentials, of an active course
     (`active_only`; a manual sync of one course reads it after its term too)."""
@@ -629,15 +676,15 @@ async def syncable_links(
     )
     if program_id is not None:
         query = query.where(LmsCourseLink.program_id == program_id)
-    links = list(await ctx.db.scalars(query))
+    links = list(ctx.db.scalars(query))
     if not active_only:
         return links
-    active = await active_course_ids(ctx)
+    active = active_course_ids(ctx)
     return [li for li in links if li.course_id in active]
 
 
-async def first_calendar_reads(
-    ctx: Ctx, program_id: str | None = None
+def first_calendar_reads(
+    ctx: SyncCtx, program_id: str | None = None
 ) -> tuple[list[LmsCourseLink], list[LmsCourseLink]]:
     """Linked courses whose calendar is still to read first (M09 §4.8), on a connection that
     works: never tried, of an active term (a whole sync); and of a term long ended
@@ -657,10 +704,10 @@ async def first_calendar_reads(
     )
     if program_id is not None:
         query = query.where(LmsCourseLink.program_id == program_id)
-    links = list(await ctx.db.scalars(query))
+    links = list(ctx.db.scalars(query))
     if not links:
         return [], []
-    active = await active_course_ids(ctx)
+    active = active_course_ids(ctx)
     return (
         [li for li in links if li.course_id in active and "calendar" not in li.area_reads],
         [li for li in links if li.course_id not in active],
@@ -680,28 +727,28 @@ def _calendar_unread(tried_before: datetime) -> ColumnElement[bool]:
     )
 
 
-async def _queue_first_calendar_reads(
-    ctx: Ctx, links: tuple[list[LmsCourseLink], list[LmsCourseLink]], room: int
+def _queue_first_calendar_reads(
+    ctx: SyncCtx, links: tuple[list[LmsCourseLink], list[LmsCourseLink]], room: int
 ) -> int:
     """Queues these first reads, the active term's first, at most `room`; skips courses with a
     sync queued or running already."""
     current, ended = links
-    busy = await syncing_courses(ctx, [li.course_id for li in current + ended])
+    busy = syncing_courses(ctx, [li.course_id for li in current + ended])
     current = [li for li in current if li.course_id not in busy][:room]
     ended = [li for li in ended if li.course_id not in busy][: room - len(current)]
-    queued = await queue(ctx, current) if current else 0
+    queued = queue(ctx, current) if current else 0
     if ended:
-        queued += await queue(ctx, ended, stages=CALENDAR_ONLY)
+        queued += queue(ctx, ended, stages=CALENDAR_ONLY)
     return queued
 
 
-async def active_course_ids(ctx: Ctx) -> set[str]:
+def active_course_ids(ctx: SyncCtx) -> set[str]:
     """Courses the sync keeps up on its own: of a term not ended more than `RECENT` ago."""
-    return set(await ctx.run(academics.course_ids_active_since, (ctx.now - RECENT).date()))
+    return set(academics.course_ids_active_since(ctx, (ctx.now - RECENT).date()))
 
 
-async def queue(
-    ctx: Ctx,
+def queue(
+    ctx: SyncCtx,
     links: Sequence[LmsCourseLink],
     *,
     manual: bool = False,
@@ -714,14 +761,14 @@ async def queue(
     only = list(stages) if stages is not None else None
     for link in links:
         payload = SyncPayload(course_id=link.course_id, manual=manual, stages=only)
-        await ctx.run(enqueue, JOB, payload, dedupe_key=_dedupe(link.course_id, only), again=True)
+        enqueue(ctx, JOB, payload, dedupe_key=_dedupe(link.course_id, only), again=True)
     for program_id in {li.program_id for li in links}:
         events.publish(ctx, UPDATED, {"program_id": program_id})
     return len(links)
 
 
-async def request_sync(
-    ctx: Ctx,
+def request_sync(
+    ctx: SyncCtx,
     program_id: str,
     course_id: str | None = None,
     *,
@@ -732,17 +779,17 @@ async def request_sync(
     `ON_OPEN` or the server's shortest interval (opening the app), or in the last `COOLDOWN`
     (`force`: the user asked). `stages`: a Refresh of one course's assignments or announcements,
     those stages only (after the course stage), whenever it last synced."""
-    await ctx.run(academics.get_program_row, program_id)  # owned, or not found
+    academics.get_program_row(ctx, program_id)  # owned, or not found
     if stages is not None:
         links = [
             li
-            for li in await syncable_links(ctx, program_id, active_only=False)
+            for li in syncable_links(ctx, program_id, active_only=False)
             if li.course_id == course_id
         ]
         only = ["course", *(s for s in stages if s != "course")]
-        return await queue(ctx, links, manual=True, stages=only) if links else 0
+        return queue(ctx, links, manual=True, stages=only) if links else 0
     # The user asking for one course: its term may have ended, it is read all the same.
-    links = await syncable_links(ctx, program_id, active_only=not (force and course_id))
+    links = syncable_links(ctx, program_id, active_only=not (force and course_id))
     if course_id is not None:
         links = [li for li in links if li.course_id == course_id]
     since = ctx.now - (COOLDOWN if force else max(ON_OPEN, floor(ctx)))
@@ -755,16 +802,16 @@ async def request_sync(
     ]
     if not force:
         # Opening the app asks for nothing new: a course syncing now is left to that run.
-        busy = await syncing_courses(ctx, [li.course_id for li in links])
+        busy = syncing_courses(ctx, [li.course_id for li in links])
         links = [li for li in links if li.course_id not in busy]
-    queued = await queue(ctx, links, manual=force) if links else 0
+    queued = queue(ctx, links, manual=force) if links else 0
     if course_id is None and not force:
         # A course whose calendar was never read is read now, whenever it last synced (§4.8).
         # At most a round's worth; the scheduler reads the rest (§4.8).
-        current, ended = await first_calendar_reads(ctx, program_id)
+        current, ended = first_calendar_reads(ctx, program_id)
         picked = {li.course_id for li in links}
         current = [li for li in current if li.course_id not in picked]
-        queued += await _queue_first_calendar_reads(ctx, (current, ended), PER_TICK)
+        queued += _queue_first_calendar_reads(ctx, (current, ended), PER_TICK)
     return queued
 
 
@@ -776,12 +823,12 @@ def _not_updated(link: LmsCourseLink) -> bool:
     )
 
 
-async def syncing_courses(ctx: Ctx, course_ids: Sequence[str]) -> set[str]:
+def syncing_courses(ctx: SyncCtx, course_ids: Sequence[str]) -> set[str]:
     """Which of these courses have a sync queued or running (whole, or its calendar only)."""
     keys = {_dedupe(c): c for c in course_ids} | {_dedupe(c, CALENDAR_ONLY): c for c in course_ids}
     if not keys:
         return set()
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(CoreJob.dedupe_key).where(
             CoreJob.user_id == ctx.user_id,
             CoreJob.kind == JOB,
@@ -792,7 +839,7 @@ async def syncing_courses(ctx: Ctx, course_ids: Sequence[str]) -> set[str]:
     return {keys[k] for k in rows if k in keys}
 
 
-async def sync_round(ctx: Ctx, course_ids: Sequence[str]) -> tuple[int, int] | None:
+def sync_round(ctx: SyncCtx, course_ids: Sequence[str]) -> tuple[int, int] | None:
     """(done, total) courses of the sync running now when the user asked for it; None when
     none runs or it is the background's own. The round is every course sync queued since the
     oldest one still to finish, counted by course: one the user asked for while another round
@@ -801,7 +848,7 @@ async def sync_round(ctx: Ctx, course_ids: Sequence[str]) -> tuple[int, int] | N
     if not keys:
         return None
     active = list(
-        await ctx.db.execute(
+        ctx.db.execute(
             select(CoreJob.created_at, CoreJob.payload).where(
                 CoreJob.user_id == ctx.user_id,
                 CoreJob.kind == JOB,
@@ -814,7 +861,7 @@ async def sync_round(ctx: Ctx, course_ids: Sequence[str]) -> tuple[int, int] | N
         return None
     wanted = set(course_ids)
     since = list(
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(CoreJob.payload).where(
                 CoreJob.user_id == ctx.user_id,
                 CoreJob.kind == JOB,
@@ -828,15 +875,15 @@ async def sync_round(ctx: Ctx, course_ids: Sequence[str]) -> tuple[int, int] | N
     return len(courses - running), len(courses)
 
 
-async def due_links(ctx: Ctx, every: timedelta) -> list[LmsCourseLink]:
+def due_links(ctx: SyncCtx, every: timedelta) -> list[LmsCourseLink]:
     """The ctx user's courses due a sync (`rules.next_sync`): after the account's interval
     `every`, or sooner while parts or items of the last round are left `passing` (M09 表 5c,
     "再试")."""
-    links = await syncable_links(ctx)
+    links = syncable_links(ctx)
     waiting = [li for li in links if li.synced_at is not None]
     items: dict[str, datetime] = {}
     if waiting:
-        rows = await ctx.db.execute(
+        rows = ctx.db.execute(
             select(LmsItemCheck.link_id, func.min(LmsItemCheck.unavailable_since))
             .where(
                 LmsItemCheck.link_id.in_([li.id for li in waiting]),
@@ -858,15 +905,12 @@ async def due_links(ctx: Ctx, every: timedelta) -> list[LmsCourseLink]:
     return [li for li in links if due(li)]
 
 
-@periodic("lms.sync_due", every=TICK, first_after=timedelta(minutes=1))
-async def sync_due(ctx: Ctx) -> None:
-    """Queues the courses whose last sync is older than their account's interval, oldest first,
-    at most `PER_TICK` a round. Reads only the database, so a restart loses nothing. Only users
-    with a course not synced within the server's shortest interval are looked at: no account
-    syncs more often than that."""
+def _due_users(ctx: SyncCtx) -> tuple[Sequence[str], set[str], set[str]]:
+    """The users `sync_due` looks at, those who used the app lately, and those away who hear of
+    the platform by notification."""
     since = ctx.now - floor(ctx)
     users = (
-        await ctx.db.scalars(
+        ctx.db.scalars(
             select(LmsCourseLink.user_id)
             .join(LmsConnection, LmsConnection.id == LmsCourseLink.connection_id)
             .where(
@@ -881,27 +925,35 @@ async def sync_due(ctx: Ctx) -> None:
             .distinct()
         )
     ).all()
-    active = await ctx.run(auth.active_user_ids, list(users), ctx.now - INACTIVE)
-    listening = await ctx.run(
-        notifications.users_with_devices, [u for u in users if u not in active]
-    )
+    active = auth.active_user_ids(ctx, list(users), ctx.now - INACTIVE)
+    listening = notifications.users_with_devices(ctx, [u for u in users if u not in active])
+    return users, active, listening
+
+
+@periodic("lms.sync_due", every=TICK, first_after=timedelta(minutes=1))
+async def sync_due(ctx: Ctx) -> None:
+    """Queues the courses whose last sync is older than their account's interval, oldest first,
+    at most `PER_TICK` a round. Reads only the database, so a restart loses nothing. Only users
+    with a course not synced within the server's shortest interval are looked at: no account
+    syncs more often than that."""
+    users, active, listening = await ctx.run(_due_users)
     room = PER_TICK
     for user_id in users:
         if room <= 0 or (user_id not in active and user_id not in listening):
             continue
         queued = 0
 
-        async def due(sys: Ctx, room: int = room, listens: bool = user_id in listening) -> None:
+        def due(sys: SyncCtx, room: int = room, listens: bool = user_id in listening) -> None:
             nonlocal queued
-            if listens and (await sys.run(notifications.settings_of)).lms == "off":
+            if listens and notifications.settings_of(sys).lms == "off":
                 return  # away and not told: nothing to sync for
             # Calendars never read go first (§4.8).
-            queued = await _queue_first_calendar_reads(sys, await first_calendar_reads(sys), room)
+            queued = _queue_first_calendar_reads(sys, first_calendar_reads(sys), room)
             room -= queued
-            links = await due_links(sys, interval(sys, await account(sys)))
-            busy = await syncing_courses(sys, [li.course_id for li in links])
+            links = due_links(sys, interval(sys, account(sys)))
+            busy = syncing_courses(sys, [li.course_id for li in links])
             links = [li for li in links if li.course_id not in busy][:room]
-            queued += await queue(sys, links) if links else 0
+            queued += queue(sys, links) if links else 0
 
         try:
             await run_as_system(ctx.state, user_id, due)

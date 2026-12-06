@@ -544,17 +544,19 @@ async def test_turned_off_while_the_platform_is_read(
     await api.sync(program_id)
     assert (await _files(api, course))[1]
 
-    real = sync_files.hold
+    # The user answers just before a batch takes the write lock (`hold`, which `_write` starts
+    # with; `hold` itself runs in synchronous code, where the test cannot make requests).
+    real = sync_files._write  # pyright: ignore[reportPrivateUsage]
 
-    async def user_answers_first(ctx: Any, link: Any) -> None:
-        if link.course_id == course and not answered:
+    async def user_answers_first(ctx: Any, r: Any) -> bool:
+        if r.link.course_id == course and not answered:
             answered.append(True)
             await _materials_setting(api, course, sync=False)
             await api.call("POST", "/me/lms/materials:remove", json={"course_id": course})
-        await real(ctx, link)
+        return await real(ctx, r)
 
     answered: list[bool] = []
-    monkeypatch.setattr(sync_files, "hold", user_answers_first)
+    monkeypatch.setattr(sync_files, "_write", user_answers_first)
     clock.advance(minutes=1)
     status = await api.sync(program_id)
     assert answered

@@ -169,17 +169,15 @@ def _term_dates(ctx: SyncCtx, term_id: str) -> dates.TermDates:
     return imports.term_dates_of(ctx, academics.get_term_row(ctx, term_id))
 
 
-async def _course(ctx: Ctx, link: LmsCourseLink, posted_at: datetime | None) -> Course:
-    program = await ctx.run(academics.get_program_row, link.program_id)
+def _course(ctx: SyncCtx, link: LmsCourseLink, posted_at: datetime | None) -> Course:
+    program = academics.get_program_row(ctx, link.program_id)
     tz = ZoneInfo(program.timezone)
     posted = (posted_at or ctx.now).astimezone(tz).date()
-    course = await ctx.run(
-        academics.course_out, await ctx.run(academics.get_course_row, link.course_id)
-    )
-    spans = [await ctx.run(_term_dates, t) for t in course.term_ids]
+    course = academics.course_out(ctx, academics.get_course_row(ctx, link.course_id))
+    spans = [_term_dates(ctx, t) for t in course.term_ids]
     term = next((s for s in spans if s.contains(posted)), spans[-1] if spans else None)
     out = Course(link, link.course_id, link.program_id, tz, posted, term)
-    await _candidates(ctx, out)
+    _candidates(ctx, out)
     return out
 
 
@@ -193,15 +191,13 @@ def _key(title: str, day: date) -> tuple[str, str]:
     return (title.strip().casefold(), day.isoformat())
 
 
-async def _candidates(ctx: Ctx, c: Course) -> None:
+def _candidates(ctx: SyncCtx, c: Course) -> None:
     """The course's deadlines, weekly classes and events that can still change, keyed for the
     model (A1, T2, C3, E4, L5): every class, then the dated ones nearest the announcement's day,
     up to `MAX_CANDIDATES` (those without a date last)."""
     since = date.fromordinal(c.posted.toordinal() - PAST_DAYS)
     found: list[_Found] = []
-    page = await ctx.run(
-        grading.list_assessments, AssessmentListInput(course_id=c.course_id, limit=500)
-    )
+    page = grading.list_assessments(ctx, AssessmentListInput(course_id=c.course_id, limit=500))
     for a in page.items:
         if a.dropped or a.status == "graded" or (a.due_date and a.due_date < since):
             continue
@@ -213,8 +209,8 @@ async def _candidates(ctx: Ctx, c: Course) -> None:
             ),
             a.due_date,
         ))  # fmt: skip
-    todo = await ctx.run(
-        tasks.query_tasks, TaskQueryInput(program_id=c.program_id, course_id=c.course_id, limit=500)
+    todo = tasks.query_tasks(
+        ctx, TaskQueryInput(program_id=c.program_id, course_id=c.course_id, limit=500)
     )
     for t in todo.items:
         # A to-do of an assessment follows it: the assessment is offered instead.
@@ -229,7 +225,7 @@ async def _candidates(ctx: Ctx, c: Course) -> None:
             t.due_date,
         ))  # fmt: skip
     classes: list[Candidate] = []
-    for section in await ctx.run(list_sections, c.course_id, None):
+    for section in list_sections(ctx, c.course_id, None):
         name = section.section_code or section.type_code
         for m in section.meetings:
             day = WEEKDAYS[m.weekday - 1]
@@ -248,9 +244,7 @@ async def _candidates(ctx: Ctx, c: Course) -> None:
                     exceptions=list(m.exceptions),
                 )
             )  # fmt: skip
-    events = await ctx.run(
-        list_events, EventListInput(program_id=c.program_id, course_id=c.course_id)
-    )
+    events = list_events(ctx, EventListInput(program_id=c.program_id, course_id=c.course_id))
     for e in events:
         c.known.add(_key(e.title, e.start_at.astimezone(c.tz).date()))
         if e.end_at.astimezone(c.tz).date() < since:
@@ -265,9 +259,7 @@ async def _candidates(ctx: Ctx, c: Course) -> None:
         )
     # The platform's own calendar (M09 §4.8): listed so a change to one of its events is not
     # read as a new event, and left out of the import, as these follow the platform.
-    platform = await ctx.db.scalars(
-        select(LmsCalendarEvent).where(LmsCalendarEvent.link_id == c.link.id)
-    )
+    platform = ctx.db.scalars(select(LmsCalendarEvent).where(LmsCalendarEvent.link_id == c.link.id))
     for p in platform:
         c.known.add(_key(p.title, p.start_at.astimezone(c.tz).date()))
         end_at = p.end_at or p.start_at
@@ -610,7 +602,7 @@ def _text(row: LmsAnnouncement) -> str:
 
 async def _reading(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement) -> list[NewItem]:
     """What one announcement changes, as import items. Only reads the database."""
-    c = await _course(ctx, link, row.posted_at)
+    c = await ctx.run(_course, link, row.posted_at)
     weekday = c.posted.strftime("%A")
     extraction = await ai.extract(
         ctx,
@@ -652,31 +644,29 @@ async def _save(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement, new: Sequen
     return detail.id
 
 
-async def waiting(ctx: Ctx, program_id: str) -> list[imports.ModuleSession]:
+def waiting(ctx: SyncCtx, program_id: str) -> list[imports.ModuleSession]:
     """The Program's imports of announcements' changes waiting for review, newest first."""
-    return await ctx.run(
-        imports.module_sessions, SOURCE_KIND, program_id=program_id, statuses=("ready",)
-    )
+    return imports.module_sessions(ctx, SOURCE_KIND, program_id=program_id, statuses=("ready",))
 
 
-async def discard_waiting(ctx: Ctx, program_id: str) -> None:
+def discard_waiting(ctx: SyncCtx, program_id: str) -> None:
     """When the Program is unbound from the platform: its imports of announcements' changes
     still waiting for review go with the binding (M09 §4.3)."""
-    for session in await waiting(ctx, program_id):
-        await ctx.run(imports.discard, session.id)
+    for session in waiting(ctx, program_id):
+        imports.discard(ctx, session.id)
 
 
 def _review_url(link: LmsCourseLink, session_id: str) -> str:
     return f"/p/{link.program_id}/c/{link.course_id}?{urlencode({'import': session_id})}"
 
 
-async def find_changes(ctx: Ctx, course_id: str, refs: Sequence[str]) -> FindChangesResult:
-    """Reads each announcement on its own and saves each one's changes as its own import, so one
-    that fails (the model's error, the monthly limit, a change that cannot be saved) leaves the
-    others. One read before is not read again: its import is given. Nothing is written until all
-    are read, so the database is not held while the model answers."""
-    await ctx.run(academics.get_course_row, course_id)
-    link = await ctx.db.scalar(
+def _link_and_before(
+    ctx: SyncCtx, course_id: str
+) -> tuple[LmsCourseLink, dict[str, imports.ModuleSession]]:
+    """The course's link, and the imports of its announcements' changes read before, by
+    announcement."""
+    academics.get_course_row(ctx, course_id)
+    link = ctx.db.scalar(
         select(LmsCourseLink).where(
             LmsCourseLink.user_id == ctx.user_id, LmsCourseLink.course_id == course_id
         )
@@ -685,17 +675,30 @@ async def find_changes(ctx: Ctx, course_id: str, refs: Sequence[str]) -> FindCha
         raise lms_error("lms.course_not_linked")
     before = {
         str(s.meta.get("announcement", {}).get("id")): s
-        for s in await ctx.run(imports.module_sessions, SOURCE_KIND)
+        for s in imports.module_sessions(ctx, SOURCE_KIND)
     }
+    return link, before
+
+
+def _announcement(ctx: SyncCtx, link_id: str, external_id: str) -> LmsAnnouncement | None:
+    return ctx.db.scalar(
+        select(LmsAnnouncement).where(
+            LmsAnnouncement.link_id == link_id, LmsAnnouncement.external_id == external_id
+        )
+    )
+
+
+async def find_changes(ctx: Ctx, course_id: str, refs: Sequence[str]) -> FindChangesResult:
+    """Reads each announcement on its own and saves each one's changes as its own import, so one
+    that fails (the model's error, the monthly limit, a change that cannot be saved) leaves the
+    others. One read before is not read again: its import is given. Nothing is written until all
+    are read, so the database is not held while the model answers."""
+    link, before = await ctx.run(_link_and_before, course_id)
     out: list[FoundChanges] = []
     found: list[tuple[FoundChanges, LmsAnnouncement, list[NewItem]]] = []
     for ref in dict.fromkeys(refs):
         ext = ref.removeprefix("announcement:")
-        row = await ctx.db.scalar(
-            select(LmsAnnouncement).where(
-                LmsAnnouncement.link_id == link.id, LmsAnnouncement.external_id == ext
-            )
-        )
+        row = await ctx.run(_announcement, link.id, ext)
         if row is None:
             out.append(FoundChanges(ref=ref, status="not_found"))
             continue
@@ -715,7 +718,7 @@ async def find_changes(ctx: Ctx, course_id: str, refs: Sequence[str]) -> FindCha
         if new:
             found.append((one, row, new))
     if found:
-        await hold(ctx, link)  # the first write, before the savepoints (`events.savepoint`)
+        await ctx.run(hold, link)  # the first write, before the savepoints (`events.savepoint`)
     for one, row, new in found:
         try:
             async with events.savepoint_async(ctx):

@@ -10,7 +10,7 @@ Imports count what they will actually create (`imports.new_courses` / `new_assig
 from contextlib import suppress
 from typing import Any
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import service as academics
 from semestra.modules.grading import service as grading
@@ -35,8 +35,8 @@ def _external(code: str | None, name: str | None, term: str | None) -> str:
     return " · ".join(p for p in (code, name, term) if p)
 
 
-async def _course(ctx: Ctx, course_id: str) -> str:
-    row = await ctx.run(academics.get_course_row, course_id)
+def _course(ctx: SyncCtx, course_id: str) -> str:
+    row = academics.get_course_row(ctx, course_id)
     return f"{row.code} {row.title}" if row.code else row.title
 
 
@@ -59,9 +59,9 @@ async def external_course_labels(ctx: Ctx, program_id: str, ids: list[str]) -> d
 async def _cached_assignments(ctx: Ctx, course_id: str) -> dict[str, dict[str, Any]] | None:
     """The course's assignments without asking the platform: the mirror, else what a recent
     read left in the cache."""
-    link = await service.link_row(ctx, course_id)
+    link = await ctx.run(service.link_row, course_id)
     if link is not None and facts.as_of(link) is not None:
-        return {r.external_id: r.assignment for r in await facts.mirror_rows(ctx, link.id)}
+        return {r.external_id: r.assignment for r in await ctx.run(facts.mirror_rows, link.id)}
     with suppress(AppError, service.NotCached), service.cache_only():
         data, _ = await reads.raw_assignments(ctx, course_id, refresh=False)
         return {str(a["external_id"]): a for a in data}
@@ -90,16 +90,16 @@ def _counted(field: str, names: list[str], total: int) -> dict[str, Any]:
     return {"field": field, "after": names[:SHOWN], "count": total}
 
 
-async def _connection(ctx: Ctx, connection_id: str | None) -> str | None:
+def _connection(ctx: SyncCtx, connection_id: str | None) -> str | None:
     if connection_id is None:
         return None
     with suppress(AppError):
-        return (await service.get_connection_row(ctx, connection_id)).display_name
+        return (service.get_connection_row(ctx, connection_id)).display_name
     return None
 
 
-async def _linked(ctx: Ctx, course_id: str) -> str | None:
-    link = await service.link_row(ctx, course_id)
+def _linked(ctx: SyncCtx, course_id: str) -> str | None:
+    link = service.link_row(ctx, course_id)
     if link is None:
         return None
     return _external(link.external_code, link.external_name, link.external_term) or None
@@ -108,19 +108,25 @@ async def _linked(ctx: Ctx, course_id: str) -> str | None:
 async def preview_link_set(ctx: Ctx, inp: LinkSetInput) -> dict[str, Any]:
     course = await ctx.run(academics.get_course_row, inp.course_id)
     found = await external_course_labels(ctx, course.program_id, [inp.external_course_id])
+    return await ctx.run(_link_set_changes, inp, course.program_id, found)
+
+
+def _link_set_changes(
+    ctx: SyncCtx, inp: LinkSetInput, program_id: str, found: dict[str, str]
+) -> dict[str, Any]:
     changes: list[dict[str, Any]] = []
     after = found.get(inp.external_course_id)
     if after is not None:
         change: dict[str, Any] = {"field": "lms_course", "after": after}
-        before = await _linked(ctx, inp.course_id)
+        before = _linked(ctx, inp.course_id)
         if before is not None and before != after:
             change["before"] = before
         changes.append(change)
-    binding = await service.binding_row(ctx, course.program_id)
-    if connection := await _connection(ctx, binding.connection_id if binding else None):
+    binding = service.binding_row(ctx, program_id)
+    if connection := _connection(ctx, binding.connection_id if binding else None):
         changes.append({"field": "connection", "after": connection})
     changes.append({"field": "sync_enabled", "after": inp.sync_enabled})
-    return {"target": await _course(ctx, inp.course_id), "changes": changes}
+    return {"target": _course(ctx, inp.course_id), "changes": changes}
 
 
 async def preview_course_import(ctx: Ctx, inp: CoursesImportInput) -> dict[str, Any]:
@@ -137,15 +143,20 @@ async def preview_course_import(ctx: Ctx, inp: CoursesImportInput) -> dict[str, 
     return {"target": target, "changes": [_counted("lms_courses", names, len(names) + unknown)]}
 
 
+def _course_and_imported(ctx: SyncCtx, course_id: str) -> tuple[str, dict[str, dict[str, str]]]:
+    """The course as a preview names it, and what its imported assignments became."""
+    target = _course(ctx, course_id)
+    link = service.link_row(ctx, course_id)
+    return target, reads.imported_targets(ctx, link.id) if link is not None else {}
+
+
 async def preview_assignment_import(
     ctx: Ctx, inp: AssignmentImportInput | AssignmentsImportInput
 ) -> dict[str, Any]:
     """`into` gradebook moves assignments imported as to-dos: counted like the app's button."""
     if isinstance(inp, AssignmentImportInput) and inp.into == "gradebook":
         return await preview_add_to_gradebook(ctx, inp)
-    target = await _course(ctx, inp.course_id)
-    link = await service.link_row(ctx, inp.course_id)
-    done = await reads.imported_targets(ctx, link.id) if link is not None else {}
+    target, done = await ctx.run(_course_and_imported, inp.course_id)
     ids = list(dict.fromkeys(inp.external_ids))
     listed = await _cached_assignments(ctx, inp.course_id)
     if listed is None:
@@ -157,9 +168,7 @@ async def preview_assignment_import(
 
 
 async def preview_add_to_gradebook(ctx: Ctx, inp: AssignmentsImportInput) -> dict[str, Any]:
-    target = await _course(ctx, inp.course_id)
-    link = await service.link_row(ctx, inp.course_id)
-    done = await reads.imported_targets(ctx, link.id) if link is not None else {}
+    target, done = await ctx.run(_course_and_imported, inp.course_id)
     ids = list(dict.fromkeys(inp.external_ids))
     listed = await _cached_assignments(ctx, inp.course_id)
     if listed is None:
@@ -181,7 +190,7 @@ async def preview_file_save(ctx: Ctx, inp: FileSaveInput) -> dict[str, Any]:
         with suppress(AppError):
             folder = (await ctx.run(sources.get_folder, inp.folder_id)).name
     changes.append({"field": "folder", "after": folder})
-    return {"target": await _course(ctx, inp.course_id), "changes": changes}
+    return {"target": await ctx.run(_course, inp.course_id), "changes": changes}
 
 
 async def _assessment(ctx: Ctx, assessment_id: str) -> tuple[str, str | None, str | None]:
@@ -190,8 +199,8 @@ async def _assessment(ctx: Ctx, assessment_id: str) -> tuple[str, str | None, st
     if row is None:
         return assessment_id, None, None
     bound = None
-    if row.source_kind == "lms" and (link := await service.link_row(ctx, row.course_id)):
-        done = await reads.imported_targets(ctx, link.id)
+    if row.source_kind == "lms" and (link := await ctx.run(service.link_row, row.course_id)):
+        done = await ctx.run(reads.imported_targets, link.id)
         external = next((e for e, t in done.items() if t["id"] == row.id), None)
         if external is not None:
             bound = (await assignment_labels(ctx, row.course_id, [external])).get(external)

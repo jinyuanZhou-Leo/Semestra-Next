@@ -27,7 +27,7 @@ from typing import Any, Protocol
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.modules.lms.models import (
     LmsAnnouncement,
@@ -218,29 +218,27 @@ class ImportReport:
     skipped: dict[str, int]
 
 
-async def export(ctx: Ctx, writer: Writer) -> None:
+def export(ctx: SyncCtx, writer: Writer) -> None:
     uid = ctx.user_id
-    conns = await ctx.db.scalars(select(LmsConnection).where(LmsConnection.user_id == uid))
-    binds = await ctx.db.scalars(select(LmsProgramBinding).where(LmsProgramBinding.user_id == uid))
-    links = list(await ctx.db.scalars(select(LmsCourseLink).where(LmsCourseLink.user_id == uid)))
-    refs = await ctx.db.scalars(
+    conns = ctx.db.scalars(select(LmsConnection).where(LmsConnection.user_id == uid))
+    binds = ctx.db.scalars(select(LmsProgramBinding).where(LmsProgramBinding.user_id == uid))
+    links = list(ctx.db.scalars(select(LmsCourseLink).where(LmsCourseLink.user_id == uid)))
+    refs = ctx.db.scalars(
         select(LmsImportedRef).where(
             LmsImportedRef.user_id == uid,
             LmsImportedRef.target_id.is_not(None) | LmsImportedRef.dismissed_at.is_not(None),
         )
     )
-    assignments = await ctx.db.scalars(select(LmsAssignment).where(LmsAssignment.user_id == uid))
-    materials = await ctx.db.scalars(
+    assignments = ctx.db.scalars(select(LmsAssignment).where(LmsAssignment.user_id == uid))
+    materials = ctx.db.scalars(
         select(LmsMaterial).where(
             LmsMaterial.user_id == uid,
             LmsMaterial.state.in_(("synced", "dismissed")),
         )
     )
-    posts = await ctx.db.scalars(select(LmsAnnouncement).where(LmsAnnouncement.user_id == uid))
-    flags = await ctx.db.scalars(
-        select(LmsAnnouncementFlag).where(LmsAnnouncementFlag.user_id == uid)
-    )
-    events = await ctx.db.scalars(select(LmsCalendarEvent).where(LmsCalendarEvent.user_id == uid))
+    posts = ctx.db.scalars(select(LmsAnnouncement).where(LmsAnnouncement.user_id == uid))
+    flags = ctx.db.scalars(select(LmsAnnouncementFlag).where(LmsAnnouncementFlag.user_id == uid))
+    events = ctx.db.scalars(select(LmsCalendarEvent).where(LmsCalendarEvent.user_id == uid))
     writer.write_json(
         LmsPayload(
             connections=[
@@ -299,8 +297,8 @@ async def export(ctx: Ctx, writer: Writer) -> None:
     )
 
 
-async def import_(
-    ctx: Ctx, payload: dict[str, Any], id_map: Mapping[str, str], options: Any = None
+def import_(
+    ctx: SyncCtx, payload: dict[str, Any], id_map: Mapping[str, str], options: Any = None
 ) -> ImportReport:
     """Adds the archive's connections (without credentials) and, where their Programs, courses
     and targets came along (`id_map`), the bindings, links and imported refs."""
@@ -392,7 +390,7 @@ async def import_(
         report.imported["links"] += 1
     # The unit of work orders inserts by class name, not by foreign key: the links go in before
     # the rows that point at them.
-    await ctx.db.flush()
+    ctx.db.flush()
 
     def mapped(kind: str, link_id: str, target_id: str | None) -> tuple[str, str | None] | None:
         """The new link and target of a row, or None (reported skipped) when either did not
@@ -488,11 +486,11 @@ async def import_(
             )
         )
         report.imported["calendar_events"] += 1
-    await ctx.db.flush()
+    ctx.db.flush()
     return report
 
 
-async def preview(payload: dict[str, Any]) -> dict[str, int]:
+def preview(payload: dict[str, Any]) -> dict[str, int]:
     data = LmsPayload.model_validate(payload)
     return {
         "connections": len(data.connections),
@@ -507,7 +505,7 @@ async def preview(payload: dict[str, Any]) -> dict[str, int]:
     }
 
 
-async def purge(ctx: Ctx) -> None:
+def purge(ctx: SyncCtx) -> None:
     uid = ctx.user_id
     for model in (
         LmsSyncChange,
@@ -522,7 +520,7 @@ async def purge(ctx: Ctx) -> None:
         LmsProgramBinding,
         LmsConnection,
     ):
-        await ctx.db.execute(delete(model).where(model.user_id == uid))
+        ctx.db.execute(delete(model).where(model.user_id == uid))
 
 
 register_portability(

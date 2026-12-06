@@ -332,7 +332,7 @@ async def _hand_in(ctx: Ctx, program_id: str, task_id: str) -> str | None:
     # Imported here: the LMS sync sends notifications, so the modules import each other.
     from semestra.modules.lms import assignment as lms_assignment
 
-    states = await lms_assignment.hand_in(ctx, program_id)
+    states = await ctx.run(lms_assignment.hand_in, program_id)
     return states.get(task.id) or (states.get(task.assessment_id) if task.assessment_id else None)
 
 

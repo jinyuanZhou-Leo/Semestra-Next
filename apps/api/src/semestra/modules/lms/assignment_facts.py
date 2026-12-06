@@ -21,7 +21,7 @@ from typing import Any, Literal
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.lms import reads, service
 from semestra.modules.lms.answers import AREA_HIDDEN, STOPPING, AreaResult
@@ -244,8 +244,8 @@ def from_row(row: LmsAssignment, link: LmsCourseLink | None) -> Facts:
     )
 
 
-async def mirror_rows(ctx: Ctx, link_id: str) -> list[LmsAssignment]:
-    return list(await ctx.db.scalars(select(LmsAssignment).where(LmsAssignment.link_id == link_id)))
+def mirror_rows(ctx: SyncCtx, link_id: str) -> list[LmsAssignment]:
+    return list(ctx.db.scalars(select(LmsAssignment).where(LmsAssignment.link_id == link_id)))
 
 
 async def course(
@@ -256,7 +256,7 @@ async def course(
     linked: tuple[LmsCourseLink, Bound] | None = None,
 ) -> CourseFacts:
     """The course's assignments: the mirror where it stands in, else the platform now."""
-    link, b = linked or await service.require_link(ctx, course_id)
+    link, b = linked or await ctx.run(service.require_link, course_id)
     service.require_feature(b, "assignments")
     if mirrored(link, refresh):
         result = (link.area_reads.get(AREA) or {}).get("result")
@@ -266,7 +266,7 @@ async def course(
             else None
         )
         return CourseFacts(
-            items=[from_row(r, link) for r in await mirror_rows(ctx, link.id)],
+            items=[from_row(r, link) for r in await ctx.run(mirror_rows, link.id)],
             source=Source("mirror", as_of(link)),
             truncated=result == "partial",
             total=total,
@@ -282,8 +282,8 @@ async def course(
     )
 
 
-async def _held(ctx: Ctx, course_id: str, external_id: str) -> LmsAssignment | None:
-    return await ctx.db.scalar(
+def _held(ctx: SyncCtx, course_id: str, external_id: str) -> LmsAssignment | None:
+    return ctx.db.scalar(
         select(LmsAssignment)
         .where(
             LmsAssignment.user_id == ctx.user_id,
@@ -296,26 +296,30 @@ async def _held(ctx: Ctx, course_id: str, external_id: str) -> LmsAssignment | N
     )
 
 
+def _mirrored(ctx: SyncCtx, link_id: str, external_id: str) -> LmsAssignment | None:
+    return ctx.db.scalar(
+        select(LmsAssignment).where(
+            LmsAssignment.link_id == link_id, LmsAssignment.external_id == external_id
+        )
+    )
+
+
 async def one(ctx: Ctx, course_id: str, external_id: str, *, refresh: bool) -> Facts:
     """One assignment: its mirror row where the mirror stands in, else what is held for an
     object of this course, else the platform now (an assignment published since the last sync;
     `lms.not_found` only when the platform says it has none)."""
-    link = await service.link_row(ctx, course_id)
+    link = await ctx.run(service.link_row, course_id)
     if link is not None and mirrored(link, refresh):
-        row = await ctx.db.scalar(
-            select(LmsAssignment).where(
-                LmsAssignment.link_id == link.id, LmsAssignment.external_id == external_id
-            )
-        )
+        row = await ctx.run(_mirrored, link.id, external_id)
         if row is not None:
             return from_row(row, link)
     if not refresh or link is None:
-        held = await _held(ctx, course_id, external_id)
+        held = await ctx.run(_held, course_id, external_id)
         if held is not None:
             return from_row(held, link)
     if link is None:
         raise lms_error("lms.course_not_linked")
-    return await read_one(ctx, *await service.require_link(ctx, course_id), external_id)
+    return await read_one(ctx, *await ctx.run(service.require_link, course_id), external_id)
 
 
 async def read_one(ctx: Ctx, link: LmsCourseLink, b: Bound, external_id: str) -> Facts:
@@ -352,14 +356,14 @@ async def read_one(ctx: Ctx, link: LmsCourseLink, b: Bound, external_id: str) ->
     return facts_of(a, side, None, b.row.provider, Source("live", ctx.now))
 
 
-async def by_quiz(ctx: Ctx, course_id: str, quiz_id: str) -> Facts | None:
+def by_quiz(ctx: SyncCtx, course_id: str, quiz_id: str) -> Facts | None:
     """The kept assignment of a quiz (mirror or held), when there is one."""
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(LmsAssignment).where(
             LmsAssignment.user_id == ctx.user_id, LmsAssignment.course_id == course_id
         )
     )
-    link = await service.link_row(ctx, course_id)
+    link = service.link_row(ctx, course_id)
     for row in sorted(rows, key=lambda r: r.link_id is None):
         if str(row.assignment.get("quiz_id") or "") == quiz_id:
             if row.link_id is not None and (link is None or not mirrored(link, False)):

@@ -20,7 +20,7 @@ from cachetools import LRUCache
 from pydantic import BaseModel
 from starlette.datastructures import State
 
-from semestra.core.context import Ctx
+from semestra.core.context import AnyCtx
 from semestra.modules.lms.gate import Gate
 
 TTL = timedelta(minutes=5)
@@ -111,12 +111,12 @@ def cache_key(user_id: str, connection_id: str, method: str, params: dict[str, A
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def get(ctx: Ctx, key: str) -> Any | None:
+def get(ctx: AnyCtx, key: str) -> Any | None:
     return runtime(ctx.state).get(key, ctx.now)
 
 
 def put(
-    ctx: Ctx,
+    ctx: AnyCtx,
     key: str,
     connection_id: str,
     payload: Any,
@@ -127,14 +127,14 @@ def put(
     runtime(ctx.state).put(key, connection_id, scope, ctx.now + ttl, payload)
 
 
-def drop(ctx: Ctx, key: str) -> None:
+def drop(ctx: AnyCtx, key: str) -> None:
     """Forgets one entry, so the next read asks the platform (after a write changed it)."""
     runtime(ctx.state).lru.pop(key, None)
 
 
-def drop_scope(ctx: Ctx, connection_id: str, scope: str) -> None:
+def drop_scope(ctx: AnyCtx, connection_id: str, scope: str) -> None:
     runtime(ctx.state).drop(connection_id, scope)
 
 
-def drop_connection(ctx: Ctx, connection_id: str) -> None:
+def drop_connection(ctx: AnyCtx, connection_id: str) -> None:
     runtime(ctx.state).drop(connection_id)
