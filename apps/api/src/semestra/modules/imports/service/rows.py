@@ -9,7 +9,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx
 from semestra.core.errors import not_found
 from semestra.modules.imports.models import ImportsItem, ImportsSession
 from semestra.modules.imports.schemas import (
@@ -22,8 +22,8 @@ from semestra.modules.imports.states import READING
 WAIT_POLL_SECONDS = 0.5
 
 
-async def get_session_row(ctx: Ctx, session_id: str) -> ImportsSession:
-    row = await ctx.db.get(ImportsSession, session_id)
+def get_session_row(ctx: SyncCtx, session_id: str) -> ImportsSession:
+    row = ctx.db.get(ImportsSession, session_id)
     if row is None or row.user_id != ctx.user_id:
         raise not_found("session", session_id)
     return row
@@ -44,13 +44,17 @@ async def wait_while_extracting(ctx: Ctx, row: ImportsSession, seconds: int) -> 
     if status != row.status:
         # No rollback first: the driver opens a transaction only for writes, so this read sees the
         # job's commit, and a rollback would expire what the request already loaded (the user).
-        await ctx.db.refresh(row)
+        await ctx.run(_refresh, row)
 
 
-async def session_items(ctx: Ctx, session_id: str) -> list[ImportsItem]:
+def _refresh(ctx: SyncCtx, row: ImportsSession) -> None:
+    ctx.db.refresh(row)
+
+
+def session_items(ctx: SyncCtx, session_id: str) -> list[ImportsItem]:
     return list(
         (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(ImportsItem)
                 .where(ImportsItem.user_id == ctx.user_id, ImportsItem.session_id == session_id)
                 .order_by(ImportsItem.position, ImportsItem.id)
@@ -73,8 +77,8 @@ class ModuleSession:
     items: int
 
 
-async def module_sessions(
-    ctx: Ctx,
+def module_sessions(
+    ctx: SyncCtx,
     source_kind: str,
     *,
     program_id: str | None = None,
@@ -89,10 +93,10 @@ async def module_sessions(
         query = query.where(ImportsSession.program_id == program_id)
     if statuses is not None:
         query = query.where(ImportsSession.status.in_(list(statuses)))
-    rows = list(await ctx.db.scalars(query.order_by(ImportsSession.created_at.desc())))
+    rows = list(ctx.db.scalars(query.order_by(ImportsSession.created_at.desc())))
     counts: dict[str, int] = {}
     if rows:
-        counted = await ctx.db.execute(
+        counted = ctx.db.execute(
             select(ImportsItem.session_id, func.count())
             .where(
                 ImportsItem.user_id == ctx.user_id,
@@ -170,14 +174,14 @@ AGENT_ITEM_FIELDS = ("type", "data", "decision", "issues", "result")
 AGENT_PAGE = 25
 
 
-def for_agent(ctx: Ctx) -> bool:
+def for_agent(ctx: AnyCtx) -> bool:
     """Called by an assistant or MCP client: they get trimmed, paged results. HTTP callers
     (personal access tokens included) always get the whole session."""
     return ctx.surface != "http"
 
 
-async def detail(
-    ctx: Ctx,
+def detail(
+    ctx: SyncCtx,
     row: ImportsSession,
     *,
     item_ids: Collection[str] | None = None,
@@ -189,7 +193,7 @@ async def detail(
     time when `limit` is given (`cursor` is the position to go on from)."""
     items = [
         i
-        for i in await session_items(ctx, row.id)
+        for i in session_items(ctx, row.id)
         if (item_ids is None or i.id in item_ids) and (types is None or i.type in types)
     ]
     start = int(cursor) if cursor and cursor.isdigit() else 0

@@ -16,7 +16,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import Event, events
 from semestra.modules.imports import build, deps, extraction
@@ -36,7 +36,7 @@ def _invalid(code: str, *loc: str) -> AppError:
     return AppError("common.validation", 422, errors=[{"loc": list(loc), "code": code}])
 
 
-async def check(ctx: Ctx, inp: SessionCreateInput) -> None:
+def check(ctx: SyncCtx, inp: SessionCreateInput) -> None:
     """Only the app's to-do list pastes text into a new to-do: an assistant or MCP client imports
     text as `text` (M08 §4.4). Where it was pasted (`source_meta.pasted`) goes with it, and with no
     other kind; the list it was pasted in is one of the Program's."""
@@ -53,7 +53,7 @@ async def check(ctx: Ctx, inp: SessionCreateInput) -> None:
         raise _invalid("missing", "text")
     list_id = meta.pasted.list_id if meta.pasted else None
     if list_id is not None:
-        lists = await deps.call(ctx, "tasks.list.list", {"program_id": inp.program_id})
+        lists = deps.call(ctx, "tasks.list.list", {"program_id": inp.program_id})
         if all(each["id"] != list_id for each in lists.get("items", [])):
             raise not_found("list", list_id)
 
@@ -104,7 +104,7 @@ def _task_as_event(task: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
     return new
 
 
-async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) -> list[NewItem]:
+def patch_imported(ctx: SyncCtx, row: ImportsSession, items: list[NewItem]) -> list[NewItem]:
     """A to-do named like an event an earlier import read from a document or text (the
     syllabus's midterm, by its course and title) becomes an `event_patch` of that event, or is
     left out when nothing would change. Every other one stays a new to-do."""
@@ -115,7 +115,7 @@ async def patch_imported(ctx: Ctx, row: ImportsSession, items: list[NewItem]) ->
             wanted[ref] = index
     found: dict[int, NewItem | None] = {}  # None: nothing would change
     events_kind = build.written_source_kind("event", KIND)
-    for index, now, event in await imported_events(ctx, row.program_id, events_kind, wanted):
+    for index, now, event in imported_events(ctx, row.program_id, events_kind, wanted):
         item = items[index]
         changes = field_changes(now, _task_as_event(item.data, now))
         # Where each value was read, under the event's names.
@@ -145,13 +145,13 @@ def task_fields(row: ImportsSession) -> dict[str, Any]:
 
 
 @events.subscribe("tasks.list.deleted")
-async def on_list_deleted(ctx: Ctx, event: Event) -> None:
+def on_list_deleted(ctx: SyncCtx, event: Event) -> None:
     """A list deleted while text pasted into it waits for review: its to-dos are added without a
     list ("Unsorted"), where that list's own to-dos go when they are kept (M05 §5.1)."""
     list_id = event.data.get("list_id")
     if not isinstance(list_id, str) or ctx.user_id is None:
         return
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(ImportsSession).where(
             ImportsSession.user_id == ctx.user_id,
             ImportsSession.program_id == event.data["program_id"],

@@ -1,7 +1,7 @@
 from typing import Any
 
 from semestra.core.capability import Conflict, Http, capability
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import agent_hints
 from semestra.modules.imports import service
 from semestra.modules.imports.schemas import (
@@ -87,11 +87,11 @@ one call; if it is still not ready after that, tell the user and stop instead of
 )
 async def session_get(ctx: Ctx, inp: SessionGetInput) -> ImportSessionDetail:
     limit = inp.limit or (service.AGENT_PAGE if service.for_agent(ctx) else None)
-    row = await service.get_session_row(ctx, inp.session_id)
+    row = await ctx.run(service.get_session_row, inp.session_id)
     if inp.wait_seconds:
         await service.wait_while_extracting(ctx, row, inp.wait_seconds)
-    return await service.detail(
-        ctx,
+    return await ctx.run(
+        service.detail,
         row,
         item_ids=inp.item_ids,
         types=inp.types,
@@ -120,8 +120,8 @@ imports.session.get. Closed imports are kept for 30 days.""",
         "next_cursor",
     ),
 )
-async def session_list(ctx: Ctx, inp: SessionListInput) -> ImportSessionPage:
-    return await service.list_sessions(
+def session_list(ctx: SyncCtx, inp: SessionListInput) -> ImportSessionPage:
+    return service.list_sessions(
         ctx, inp.program_id, inp.cursor, inp.limit, unfinished=inp.unfinished
     )
 
@@ -141,8 +141,8 @@ touched: the edited one and those whose decision or issues changed with it.""",
     agent_default_fields=service.AGENT_ITEM_FIELDS,
     agent_output_fields=AGENT_SESSION,
 )
-async def item_update(ctx: Ctx, inp: ItemUpdateInput) -> ImportSessionDetail:
-    return await service.update_item(ctx, inp)
+def item_update(ctx: SyncCtx, inp: ItemUpdateInput) -> ImportSessionDetail:
+    return service.update_item(ctx, inp)
 
 
 @capability(
@@ -159,8 +159,8 @@ takes only its id. The assistant gets `changed` and the session's `summary`, wit
     tags=TAGS,
     agent_output_fields=("changed", "session.id", "session.summary"),
 )
-async def items_decide(ctx: Ctx, inp: BulkDecideInput) -> BulkDecideResult:
-    changed, session = await service.bulk_decide(ctx, inp)
+def items_decide(ctx: SyncCtx, inp: BulkDecideInput) -> BulkDecideResult:
+    changed, session = service.bulk_decide(ctx, inp)
     return BulkDecideResult(changed=changed, session=session)
 
 
@@ -177,9 +177,9 @@ def _new_items(inp: ItemsAddInput) -> list[NewItem]:
     ]
 
 
-async def _add_preview(ctx: Ctx, inp: ItemsAddInput) -> dict[str, Any]:
+def _add_preview(ctx: SyncCtx, inp: ItemsAddInput) -> dict[str, Any]:
     """The confirmation card: how many items of each type are added, new courses by name."""
-    return await service.preview_add_items(ctx, inp.session_id, _new_items(inp))
+    return service.preview_add_items(ctx, inp.session_id, _new_items(inp))
 
 
 @capability(
@@ -198,22 +198,22 @@ Returns the session's `summary` and the added items.""",
     agent_default_fields=service.AGENT_ITEM_FIELDS,
     agent_output_fields=AGENT_SESSION,
 )
-async def items_add(ctx: Ctx, inp: ItemsAddInput) -> ImportSessionDetail:
-    return await service.add_items_capability(ctx, inp.session_id, _new_items(inp))
+def items_add(ctx: SyncCtx, inp: ItemsAddInput) -> ImportSessionDetail:
+    return service.add_items_capability(ctx, inp.session_id, _new_items(inp))
 
 
-async def _commit_preview(ctx: Ctx, inp: CommitInput) -> dict[str, Any]:
+def _commit_preview(ctx: SyncCtx, inp: CommitInput) -> dict[str, Any]:
     """The confirmation card (M12 §3.5): which files go where, and what gets written: the new
     courses by code, how many of each other kind, what is left out and what is still open."""
-    return await service.commit_preview(ctx, inp.session_id)
+    return service.commit_preview(ctx, inp.session_id)
 
 
-async def _commit_conflicts(ctx: Ctx, inp: CommitInput) -> list[Conflict]:
-    return await service.commit_conflicts(ctx, inp.session_id, inp.item_ids)
+def _commit_conflicts(ctx: SyncCtx, inp: CommitInput) -> list[Conflict]:
+    return service.commit_conflicts(ctx, inp.session_id, inp.item_ids)
 
 
-async def _resolve_commit_conflicts(ctx: Ctx, inp: CommitInput, keep: dict[str, bool]) -> None:
-    await service.resolve_commit_conflicts(ctx, inp.session_id, keep)
+def _resolve_commit_conflicts(ctx: SyncCtx, inp: CommitInput, keep: dict[str, bool]) -> None:
+    service.resolve_commit_conflicts(ctx, inp.session_id, keep)
 
 
 @capability(
@@ -256,8 +256,8 @@ extracting → ready); call imports.session.get with wait_seconds to wait for it
     tags=TAGS,
     agent_output_fields=AGENT_SESSION,
 )
-async def session_retry(ctx: Ctx, inp: SessionRef) -> ImportSessionDetail:
-    return await service.retry(ctx, inp.session_id)
+def session_retry(ctx: SyncCtx, inp: SessionRef) -> ImportSessionDetail:
+    return service.retry(ctx, inp.session_id)
 
 
 @capability(
@@ -269,5 +269,5 @@ async def session_retry(ctx: Ctx, inp: SessionRef) -> ImportSessionDetail:
     tags=TAGS,
     agent_output_fields=("id", "status"),
 )
-async def session_discard(ctx: Ctx, inp: SessionRef) -> ImportSession:
-    return await service.discard(ctx, inp.session_id)
+def session_discard(ctx: SyncCtx, inp: SessionRef) -> ImportSession:
+    return service.discard(ctx, inp.session_id)

@@ -1,11 +1,12 @@
 """Extraction job (M08 §4.2-4.4): reads every file of a session, asks the model, builds items."""
 
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel
 from sqlalchemy import select, update
 
-from semestra.core.context import Ctx, run_as_system
+from semestra.core.context import SyncCtx, run_as_system
 from semestra.core.errors import AppError
 from semestra.core.events import Event, events
 from semestra.core.jobs import CoreJob, JobCtx, enqueue, job_handler
@@ -30,13 +31,18 @@ class ExtractResult(BaseModel):
 STAGES = [("reading", 15), ("extracting", 75), ("checking", 10)]
 
 
+def _upload_of(ctx: SyncCtx, upload_id: str) -> ImportsUpload:
+    upload = ctx.db.get(ImportsUpload, upload_id)
+    if upload is None:
+        raise AppError("common.not_found", 404)
+    return upload
+
+
 async def _source_input(
     ctx: JobCtx, row: ImportsSession, ref: dict[str, Any]
 ) -> tuple[list[ai.PageText], list[ai.Image]]:
     if ref.get("upload_id"):
-        upload = await ctx.db.get(ImportsUpload, ref["upload_id"])
-        if upload is None:
-            raise AppError("common.not_found", 404)
+        upload = await ctx.run(_upload_of, ref["upload_id"])
         data = await service.read_upload_bytes(ctx, upload)
         if row.source_kind == "timetable_image":
             return [], await deps.render_pages(
@@ -44,7 +50,7 @@ async def _source_input(
             )
         return await deps.read_upload(ctx.settings, data, upload.filename, upload.mime_type)
     if ref.get("file_item_id"):
-        return await deps.read_course_file(ctx, ref["file_item_id"], row.program_id), []
+        return await ctx.run(deps.read_course_file, ref["file_item_id"], row.program_id), []
     return deps.text_pages(row.text or ""), []
 
 
@@ -135,23 +141,30 @@ async def _save_readings(ctx: JobCtx, session_id: str, readings: dict[str, Any])
         await db.commit()
 
 
-async def _extract_failed(ctx: Ctx, payload: ExtractPayload, job: CoreJob) -> None:
+def _extract_failed(ctx: SyncCtx, payload: ExtractPayload, job: CoreJob) -> None:
     """The job crashed for good or was cancelled: the session is failed, not left extracting."""
-    row = await ctx.db.get(ImportsSession, payload.session_id)
+    row = ctx.db.get(ImportsSession, payload.session_id)
     if row is None or row.job_id != job.id or row.status != "extracting":
         return
     row.error_code = "import.extraction_failed"
     row.readings = {}
     row.job_id = None
     row.updated_at = ctx.now
-    await move(ctx, row, "failed")
+    move(ctx, row, "failed")
 
 
-@job_handler(
-    "imports.extract", stages=STAGES, max_attempts=6, on_failure=_extract_failed, listed=False
-)
-async def extract(ctx: JobCtx, payload: ExtractPayload) -> ExtractResult:
-    row = await ctx.db.get(ImportsSession, payload.session_id)
+@dataclass
+class _Started:
+    """What the reading loop needs, worked out from the database before the first file is read."""
+
+    row: ImportsSession
+    refs: list[dict[str, Any]]
+    context: build.BuildContext
+    builder: build.Builder
+
+
+def _start(ctx: SyncCtx, payload: ExtractPayload) -> _Started | ExtractResult:
+    row = ctx.db.get(ImportsSession, payload.session_id)
     if row is None or row.status != "extracting":
         return ExtractResult(session_id=payload.session_id, items=0, failed_sources=0)
     refs = [dict(r) for r in row.source_refs]
@@ -160,21 +173,80 @@ async def extract(ctx: JobCtx, payload: ExtractPayload) -> ExtractResult:
     waiting = {
         r["file_item_id"]
         for r in refs
-        if r.get("file_item_id") and not await deps.course_file_ready(ctx, r["file_item_id"])
+        if r.get("file_item_id") and not deps.course_file_ready(ctx, r["file_item_id"])
     }
     if waiting:
         for ref in refs:
             ref["status"] = "waiting" if ref.get("file_item_id") in waiting else "pending"
         row.source_refs = refs
-        await move(ctx, row, "waiting_files")
+        move(ctx, row, "waiting_files")
         row.job_id = None
         row.updated_at = ctx.now
         # A file that became ready between the check above and this commit sent its event while
         # the session did not look waiting yet: look once more after the commit.
         ctx.after_commit.append(lambda: run_as_system(ctx.state, row.user_id, _recheck, row.id))
         return ExtractResult(session_id=row.id, items=0, failed_sources=0)
-    context = await service.build_context(ctx, row)
-    builder = build.Builder(context)
+    context = service.build_context(ctx, row)
+    return _Started(row, refs, context, build.Builder(context))
+
+
+def _finish(
+    ctx: SyncCtx, started: _Started, readings_failed: int, refs: list[dict[str, Any]]
+) -> ExtractResult:
+    row, builder = started.row, started.builder
+    failed = readings_failed
+    # `readings` too: `_save_readings` wrote it behind this session's back, so emptying a stale
+    # copy would not be seen as a change.
+    ctx.db.refresh(row, ["status", "readings"])
+    row.readings = {}
+    if row.status != "extracting":
+        return ExtractResult(session_id=row.id, items=0, failed_sources=failed)  # discarded
+    row.source_refs = refs
+    course_info = row.source_meta.get("only") == "course_info"
+    read = False
+    if course_info:
+        # "Update course info from syllabus": only the field changes of the target course.
+        builder.items = [i for i in builder.items if i.type == "course_patch"]
+    else:
+        # Elsewhere (the gradebook, the wizard) changing the course itself is opt-in.
+        for item in builder.items:
+            if item.type == "course_patch":
+                item.decision = "reject"
+        # Read again: what an earlier import made is shown as an update of it.
+        read = bool(builder.items)
+        patch_imported = (
+            paste.patch_imported if row.source_kind == paste.KIND else service.patch_imported
+        )
+        builder.items = patch_imported(ctx, row, builder.items)
+    row.job_id = None
+    row.updated_at = ctx.now
+    if builder.items:
+        service.add_items(ctx, row, builder.items)
+        move(ctx, row, "ready")
+    elif failed == 0 and (course_info or read):
+        # Read fine: the course is up to date, or all it found was imported before unchanged.
+        move(ctx, row, "up_to_date")
+    else:
+        codes = {r.get("error_code") for r in refs}
+        row.error_code = (codes.pop() if len(codes) == 1 else None) or "import.no_content"
+        move(ctx, row, "failed")
+        service.revalidate(ctx, row, [])
+    return ExtractResult(
+        session_id=row.id,
+        program_id=row.program_id,
+        items=len(builder.items),
+        failed_sources=failed,
+    )
+
+
+@job_handler(
+    "imports.extract", stages=STAGES, max_attempts=6, on_failure=_extract_failed, listed=False
+)
+async def extract(ctx: JobCtx, payload: ExtractPayload) -> ExtractResult:
+    started = await ctx.run(_start, payload)
+    if isinstance(started, ExtractResult):
+        return started
+    row, refs, context, builder = started.row, started.refs, started.context, started.builder
     total = len(refs)
     failed = 0
     # File index → the model's reading of it ({"value"}) or the error it ended with
@@ -202,60 +274,19 @@ async def extract(ctx: JobCtx, payload: ExtractPayload) -> ExtractResult:
             ref["error_code"] = exc.code
             failed += 1
     await ctx.stage("checking")
-    # `readings` too: `_save_readings` wrote it behind this session's back, so emptying a stale
-    # copy would not be seen as a change.
-    await ctx.db.refresh(row, ["status", "readings"])
-    row.readings = {}
-    if row.status != "extracting":
-        return ExtractResult(session_id=row.id, items=0, failed_sources=failed)  # discarded
-    row.source_refs = refs
-    course_info = row.source_meta.get("only") == "course_info"
-    read = False
-    if course_info:
-        # "Update course info from syllabus": only the field changes of the target course.
-        builder.items = [i for i in builder.items if i.type == "course_patch"]
-    else:
-        # Elsewhere (the gradebook, the wizard) changing the course itself is opt-in.
-        for item in builder.items:
-            if item.type == "course_patch":
-                item.decision = "reject"
-        # Read again: what an earlier import made is shown as an update of it.
-        read = bool(builder.items)
-        patch_imported = (
-            paste.patch_imported if row.source_kind == paste.KIND else service.patch_imported
-        )
-        builder.items = await patch_imported(ctx, row, builder.items)
-    row.job_id = None
-    row.updated_at = ctx.now
-    if builder.items:
-        await service.add_items(ctx, row, builder.items)
-        await move(ctx, row, "ready")
-    elif failed == 0 and (course_info or read):
-        # Read fine: the course is up to date, or all it found was imported before unchanged.
-        await move(ctx, row, "up_to_date")
-    else:
-        codes = {r.get("error_code") for r in refs}
-        row.error_code = (codes.pop() if len(codes) == 1 else None) or "import.no_content"
-        await move(ctx, row, "failed")
-        await service.revalidate(ctx, row, [])
-    return ExtractResult(
-        session_id=row.id,
-        program_id=row.program_id,
-        items=len(builder.items),
-        failed_sources=failed,
-    )
+    return await ctx.run(_finish, started, failed, refs)
 
 
 @events.subscribe("files.document.ready")
 @events.subscribe("files.document.failed")
 @events.subscribe("files.item.deleted")
-async def on_course_file_done(ctx: Ctx, event: Event) -> None:
+def on_course_file_done(ctx: SyncCtx, event: Event) -> None:
     """Sessions waiting for these course files start reading (a document event names one file,
     `files.item.deleted` all it took)."""
     item_ids = set(event.data.get("item_ids") or [event.data["item_id"]])
     if ctx.user_id is None:
         return
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(ImportsSession).where(
             ImportsSession.user_id == ctx.user_id, ImportsSession.status == "waiting_files"
         )
@@ -263,29 +294,27 @@ async def on_course_file_done(ctx: Ctx, event: Event) -> None:
     for row in rows:
         refs = row.source_refs
         if any(r.get("file_item_id") in item_ids and r.get("status") == "waiting" for r in refs):
-            await _restart(ctx, row)
+            _restart(ctx, row)
 
 
-async def _restart(ctx: Ctx, row: ImportsSession) -> None:
-    job = await ctx.run(
-        enqueue,
+def _restart(ctx: SyncCtx, row: ImportsSession) -> None:
+    job = enqueue(
+        ctx,
         "imports.extract",
         ExtractPayload(session_id=row.id),
         dedupe_key=f"extract:{row.id}",
     )
     row.job_id = job.id
-    await move(ctx, row, "extracting")
+    move(ctx, row, "extracting")
     row.updated_at = ctx.now
 
 
-async def _recheck(ctx: Ctx, session_id: str) -> None:
+def _recheck(ctx: SyncCtx, session_id: str) -> None:
     """Restarts a waiting session whose course files are all done by now."""
-    row = await ctx.db.get(ImportsSession, session_id)
+    row = ctx.db.get(ImportsSession, session_id)
     if row is None or row.status != "waiting_files":
         return
     for ref in row.source_refs:
-        if ref.get("status") == "waiting" and not await deps.course_file_ready(
-            ctx, ref["file_item_id"]
-        ):
+        if ref.get("status") == "waiting" and not deps.course_file_ready(ctx, ref["file_item_id"]):
             return
-    await _restart(ctx, row)
+    _restart(ctx, row)

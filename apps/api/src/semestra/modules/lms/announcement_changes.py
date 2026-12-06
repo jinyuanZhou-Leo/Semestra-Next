@@ -22,7 +22,7 @@ import structlog
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.modules import ai
@@ -165,6 +165,10 @@ def _hm(value: time | None) -> str:
     return value.strftime("%H:%M") if value is not None else ""
 
 
+def _term_dates(ctx: SyncCtx, term_id: str) -> dates.TermDates:
+    return imports.term_dates_of(ctx, academics.get_term_row(ctx, term_id))
+
+
 async def _course(ctx: Ctx, link: LmsCourseLink, posted_at: datetime | None) -> Course:
     program = await ctx.run(academics.get_program_row, link.program_id)
     tz = ZoneInfo(program.timezone)
@@ -172,10 +176,7 @@ async def _course(ctx: Ctx, link: LmsCourseLink, posted_at: datetime | None) -> 
     course = await ctx.run(
         academics.course_out, await ctx.run(academics.get_course_row, link.course_id)
     )
-    spans = [
-        await imports.term_dates_of(ctx, await ctx.run(academics.get_term_row, t))
-        for t in course.term_ids
-    ]
+    spans = [await ctx.run(_term_dates, t) for t in course.term_ids]
     term = next((s for s in spans if s.contains(posted)), spans[-1] if spans else None)
     out = Course(link, link.course_id, link.program_id, tz, posted, term)
     await _candidates(ctx, out)
@@ -625,6 +626,10 @@ async def _reading(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement) -> list[
     return build_items(c, extraction.value)
 
 
+def _add_items(ctx: SyncCtx, session_id: str, new: Sequence[NewItem]) -> None:
+    imports.add_items(ctx, imports.get_session_row(ctx, session_id), new)
+
+
 async def _save(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement, new: Sequence[NewItem]) -> str:
     """The import of one announcement's changes, ready for review."""
     detail = await imports.create_session(
@@ -643,14 +648,14 @@ async def _save(ctx: Ctx, link: LmsCourseLink, row: LmsAnnouncement, new: Sequen
             },
         },
     )
-    await imports.add_items(ctx, await imports.get_session_row(ctx, detail.id), new)
+    await ctx.run(_add_items, detail.id, new)
     return detail.id
 
 
 async def waiting(ctx: Ctx, program_id: str) -> list[imports.ModuleSession]:
     """The Program's imports of announcements' changes waiting for review, newest first."""
-    return await imports.module_sessions(
-        ctx, SOURCE_KIND, program_id=program_id, statuses=("ready",)
+    return await ctx.run(
+        imports.module_sessions, SOURCE_KIND, program_id=program_id, statuses=("ready",)
     )
 
 
@@ -658,7 +663,7 @@ async def discard_waiting(ctx: Ctx, program_id: str) -> None:
     """When the Program is unbound from the platform: its imports of announcements' changes
     still waiting for review go with the binding (M09 §4.3)."""
     for session in await waiting(ctx, program_id):
-        await imports.discard(ctx, session.id)
+        await ctx.run(imports.discard, session.id)
 
 
 def _review_url(link: LmsCourseLink, session_id: str) -> str:
@@ -680,7 +685,7 @@ async def find_changes(ctx: Ctx, course_id: str, refs: Sequence[str]) -> FindCha
         raise lms_error("lms.course_not_linked")
     before = {
         str(s.meta.get("announcement", {}).get("id")): s
-        for s in await imports.module_sessions(ctx, SOURCE_KIND)
+        for s in await ctx.run(imports.module_sessions, SOURCE_KIND)
     }
     out: list[FoundChanges] = []
     found: list[tuple[FoundChanges, LmsAnnouncement, list[NewItem]]] = []

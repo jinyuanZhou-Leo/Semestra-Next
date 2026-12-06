@@ -14,9 +14,10 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from semestra.core import bridge
 from semestra.core.capability import registry
 from semestra.core.config import Settings
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules import ai
 
@@ -45,7 +46,7 @@ def has_capability(name: str) -> bool:
     return True
 
 
-async def call(ctx: Ctx, name: str, args: dict[str, Any]) -> dict[str, Any]:
+def call(ctx: SyncCtx, name: str, args: dict[str, Any]) -> dict[str, Any]:
     """Runs a capability in the caller's transaction and returns its output as JSON data."""
     try:
         cap = registry.get(name)
@@ -61,7 +62,7 @@ async def call(ctx: Ctx, name: str, args: dict[str, Any]) -> dict[str, Any]:
     outer = ctx.surface, ctx.actor
     ctx.surface, ctx.actor = "http", "system"
     try:
-        out: BaseModel = await ctx.call(cap.handler, inp)
+        out: BaseModel = bridge.call_sync(ctx, cap.handler, inp)
     finally:
         ctx.surface, ctx.actor = outer
     return out.model_dump(mode="json")
@@ -200,22 +201,22 @@ def _limits(settings: Settings) -> dict[str, Any]:
     }
 
 
-async def course_file_ready(ctx: Ctx, item_id: str) -> bool:
+def course_file_ready(ctx: SyncCtx, item_id: str) -> bool:
     """False while M07 is still processing the file (a missing file is "ready": reading it
     fails that file with its own error). A file added while auto-indexing was off is read now:
     the import needs its text."""
     try:
-        item = await call(ctx, "files.item.get", {"item_id": item_id})
+        item = call(ctx, "files.item.get", {"item_id": item_id})
         if item.get("doc_status") == "none":
-            item = await call(ctx, "files.item.reprocess", {"item_id": item_id})
+            item = call(ctx, "files.item.reprocess", {"item_id": item_id})
     except AppError:
         return True
     return item.get("doc_status") not in PROCESSING
 
 
-async def read_course_file(ctx: Ctx, item_id: str, program_id: str) -> list[ai.PageText]:
+def read_course_file(ctx: SyncCtx, item_id: str, program_id: str) -> list[ai.PageText]:
     """Text of a course file that M07 has processed; long files only the relevant pages."""
-    item = await call(ctx, "files.item.get", {"item_id": item_id})
+    item = call(ctx, "files.item.get", {"item_id": item_id})
     status = item.get("doc_status")
     if status in PROCESSING:
         raise NotReady
@@ -226,7 +227,7 @@ async def read_course_file(ctx: Ctx, item_id: str, program_id: str) -> list[ai.P
     if count > MAX_READ_PAGES:
         pages: set[int] = set()
         for query in SEARCH_QUERIES:
-            found = await call(
+            found = call(
                 ctx,
                 "files.document.search",
                 {"program_id": program_id, "query": query, "item_ids": [item_id], "top_k": 8,
@@ -241,7 +242,7 @@ async def read_course_file(ctx: Ctx, item_id: str, program_id: str) -> list[ai.P
     for start, end in wanted:
         page: int | None = start
         while page is not None and page <= end:  # one read returns at most 30 pages
-            read = await call(
+            read = call(
                 ctx, "files.document.read", {"item_id": item_id, "page_from": page, "page_to": end}
             )
             out += [ai.PageText(int(p["page_no"]), str(p["markdown"])) for p in read["pages"]]
@@ -272,12 +273,12 @@ async def read_attachment(ctx: Ctx, attachment_id: str) -> tuple[str, str, bytes
     return row.name, mime, data
 
 
-async def course_has_file(ctx: Ctx, course_id: str, name: str, size: int, sha256: str) -> bool:
+def course_has_file(ctx: SyncCtx, course_id: str, name: str, size: int, sha256: str) -> bool:
     """Whether the course's files (M07) already have this file (M07's duplicate rule)."""
     items = _files("items")
     if items is None:
         return False
-    found = await ctx.run(items.find_duplicate, course_id, name=name, size=size, sha256=sha256)
+    found = items.find_duplicate(ctx, course_id, name=name, size=size, sha256=sha256)
     return found is not None
 
 

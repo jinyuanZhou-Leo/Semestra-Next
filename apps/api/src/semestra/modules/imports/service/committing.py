@@ -1,8 +1,8 @@
 """Committing an import (M08 §5): items are written in order, each in its own savepoint, or with
 others of their kind and scope in one (falling back to one at a time when it fails)."""
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import Any
@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import structlog
 from sqlalchemy import select, update
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.core.storage import delete_after_commit, get_storage
@@ -19,7 +19,7 @@ from semestra.modules.academics import service as academics
 from semestra.modules.grading import service as grading
 from semestra.modules.imports import dates, deps, paste
 from semestra.modules.imports.build import shared_source_ref, written_source_kind
-from semestra.modules.imports.models import ImportsItem, ImportsSession
+from semestra.modules.imports.models import ImportsItem, ImportsSession, ImportsUpload
 from semestra.modules.imports.schemas import (
     CommitInput,
     ImportSessionDetail,
@@ -57,7 +57,10 @@ TYPE_ORDER = {
 
 # Called inside the commit transaction after every item was written; raising rolls back the
 # whole commit (M08 §5). `created` maps item ids to the ids written in the target modules.
-CommitHook = Callable[[Ctx, ImportsSession, dict[str, str]], Awaitable[None]]
+CommitHook = (
+    Callable[[Ctx, ImportsSession, dict[str, str]], Awaitable[None]]
+    | Callable[[SyncCtx, ImportsSession, dict[str, str]], None]
+)
 
 
 _commit_hooks: dict[str, list[CommitHook]] = {}
@@ -71,11 +74,13 @@ def register_commit_hook(source_kind: str, fn: CommitHook) -> CommitHook:
 class _Commit:
     """State of one commit: what each item wrote, and how refs resolve."""
 
-    def __init__(self, ctx: Ctx, row: ImportsSession, items: Sequence[ImportsItem]) -> None:
+    def __init__(self, ctx: SyncCtx, row: ImportsSession, items: Sequence[ImportsItem]) -> None:
         self.ctx = ctx
         self.row = row
         self.target = target_of(row)
         self.by_id = {i.id: i for i in items}
+        self.items = items
+        self.counts: dict[str, int] = {}
         self.term_id: str | None = self.target.term_id
         self.categories: dict[str, dict[str, str]] = {}  # course id → key → category id
         self.terms: dict[str, Any] = {}
@@ -87,8 +92,8 @@ class _Commit:
         # Meeting item id → its course and section entry, worked out once per commit.
         self.entries: dict[str, tuple[str, dict[str, Any]]] = {}
 
-    @asynccontextmanager
-    async def savepoint(self) -> AsyncIterator[None]:
+    @contextmanager
+    def savepoint(self) -> Iterator[None]:
         """A savepoint whose rollback also takes back what this commit learned inside it: the
         categories it made and the sections it placed are gone with the rows, so a later item
         makes or places them again instead of naming rows that no longer exist. State added to
@@ -96,7 +101,7 @@ class _Commit:
         categories = {course_id: dict(keys) for course_id, keys in self.categories.items()}
         placed = dict(self.placed)
         try:
-            async with events.savepoint_async(self.ctx):  # its events go back with it
+            with events.savepoint(self.ctx):  # its events go back with it
                 yield
         except AppError:
             self.categories, self.placed = categories, placed
@@ -118,31 +123,29 @@ class _Commit:
             raise AppError("import.course_ref_missing", 422)
         return found
 
-    async def term(self, ref: str | None, course_id: str | None, day: date | None) -> str:
+    def term(self, ref: str | None, course_id: str | None, day: date | None) -> str:
         if ref is not None:
             return ref.removeprefix("term:")
         course_terms: list[str] | None = None
         if course_id is not None:
             if course_id not in self.course_terms:
-                course = await self.ctx.run(
-                    academics.course_out, await self.ctx.run(academics.get_course_row, course_id)
+                course = academics.course_out(
+                    self.ctx, academics.get_course_row(self.ctx, course_id)
                 )
                 self.course_terms[course_id] = list(course.term_ids)
             course_terms = self.course_terms[course_id]
-        spans = {t: await self.term_dates(t) for t in course_terms or []}
+        spans = {t: self.term_dates(t) for t in course_terms or []}
         found = dates.pick_term(self.term_id, course_terms, day, spans)
         if found is None:
             raise AppError("import.term_unresolved", 422)
         return found
 
-    async def term_dates(self, term_id: str) -> dates.TermDates:
+    def term_dates(self, term_id: str) -> dates.TermDates:
         if term_id not in self.terms:
-            self.terms[term_id] = await term_dates_of(
-                self.ctx, await self.ctx.run(academics.get_term_row, term_id)
-            )
+            self.terms[term_id] = term_dates_of(self.ctx, academics.get_term_row(self.ctx, term_id))
         return self.terms[term_id]
 
-    async def meeting_weeks(self, item: ImportsItem) -> tuple[str, str, int, int | None]:
+    def meeting_weeks(self, item: ImportsItem) -> tuple[str, str, int, int | None]:
         """A meeting item's course, term and weeks; raises when it cannot be placed (validation
         flags most of these)."""
         data = item.data
@@ -150,8 +153,8 @@ class _Commit:
         assert course_id is not None
         first = date.fromisoformat(data["first_date"]) if data.get("first_date") else None
         last = date.fromisoformat(data["last_date"]) if data.get("last_date") else None
-        term_id = await self.term(data.get("term_ref"), course_id, first)
-        weeks = (await self.term_dates(term_id)).weeks
+        term_id = self.term(data.get("term_ref"), course_id, first)
+        weeks = (self.term_dates(term_id)).weeks
         start_week, end_week, problem = dates.meeting_weeks(
             first, last, data.get("start_week"), data.get("end_week"), weeks
         )
@@ -160,9 +163,9 @@ class _Commit:
             raise AppError(problem, 422, term_id=term_id)
         return course_id, term_id, start_week or 1, end_week
 
-    async def category_ids(self, course_id: str) -> dict[str, str]:
+    def category_ids(self, course_id: str) -> dict[str, str]:
         if course_id not in self.categories:
-            book = await deps.call(self.ctx, "grading.gradebook.get", {"course_id": course_id})
+            book = deps.call(self.ctx, "grading.gradebook.get", {"course_id": course_id})
             self.categories[course_id] = {c["key"]: c["id"] for c in book["categories"]}
         return self.categories[course_id]
 
@@ -171,7 +174,7 @@ def _local_iso(day: date, at: time | None) -> str:
     return datetime.combine(day, at or time(0, 0)).isoformat()
 
 
-async def _write_course(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+def _write_course(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Creates a course in the session's Program."""
     ctx, data, program_id = c.ctx, item.data, c.row.program_id
     term_ids = data.get("term_ids") or ([c.term_id] if c.term_id else [])
@@ -183,7 +186,7 @@ async def _write_course(c: _Commit, item: ImportsItem) -> dict[str, Any]:
                   "website_url", "planned_terms")
         if data.get(k) is not None
     }  # fmt: skip
-    out = await deps.call(
+    out = deps.call(
         ctx,
         "academics.course.create",
         {"program_id": program_id, "term_ids": term_ids, **fields},
@@ -191,7 +194,7 @@ async def _write_course(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     return {"created_id": out["id"]}
 
 
-async def _write_course_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+def _write_course_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Applies the accepted field changes to an existing course."""
     ctx, data = c.ctx, item.data
     changes = {
@@ -199,23 +202,21 @@ async def _write_course_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     }
     if not changes:
         return {"updated_id": data["course_id"], "reused": True}
-    out = await deps.call(
-        ctx, "academics.course.update", {"course_id": data["course_id"], **changes}
-    )
+    out = deps.call(ctx, "academics.course.update", {"course_id": data["course_id"], **changes})
     return {"updated_id": out["id"]}
 
 
-async def _write_category(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+def _write_category(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Reuses the course's category with the item's key; an item without a key, or with one the
     course does not have, creates a category (a free key is picked when there is none)."""
     ctx, data = c.ctx, item.data
     course_id = c.course_id(data.get("course_ref"))
     assert course_id is not None
     key = data.get("key")
-    known = await c.category_ids(course_id)
+    known = c.category_ids(course_id)
     if key in known:
         return {"created_id": known[key], "reused": True}
-    out = await deps.call(
+    out = deps.call(
         ctx,
         "grading.category.create",
         {"course_id": course_id, "name": data["name"], **({"key": key} if key else {})},
@@ -228,7 +229,7 @@ def _assessment_source(c: _Commit) -> str:
     return source(c.row.source_kind).assessment
 
 
-async def _category_of(c: _Commit, course_id: str, ref: Any) -> str | None:
+def _category_of(c: _Commit, course_id: str, ref: Any) -> str | None:
     """An assessment item's category: a written item, or a built-in key (made when the course
     does not have it yet)."""
     if isinstance(ref, str) and ref.startswith("item:"):
@@ -236,37 +237,37 @@ async def _category_of(c: _Commit, course_id: str, ref: Any) -> str | None:
     if not (isinstance(ref, str) and ref.startswith("key:")):
         return None
     key = ref.removeprefix("key:")
-    known = await c.category_ids(course_id)
+    known = c.category_ids(course_id)
     if key not in known:
         name = next((t["name"] for t in _builtin_categories() if t["key"] == key), key.title())
-        out = await deps.call(
+        out = deps.call(
             c.ctx, "grading.category.create", {"course_id": course_id, "name": name, "key": key}
         )
         known[key] = out["id"]
     return known[key]
 
 
-async def _write_bound_assessment(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+def _write_bound_assessment(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Binds an assessment made by hand: it takes the source, its values stay (M09 offers the
     platform's differing ones as updates)."""
     data = item.data
     course_id = c.course_id(data.get("course_ref"))
     bound = data["existing_assessment_id"]
     source_ref = data.get("source_ref")
-    row = (await c.ctx.run(grading.find_assessment_rows, [bound])).get(bound)
+    row = grading.find_assessment_rows(c.ctx, [bound]).get(bound)
     if not source_ref or row is None or row.course_id != course_id:
         raise not_found("assessment", bound)
-    await c.ctx.run(grading.set_source, bound, (_assessment_source(c), source_ref))
+    grading.set_source(c.ctx, bound, (_assessment_source(c), source_ref))
     return {"updated_id": bound, "bound": True}
 
 
-async def _assessment_entry(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+def _assessment_entry(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     data = item.data
     course_id = c.course_id(data.get("course_ref"))
     assert course_id is not None
     return {
         "title": data["title"],
-        "category_id": await _category_of(c, course_id, data.get("category_ref")),
+        "category_id": _category_of(c, course_id, data.get("category_ref")),
         "weight": data.get("weight") or 0,
         "due_date": data.get("due_date"),
         "due_time": data.get("due_time") if data.get("due_date") else None,
@@ -290,11 +291,11 @@ def _assessment_results(out: dict[str, Any], entries: list[dict[str, Any]]) -> l
     ]
 
 
-async def _section_entry(c: _Commit, item: ImportsItem) -> tuple[str, dict[str, Any]]:
+def _section_entry(c: _Commit, item: ImportsItem) -> tuple[str, dict[str, Any]]:
     """A meeting item's course and its `schedule.section.create_many` entry: the time with its
     own weeks, under its section code."""
     data = item.data
-    course_id, term_id, start_week, end_week = await c.meeting_weeks(item)
+    course_id, term_id, start_week, end_week = c.meeting_weeks(item)
     section: dict[str, Any] = {
         "term_id": term_id,
         "type_code": str(data.get("type_code") or "LEC"),
@@ -320,9 +321,9 @@ async def _section_entry(c: _Commit, item: ImportsItem) -> tuple[str, dict[str, 
     return course_id, section
 
 
-async def _entry(c: _Commit, item: ImportsItem) -> tuple[str, dict[str, Any]]:
+def _entry(c: _Commit, item: ImportsItem) -> tuple[str, dict[str, Any]]:
     if item.id not in c.entries:
-        c.entries[item.id] = await _section_entry(c, item)
+        c.entries[item.id] = _section_entry(c, item)
     return c.entries[item.id]
 
 
@@ -335,11 +336,11 @@ def _sections(group: list[tuple[ImportsItem, dict[str, Any]]]) -> list[dict[str,
     return [{**entries[0], "meetings": [m for e in entries for m in e["meetings"]]}]
 
 
-async def _place_section(c: _Commit, item: ImportsItem) -> None:
+def _place_section(c: _Commit, item: ImportsItem) -> None:
     """Writes the meeting item with the other items of its section in this pass, in one call,
     so a repeated import of a whole section whose weeks changed keeps it one section. When that
     call fails, each item is written on its own and keeps its own error."""
-    course_id, entry = await _entry(c, item)
+    course_id, entry = _entry(c, item)
     group = [(item, entry)]
     # A section is named by its code; times without one are one section when they have the
     # same instructor and weeks (a TA's office hours on two days), else each its own.
@@ -351,14 +352,14 @@ async def _place_section(c: _Commit, item: ImportsItem) -> None:
             if other.type != "meeting" or other.id == item.id or other.id in c.placed:
                 continue
             try:
-                other_course, other_entry = await _entry(c, other)
+                other_course, other_entry = _entry(c, other)
             except AppError:
                 continue  # fails on its own turn
             if other_course == course_id and all(other_entry.get(k) == entry.get(k) for k in keys):
                 group.append((other, other_entry))
     try:
-        async with c.savepoint():
-            out = await deps.call(
+        with c.savepoint():
+            out = deps.call(
                 c.ctx,
                 "schedule.section.create_many",
                 {"course_id": course_id, "sections": _sections(group)},
@@ -367,7 +368,7 @@ async def _place_section(c: _Commit, item: ImportsItem) -> None:
         if len(group) == 1:
             raise
         group = group[:1]
-        out = await deps.call(
+        out = deps.call(
             c.ctx, "schedule.section.create_many", {"course_id": course_id, "sections": [entry]}
         )
     meetings = {m["source_ref"]: m for s in out["items"] for m in s["meetings"]}
@@ -376,13 +377,13 @@ async def _place_section(c: _Commit, item: ImportsItem) -> None:
         c.placed[member.id] = (meeting, meeting["id"] in out["created_ids"])
 
 
-async def _write_meeting(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+def _write_meeting(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Adds a weekly time with its own weeks and cancelled days to its section, found by its
     code; a time of that code that runs in other weeks becomes a section of its own
     (`schedule.section.create_many`), so no class the file does not have is added."""
     ctx, data = c.ctx, item.data
     if item.id not in c.placed:
-        await _place_section(c, item)
+        _place_section(c, item)
     meeting, created = c.placed[item.id]
     meeting_id = meeting["id"]
     cancelled = set(data.get("exceptions") or [])
@@ -391,7 +392,7 @@ async def _write_meeting(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     for exc in meeting["exceptions"]:
         day = str(exc["original_date"])
         if exc["imported"] and day not in cancelled:
-            await deps.call(
+            deps.call(
                 ctx,
                 "schedule.exception.delete",
                 {"meeting_id": meeting_id, "original_date": day},
@@ -399,7 +400,7 @@ async def _write_meeting(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     skipped: list[dict[str, str]] = []
     for day in data.get("exceptions") or []:
         try:
-            await deps.call(
+            deps.call(
                 ctx,
                 "schedule.exception.upsert",
                 {
@@ -419,7 +420,7 @@ async def _write_meeting(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     return result
 
 
-async def _event_entry(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+def _event_entry(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """A calendar event (course or term scoped)."""
     data = item.data
     course_id = c.course_id(data.get("course_ref"))
@@ -461,7 +462,7 @@ def _event_results(out: dict[str, Any], entries: list[dict[str, Any]]) -> list[d
     ]
 
 
-async def _task_entry(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+def _task_entry(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """A task; one with the same source is reused (one read again with changes is a
     `task_patch` instead)."""
     data = item.data
@@ -508,28 +509,28 @@ def _unchanged_since_read(item: ImportsItem, now: dict[str, Any]) -> None:
             raise AppError("import.changed_since_read", 409, field=name)
 
 
-async def _write_assessment_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+def _write_assessment_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Gives an assessment of the course the new deadline the user kept (its to-do follows)."""
     assessment_id = item.data["assessment_id"]
     changes = _applied(item.data)
     if not changes:
         return {"updated_id": assessment_id, "reused": True}
     course_id = c.row.target.get("course_id")
-    page = await deps.call(c.ctx, "grading.assessment.list", {"course_id": course_id, "limit": 500})
+    page = deps.call(c.ctx, "grading.assessment.list", {"course_id": course_id, "limit": 500})
     now = next((a for a in page.get("items", []) if a["id"] == assessment_id), None)
     if now is None:
         raise not_found()
     _unchanged_since_read(item, now)
-    await deps.call(c.ctx, "grading.assessment.update", {"assessment_id": assessment_id, **changes})
+    deps.call(c.ctx, "grading.assessment.update", {"assessment_id": assessment_id, **changes})
     return {"updated_id": assessment_id}
 
 
-async def _write_class_change(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+def _write_class_change(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """One class cancelled or moved. Written as the user's own change (not `imported`), so a
     later ICS import of the timetable does not take it back; upserting one day's change again
     replaces it."""
     data = item.data
-    sections = await deps.call(
+    sections = deps.call(
         c.ctx, "schedule.section.list", {"course_id": c.row.target.get("course_id")}
     )
     meeting = next(
@@ -554,23 +555,23 @@ async def _write_class_change(c: _Commit, item: ImportsItem) -> dict[str, Any]:
             "new_end_time": data.get("end_time"),
             "new_location": data.get("location"),
         }
-    out = await deps.call(c.ctx, "schedule.exception.upsert", change)
+    out = deps.call(c.ctx, "schedule.exception.upsert", change)
     return {"updated_id": out["id"]}
 
 
-async def _write_task_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+def _write_task_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Gives a to-do an earlier import made the changes the user kept; the user's own fields
     (priority, notes, done) stay."""
     task_id = item.data["task_id"]
     changes = _applied(item.data)
     if not changes:
         return {"updated_id": task_id, "reused": True}
-    _unchanged_since_read(item, await deps.call(c.ctx, "tasks.item.get", {"task_id": task_id}))
-    await deps.call(c.ctx, "tasks.item.update", {"task_id": task_id, **changes})
+    _unchanged_since_read(item, deps.call(c.ctx, "tasks.item.get", {"task_id": task_id}))
+    deps.call(c.ctx, "tasks.item.update", {"task_id": task_id, **changes})
     return {"updated_id": task_id}
 
 
-async def _write_event_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+def _write_event_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Gives an event an earlier import made the changes the user kept, on top of what it says
     now (a new start without an end keeps its length)."""
     ctx, event_id = c.ctx, item.data["event_id"]
@@ -578,8 +579,8 @@ async def _write_event_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     if not changes:
         return {"updated_id": event_id, "reused": True}
     update: dict[str, Any] = {"event_id": event_id}
-    event = await deps.call(ctx, "schedule.event.get", {"event_id": event_id})
-    program = await ctx.run(academics.get_program_row, c.row.program_id)
+    event = deps.call(ctx, "schedule.event.get", {"event_id": event_id})
+    program = academics.get_program_row(ctx, c.row.program_id)
     now = event_fields(event, ZoneInfo(program.timezone))
     _unchanged_since_read(item, now)
     for name in ("title", "location"):
@@ -599,7 +600,7 @@ async def _write_event_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
                 update["end_at"] = _local_iso(
                     day, max(time.fromisoformat(end), time.fromisoformat(start))
                 )
-    await deps.call(ctx, "schedule.event.update", update)
+    deps.call(ctx, "schedule.event.update", update)
     return {"updated_id": event_id}
 
 
@@ -612,7 +613,7 @@ class _Together:
     capability: str
     limit: int  # the capability's max_length
     group: Callable[[_Commit, ImportsItem], str]
-    entry: Callable[[_Commit, ImportsItem], Awaitable[dict[str, Any]]]
+    entry: Callable[[_Commit, ImportsItem], dict[str, Any]]
     args: Callable[[_Commit, str, list[dict[str, Any]]], dict[str, Any]]
     results: Callable[[dict[str, Any], list[dict[str, Any]]], list[dict[str, Any]]]
 
@@ -661,7 +662,7 @@ def _together(item: ImportsItem) -> _Together | None:
     return _TOGETHER.get(item.type)
 
 
-_WRITERS: dict[str, Callable[[_Commit, ImportsItem], Awaitable[dict[str, Any]]]] = {
+_WRITERS: dict[str, Callable[[_Commit, ImportsItem], dict[str, Any]]] = {
     "course": _write_course,
     "course_patch": _write_course_patch,
     "category": _write_category,
@@ -674,28 +675,26 @@ _WRITERS: dict[str, Callable[[_Commit, ImportsItem], Awaitable[dict[str, Any]]]]
 }
 
 
-async def _write(c: _Commit, item: ImportsItem) -> dict[str, Any]:
+def _write(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Writes one item through its target capability; returns the item's result."""
     if (kind := _together(item)) is not None:
-        return (await _write_together(c, kind, [item]))[0]
+        return (_write_together(c, kind, [item]))[0]
     writer = _WRITERS.get(item.type)
     if writer is None:
         raise AppError("common.validation", 422)
-    return await writer(c, item)
+    return writer(c, item)
 
 
-async def _write_together(
-    c: _Commit, kind: _Together, items: list[ImportsItem]
-) -> list[dict[str, Any]]:
+def _write_together(c: _Commit, kind: _Together, items: list[ImportsItem]) -> list[dict[str, Any]]:
     """Writes items of one kind and scope in as few calls as the capability allows, in order:
     a call never holds two entries of one source, so a later one finds the earlier one written
     (reused or updated) as it would one at a time."""
     scope = kind.group(c, items[0])
-    entries = [await kind.entry(c, item) for item in items]
+    entries = [kind.entry(c, item) for item in items]
     results: list[dict[str, Any]] = []
 
-    async def send(call: list[dict[str, Any]]) -> None:
-        out = await deps.call(c.ctx, kind.capability, kind.args(c, scope, call))
+    def send(call: list[dict[str, Any]]) -> None:
+        out = deps.call(c.ctx, kind.capability, kind.args(c, scope, call))
         results.extend(kind.results(out, call))
 
     call: list[dict[str, Any]] = []
@@ -703,11 +702,11 @@ async def _write_together(
     for entry in entries:
         source = (entry.get("source_kind"), entry.get("source_ref"))
         if source in sources or len(call) == kind.limit:
-            await send(call)
+            send(call)
             call, sources = [], set()
         call.append(entry)
         sources.add(source)
-    await send(call)
+    send(call)
     return results
 
 
@@ -718,36 +717,47 @@ def _builtin_categories() -> list[dict[str, str]]:
 
 
 async def commit(ctx: Ctx, inp: CommitInput) -> tuple[ImportSessionDetail, dict[str, int]]:
-    row = await get_session_row(ctx, inp.session_id)
+    c, created = await ctx.run(_begin_commit, inp)
+    # Called inside the commit transaction after every item was written; raising rolls back the
+    # whole commit (M08 §5).
+    for hook in _commit_hooks.get(c.row.source_kind, []):
+        await ctx.call(hook, c.row, created)
+    await _file_uploads(ctx, c.row, c)
+    return await ctx.run(_finish, c)
+
+
+def _begin_commit(ctx: SyncCtx, inp: CommitInput) -> tuple[_Commit, dict[str, str]]:
+    row = get_session_row(ctx, inp.session_id)
     if not can_move(row.status, "committing"):
         closed = row.status in (*CLOSED, "committing")
         code = "import.session_closed" if closed else "import.session_not_ready"
         raise AppError(code, 409, state=row.status)
-    await _claim(ctx, row)
-    items = await session_items(ctx, row.id)
+    _claim(ctx, row)
+    items = session_items(ctx, row.id)
     c = _Commit(ctx, row, items)
-    await _apply_wizard_courses(ctx, row, items, inp, c)
-    created, counts = await _write_items(c, items, inp.item_ids)
+    _apply_wizard_courses(ctx, row, items, inp, c)
+    created, counts = _write_items(c, items, inp.item_ids)
+    c.counts = counts
+    return c, created
 
-    for hook in _commit_hooks.get(row.source_kind, []):
-        await hook(ctx, row, created)
-    await _file_uploads(ctx, row, c)
 
+def _finish(ctx: SyncCtx, c: _Commit) -> tuple[ImportSessionDetail, dict[str, int]]:
+    row, items = c.row, c.items
     row.committed_at = row.committed_at or ctx.now
     row.text = None
-    await move(ctx, row, "committed", counts)
-    await revalidate(ctx, row, items)
+    move(ctx, row, "committed", c.counts)
+    revalidate(ctx, row, items)
     failed = {i.id for i in items if i.result and i.result.get("error_code")}
-    return await detail(ctx, row, item_ids=failed if for_agent(ctx) else None), counts
+    return detail(ctx, row, item_ids=failed if for_agent(ctx) else None), c.counts
 
 
-async def _claim(ctx: Ctx, row: ImportsSession) -> None:
+def _claim(ctx: SyncCtx, row: ImportsSession) -> None:
     """Claims the session with a conditional write: a second commit sent at the same time (a
     double click, a repeated tool call) finds it taken instead of writing every item again.
     It is also the write before the first SAVEPOINT: SQLite (pysqlite) would otherwise make that
     savepoint the outer transaction and commit it on release, so a failing hook could not roll
     back."""
-    claimed = await ctx.db.execute(
+    claimed = ctx.db.execute(
         update(ImportsSession)
         .where(
             ImportsSession.id == row.id,
@@ -758,18 +768,18 @@ async def _claim(ctx: Ctx, row: ImportsSession) -> None:
         .execution_options(synchronize_session=False)
     )
     if claimed.rowcount != 1:  # pyright: ignore[reportAttributeAccessIssue]
-        now = await ctx.db.scalar(select(ImportsSession.status).where(ImportsSession.id == row.id))
+        now = ctx.db.scalar(select(ImportsSession.status).where(ImportsSession.id == row.id))
         if now != row.status:  # another commit took it (or the session was discarded)
             raise AppError("import.session_closed", 409, state=now)
         # Same status, newer version: an item was edited while this commit was sent. Nothing
         # was written; sending it again commits what the session holds now.
         raise AppError("import.session_changed", 409)
-    await move(ctx, row, "committing")
+    move(ctx, row, "committing")
     row.updated_at = ctx.now
 
 
-async def _apply_wizard_courses(
-    ctx: Ctx, row: ImportsSession, items: list[ImportsItem], inp: CommitInput, c: _Commit
+def _apply_wizard_courses(
+    ctx: SyncCtx, row: ImportsSession, items: list[ImportsItem], inp: CommitInput, c: _Commit
 ) -> None:
     """The term wizard created (or picked) the courses itself: their items count as written,
     and course items it left out are rejected with what belongs to them."""
@@ -784,9 +794,7 @@ async def _apply_wizard_courses(
         item = c.by_id.get(item_id)
         if item is None or item.type != "course":
             raise not_found()
-        course = await ctx.run(
-            academics.course_out, await ctx.run(academics.get_course_row, course_id)
-        )
+        course = academics.course_out(ctx, academics.get_course_row(ctx, course_id))
         if course.program_id != row.program_id:
             raise not_found()
         item.result = {"created_id": course_id, "reused": True}
@@ -806,7 +814,7 @@ async def _apply_wizard_courses(
         row.target = target
 
 
-async def _write_items(
+def _write_items(
     c: _Commit, items: list[ImportsItem], item_ids: Sequence[str] | None
 ) -> tuple[dict[str, str], dict[str, int]]:
     """Writes the accepted items not written yet (only `item_ids` if given), each in its own
@@ -850,8 +858,8 @@ async def _write_items(
             kind = _together(item)
             assert kind is not None
             try:
-                async with c.savepoint():
-                    results = await _write_together(c, kind, group)
+                with c.savepoint():
+                    results = _write_together(c, kind, group)
             except AppError:
                 pass
             else:
@@ -861,8 +869,8 @@ async def _write_items(
                 continue
         written.add(item.id)
         try:
-            async with c.savepoint():
-                result = await _write(c, item)
+            with c.savepoint():
+                result = _write(c, item)
         except AppError as exc:
             failed(item, exc)
             continue
@@ -910,7 +918,7 @@ async def _file_uploads(ctx: Ctx, row: ImportsSession, c: _Commit) -> None:
     already has a file with the same bytes (said in the session's notes)."""
     if row.source_kind != "syllabus" or row.source_meta.get("keep_files") is False:
         return
-    uploads = await session_uploads(ctx, row.id)
+    uploads = await ctx.run(session_uploads, row.id)
     if not uploads:
         return
     target = target_of(row)
@@ -927,13 +935,7 @@ async def _file_uploads(ctx: Ctx, row: ImportsSession, c: _Commit) -> None:
     refs = [dict(r) for r in row.source_refs]
     for upload in uploads:
         key = upload.storage_key
-        if await deps.course_has_file(
-            ctx, course_ids[0], upload.filename, upload.size_bytes, upload.sha256
-        ):
-            # The course already has this file: no second copy, and the upload goes as it would
-            # once filed (it is not kept taking storage).
-            await ctx.db.delete(upload)
-            delete_after_commit(ctx, [key])
+        if await ctx.run(_drop_if_filed, course_ids[0], upload):
             for ref in refs:
                 if ref.get("upload_id") == upload.id:
                     ref["warning_code"] = "import.upload_already_filed"
@@ -942,8 +944,7 @@ async def _file_uploads(ctx: Ctx, row: ImportsSession, c: _Commit) -> None:
             # The upload's row goes first, so the copy is not counted against the quota twice;
             # the savepoint brings it back if the copy is refused.
             async with events.savepoint_async(ctx):
-                await ctx.db.delete(upload)
-                await ctx.db.flush()
+                await ctx.run(_delete_upload, upload)
                 moved = await deps.move_to_course(
                     ctx, course_id=course_ids[0], filename=upload.filename, chunks=storage.open(key)
                 )
@@ -957,3 +958,19 @@ async def _file_uploads(ctx: Ctx, row: ImportsSession, c: _Commit) -> None:
             continue
         delete_after_commit(ctx, [key])
     row.source_refs = refs
+
+
+def _drop_if_filed(ctx: SyncCtx, course_id: str, upload: ImportsUpload) -> bool:
+    """The course already has this file: no second copy, and the upload goes as it would once
+    filed (it is not kept taking storage)."""
+    if not deps.course_has_file(ctx, course_id, upload.filename, upload.size_bytes, upload.sha256):
+        return False
+    key = upload.storage_key
+    ctx.db.delete(upload)
+    delete_after_commit(ctx, [key])
+    return True
+
+
+def _delete_upload(ctx: SyncCtx, upload: ImportsUpload) -> None:
+    ctx.db.delete(upload)
+    ctx.db.flush()

@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Sequence
 import anyio
 from sqlalchemy import select
 
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.storage import charge, delete_after_commit, discard_on_error, stage
@@ -58,24 +58,24 @@ async def store_upload(
     )
 
 
-async def get_upload(ctx: Ctx, upload_id: str) -> ImportsUpload:
-    upload = await ctx.db.get(ImportsUpload, upload_id)
+def get_upload(ctx: SyncCtx, upload_id: str) -> ImportsUpload:
+    upload = ctx.db.get(ImportsUpload, upload_id)
     if upload is None or upload.user_id != ctx.user_id:
         raise not_found("upload", upload_id)
     return upload
 
 
-async def delete_uploads(ctx: Ctx, uploads: Sequence[ImportsUpload]) -> None:
+def delete_uploads(ctx: SyncCtx, uploads: Sequence[ImportsUpload]) -> None:
     keys = [u.storage_key for u in uploads]
     for upload in uploads:
-        await ctx.db.delete(upload)
+        ctx.db.delete(upload)
     delete_after_commit(ctx, keys)
 
 
-async def session_uploads(ctx: Ctx, session_id: str) -> list[ImportsUpload]:
+def session_uploads(ctx: SyncCtx, session_id: str) -> list[ImportsUpload]:
     return list(
         (
-            await ctx.db.scalars(
+            ctx.db.scalars(
                 select(ImportsUpload).where(
                     ImportsUpload.user_id == ctx.user_id, ImportsUpload.session_id == session_id
                 )

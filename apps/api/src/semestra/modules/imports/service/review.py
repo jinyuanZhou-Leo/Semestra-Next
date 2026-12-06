@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import select
 
 from semestra.core.capability import Conflict
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.modules.academics import service as academics
 from semestra.modules.imports import deps
@@ -34,9 +34,9 @@ from semestra.modules.imports.service.uploads import delete_uploads, session_upl
 from semestra.modules.imports.states import can_move, move
 
 
-async def update_item(ctx: Ctx, inp: ItemUpdateInput) -> ImportSessionDetail:
-    row = await get_session_row(ctx, inp.session_id)
-    items = await session_items(ctx, row.id)
+def update_item(ctx: SyncCtx, inp: ItemUpdateInput) -> ImportSessionDetail:
+    row = get_session_row(ctx, inp.session_id)
+    items = session_items(ctx, row.id)
     item = next((i for i in items if i.id == inp.item_id), None)
     if item is None:
         raise not_found()
@@ -82,13 +82,13 @@ async def update_item(ctx: Ctx, inp: ItemUpdateInput) -> ImportSessionDetail:
         for each in _with_contents(items, [item]) if inp.decision == "reject" else [item]:
             if each is item or not _written(each):
                 each.decision = inp.decision
-    await revalidate(ctx, row, items)
+    revalidate(ctx, row, items)
     # The edited item and those whose decision or issues changed with it (a rejected course
     # takes its items along; a weight fixes its course's total): a review list merges these.
     touched = {item.id} | {
         i.id for i in items if before[i.id] != (i.decision, list(i.issues or []))
     }
-    return await detail(ctx, row, item_ids=touched if inp.only_touched or for_agent(ctx) else None)
+    return detail(ctx, row, item_ids=touched if inp.only_touched or for_agent(ctx) else None)
 
 
 def _with_contents(items: list[ImportsItem], chosen: list[ImportsItem]) -> list[ImportsItem]:
@@ -179,11 +179,11 @@ def _by_type(drafts: Sequence[tuple[str, dict[str, Any]]]) -> list[dict[str, Any
     return changes + [{"field": f"import_{t}", "after": n} for t, n in counts.items()]
 
 
-async def preview_bulk_decide(ctx: Ctx, inp: BulkDecideInput) -> dict[str, Any]:
+def preview_bulk_decide(ctx: SyncCtx, inp: BulkDecideInput) -> dict[str, Any]:
     """The assistant's confirmation card (M12 §3.5): how many items of each type it keeps or
     leaves out (the same selection as `bulk_decide`)."""
-    row = await get_session_row(ctx, inp.session_id)
-    items = _decided(await session_items(ctx, row.id), inp)
+    row = get_session_row(ctx, inp.session_id)
+    items = _decided(session_items(ctx, row.id), inp)
     changes = [
         {"field": "decision", "after": inp.decision},
         *_by_type([(i.type, i.data) for i in items]),
@@ -193,10 +193,10 @@ async def preview_bulk_decide(ctx: Ctx, inp: BulkDecideInput) -> dict[str, Any]:
     return {"target": _files(row), "changes": changes}
 
 
-async def preview_update_item(ctx: Ctx, inp: ItemUpdateInput) -> dict[str, Any]:
+def preview_update_item(ctx: SyncCtx, inp: ItemUpdateInput) -> dict[str, Any]:
     """The item's fields before → after (null clears one), its type and its decision."""
-    row = await get_session_row(ctx, inp.session_id)
-    items = await session_items(ctx, row.id)
+    row = get_session_row(ctx, inp.session_id)
+    items = session_items(ctx, row.id)
     item = next((i for i in items if i.id == inp.item_id), None)
     if item is None:
         raise not_found()
@@ -209,7 +209,7 @@ async def preview_update_item(ctx: Ctx, inp: ItemUpdateInput) -> dict[str, Any]:
         before = item.data.get(key)
         if key.endswith("_ref"):
             key = key.removesuffix("_ref")
-            before, value = await _ref_name(ctx, items, before), await _ref_name(ctx, items, value)
+            before, value = _ref_name(ctx, items, before), _ref_name(ctx, items, value)
         if before != value:
             changes.append({"field": key, "before": before, "after": value})
     if inp.decision is not None and inp.decision != item.decision:
@@ -220,9 +220,9 @@ async def preview_update_item(ctx: Ctx, inp: ItemUpdateInput) -> dict[str, Any]:
     }
 
 
-async def preview_add_items(ctx: Ctx, session_id: str, new: Sequence[NewItem]) -> dict[str, Any]:
+def preview_add_items(ctx: SyncCtx, session_id: str, new: Sequence[NewItem]) -> dict[str, Any]:
     """Counts per type of what is added, new courses by name."""
-    row = await get_session_row(ctx, session_id)
+    row = get_session_row(ctx, session_id)
     return {"target": _files(row), "changes": _by_type([(n.type, n.data) for n in new])}
 
 
@@ -230,7 +230,7 @@ def _files(row: ImportsSession) -> str | None:
     return ", ".join(str(r["filename"]) for r in row.source_refs if r.get("filename")) or None
 
 
-async def _ref_name(ctx: Ctx, items: Sequence[ImportsItem], ref: Any) -> str | None:
+def _ref_name(ctx: SyncCtx, items: Sequence[ImportsItem], ref: Any) -> str | None:
     """A `course_ref`/`category_ref` by name: an item of the session, a course or a term."""
     if not isinstance(ref, str):
         return None
@@ -240,23 +240,23 @@ async def _ref_name(ctx: Ctx, items: Sequence[ImportsItem], ref: Any) -> str | N
             found = next((i for i in items if i.id == id_), None)
             return _label(found.data) if found is not None else None
         if kind == "course":
-            course = await ctx.run(academics.get_course_row, id_)
+            course = academics.get_course_row(ctx, id_)
             return course.code or course.title
         if kind == "term":
-            return (await ctx.run(academics.get_term_row, id_)).name
+            return academics.get_term_row(ctx, id_).name
     return None
 
 
-async def bulk_decide(ctx: Ctx, inp: BulkDecideInput) -> tuple[int, ImportSessionDetail]:
-    row = await get_session_row(ctx, inp.session_id)
+def bulk_decide(ctx: SyncCtx, inp: BulkDecideInput) -> tuple[int, ImportSessionDetail]:
+    row = get_session_row(ctx, inp.session_id)
     require_open(row)
-    items = await session_items(ctx, row.id)
+    items = session_items(ctx, row.id)
     changed = 0
     for item in _decided(items, inp):
         item.decision = inp.decision
         changed += 1
-    await revalidate(ctx, row, items)
-    return changed, await detail(ctx, row, item_ids=set() if for_agent(ctx) else None)
+    revalidate(ctx, row, items)
+    return changed, detail(ctx, row, item_ids=set() if for_agent(ctx) else None)
 
 
 # Imports the user can still go back to: reading, read and waiting for review, or failed and not
@@ -264,19 +264,17 @@ async def bulk_decide(ctx: Ctx, inp: BulkDecideInput) -> tuple[int, ImportSessio
 UNFINISHED = ("extracting", "waiting_files", "ready", "failed")
 
 
-async def list_sessions(
-    ctx: Ctx, program_id: str, cursor: str | None, limit: int, *, unfinished: bool = False
+def list_sessions(
+    ctx: SyncCtx, program_id: str, cursor: str | None, limit: int, *, unfinished: bool = False
 ) -> ImportSessionPage:
-    await ctx.run(academics.get_program_row, program_id)
+    academics.get_program_row(ctx, program_id)
     query = select(ImportsSession).where(
         ImportsSession.user_id == ctx.user_id, ImportsSession.program_id == program_id
     )
     if unfinished:
         query = query.where(ImportsSession.status.in_(UNFINISHED))
     rows = (
-        await ctx.db.scalars(
-            query.order_by(ImportsSession.created_at.desc(), ImportsSession.id.desc())
-        )
+        ctx.db.scalars(query.order_by(ImportsSession.created_at.desc(), ImportsSession.id.desc()))
     ).all()
     offset = int(cursor) if cursor and cursor.isdigit() else 0
     page = rows[offset : offset + limit]
@@ -286,27 +284,27 @@ async def list_sessions(
     )
 
 
-async def discard(ctx: Ctx, session_id: str) -> ImportSession:
-    row = await get_session_row(ctx, session_id)
+def discard(ctx: SyncCtx, session_id: str) -> ImportSession:
+    row = get_session_row(ctx, session_id)
     if row.status == "discarded":
         return session_out(row)
     if not can_move(row.status, "discarded"):
         raise AppError("import.session_closed", 409, state=row.status)
     # Discarded before the job is cancelled, so the job's end leaves the session as it is.
-    await move(ctx, row, "discarded")
-    await delete_uploads(ctx, await session_uploads(ctx, row.id))
+    move(ctx, row, "discarded")
+    delete_uploads(ctx, session_uploads(ctx, row.id))
     if row.job_id is not None and deps.has_capability("core.job.cancel"):
         with contextlib.suppress(AppError):
-            await deps.call(ctx, "core.job.cancel", {"job_id": row.job_id})
+            deps.call(ctx, "core.job.cancel", {"job_id": row.job_id})
     row.text = None
     row.updated_at = ctx.now
-    await ctx.db.flush()
+    ctx.db.flush()
     return session_out(row)
 
 
-async def commit_preview(ctx: Ctx, session_id: str) -> dict[str, Any]:
-    row = await get_session_row(ctx, session_id)
-    items = await session_items(ctx, row.id)
+def commit_preview(ctx: SyncCtx, session_id: str) -> dict[str, Any]:
+    row = get_session_row(ctx, session_id)
+    items = session_items(ctx, row.id)
     waiting = [
         i
         for i in items
@@ -326,10 +324,10 @@ async def commit_preview(ctx: Ctx, session_id: str) -> dict[str, Any]:
     into: str | None = None
     with contextlib.suppress(AppError):
         if target.course_id is not None:
-            course = await ctx.run(academics.get_course_row, target.course_id)
+            course = academics.get_course_row(ctx, target.course_id)
             into = course.code or course.title
         elif target.term_id is not None:
-            into = (await ctx.run(academics.get_term_row, target.term_id)).name
+            into = academics.get_term_row(ctx, target.term_id).name
     target_text = " → ".join(p for p in (_files(row), into) if p)
     return {"target": target_text, "changes": changes}
 
@@ -339,15 +337,15 @@ async def commit_preview(ctx: Ctx, session_id: str) -> dict[str, Any]:
 _DUPLICATES = ("import.duplicate_course", "import.duplicate_assessment")
 
 
-async def commit_conflicts(
-    ctx: Ctx, session_id: str, item_ids: Sequence[str] | None
+def commit_conflicts(
+    ctx: SyncCtx, session_id: str, item_ids: Sequence[str] | None
 ) -> list[Conflict]:
     """Where the commit would meet what the user has: each field of an accepted change to an
     existing course (keep it or take the import's value), and each item that is already there
     (leave it out or add it anyway). Written items and undecided ones are left out."""
-    row = await get_session_row(ctx, session_id)
+    row = get_session_row(ctx, session_id)
     out: list[Conflict] = []
-    for item in await session_items(ctx, row.id):
+    for item in session_items(ctx, row.id):
         if _written(item) or item.decision == "pending":
             continue
         if item_ids is not None and item.id not in item_ids:
@@ -358,7 +356,7 @@ async def commit_conflicts(
             subject = item.data.get("label")
             if item.type == "course_patch":
                 try:
-                    course = await ctx.run(academics.get_course_row, item.data["course_id"])
+                    course = academics.get_course_row(ctx, item.data["course_id"])
                 except AppError:
                     continue
                 subject = course.code or course.title
@@ -387,7 +385,7 @@ async def commit_conflicts(
     return out
 
 
-async def resolve_commit_conflicts(ctx: Ctx, session_id: str, keep: dict[str, bool]) -> None:
+def resolve_commit_conflicts(ctx: SyncCtx, session_id: str, keep: dict[str, bool]) -> None:
     """Records the user's choices (conflict key → keep what is there) as review edits."""
     changes: dict[str, dict[str, bool]] = {}
     for key, kept in keep.items():
@@ -396,10 +394,10 @@ async def resolve_commit_conflicts(ctx: Ctx, session_id: str, keep: dict[str, bo
             changes.setdefault(item_id, {})[field] = not kept
         else:
             decision = "reject" if kept else "accept"
-            await update_item(
+            update_item(
                 ctx, ItemUpdateInput(session_id=session_id, item_id=item_id, decision=decision)
             )
-    by_id = {i.id: i for i in await session_items(ctx, session_id)}
+    by_id = {i.id: i for i in session_items(ctx, session_id)}
     for item_id, applied in changes.items():
         item = by_id.get(item_id)
         if item is None:
@@ -412,4 +410,4 @@ async def resolve_commit_conflicts(ctx: Ctx, session_id: str, keep: dict[str, bo
                 if name in current
             }
         }
-        await update_item(ctx, ItemUpdateInput(session_id=session_id, item_id=item_id, data=data))
+        update_item(ctx, ItemUpdateInput(session_id=session_id, item_id=item_id, data=data))
