@@ -210,7 +210,7 @@ async def watch(ctx: Ctx, run_id: str) -> None:
 @periodic("agent.routines.tick", every=timedelta(minutes=1), first_after=timedelta(seconds=10))
 async def tick(ctx: Ctx) -> None:
     going, due, gathered = await ctx.run(_tick_rows)
-    await ctx.db.rollback()  # no read transaction left open while each one is taken
+    await ctx.rollback()  # no read transaction left open while each one is taken
     for run_id, user_id in going:
         try:
             await run_as_system(ctx.state, user_id, watch, run_id)

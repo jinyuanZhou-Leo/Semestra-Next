@@ -10,14 +10,14 @@ from icalendar import Calendar
 from sqlalchemy import delete, event, func, select
 
 from semestra.core.capability import registry
-from semestra.core.context import Ctx, system_ctx
+from semestra.core.context import SyncCtx, system_ctx
 from semestra.core.errors import AppError
 from semestra.core.events import Event, events
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourseTerm
 from semestra.modules.academics.schemas import CourseSetTermsInput, TermRef
 from semestra.modules.auth.models import AuthRateLimit
-from semestra.testing import Clock, MakeUser, UserHandle, collect_events
+from semestra.testing import Clock, MakeUser, UserHandle, collect_events, direct_session
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 
@@ -610,8 +610,8 @@ async def test_feed_rate_limit(api: Api, client: AsyncClient, app: FastAPI):
     # Unknown tokens are rejected before the limiter, so they cannot fill its table.
     for n in range(3):
         assert (await client.get(f"/feeds/guess{n}.ics")).status_code == 404
-    async with app.state.session_factory() as db:
-        assert await db.scalar(select(func.count()).select_from(AuthRateLimit)) == 0
+    with direct_session(app) as db:
+        assert db.scalar(select(func.count()).select_from(AuthRateLimit)) == 0
     created = await api.call("POST", f"/programs/{program_id}/calendar-feed", json={})
     path = created["url"].removeprefix("https://test")
     for _ in range(60):
@@ -706,7 +706,7 @@ async def test_cleanup_on_course_and_term_changes(api: Api, app: FastAPI):
     )
 
     # The clean-up is part of the change: when anything after it fails, the schedule stays.
-    async def _fail(ctx: Ctx, event: Event) -> None:
+    def _fail(ctx: SyncCtx, event: Event) -> None:
         raise AppError("common.conflict", 409)
 
     removing = events._in_transaction["academics.course.terms_removing"]  # pyright: ignore[reportPrivateUsage]
@@ -896,11 +896,11 @@ async def test_the_feed_etag_follows_every_change_to_the_file(api: Api, app: Fas
     def count(*args: Any) -> None:
         statements.append(args[2])
 
-    event.listen(app.state.engine.sync_engine, "before_cursor_execute", count)
+    event.listen(app.state.engine, "before_cursor_execute", count)
     try:
         r = await api.client.get(path, headers={"If-None-Match": etag})
     finally:
-        event.remove(app.state.engine.sync_engine, "before_cursor_execute", count)
+        event.remove(app.state.engine, "before_cursor_execute", count)
     assert (r.status_code, r.headers["etag"]) == (304, etag)
     # The sources' rows are not read, only their versions.
     assert not [s for s in statements if "schedule_meetings.start_time" in s]
@@ -1193,12 +1193,14 @@ async def test_the_confirmation_counts_what_leaving_a_term_deletes_by_the_same_r
     # A section left in a term the course is no longer in (what the old after-commit clean-up
     # could leave behind) goes with the next change that leaves a term, and is counted first.
     async with system_ctx(app.state, user_id) as ctx:
-        await ctx.db.execute(
-            delete(AcademicsCourseTerm).where(
-                AcademicsCourseTerm.course_id == course_id, AcademicsCourseTerm.term_id == fall
+        await ctx.run(
+            lambda c: c.db.execute(
+                delete(AcademicsCourseTerm).where(
+                    AcademicsCourseTerm.course_id == course_id, AcademicsCourseTerm.term_id == fall
+                )
             )
         )
-        await ctx.db.commit()
+        await ctx.commit()
     leave = {"term_ids": [winter]}
     preview = await api.call("POST", f"/courses/{course_id}/terms:preview", json=leave)
     assert preview["removed_term_ids"] == [summer]

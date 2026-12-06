@@ -677,7 +677,7 @@ async def dream_due(ctx: Ctx) -> None:
         try:
             async with system_ctx(ctx.state, user_id) as uctx:
                 if await dream(uctx):
-                    await uctx.db.commit()
+                    await uctx.commit()
         except Exception:
             # One broken store must not stop the round; it is tried again next round.
             log.exception("agent.memory.dream_error", user_id=user_id)

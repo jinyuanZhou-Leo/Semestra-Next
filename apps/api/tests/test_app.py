@@ -39,13 +39,13 @@ async def test_docs_paths_are_left_to_the_docs_site(client: AsyncClient) -> None
         assert (await client.get(path)).status_code == 404
 
 
-async def test_sqlite_pragmas(settings: Settings) -> None:
+def test_sqlite_pragmas(settings: Settings) -> None:
     engine = make_engine(settings)
-    async with engine.connect() as conn:
-        assert (await conn.execute(text("PRAGMA foreign_keys"))).scalar_one() == 1
-        assert (await conn.execute(text("PRAGMA journal_mode"))).scalar_one() == "wal"
-        assert (await conn.execute(text("PRAGMA busy_timeout"))).scalar_one() == 5000
-    await engine.dispose()
+    with engine.connect() as conn:
+        assert conn.execute(text("PRAGMA foreign_keys")).scalar_one() == 1
+        assert conn.execute(text("PRAGMA journal_mode")).scalar_one() == "wal"
+        assert conn.execute(text("PRAGMA busy_timeout")).scalar_one() == 5000
+    engine.dispose()
 
 
 def test_new_id_is_uuid7_and_sortable() -> None:
@@ -102,7 +102,7 @@ def test_now_is_aware() -> None:
 
 def test_ensure_sqlite_dir_creates_parent(tmp_path: Path) -> None:
     target = tmp_path / "nested" / "dir" / "x.db"
-    ensure_sqlite_dir(f"sqlite+aiosqlite:///{target}")
+    ensure_sqlite_dir(f"sqlite:///{target}")
     assert target.parent.is_dir()
 
 

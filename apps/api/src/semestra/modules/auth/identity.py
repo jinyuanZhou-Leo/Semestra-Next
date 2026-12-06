@@ -5,11 +5,11 @@ from datetime import datetime, timedelta
 
 from fastapi import Request, Response
 from sqlalchemy import Select, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from semestra.core.auth_schemes import SESSION_COOKIE
 from semestra.core.config import Settings
-from semestra.core.context import AuthInfo, Identity
+from semestra.core.context import AuthInfo, Identity, db_thread
 from semestra.core.errors import AppError
 from semestra.modules.auth import crypto
 from semestra.modules.auth.models import AuthPersonalAccessToken, AuthSession, AuthUser
@@ -90,9 +90,9 @@ def connection_identity(
     return Identity(user, AuthInfo(kind="pat", token_id=row.id, scopes=scopes))
 
 
-async def _from_pat(db: AsyncSession, token: str, now: datetime) -> Identity | None:
+def _from_pat(db: Session, token: str, now: datetime) -> Identity | None:
     found = (
-        await db.execute(
+        db.execute(
             with_live_user(AuthPersonalAccessToken).where(
                 AuthPersonalAccessToken.token_hash == crypto.hash_token(token)
             )
@@ -101,16 +101,12 @@ async def _from_pat(db: AsyncSession, token: str, now: datetime) -> Identity | N
     return None if found is None else connection_identity(found[0], found[1], now)
 
 
-async def _from_jwt(
-    db: AsyncSession, settings: Settings, token: str, now: datetime
-) -> Identity | None:
+def _from_jwt(db: Session, settings: Settings, token: str, now: datetime) -> Identity | None:
     decoded = crypto.decode_access_token(settings, token, now)
     if decoded is None:
         return None
     user_id, session_id = decoded
-    found = (
-        await db.execute(with_live_user(AuthSession).where(AuthSession.id == session_id))
-    ).first()
+    found = (db.execute(with_live_user(AuthSession).where(AuthSession.id == session_id))).first()
     if found is None:
         return None
     session, user = found
@@ -121,11 +117,11 @@ async def _from_jwt(
     )
 
 
-async def _from_cookie(
-    request: Request, db: AsyncSession, settings: Settings, token: str, now: datetime
+def _from_cookie(
+    request: Request, db: Session, settings: Settings, token: str, now: datetime
 ) -> Identity | None:
     found = (
-        await db.execute(
+        db.execute(
             with_live_user(AuthSession).where(
                 AuthSession.refresh_token_hash == crypto.hash_token(token),
                 AuthSession.kind == "web",
@@ -152,7 +148,13 @@ async def _from_cookie(
 
 
 async def authenticate(
-    request: Request, response: Response, db: AsyncSession, now: datetime
+    request: Request, response: Response, db: Session, now: datetime
+) -> Identity | None:
+    return await db_thread(request.app.state, _authenticate, request, response, db, now)
+
+
+def _authenticate(
+    request: Request, response: Response, db: Session, now: datetime
 ) -> Identity | None:
     settings: Settings = request.app.state.settings
     authorization = request.headers.get("authorization", "")
@@ -161,15 +163,15 @@ async def authenticate(
         # An explicit Bearer credential never falls back to the cookie.
         bearer = bearer.strip()
         if bearer.startswith(crypto.PAT_PREFIX):
-            return await _from_pat(db, bearer, now)
-        return await _from_jwt(db, settings, bearer, now)
+            return _from_pat(db, bearer, now)
+        return _from_jwt(db, settings, bearer, now)
 
     cookie = request.cookies.get(SESSION_COOKIE)
     if not cookie:
         return None
-    identity = await _from_cookie(request, db, settings, cookie, now)
+    identity = _from_cookie(request, db, settings, cookie, now)
     if identity is not None and identity.cookie_token is not None:
-        session = await db.get(AuthSession, identity.auth.session_id)
+        session = db.get(AuthSession, identity.auth.session_id)
         if session is not None:
             set_session_cookies(response, settings, cookie, session.expires_at, now)
     return identity

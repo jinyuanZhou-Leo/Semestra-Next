@@ -107,8 +107,10 @@ async def test_the_kept_events_are_reminded_as_events(api: Api, fake: FakeProvid
 
     async def planned() -> list[tuple[str, datetime, object]]:
         async with system_ctx(app.state) as ctx:
-            rows = await ctx.db.scalars(
-                select(NotificationsReminder).where(NotificationsReminder.kind == "event")
+            rows = await ctx.run(
+                lambda c: c.db.scalars(
+                    select(NotificationsReminder).where(NotificationsReminder.kind == "event")
+                ).all()
             )
             return sorted((r.params["title"], r.fire_at, r.params["location"]) for r in rows)
 

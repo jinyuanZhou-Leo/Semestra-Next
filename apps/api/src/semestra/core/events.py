@@ -26,16 +26,15 @@ not written.
 
 import asyncio
 from collections import defaultdict
-from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator
-from contextlib import asynccontextmanager, contextmanager
+from collections.abc import Awaitable, Callable, Coroutine, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 import structlog
 from starlette.datastructures import State
 
-from semestra.core import bridge
-from semestra.core.context import Ctx, SyncCtx, run_as_system
+from semestra.core.context import Ctx, SyncCtx, is_async, refuse_awaitable, run_as_system
 
 log = structlog.get_logger()
 
@@ -54,7 +53,8 @@ class Event:
 
 
 # Synchronous subscribers are entered with `Ctx.run`; asynchronous ones are for work that waits
-# on the network (M00 §3.8).
+# on the network (M00 §3.8). `in_transaction` subscribers are synchronous: they run inside the
+# publisher's database work.
 type Subscriber = Callable[[Ctx, Event], Awaitable[None]] | Callable[[SyncCtx, Event], None]
 
 
@@ -65,7 +65,9 @@ class SubscriberDecorator(Protocol):
 class EventBus:
     def __init__(self) -> None:
         self._subscribers: defaultdict[str, list[Subscriber]] = defaultdict(list)
-        self._in_transaction: defaultdict[str, list[Subscriber]] = defaultdict(list)
+        self._in_transaction: defaultdict[str, list[Callable[[SyncCtx, Event], None]]] = (
+            defaultdict(list)
+        )
         self._coalesced: set[str] = set()
 
     def coalesce(self, event_type: str) -> None:
@@ -75,8 +77,12 @@ class EventBus:
 
     def subscribe(self, event_type: str, *, in_transaction: bool = False) -> SubscriberDecorator:
         def decorate[F: Subscriber](fn: F) -> F:
-            target = self._in_transaction if in_transaction else self._subscribers
-            target[event_type].append(fn)
+            if not in_transaction:
+                self._subscribers[event_type].append(fn)
+            elif is_async(fn):
+                raise TypeError(f"{fn!r}: an in_transaction subscriber is a plain def")
+            else:
+                self._in_transaction[event_type].append(fn)  # pyright: ignore[reportArgumentType]
             return fn
 
         return decorate
@@ -90,7 +96,7 @@ class EventBus:
         target = user_id if user_id is not None else (ctx.user.id if ctx.user else None)
         event = Event(event_type, data, target)
         for subscriber in self._in_transaction.get(event_type, []):
-            bridge.call_sync(ctx, subscriber, event)
+            refuse_awaitable(subscriber, subscriber(ctx, event))
 
     def publish(
         self,
@@ -128,26 +134,11 @@ class EventBus:
             undo()
             raise
 
-    @asynccontextmanager
-    async def savepoint_async(self, ctx: Ctx) -> AsyncGenerator[None]:
-        """`savepoint` for code that is still asynchronous; goes away with the sync engine."""
-        undo = _queued(ctx)
-        try:
-            async with ctx.db.begin_nested():
-                yield
-        except BaseException:
-            undo()
-            raise
-
     async def dispatch(self, state: State, event: Event) -> None:
         """Deliver an already committed event. Never raises."""
         for subscriber in self._subscribers.get(event.type, []):
             try:
-
-                async def _run(ctx: Ctx, fn: Subscriber = subscriber) -> None:
-                    await ctx.call(fn, event)
-
-                await run_as_system(state, event.user_id, _run)
+                await run_as_system(state, event.user_id, subscriber, event)
             except Exception:
                 log.exception("event_subscriber_failed", event_type=event.type)
         realtime = getattr(state, "realtime", None)
@@ -159,7 +150,7 @@ class EventBus:
             realtime.send(event.user_id, message)
 
 
-def _queued(ctx: Ctx | SyncCtx) -> Callable[[], None]:
+def _queued(ctx: SyncCtx) -> Callable[[], None]:
     """Forgets, when called, the events and after-commit callbacks queued on `ctx` since."""
     pending = len(ctx.after_commit)
     queued = [(cb, len(cb.events)) for cb in ctx.after_commit if isinstance(cb, _Dispatcher)]

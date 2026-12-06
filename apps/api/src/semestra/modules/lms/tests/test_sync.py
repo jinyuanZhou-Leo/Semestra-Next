@@ -510,7 +510,7 @@ async def test_the_scheduler_syncs_what_is_due(api: Api, app: FastAPI, clock: Cl
     async def due() -> int:
         async with system_ctx(app.state) as ctx:
             await sync.sync_due(ctx)
-            await ctx.db.commit()
+            await ctx.commit()
         status = await api.call("GET", f"/programs/{program_id}/lms/sync")
         await api.run_jobs()
         assert status["round"] is None  # the background's own: no progress shown
@@ -534,11 +534,13 @@ async def test_the_scheduler_syncs_what_is_due(api: Api, app: FastAPI, clock: Cl
     async def queued_while_away() -> bool:
         async with system_ctx(app.state) as ctx:
             await sync.sync_due(ctx)
-            await ctx.db.commit()
+            await ctx.commit()
         async with system_ctx(app.state) as ctx:
-            found = await ctx.db.scalar(
-                sync.select(sync.CoreJob.id).where(
-                    sync.CoreJob.kind == sync.JOB, sync.CoreJob.status == "pending"
+            found = await ctx.run(
+                lambda c: c.db.scalar(
+                    sync.select(sync.CoreJob.id).where(
+                        sync.CoreJob.kind == sync.JOB, sync.CoreJob.status == "pending"
+                    )
                 )
             )
         await api.run_jobs()
@@ -585,7 +587,7 @@ async def test_the_server_sets_the_shortest_interval(api: Api, app: FastAPI, clo
     clock.advance(minutes=30)
     async with system_ctx(app.state) as ctx:
         await sync.sync_due(ctx)
-        await ctx.db.commit()
+        await ctx.commit()
     assert not (await api.call("GET", f"/programs/{program_id}/lms/sync"))["syncing"]
 
 

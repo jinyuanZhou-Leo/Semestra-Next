@@ -142,23 +142,23 @@ async def caldav(
     try:
         response = await ctx.run(_handle, program, request, f"{ROOT}{path}", body)
     except dav.BadRequest, vtodo.InvalidTodo:
-        await ctx.db.rollback()
+        await ctx.rollback()
         return Response(status_code=400)
     except lists.Conflict:
-        await ctx.db.rollback()
+        await ctx.rollback()
         return Response(status_code=409)
     except PreconditionFailed:
-        await ctx.db.rollback()
+        await ctx.rollback()
         return Response(status_code=412)
     except Forbidden:
-        await ctx.db.rollback()
+        await ctx.rollback()
         return Response(status_code=403)
     except AppError as e:
-        await ctx.db.rollback()
+        await ctx.rollback()
         return Response(status_code=e.status if e.status in (404, 409, 422) else 400)
     if connections.mark_seen(ctx, connection, request.headers.get("user-agent", "")):
         connections.announce_seen(ctx, connection)
-    await ctx.db.commit()
+    await ctx.commit()
     await run_after_commit(ctx)
     return response
 

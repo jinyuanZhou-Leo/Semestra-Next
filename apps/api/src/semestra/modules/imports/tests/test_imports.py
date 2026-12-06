@@ -751,7 +751,7 @@ async def test_agent_adds_items_and_session_closes(app: FastAPI, api: Api):
             )  # fmt: skip
         assert err.value.code == "common.validation"
         assert any("skip_breaks" in e["loc"] for e in err.value.params["errors"])
-        await ctx.db.commit()
+        await ctx.commit()
 
     session = await api.call("GET", f"/imports/{session_id}")
     assert session["status"] == "ready"
@@ -1113,7 +1113,7 @@ async def test_meeting_outside_its_term_fails_instead_of_landing_in_week_one(
             ]},
             "agent",
         )  # fmt: skip
-        await ctx.db.commit()
+        await ctx.commit()
     # The review flags it before the commit; the commit still refuses it.
     session = await api.call("GET", f"/imports/{session_id}")
     meeting = by_type(session, "meeting")[0]
@@ -1139,7 +1139,7 @@ async def test_a_course_item_takes_its_meetings_to_its_own_term(app: FastAPI, ap
         async with system_ctx(app.state, me["id"]) as ctx:
             ctx.actor = "agent"
             out = await registry.invoke(ctx, name, args, "agent")
-            await ctx.db.commit()
+            await ctx.commit()
         return out.model_dump(mode="json") if isinstance(out, BaseModel) else out
 
     session = await agent(
@@ -1229,7 +1229,7 @@ async def test_rejecting_a_course_rejects_what_belongs_to_it(app: FastAPI, api: 
         else:
             args["item_ids"] = [course["id"]]
         out = await registry.invoke(ctx, tool, args, "agent")
-        await ctx.db.commit()
+        await ctx.commit()
     if tool == "imports.item.decide_many":
         assert isinstance(out, dict)
         assert out["changed"] == 1 + len(own)
@@ -1270,7 +1270,7 @@ async def test_the_assistant_reads_an_import_a_part_at_a_time(app: FastAPI, api:
         async with system_ctx(app.state, me["id"]) as ctx:
             ctx.actor = "agent"
             out = await registry.invoke(ctx, name, args, "agent")
-            await ctx.db.commit()
+            await ctx.commit()
         return out.model_dump(mode="json") if isinstance(out, BaseModel) else out
 
     # By default: the summary and a page of items without evidence or confidence.
@@ -1852,7 +1852,7 @@ async def test_course_items_say_how_many_terms_and_a_patch_saves_it_with_the_ter
             ]},
             "agent",
         )  # fmt: skip
-        await ctx.db.commit()
+        await ctx.commit()
     session = await api.call("GET", f"/imports/{session_id}")
     # Left out by the source, the code decides: shown in the review before the commit.
     # ...and never says fewer terms than the course is linked to.
@@ -1928,7 +1928,7 @@ async def test_a_failing_item_does_not_take_the_category_its_batch_made(app: Fas
             ]},
             "agent",
         )  # fmt: skip
-        await ctx.db.commit()
+        await ctx.commit()
 
     done = await api.commit(session_id)
     errors = sorted(

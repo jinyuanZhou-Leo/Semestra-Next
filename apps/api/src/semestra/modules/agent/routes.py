@@ -115,7 +115,7 @@ async def follow_events(
     `Last-Event-ID` when it names this turn, else from its start. 204 when no turn is running or
     just ended."""
     session = await ctx.run(service.get_session_row, session_id)
-    await ctx.db.close()
+    await ctx.close()
     gen = _runtime(request).generation(session.id)
     if gen is None:
         return Response(status_code=204)
@@ -142,7 +142,7 @@ async def send_message(
         claim.release()
         raise
     state = request.app.state
-    await ctx.db.close()
+    await ctx.close()
     return _respond(rt, _events(state, claim), claim)
 
 
@@ -156,7 +156,7 @@ async def _store_message(ctx: Ctx, session: AgentSession, body: SendMessageBody)
     skill_blocks, reference_blocks = await service.chip_blocks(ctx, session.id, body.references)
     blocks = [*skill_blocks, *([{"type": "text", "text": text}] if text else []), *reference_blocks]
     await ctx.run(_add_message, session, body, blocks)
-    await ctx.db.commit()
+    await ctx.commit()
 
 
 def _add_message(
@@ -186,7 +186,7 @@ async def _decide(request: Request, ctx: Ctx, session_id: str, chosen: list[Deci
     rt = _runtime(request)
     session = await ctx.run(service.get_session_row, session_id)
     user_id, state = ctx.user_id, request.app.state
-    await ctx.db.close()
+    await ctx.close()
     # Held from before the pending check until the turn ends: two decisions on the same
     # proposal (two tabs, "approve all" and a card, a retry) can never both execute it.
     claim = rt.claim(user_id, session.id)
@@ -223,7 +223,7 @@ async def compact_session(
     session = await ctx.run(service.get_session_row, session_id)
     await _check_ai(ctx, rt)
     user_id, state = ctx.user_id, request.app.state
-    await ctx.db.close()
+    await ctx.close()
     claim = rt.claim(user_id, session.id)
     return _respond(rt, _compaction_events(state, claim, body.focus.strip()), claim)
 
@@ -268,12 +268,12 @@ async def regenerate(
     claim = rt.claim(ctx.user_id, session.id)
     try:
         await ctx.run(_drop_last_answer, session, message_id)
-        await ctx.db.commit()
+        await ctx.commit()
     except BaseException:
         claim.release()
         raise
     state = request.app.state
-    await ctx.db.close()
+    await ctx.close()
     return _respond(rt, _events(state, claim), claim)
 
 
@@ -293,13 +293,13 @@ async def edit_message(
     claim = rt.claim(ctx.user_id, session.id)
     try:
         await service.edit_message(ctx, session, message_id, body.text, body.references)
-        await ctx.db.commit()
+        await ctx.commit()
     except BaseException:
         claim.release()
         raise
     await run_after_commit(ctx)  # removes the files of dropped attachments
     state = request.app.state
-    await ctx.db.close()
+    await ctx.close()
     return _respond(rt, _events(state, claim), claim)
 
 
@@ -315,7 +315,7 @@ async def continue_turn(
     session = await ctx.run(service.get_session_row, session_id)
     await _check_ai(ctx, rt)
     user_id, state = ctx.user_id, request.app.state
-    await ctx.db.close()
+    await ctx.close()
     claim = rt.claim(user_id, session.id)
     try:
         await decisions.continue_turn(state, user_id, session.id)
@@ -390,6 +390,6 @@ async def upload_attachment(
         )
         ctx.db.add(row)
         await attachments.store_reading(ctx, row, reading, stored)
-        await charge(ctx)
-        await ctx.db.commit()
+        await ctx.run(charge)
+        await ctx.commit()
     return service.attachment_out(row)

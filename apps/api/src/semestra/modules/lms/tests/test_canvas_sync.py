@@ -13,6 +13,7 @@ from sqlalchemy import select
 from semestra.modules.lms.gate import Gate
 from semestra.modules.lms.models import LmsMaterial
 from semestra.modules.lms.tests.conftest import CANVAS, TOKEN, Api, canvas_api
+from semestra.testing import direct_session
 
 API = f"{CANVAS}/api/v1"
 
@@ -165,8 +166,8 @@ async def test_a_locked_file_keeps_no_download_address(
     await api.sync(program, course)
 
     async def address() -> str | None:
-        async with app.state.session_factory() as db:
-            return await db.scalar(
+        with direct_session(app) as db:
+            return db.scalar(
                 select(LmsMaterial.download_url).where(LmsMaterial.external_id == "77")
             )
 

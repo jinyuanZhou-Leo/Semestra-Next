@@ -12,12 +12,13 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, fields
 from datetime import datetime
-from typing import TYPE_CHECKING, Annotated, Any, Concatenate, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Concatenate, Literal, Protocol, cast
 
+import anyio
+import anyio.to_thread
 import structlog
 from fastapi import Depends, Request, Response
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from starlette.datastructures import State
 
 from semestra.core.auth_schemes import AccessToken, PersonalAccessToken, SessionCookie
@@ -73,10 +74,11 @@ class Identity:
 
 
 @dataclass
-class _BaseCtx[DB: AsyncSession | Session]:
-    """What `Ctx` and `SyncCtx` share; only the session differs (see `Ctx.run`)."""
+class _BaseCtx:
+    """What `Ctx` and `SyncCtx` share (see `Ctx.run`)."""
 
-    db: DB
+    # Used only in a database thread: by `SyncCtx` code, or through `Ctx.run`/`Ctx.commit`.
+    db: Session
     user: AuthUser | None
     locale: str
     now: datetime
@@ -123,17 +125,16 @@ class _BaseCtx[DB: AsyncSession | Session]:
 
 
 @dataclass
-class SyncCtx(_BaseCtx[Session]):
-    """The ctx that synchronous code gets (`def f(ctx: SyncCtx, ...)`): the same request,
-    user and transaction as the `Ctx` it came from, with the ORM `Session` underneath it.
+class SyncCtx(_BaseCtx):
+    """The ctx that synchronous code gets (`def f(ctx: SyncCtx, ...)`), in a database thread:
+    the same request, user, session and transaction as the `Ctx` it came from.
 
     Business code that only reads and writes the database is written against this (M00 §3.4);
     code that waits on the network keeps a `Ctx` and enters synchronous code with `Ctx.run`.
     Lists and dicts on it (`after_commit`, `cache`) are the very objects of that `Ctx`.
     """
 
-    # The `Ctx` this one was entered from (`Ctx.run`). Only `core.bridge` reads it, to let
-    # synchronous code call code that is still asynchronous while modules move over.
+    # The `Ctx` this one was entered from (`Ctx.run`), which sees what this one switches.
     origin: Ctx | None = field(default=None, repr=False, compare=False)
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -149,7 +150,10 @@ _SHARED = frozenset(f.name for f in fields(_BaseCtx)) - {"db"}
 
 
 @dataclass
-class Ctx(_BaseCtx[AsyncSession]):
+class Ctx(_BaseCtx):
+    """The ctx of code on the event loop (routes, job handlers, code that waits on the
+    network). It never touches `db` itself: database work runs in a thread with `run`."""
+
     async def call(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
         """`fn(ctx, *args, **kwargs)` for a function that may be written either way: an
         `async def` taking a `Ctx` is awaited, a `def` taking a `SyncCtx` is entered with `run`.
@@ -163,21 +167,61 @@ class Ctx(_BaseCtx[AsyncSession]):
         self, fn: Callable[Concatenate[SyncCtx, P], R], /, *args: P.args, **kwargs: P.kwargs
     ) -> R:
         """Runs synchronous database code, `fn(sync_ctx, *args, **kwargs)`, in this ctx's
-        transaction and returns its result: the one way code on the event loop enters it.
-        Refuses an `fn` that hands back an awaitable (an async function), which would otherwise
-        come back unawaited and look like a truthy result."""
+        transaction, in a database thread (`db_thread`), and returns its result: the one way
+        code on the event loop enters it. One call per stretch of database work between two
+        waits on something else. Refuses an `fn` that hands back an awaitable (an async
+        function), which would otherwise come back unawaited and look like a truthy result."""
 
-        def call(session: Session) -> R:
-            result = fn(self.sync_view(session), *args, **kwargs)
+        def call() -> R:
+            result = fn(self.sync_view(), *args, **kwargs)
             refuse_awaitable(fn, result)
             return result
 
-        return await self.db.run_sync(call)
+        return await db_thread(self.state, call)
 
-    def sync_view(self, session: Session) -> SyncCtx:
+    async def commit(self) -> None:
+        """Commits this ctx's transaction (in a database thread)."""
+        await db_thread(self.state, self.db.commit)
+
+    async def rollback(self) -> None:
+        """Rolls this ctx's transaction back (in a database thread)."""
+        await db_thread(self.state, self.db.rollback)
+
+    async def close(self) -> None:
+        """Ends this ctx's session early (rolling back what was not committed), giving its
+        connection back: a response that stays open for minutes (a stream) holds none."""
+        await close_session(self.state, self.db)
+
+    def sync_view(self) -> SyncCtx:
         values: dict[str, Any] = {f.name: getattr(self, f.name) for f in fields(_BaseCtx)}
-        values["db"] = session
         return SyncCtx(**values, origin=self)
+
+
+async def db_thread[*A, R](state: State, fn: Callable[[*A], R], /, *args: *A) -> R:
+    """Runs `fn(*args)` in a worker thread, where database code runs (M00 §3.4): never on the
+    event loop. At most as many threads as the engine has connections (`app.state.db_threads`),
+    so a thread never waits for one. Not abandoned when cancelled: a transaction is never left
+    half done. Code with a ctx uses `Ctx.run`; this is for a session of its own."""
+    return await anyio.to_thread.run_sync(fn, *args, limiter=state.db_threads)
+
+
+async def own_session[*A, R](state: State, fn: Callable[[Session, *A], R], /, *args: *A) -> R:
+    """`fn(db, *args)` with a session of its own, in a database thread: short work outside any
+    caller's transaction (a job's progress, a rate limit). `fn` commits what it writes; the
+    session is closed after it."""
+
+    def run() -> R:
+        with state.session_factory() as db:
+            return fn(db, *args)
+
+    return await db_thread(state, run)
+
+
+async def close_session(state: State, session: Session) -> None:
+    """Closes a session of its own (giving its connection back, rolling back what was not
+    committed), in a database thread, even when the caller is being cancelled."""
+    with anyio.CancelScope(shield=True):
+        await db_thread(state, session.close)
 
 
 async def run_after_commit(ctx: Ctx) -> None:
@@ -213,7 +257,7 @@ def refuse_awaitable(fn: Callable[..., Any], result: object) -> None:
 
 class Authenticator(Protocol):
     async def __call__(
-        self, request: Request, response: Response, db: AsyncSession, now: datetime
+        self, request: Request, response: Response, db: Session, now: datetime
     ) -> Identity | None: ...
 
 
@@ -241,16 +285,19 @@ def client_ip(request: Request, trusted_hops: int = 0) -> str | None:
     return request.client.host if request.client else None
 
 
-async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
-    factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
-    async with factory() as session:
+async def get_session(request: Request) -> AsyncIterator[Session]:
+    factory: sessionmaker[Session] = request.app.state.session_factory
+    session = factory()
+    try:
         yield session
+    finally:
+        await close_session(request.app.state, session)
 
 
 async def _build_ctx(
     request: Request,
     response: Response,
-    db: AsyncSession,
+    db: Session,
     *,
     required: bool,
     allow_pat: bool,
@@ -294,7 +341,7 @@ def _client_id(value: str | None) -> str | None:
 async def get_ctx(
     request: Request,
     response: Response,
-    db: Annotated[AsyncSession, Depends(get_session)],
+    db: Annotated[Session, Depends(get_session)],
     _cookie: SessionCookie,
     _token: AccessToken,
 ) -> Ctx:
@@ -305,7 +352,7 @@ async def get_ctx(
 async def get_optional_ctx(
     request: Request,
     response: Response,
-    db: Annotated[AsyncSession, Depends(get_session)],
+    db: Annotated[Session, Depends(get_session)],
     _cookie: SessionCookie,
     _token: AccessToken,
 ) -> Ctx:
@@ -313,7 +360,7 @@ async def get_optional_ctx(
 
 
 async def get_anonymous_ctx(
-    request: Request, response: Response, db: Annotated[AsyncSession, Depends(get_session)]
+    request: Request, response: Response, db: Annotated[Session, Depends(get_session)]
 ) -> Ctx:
     """No authentication attempted (login endpoints: a stale cookie must not interfere)."""
     return await _build_ctx(
@@ -324,7 +371,7 @@ async def get_anonymous_ctx(
 async def get_capability_ctx(
     request: Request,
     response: Response,
-    db: Annotated[AsyncSession, Depends(get_session)],
+    db: Annotated[Session, Depends(get_session)],
     _cookie: SessionCookie,
     _token: AccessToken,
     _pat: PersonalAccessToken,
@@ -337,7 +384,7 @@ async def get_capability_ctx(
 async def get_http_capability_ctx(
     request: Request,
     response: Response,
-    db: Annotated[AsyncSession, Depends(get_session)],
+    db: Annotated[Session, Depends(get_session)],
     _cookie: SessionCookie,
     _token: AccessToken,
 ) -> Ctx:
@@ -350,13 +397,14 @@ async def get_http_capability_ctx(
 async def system_ctx(state: State, user_id: str | None = None) -> AsyncGenerator[Ctx]:
     """A `Ctx` with its own session for work outside a request (jobs, event subscribers,
     periodic tasks). The caller commits; `user` is loaded when `user_id` is given."""
-    factory: async_sessionmaker[AsyncSession] = state.session_factory
-    async with factory() as db:
+    factory: sessionmaker[Session] = state.session_factory
+    db = factory()
+    try:
         user = None
         if user_id is not None:
             from semestra.modules.auth.models import AuthUser
 
-            user = await db.get(AuthUser, user_id)
+            user = await db_thread(state, db.get, AuthUser, user_id)
         yield Ctx(
             db=db,
             user=user,
@@ -367,6 +415,28 @@ async def system_ctx(state: State, user_id: str | None = None) -> AsyncGenerator
             request_id=str(uuid.uuid7()),
             state=state,
         )
+    finally:
+        await close_session(state, db)
+
+
+def system_sync_ctx(state: State, db: Session, user_id: str | None = None) -> SyncCtx:
+    """`system_ctx` for synchronous code that has a session of its own (bookkeeping written
+    outside any request): a system ctx on `db`, in the caller's database thread."""
+    user = None
+    if user_id is not None:
+        from semestra.modules.auth.models import AuthUser
+
+        user = db.get(AuthUser, user_id)
+    return SyncCtx(
+        db=db,
+        user=user,
+        locale=pick_locale(None, user.locale if user else None),
+        now=state.now(),
+        scope=None,
+        actor="system",
+        request_id=str(uuid.uuid7()),
+        state=state,
+    )
 
 
 async def run_as_system[*A](
@@ -376,8 +446,17 @@ async def run_as_system[*A](
     *args: *A,
 ) -> None:
     """Runs `fn(ctx, *args)` in a system ctx, commits, then runs its after-commit callbacks.
-    `fn` may be synchronous (entered with `Ctx.run`)."""
+    `fn` may be synchronous: then it and the commit run in one database thread."""
     async with system_ctx(state, user_id) as ctx:
-        await ctx.call(fn, *args)
-        await ctx.db.commit()
+        if is_async(fn):
+            await cast(Callable[[Ctx, *A], Awaitable[None]], fn)(ctx, *args)
+            await ctx.commit()
+        else:
+            await ctx.run(_and_commit, fn, *args)
     await run_after_commit(ctx)
+
+
+def _and_commit(ctx: SyncCtx, fn: Callable[..., Any], *args: Any) -> None:
+    result = fn(ctx, *args)
+    refuse_awaitable(fn, result)
+    ctx.db.commit()

@@ -4,7 +4,6 @@ version = "2.11.0"
 description = "Semestra-Next backend (FastAPI)"
 requires-python = ">=3.14"
 dependencies = [
-    "aiosqlite>=0.22.1",
     "alembic>=1.20.0",
     "argon2-cffi>=25.1.0",
     "beautifulsoup4>=4.13",
@@ -40,7 +39,7 @@ dependencies = [
     "pyyaml>=6.0.2",
     "recurring-ical-events>=3.8.2",
     "sentry-sdk>=3.0.2",
-    "sqlalchemy[asyncio]>=2.1.10",
+    "sqlalchemy>=2.1.10",
     "sqlite-vec>=0.1.9",
     "sse-starlette>=3.7.1",
     "stream-zip>=0.0.84",

@@ -22,7 +22,6 @@ from collections.abc import (
     AsyncGenerator,
     AsyncIterable,
     AsyncIterator,
-    Awaitable,
     Callable,
     Iterable,
 )
@@ -35,7 +34,7 @@ import anyio
 from pydantic import BaseModel, Field
 
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import AnyCtx, Ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, is_async
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 
@@ -63,6 +62,11 @@ class Storage(Protocol):
     def open(
         self, key: str, *, start: int = 0, length: int | None = None
     ) -> AsyncIterator[bytes]: ...
+
+    def sha256(self, key: str) -> str:
+        """The object's SHA-256. Blocking: for synchronous code, which runs in a database thread
+        (M00 §3.4)."""
+        ...
 
     async def delete(self, key: str) -> None: ...
 
@@ -137,6 +141,16 @@ class LocalStorage:
                     remaining -= len(chunk)
                 yield chunk
 
+    def sha256(self, key: str) -> str:
+        digest = hashlib.sha256()
+        try:
+            with self._path(key).open("rb") as source:
+                while chunk := source.read(CHUNK_SIZE):
+                    digest.update(chunk)
+        except FileNotFoundError:
+            raise not_found() from None
+        return digest.hexdigest()
+
     async def delete(self, key: str) -> None:
         await anyio.Path(self._path(key)).unlink(missing_ok=True)
 
@@ -154,14 +168,16 @@ def get_storage(ctx: AnyCtx) -> Storage:
 
 # --- quota ----------------------------------------------------------------------------------
 
-UsageProvider = Callable[[Ctx], Awaitable[int]]
+UsageProvider = Callable[[SyncCtx], int]
 _usage_providers: dict[str, UsageProvider] = {}
 
 
 def storage_usage_provider(module: str) -> Callable[[UsageProvider], UsageProvider]:
-    """Register `async def (ctx) -> bytes used by ctx.user in this module`."""
+    """Register `def (ctx: SyncCtx) -> bytes used by ctx.user in this module`."""
 
     def decorate(fn: UsageProvider) -> UsageProvider:
+        if is_async(fn):
+            raise TypeError(f"{fn!r}: a storage usage provider is a plain def taking SyncCtx")
         if module in _usage_providers:
             raise ValueError(f"duplicate storage usage provider {module!r}")
         _usage_providers[module] = fn
@@ -176,8 +192,8 @@ class StorageUsage(BaseModel):
     by_module: dict[str, int]
 
 
-async def usage(ctx: Ctx) -> StorageUsage:
-    by_module = {name: await fn(ctx) for name, fn in sorted(_usage_providers.items())}
+def usage(ctx: SyncCtx) -> StorageUsage:
+    by_module = {name: fn(ctx) for name, fn in sorted(_usage_providers.items())}
     return StorageUsage(
         used_bytes=sum(by_module.values()),
         quota_bytes=ctx.settings.user_storage_quota_bytes,
@@ -191,9 +207,9 @@ def _quota_error(current: StorageUsage) -> AppError:
     )
 
 
-async def remaining_quota(ctx: Ctx) -> int | None:
+def remaining_quota(ctx: SyncCtx) -> int | None:
     """Bytes the user may still store (None = unlimited); use it to bound `max_bytes`."""
-    current = await usage(ctx)
+    current = usage(ctx)
     if current.quota_bytes == 0:
         return None
     return max(0, current.quota_bytes - current.used_bytes)
@@ -237,7 +253,7 @@ async def stage(
     the database; the caller inserts its rows with `discard_on_error` and then calls `charge`
     once for them all."""
     if quota and current is None:
-        current = await usage(ctx)
+        current = await ctx.run(usage)
     elif not quota:
         current = None
     budget = None
@@ -266,11 +282,11 @@ async def stage(
     return Staged(stored, bytes(seen))
 
 
-async def charge(ctx: Ctx) -> None:
+def charge(ctx: SyncCtx) -> None:
     """Checks the quota with the caller's new rows counted. The insert took SQLite's write
     lock, so two uploads racing for the last free bytes are decided one after the other."""
-    await ctx.db.flush()
-    current = await usage(ctx)
+    ctx.db.flush()
+    current = usage(ctx)
     if current.quota_bytes > 0 and current.used_bytes > current.quota_bytes:
         raise _quota_error(current)
 
@@ -311,5 +327,5 @@ rejected for exceeding the quota.""",
     http=Http("GET", "/storage/usage"),
     tags=("storage",),
 )
-async def storage_usage(ctx: Ctx, inp: NoInput) -> StorageUsage:
-    return await usage(ctx)
+def storage_usage(ctx: SyncCtx, inp: NoInput) -> StorageUsage:
+    return usage(ctx)

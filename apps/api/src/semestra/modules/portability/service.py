@@ -13,11 +13,12 @@ import structlog
 from fastapi import UploadFile
 from sqlalchemy import delete, func, literal, select, text, union_all
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from semestra import __version__
 from semestra.core.config import Settings
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import Ctx, SyncCtx, own_session
 from semestra.core.db import Base, new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.jobs import CoreJob, JobCtx, JobOut, enqueue
@@ -233,14 +234,14 @@ async def build_export(ctx: JobCtx, archive_id: str) -> int:
     row.storage_key = stored.key
     row.size_bytes = stored.size
     row.expires_at = ctx.now + EXPORT_TTL
-    await ctx.db.flush()
     delete_after_commit(ctx, await ctx.run(_drop_old_exports))
     return stored.size
 
 
 def _drop_old_exports(ctx: SyncCtx) -> list[str | None]:
-    """Deletes the finished exports beyond `KEPT_EXPORTS`; returns their stored objects, to be
-    deleted after the commit."""
+    """Writes the new export, then deletes the finished exports beyond `KEPT_EXPORTS`; returns
+    their stored objects, to be deleted after the commit."""
+    ctx.db.flush()
     ready = (
         ctx.db.scalars(
             select(PortabilityArchive)
@@ -385,7 +386,7 @@ async def _preview(ctx: Ctx, reader: ArchiveReader) -> ImportPreview:
         except (ValueError, TypeError, AttributeError, KeyError) as exc:
             raise invalid() from exc
     files_bytes = reader.files_size()
-    remaining = await remaining_quota(ctx)
+    remaining = await ctx.run(remaining_quota)
     return ImportPreview(
         exported_at=manifest.exported_at,
         app_version=manifest.app_version,
@@ -555,11 +556,11 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
             for adapter in ordered:
                 adapter.check_version(reader.manifest.modules[adapter.module])
             staged = _StagedFiles(
-                ctx, reader, await _import_room(ctx, replacing=options.mode == "replace")
+                ctx, reader, await ctx.run(_import_room, replacing=options.mode == "replace")
             )
             options.files = staged
             id_map = IdMap()
-            await ctx.db.commit()  # nothing of this job's own reads stays open while copying
+            await ctx.commit()  # nothing of this job's own reads stays open while copying
             await ctx.stage("copying")
             for adapter in ordered:
                 payload = payloads.payload(adapter.module)
@@ -572,9 +573,9 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
             if options.mode == "replace":
                 for adapter in reversed(adapters()):
                     await ctx.call(adapter.purge_content, options.include_preferences)
-                await ctx.db.flush()
+                await ctx.run(_flush)
             # What the rows may keep, now that a replace has removed the old files.
-            staged.limit = await _import_room(ctx, replacing=False)
+            staged.limit = await ctx.run(_import_room, replacing=False)
             imported: dict[str, dict[str, int]] = {}
             skipped: dict[str, dict[str, int]] = {}
             for adapter in ordered:
@@ -586,7 +587,7 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
                 imported[adapter.module] = dict(report.imported)
                 if report.skipped:
                     skipped[adapter.module] = dict(report.skipped)
-            await ctx.db.flush()
+            await ctx.run(_flush)
         finally:
             reader.close()
     except AppError:
@@ -608,10 +609,14 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
     row.storage_key = None
     assert staged is not None
     ctx.after_commit.append(staged.discard_unclaimed)
-    await ctx.db.flush()
+    await ctx.run(_flush)
 
 
-async def _import_room(ctx: Ctx, *, replacing: bool) -> int:
+def _flush(ctx: SyncCtx) -> None:
+    ctx.db.flush()
+
+
+def _import_room(ctx: SyncCtx, *, replacing: bool) -> int:
     """Bytes of files an import may store: what is left of the quota, or all of it when the
     import is about to replace the account's files. Without a quota, the upload's own cap."""
     quota = ctx.settings.user_storage_quota_bytes
@@ -619,13 +624,13 @@ async def _import_room(ctx: Ctx, *, replacing: bool) -> int:
         return UNLIMITED_QUOTA_UPLOAD
     if replacing:
         return quota
-    remaining = await remaining_quota(ctx)
+    remaining = remaining_quota(ctx)
     return UNLIMITED_QUOTA_UPLOAD if remaining is None else remaining
 
 
 async def _fail(ctx: JobCtx, staged: _StagedFiles | None) -> None:
     """Undoes a failed import's writes and copied files; `job_stopped` records why."""
-    await ctx.db.rollback()
+    await ctx.rollback()
     if staged is not None:
         await staged.discard()
 
@@ -725,10 +730,13 @@ async def finish_account_deletion(state: State, user_id: str) -> None:
     """The last step, after the data is gone: the stored files, then the auth rows (which
     cascade to anything left, the deletion job included)."""
     await state.storage.delete_prefix(f"users/{user_id}")
-    async with state.session_factory() as db:
-        await db.execute(delete(AuthUser).where(AuthUser.id == user_id))
-        await db.commit()
+    await own_session(state, _delete_user, user_id)
     log.info("account_deleted", user_id=user_id)
+
+
+def _delete_user(db: Session, user_id: str) -> None:
+    db.execute(delete(AuthUser).where(AuthUser.id == user_id))
+    db.commit()
 
 
 async def send_deleted_email(state: State, email: str, locale: str) -> None:
@@ -759,7 +767,7 @@ async def cleanup(ctx: Ctx) -> None:
             with contextlib.suppress(Exception):
                 await storage.delete(row.storage_key)
         await ctx.run(_delete_row, row)
-    await ctx.db.commit()
+    await ctx.commit()
     stuck = await ctx.run(_stuck_deletions)
     for user_id in stuck:
         await finish_account_deletion(ctx.state, user_id)

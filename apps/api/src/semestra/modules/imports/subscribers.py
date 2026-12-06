@@ -1,6 +1,6 @@
 from sqlalchemy import func, select
 
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import SyncCtx
 from semestra.core.events import Event, events
 from semestra.core.storage import delete_after_commit, storage_usage_provider
 from semestra.modules.imports.models import ImportsSession, ImportsUpload
@@ -30,6 +30,4 @@ def _usage_bytes(ctx: SyncCtx) -> int:
     return int(total or 0)
 
 
-@storage_usage_provider("imports")
-async def usage(ctx: Ctx) -> int:
-    return await ctx.run(_usage_bytes)
+storage_usage_provider("imports")(_usage_bytes)

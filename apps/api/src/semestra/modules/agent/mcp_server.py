@@ -28,6 +28,7 @@ from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.shared.exceptions import MCPError
 from mcp_types._types import MCPModel
 from pydantic_ai.messages import BinaryContent
+from sqlalchemy.orm import Session
 from starlette.datastructures import State
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -35,7 +36,7 @@ from starlette.types import Receive, Scope, Send
 
 from semestra.core.capability import Capability, registry
 from semestra.core.config import Settings
-from semestra.core.context import AuthInfo, Ctx, Identity, SyncCtx
+from semestra.core.context import AuthInfo, Ctx, Identity, SyncCtx, close_session, db_thread
 from semestra.core.errors import AppError
 from semestra.modules.agent import mcp_elicit, outcome, service, skills, tools, view
 from semestra.modules.agent.context import instructions, prompt
@@ -476,14 +477,17 @@ async def _authenticate(request: Request) -> Identity | None:
     if scheme.lower() != "bearer" or not token:
         return None
     state: State = request.app.state
-    async with state.session_factory() as db:
+    db: Session = state.session_factory()
+    try:
         if token.startswith(PAT_PREFIX):
             identity = await state.authenticator(request, Response(), db, state.now())
         elif token.startswith(ACCESS_PREFIX):
-            identity = await authenticate_access_token(db, token, state.now())
+            identity = await db_thread(state, authenticate_access_token, db, token, state.now())
         else:
             identity = None
-        await db.commit()
+        await db_thread(state, db.commit)
+    finally:
+        await close_session(state, db)
     return identity if identity is not None and identity.auth.kind == "pat" else None
 
 

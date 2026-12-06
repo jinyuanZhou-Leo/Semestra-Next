@@ -138,6 +138,19 @@ async def create_session(
     return planned
 
 
+def open_session(
+    ctx: SyncCtx, inp: SessionCreateInput, *, module_meta: dict[str, Any] | None = None
+) -> ImportSessionDetail:
+    """`create_session` of a session with nothing to read first (no assistant attachment, not
+    ICS): all in the caller's database work, e.g. inside its savepoint."""
+    if inp.attachment_ids or inp.source_kind == "ics":
+        raise ValueError("this session reads files first: use create_session")
+    row, purpose, uploads = _begin(ctx, inp, module_meta)
+    planned = _read_sources(ctx, row, inp, uploads, purpose)
+    assert not isinstance(planned, _IcsPlan)
+    return planned
+
+
 def _begin(
     ctx: SyncCtx, inp: SessionCreateInput, module_meta: dict[str, Any] | None
 ) -> tuple[ImportsSession, ai.Purpose | None, list[ImportsUpload]]:

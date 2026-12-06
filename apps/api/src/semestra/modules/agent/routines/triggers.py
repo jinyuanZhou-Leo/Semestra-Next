@@ -277,7 +277,7 @@ def _with_events(ctx: SyncCtx) -> Sequence[Row[str, str, dict[str, Any] | None]]
 @periodic("agent.routines.due_soon", every=DUE_SOON_EVERY, first_after=timedelta(seconds=30))
 async def due_soon(ctx: Ctx) -> None:
     rows = await ctx.run(_with_events)
-    await ctx.db.rollback()
+    await ctx.rollback()
     for routine_id, user_id, event in rows:
         if (event or {}).get("kind") != "due_soon":
             continue

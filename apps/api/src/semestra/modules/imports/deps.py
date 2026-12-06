@@ -285,12 +285,22 @@ def course_has_file(ctx: SyncCtx, course_id: str, name: str, size: int, sha256: 
     return found is not None
 
 
-async def move_to_course(
-    ctx: Ctx, *, course_id: str, filename: str, chunks: AsyncIterator[bytes]
-) -> str | None:
-    """Stores an import upload as a file of the course (M07); None when M07 is not there."""
+async def stage_course_file(
+    ctx: Ctx, *, course_id: str, filename: str, chunks: AsyncIterator[bytes], replaces: int
+) -> Any | None:
+    """Stores an import upload's bytes as a file for the course (M07), the quota counted without
+    the `replaces` bytes the caller frees with it; `add_course_file` makes its row. None when
+    M07 is not there."""
     items = _files("items")
     if items is None:
         return None
-    row = await items.store_file(ctx, course_id=course_id, filename=filename, stream=chunks)
+    await ctx.run(items.check_upload_target, course_id, None)
+    return await items.stage_file(ctx, filename=filename, stream=chunks, replaces=replaces)
+
+
+def add_course_file(ctx: SyncCtx, course_id: str, staged: Any) -> str:
+    """The file row for what `stage_course_file` stored, in the caller's database work."""
+    items = _files("items")
+    assert items is not None  # it staged the file
+    [row] = items.add_staged(ctx, course_id, None, [staged])
     return str(row.id)

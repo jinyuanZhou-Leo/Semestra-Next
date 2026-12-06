@@ -14,8 +14,10 @@ from typing import Any
 import structlog
 from sqlalchemy import or_, select, update
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
+from semestra.core.context import own_session, system_sync_ctx
 from semestra.core.events import Event, events
 from semestra.modules.ai.adapters.base import Endpoint, ModelInfo
 from semestra.modules.ai.adapters.limits import Gate, Limiters, no_gate
@@ -67,13 +69,17 @@ class AiRuntime:
     async def _write(
         self, state: State, write: Any, gave_up: Any = None, saved: Any = None
     ) -> None:
-        """Runs `write` in its own session; `gave_up()` when it could not be saved, `await
-        saved()` once it was when `write` returned true."""
+        """Runs `write(db)` in its own session, in a database thread; `gave_up()` when it could
+        not be saved, `await saved()` once it was when `write` returned true."""
+
+        def run(db: Session) -> bool:
+            changed = write(db)
+            db.commit()
+            return changed
+
         for attempt in range(WRITE_ATTEMPTS):
             try:
-                async with state.session_factory() as db:
-                    changed = await write(db)
-                    await db.commit()
+                changed = await own_session(state, run)
                 if changed and saved is not None:
                     await saved()
                 return
@@ -93,18 +99,16 @@ class AiRuntime:
         `ai.usage.limit_reached`, so every AI entry point shows the limit (`ai.status.get`)."""
         cost, user_id = event.cost_usd_estimate, event.user_id
 
-        async def write(db: Any) -> bool:
+        def write(db: Session) -> bool:
             db.add(event)
             if not cost or user_id is None or event.instance:
                 return False
-            from semestra.core.context import system_ctx
             from semestra.modules.ai import usage_limit
 
             # The insert takes SQLite's write lock before the month is summed, so no other call
             # is saved in between: of calls saved together, exactly the one that crosses says so.
-            await db.flush()
-            async with system_ctx(state, user_id) as ctx:
-                return await usage_limit.crossed(ctx, db, cost, event.created_at)
+            db.flush()
+            return usage_limit.crossed(system_sync_ctx(state, db, user_id), cost, event.created_at)
 
         async def saved() -> None:
             await events.dispatch(state, Event("ai.usage.limit_reached", {}, user_id))
@@ -136,13 +140,13 @@ class AiRuntime:
             latest = self._health.get(provider_id)
             return latest is not None and latest[2] is not token
 
-        async def write(db: Any) -> bool:
+        def write(db: Session) -> bool:
             if replaced():
                 return False
-            before = await db.scalar(
+            before = db.scalar(
                 select(AiProvider.last_error_code).where(AiProvider.id == provider_id)
             )
-            result = await db.execute(
+            result = db.execute(
                 update(AiProvider)
                 .where(
                     AiProvider.id == provider_id,
@@ -159,7 +163,7 @@ class AiRuntime:
                 .execution_options(synchronize_session=False)
             )
             if replaced():  # while it waited for the write lock: the later outcome stands
-                await db.rollback()
+                db.rollback()
                 return False
             return result.rowcount == 1 and before != error_code  # pyright: ignore[reportAttributeAccessIssue]
 

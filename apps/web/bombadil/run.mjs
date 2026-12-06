@@ -48,7 +48,7 @@ const env = {
   SEMESTRA_ENV: 'dev',
   SEMESTRA_EMAIL_BACKEND: 'console',
   SEMESTRA_DATA_DIR: dataDir,
-  SEMESTRA_DATABASE_URL: `sqlite+aiosqlite:///${dataDir}/semestra.db`,
+  SEMESTRA_DATABASE_URL: `sqlite:///${dataDir}/semestra.db`,
   SEMESTRA_STORAGE_LOCAL_ROOT: path.join(dataDir, 'storage'),
   SEMESTRA_SERVE_WEB: 'true',
   SEMESTRA_WEB_DIST_DIR: path.join(web, 'dist'),

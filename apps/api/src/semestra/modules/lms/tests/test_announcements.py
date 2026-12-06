@@ -375,7 +375,9 @@ async def test_links_and_attachments_open_what_the_app_has(
 
     [post] = (await _listed(api, course)).values()
     async with system_ctx(app.state) as ctx:
-        notes = await ctx.db.scalar(select(FilesItem).where(FilesItem.display_name == "Notes.pdf"))
+        notes = await ctx.run(
+            lambda c: c.db.scalar(select(FilesItem).where(FilesItem.display_name == "Notes.pdf"))
+        )
     assert notes is not None
     [assessment] = (await api.call("GET", f"/courses/{course}/assessments"))["items"]
     file_target = {

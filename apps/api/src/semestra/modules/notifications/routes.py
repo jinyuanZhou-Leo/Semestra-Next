@@ -39,5 +39,5 @@ async def renew_device(
     body: DeviceRenewal, ctx: Annotated[Ctx, Depends(get_anonymous_ctx)]
 ) -> Response:
     await ctx.run(_renew, body)
-    await ctx.db.commit()
+    await ctx.commit()
     return Response(status_code=204)

@@ -58,12 +58,14 @@ async def stage_file(
     filename: str | None,
     stream: AsyncIterable[bytes],
     reserved: int = 0,
+    replaces: int = 0,
     usage: StorageUsage | None = None,
 ) -> StagedFile:
     """Writes one upload to storage, cut off above the per-file limit or the quota left after
     `reserved` bytes this request already staged (`usage`: the storage used, read once for the
-    request's files). No database write happens here, so no write lock is held while the bytes
-    arrive; `add_staged_files` makes the rows."""
+    request's files; `replaces`: bytes of a stored object the caller removes with the rows). No
+    database write happens here, so no write lock is held while the bytes arrive;
+    `add_staged_files` makes the rows."""
     cap = ctx.settings.files_max_upload_bytes
     item_id = new_id()
     staged = await stage(
@@ -73,6 +75,7 @@ async def stage_file(
         cap=cap,
         too_large=AppError("files.too_large", 413, max=cap),
         reserved=reserved,
+        replaces=replaces,
         keep=True,
         current=usage,
     )
@@ -96,30 +99,51 @@ async def add_staged_files(
     (`charge`). Nothing is committed here; on error the staged bytes are deleted. `uploaded`:
     the user put them here themselves (what a routine on new course files runs on, M12)."""
     async with discard_on_error(ctx, [file.stored.key for file in staged]):
-        rows = [
-            FilesItem(
-                id=file.item_id,
-                user_id=ctx.user_id,
-                course_id=course_id,
-                folder_id=folder_id,
-                kind="file",
-                display_name=file.name,
-                original_name=file.name,
-                mime_type=file.mime,
-                size_bytes=file.stored.size,
-                sha256=file.stored.sha256,
-                storage_key=file.stored.key,
-                source_kind=source_kind,
-                doc_status="none" if file.supported else "unsupported",
-                doc_error_code=None if file.supported else "files.unsupported_type",
-                created_at=ctx.now,
-                updated_at=ctx.now,
-            )
-            for file in staged
-        ]
-        ctx.db.add_all(rows)
-        await charge(ctx)
+        rows = await ctx.run(_insert, course_id, folder_id, staged, source_kind)
     await ctx.run(_announce_staged, rows, course_id, uploaded)
+    return rows
+
+
+def add_staged(
+    ctx: SyncCtx, course_id: str, folder_id: str | None, staged: Sequence[StagedFile]
+) -> list[FilesItem]:
+    """`add_staged_files` in the caller's database work (inside its savepoint, say), for a
+    caller that deletes the staged bytes itself when this raises."""
+    rows = _insert(ctx, course_id, folder_id, staged, None)
+    _announce_staged(ctx, rows, course_id, False)
+    return rows
+
+
+def _insert(
+    ctx: SyncCtx,
+    course_id: str,
+    folder_id: str | None,
+    staged: Sequence[StagedFile],
+    source_kind: SourceKind | None,
+) -> list[FilesItem]:
+    rows = [
+        FilesItem(
+            id=file.item_id,
+            user_id=ctx.user_id,
+            course_id=course_id,
+            folder_id=folder_id,
+            kind="file",
+            display_name=file.name,
+            original_name=file.name,
+            mime_type=file.mime,
+            size_bytes=file.stored.size,
+            sha256=file.stored.sha256,
+            storage_key=file.stored.key,
+            source_kind=source_kind,
+            doc_status="none" if file.supported else "unsupported",
+            doc_error_code=None if file.supported else "files.unsupported_type",
+            created_at=ctx.now,
+            updated_at=ctx.now,
+        )
+        for file in staged
+    ]
+    ctx.db.add_all(rows)
+    charge(ctx)
     return rows
 
 

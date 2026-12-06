@@ -20,7 +20,7 @@ def test_migration_moves_the_canvas_tab_display_setting(tmp_path: Path):
     path = tmp_path / "m.db"
     cfg = Config(str(API_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
-    cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
+    cfg.attributes["database_url"] = f"sqlite:///{path}"
     command.upgrade(cfg, "0063")
     db = sqlite3.connect(path)  # foreign keys are off: no user rows needed
     rows = [

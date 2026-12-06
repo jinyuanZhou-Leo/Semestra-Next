@@ -61,7 +61,7 @@ async def upload_create(file: UploadFile, ctx: Annotated[Ctx, Depends(get_ctx)])
     upload = await service.store_upload(
         ctx, filename=file.filename or "file", chunks=_chunks(file), allowed=ALLOWED
     )
-    await ctx.db.commit()
+    await ctx.commit()
     await run_after_commit(ctx)
     return upload
 

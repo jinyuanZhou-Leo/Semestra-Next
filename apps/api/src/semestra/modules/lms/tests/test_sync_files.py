@@ -26,7 +26,7 @@ from semestra.modules.agent import view
 from semestra.modules.files import content, pipeline, sources
 from semestra.modules.files.models import FilesDocument, FilesDocumentPage, FilesItem
 from semestra.modules.files.tests.conftest import FakeAi, make_pdf
-from semestra.modules.lms import older_backups, sync, sync_files
+from semestra.modules.lms import material_reads, older_backups, sync, sync_files
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import LmsMaterial
 from semestra.modules.lms.schemas.dto import (
@@ -42,7 +42,7 @@ from semestra.modules.lms.schemas.dto import (
 from semestra.modules.lms.sync_round import SyncRound
 from semestra.modules.lms.tests.conftest import Api, FakeProvider, report
 from semestra.modules.lms.tests.test_lms import setup_program
-from semestra.testing import API_DIR, Clock
+from semestra.testing import API_DIR, Clock, direct_session
 
 pytestmark = pytest.mark.usefixtures("fake")
 
@@ -284,15 +284,15 @@ async def test_a_name_an_older_sync_cut_short_is_mended(
     await api.sync(program_id)
     items = (await _files(api, course))[1]
     lecture, lab = items["Lecture 1-2 notes.pdf"]["id"], items["Lab 1-2.pdf"]["id"]
-    async with app.state.session_factory() as db:  # as 2.4 named them
+    with direct_session(app) as db:  # as 2.4 named them
         for item_id, short in ((lecture, "2 notes.pdf"), (lab, "2.pdf")):
-            row = await db.get(FilesItem, item_id)
+            row = db.get(FilesItem, item_id)
             assert row is not None
             row.display_name = row.original_name = short
-            mat = await db.scalar(select(LmsMaterial).where(LmsMaterial.item_id == item_id))
+            mat = db.scalar(select(LmsMaterial).where(LmsMaterial.item_id == item_id))
             assert mat is not None
             mat.name = short
-        await db.commit()
+        db.commit()
     await api.call("PATCH", f"/files/{lab}", json={"display_name": "Lab handout.pdf"})
 
     clock.advance(minutes=1)
@@ -544,19 +544,21 @@ async def test_turned_off_while_the_platform_is_read(
     await api.sync(program_id)
     assert (await _files(api, course))[1]
 
-    # The user answers just before a batch takes the write lock (`hold`, which `_write` starts
-    # with; `hold` itself runs in synchronous code, where the test cannot make requests).
-    real = sync_files._write  # pyright: ignore[reportPrivateUsage]
+    # The user answers once the platform has been read and judged, just before the first batch
+    # takes the write lock (`_write`, which runs in a worker thread, where the test cannot make
+    # requests).
+    real = material_reads.judge
 
-    async def user_answers_first(ctx: Any, r: Any) -> bool:
-        if r.link.course_id == course and not answered:
+    async def user_answers_first(ctx: Any, link: Any, *args: Any) -> Any:
+        verdicts = await real(ctx, link, *args)
+        if link.course_id == course and not answered:
             answered.append(True)
             await _materials_setting(api, course, sync=False)
             await api.call("POST", "/me/lms/materials:remove", json={"course_id": course})
-        return await real(ctx, r)
+        return verdicts
 
     answered: list[bool] = []
-    monkeypatch.setattr(sync_files, "_write", user_answers_first)
+    monkeypatch.setattr(material_reads, "judge", user_answers_first)
     clock.advance(minutes=1)
     status = await api.sync(program_id)
     assert answered
@@ -929,7 +931,7 @@ def test_migration_dismisses_materials_whose_file_was_made_the_users_own(tmp_pat
     path = tmp_path / "m.db"
     cfg = Config(str(API_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
-    cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
+    cfg.attributes["database_url"] = f"sqlite:///{path}"
     command.upgrade(cfg, "0062")
     db = sqlite3.connect(path)  # foreign keys are off: no user, course or link rows needed
     for iid, ref in (("own", None), ("followed", "lms:file:2")):
@@ -966,7 +968,7 @@ def test_migration_makes_files_saved_in_2_0_materials_or_the_users_own(tmp_path:
     path = tmp_path / "m.db"
     cfg = Config(str(API_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
-    cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
+    cfg.attributes["database_url"] = f"sqlite:///{path}"
     command.upgrade(cfg, "0065")
     db = sqlite3.connect(path)  # foreign keys are off: no user, course or connection rows needed
     db.execute(
@@ -1217,11 +1219,11 @@ async def test_a_new_version_needs_room_only_for_what_it_adds(
     assert newer["local_copy"]["state"] == "saved"
     assert newer["modified_at"] != lecture["modified_at"]
 
-    async with app.state.session_factory() as db:  # as migration 0062 leaves an older copy
-        row = await db.get(FilesItem, lecture["id"])
+    with direct_session(app) as db:  # as migration 0062 leaves an older copy
+        row = db.get(FilesItem, lecture["id"])
         assert row is not None
         row.sha256 = None
-        await db.commit()
+        db.commit()
     fake.course_file_list = []
     clock.advance(minutes=1)
     await api.sync(program_id)
@@ -1287,8 +1289,8 @@ async def test_a_backup_without_files(api: Api, fake: FakeProvider, app: FastAPI
     await api.call("POST", f"/me/imports/{uploaded.json()['id']}:start", json=body)
     await api.run_jobs()
 
-    async with app.state.session_factory() as db:
-        rows = {r.display_name: r for r in (await db.scalars(select(FilesItem))).all()}
+    with direct_session(app) as db:
+        rows = {r.display_name: r for r in (db.scalars(select(FilesItem))).all()}
     # Without their bytes, the copies are read (and stored) again once the platform answers;
     # the user's choice for the midterm comes along.
     lecture = rows["Lecture 1.pdf"]
@@ -1334,15 +1336,15 @@ async def test_restored_names_with_slashes_keep_following(
     program_id, course = await _course(api)
     await api.sync(program_id)
     items = (await _files(api, course))[1]
-    async with app.state.session_factory() as db:  # the quiz as 2.4 named it
+    with direct_session(app) as db:  # the quiz as 2.4 named it
         quiz = items["Quiz 1-2.pdf"]["id"]
-        row = await db.get(FilesItem, quiz)
+        row = db.get(FilesItem, quiz)
         assert row is not None
         row.display_name = row.original_name = "2.pdf"
-        mat = await db.scalar(select(LmsMaterial).where(LmsMaterial.item_id == quiz))
+        mat = db.scalar(select(LmsMaterial).where(LmsMaterial.item_id == quiz))
         assert mat is not None
         mat.name = "2.pdf"
-        await db.commit()
+        db.commit()
     await api.call("PATCH", f"/files/{items['Lab 1-2.pdf']['id']}", json={"display_name": "Lab"})
 
     program_id, course = await _restore(api, await _backup(api))
@@ -1622,14 +1624,12 @@ async def test_a_restored_copy_stored_for_the_sync_is_read_as_the_sync_reads_it(
     while await app.state.jobs.run_one(jobs.FOREGROUND):
         pass  # the restore, but not what it queued in the background
 
-    async with app.state.session_factory() as db:
-        lecture = await db.scalar(
-            select(FilesItem).where(FilesItem.display_name == "Lecture 1.pdf")
-        )
+    with direct_session(app) as db:
+        lecture = db.scalar(select(FilesItem).where(FilesItem.display_name == "Lecture 1.pdf"))
         assert lecture is not None
         assert lecture.storage_key is not None
         kinds = set(
-            await db.scalars(
+            db.scalars(
                 select(CoreJob.kind).where(
                     CoreJob.status == "pending", CoreJob.dedupe_key.startswith(lecture.id)
                 )
@@ -1818,13 +1818,13 @@ async def test_copies_waiting_are_dropped_also_for_files_read_again(
     await api.sync(program_id)
     await _materials_setting(api, course, store="local")
     assert await _pending(app, "files.store_synced_copies") > 0
-    async with app.state.session_factory() as db:
-        await db.execute(
+    with direct_session(app) as db:
+        db.execute(
             update(FilesItem)
             .where(FilesItem.course_id == course, FilesItem.kind == "file")
             .values(doc_status="failed", doc_error_code=sources.SOURCE_UNREAD)
         )
-        await db.commit()
+        db.commit()
     await _materials_setting(api, course, store="online")
     await api.run_jobs()
     _, items = await _files(api, course)
@@ -1866,12 +1866,12 @@ async def test_a_file_is_read_once_for_its_latest_version(
         assert await app.state.jobs.run_one(BACKGROUND) is True  # the sync, not the reading
 
     async def reads() -> list[tuple[str, str | None]]:
-        async with app.state.session_factory() as db:
+        with direct_session(app) as db:
             query = select(CoreJob.kind, CoreJob.dedupe_key).where(
                 CoreJob.kind.in_(("files.process", "files.process_synced")),
                 CoreJob.status == "pending",
             )
-            return [(kind, key) for kind, key in (await db.execute(query)).all()]
+            return [(kind, key) for kind, key in (db.execute(query)).all()]
 
     await sync()
     item = (await _files(api, course))[1]["Lecture 1.pdf"]
@@ -1905,7 +1905,7 @@ async def test_a_read_of_an_older_version_never_becomes_its_text(
             fake.file_bytes["201"] = make_pdf(["Week one now covers sorting and searching."])
 
             async def update(sctx: Any) -> None:
-                row = await sctx.db.get(FilesItem, work.item_id)
+                row = await sctx.run(lambda c: c.db.get(FilesItem, work.item_id))
                 await sctx.run(
                     sources.update_remote_file,
                     row,
@@ -1922,15 +1922,15 @@ async def test_a_read_of_an_older_version_never_becomes_its_text(
         return await embed(ctx, work, refs)
 
     async def text(item_id: str) -> str | None:
-        async with app.state.session_factory() as db:
-            item = await db.get(FilesItem, item_id)
+        with direct_session(app) as db:
+            item = db.get(FilesItem, item_id)
             assert item is not None
             if item.active_document_id is None:
                 return None
             pages = select(FilesDocumentPage.markdown).where(
                 FilesDocumentPage.document_id == item.active_document_id
             )
-            return " ".join(await db.scalars(pages))
+            return " ".join(db.scalars(pages))
 
     monkeypatch.setattr(pipeline, "_embed", newer_meanwhile)
     await api.call("POST", f"/programs/{program_id}/lms/sync", json={"force": True})
@@ -1945,9 +1945,9 @@ async def test_a_read_of_an_older_version_never_becomes_its_text(
     assert item["doc_status"] == "ready"
     assert await text(item["id"]) == "Week one now covers sorting and searching."
     assert reads[1:] == [await _version(app, item["id"])]  # once more, for the new version
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         documents = select(func.count()).where(FilesDocument.item_id == item["id"])
-        assert await db.scalar(documents) == 1
+        assert db.scalar(documents) == 1
 
 
 async def test_scanned_pages_of_synced_files_are_read_like_any_file(
@@ -1992,23 +1992,23 @@ async def test_scanned_pages_left_at_the_monthly_ai_limit_are_read_once_it_lifts
 
 async def _version(app: FastAPI, item_id: str) -> str | None:
     """The version the item's text is read for (`content.version`)."""
-    async with app.state.session_factory() as db:
-        row = await db.get(FilesItem, item_id)
+    with direct_session(app) as db:
+        row = db.get(FilesItem, item_id)
         assert row is not None
         return content.version(row)
 
 
 async def _pending(app: FastAPI, kind: str) -> int:
-    async with app.state.session_factory() as db:
+    with direct_session(app) as db:
         query = select(func.count()).where(CoreJob.kind == kind, CoreJob.status == "pending")
-        return await db.scalar(query) or 0
+        return db.scalar(query) or 0
 
 
 def test_migration_to_four_states_and_names_the_sync_gave(tmp_path: Path):
     path = tmp_path / "m.db"
     cfg = Config(str(API_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
-    cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
+    cfg.attributes["database_url"] = f"sqlite:///{path}"
     command.upgrade(cfg, "0060")
     db = sqlite3.connect(path)  # foreign keys are off: no user or link rows needed
     rows = [
@@ -2050,7 +2050,7 @@ def test_migration_to_a_source_side_and_a_copy_side(tmp_path: Path):
     path = tmp_path / "m.db"
     cfg = Config(str(API_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
-    cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
+    cfg.attributes["database_url"] = f"sqlite:///{path}"
     command.upgrade(cfg, "0061")
     db = sqlite3.connect(path)  # foreign keys are off: no user or course rows needed
     rows = [
@@ -2240,7 +2240,7 @@ def test_migration_keeps_following_once(tmp_path: Path, monkeypatch: pytest.Monk
     path = tmp_path / "m.db"
     cfg = Config(str(API_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
-    cfg.attributes["database_url"] = f"sqlite+aiosqlite:///{path}"
+    cfg.attributes["database_url"] = f"sqlite:///{path}"
     command.upgrade(cfg, "0068")
     root = tmp_path / "storage"
     image = root / "pages" / "orphan-1.png"
@@ -2655,19 +2655,19 @@ async def test_a_page_read_by_an_older_reader_is_read_again_by_the_sync(
     program_id, course = await _course(api)
     await api.sync(program_id)
     item = (await _files(api, course))[1]["Notes"]
-    async with app.state.session_factory() as db:
-        row = await db.get(FilesItem, item["id"])
+    with direct_session(app) as db:
+        row = db.get(FilesItem, item["id"])
         assert row is not None
-        document = await db.get(FilesDocument, row.active_document_id)
+        document = db.get(FilesDocument, row.active_document_id)
         assert document is not None
         # Read before reader versions, by a reader that kept the formula as an image.
         document.parser_fingerprint = "0123456789abcdef"
-        page = await db.scalar(
+        page = db.scalar(
             select(FilesDocumentPage).where(FilesDocumentPage.document_id == document.id)
         )
         assert page is not None
         page.markdown, page.latex = "Square: ![x^2](https://fake/equation/x%5E2)", False
-        await db.commit()
+        db.commit()
 
     # Its bytes are on the platform: the files module leaves it to the sync.
     reads = len(fake.calls)
@@ -2702,7 +2702,7 @@ async def test_a_round_with_nothing_changed_does_not_write_per_item(
         if count["on"] and not statement.startswith("SELECT core_jobs.id \nFROM core_jobs"):
             count["n"] += 1
 
-    event.listen(app.state.engine.sync_engine, "before_cursor_execute", counted)
+    event.listen(app.state.engine, "before_cursor_execute", counted)
 
     async def unchanged_round(n: int) -> int:
         fake.course_file_list += [

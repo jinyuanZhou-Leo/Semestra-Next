@@ -73,7 +73,7 @@ async def _finish(
         set_session_cookies(
             response, ctx.settings, signed_in.token, signed_in.session.expires_at, ctx.now
         )
-    await ctx.db.commit()
+    await ctx.commit()
     tasks.add_task(run_after_commit, ctx)
     return result
 
@@ -90,7 +90,7 @@ async def email_start(
     result = await ctx.run(
         service.start_challenge, email=body.email, purpose=body.purpose, meta=_meta(request, ctx)
     )
-    await ctx.db.commit()
+    await ctx.commit()
     tasks.add_task(run_after_commit, ctx)  # the email is sent after the response: same timing
     return result
 
@@ -108,7 +108,7 @@ async def email_verify(
         service.verify_email_code, body.email, body.code, client, _meta(request, ctx)
     )
     if signed_in is None:
-        await ctx.db.commit()
+        await ctx.commit()
         return AuthResult(status="needs_profile", registration_token=registration_token)
     return await _finish(ctx, request, response, tasks, signed_in, client)
 
@@ -151,7 +151,7 @@ async def password_login(
 async def password_reset_verify(body: PasswordResetVerifyIn, ctx: AnonCtx) -> PasswordResetToken:
     """Checks the emailed code; the new password then goes to `/password/reset` with the token."""
     token = await ctx.run(service.verify_reset_code, body.email, body.code)
-    await ctx.db.commit()
+    await ctx.commit()
     return PasswordResetToken(
         reset_token=token, expires_in_seconds=int(service.VERIFIED_TTL.total_seconds())
     )
@@ -209,14 +209,14 @@ async def passkey_login(
 async def token_refresh(body: RefreshIn, request: Request, ctx: AnonCtx) -> TokenPair:
     signed_in = await ctx.run(service.refresh_native, body.refresh_token, _meta(request, ctx))
     pair = service.token_pair(ctx, signed_in)
-    await ctx.db.commit()
+    await ctx.commit()
     return pair
 
 
 @router.post("/logout", operation_id="authLogout", response_model=Done)
 async def logout(response: Response, ctx: Annotated[Ctx, Depends(get_optional_ctx)]) -> Done:
     await ctx.run(service.logout)
-    await ctx.db.commit()
+    await ctx.commit()
     clear_session_cookies(response, ctx.settings)
     return Done()
 
@@ -235,7 +235,7 @@ AVATAR_ID = r"^[A-Za-z0-9_-]+$"
 async def avatar_upload(file: UploadFile, ctx: Annotated[Ctx, Depends(get_ctx)]) -> UserOut:
     raw = await file.read(avatar.MAX_UPLOAD_BYTES + 1)
     user = await service.upload_avatar(ctx, raw)
-    await ctx.db.commit()
+    await ctx.commit()
     await run_after_commit(ctx)
     return user
 

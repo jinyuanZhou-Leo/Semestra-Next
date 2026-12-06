@@ -12,7 +12,7 @@ from semestra.modules.agent.schemas import SuggestionWording, WordedQuestion
 from semestra.modules.agent.suggestions import Fact, _Scope, pick
 from semestra.modules.ai import Message
 from semestra.modules.auth.models import AuthUser
-from semestra.testing import Clock
+from semestra.testing import Clock, direct_session
 
 from .conftest import Agent
 
@@ -132,9 +132,9 @@ async def test_wording_follows_the_browser_language(
 ) -> None:
     """A user with no language of their own gets the wording in the browser's, once."""
     program, _ = await _term_with_courses(agent)
-    async with agent.app.state.session_factory() as db:
-        await db.execute(update(AuthUser).values(locale=None))
-        await db.commit()
+    with direct_session(agent.app) as db:
+        db.execute(update(AuthUser).values(locale=None))
+        db.commit()
     agent.client.headers["Accept-Language"] = "zh-CN"
 
     await _suggestions(agent, program["id"])

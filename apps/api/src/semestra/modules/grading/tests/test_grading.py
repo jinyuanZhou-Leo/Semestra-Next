@@ -12,7 +12,7 @@ from semestra.core.capability import registry
 from semestra.core.context import system_ctx
 from semestra.core.errors import AppError
 from semestra.modules.grading import models
-from semestra.testing import MakeUser, UserHandle, collect_events
+from semestra.testing import MakeUser, UserHandle, collect_events, direct_session
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 
@@ -624,8 +624,8 @@ async def test_events_say_what_changed(api: Api, app: FastAPI):
     _, course = await one_course(api)
     user_id = (await api.call("GET", "/programs"))["items"][0]["id"]  # any id; user from the app
     del user_id
-    async with app.state.session_factory() as db:
-        owner = await db.scalar(select(models.GradingScale.user_id))
+    with direct_session(app) as db:
+        owner = db.scalar(select(models.GradingScale.user_id))
     assert owner
     with collect_events(app, owner) as pushed:
         a = await api.assessment(course["id"], "Quiz", 10, due_date="2025-10-01")
@@ -820,8 +820,8 @@ async def test_hidden_gpa_flag_travels_with_the_figures(api: Api):
 
 
 async def count(app: FastAPI, model: Any) -> int:
-    async with app.state.session_factory() as db:
-        return await db.scalar(select(func.count()).select_from(model)) or 0
+    with direct_session(app) as db:
+        return db.scalar(select(func.count()).select_from(model)) or 0
 
 
 async def test_deleting_courses_and_programs_removes_their_gradebooks(api: Api, app: FastAPI):
@@ -912,8 +912,8 @@ async def test_finding_assessments_by_name(api: Api, app: FastAPI):
     await api.assessment(course["id"], "Lab 4", 5)
     midterm = await api.assessment(course["id"], "Midterm Exam", 20)
     await api.assessment(other["id"], "Lab 3", 5)
-    async with app.state.session_factory() as db:
-        owner = await db.scalar(select(models.GradingScale.user_id))
+    with direct_session(app) as db:
+        owner = db.scalar(select(models.GradingScale.user_id))
     assert owner
 
     async with system_ctx(app.state, owner) as ctx:
@@ -940,8 +940,8 @@ async def test_finding_assessments_prefers_the_current_term(api: Api, app: FastA
     new = await api.course(program["id"], [winter["id"]], code="APS106", title="Programming")
     old_mid = await api.assessment(old["id"], "Midterm", 20, due_date="2026-10-15")
     new_mid = await api.assessment(new["id"], "Midterm", 20, due_date="2027-02-20")
-    async with app.state.session_factory() as db:
-        owner = await db.scalar(select(models.GradingScale.user_id))
+    with direct_session(app) as db:
+        owner = db.scalar(select(models.GradingScale.user_id))
     assert owner
 
     from semestra.core.context import ScopeRef
@@ -982,8 +982,8 @@ async def test_agent_tools_are_described_and_list_fields_can_be_selected(api: Ap
 
     _, course = await one_course(api)
     await api.assessment(course["id"], "Quiz", 10, note="private")
-    async with app.state.session_factory() as db:
-        owner = await db.scalar(select(models.GradingScale.user_id))
+    with direct_session(app) as db:
+        owner = db.scalar(select(models.GradingScale.user_id))
     assert owner
     async with system_ctx(app.state, owner) as ctx:
         out = await registry.invoke(
@@ -1084,8 +1084,8 @@ async def test_a_batch_is_one_event_and_the_calendar_hears_only_what_it_shows(
     api: Api, app: FastAPI
 ):
     _, course = await one_course(api)
-    async with app.state.session_factory() as db:
-        owner = await db.scalar(select(models.GradingScale.user_id))
+    with direct_session(app) as db:
+        owner = db.scalar(select(models.GradingScale.user_id))
     assert owner
     items = [
         {"title": f"Lab {i}", "weight": 5, "due_date": "2026-11-0" + str(i)} for i in (1, 2, 3)

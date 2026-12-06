@@ -14,12 +14,14 @@ from mcp.server.auth.routes import (
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import OAuthMetadata, ProtectedResourceMetadata
 from pydantic import AnyHttpUrl
+from sqlalchemy.orm import Session
 from starlette.datastructures import State
 from starlette.responses import JSONResponse
 from starlette.routing import Route, Router
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from semestra.core.config import Settings
+from semestra.core.context import own_session
 from semestra.core.errors import AppError
 from semestra.modules.auth import ratelimit
 from semestra.modules.auth.oauth import common
@@ -75,20 +77,24 @@ class _RateLimited:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope.get("method") == "POST":
-            async with self.state.session_factory() as db:
-                try:
-                    await db.run_sync(
-                        ratelimit.hit,
-                        self.state.settings,
-                        self.state.now(),
-                        "oauth_register",
-                        ratelimit.network(common.request_ip.get()),
-                        limit=REGISTER_LIMIT,
-                        window=REGISTER_WINDOW,
-                    )
-                except AppError:
-                    response = JSONResponse({"error": "too_many_requests"}, status_code=429)
-                    return await response(scope, receive, send)
+            state, now, network = self.state, self.state.now(), common.request_ip.get()
+
+            def hit(db: Session) -> None:
+                ratelimit.hit(
+                    db,
+                    state.settings,
+                    now,
+                    "oauth_register",
+                    ratelimit.network(network),
+                    limit=REGISTER_LIMIT,
+                    window=REGISTER_WINDOW,
+                )
+
+            try:
+                await own_session(state, hit)
+            except AppError:
+                response = JSONResponse({"error": "too_many_requests"}, status_code=429)
+                return await response(scope, receive, send)
         await self.app(scope, receive, send)
 
 

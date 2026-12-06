@@ -21,6 +21,7 @@ from semestra.modules.ai.models import AiProvider
 from semestra.modules.ai.tests.conftest import ANTHROPIC, Ai, models_ok
 from semestra.modules.ai.tests.test_calls import usage_rows
 from semestra.modules.ai.tests.test_compatible_kinds import RESPONSES, responses_provider
+from semestra.testing import direct_session
 
 PROMPT = [ModelRequest.user_text_prompt("hi")]
 
@@ -164,8 +165,8 @@ async def test_an_error_in_the_callers_code_is_not_the_providers(
     await ai.drain()
     [row] = await usage_rows(app)
     assert (row.status, row.input_tokens) == ("ok", 9)
-    async with app.state.session_factory() as db:
-        row = await db.get(AiProvider, provider["id"])
+    with direct_session(app) as db:
+        row = db.get(AiProvider, provider["id"])
         assert row is not None
         assert row.last_error_code is None
 

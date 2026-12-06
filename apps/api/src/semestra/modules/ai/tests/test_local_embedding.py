@@ -78,7 +78,7 @@ async def test_auto_uses_the_default_model_once_it_is_here(
             await ai_module.embed(ctx, ["x"], source_module="test")
         assert missing.value.code == "ai.local_model_missing"
         await ctx.run(ai_module.local_jobs.prepare_embedding)
-        await ctx.db.commit()
+        await ctx.commit()
     await run_jobs()
     assert local["fetched"] == ["multilingual-e5-small"]
 
@@ -109,7 +109,7 @@ async def test_a_deleted_model_is_gone_until_it_is_needed_again(
     monkeypatch.setattr(local_embedding_runtime, "close", lambda: closed.append(True))
     async with ai.ctx() as ctx:
         await ctx.run(ai_module.local_jobs.prepare_embedding)
-        await ctx.db.commit()
+        await ctx.commit()
     await run_jobs()
     model = "multilingual-e5-small"
     assert _entry(await ai.call("GET", "/ai/status"))["sizes"][model] > 0
@@ -134,19 +134,19 @@ async def test_a_deleted_model_is_gone_until_it_is_needed_again(
     # download failed: that one is retried from the settings.
     async with ai.ctx() as ctx:
         await ctx.run(ai_module.local_jobs.restore_embedding)
-        await ctx.db.commit()
+        await ctx.commit()
     await run_jobs()
     assert local["fetched"] == [model, model]
     await ai.call("POST", "/ai/local-models/delete", json=body)
     monkeypatch.setattr(local_embedding, "_fetch", lambda *args: (_ for _ in ()).throw(OSError()))
     async with ai.ctx() as ctx:
         await ctx.run(ai_module.local_jobs.restore_embedding)
-        await ctx.db.commit()
+        await ctx.commit()
     await run_jobs()
     async with ai.ctx() as ctx:
         failed = await ctx.run(ai_module.local_jobs.latest_download, "embedding", model)
         await ctx.run(ai_module.local_jobs.restore_embedding)
-        await ctx.db.commit()
+        await ctx.commit()
         assert await ctx.run(ai_module.local_jobs.latest_download, "embedding", model) == failed
 
 

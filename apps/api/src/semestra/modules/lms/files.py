@@ -34,7 +34,7 @@ async def save_to_course(ctx: Ctx, inp: FileSaveInput) -> SavedFile:
         if not found:
             raise Impossible(f"lms material {mat.id}: synced, its item not found")
         enter(mat, "saved", ctx.now)  # kept: the item it follows keeps a copy now
-        await sources.keep_copy(ctx, found[0])
+        await ctx.run(sources.keep_copy, found[0])
         return SavedFile(
             file_item_id=found[0].id,
             name=found[0].display_name,

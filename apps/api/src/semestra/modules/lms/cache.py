@@ -11,6 +11,7 @@ DTOs dumped).
 import asyncio
 import hashlib
 import json
+import threading
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -50,6 +51,9 @@ class LmsRuntime:
 
     def __init__(self) -> None:
         self.lru: LRUCache[str, Entry] = LRUCache(maxsize=LRU_BYTES, getsizeof=_size)
+        # Reads use the cache on the event loop and synchronous code drops entries in database
+        # threads; `LRUCache` is not thread-safe, so every use of `lru` holds this.
+        self._lru_lock = threading.Lock()
         # Renewed sign-in credentials (`service.fresh`) until they are stored, by connection,
         # with the stored credentials they replace: new ones saved by the user win.
         self._renewed: dict[str, tuple[str | None, BaseModel]] = {}
@@ -72,37 +76,49 @@ class LmsRuntime:
         return self._renewal_locks[connection_id]
 
     def get(self, key: str, now: datetime) -> Any | None:
-        hit = self.lru.get(key)
-        if hit is None:
-            return None
-        if hit.expires <= now:
-            del self.lru[key]
-            return None
-        return hit.payload
+        with self._lru_lock:
+            hit = self.lru.get(key)
+            if hit is None:
+                return None
+            if hit.expires <= now:
+                del self.lru[key]
+                return None
+            return hit.payload
 
     def put(
         self, key: str, connection_id: str, scope: str | None, expires: datetime, payload: Any
     ) -> None:
         size = len(json.dumps(payload, default=str))
-        if size > LRU_BYTES:
-            self.lru.pop(key, None)  # too big to keep: read again next time
-            return
-        self.lru[key] = Entry(connection_id, scope, expires, payload, size)
+        with self._lru_lock:
+            if size > LRU_BYTES:
+                self.lru.pop(key, None)  # too big to keep: read again next time
+                return
+            self.lru[key] = Entry(connection_id, scope, expires, payload, size)
+
+    def forget(self, key: str) -> None:
+        with self._lru_lock:
+            self.lru.pop(key, None)
 
     def drop(self, connection_id: str, scope: str | None = None) -> None:
-        for key in [
-            k
-            for k, e in self.lru.items()
-            if e.connection_id == connection_id and (scope is None or e.scope == scope)
-        ]:
-            del self.lru[key]
+        with self._lru_lock:
+            for key in [
+                k
+                for k, e in self.lru.items()
+                if e.connection_id == connection_id and (scope is None or e.scope == scope)
+            ]:
+                del self.lru[key]
+
+
+_runtime_lock = threading.Lock()
 
 
 def runtime(state: State) -> LmsRuntime:
     rt = getattr(state, "lms", None)
     if rt is None:
-        rt = LmsRuntime()
-        state.lms = rt
+        with _runtime_lock:  # made on first use, which may be in a database thread
+            rt = getattr(state, "lms", None)
+            if rt is None:
+                rt = state.lms = LmsRuntime()
     return rt
 
 
@@ -129,7 +145,7 @@ def put(
 
 def drop(ctx: AnyCtx, key: str) -> None:
     """Forgets one entry, so the next read asks the platform (after a write changed it)."""
-    runtime(ctx.state).lru.pop(key, None)
+    runtime(ctx.state).forget(key)
 
 
 def drop_scope(ctx: AnyCtx, connection_id: str, scope: str) -> None:

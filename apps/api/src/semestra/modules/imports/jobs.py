@@ -5,8 +5,9 @@ from typing import Any
 
 from pydantic import BaseModel
 from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 
-from semestra.core.context import SyncCtx, run_as_system
+from semestra.core.context import SyncCtx, own_session, run_as_system
 from semestra.core.errors import AppError
 from semestra.core.events import Event, events
 from semestra.core.jobs import CoreJob, JobCtx, enqueue, job_handler
@@ -132,13 +133,16 @@ def _add_source_items(
 async def _save_readings(ctx: JobCtx, session_id: str, readings: dict[str, Any]) -> None:
     """Keeps what the model read so far in its own short transaction: a job that runs again
     (a crash, a locked database at the end) builds the items again without paying for them."""
-    async with ctx.state.session_factory() as db:
-        await db.execute(
+
+    def save(db: Session) -> None:
+        db.execute(
             update(ImportsSession)
             .where(ImportsSession.id == session_id, ImportsSession.status == "extracting")
             .values(readings=readings)
         )
-        await db.commit()
+        db.commit()
+
+    await own_session(ctx.state, save)
 
 
 def _extract_failed(ctx: SyncCtx, payload: ExtractPayload, job: CoreJob) -> None:

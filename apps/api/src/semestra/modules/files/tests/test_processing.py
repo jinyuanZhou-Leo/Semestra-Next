@@ -4,7 +4,7 @@ from fastapi import FastAPI
 
 from semestra.core.jobs import LANES
 from semestra.modules.files.tests.conftest import FakeAi, Fx, make_docx
-from semestra.testing import Clock
+from semestra.testing import Clock, direct_session
 
 
 async def test_lists_each_file_being_read_with_its_course(fx: Fx):
@@ -96,16 +96,16 @@ async def test_pdfs_read_by_an_older_reader_are_read_again_when_the_user_asks(
     slides = await fx.upload_ready("slides.pdf", make_pdf(["Week 1 " * 20]))
     page = await fx.upload_ready("page.html", b"<html><body><p>Week 1</p></body></html>")
     await fx.upload_ready("current.pdf", make_pdf(["Week 2 " * 20]))
-    async with fx.app.state.session_factory() as db:
+    with direct_session(fx.app) as db:
         # Read before reader versions were recorded: version 1, older than both readers.
         for item_id in (slides["id"], page["id"]):
-            item = await db.get(FilesItem, item_id)
+            item = db.get(FilesItem, item_id)
             assert item is not None
             assert item.active_document_id is not None
-            document = await db.get(FilesDocument, item.active_document_id)
+            document = db.get(FilesDocument, item.active_document_id)
             assert document is not None
             document.parser_fingerprint = "0123456789abcdef"
-        await db.commit()
+        db.commit()
 
     # Reading a PDF may use the OCR model: only the HTML page is read again on its own.
     assert await fx.call("GET", "/me/files/outdated") == {"count": 1}

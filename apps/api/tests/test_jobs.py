@@ -9,10 +9,10 @@ from pydantic import BaseModel
 from sqlalchemy import event, select, text, update
 
 from semestra.core import jobs
-from semestra.core.context import run_after_commit, system_ctx
+from semestra.core.context import own_session, run_after_commit, system_ctx
 from semestra.core.errors import AppError
 from semestra.core.jobs import CoreJob, JobCtx, JobRunner, enqueue, job_handler, run_periodic
-from semestra.testing import Clock, MakeUser, collect_events
+from semestra.testing import Clock, MakeUser, collect_events, direct_session
 
 calls: dict[str, int] = {}
 
@@ -47,11 +47,9 @@ async def bad_input(ctx: JobCtx, payload: Payload) -> Result:
 async def cancels_itself(ctx: JobCtx, payload: Payload) -> Result:
     ctx.db.add(CoreJob(user_id=ctx.user_id, kind="side-effect", payload={}, run_after=ctx.now,
                        created_at=ctx.now))  # fmt: skip
-    async with ctx.state.session_factory() as db:
-        await db.execute(
-            update(CoreJob).where(CoreJob.id == ctx.job_id).values(cancel_requested=True)
-        )
-        await db.commit()
+    with direct_session(ctx.state) as db:
+        db.execute(update(CoreJob).where(CoreJob.id == ctx.job_id).values(cancel_requested=True))
+        db.commit()
     await ctx.check_cancelled()
     return Result()
 
@@ -107,8 +105,8 @@ async def low(ctx: JobCtx, payload: Payload) -> Result:
 
 @job_handler("test.waits")
 async def waits(ctx: JobCtx, payload: Payload) -> Result:
-    async with jobs.waiting("ai.provider_busy"), ctx.state.session_factory() as db:
-        row = await db.get(CoreJob, ctx.job_id)
+    async with jobs.waiting("ai.provider_busy"):
+        row = await own_session(ctx.state, lambda db: db.get(CoreJob, ctx.job_id))
         assert row is not None
         seen_waiting.append(jobs.JobOut.of(row).waiting)
     return Result()
@@ -118,7 +116,7 @@ failures: list[tuple[str, str, str | None]] = []
 broken_once: set[str] = set()
 
 
-async def record_failure(ctx: Any, payload: Payload, job: CoreJob) -> None:
+def record_failure(ctx: Any, payload: Payload, job: CoreJob) -> None:
     if payload.name in broken_once:
         broken_once.discard(payload.name)
         raise RuntimeError("database is locked")
@@ -157,15 +155,15 @@ async def asked_again(ctx: JobCtx, payload: Payload) -> Result:
             await other.run(
                 enqueue, "test.asked_again", Payload(name=name), dedupe_key="k", again=True
             )
-            await other.db.commit()
+            await other.commit()
     if what == "fails":
         raise AppError("test.bad_input", 422)
     if what == "cancelled":
-        async with ctx.state.session_factory() as db:
-            await db.execute(
+        with direct_session(ctx.state) as db:
+            db.execute(
                 update(CoreJob).where(CoreJob.id == ctx.job_id).values(cancel_requested=True)
             )
-            await db.commit()
+            db.commit()
         await ctx.check_cancelled()
     return Result()
 
@@ -173,14 +171,14 @@ async def asked_again(ctx: JobCtx, payload: Payload) -> Result:
 async def start(app: FastAPI, user_id: str, kind: str, **kwargs: Any) -> str:
     async with system_ctx(app.state, user_id) as ctx:
         job = await ctx.run(enqueue, kind, Payload(name=kwargs.pop("name", kind)), **kwargs)
-        await ctx.db.commit()
+        await ctx.commit()
     await run_after_commit(ctx)
     return job.id
 
 
 async def get(app: FastAPI, job_id: str) -> CoreJob:
-    async with app.state.session_factory() as db:
-        job = await db.get(CoreJob, job_id)
+    with direct_session(app) as db:
+        job = db.get(CoreJob, job_id)
         assert job is not None
         return job
 
@@ -227,8 +225,8 @@ async def test_cancel_while_running_rolls_back_handler_writes(app: FastAPI, make
     job_id = await start(app, user.id, "test.cancels_itself")
     await app.state.jobs.run_until_idle()
     assert (await get(app, job_id)).status == "cancelled"
-    async with app.state.session_factory() as db:
-        assert await db.scalar(select(CoreJob).where(CoreJob.kind == "side-effect")) is None
+    with direct_session(app) as db:
+        assert db.scalar(select(CoreJob).where(CoreJob.kind == "side-effect")) is None
 
 
 async def test_lapsed_lease_is_retried_by_another_worker(
@@ -277,7 +275,7 @@ async def test_concurrent_enqueues_with_one_dedupe_key_share_the_job(
         first = await a.run(enqueue, "test.ok", Payload(), dedupe_key="k")  # holds the write lock
         second = asyncio.create_task(b.run(enqueue, "test.ok", Payload(), dedupe_key="k"))
         await asyncio.sleep(0.05)  # b found nothing committed and waits for the lock
-        await a.db.commit()
+        await a.commit()
         assert (await second).id == first.id
 
 
@@ -288,9 +286,9 @@ async def test_cleanup_removes_old_finished_jobs(app: FastAPI, make_user: MakeUs
     clock.advance(days=8)
     pending = await start(app, user.id, "test.ok")
     await run_periodic(app.state, "core.cleanup")
-    async with app.state.session_factory() as db:
-        assert await db.get(CoreJob, old) is None
-        assert await db.get(CoreJob, pending) is not None
+    with direct_session(app) as db:
+        assert db.get(CoreJob, old) is None
+        assert db.get(CoreJob, pending) is not None
 
 
 async def test_list_is_paginated_newest_first(
@@ -466,7 +464,7 @@ async def test_an_idle_worker_only_reads(app: FastAPI, client: AsyncClient):
     def record(*args: Any) -> None:
         statements.append(args[2])
 
-    engine = app.state.engine.sync_engine
+    engine = app.state.engine
     event.listen(engine, "before_cursor_execute", record)
     try:
         assert await app.state.jobs.run_one() is False
@@ -481,8 +479,8 @@ async def test_sqlite_statistics_are_refreshed(app: FastAPI, make_user: MakeUser
     for n in range(300):
         await start(app, user.id, "test.ok", name=f"stats {n}")
     await run_periodic(app.state, "core.sqlite_optimize")
-    async with app.state.session_factory() as db:
-        analyzed = (await db.execute(text("SELECT DISTINCT tbl FROM sqlite_stat1"))).scalars()
+    with direct_session(app) as db:
+        analyzed = (db.execute(text("SELECT DISTINCT tbl FROM sqlite_stat1"))).scalars()
         assert "core_jobs" in set(analyzed)
 
 
@@ -554,7 +552,7 @@ async def test_on_failure_runs_however_the_job_ends(
     queued = await start(app, user.id, "test.with_on_failure", name="cancelled")
     async with system_ctx(app.state, user.id) as ctx:
         await ctx.run(jobs.job_cancel, jobs.JobRef(job_id=queued))
-        await ctx.db.commit()
+        await ctx.commit()
     # Its worker died.
     await start(app, user.id, "test.with_on_failure", name="died")
     assert await JobRunner(app.state)._claim() is not None  # pyright: ignore[reportPrivateUsage]
@@ -602,8 +600,8 @@ async def test_a_job_asked_for_again_while_it_runs_runs_once_more(
     # Once more after it ends, succeeded or failed, with the last request's payload.
     assert await run("ok:b,c") == ["ok:b,c", "c"]
     # Each run names its subject, the one run again too.
-    async with app.state.session_factory() as db:
-        rows = (await db.scalars(select(CoreJob).where(CoreJob.kind == "test.asked_again"))).all()
+    with direct_session(app) as db:
+        rows = (db.scalars(select(CoreJob).where(CoreJob.kind == "test.asked_again"))).all()
     assert sorted((r.subject_id, r.payload["name"]) for r in rows) == [
         ("c", "c"),
         ("ok:b,c", "ok:b,c"),
@@ -638,7 +636,7 @@ async def test_withdrawing_leaves_a_job_that_has_started(app: FastAPI, make_user
     assert claimed.id == started
     async with system_ctx(app.state, user.id) as ctx:
         await ctx.run(jobs.withdraw, [started, queued])
-        await ctx.db.commit()
+        await ctx.commit()
     assert (await get(app, started)).status == "running"
     assert (await get(app, queued)).status == "cancelled"
 

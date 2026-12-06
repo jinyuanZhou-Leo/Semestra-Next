@@ -11,13 +11,14 @@ from semestra.modules.ai.models import AiUsageEvent
 from semestra.modules.ai.retention import keep_since
 from semestra.modules.ai.tests.conftest import Ai
 from semestra.modules.ai.tests.test_usage import add_event
+from semestra.testing import direct_session
 
 # The test clock is 2026-01-15 12:00 UTC, so the oldest month kept is 2025-01.
 
 
 async def kept(app: FastAPI) -> set[str]:
-    async with app.state.session_factory() as db:
-        return set(await db.scalars(select(AiUsageEvent.model)))
+    with direct_session(app) as db:
+        return set(db.scalars(select(AiUsageEvent.model)))
 
 
 async def test_cleanup_keeps_whole_months_only(ai: Ai, app: FastAPI):

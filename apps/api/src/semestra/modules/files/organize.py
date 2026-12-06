@@ -16,7 +16,7 @@ from typing import Any
 
 from sqlalchemy import delete, select
 
-from semestra.core.context import AnyCtx, Ctx, SyncCtx, run_as_system, system_ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, system_ctx
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.core.jobs import TERMINAL, CoreJob, JobCtx, JobOut, enqueue, job_handler
@@ -97,16 +97,11 @@ def _updated(ctx: AnyCtx, course_id: str, program_id: str, *, user_id: str | Non
     events.publish(ctx, UPDATED, data, user_id=user_id)
 
 
-async def _failed(ctx: Ctx, payload: OrganizeInput, job: CoreJob) -> None:
-    """A failed reading shows on the organizing's status line until the user has seen it."""
-    # In a ctx of its own: the handler's objects (its user too) went with its rolled-back
-    # transaction.
-
-    def tell(own: SyncCtx) -> None:
-        for course in academics.courses_by_id(own, [payload.course_id]):
-            _updated(own, payload.course_id, course.program_id, user_id=job.user_id)
-
-    await run_as_system(ctx.state, job.user_id, tell)
+def _failed(ctx: SyncCtx, payload: OrganizeInput, job: CoreJob) -> None:
+    """A failed reading shows on the organizing's status line until the user has seen it. Sent
+    once the job's end has committed, with it."""
+    for course in academics.courses_by_id(ctx, [payload.course_id]):
+        _updated(ctx, payload.course_id, course.program_id, user_id=job.user_id)
 
 
 # Not in the status bar's job list: the organizing has a line of its own (reading, then waiting

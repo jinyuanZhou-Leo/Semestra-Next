@@ -282,7 +282,7 @@ async def run_routine(ctx: JobCtx, payload: RunPayload) -> RunResult:
             # Claimed before the conversation is saved: no other turn can take it meanwhile.
             claim = rt.claim(user_id, session_id)
             try:
-                await c.db.commit()
+                await c.commit()
             except BaseException:
                 claim.release()
                 raise

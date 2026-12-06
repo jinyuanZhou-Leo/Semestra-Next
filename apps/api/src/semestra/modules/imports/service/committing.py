@@ -14,7 +14,7 @@ from sqlalchemy import select, update
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
-from semestra.core.storage import delete_after_commit, get_storage
+from semestra.core.storage import delete_after_commit, discard_on_error, get_storage
 from semestra.modules.academics import service as academics
 from semestra.modules.grading import service as grading
 from semestra.modules.imports import dates, deps, paste
@@ -941,15 +941,18 @@ async def _file_uploads(ctx: Ctx, row: ImportsSession, c: _Commit) -> None:
                     ref["warning_code"] = "import.upload_already_filed"
             continue
         try:
-            # The upload's row goes first, so the copy is not counted against the quota twice;
-            # the savepoint brings it back if the copy is refused.
-            async with events.savepoint_async(ctx):
-                await ctx.run(_delete_upload, upload)
-                moved = await deps.move_to_course(
-                    ctx, course_id=course_ids[0], filename=upload.filename, chunks=storage.open(key)
-                )
-                if moved is None:
-                    raise AppError("import.target_unavailable", 422, capability="files")
+            # The copy is not counted against the quota on top of the upload it replaces.
+            staged = await deps.stage_course_file(
+                ctx,
+                course_id=course_ids[0],
+                filename=upload.filename,
+                chunks=storage.open(key),
+                replaces=upload.size_bytes,
+            )
+            if staged is None:
+                raise AppError("import.target_unavailable", 422, capability="files")
+            async with discard_on_error(ctx, [staged.stored.key]):
+                await ctx.run(_file_upload, course_ids[0], upload, staged)
         except AppError as exc:
             log.info("import_upload_not_filed", code=exc.code)
             for ref in refs:
@@ -971,6 +974,10 @@ def _drop_if_filed(ctx: SyncCtx, course_id: str, upload: ImportsUpload) -> bool:
     return True
 
 
-def _delete_upload(ctx: SyncCtx, upload: ImportsUpload) -> None:
-    ctx.db.delete(upload)
-    ctx.db.flush()
+def _file_upload(ctx: SyncCtx, course_id: str, upload: ImportsUpload, staged: Any) -> None:
+    """The upload becomes the course's file: its row goes first, so the quota check counts the
+    bytes once; the savepoint brings it back if the file is refused."""
+    with events.savepoint(ctx):
+        ctx.db.delete(upload)
+        ctx.db.flush()
+        deps.add_course_file(ctx, course_id, staged)

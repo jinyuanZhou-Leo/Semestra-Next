@@ -19,7 +19,7 @@ from semestra.modules.ai.tests.conftest import (
     LoginAs,
     models_ok,
 )
-from semestra.testing import MakeUser, collect_events
+from semestra.testing import MakeUser, collect_events, direct_session
 
 
 async def test_create_checks_the_key_and_stores_it_encrypted(
@@ -37,8 +37,8 @@ async def test_create_checks_the_key_and_stores_it_encrypted(
     request = mock.calls.last.request
     assert request.headers["authorization"] == f"Bearer {ANTHROPIC_KEY}"
 
-    async with app.state.session_factory() as db:
-        row = (await db.scalars(select(AiProvider))).one()
+    with direct_session(app) as db:
+        row = (db.scalars(select(AiProvider))).one()
     assert row.api_key_encrypted
     assert ANTHROPIC_KEY not in row.api_key_encrypted
     assert decrypt(app.state.settings, row.api_key_encrypted) == ANTHROPIC_KEY
@@ -118,8 +118,8 @@ async def test_update_rechecks_a_new_key(ai: Ai, mock: respx.MockRouter, app: Fa
         "PATCH", f"/ai/providers/{created['id']}", 400, json={"api_key": "sk-new-key-0000000000"}
     )
     assert err["error"]["params"]["reason"] == "ai.invalid_key"
-    async with app.state.session_factory() as db:
-        row = await db.get(AiProvider, created["id"])
+    with direct_session(app) as db:
+        row = db.get(AiProvider, created["id"])
         assert row is not None
         assert decrypt(app.state.settings, row.api_key_encrypted or "") == OPENAI_KEY
 
@@ -181,11 +181,11 @@ async def test_status_assignments_and_delete(ai: Ai, mock: respx.MockRouter, app
     assert status["chat"]["provider_error"] is None
 
     # A failure only the user can fix at the provider is reported on what it serves.
-    async with app.state.session_factory() as db:
-        row = await db.get(AiProvider, anthropic["id"])
+    with direct_session(app) as db:
+        row = db.get(AiProvider, anthropic["id"])
         assert row is not None
         row.last_error_code = "ai.out_of_credit"
-        await db.commit()
+        db.commit()
     status = {s["purpose"]: s for s in (await ai.call("GET", "/ai/status"))["items"]}
     assert status["chat"]["provider_error"] == "ai.out_of_credit"
 
@@ -228,8 +228,8 @@ async def test_status_assignments_and_delete(ai: Ai, mock: respx.MockRouter, app
 
     deleted = await ai.call("DELETE", f"/ai/providers/{openai['id']}")
     assert deleted["cleared_purposes"] == ["chat"]
-    async with app.state.session_factory() as db:
-        [left] = (await db.scalars(select(AiModelAssignment))).all()
+    with direct_session(app) as db:
+        [left] = (db.scalars(select(AiModelAssignment))).all()
     # Chat is back on Auto; its parameters belong to the purpose and stay.
     assert (left.purpose, left.provider_id, left.model, left.params) == (
         "chat", None, None, {"temperature": 0.2}

@@ -251,8 +251,8 @@ async def test_one_announcement_not_read_or_not_saved_leaves_the_others(
     }
     save = announcement_changes._save
 
-    async def failing(ctx: Any, link: Any, row: Any, new: Any) -> str:
-        session_id = await save(ctx, link, row, new)
+    def failing(ctx: Any, link: Any, row: Any, new: Any) -> str:
+        session_id = save(ctx, link, row, new)
         if row.title == "Quiz moved":
             raise RuntimeError("cannot save")
         return session_id

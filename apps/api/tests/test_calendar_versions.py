@@ -100,7 +100,7 @@ async def test_every_source_version_covers_the_tables_it_reads(
     async with system_ctx(app.state, user.id) as ctx:
         connection = LmsConnection(user_id=user.id, provider="canvas", display_name="Canvas")
         ctx.db.add(connection)
-        await ctx.db.flush()
+        await ctx.run(lambda c: c.db.flush())
         link = LmsCourseLink(
             user_id=user.id,
             course_id=course_id,
@@ -109,14 +109,14 @@ async def test_every_source_version_covers_the_tables_it_reads(
             external_course_id="101",
         )
         ctx.db.add(link)
-        await ctx.db.flush()
+        await ctx.run(lambda c: c.db.flush())
         when = datetime(2026, 2, 6, 15, tzinfo=UTC)
         ctx.db.add(
             LmsCalendarEvent(
                 user_id=user.id, link_id=link.id, external_id="e1", title="Review", start_at=when
             )
         )
-        await ctx.db.commit()
+        await ctx.commit()
 
     tables = Base.metadata.tables
     async with system_ctx(app.state, user.id) as ctx:
@@ -141,11 +141,11 @@ async def test_every_source_version_covers_the_tables_it_reads(
             version = sources.version_of(name)
             assert fn is not None
             assert version is not None
-            event.listen(app.state.engine.sync_engine, "before_cursor_execute", record)
+            event.listen(app.state.engine, "before_cursor_execute", record)
             try:
                 found = await ctx.call(fn, q, frame)
             finally:
-                event.remove(app.state.engine.sync_engine, "before_cursor_execute", record)
+                event.remove(app.state.engine, "before_cursor_execute", record)
             assert found, f"{name} returned nothing: seed a row it shows"
             read = {t for s in statements for t in _TABLE.findall(s)}
             stamped: set[str] = set()

@@ -623,8 +623,12 @@ async def test_deleting_a_program_removes_its_lists_and_tasks(
 
         from semestra.modules.tasks.models import TasksItem, TasksList
 
-        assert await ctx.db.scalar(select(func.count()).select_from(TasksItem)) == 0
-        assert await ctx.db.scalar(select(func.count()).select_from(TasksList)) == 0
+        assert (
+            await ctx.run(lambda c: c.db.scalar(select(func.count()).select_from(TasksItem))) == 0
+        )
+        assert (
+            await ctx.run(lambda c: c.db.scalar(select(func.count()).select_from(TasksList))) == 0
+        )
 
 
 # --- calendar and agent surface -------------------------------------------------------------
@@ -727,7 +731,7 @@ async def test_the_calendar_reads_courses_once_however_many_have_tasks(app: Fast
         return len(statements)
 
     await api.task(pid, "one", due_date="2026-01-14", course_id=s["courses"]["aps"])
-    event.listen(app.state.engine.sync_engine, "before_cursor_execute", count)
+    event.listen(app.state.engine, "before_cursor_execute", count)
     try:
         before = await calendar_queries()
         for n in range(5):
@@ -739,7 +743,7 @@ async def test_the_calendar_reads_courses_once_however_many_have_tasks(app: Fast
             await api.task(pid, f"t{n}", due_date="2026-01-15", course_id=course["id"])
         assert await calendar_queries() == before
     finally:
-        event.remove(app.state.engine.sync_engine, "before_cursor_execute", count)
+        event.remove(app.state.engine, "before_cursor_execute", count)
 
 
 async def test_only_completed_returns_the_finished_tasks_of_a_view(api: Api):

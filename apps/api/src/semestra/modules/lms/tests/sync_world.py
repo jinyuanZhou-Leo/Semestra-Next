@@ -167,35 +167,47 @@ class World:
         refused = self.refused and self.linked and not self.held_closed
         assert told == (side or refused), f"{self.done}: {told}"
         async with system_ctx(self.app.state, self.user_id) as ctx:
-            link = await ctx.db.scalar(
-                select(LmsCourseLink).where(LmsCourseLink.course_id == self.course)
+            link = await ctx.run(
+                lambda c: c.db.scalar(
+                    select(LmsCourseLink).where(LmsCourseLink.course_id == self.course)
+                )
             )
             if link is None:
                 assert not self.linked, self.done
                 return
             # The part no action touches came in: the round went through.
-            [event] = await ctx.db.scalars(
-                select(LmsCalendarEvent).where(LmsCalendarEvent.link_id == link.id)
+            [event] = await ctx.run(
+                lambda c: c.db.scalars(
+                    select(LmsCalendarEvent).where(LmsCalendarEvent.link_id == link.id)
+                ).all()
             )
             assert event.title == f"Lecture {self.tick}", self.done
             mats = list(
-                await ctx.db.scalars(select(LmsMaterial).where(LmsMaterial.link_id == link.id))
+                await ctx.run(
+                    lambda c: c.db.scalars(
+                        select(LmsMaterial).where(LmsMaterial.link_id == link.id)
+                    ).all()
+                )
             )
             assert all(m.state in ("synced", "list", "dismissed", "absent") for m in mats)
             # Both sides agree (M09 §4.6): every followed item is one synced material's.
             items = {
                 i.id
-                for i in await ctx.db.scalars(
-                    select(FilesItem).where(
-                        FilesItem.course_id == self.course, FilesItem.source_kind == "lms"
-                    )
+                for i in await ctx.run(
+                    lambda c: c.db.scalars(
+                        select(FilesItem).where(
+                            FilesItem.course_id == self.course, FilesItem.source_kind == "lms"
+                        )
+                    ).all()
                 )
             }
             followed = {m.item_id for m in mats if m.state == "synced"}
             assert None not in followed, self.done
             assert followed == items, f"{self.done}: {followed} != {items}"
-            rows = await ctx.db.scalars(
-                select(LmsAssignment).where(LmsAssignment.link_id == link.id)
+            rows = await ctx.run(
+                lambda c: c.db.scalars(
+                    select(LmsAssignment).where(LmsAssignment.link_id == link.id)
+                ).all()
             )
             assert len({r.external_id for r in rows}) <= 1
 
@@ -214,11 +226,13 @@ class World:
 
     async def mirror_id(self) -> str | None:
         async with system_ctx(self.app.state, self.user_id) as ctx:
-            return await ctx.db.scalar(
-                select(LmsAssignment.id).where(
-                    LmsAssignment.course_id == self.course,
-                    LmsAssignment.external_id == "a1",
-                    LmsAssignment.link_id.is_not(None),
+            return await ctx.run(
+                lambda c: c.db.scalar(
+                    select(LmsAssignment.id).where(
+                        LmsAssignment.course_id == self.course,
+                        LmsAssignment.external_id == "a1",
+                        LmsAssignment.link_id.is_not(None),
+                    )
                 )
             )
 

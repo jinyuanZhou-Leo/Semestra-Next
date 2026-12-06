@@ -21,9 +21,10 @@ from typing import Any, Protocol
 import structlog
 from cachetools import LRUCache
 from pydantic_ai.models import Model
+from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
-from semestra.core.context import Ctx, ScopeRef, pick_locale
+from semestra.core.context import Ctx, ScopeRef, close_session, pick_locale
 from semestra.core.errors import AppError
 from semestra.modules import ai
 from semestra.modules.agent.memory import MemoryUpdates
@@ -306,9 +307,10 @@ async def agent_ctx(
 ) -> AsyncIterator[Ctx]:
     """A ctx with its own database session, for one step of a generation (tool calls run in
     parallel, so each needs its own session). The caller commits."""
-    async with state.session_factory() as db:
-        from semestra.modules.auth.service import user_by_id
+    from semestra.modules.auth.service import user_by_id
 
+    db: Session = state.session_factory()
+    try:
         ctx = Ctx(
             db=db,
             user=None,
@@ -325,3 +327,5 @@ async def agent_ctx(
         ctx.user = user
         ctx.locale = pick_locale(None, user.locale)
         yield ctx
+    finally:
+        await close_session(state, db)

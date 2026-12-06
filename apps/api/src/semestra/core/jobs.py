@@ -16,7 +16,7 @@
   `IDLE_SECONDS`.
 * An `AppError` from a handler fails the job at once (the input is wrong, retrying will not
   help). Any other exception is retried with exponential backoff up to `max_attempts`.
-* `on_failure=fn` (`async def fn(ctx, payload, job)`) runs once when the job ends `failed` or
+* `on_failure=fn` (`def fn(ctx: SyncCtx, payload, job)`) runs once when the job ends `failed` or
   `cancelled`, whatever ended it: the handler, a cancel before it started, or a worker that died
   (its lease ran out). A module that keeps its own copy of the job's state (a file "processing",
   an import "extracting") sets it there, so the copy never outlives the job.
@@ -79,14 +79,20 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, aliased, mapped_column
+from sqlalchemy.orm import Mapped, Session, aliased, mapped_column
 from sqlalchemy.sql import Subquery
 from starlette.datastructures import State
 
-from semestra.core import bridge
 from semestra.core.capability import Http, capability
-from semestra.core.context import Ctx, SyncCtx, run_after_commit, run_as_system, system_ctx
+from semestra.core.context import (
+    Ctx,
+    SyncCtx,
+    is_async,
+    own_session,
+    run_after_commit,
+    run_as_system,
+    system_ctx,
+)
 from semestra.core.db import Base, OwnedMixin, UTCDateTime, new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import Event, events
@@ -221,8 +227,10 @@ _running: ContextVar[_Running | None] = ContextVar("semestra_running_job", defau
 
 
 def _waiting_now(job_id: str) -> JobWaiting | None:
-    waits = _waits.get(job_id)
-    return waits[-1] if waits else None
+    # Read in database threads while the event loop changes the list: one slice, not a check
+    # and then an index the loop may have emptied in between.
+    last = _waits.get(job_id, [])[-1:]
+    return last[0] if last else None
 
 
 def in_job() -> bool:
@@ -330,10 +338,8 @@ class JobCtx(Ctx):
             await self.progress_hook(values)
 
     async def check_cancelled(self) -> None:
-        async with self.state.session_factory() as db:
-            requested = await db.scalar(
-                select(CoreJob.cancel_requested).where(CoreJob.id == self.job_id)
-            )
+        query = select(CoreJob.cancel_requested).where(CoreJob.id == self.job_id)
+        requested = await own_session(self.state, lambda db: db.scalar(query))
         if requested is None or requested:
             raise JobCancelled
 
@@ -359,9 +365,7 @@ class JobHandler:
     subject: Callable[[Any], str] | None = None
 
 
-OnFailure = (
-    Callable[[Ctx, Any, "CoreJob"], Awaitable[None]] | Callable[[SyncCtx, Any, "CoreJob"], None]
-)
+OnFailure = Callable[[SyncCtx, Any, "CoreJob"], None]
 _handlers: dict[str, JobHandler] = {}
 
 
@@ -387,6 +391,8 @@ def job_handler(
     ) -> Callable[[JobCtx, Any], Awaitable[Any]]:
         if kind in _handlers:
             raise ValueError(f"duplicate job handler {kind!r}")
+        if on_failure is not None and is_async(on_failure):
+            raise TypeError(f"{kind}: on_failure is a plain def (it runs in the job's transaction)")
         hints = get_type_hints(fn)
         params = list(inspect.signature(fn).parameters)
         if len(params) != 2:
@@ -442,7 +448,7 @@ def _finished(job: CoreJob) -> Event:
 
 def _on_failure(ctx: SyncCtx, job: CoreJob) -> None:
     """The handler's `on_failure` for a job that has ended failed or cancelled, in `ctx`'s
-    transaction. Hooks may still be async while modules move (one opens a ctx of its own)."""
+    transaction."""
     handler = _handlers.get(job.kind)
     if handler is None or handler.on_failure is None or job.status not in ("failed", "cancelled"):
         return  # succeeded, or pending again after a crash it will be retried from
@@ -450,7 +456,7 @@ def _on_failure(ctx: SyncCtx, job: CoreJob) -> None:
         payload = handler.payload_model.model_validate(job.payload)
     except ValidationError:
         return  # nothing to clean up for a payload the handler could never have run with
-    bridge.call_sync(ctx, handler.on_failure, payload, job)
+    handler.on_failure(ctx, payload, job)
 
 
 def enqueue(
@@ -712,14 +718,14 @@ async def _ended(state: State, job: CoreJob) -> None:
         await events.dispatch(state, _finished(job))
 
 
-async def _discard(ctx: Ctx) -> None:
+def _discard(ctx: SyncCtx) -> None:
     """Roll back `ctx`'s transaction, with the side effects it had queued. The user is read
     again (a rollback expires it), so what runs after (`on_failure`, the job that follows)
     still has `ctx.user_id`."""
-    await ctx.db.rollback()
+    ctx.db.rollback()
     ctx.after_commit.clear()
     if ctx.user is not None:
-        await ctx.db.refresh(ctx.user)
+        ctx.db.refresh(ctx.user)
 
 
 def _lease_lapsed(now: datetime) -> ColumnElement[bool]:
@@ -735,7 +741,7 @@ def _end_values(now: datetime) -> dict[str, Any]:
     return {"finished_at": now, "lease_owner": None, "lease_expires_at": None, "dedupe_key": None}
 
 
-async def _run_again(ctx: Ctx, job: CoreJob, dedupe_key: str | None) -> None:
+def _run_again(ctx: SyncCtx, job: CoreJob, dedupe_key: str | None) -> None:
     """A job asked for again while it ran (`next_payload`) that has now ended: the one that
     follows it, in the transaction that ends it. Not after a cancel: the user stopped it."""
     handler = _handlers.get(job.kind)
@@ -745,7 +751,7 @@ async def _run_again(ctx: Ctx, job: CoreJob, dedupe_key: str | None) -> None:
         payload = handler.payload_model.model_validate(job.next_payload)
     except ValidationError:
         return
-    await ctx.run(enqueue, job.kind, payload, dedupe_key=dedupe_key)
+    enqueue(ctx, job.kind, payload, dedupe_key=dedupe_key)
 
 
 def _backoff(attempts: int) -> timedelta:
@@ -844,8 +850,10 @@ class JobRunner:
             .where(CoreJob.status == "running", CoreJob.lease_expires_at > now, _in_lanes(lanes))
             .scalar_subquery()
         )
-        async with self.state.session_factory() as db:
-            row = (await db.execute(select(later_run, lease_end))).one()
+
+        row = await own_session(
+            self.state, lambda db: db.execute(select(later_run, lease_end)).one()
+        )
         times = [t for t in row if t is not None]
         return min(times) if times else None
 
@@ -893,14 +901,17 @@ class JobRunner:
             not_(_behind(lanes, now)),
             not_(_full(now)),
         )
-        async with self.state.session_factory() as db:
+
+        def look(db: Session) -> Sequence[Any] | None:
             # Most looks find nothing: check with a read first, so a worker that finds nothing
             # does not take SQLite's write lock.
-            if await db.scalar(select(CoreJob.id).where(due).limit(1)) is None:
+            if db.scalar(select(CoreJob.id).where(due).limit(1)) is None:
                 return None
-            ending = (
-                await db.execute(select(CoreJob.id, CoreJob.user_id).where(lapsed, _GIVE_UP))
-            ).all()
+            return db.execute(select(CoreJob.id, CoreJob.user_id).where(lapsed, _GIVE_UP)).all()
+
+        ending = await own_session(self.state, look)
+        if ending is None:
+            return None
         for job_id, user_id in ending:
             await self._end_lapsed(job_id, user_id, now)
         # One that could not be ended (its `on_failure` failed) is left for the next look.
@@ -908,32 +919,36 @@ class JobRunner:
         job: CoreJob | None = None
         # The job is chosen with reads, outside SQLite's write lock; taking it only checks it is
         # still due, and one another worker took meanwhile is chosen again.
-        for _ in range(CLAIM_TRIES):
-            async with self.state.session_factory() as db:
-                users = (
-                    await db.scalars(select(CoreJob.user_id).where(due).distinct().limit(2))
-                ).all()
-                turns, order = _first(lanes, due, len(users) > 1)
-                pick = select(CoreJob.id).where(due).order_by(*order).limit(1)
-                if turns is not None:
-                    pick = pick.outerjoin(turns, turns.c.user_id == CoreJob.user_id)
-                if (job_id := await db.scalar(pick)) is None:
-                    return None
-            async with self.state.session_factory() as db:
-                job = await db.scalar(
-                    update(CoreJob)
-                    .where(CoreJob.id == job_id, due)
-                    .values(
-                        status="running",
-                        attempts=CoreJob.attempts + 1,
-                        lease_owner=self.owner,
-                        lease_expires_at=now + timedelta(seconds=LEASE_SECONDS),
-                        started_at=func.coalesce(CoreJob.started_at, now),
-                        claimed_at=now,
-                    )
-                    .returning(CoreJob)
+
+        def pick(db: Session) -> str | None:
+            users = db.scalars(select(CoreJob.user_id).where(due).distinct().limit(2)).all()
+            turns, order = _first(lanes, due, len(users) > 1)
+            first = select(CoreJob.id).where(due).order_by(*order).limit(1)
+            if turns is not None:
+                first = first.outerjoin(turns, turns.c.user_id == CoreJob.user_id)
+            return db.scalar(first)
+
+        def take(db: Session, job_id: str) -> CoreJob | None:
+            job = db.scalar(
+                update(CoreJob)
+                .where(CoreJob.id == job_id, due)
+                .values(
+                    status="running",
+                    attempts=CoreJob.attempts + 1,
+                    lease_owner=self.owner,
+                    lease_expires_at=now + timedelta(seconds=LEASE_SECONDS),
+                    started_at=func.coalesce(CoreJob.started_at, now),
+                    claimed_at=now,
                 )
-                await db.commit()
+                .returning(CoreJob)
+            )
+            db.commit()
+            return job
+
+        for _ in range(CLAIM_TRIES):
+            if (job_id := await own_session(self.state, pick)) is None:
+                return None
+            job = await own_session(self.state, take, job_id)
             if job is not None:
                 await events.dispatch(self.state, _event(job))
                 return job
@@ -942,28 +957,35 @@ class JobRunner:
     async def _end_lapsed(self, job_id: str, user_id: str, now: datetime) -> None:
         """End a job whose worker died: cancelled if asked, else failed. Its `on_failure` runs in
         the same transaction; if that fails, the job stays as it was and the next look retries."""
+
+        def end(ctx: SyncCtx) -> CoreJob | None:
+            key = ctx.db.scalar(select(CoreJob.dedupe_key).where(CoreJob.id == job_id))
+            row = ctx.db.scalar(
+                update(CoreJob)
+                .where(CoreJob.id == job_id, _lease_lapsed(now), _GIVE_UP)
+                .values(
+                    status=case((CoreJob.cancel_requested, "cancelled"), else_="failed"),
+                    error_code=case(
+                        (CoreJob.cancel_requested, None), else_="core.job_lease_expired"
+                    ),
+                    **_end_values(now),
+                )
+                .returning(CoreJob)
+            )
+            if row is None:  # another worker ended it first
+                return None
+            _on_failure(ctx, row)
+            _run_again(ctx, row, key)
+            ctx.db.commit()
+            return row
+
         try:
             async with system_ctx(self.state, user_id) as ctx:
-                key = await ctx.db.scalar(select(CoreJob.dedupe_key).where(CoreJob.id == job_id))
-                row = await ctx.db.scalar(
-                    update(CoreJob)
-                    .where(CoreJob.id == job_id, _lease_lapsed(now), _GIVE_UP)
-                    .values(
-                        status=case((CoreJob.cancel_requested, "cancelled"), else_="failed"),
-                        error_code=case(
-                            (CoreJob.cancel_requested, None), else_="core.job_lease_expired"
-                        ),
-                        **_end_values(now),
-                    )
-                    .returning(CoreJob)
-                )
-                if row is None:  # another worker ended it first
-                    return
-                await ctx.run(_on_failure, row)
-                await _run_again(ctx, row, key)
-                await ctx.db.commit()
+                row = await ctx.run(end)
         except Exception:
             log.exception("job_on_failure_failed", job_id=job_id)
+            return
+        if row is None:
             return
         await run_after_commit(ctx)
         await _ended(self.state, row)
@@ -973,17 +995,21 @@ class JobRunner:
             CoreJob.id == job_id, CoreJob.lease_owner == self.owner, CoreJob.status == "running"
         )
 
-    async def _update(
-        self, job_id: str, values: dict[str, Any], db: AsyncSession | None = None
-    ) -> CoreJob | None:
-        """Update a job this worker still holds; None if the lease was lost."""
+    def _write(self, job_id: str, values: dict[str, Any], db: Session) -> CoreJob | None:
+        """Update a job this worker still holds, in `db`'s transaction; None if the lease was
+        lost."""
         stmt = update(CoreJob).where(self._mine(job_id)).values(**values).returning(CoreJob)
-        if db is not None:
-            return await db.scalar(stmt)
-        async with self.state.session_factory() as own:
-            row = await own.scalar(stmt)
-            await own.commit()
-        return row
+        return db.scalar(stmt)
+
+    async def _update(self, job_id: str, values: dict[str, Any]) -> CoreJob | None:
+        """`_write` in a short transaction of its own (progress, the lease)."""
+
+        def write(db: Session) -> CoreJob | None:
+            row = self._write(job_id, values, db)
+            db.commit()
+            return row
+
+        return await own_session(self.state, write)
 
     async def _heartbeat(self, job_id: str) -> None:
         while True:
@@ -1039,17 +1065,20 @@ class JobRunner:
                 job.id, {"status": "failed", "error_code": "common.validation", **end()}
             )
 
-        async def finish(values: dict[str, Any]) -> CoreJob | None:
+        def finish(sync: SyncCtx, values: dict[str, Any], discard: bool = False) -> CoreJob | None:
             # The job's new state, a failed or cancelled job's `on_failure`, and (on success) the
             # handler's writes commit together, so the module's copy never outlives the job. If
             # `on_failure` raises, nothing commits: the lease lapses and the sweep ends the job.
-            row = await self._update(job.id, values, db=ctx.db)
+            # After a failure the handler's writes are rolled back first (`discard`).
+            if discard:
+                _discard(sync)
+            row = self._write(job.id, values, sync.db)
             if row is None:
-                await _discard(ctx)  # lease lost: another worker owns the job now
+                _discard(sync)  # lease lost: another worker owns the job now
                 return None
-            await ctx.run(_on_failure, row)
-            await _run_again(ctx, row, job.dedupe_key)
-            await ctx.db.commit()
+            _on_failure(sync, row)
+            _run_again(sync, row, job.dedupe_key)
+            sync.db.commit()
             return row
 
         async with system_ctx(self.state, job.user_id) as base:
@@ -1068,24 +1097,25 @@ class JobRunner:
                     _running.reset(token)
                     _waits.pop(job.id, None)
             except JobCancelled:
-                await _discard(ctx)
-                row = await finish({"status": "cancelled", **end()})
+                row = await ctx.run(finish, {"status": "cancelled", **end()}, discard=True)
             except AppError as exc:
-                await _discard(ctx)
-                row = await finish(
+                row = await ctx.run(
+                    finish,
                     {
                         "status": "failed",
                         "error_code": exc.code,
                         "error_params": exc.params,
                         **end(),
-                    }
+                    },
+                    discard=True,
                 )
             except Exception:
-                await _discard(ctx)
                 log.exception("job_failed", job_id=job.id, kind=job.kind, attempt=job.attempts)
                 error = {"error_code": "common.internal", "error_params": None}
                 if job.attempts >= job.max_attempts:
-                    row = await finish({"status": "failed", **error, **end()})
+                    row = await ctx.run(
+                        finish, {"status": "failed", **error, **end()}, discard=True
+                    )
                 else:
                     retry = {
                         "status": "pending",
@@ -1096,10 +1126,11 @@ class JobRunner:
                         # Running again reads everything afresh.
                         "next_payload": None,
                     }
-                    row = await finish({**retry, **error})
+                    row = await ctx.run(finish, {**retry, **error}, discard=True)
             else:
                 # Success commits together with the handler's own writes.
-                row = await finish(
+                row = await ctx.run(
+                    finish,
                     {
                         "status": "succeeded",
                         "progress": 100,
@@ -1107,7 +1138,7 @@ class JobRunner:
                         "error_code": None,
                         "error_params": None,
                         **end(),
-                    }
+                    },
                 )
         await run_after_commit(ctx)
         return row

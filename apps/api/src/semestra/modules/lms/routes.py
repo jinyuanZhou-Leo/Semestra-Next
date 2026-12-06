@@ -41,7 +41,7 @@ async def _stream(
         await chunks.aclose()  # pyright: ignore[reportAttributeAccessIssue]
     # End the transaction before streaming (the connection is not held while the file flows);
     # what the read cached is stored after it.
-    await ctx.db.commit()
+    await ctx.commit()
     await run_after_commit(ctx)
     if check:
         return Response(status_code=204)

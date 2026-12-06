@@ -60,10 +60,12 @@ async def _course_file(app: FastAPI, api: Api, run_jobs, course_id: str) -> str:
 
 async def _set_status(app: FastAPI, item_id: str, status: str) -> None:
     async with system_ctx(app.state) as ctx:
-        await ctx.db.execute(
-            update(FilesItem).where(FilesItem.id == item_id).values(doc_status=status)
+        await ctx.run(
+            lambda c: c.db.execute(
+                update(FilesItem).where(FilesItem.id == item_id).values(doc_status=status)
+            )
         )
-        await ctx.db.commit()
+        await ctx.commit()
 
 
 async def test_a_course_file_still_processing_is_waited_for(
@@ -125,7 +127,7 @@ async def test_a_job_that_runs_again_does_not_read_its_files_again(
     assert [r["status"] for r in done["source_refs"]] == ["failed", "done"]
     assert len(model_calls) == 3  # the first file once, the second twice
     async with system_ctx(app.state) as ctx:
-        row = await ctx.db.get(ImportsSession, session["id"])
+        row = await ctx.run(lambda c: c.db.get(ImportsSession, session["id"]))
         assert row is not None
         assert row.readings == {}  # kept only while extracting
 

@@ -166,7 +166,7 @@ async def _begin(ctx: JobCtx, item_id: str, version: str | None) -> _Work | None
         if started is None:
             return None
         work, keys = started
-        await own.db.commit()
+        await own.commit()
     await _remove_objects(ctx.state.storage, keys)
     await _announce_status(ctx, item_id)
     return work
@@ -190,7 +190,7 @@ async def _discard(ctx: JobCtx, work: _Work) -> None:
     if work.document_written:
         async with system_ctx(ctx.state) as own:
             keys += await own.run(_delete_document, work.document_id)
-            await own.db.commit()
+            await own.commit()
     await _remove_objects(ctx.state.storage, keys)
 
 
@@ -335,7 +335,7 @@ async def _run(ctx: JobCtx, work: _Work) -> int:
             images,
             chunks,
         )
-        await own.db.commit()
+        await own.commit()
     work.document_written = True
     await ctx.check_cancelled()
 
@@ -711,7 +711,7 @@ async def _embed(ctx: JobCtx, work: _Work, chunks: Sequence[FilesChunk]) -> tupl
         if space is not None:  # batches already stored would never be found nor removed
             async with system_ctx(ctx.state) as own:
                 await own.run(_delete_vectors, [c.id for c in chunks], space)
-                await own.db.commit()
+                await own.commit()
         return None
     return (space, dim) if space is not None else None
 
@@ -791,7 +791,7 @@ async def _store_vectors(
     """Stores (chunk id, vector) pairs of the work's item in `space`."""
     async with system_ctx(ctx.state) as own:
         await own.run(_upsert_vectors, work, space, dim, vectors)
-        await own.db.commit()
+        await own.commit()
 
 
 def _switch(ctx: SyncCtx, work: _Work, space: str | None, mime: str) -> tuple[bool, list[str]]:
@@ -830,7 +830,7 @@ async def _activate(
     a version the item no longer has: the job for its new one reads it (`request_reads`)."""
     async with system_ctx(ctx.state) as own:
         activated, keys = await own.run(_switch, work, space, mime)
-        await own.db.commit()
+        await own.commit()
     if not activated:
         keys += work.thumbnail_keys
         await _remove_objects(ctx.state.storage, keys)
@@ -885,7 +885,7 @@ async def reindex_vectors(ctx: JobCtx, *, retry: bool = False) -> int:
             break
     async with system_ctx(ctx.state) as own:
         await own.run(_drop_empty_spaces)
-        await own.db.commit()
+        await own.commit()
     return done
 
 
@@ -924,7 +924,7 @@ def _add_failure(ctx: SyncCtx, item_id: str) -> None:
 async def _count_failure(ctx: JobCtx, item_id: str) -> None:
     async with system_ctx(ctx.state) as own:
         await own.run(_add_failure, item_id)
-        await own.db.commit()
+        await own.commit()
 
 
 def _stale_candidates(ctx: SyncCtx, user_id: str, retry: bool) -> list[tuple[Any, ...]]:
@@ -1026,7 +1026,7 @@ async def _embed_stale(ctx: JobCtx, space: str, stale: list[tuple[str, str, str]
         except _SpaceChanged:
             async with system_ctx(ctx.state) as own:
                 await own.run(_delete_vectors, [r[0] for r in refs], space)
-                await own.db.commit()
+                await own.commit()
             raise
         except AppError as exc:
             if exc.code == "ai.usage_limit_reached":
@@ -1040,7 +1040,7 @@ async def _embed_stale(ctx: JobCtx, space: str, stale: list[tuple[str, str, str]
             taken = await own.run(
                 _take_vectors, ctx.user_id, item_id, document_id, space, [r[0] for r in refs]
             )
-            await own.db.commit()
+            await own.commit()
         if not taken:
             continue
         done += 1

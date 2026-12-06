@@ -20,7 +20,7 @@ from sqlalchemy import delete, func, select, update
 from starlette.datastructures import State
 
 from semestra.core.config import Settings
-from semestra.core.context import AnyCtx, Ctx, SyncCtx, system_ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, run_as_system
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.core.http import safe_client
@@ -467,17 +467,15 @@ async def _record_failure(ctx: Ctx, connection_id: str, code: str) -> None:
     """A read failed because the connection is broken: mark it, outside the failing request's
     transaction (which is rolled back)."""
     try:
-        async with system_ctx(ctx.state, ctx.user_id) as sys:
-            row = await sys.db.get(LmsConnection, connection_id)
-            if row is None:
-                return
-            await sys.run(_record, row, code)
-            await sys.db.commit()
-        from semestra.core.context import run_after_commit
-
-        await run_after_commit(sys)
+        await run_as_system(ctx.state, ctx.user_id, _record_by_id, connection_id, code)
     except Exception:
         log.exception("lms_record_failure_failed")
+
+
+def _record_by_id(ctx: SyncCtx, connection_id: str, code: str) -> None:
+    row = ctx.db.get(LmsConnection, connection_id)
+    if row is not None:
+        _record(ctx, row, code)
 
 
 # --- calling providers ----------------------------------------------------------------------
@@ -576,19 +574,20 @@ class _StoreRenewed:
 
     async def __call__(self) -> None:
         try:
-            async with system_ctx(self.state) as sys:
-                await sys.db.execute(
-                    update(LmsConnection)
-                    .where(
-                        LmsConnection.id == self.connection_id,
-                        LmsConnection.credentials_encrypted == self.replaces,
-                    )
-                    .values(credentials_encrypted=self.sealed)
-                )
-                await sys.db.commit()
+            await run_as_system(self.state, None, self._store)
         except Exception:
             # Memory still has them; the next renewal stores them again.
             log.warning("lms_credentials_store_failed", exc_info=True)
+
+    def _store(self, ctx: SyncCtx) -> None:
+        ctx.db.execute(
+            update(LmsConnection)
+            .where(
+                LmsConnection.id == self.connection_id,
+                LmsConnection.credentials_encrypted == self.replaces,
+            )
+            .values(credentials_encrypted=self.sealed)
+        )
 
 
 def _revoke_later(ctx: AnyCtx, provider: LmsProvider, row: LmsConnection) -> None:

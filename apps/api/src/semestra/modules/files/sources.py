@@ -21,7 +21,6 @@ keep_copy`). Only the source ends the following (`detach_from_source`: the file 
 the course is no longer linked): a file stored here becomes the user's own.
 """
 
-import hashlib
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -295,14 +294,14 @@ def _room_needed(row: FilesItem) -> int:
     return _source_size(row) - (row.size_bytes if row.storage_key else 0)
 
 
-async def _check_room(ctx: Ctx, row: FilesItem) -> None:
+def _check_room(ctx: SyncCtx, row: FilesItem) -> None:
     """Refuses now what can be told now about storing a copy: too large, no quota left."""
     cap = ctx.settings.files_max_upload_bytes
     if _source_size(row) > cap:
         raise AppError("files.too_large", 413, max=cap)
-    left = await remaining_quota(ctx)
+    left = remaining_quota(ctx)
     if left is not None and _room_needed(row) > left:
-        current = await core_usage(ctx)
+        current = core_usage(ctx)
         raise AppError(
             "common.quota_exceeded", 413, used=current.used_bytes, quota=current.quota_bytes
         )
@@ -348,7 +347,7 @@ async def _check_source(ctx: Ctx, row: FilesItem) -> None:
         await stream.aclose()  # pyright: ignore[reportAttributeAccessIssue]
 
 
-async def keep_copy(ctx: Ctx, row: FilesItem) -> None:
+def keep_copy(ctx: SyncCtx, row: FilesItem) -> None:
     """The user keeps a local copy of a file that follows its source, whatever the source's
     setting: stored in a listed job (its failure shows in the status bar), so it still opens
     once the source is gone (a course closed on the LMS). It still follows its source."""
@@ -356,14 +355,8 @@ async def keep_copy(ctx: Ctx, row: FilesItem) -> None:
         return
     row.keep_copy = True
     if _outdated(row):
-        await _check_room(ctx, row)
-        await ctx.run(_store_and_update, row)
-    else:
-        await ctx.run(_updated, row)
-
-
-def _store_and_update(ctx: SyncCtx, row: FilesItem) -> None:
-    _store(ctx, row)
+        _check_room(ctx, row)
+        _store(ctx, row)
     _updated(ctx, row)
 
 
@@ -402,12 +395,12 @@ class Room:
     left: int | None
 
 
-async def room(ctx: Ctx) -> Room:
-    return Room(await remaining_quota(ctx))
+def room(ctx: SyncCtx) -> Room:
+    return Room(remaining_quota(ctx))
 
 
-async def apply_copies(
-    ctx: Ctx,
+def apply_copies(
+    ctx: SyncCtx,
     rows: Sequence[FilesItem],
     local: bool,
     *,
@@ -421,16 +414,11 @@ async def apply_copies(
     in the background as far as the quota goes (by the source's sizes, so a full quota
     downloads nothing): the rest stay read from the source. `room`: what is left of the quota
     when the caller brings its files in line a few at a time."""
+    from semestra.modules.files.jobs import KeepPayload
+
     cap = ctx.settings.files_max_upload_bytes
     if room is None:
-        room = Room(await remaining_quota(ctx))
-    await ctx.run(_apply_copies, rows, local, release, room, cap)
-
-
-def _apply_copies(
-    ctx: SyncCtx, rows: Sequence[FilesItem], local: bool, release: bool, room: Room, cap: int
-) -> None:
-    from semestra.modules.files.jobs import KeepPayload
+        room = Room(remaining_quota(ctx))
 
     left = room.left
     unwanted: list[str] = []
@@ -613,14 +601,14 @@ async def store_from_source(ctx: Ctx, item_id: str, *, quiet: bool) -> bool:
 
     taken: list[bool] = []
 
-    async def take(sys_ctx: Ctx) -> None:
-        row, took = await sys_ctx.run(_swap_in, item_id, quiet, staged.stored, version[0])
+    def take(sys_ctx: SyncCtx) -> None:
+        row, took = _swap_in(sys_ctx, item_id, quiet, staged.stored, version[0])
         if took:
             taken.append(True)
         if row is None:
             return
-        await charge(sys_ctx)
-        await sys_ctx.run(_updated, row)
+        charge(sys_ctx)
+        _updated(sys_ctx, row)
 
     try:
         await run_as_system(ctx.state, ctx.user_id, take)
@@ -652,13 +640,6 @@ async def _note_failure(ctx: Ctx, item_id: str, code: str) -> None:
     (the source's next sync, or the user asking again) or the copy is no longer wanted: not
     noted for a file the user chose to read from its source meanwhile."""
     await run_as_system(ctx.state, ctx.user_id, _note, item_id, code)
-
-
-async def _hash_stored(ctx: Ctx, key: str) -> str:
-    digest = hashlib.sha256()
-    async for chunk in get_storage(ctx).open(key):
-        digest.update(chunk)
-    return digest.hexdigest()
 
 
 def retry_synced(ctx: SyncCtx, row: FilesItem) -> None:
@@ -701,30 +682,23 @@ def rename_synced(ctx: SyncCtx, row: FilesItem, name: str) -> None:
     events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
 
 
-async def detach_from_source(ctx: Ctx, rows: Sequence[FilesItem]) -> None:
+def detach_from_source(ctx: SyncCtx, rows: Sequence[FilesItem]) -> None:
     """Files with a local copy become the user's own when the source no longer keeps them (an
     LMS course unlinked, the file deleted there): plain files from now on (`source_kind`
     cleared, and the source's address with it), never updated or removed by the source."""
     for row in rows:
         assert row.storage_key
-        hashed = None
+        before = service.process_key(row)
         if row.sha256 is None:  # a copy stored before copies kept their hash (migration 0062)
-            hashed = await _hash_stored(ctx, row.storage_key)
-        await ctx.run(_detach_one, row, hashed)
-
-
-def _detach_one(ctx: SyncCtx, row: FilesItem, hashed: str | None) -> None:
-    before = service.process_key(row)
-    if hashed is not None:
-        row.sha256 = hashed
-    row.source_kind = row.url = row.keep_copy = None
-    row.source_version = row.source_mime = row.source_size = None
-    row.copy_version = row.copy_modified_at = row.copy_error_code = None
-    row.updated_at = ctx.now
-    if row.doc_status in ("pending", "processing") and service.process_key(row) != before:
-        # Its read was queued under the source's version: queued again under its own.
-        service.request_reads(ctx, [row], "source")
-    _updated(ctx, row)
+            row.sha256 = get_storage(ctx).sha256(row.storage_key)
+        row.source_kind = row.url = row.keep_copy = None
+        row.source_version = row.source_mime = row.source_size = None
+        row.copy_version = row.copy_modified_at = row.copy_error_code = None
+        row.updated_at = ctx.now
+        if row.doc_status in ("pending", "processing") and service.process_key(row) != before:
+            # Its read was queued under the source's version: queued again under its own.
+            service.request_reads(ctx, [row], "source")
+        _updated(ctx, row)
 
 
 def update_link(ctx: SyncCtx, row: FilesItem, *, url: str, name: str | None, version: str) -> None:

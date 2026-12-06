@@ -21,7 +21,7 @@ from semestra.modules.imports.tests.test_imports_rules import ACORN
 async def _used(app: FastAPI, api: Api) -> int:
     me = await api.call("GET", "/account/me")
     async with system_ctx(app.state, me["id"]) as ctx:
-        return (await usage(ctx)).used_bytes
+        return (await ctx.run(usage)).used_bytes
 
 
 async def test_import_uploads_count_against_the_quota(app: FastAPI, api: Api):
@@ -56,15 +56,17 @@ async def test_sessions_left_for_later_are_cleaned_up(app: FastAPI, api: Api):
     )  # fmt: skip
     assert session["status"] == "ready"
     async with system_ctx(app.state) as ctx:
-        await ctx.db.execute(
-            update(ImportsSession)
-            .where(ImportsSession.id == session["id"])
-            .values(updated_at=ctx.now - timedelta(days=31))
+        await ctx.run(
+            lambda c: c.db.execute(
+                update(ImportsSession)
+                .where(ImportsSession.id == session["id"])
+                .values(updated_at=ctx.now - timedelta(days=31))
+            )
         )
-        await ctx.db.commit()
+        await ctx.commit()
     async with system_ctx(app.state) as ctx:
         await ctx.run(service.cleanup)
-        await ctx.db.commit()
+        await ctx.commit()
         for fn in ctx.after_commit:
             await fn()
     await api.call("GET", f"/imports/{session['id']}", 404)

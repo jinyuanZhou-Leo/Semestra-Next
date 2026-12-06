@@ -43,7 +43,7 @@ async def test_connection_secrets_never_leave(api: Api, app: FastAPI):
     for body in (created, listed):
         assert "good-token-1" not in str(body)
     async with system_ctx(app.state) as ctx:
-        row = await ctx.db.get(LmsConnection, created["id"])
+        row = await ctx.run(lambda c: c.db.get(LmsConnection, created["id"]))
         assert row is not None
         assert row.credentials_encrypted is not None
         assert row.credentials_encrypted.startswith("v1:")
@@ -351,10 +351,10 @@ async def test_a_link_is_refused_when_the_binding_moved_during_the_lookup(
         async with system_ctx(app.state) as ctx:
             from semestra.modules.lms.models import LmsProgramBinding
 
-            row = await ctx.db.get(LmsProgramBinding, program_id)
+            row = await ctx.run(lambda c: c.db.get(LmsProgramBinding, program_id))
             assert row is not None
             row.connection_id = other["id"]
-            await ctx.db.commit()
+            await ctx.commit()
         return await original(self, *args)
 
     monkeypatch.setattr(type(fake), "get_course", moving)
@@ -434,7 +434,7 @@ async def test_deleting_a_course_removes_its_link(api: Api, app: FastAPI):
     async with system_ctx(app.state) as ctx:
         from semestra.modules.lms.models import LmsProgramBinding
 
-        assert (await ctx.db.scalars(select(LmsProgramBinding))).all() == []
+        assert await ctx.run(lambda c: c.db.scalars(select(LmsProgramBinding)).all()) == []
 
 
 async def test_save_to_course_needs_the_files_module(api: Api):
@@ -468,7 +468,7 @@ async def test_portability_round_trip(api: Api, app: FastAPI):
     course = await api.course(program_id, term_id)
     await api.link(course, "101")
     async with system_ctx(app.state) as ctx:
-        row = await ctx.db.get(LmsConnection, conn)
+        row = await ctx.run(lambda c: c.db.get(LmsConnection, conn))
         assert row is not None
         user_id = row.user_id
         # A flag stays with the course, whatever the sync has stored.
@@ -476,7 +476,7 @@ async def test_portability_round_trip(api: Api, app: FastAPI):
             user_id=user_id, course_id=course, external_id="n9", flagged_at=ctx.now
         )
         ctx.db.add(flag)
-        await ctx.db.commit()
+        await ctx.commit()
 
     class Writer:
         payload: Any = None
@@ -488,7 +488,7 @@ async def test_portability_round_trip(api: Api, app: FastAPI):
     async with system_ctx(app.state, user_id) as ctx:
         await ctx.run(portability.export, writer)
         await ctx.run(portability.purge)
-        await ctx.db.commit()
+        await ctx.commit()
     assert "good-token-1" not in str(writer.payload)
     assert portability.preview(writer.payload) == {
         "connections": 1, "bindings": 1, "links": 1, "refs": 0, "materials": 0,
@@ -497,13 +497,13 @@ async def test_portability_round_trip(api: Api, app: FastAPI):
     identity = {program_id: program_id, course: course}
     async with system_ctx(app.state, user_id) as ctx:
         report = await ctx.run(portability.import_, writer.payload, identity)
-        await ctx.db.commit()
+        await ctx.commit()
     assert report.imported == {
         "connections": 1, "bindings": 1, "links": 1, "refs": 0, "materials": 0,
         "announcements": 0, "announcement_flags": 1, "calendar_events": 0, "assignments": 0,
     }  # fmt: skip
     async with system_ctx(app.state, user_id) as ctx:
-        flags = await ctx.db.scalars(select(LmsAnnouncementFlag))
+        flags = await ctx.run(lambda c: c.db.scalars(select(LmsAnnouncementFlag)).all())
         assert [(f.course_id, f.external_id) for f in flags] == [(course, "n9")]
     listed = (await api.call("GET", "/lms/connections"))["items"]
     assert len(listed) == 1
@@ -519,7 +519,7 @@ async def test_deleted_tasks_can_be_imported_again(api: Api, app: FastAPI):
     course = await api.course(program_id, term_id)
     link = (await api.link(course, "101"))["link"]
     async with system_ctx(app.state) as ctx:
-        owner = await ctx.db.get(LmsConnection, link["connection_id"])
+        owner = await ctx.run(lambda c: c.db.get(LmsConnection, link["connection_id"]))
         assert owner is not None
         for n in ("1", "2", "3"):
             ref = LmsImportedRef(
@@ -532,7 +532,7 @@ async def test_deleted_tasks_can_be_imported_again(api: Api, app: FastAPI):
                 imported_at=datetime(2026, 1, 1, tzinfo=UTC),
             )
             ctx.db.add(ref)
-        await ctx.db.commit()
+        await ctx.commit()
     async with system_ctx(app.state, owner.user_id) as ctx:
         # One task, then a bulk clear (M05 sends `task_ids`).
         await ctx.run(
@@ -541,8 +541,8 @@ async def test_deleted_tasks_can_be_imported_again(api: Api, app: FastAPI):
         await ctx.run(
             on_task_deleted, Event("tasks.item.deleted", {"task_ids": ["t2"]}, owner.user_id)
         )
-        await ctx.db.commit()
-        left = await ctx.db.scalars(select(LmsImportedRef.target_id))
+        await ctx.commit()
+        left = await ctx.run(lambda c: c.db.scalars(select(LmsImportedRef.target_id)).all())
         assert list(left) == ["t3"]
 
 
@@ -613,14 +613,14 @@ async def test_an_assignment_imported_meanwhile_rolls_back(api: Api, app: FastAP
     )
     # Another session put it into the gradebook after this one was opened.
     async with system_ctx(app.state) as ctx:
-        owner = await ctx.db.get(LmsConnection, link["connection_id"])
+        owner = await ctx.run(lambda c: c.db.get(LmsConnection, link["connection_id"]))
         assert owner is not None
         ctx.db.add(
             LmsImportedRef(user_id=owner.user_id, link_id=link["id"],
                            external_id="a1", target_kind="assessment", target_id="as1",
                            snapshot={}, imported_at=datetime(2026, 1, 15, tzinfo=UTC))
         )  # fmt: skip
-        await ctx.db.commit()
+        await ctx.commit()
     err = await api.commit(started["session_id"], 409)
     assert err["error"]["code"] == "lms.assignment_already_imported"
     assert (await api.call("GET", f"/programs/{program_id}/tasks"))["items"] == []
@@ -650,7 +650,7 @@ async def test_check_results_announce_error_changes_within_a_status(
 
     monkeypatch.setattr(service, "_status_changed", changed)
     async with system_ctx(app.state) as ctx:
-        row = await ctx.db.get(LmsConnection, conn["id"])
+        row = await ctx.run(lambda c: c.db.get(LmsConnection, conn["id"]))
         assert row is not None
         for code in ("lms.unreachable", "lms.unreachable", "lms.rate_limited", None, None):
             await ctx.run(service._record, row, code)  # pyright: ignore[reportPrivateUsage]
@@ -818,7 +818,7 @@ async def test_assistant_cards_name_the_lms_side(api: Api, app: FastAPI, fake: F
                            external_id="a3", target_kind="assessment", target_id="x",
                            snapshot={}, imported_at=datetime(2026, 1, 15, tzinfo=UTC))
         )  # fmt: skip
-        await ctx.db.commit()
+        await ctx.commit()
     args = {"course_id": course_id, "external_ids": ["a1", "a3", "a2"]}
     fake.calls.clear()
     # Not read yet: how many are new (a3 was imported before).

@@ -19,10 +19,12 @@ from zoneinfo import ZoneInfo
 import defusedxml.ElementTree as SafeET  # pyright: ignore[reportMissingTypeStubs]
 import httpx
 from sqlalchemy import delete
+from sqlalchemy.orm import Session
 
 from devtools.bench.harness import Driver, Failed, Req, Sample, check
 from devtools.bench.world import World
 from devtools.fake_canvas.content import pdf
+from semestra.core.context import own_session
 from semestra.core.events import drain
 from semestra.modules.auth.models import AuthRateLimit
 
@@ -481,9 +483,11 @@ def background_cases(d: Driver, world: World, runs: int, warmup: int) -> list[Ca
 
     async def unlimited() -> None:
         # The feed is limited to 60 fetches an hour; the counter is reset between runs.
-        async with world.app.state.session_factory() as db:
-            await db.execute(delete(AuthRateLimit).where(AuthRateLimit.scope == "schedule.feed"))
-            await db.commit()
+        def reset(db: Session) -> None:
+            db.execute(delete(AuthRateLimit).where(AuthRateLimit.scope == "schedule.feed"))
+            db.commit()
+
+        await own_session(world.app.state, reset)
 
     def poll(conditional: bool):
         async def once(_: int) -> Sample:

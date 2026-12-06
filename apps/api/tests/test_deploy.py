@@ -159,7 +159,7 @@ def test_cli_backup(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     _make_db(tmp_path / "cli.db", "x")
-    monkeypatch.setenv("SEMESTRA_DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'cli.db'}")
+    monkeypatch.setenv("SEMESTRA_DATABASE_URL", f"sqlite:///{tmp_path / 'cli.db'}")
     monkeypatch.setenv("SEMESTRA_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("SEMESTRA_STORAGE_LOCAL_ROOT", str(tmp_path / "none"))
     from semestra.core.config import get_settings

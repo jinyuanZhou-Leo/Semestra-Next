@@ -57,13 +57,13 @@ async def test_t4b_cell(
     lab = (await _assessments(api, course))["a1"]
     user_id = (await api.call("GET", "/account/me"))["id"]
     async with system_ctx(app.state, user_id) as ctx:
-        link = await ctx.db.scalar(select(LmsCourseLink))
+        link = await ctx.run(lambda c: c.db.scalar(select(LmsCourseLink)))
         assert link is not None
         ref = await ctx.run(assignment_refs.ref_of, link.id, "a1")
         assert ref is not None
         match state:
             case None:
-                await ctx.db.execute(delete(LmsImportedRef))
+                await ctx.run(lambda c: c.db.execute(delete(LmsImportedRef)))
                 ref = None
             case "ignored":
                 ref.target_kind = ref.target_id = None
@@ -72,7 +72,7 @@ async def test_t4b_cell(
                 ref.removed_at = ctx.now
             case "imported":
                 pass
-        await ctx.db.flush()
+        await ctx.run(lambda c: c.db.flush())
 
         async def apply() -> LmsImportedRef | None:
             return await ctx.run(
@@ -90,9 +90,12 @@ async def test_t4b_cell(
                 await apply()
             return
         got = assignment_refs.state_of(await apply())
-        held = await ctx.db.scalar(
-            select(func.count()).where(
-                LmsAssignment.held_for_kind == "assessment", LmsAssignment.held_for_id == lab["id"]
+        held = await ctx.run(
+            lambda c: c.db.scalar(
+                select(func.count()).where(
+                    LmsAssignment.held_for_kind == "assessment",
+                    LmsAssignment.held_for_id == lab["id"],
+                )
             )
         )
         if after == KEPT:

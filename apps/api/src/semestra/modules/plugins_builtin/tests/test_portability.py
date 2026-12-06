@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import FastAPI
 from sqlalchemy import func, select
 
-from semestra.core.context import Ctx, system_ctx
+from semestra.core.context import Ctx, SyncCtx, system_ctx
 from semestra.modules.plugins_builtin import portability
 from semestra.modules.plugins_builtin.habit_streak.models import HabitCheckin
 from semestra.modules.plugins_builtin.pomodoro.models import PomodoroSession
@@ -27,6 +27,10 @@ async def test_export_import_purge_round_trip(make_user: MakeUser, app: FastAPI)
         await _round_trip(ctx, user.id)
 
 
+def _count(ctx: SyncCtx, table: Any) -> int:
+    return ctx.db.execute(select(func.count()).select_from(table)).scalar_one()
+
+
 async def _round_trip(ctx: Ctx, user_id: str) -> None:
     db = ctx.db
     start = datetime(2026, 1, 15, 14, 0, tzinfo=UTC)
@@ -44,7 +48,7 @@ async def _round_trip(ctx: Ctx, user_id: str) -> None:
             ),
         ]
     )
-    await db.flush()
+    await ctx.run(lambda c: c.db.flush())
 
     out = Capture()
     await ctx.run(portability.export, out)
@@ -53,11 +57,11 @@ async def _round_trip(ctx: Ctx, user_id: str) -> None:
 
     await ctx.run(portability.purge)
     for table in (HabitCheckin, PomodoroSession):
-        assert await db.scalar(select(func.count()).select_from(table)) == 0
+        assert await ctx.run(_count, table) == 0
 
     report = await ctx.run(portability.import_, payload, {"old-1": "new-1", "old-2": "new-2"})
     assert report.imported == {"habit_checkins": 2, "pomodoro_sessions": 1}
-    days = set(await db.scalars(select(HabitCheckin.instance_id)))
+    days = set(await ctx.run(lambda c: c.db.scalars(select(HabitCheckin.instance_id)).all()))
     assert days == {"new-1"}
 
     # Importing again changes nothing.
@@ -87,7 +91,7 @@ async def test_a_session_of_a_course_left_out_of_the_import_is_kept_without_it(
     async with system_ctx(app.state, user.id) as ctx:
         report = await ctx.run(portability.import_, payload, {"old-2": "new-2"})
         assert report.imported["pomodoro_sessions"] == 1
-        assert await ctx.db.scalar(select(PomodoroSession.course_id)) is None
+        assert await ctx.run(lambda c: c.db.scalar(select(PomodoroSession.course_id))) is None
 
 
 async def test_sessions_the_recording_endpoint_would_refuse_are_skipped_on_import(
@@ -121,7 +125,10 @@ async def test_sessions_the_recording_endpoint_would_refuse_are_skipped_on_impor
         report = await ctx.run(portability.import_, payload, {"old-2": "new-2"})
         assert report.imported["pomodoro_sessions"] == 1
         assert report.skipped["pomodoro_sessions"] == 5
-        assert await ctx.db.scalar(select(func.sum(PomodoroSession.duration_sec))) == 1500
+        assert (
+            await ctx.run(lambda c: c.db.scalar(select(func.sum(PomodoroSession.duration_sec))))
+            == 1500
+        )
 
 
 async def test_rows_of_a_card_that_was_not_imported_are_skipped(

@@ -144,12 +144,14 @@ class World:
 
 async def _item_of(app: FastAPI, user_id: str, f: str) -> str | None:
     async with system_ctx(app.state) as ctx:
-        return await ctx.db.scalar(
-            select(LmsMaterial.item_id).where(
-                LmsMaterial.user_id == user_id,
-                LmsMaterial.state == "synced",
-                LmsMaterial.kind == "file",
-                LmsMaterial.external_id == f,
+        return await ctx.run(
+            lambda c: c.db.scalar(
+                select(LmsMaterial.item_id).where(
+                    LmsMaterial.user_id == user_id,
+                    LmsMaterial.state == "synced",
+                    LmsMaterial.kind == "file",
+                    LmsMaterial.external_id == f,
+                )
             )
         )
 
@@ -181,14 +183,16 @@ async def act(api: Api, app: FastAPI, user_id: str, course: str, step: Step) -> 
 
 async def _snapshot(app: FastAPI, user_id: str) -> tuple[Any, ...]:
     async with system_ctx(app.state) as ctx:
-        mats = await ctx.db.execute(
+        mats = await ctx.run(lambda c: c.db.execute(
             select(LmsMaterial.kind, LmsMaterial.external_id, LmsMaterial.state,
                    LmsMaterial.item_id).where(LmsMaterial.user_id == user_id)
-        )  # fmt: skip
-        items = await ctx.db.execute(
-            select(FilesItem.id, FilesItem.storage_key, FilesItem.source_kind).where(
-                FilesItem.user_id == user_id
-            )
+        ).all())  # fmt: skip
+        items = await ctx.run(
+            lambda c: c.db.execute(
+                select(FilesItem.id, FilesItem.storage_key, FilesItem.source_kind).where(
+                    FilesItem.user_id == user_id
+                )
+            ).all()
         )
         return tuple(sorted(tuple(r) for r in mats)), tuple(
             sorted((tuple(r) for r in items), key=str)
@@ -199,7 +203,7 @@ class Writes:
     """Statements that write the materials, their checks or the course files."""
 
     def __init__(self, app: FastAPI) -> None:
-        self.engine = app.state.engine.sync_engine
+        self.engine = app.state.engine
         self.seen: list[str] = []
 
     def __call__(self, conn: Any, cursor: Any, statement: str, *args: Any) -> None:
@@ -300,10 +304,18 @@ async def test_material_sync_steps(
     async with system_ctx(app.state) as ctx:
         states = {
             m.external_id: m.state
-            for m in await ctx.db.scalars(select(LmsMaterial).where(LmsMaterial.user_id == user.id))
+            for m in await ctx.run(
+                lambda c: c.db.scalars(
+                    select(LmsMaterial).where(LmsMaterial.user_id == user.id)
+                ).all()
+            )
         }
         checks = list(
-            await ctx.db.scalars(select(LmsItemCheck).where(LmsItemCheck.user_id == user.id))
+            await ctx.run(
+                lambda c: c.db.scalars(
+                    select(LmsItemCheck).where(LmsItemCheck.user_id == user.id)
+                ).all()
+            )
         )
     for f in world.deleted:
         assert states.get(f, "absent") != "synced", f"{f} deleted on the platform, still followed"

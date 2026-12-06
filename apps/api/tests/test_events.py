@@ -33,7 +33,7 @@ async def test_events_are_dispatched_after_commit_to_subscribers_and_sse(
         async with system_ctx(app.state, user.id) as ctx:
             events.publish(ctx, "test.thing.happened", {"n": 1})
             assert seen == []  # nothing before commit
-            await ctx.db.commit()
+            await ctx.commit()
         await run_after_commit(ctx)
         assert seen == []  # the publisher does not wait for the subscribers
         await drain(app.state)
@@ -162,12 +162,12 @@ async def test_every_event_of_a_request_names_the_module_whose_capability_it_cal
             ctx.client_id, ctx.origin_module = "tab-1", "schedule"
             events.publish(ctx, "schedule.event.updated", {})
             events.publish(ctx, "calendar.changed", {})
-            await ctx.db.commit()
+            await ctx.commit()
         await run_after_commit(ctx)
         async with system_ctx(app.state, user.id) as ctx:
             ctx.client_id = "tab-1"
             events.publish(ctx, "calendar.changed", {"n": 2})
-            await ctx.db.commit()
+            await ctx.commit()
         await run_after_commit(ctx)
         await drain(app.state)
     # Two transactions dispatch side by side: compare without their order.

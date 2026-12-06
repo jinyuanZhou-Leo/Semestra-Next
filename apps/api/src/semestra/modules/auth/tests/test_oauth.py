@@ -28,7 +28,7 @@ from mcp.shared.auth import (
 from pydantic import AnyUrl
 
 from semestra.modules.auth.oauth import common
-from semestra.testing import TEST_ORIGIN, Clock
+from semestra.testing import TEST_ORIGIN, Clock, direct_session
 
 pytestmark = pytest.mark.usefixtures("signed_in")
 
@@ -209,11 +209,11 @@ async def test_a_deleted_account_ends_its_connections(
     async with connect(storage=storage):
         pass
     me = (await client.get("/account/me")).json()["id"]
-    async with app.state.session_factory() as db:
-        row = await db.get(AuthUser, me)
+    with direct_session(app) as db:
+        row = db.get(AuthUser, me)
         assert row is not None
         row.deleted_at = clock.now
-        await db.commit()
+        db.commit()
 
     assert storage.tokens is not None
     r = await client.post(

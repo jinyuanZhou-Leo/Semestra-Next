@@ -23,7 +23,7 @@ from semestra.modules.lms.schemas.dto import LmsCalendarEvent, Submission
 from semestra.modules.lms.tests.conftest import FakeProvider
 from semestra.modules.notifications import reminders, texts, webpush
 from semestra.modules.notifications.models import NotificationsDevice, NotificationsReminder
-from semestra.testing import Clock, MakeUser, UserHandle
+from semestra.testing import Clock, MakeUser, UserHandle, direct_session
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 ENDPOINT = "https://fcm.googleapis.com/fcm/send/device-1"
@@ -164,16 +164,16 @@ async def test_devices_of_ended_sessions_and_gone_subscriptions_get_nothing(
     await login_as(client, handle)
     gone = Browser("https://fcm.googleapis.com/fcm/send/gone")
     await call(client, "POST", "/me/notifications/devices", json=gone.subscription())
-    async with app.state.session_factory() as db:
-        session = await db.get(AuthSession, first)
+    with direct_session(app) as db:
+        session = db.get(AuthSession, first)
         assert session is not None
         session.revoked_at = session.created_at
-        await db.commit()
+        db.commit()
 
     assert await call(client, "POST", "/me/notifications/test") == {"delivered": 0}
     assert received(push, old) == []
-    async with app.state.session_factory() as db:
-        left = (await db.scalars(select(NotificationsDevice.endpoint))).all()
+    with direct_session(app) as db:
+        left = (db.scalars(select(NotificationsDevice.endpoint))).all()
     assert left == [old.endpoint]  # the revoked session's row goes when the session is deleted
 
 
@@ -250,10 +250,10 @@ async def test_settings_and_quiet_hours_decide_what_is_planned_and_sent(
 
     async def planned() -> list[str]:
         async with system_ctx(app.state) as ctx:
-            rows = await ctx.db.scalars(
-                select(NotificationsReminder.kind).where(NotificationsReminder.status == "pending")
+            query = select(NotificationsReminder.kind).where(
+                NotificationsReminder.status == "pending"
             )
-            return sorted(rows.all())
+            return sorted(await ctx.run(lambda c: c.db.scalars(query).all()))
 
     assert await planned() == ["digest", "task"]
     await call(

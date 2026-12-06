@@ -73,7 +73,7 @@ def run(*, scenario: str, canvas: bool, ai: bool, web: bool) -> None:
         "SEMESTRA_ENV": "dev",
         "SEMESTRA_EMAIL_BACKEND": "console",
         "SEMESTRA_DATA_DIR": str(DATA),
-        "SEMESTRA_DATABASE_URL": f"sqlite+aiosqlite:///{DATA}/semestra.db",
+        "SEMESTRA_DATABASE_URL": f"sqlite:///{DATA}/semestra.db",
         "SEMESTRA_STORAGE_LOCAL_ROOT": str(DATA / "storage"),
         # The fake servers listen on 127.0.0.1, which the outbound client refuses by default.
         "SEMESTRA_ALLOW_PRIVATE_EGRESS": "true",

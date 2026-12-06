@@ -24,8 +24,8 @@ accounts used in the last weeks; a returning user's courses sync when the app op
 """
 
 import contextlib
-from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Sequence
-from contextlib import asynccontextmanager, contextmanager
+from collections.abc import Awaitable, Callable, Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -168,33 +168,6 @@ def one_item(
         item.ok = True
         return
     _skipped(ctx, link, result, course_id, kind, external_id, title, code)
-
-
-@asynccontextmanager
-async def one_item_async(
-    ctx: Ctx,
-    link: LmsCourseLink,
-    result: StageResult,
-    kind: str,
-    external_id: str,
-    title: str | None = None,
-) -> AsyncGenerator[Item]:
-    """`one_item` for a block that waits on something other than the database (storage)."""
-    item = Item()
-    course_id = link.course_id  # what the block changed goes back expired: not read after
-    try:
-        async with events.savepoint_async(ctx):
-            yield item
-    except AppError as exc:
-        if exc.code in STOPPING:
-            raise
-        code = exc.code
-    except Exception:
-        code = "common.internal"
-    else:
-        item.ok = True
-        return
-    await ctx.run(_skipped, link, result, course_id, kind, external_id, title, code)
 
 
 def _skipped(

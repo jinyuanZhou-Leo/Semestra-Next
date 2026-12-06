@@ -8,9 +8,9 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel, Field
 
 from semestra.core.capability import Http, capability, registry
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, system_ctx
 from semestra.modules.auth.mailer import MemoryMailer
-from semestra.testing import Clock, FakeGoogle, MakeUser, UserHandle, last_code
+from semestra.testing import Clock, FakeGoogle, MakeUser, UserHandle, direct_session, last_code
 
 PASSWORD = "correct horse battery"
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
@@ -558,13 +558,10 @@ async def test_agents_only_see_name_email_and_locale(
     app: FastAPI, client: AsyncClient, make_user: MakeUser
 ) -> None:
     from semestra.core.capability import registry as reg
-    from semestra.core.context import Ctx
-    from semestra.modules.auth.models import AuthUser
 
     user = await make_user(email="agent@example.com", display_name="Agent Test")
-    async with app.state.session_factory() as db:
-        row = await db.get(AuthUser, user.id)
-        ctx = Ctx(db, row, "en", app.state.now(), None, "mcp", "req", state=app.state)
+    async with system_ctx(app.state, user.id) as ctx:
+        ctx.actor = "mcp"
         out = await reg.invoke(ctx, "account.profile.get", {}, "agent")
     assert out == {"display_name": "Agent Test", "email": "agent@example.com", "locale": "en"}
 
@@ -813,10 +810,10 @@ async def test_cleanup_prunes_spent_codes_counters_and_dead_credentials(
     await client.post("/auth/email/start", json={"email": "someone@example.com"})
 
     async def counts() -> tuple[int, ...]:
-        async with app.state.session_factory() as db:
+        with direct_session(app) as db:
             return tuple(
                 [
-                    await db.scalar(select(func.count()).select_from(model))
+                    db.execute(select(func.count()).select_from(model)).scalar_one()
                     for model in (
                         AuthRateLimit,
                         AuthEmailChallenge,
@@ -868,10 +865,10 @@ async def test_a_deleted_account_is_turned_away_whatever_it_signs_in_with(
     for headers in ({}, *bearers):  # the cookie, then each Bearer credential
         assert (await client.get("/account/me", headers=headers)).status_code == 200
 
-    async with app.state.session_factory() as db:
-        row = await db.get(AuthUser, user.id)
+    with direct_session(app) as db:
+        row = db.get(AuthUser, user.id)
         assert row is not None
         row.deleted_at = clock.now
-        await db.commit()
+        db.commit()
     for headers in ({}, *bearers):
         assert (await client.get("/account/me", headers=headers)).status_code == 401
