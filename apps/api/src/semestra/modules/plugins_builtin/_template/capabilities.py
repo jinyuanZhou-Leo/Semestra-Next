@@ -1,5 +1,5 @@
 from semestra.core.capability import Http, capability
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.plugins_builtin._template import service
 from semestra.modules.plugins_builtin._template.schemas import (
     PLUGIN_ID,
@@ -24,8 +24,8 @@ TAGS = ("hello-note",)
     tags=TAGS,
     plugin_id=PLUGIN_ID,
 )
-async def note_get(ctx: Ctx, inp: NoteGetInput) -> Note:
-    return await service.get_note(ctx, inp.instance_id)
+def note_get(ctx: SyncCtx, inp: NoteGetInput) -> Note:
+    return service.get_note(ctx, inp.instance_id)
 
 
 @capability(
@@ -38,5 +38,5 @@ never removes text. Refused once the note would pass 2000 characters.""",
     tags=TAGS,
     plugin_id=PLUGIN_ID,
 )
-async def note_append(ctx: Ctx, inp: NoteAppendInput) -> Note:
-    return await service.append_line(ctx, inp.instance_id, inp.line)
+def note_append(ctx: SyncCtx, inp: NoteAppendInput) -> Note:
+    return service.append_line(ctx, inp.instance_id, inp.line)

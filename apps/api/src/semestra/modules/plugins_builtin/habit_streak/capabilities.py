@@ -1,5 +1,5 @@
 from semestra.core.capability import Http, capability
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import agent_hints
 from semestra.modules.plugins_builtin.habit_streak import service
 from semestra.modules.plugins_builtin.habit_streak.schemas import (
@@ -38,8 +38,8 @@ round. Days older than 7 days or in the future are refused.""",
     tags=TAGS,
     plugin_id=PLUGIN_ID,
 )
-async def checkin_toggle(ctx: Ctx, inp: CheckinToggleInput) -> CheckinToggleResult:
-    return await service.toggle(ctx, inp.instance_id, inp.date)
+def checkin_toggle(ctx: SyncCtx, inp: CheckinToggleInput) -> CheckinToggleResult:
+    return service.toggle(ctx, inp.instance_id, inp.date)
 
 
 @capability(
@@ -53,8 +53,8 @@ state it already has changes nothing. Days older than 7 days or in the future ar
     tags=TAGS,
     plugin_id=PLUGIN_ID,
 )
-async def checkin_set(ctx: Ctx, inp: CheckinSetInput) -> CheckinToggleResult:
-    return await service.set_checkin(ctx, inp.instance_id, inp.date, inp.checked)
+def checkin_set(ctx: SyncCtx, inp: CheckinSetInput) -> CheckinToggleResult:
+    return service.set_checkin(ctx, inp.instance_id, inp.date, inp.checked)
 
 
 @capability(
@@ -67,8 +67,8 @@ Program's time zone.""",
     tags=TAGS,
     plugin_id=PLUGIN_ID,
 )
-async def checkins_list(ctx: Ctx, inp: CheckinListInput) -> CheckinList:
-    return await service.list_checkins(ctx, inp.instance_id, inp.from_date, inp.to_date)
+def checkins_list(ctx: SyncCtx, inp: CheckinListInput) -> CheckinList:
+    return service.list_checkins(ctx, inp.instance_id, inp.from_date, inp.to_date)
 
 
 @capability(
@@ -82,8 +82,8 @@ the running day (or week) is still open. Also returns today's date in the Progra
     tags=TAGS,
     plugin_id=PLUGIN_ID,
 )
-async def stats(ctx: Ctx, inp: StatsInput) -> HabitStreakGet:
-    return await service.stats(ctx, inp.instance_id)
+def stats(ctx: SyncCtx, inp: StatsInput) -> HabitStreakGet:
+    return service.stats(ctx, inp.instance_id)
 
 
 @capability(
@@ -96,5 +96,5 @@ comes with its card's instance_id for habit.checkin.set.""",
     tags=TAGS,
     plugin_id=PLUGIN_ID,
 )
-async def habits_list(ctx: Ctx, inp: HabitListInput) -> HabitList:
-    return await service.list_for_program(ctx, inp.program_id)
+def habits_list(ctx: SyncCtx, inp: HabitListInput) -> HabitList:
+    return service.list_for_program(ctx, inp.program_id)

@@ -1,5 +1,5 @@
 from semestra.core.capability import Http, capability
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.modules.plugins_builtin.sticky_note import service
 from semestra.modules.plugins_builtin.sticky_note.schemas import (
     PLUGIN_ID,
@@ -23,8 +23,8 @@ layouts.card.list.""",
     tags=TAGS,
     plugin_id=PLUGIN_ID,
 )
-async def note_list(ctx: Ctx, inp: NoteListInput) -> NoteList:
-    return await service.list_notes(ctx, inp.scope_type, inp.scope_id)
+def note_list(ctx: SyncCtx, inp: NoteListInput) -> NoteList:
+    return service.list_notes(ctx, inp.scope_type, inp.scope_id)
 
 
 @capability(
@@ -41,5 +41,5 @@ whole new text with mode replace. At most 10 000 characters.""",
     record=("instance_id", service.note_record),
     plugin_id=PLUGIN_ID,
 )
-async def note_update(ctx: Ctx, inp: NoteUpdateInput) -> Note:
-    return await service.update_note(ctx, inp.instance_id, inp.content, inp.mode)
+def note_update(ctx: SyncCtx, inp: NoteUpdateInput) -> Note:
+    return service.update_note(ctx, inp.instance_id, inp.content, inp.mode)

@@ -3,7 +3,7 @@ from typing import Any
 
 from sqlalchemy import delete, func, select
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import service as academics
 from semestra.modules.plugins_builtin import instances
@@ -27,15 +27,15 @@ from semestra.modules.plugins_builtin.habit_streak.schemas import (
 )
 
 
-async def _habit(ctx: Ctx, instance_id: str) -> tuple[instances.CardInstance, date]:
+def _habit(ctx: SyncCtx, instance_id: str) -> tuple[instances.CardInstance, date]:
     """The habit card and today in its Program's time zone."""
-    instance = await instances.get_card_instance(ctx, instance_id, card_ids=CARD_IDS)
-    program = await instances.instance_program(ctx, instance)
+    instance = instances.get_card_instance(ctx, instance_id, card_ids=CARD_IDS)
+    program = instances.instance_program(ctx, instance)
     return instance, academics.program_today(ctx, program)
 
 
-async def _days(ctx: Ctx, instance_id: str) -> set[date]:
-    rows = await ctx.db.scalars(
+def _days(ctx: SyncCtx, instance_id: str) -> set[date]:
+    rows = ctx.db.scalars(
         select(HabitCheckin.day).where(
             HabitCheckin.user_id == ctx.user_id, HabitCheckin.instance_id == instance_id
         )
@@ -51,11 +51,11 @@ def goal_of(settings: dict[str, Any]) -> tuple[str, int]:
     return goal, target
 
 
-async def _stats(
-    ctx: Ctx, instance: instances.CardInstance, today: date, days: set[date]
+def _stats(
+    ctx: SyncCtx, instance: instances.CardInstance, today: date, days: set[date]
 ) -> HabitStreakGet:
     goal, target = goal_of(instance.settings)
-    week_start = await ctx.run(academics.week_start)
+    week_start = academics.week_start(ctx)
     if goal == "weekly":
         current, longest = streak.weekly_streaks(days, today, target, week_start)
         done = streak.week_count(days, today, week_start)
@@ -76,32 +76,32 @@ async def _stats(
     )
 
 
-async def left_today(ctx: Ctx, instance: instances.CardInstance, today: date) -> int:
+def left_today(ctx: SyncCtx, instance: instances.CardInstance, today: date) -> int:
     """Check-ins still due for the running period, 0 when nothing is due today: today is
     checked, or the week already reached its target (the daily reminder, M18)."""
-    days = await _days(ctx, instance.instance_id)
+    days = _days(ctx, instance.instance_id)
     if today in days:
         return 0
     goal, target = goal_of(instance.settings)
     if goal != "weekly":
         return 1
-    week_start = await ctx.run(academics.week_start)
+    week_start = academics.week_start(ctx)
     return max(target - streak.week_count(days, today, week_start), 0)
 
 
-async def stats(ctx: Ctx, instance_id: str) -> HabitStreakGet:
-    instance, today = await _habit(ctx, instance_id)
-    return await _stats(ctx, instance, today, await _days(ctx, instance_id))
+def stats(ctx: SyncCtx, instance_id: str) -> HabitStreakGet:
+    instance, today = _habit(ctx, instance_id)
+    return _stats(ctx, instance, today, _days(ctx, instance_id))
 
 
-async def list_for_program(ctx: Ctx, program_id: str) -> HabitList:
+def list_for_program(ctx: SyncCtx, program_id: str) -> HabitList:
     """The Program's habit cards (on any of its boards), each with its stats: what the phone's
     Today lists to check in (M17 §4.3)."""
-    program = await ctx.run(academics.get_program_row, program_id)
+    program = academics.get_program_row(ctx, program_id)
     today = academics.program_today(ctx, program)
     items: list[HabitSummary] = []
-    for instance in await instances.all_card_instances(ctx, card_ids=CARD_IDS):
-        if (await instances.instance_program(ctx, instance)).id != program.id:
+    for instance in instances.all_card_instances(ctx, card_ids=CARD_IDS):
+        if (instances.instance_program(ctx, instance)).id != program.id:
             continue
         settings = instance.settings
         items.append(
@@ -111,17 +111,17 @@ async def list_for_program(ctx: Ctx, program_id: str) -> HabitList:
                 icon=str(settings.get("icon") or DEFAULT_ICON),
                 color=str(settings.get("color") or DEFAULT_COLOR),
                 show_toast=bool(settings.get("show_toast", DEFAULT_SHOW_TOAST)),
-                stats=await _stats(ctx, instance, today, await _days(ctx, instance.instance_id)),
+                stats=_stats(ctx, instance, today, _days(ctx, instance.instance_id)),
             )
         )
-    return HabitList(items=items, today=today, week_start=await ctx.run(academics.week_start))
+    return HabitList(items=items, today=today, week_start=academics.week_start(ctx))
 
 
-async def list_checkins(ctx: Ctx, instance_id: str, from_date: date, to_date: date) -> CheckinList:
-    await _habit(ctx, instance_id)
+def list_checkins(ctx: SyncCtx, instance_id: str, from_date: date, to_date: date) -> CheckinList:
+    _habit(ctx, instance_id)
     if to_date < from_date or (to_date - from_date).days >= MAX_LIST_DAYS:
         raise AppError("habit.range_invalid", 422, max_days=MAX_LIST_DAYS)
-    rows = await ctx.db.scalars(
+    rows = ctx.db.scalars(
         select(HabitCheckin.day)
         .where(
             HabitCheckin.user_id == ctx.user_id,
@@ -134,20 +134,20 @@ async def list_checkins(ctx: Ctx, instance_id: str, from_date: date, to_date: da
     return CheckinList(items=list(rows))
 
 
-async def toggle(ctx: Ctx, instance_id: str, day: date) -> CheckinToggleResult:
-    return await set_checkin(ctx, instance_id, day, None)
+def toggle(ctx: SyncCtx, instance_id: str, day: date) -> CheckinToggleResult:
+    return set_checkin(ctx, instance_id, day, None)
 
 
-async def set_checkin(
-    ctx: Ctx, instance_id: str, day: date, checked: bool | None
+def set_checkin(
+    ctx: SyncCtx, instance_id: str, day: date, checked: bool | None
 ) -> CheckinToggleResult:
     """Checks or unchecks a day; `checked=None` flips it (the card's click). Setting the state
     it already has changes nothing, so a repeated call is safe."""
-    instance, today = await _habit(ctx, instance_id)
+    instance, today = _habit(ctx, instance_id)
     earliest = today - timedelta(days=BACKFILL_DAYS)
     if not earliest <= day <= today:
         raise AppError("habit.date_out_of_range", 422, earliest=earliest.isoformat())
-    existing = await ctx.db.scalar(
+    existing = ctx.db.scalar(
         select(HabitCheckin).where(
             HabitCheckin.user_id == ctx.user_id,
             HabitCheckin.instance_id == instance_id,
@@ -156,33 +156,33 @@ async def set_checkin(
     )
     want = existing is None if checked is None else checked
     if existing is not None and not want:
-        await ctx.db.delete(existing)
+        ctx.db.delete(existing)
     elif existing is None and want:
         ctx.db.add(HabitCheckin(user_id=ctx.user_id, instance_id=instance_id, day=day))
-    await ctx.db.flush()
+    ctx.db.flush()
     return CheckinToggleResult(
         date=day,
         checked=want,
-        stats=await _stats(ctx, instance, today, await _days(ctx, instance_id)),
+        stats=_stats(ctx, instance, today, _days(ctx, instance_id)),
     )
 
 
-async def delete_for_instance(ctx: Ctx, user_id: str, instance_id: str) -> None:
-    await ctx.db.execute(
+def delete_for_instance(ctx: SyncCtx, user_id: str, instance_id: str) -> None:
+    ctx.db.execute(
         delete(HabitCheckin).where(
             HabitCheckin.user_id == user_id, HabitCheckin.instance_id == instance_id
         )
     )
 
 
-async def purge(ctx: Ctx, user_id: str) -> None:
+def purge(ctx: SyncCtx, user_id: str) -> None:
     """All of the user's check-ins (plugin uninstalled with its data, or account deletion)."""
-    await ctx.db.execute(delete(HabitCheckin).where(HabitCheckin.user_id == user_id))
+    ctx.db.execute(delete(HabitCheckin).where(HabitCheckin.user_id == user_id))
 
 
-async def count(ctx: Ctx, user_id: str) -> int:
+def count(ctx: SyncCtx, user_id: str) -> int:
     return (
-        await ctx.db.scalar(
+        ctx.db.scalar(
             select(func.count()).select_from(HabitCheckin).where(HabitCheckin.user_id == user_id)
         )
     ) or 0

@@ -1,4 +1,4 @@
-from semestra.core.context import Ctx
+from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.plugins_builtin import instances
 from semestra.modules.plugins_builtin.sticky_note.schemas import (
@@ -20,23 +20,28 @@ def _note(instance: instances.CardInstance) -> Note:
     )
 
 
-async def list_notes(ctx: Ctx, scope_type: str, scope_id: str) -> NoteList:
-    found = await instances.list_card_instances(
+def list_notes(ctx: SyncCtx, scope_type: str, scope_id: str) -> NoteList:
+    found = instances.list_card_instances(
         ctx, card_id=CARD_IDS[0], scope_type=scope_type, scope_id=scope_id
     )
     return NoteList(items=[_note(i) for i in found])
 
 
 async def note_record(ctx: Ctx, instance_id: str) -> Note | None:
-    """The note as stored, for the agent's card (`content` before → after)."""
+    """The note as stored, for the agent's card (`content` before → after). A `record` loader
+    is awaited by the registry, so it enters the synchronous code itself."""
+    return await ctx.run(_stored_note, instance_id)
+
+
+def _stored_note(ctx: SyncCtx, instance_id: str) -> Note | None:
     try:
-        return _note(await instances.get_card_instance(ctx, instance_id, card_ids=CARD_IDS))
+        return _note(instances.get_card_instance(ctx, instance_id, card_ids=CARD_IDS))
     except AppError:
         return None
 
 
-async def _new_content(ctx: Ctx, instance_id: str, content: str, mode: str) -> str:
-    current = _note(await instances.get_card_instance(ctx, instance_id, card_ids=CARD_IDS))
+def _new_content(ctx: SyncCtx, instance_id: str, content: str, mode: str) -> str:
+    current = _note(instances.get_card_instance(ctx, instance_id, card_ids=CARD_IDS))
     if mode == "append" and current.content:
         # A blank line keeps the new text its own block: Markdown would join a line written
         # right under a list item to that item.
@@ -46,13 +51,13 @@ async def _new_content(ctx: Ctx, instance_id: str, content: str, mode: str) -> s
     return content
 
 
-async def check_update(ctx: Ctx, inp: NoteUpdateInput) -> None:
+def check_update(ctx: SyncCtx, inp: NoteUpdateInput) -> None:
     """An append that would make the note too long is refused before the agent's card."""
-    await _new_content(ctx, inp.instance_id, inp.content, inp.mode)
+    _new_content(ctx, inp.instance_id, inp.content, inp.mode)
 
 
-async def update_note(ctx: Ctx, instance_id: str, content: str, mode: str) -> Note:
-    content = await _new_content(ctx, instance_id, content, mode)
-    await instances.update_card_settings(ctx, instance_id, {"content": content})
-    instance = await instances.get_card_instance(ctx, instance_id, card_ids=CARD_IDS)
+def update_note(ctx: SyncCtx, instance_id: str, content: str, mode: str) -> Note:
+    content = _new_content(ctx, instance_id, content, mode)
+    instances.update_card_settings(ctx, instance_id, {"content": content})
+    instance = instances.get_card_instance(ctx, instance_id, card_ids=CARD_IDS)
     return _note(instance)

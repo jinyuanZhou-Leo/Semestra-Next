@@ -4,7 +4,7 @@ user, and the scheduler syncs what is due."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 from fastapi import FastAPI
@@ -545,9 +545,7 @@ async def test_the_scheduler_syncs_what_is_due(api: Api, app: FastAPI, clock: Cl
         return found is not None
 
     assert not await queued_while_away()
-    with patch.object(
-        notifications, "users_with_devices", AsyncMock(side_effect=lambda _c, u: set(u))
-    ):
+    with patch.object(notifications, "users_with_devices", lambda _c, u: set(u)):
         assert await queued_while_away()
 
 

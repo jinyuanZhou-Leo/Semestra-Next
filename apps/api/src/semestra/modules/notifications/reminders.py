@@ -18,7 +18,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from starlette.datastructures import State
 
-from semestra.core.context import Ctx, system_ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, system_ctx
 from semestra.core.jobs import periodic
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram
@@ -29,6 +29,7 @@ from semestra.modules.notifications.settings import NotificationsSettings
 from semestra.modules.notifications.sources import CALENDAR, once
 from semestra.modules.schedule.calendar import OccurrenceQuery, collect
 from semestra.modules.settings import service as settings_service
+from semestra.modules.settings.schemas import Preferences
 from semestra.modules.tasks import service as tasks
 from semestra.modules.tasks.models import TasksItem
 
@@ -69,14 +70,14 @@ async def _calendar_items(
     ]
 
 
-async def _open_tasks(
-    ctx: Ctx, program: AcademicsProgram, start: datetime, end: datetime
+def _open_tasks(
+    ctx: SyncCtx, program: AcademicsProgram, start: datetime, end: datetime
 ) -> list[_Item]:
     """Open to-dos due at a time in [start, end): those with a date only get no reminder of
     their own (the daily summary names them)."""
     zone = ZoneInfo(program.timezone)
-    rows = await ctx.run(
-        tasks.program_rows,
+    rows = tasks.program_rows(
+        ctx,
         program.id,
         open_only=True,
         due_from=start.astimezone(zone).date(),
@@ -111,9 +112,16 @@ class Planned:
 @dataclass(frozen=True)
 class ReminderSource:
     # Reminders of the ctx user within [since, end) in the given Programs.
-    plan: Callable[[Ctx, Sequence[AcademicsProgram], datetime, datetime], Awaitable[list[Planned]]]
+    # Either may be written either way (`async def f(ctx: Ctx, ...)` or `def f(ctx: SyncCtx, ...)`).
+    plan: (
+        Callable[[Ctx, Sequence[AcademicsProgram], datetime, datetime], Awaitable[list[Planned]]]
+        | Callable[[SyncCtx, Sequence[AcademicsProgram], datetime, datetime], list[Planned]]
+    )
     # What to send for a due row, None when it is not worth it any more.
-    message: Callable[[Ctx, NotificationsReminder], Awaitable[service.Message | None]]
+    message: (
+        Callable[[Ctx, NotificationsReminder], Awaitable[service.Message | None]]
+        | Callable[[SyncCtx, NotificationsReminder], service.Message | None]
+    )
 
 
 _EXTRA: dict[str, ReminderSource] = {}
@@ -131,35 +139,56 @@ def _lead(cfg: NotificationsSettings, setting: str) -> int | None:
     return None if value == "off" else int(value)
 
 
-async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
-    """Replaces the pending reminders of the ctx user (of `program_ids`, or all Programs)."""
+def _clear(ctx: SyncCtx, program_ids: list[str] | None) -> None:
     stale = delete(NotificationsReminder).where(
         NotificationsReminder.user_id == ctx.user_id, NotificationsReminder.status == "pending"
     )
     if program_ids is not None:
         stale = stale.where(NotificationsReminder.program_id.in_(program_ids))
-    await ctx.db.execute(stale)
+    ctx.db.execute(stale)
     # Sent and skipped rows only guard against repeats until their occurrence is past.
-    await ctx.db.execute(
+    ctx.db.execute(
         delete(NotificationsReminder).where(
             NotificationsReminder.user_id == ctx.user_id,
             NotificationsReminder.expires_at < ctx.now,
         )
     )
-    if not await service.has_devices(ctx):
+
+
+def _start_plan(
+    ctx: SyncCtx, program_ids: list[str] | None
+) -> tuple[NotificationsSettings, list[AcademicsProgram]] | None:
+    """Clears the pending rows; the settings and Programs to plan, None without a device."""
+    _clear(ctx, program_ids)
+    if not service.has_devices(ctx):
+        return None
+    cfg = service.settings_of(ctx)
+    programs = [
+        p for p in academics.program_rows(ctx) if program_ids is None or p.id in program_ids
+    ]
+    return cfg, programs
+
+
+def _insert(ctx: SyncCtx, rows: list[dict[str, object]]) -> None:
+    ctx.db.execute(
+        sqlite_insert(NotificationsReminder)
+        .values([{"user_id": ctx.user_id, **row} for row in rows])
+        .on_conflict_do_nothing(index_elements=["user_id", "key"])
+    )
+
+
+async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
+    """Replaces the pending reminders of the ctx user (of `program_ids`, or all Programs)."""
+    started = await ctx.run(_start_plan, program_ids)
+    if started is None:
         return
-    cfg = await service.settings_of(ctx)
+    cfg, programs = started
     leads = {
         kind: lead for kind, setting in _LEADS.items() if (lead := _lead(cfg, setting)) is not None
     }
     # Sent rows keep their key, so a reminder a little late is still planned but never repeated.
     since = ctx.now - STALE
     end = ctx.now + HORIZON
-    programs = [
-        p
-        for p in await ctx.run(academics.program_rows)
-        if program_ids is None or p.id in program_ids
-    ]
     rows: list[dict[str, object]] = []
     for program in programs:
         items: list[_Item] = []
@@ -174,7 +203,7 @@ async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
         if calendar_kinds:
             items += await _calendar_items(ctx, program.id, since, end, calendar_kinds)
         if "task" in leads or "event" in leads:
-            items += await _open_tasks(ctx, program, since, end)
+            items += await ctx.run(_open_tasks, program, since, end)
         for item in once(items):
             if (lead := leads.get(item.kind)) is None:
                 continue
@@ -211,19 +240,15 @@ async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
                 "expires_at": p.expires_at,
                 "params": p.params,
             }
-            for p in await source.plan(ctx, programs, since, end)
+            for p in await ctx.call(source.plan, programs, since, end)
             if p.fire_at >= since
         ]
     if rows:
-        await ctx.db.execute(
-            sqlite_insert(NotificationsReminder)
-            .values([{"user_id": ctx.user_id, **row} for row in rows])
-            .on_conflict_do_nothing(index_elements=["user_id", "key"])
-        )
+        await ctx.run(_insert, rows)
 
 
 def _digest_row(
-    ctx: Ctx, program: AcademicsProgram, cfg: NotificationsSettings
+    ctx: AnyCtx, program: AcademicsProgram, cfg: NotificationsSettings
 ) -> dict[str, object] | None:
     if cfg.daily_digest == "off":
         return None
@@ -247,18 +272,27 @@ def _digest_row(
 # --- sending --------------------------------------------------------------------------------
 
 
-async def _message(ctx: Ctx, row: NotificationsReminder) -> service.Message | None:
-    """What to send for a due row; None when there is nothing worth saying."""
-    program = await ctx.db.get(AcademicsProgram, row.program_id)
+def _program_and_preferences(
+    ctx: SyncCtx, program_id: str
+) -> tuple[AcademicsProgram, Preferences] | None:
+    program = ctx.db.get(AcademicsProgram, program_id)
     if program is None:
         return None
+    return program, settings_service.get_preferences(ctx)
+
+
+async def _message(ctx: Ctx, row: NotificationsReminder) -> service.Message | None:
+    """What to send for a due row; None when there is nothing worth saying."""
+    found = await ctx.run(_program_and_preferences, row.program_id)
+    if found is None:
+        return None
+    program, prefs = found
     zone = ZoneInfo(program.timezone)
-    prefs = await ctx.run(settings_service.get_preferences)
     locale = ctx.user.locale if ctx.user and ctx.user.locale else ctx.locale
     if row.kind == "digest":
         return await digest.message(ctx, program, locale, prefs.time_format)
     if row.kind in _EXTRA:
-        return await _EXTRA[row.kind].message(ctx, row)
+        return await ctx.call(_EXTRA[row.kind].message, row)
     p = row.params
     start = datetime.fromisoformat(p["start_at"]).astimezone(zone)
     lead = int(p["lead"])
@@ -287,8 +321,12 @@ async def _message(ctx: Ctx, row: NotificationsReminder) -> service.Message | No
     )
 
 
+def _task(ctx: SyncCtx, task_id: str) -> TasksItem | None:
+    return ctx.db.get(TasksItem, task_id)
+
+
 async def _hand_in(ctx: Ctx, program_id: str, task_id: str) -> str | None:
-    task = await ctx.db.get(TasksItem, task_id)
+    task = await ctx.run(_task, task_id)
     if task is None:
         return None
     # Imported here: the LMS sync sends notifications, so the modules import each other.
@@ -298,29 +336,32 @@ async def _hand_in(ctx: Ctx, program_id: str, task_id: str) -> str | None:
     return states.get(task.id) or (states.get(task.assessment_id) if task.assessment_id else None)
 
 
+def _claim_due(ctx: SyncCtx) -> list[tuple[str, str]]:
+    now = ctx.now
+    ctx.db.execute(
+        update(NotificationsReminder)
+        .where(
+            NotificationsReminder.status == "pending",
+            NotificationsReminder.fire_at < now - STALE,
+        )
+        .values(status="skipped")
+    )
+    due = ctx.db.execute(
+        select(NotificationsReminder.user_id, NotificationsReminder.id)
+        .where(
+            NotificationsReminder.status == "pending",
+            NotificationsReminder.fire_at <= now,
+        )
+        .order_by(NotificationsReminder.fire_at)
+    ).all()
+    ctx.db.commit()
+    return [(user_id, row_id) for user_id, row_id in due]
+
+
 async def send_due(state: State) -> None:
     """The minute tick: sends what is due, user by user, each in its own transaction."""
     async with system_ctx(state) as ctx:
-        now = ctx.now
-        await ctx.db.execute(
-            update(NotificationsReminder)
-            .where(
-                NotificationsReminder.status == "pending",
-                NotificationsReminder.fire_at < now - STALE,
-            )
-            .values(status="skipped")
-        )
-        due = (
-            await ctx.db.execute(
-                select(NotificationsReminder.user_id, NotificationsReminder.id)
-                .where(
-                    NotificationsReminder.status == "pending",
-                    NotificationsReminder.fire_at <= now,
-                )
-                .order_by(NotificationsReminder.fire_at)
-            )
-        ).all()
-        await ctx.db.commit()
+        due = await ctx.run(_claim_due)
     by_user = defaultdict[str, list[str]](list)
     for user_id, row_id in due:
         by_user[user_id].append(row_id)
@@ -331,33 +372,35 @@ async def send_due(state: State) -> None:
             log.exception("reminders_failed", user_id=user_id)
 
 
+def _claim(ctx: SyncCtx, ids: list[str]) -> list[NotificationsReminder]:
+    """Marks the rows sent (skipped in quiet hours) before anything is pushed; the rows to push."""
+    cfg = service.settings_of(ctx)
+    quiet = service.in_quiet_hours(cfg, ctx.now.astimezone(home_zone(ctx)))
+    # Claimed in one statement before the push: another process running the same tick, or
+    # a slow push service holding this one past the next tick, cannot send them again.
+    claimed = ctx.db.scalars(
+        update(NotificationsReminder)
+        .where(NotificationsReminder.id.in_(ids), NotificationsReminder.status == "pending")
+        .values(status="skipped" if quiet else "sent")
+        .returning(NotificationsReminder.id)
+    ).all()
+    ctx.db.commit()
+    if quiet or not claimed:
+        return []
+    return list(
+        ctx.db.scalars(
+            select(NotificationsReminder)
+            .where(NotificationsReminder.id.in_(claimed))
+            .order_by(NotificationsReminder.fire_at)
+        ).all()
+    )
+
+
 async def _send_for(state: State, user_id: str, ids: list[str]) -> None:
     async with system_ctx(state, user_id) as ctx:
         if ctx.user is None:
             return
-        cfg = await service.settings_of(ctx)
-        quiet = service.in_quiet_hours(cfg, ctx.now.astimezone(await ctx.run(home_zone)))
-        # Claimed in one statement before the push: another process running the same tick, or
-        # a slow push service holding this one past the next tick, cannot send them again.
-        claimed = (
-            await ctx.db.scalars(
-                update(NotificationsReminder)
-                .where(NotificationsReminder.id.in_(ids), NotificationsReminder.status == "pending")
-                .values(status="skipped" if quiet else "sent")
-                .returning(NotificationsReminder.id)
-            )
-        ).all()
-        await ctx.db.commit()
-        if quiet or not claimed:
-            return
-        rows = (
-            await ctx.db.scalars(
-                select(NotificationsReminder)
-                .where(NotificationsReminder.id.in_(claimed))
-                .order_by(NotificationsReminder.fire_at)
-            )
-        ).all()
-        for row in rows:
+        for row in await ctx.run(_claim, ids):
             message = await _message(ctx, row)
             if message is not None:
                 await service.deliver(ctx, message)
@@ -379,17 +422,20 @@ async def replan_user(state: State, user_id: str, program_ids: list[str] | None 
         await ctx.db.commit()
 
 
+def _users_with_live_devices(ctx: SyncCtx) -> list[str]:
+    return list(
+        ctx.db.scalars(
+            service.live(ctx).with_only_columns(NotificationsDevice.user_id).distinct()
+        ).all()
+    )
+
+
 @periodic("notifications.reminders.plan", every=REPLAN_EVERY, first_after=timedelta(minutes=2))
 async def replan_all(ctx: Ctx) -> None:
     """Moves every horizon on. A reminder is planned at least `HORIZON - REPLAN_EVERY` (30 h)
     before its occurrence, which covers the longest lead (1 day)."""
     # Only users with a device that can still receive: the others would be planned for nothing.
-    users = (
-        await ctx.db.scalars(
-            service.live(ctx).with_only_columns(NotificationsDevice.user_id).distinct()
-        )
-    ).all()
-    for user_id in users:
+    for user_id in await ctx.run(_users_with_live_devices):
         try:
             await replan_user(ctx.state, user_id)
         except Exception:

@@ -11,7 +11,7 @@ from collections.abc import Container
 from typing import Any
 from urllib.parse import urlencode
 
-from semestra.core.context import Ctx
+from semestra.core.context import SyncCtx
 from semestra.core.events import Event, events
 from semestra.modules.academics import service as academics
 from semestra.modules.lms import pages as lms_pages
@@ -52,16 +52,16 @@ def _opens(applied: list[dict[str, Any]], refs: Container[str], course_id: str) 
 
 
 @events.subscribe("lms.course.synced")
-async def on_course_synced(ctx: Ctx, event: Event) -> None:
+def on_course_synced(ctx: SyncCtx, event: Event) -> None:
     data = event.data
-    if ctx.user is None or not await service.has_devices(ctx):
+    if ctx.user is None or not service.has_devices(ctx):
         return
-    cfg = await service.settings_of(ctx)
+    cfg = service.settings_of(ctx)
     if cfg.lms == "off":
         return
     locale = ctx.user.locale or ctx.locale
     course_id, program_id = str(data["course_id"]), str(data["program_id"])
-    course = await ctx.run(academics.get_course_row, course_id)
+    course = academics.get_course_row(ctx, course_id)
     name = course.alias or course.code or course.title
     page = f"/p/{program_id}/c/{course_id}"
     applied: list[dict[str, Any]] = data.get("applied") or []
