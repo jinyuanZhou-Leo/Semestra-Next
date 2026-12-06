@@ -149,7 +149,7 @@ async def test_every_source_version_covers_the_tables_it_reads(
             assert found, f"{name} returned nothing: seed a row it shows"
             read = {t for s in statements for t in _TABLE.findall(s)}
             stamped: set[str] = set()
-            for part in await ctx.call(version, q, frame):
+            for part in await ctx.run(version, q, frame):
                 stamped |= set(_STAMPED.findall(str(part.compile(dialect=sqlite.dialect()))))
             excused = {t for (source, t) in NOT_STAMPED if source == name}
             missing = read - stamped - excused
