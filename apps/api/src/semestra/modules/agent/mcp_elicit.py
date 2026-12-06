@@ -358,7 +358,7 @@ async def _pick_form(
         if call.get(name) is not None:
             continue
         source = choices_for(name[:-3])
-        options = await source(ctx, call) if source is not None else []
+        options = await ctx.call(source, call) if source is not None else []
         if not options:
             continue  # nothing to pick: the call reports the missing argument
         props[name] = {
