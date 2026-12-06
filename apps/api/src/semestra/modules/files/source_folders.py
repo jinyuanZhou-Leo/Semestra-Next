@@ -56,6 +56,7 @@ class SourceFolders:
         self.course_id = course_id
         self.source_kind, self.source_name = source_kind, source_name
         self._rows: dict[str, FilesSourceFolder] | None = None
+        self._folders: dict[str, FilesFolder] = {}
         self._found: dict[str, str] = {}
         self._looked: dict[str, tuple[str | None, bool]] = {}
         self._named: set[str] = set()
@@ -70,6 +71,20 @@ class SourceFolders:
                 )
             )
             self._rows = {r.path: r for r in rows}
+            # Their folders, in one read: each place of a run's items would otherwise look
+            # its folder up on its own.
+            ids = [r.folder_id for r in self._rows.values() if r.folder_id is not None]
+            if ids:
+                self._folders = {
+                    f.id: f
+                    for f in ctx.db.scalars(
+                        select(FilesFolder).where(
+                            FilesFolder.user_id == ctx.user_id,
+                            FilesFolder.course_id == self.course_id,
+                            FilesFolder.id.in_(ids),
+                        )
+                    )
+                }
         return self._rows
 
     def existing(self, ctx: SyncCtx, place: Sequence[Sequence[str]]) -> tuple[str | None, bool]:
@@ -105,7 +120,7 @@ class SourceFolders:
             row = known.get(key)
             if row is None or row.folder_id is None:
                 return
-            folder = folders.find_folder(ctx, self.course_id, row.folder_id)
+            folder = self._folders.get(row.folder_id)
             if folder is None:
                 return
             self._follow_name(ctx, row, folder, levels[depth - 1][1])
@@ -120,9 +135,7 @@ class SourceFolders:
                 continue
             row = known.get(key)
             if row is not None:
-                there = row.folder_id is not None and (
-                    folders.find_folder(ctx, self.course_id, row.folder_id)
-                )
+                there = row.folder_id is not None and self._folders.get(row.folder_id)
                 if not there:
                     return parent, True  # the user deleted it: its items go to the folder above
                 if make:
@@ -142,8 +155,11 @@ class SourceFolders:
                         raise
                     return parent, True  # the user moved the folder above too deep
                 folder_id = made.id
+                if (row_made := ctx.db.get(FilesFolder, folder_id)) is not None:
+                    self._folders[folder_id] = row_made  # just added: no read
             else:
                 folder_id = folder.id
+                self._folders[folder_id] = folder
             if make:
                 row = FilesSourceFolder(
                     user_id=ctx.user_id,
