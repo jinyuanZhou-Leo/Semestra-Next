@@ -8,16 +8,15 @@ missing piece fails its item or file, not the whole app.
 
 import importlib
 import mimetypes
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from types import ModuleType
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel, ValidationError
 
-from semestra.core import bridge
 from semestra.core.capability import registry
 from semestra.core.config import Settings
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import Ctx, SyncCtx, is_async
 from semestra.core.errors import AppError
 from semestra.modules import ai
 
@@ -47,11 +46,15 @@ def has_capability(name: str) -> bool:
 
 
 def call(ctx: SyncCtx, name: str, args: dict[str, Any]) -> dict[str, Any]:
-    """Runs a capability in the caller's transaction and returns its output as JSON data."""
+    """Runs a capability in the caller's transaction and returns its output as JSON data. The
+    targets only write the database, so they are synchronous; an async one is refused."""
     try:
         cap = registry.get(name)
     except AppError:
         raise AppError("import.target_unavailable", 422, capability=name) from None
+    if is_async(cap.handler):
+        raise TypeError(f"{name}: an import target is synchronous (def taking SyncCtx)")
+    handler = cast(Callable[[SyncCtx, BaseModel], BaseModel], cap.handler)
     try:
         inp = cap.input_model.model_validate(args)
     except ValidationError as exc:
@@ -62,7 +65,7 @@ def call(ctx: SyncCtx, name: str, args: dict[str, Any]) -> dict[str, Any]:
     outer = ctx.surface, ctx.actor
     ctx.surface, ctx.actor = "http", "system"
     try:
-        out: BaseModel = bridge.call_sync(ctx, cap.handler, inp)
+        out = handler(ctx, inp)
     finally:
         ctx.surface, ctx.actor = outer
     return out.model_dump(mode="json")

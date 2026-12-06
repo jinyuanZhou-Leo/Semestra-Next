@@ -23,7 +23,6 @@ USERS: dict[str, int] = {
     "testing.py": 2,
     "modules/academics/service/courses.py": 2,  # callbacks other modules register
     "modules/files/content.py": 1,  # source name callbacks other modules register
-    "modules/imports/deps.py": 1,  # capabilities the commit calls may be written either way
     "modules/imports/service/committing.py": 1,  # the savepoint around moving a file to storage
     "modules/lms/announcement_changes.py": 1,
     "modules/lms/sync.py": 1,
