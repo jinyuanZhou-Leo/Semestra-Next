@@ -18,8 +18,8 @@ async def complete(ctx: Ctx, ref: LmsImportedRef) -> None:
     if ref.target_id is None or ref.submitted_at is not None:
         return
     ref.submitted_at = ctx.now
-    await tasks.complete_open(
-        ctx,
+    await ctx.run(
+        tasks.complete_open,
         task_ids=[ref.target_id] if ref.target_kind == "task" else [],
         assessment_ids=[ref.target_id] if ref.target_kind == "assessment" else [],
     )

@@ -75,8 +75,8 @@ async def _open_tasks(
     """Open to-dos due at a time in [start, end): those with a date only get no reminder of
     their own (the daily summary names them)."""
     zone = ZoneInfo(program.timezone)
-    rows = await tasks.program_rows(
-        ctx,
+    rows = await ctx.run(
+        tasks.program_rows,
         program.id,
         open_only=True,
         due_from=start.astimezone(zone).date(),

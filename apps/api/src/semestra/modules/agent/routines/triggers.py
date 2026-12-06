@@ -217,8 +217,8 @@ async def _due_soon(ctx: Ctx, routine_id: str) -> None:
     armed = row.armed_at or row.created_at
     program = await ctx.run(academics.get_program_row, row.program_id)
     zone = ZoneInfo(program.timezone)
-    tasks_rows = await tasks.program_rows(
-        ctx,
+    tasks_rows = await ctx.run(
+        tasks.program_rows,
         row.program_id,
         open_only=True,
         due_from=ctx.now.astimezone(zone).date(),

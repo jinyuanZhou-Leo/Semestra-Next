@@ -16,7 +16,6 @@ import xml.etree.ElementTree as ET
 
 from pydantic import TypeAdapter, ValidationError
 
-from semestra.core import bridge
 from semestra.core.errors import AppError
 from semestra.modules.caldav import dav, palette
 from semestra.modules.caldav.dav import CALDAV, CS, DAV, ICAL, PropUpdate, tag
@@ -176,9 +175,7 @@ def update(store: Store, collection: Collection, updates: list[PropUpdate]) -> d
         if changes.color is not None:
             fields["color"] = changes.color[0]
         try:
-            bridge.call_async(
-                store.ctx, tasks.update_list, TaskListUpdateInput.model_validate(fields)
-            )
+            tasks.update_list(store.ctx, TaskListUpdateInput.model_validate(fields))
         except AppError as e:
             if e.code != "tasks.list_name_conflict":
                 raise
@@ -199,9 +196,7 @@ def _move(store: Store, collection: Collection, order: int) -> None:
     at = min(max(order - 1 - start, 0), len(others))
     wanted = [*others[:at], collection.list_id, *others[at:]]
     if wanted != group:
-        bridge.call_async(
-            store.ctx, tasks.reorder_lists, store.program.id, [i for i in wanted if i]
-        )
+        tasks.reorder_lists(store.ctx, store.program.id, [i for i in wanted if i])
 
 
 def make(store: Store, key: str, updates: list[PropUpdate]) -> None:
@@ -217,9 +212,8 @@ def make(store: Store, key: str, updates: list[PropUpdate]) -> None:
         raise Forbidden
     name = changes.name or NEW_LIST_NAMES.get(store.ctx.locale, "New list")
     try:
-        made = bridge.call_async(
+        made = tasks.create_list(
             store.ctx,
-            tasks.create_list,
             TaskListCreateInput(
                 program_id=store.program.id,
                 name=name,
@@ -256,6 +250,4 @@ def remove(store: Store, collection: Collection) -> None:
     if collection.list_id is None:
         raise Forbidden
     shown = {item.task.id for item in store.items(collection)}
-    bridge.call_async(
-        store.ctx, tasks.delete_list, collection.list_id, delete_tasks=True, only=shown
-    )
+    tasks.delete_list(store.ctx, collection.list_id, delete_tasks=True, only=shown)

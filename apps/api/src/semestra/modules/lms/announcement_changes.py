@@ -212,8 +212,8 @@ async def _candidates(ctx: Ctx, c: Course) -> None:
             ),
             a.due_date,
         ))  # fmt: skip
-    todo = await tasks.query_tasks(
-        ctx, TaskQueryInput(program_id=c.program_id, course_id=c.course_id, limit=500)
+    todo = await ctx.run(
+        tasks.query_tasks, TaskQueryInput(program_id=c.program_id, course_id=c.course_id, limit=500)
     )
     for t in todo.items:
         # A to-do of an assessment follows it: the assessment is offered instead.

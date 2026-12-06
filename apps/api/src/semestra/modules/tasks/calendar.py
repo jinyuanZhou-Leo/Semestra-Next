@@ -6,7 +6,7 @@ from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import Select
 
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import SyncCtx
 from semestra.modules.academics import service as academics
 from semestra.modules.schedule.calendar import (
     Occurrence,
@@ -31,9 +31,7 @@ def due_version(
 
 
 @calendar_source("tasks.due", kinds=("task",), version=due_version)
-async def due_source(
-    ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame
-) -> list[Occurrence]:
+def due_source(ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame) -> list[Occurrence]:
     """A task with a time is a point in time; one with only a date is an all-day item. With
     `include_overdue` the unfinished ones before the range come along, marked `overdue`."""
     program = frame.program
@@ -42,12 +40,10 @@ async def due_source(
     # A day either side of the range covers the zone.
     first = (q.range_start.astimezone(zone) - timedelta(days=1)).date()
     last = (q.range_end.astimezone(zone) + timedelta(days=1)).date()
-    rows = await service.program_rows(
-        ctx, program.id, term_id=q.term_id, due_from=first, due_to=last
-    )
+    rows = service.program_rows(ctx, program.id, term_id=q.term_id, due_from=first, due_to=last)
     if q.include_overdue:
         # Unfinished ones due any time before; finished ones pile up, so they are not loaded.
-        rows += await service.program_rows(
+        rows += service.program_rows(
             ctx, program.id, term_id=q.term_id, open_only=True, due_to=first - timedelta(days=1)
         )
     rows = [r for r in rows if q.wants_course(r.course_id)]

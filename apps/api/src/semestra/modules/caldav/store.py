@@ -26,7 +26,6 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.orm import aliased
 
-from semestra.core import bridge
 from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import rules as academic_rules
@@ -327,9 +326,8 @@ class Store:
             # Reminders completes a repeat by writing a finished copy under a new UID and moving
             # the original on: the copy is that occurrence, with its course and flag.
             course_id, flagged = repeating.course_id, repeating.flagged
-        created = bridge.call_async(
+        created = tasks.create_task(
             self.ctx,
-            tasks.create_task,
             self.program.id,
             TaskFields(
                 title=fields.title,
@@ -346,8 +344,8 @@ class Store:
             ),
         )
         if fields.completed:
-            bridge.call_async(self.ctx, tasks.set_completed, created.id, True)
-        return bridge.call_async(self.ctx, tasks.get_item_row, created.id)
+            tasks.set_completed(self.ctx, created.id, True)
+        return tasks.get_item_row(self.ctx, created.id)
 
     def _update(self, task: TasksItem, collection: Collection, fields: vtodo.TodoFields) -> None:
         changes: dict[str, object] = {}
@@ -385,22 +383,21 @@ class Store:
         reopened = task.completed_at is not None and not fields.completed
         if reopened:
             # Open first: only an open task takes a repeat.
-            bridge.call_async(self.ctx, tasks.set_completed, task.id, False)
+            tasks.set_completed(self.ctx, task.id, False)
         if repeat_changed:
             # With the date, so a date moved past the old end date arrives with its new end.
             changes["repeat"] = repeat
         if changes:
             self._apply(task, changes)
         if fields.completed and task.completed_at is None:
-            bridge.call_async(self.ctx, tasks.set_completed, task.id, True)
+            tasks.set_completed(self.ctx, task.id, True)
 
     def _apply(self, task: TasksItem, changes: dict[str, object]) -> None:
         """The device's changes; its repeat only if Semestra does not hold it elsewhere: an older
         copy of a task that already made its next one does not start the repeat over (M05 §11)."""
         try:
-            bridge.call_async(
+            tasks.update_task(
                 self.ctx,
-                tasks.update_task,
                 TaskUpdateInput.model_validate({"task_id": task.id, **changes}),
             )
         except AppError as e:
@@ -408,9 +405,8 @@ class Store:
                 raise
             rest = {k: v for k, v in changes.items() if k != "repeat"}
             if rest:
-                bridge.call_async(
+                tasks.update_task(
                     self.ctx,
-                    tasks.update_task,
                     TaskUpdateInput.model_validate({"task_id": task.id, **rest}),
                 )
 
@@ -456,9 +452,8 @@ class Store:
             # Replacing another task by moving onto it is not something lists do.
             raise PreconditionFailed if not overwrite else Forbidden
         if item.task.list_id != target.list_id:
-            bridge.call_async(
+            tasks.update_task(
                 self.ctx,
-                tasks.update_task,
                 TaskUpdateInput.model_validate(
                     {"task_id": item.task.id, "list_id": target.list_id}
                 ),
@@ -480,7 +475,7 @@ class Store:
         if if_match and if_match != "*" and item.etag not in _tags(if_match):
             raise PreconditionFailed
         try:
-            bridge.call_async(self.ctx, tasks.delete_task, item.task.id)
+            tasks.delete_task(self.ctx, item.task.id)
         except AppError as e:
             # A task made from an assessment goes with the assessment.
             raise Forbidden from e
@@ -504,7 +499,7 @@ class Store:
 
     def _course_named(self, title: str) -> str | None:
         """The course whose code the title names, like a task typed in the app (M05 §5)."""
-        settings = bridge.call_async(self.ctx, tasks.program_settings, self.program.id)
+        settings = tasks.program_settings(self.ctx, self.program.id)
         term_id = self.term_id()
         if not settings.smart_parsing or term_id is None:
             return None
