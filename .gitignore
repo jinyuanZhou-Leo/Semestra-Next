@@ -17,6 +17,7 @@ data/
 
 # generated, not committed
 apps/web/src/paraglide/
+apps/web/project.inlang/cache/
 
 # editor / OS
 .DS_Store

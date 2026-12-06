@@ -22,7 +22,7 @@ from semestra.modules.tasks.models import TasksItem
 
 def due_version(ctx: Ctx, q: OccurrenceQuery, frame: academics.ProgramFrame) -> list[Select[str]]:
     return [
-        stamp(TasksItem).where(
+        stamp(ctx, TasksItem).where(
             TasksItem.user_id == ctx.user_id, TasksItem.program_id == q.program_id
         ),
     ]
