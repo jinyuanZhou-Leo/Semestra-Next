@@ -3,6 +3,24 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.13.0 (2026-12-06)
+
+### New
+
+- **Sem:** Choose how long Sem conversations stay cached with Anthropic.
+
+### Improved
+
+- **General:** Faster server responses and lower memory use.
+
+### Fixed
+
+- **Files:** Fixed files sometimes failing to be read.
+- **AI:** Faster opening of the AI models settings.
+- **AI:** More accurate AI cost estimates.
+- **Self-hosting:** Fixed the server sometimes not stopping when restarted.
+- **Self-hosting:** Faster queries on older SQLite versions.
+
 ## 2.12.0 (2026-12-05)
 
 ### Improved
