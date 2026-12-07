@@ -131,7 +131,7 @@ async function saveLayout(ref: BoardRef, draft: readonly DraftCard[]): Promise<B
 
 /**
  * The editable card grid of an overview or the Today page (M10 §5.2). Outside edit mode it
- * shows the stored board; "Edit layout" (or `E`) keeps every change local until "Done", which
+ * shows the stored board; "Edit cards" (or `E`) keeps every change local until "Done", which
  * saves the whole layout at once and rolls back with a message if that fails. Leaving the page
  * saves too.
  */
@@ -565,9 +565,6 @@ function BoardView({
         <div
           ref={setContainer}
           tabIndex={-1}
-          className={cn(
-            editing && 'rounded-2xl outline-2 outline-offset-8 outline-border outline-dashed',
-          )}
           onPointerDown={(event) => {
             const target = event.target as HTMLElement
             if (target === event.currentTarget || target.classList.contains('react-grid-layout')) {

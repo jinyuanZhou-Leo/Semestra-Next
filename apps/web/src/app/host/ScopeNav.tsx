@@ -1,18 +1,11 @@
 import { type UseQueryOptions, useQuery } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { MoreHorizontal } from 'lucide-react'
+import { SlidersHorizontal } from 'lucide-react'
 import { type MouseEvent, useState } from 'react'
 import { scrollToReveal } from '@/lib/scroll-reveal'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { type Scope, scopePath } from '../extensions'
 import { useHostAction } from '../commands/bus'
@@ -41,7 +34,7 @@ function revealTab(tab: HTMLAnchorElement | null) {
 
 /**
  * The tab bar of a scope (M10 §5.1): its available pages in the user's order, without hidden
- * ones, and a "⋯" menu to manage them. ("Edit layout" lives in the page header.)
+ * ones, and a button to manage them. ("Edit cards" lives in the page header.)
  */
 export function ScopeNav({ scope, activePageId }: { scope: Scope; activePageId?: string }) {
   const { pages } = useScopePages(scope)
@@ -90,34 +83,22 @@ export function ScopeNav({ scope, activePageId }: { scope: Scope; activePageId?:
           )
         })}
       </nav>
-      <DropdownMenu>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="mb-1 shrink-0"
-                    aria-label={m.host_nav_more()}
-                  />
-                }
-              />
-            }
-          >
-            <MoreHorizontal aria-hidden />
-          </TooltipTrigger>
-          <TooltipContent>{m.host_nav_more()}</TooltipContent>
-        </Tooltip>
-        <DropdownMenuContent align="end">
-          <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => setManaging(true)}>
-              {m.host_nav_manage_pages()}
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="mb-1 shrink-0"
+              aria-label={m.host_nav_manage_pages()}
+              onClick={() => setManaging(true)}
+            />
+          }
+        >
+          <SlidersHorizontal aria-hidden />
+        </TooltipTrigger>
+        <TooltipContent>{m.host_nav_manage_pages()}</TooltipContent>
+      </Tooltip>
       <ManagePagesDialog scope={scope} open={managing} onOpenChange={setManaging} />
     </div>
   )
