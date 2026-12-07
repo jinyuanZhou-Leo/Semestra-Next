@@ -231,7 +231,7 @@ test('a link naming a provider opens its edit dialog, then lets go of it', async
   )
 })
 
-test('only an Anthropic provider asks how you chat, and saves the choice with the form', async () => {
+test('only an Anthropic provider has a cache duration, and saves the choice with the form', async () => {
   world.providers.push(
     provider(),
     provider({ id: 'pv2', kind: 'openai', display_name: 'OpenAI', capabilities_editable: false }),
@@ -242,19 +242,19 @@ test('only an Anthropic provider asks how you chat, and saves the choice with th
     at: '/?settings=account/ai-providers&item=pv2',
   })
   let dialog = await screen.findByRole('dialog')
-  expect(within(dialog).queryByText('How you chat')).not.toBeInTheDocument()
+  expect(within(dialog).queryByText('Cache duration')).not.toBeInTheDocument()
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
   await user.click(await screen.findByRole('button', { name: 'Actions for Anthropic' }))
   await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
   dialog = await screen.findByRole('dialog')
-  const habit = within(dialog).getByRole('group', { name: 'How you chat' })
-  expect(within(habit).getByRole('button', { name: 'Mostly back-to-back' })).toHaveAttribute(
+  const habit = within(dialog).getByRole('group', { name: 'Cache duration' })
+  expect(within(habit).getByRole('button', { name: '5 minutes' })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
-  await user.click(within(habit).getByRole('button', { name: 'Often come back later' }))
+  await user.click(within(habit).getByRole('button', { name: '1 hour' }))
   await user.click(within(dialog).getByRole('button', { name: 'Save' }))
   await waitFor(() =>
     expect(requests.at(-1)).toMatchObject({

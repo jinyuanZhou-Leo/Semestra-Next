@@ -165,11 +165,10 @@ When a conversation gets long, Sem summarizes the earlier part and keeps the lat
 they are, so you can keep going. To do it yourself, type `/compact`, optionally followed by what
 the summary must keep.
 
-## How you chat
+## Cache duration
 
 Providers keep the start of a conversation cached for a while, and continuing it then costs much
-less. With Anthropic you can change **How you chat** from **Mostly back-to-back** to **Often come
-back later** by editing the Anthropic provider in Settings → **AI → Models**: the first keeps the cache for 5 minutes,
-the second for an hour. Writing an hour-long cache costs more (twice the input price, against 1.25
+less. With Anthropic you can change **Cache duration** from **5 minutes** to **1 hour** by editing the
+Anthropic provider in Settings → **AI → Models**. Writing an hour-long cache costs more (twice the input price, against 1.25
 times for 5 minutes), so it only saves when you often come back to a chat after 5 to 60 minutes;
-that is why **Mostly back-to-back** is the default. Other providers don't have this option.
+that is why **5 minutes** is the default. Other providers don't have this option.
