@@ -40,6 +40,8 @@ export type FilePreviewPanel = {
     programId: string
     /** Opened with its button just now, not along with the file: it may take the focus. */
     focusInput: boolean
+    /** A question asked from the preview's find field, sent when it changes. */
+    question?: { text: string; key: number } | null
     onClose: () => void
   }>
 }

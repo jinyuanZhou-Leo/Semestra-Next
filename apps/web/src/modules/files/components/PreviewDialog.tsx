@@ -8,15 +8,18 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
 import {
   AppWindow,
+  ChevronDown,
+  ChevronUp,
   CloudOff,
   Download,
   FileX,
   RotateCw,
   Search,
+  Sparkles,
   SquareArrowOutUpRight,
   X,
 } from 'lucide-react'
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react'
 import { type Message, preload } from '@/app/extensions'
 import { formatHotkey, useHotkey } from '@/app/hotkeys'
 import { useExtensions } from '@/app/registry'
@@ -44,8 +47,17 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/ui/empty'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
+import { InputGroupAddon, InputGroupButton } from '@/ui/input-group'
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  useComboboxAnchor,
+} from '@/ui/combobox'
 import { Kbd } from '@/ui/kbd'
+import { Spinner } from '@/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { searchTerms } from '../highlight'
@@ -60,9 +72,12 @@ import { ItemActionButton, useItemActions } from './ItemActions'
 import { LazyPdfViewer } from './LazyPdfViewer'
 import { PdfLoading } from './PdfLoading'
 import { Markdown } from './Markdown'
-import { PreviewOutline, PreviewSearchHits } from './PreviewPanels'
+import { LazyPdfThumbnails } from './LazyPdfThumbnails'
+import type { PdfPages } from './PdfViewer'
+import { PreviewOutline } from './PreviewPanels'
+import { FLOATING_GROUP, PRESSED } from '../preview-ui'
 import { PreviewShell } from './PreviewShell'
-import { useContentSearch } from './SearchResults'
+import { Snippet, useContentSearch } from './SearchResults'
 
 // pdf.js is large; load it only when a PDF is opened.
 
@@ -137,6 +152,8 @@ function PreviewBody({
   terms,
   onNavigate,
   onPageChange,
+  tools,
+  onPages,
 }: {
   item: ItemOut
   programId?: string
@@ -145,6 +162,8 @@ function PreviewBody({
   terms: readonly string[]
   onNavigate: (page: number) => void
   onPageChange: (page: number) => void
+  tools?: ReactNode
+  onPages?: (pages: PdfPages | null) => void
 }) {
   const kind = previewKind(item)
   // Which attempt at reading the original failed; "Try again" starts the next.
@@ -188,6 +207,7 @@ function PreviewBody({
         terms={terms}
         onNavigate={onNavigate}
         onPageChange={onPageChange}
+        tools={tools}
       />
     )
   }
@@ -202,6 +222,8 @@ function PreviewBody({
           target={target}
           terms={terms}
           onPageChange={onPageChange}
+          tools={tools}
+          onPages={onPages}
         />
       </Suspense>
     )
@@ -225,62 +247,185 @@ function PreviewBody({
   return <NoPreview item={item} programId={programId} />
 }
 
-/** Search box of the preview: ⌘F focuses it, Esc clears it before closing the preview. */
-function SearchBox({
+/** What the find field's list offers: asking Sem, or a passage of the file. */
+type FindOption = { kind: 'ask' } | { kind: 'hit'; hit: SearchHit }
+
+/**
+ * The find field over the top of the preview (shadcn `Combobox`): finds in the file and, in its
+ * list, asks Sem about what was typed. Enter and Shift+Enter go to the next and previous match
+ * (the counter says which), ↓ moves into the list, ⌘/Ctrl+Enter asks Sem. ⌘F focuses it; Esc
+ * closes the list, then clears the field, before it closes the preview.
+ */
+function FindField({
   value,
   onChange,
   enabled,
+  hits,
+  loading,
+  index,
+  onStep,
+  onOpen,
+  onAsk,
 }: {
   value: string
   onChange: (value: string) => void
   enabled: boolean
+  /** The matches, in page order; null while nothing is being found. */
+  hits: readonly SearchHit[] | null
+  loading: boolean
+  /** The match last gone to. */
+  index: number
+  onStep: (direction: 1 | -1) => void
+  onOpen: (hit: SearchHit) => void
+  /** Asking Sem, when Sem can be asked about this file. */
+  onAsk: (() => void) | null
 }) {
   const input = useRef<HTMLInputElement>(null)
+  const [open, setOpen] = useState(false)
+  // The list lines up with the whole field, not just its text box.
+  const anchor = useComboboxAnchor()
   useHotkey('mod+f', () => input.current?.focus(), { enabled, allowInInputs: true })
+  const typed = value.trim().length > 0
+  const options: FindOption[] = [
+    ...(onAsk && typed ? [{ kind: 'ask' } as const] : []),
+    ...(hits ?? []).map((hit) => ({ kind: 'hit', hit }) as const),
+  ]
+  const found = hits !== null && hits.length > 0
   return (
-    <InputGroup className="w-72">
-      <InputGroupAddon>
-        <Search aria-hidden />
-      </InputGroupAddon>
-      <InputGroupInput
-        ref={input}
-        type="search"
-        aria-label={m.files_preview_search()}
-        placeholder={m.files_preview_search()}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && value) {
-            event.preventDefault()
-            event.stopPropagation()
-            onChange('')
-          }
-        }}
-      />
-      <InputGroupAddon align="inline-end">
-        {value ? (
-          <InputGroupButton
-            size="icon-xs"
-            aria-label={m.files_search_clear()}
-            onClick={() => {
+    <Combobox<FindOption>
+      items={options}
+      filter={null}
+      value={null}
+      open={open && typed && options.length > 0}
+      onOpenChange={setOpen}
+      inputValue={value}
+      onInputValueChange={(next, details) => {
+        if (details.reason === 'input-change') {
+          onChange(next)
+          setOpen(true)
+        }
+      }}
+      itemToStringLabel={() => value}
+      onValueChange={(option) => {
+        setOpen(false)
+        if (option?.kind === 'ask') onAsk?.()
+        else if (option) onOpen(option.hit)
+      }}
+    >
+      <div ref={anchor} className="w-[min(30rem,100%)]">
+        <ComboboxInput
+          ref={input}
+          showTrigger={false}
+          aria-label={m.files_preview_find()}
+          placeholder={m.files_preview_find()}
+          className="w-full"
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+              if (!onAsk || !typed) return
+              event.preventDefault()
+              setOpen(false)
+              onAsk()
+            } else if (event.key === 'Enter' && found && !event.nativeEvent.isComposing) {
+              // Going through the matches: the list steps aside so the page shows.
+              event.preventDefault()
+              setOpen(false)
+              onStep(event.shiftKey ? -1 : 1)
+            } else if (event.key === 'Escape' && value && !open) {
+              event.preventDefault()
+              event.stopPropagation()
               onChange('')
-              input.current?.focus()
-            }}
-          >
-            <X aria-hidden />
-          </InputGroupButton>
-        ) : (
-          <Kbd>{formatHotkey('mod+f')}</Kbd>
-        )}
-      </InputGroupAddon>
-    </InputGroup>
+            }
+          }}
+        >
+          <InputGroupAddon>
+            <Search aria-hidden />
+          </InputGroupAddon>
+          <InputGroupAddon align="inline-end">
+            {typed ? (
+              <>
+                {loading ? (
+                  <Spinner />
+                ) : hits ? (
+                  <span aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
+                    {found
+                      ? m.files_preview_hit_of({ index: index + 1, total: hits.length })
+                      : m.files_preview_no_hits()}
+                  </span>
+                ) : null}
+                <InputGroupButton
+                  size="icon-xs"
+                  aria-label={m.files_preview_previous_hit()}
+                  disabled={!found}
+                  onClick={() => onStep(-1)}
+                >
+                  <ChevronUp aria-hidden />
+                </InputGroupButton>
+                <InputGroupButton
+                  size="icon-xs"
+                  aria-label={m.files_preview_next_hit()}
+                  disabled={!found}
+                  onClick={() => onStep(1)}
+                >
+                  <ChevronDown aria-hidden />
+                </InputGroupButton>
+                <InputGroupButton
+                  size="icon-xs"
+                  aria-label={m.files_search_clear()}
+                  onClick={() => {
+                    onChange('')
+                    input.current?.focus()
+                  }}
+                >
+                  <X aria-hidden />
+                </InputGroupButton>
+              </>
+            ) : (
+              <Kbd>{formatHotkey('mod+f')}</Kbd>
+            )}
+          </InputGroupAddon>
+        </ComboboxInput>
+      </div>
+      <ComboboxContent anchor={anchor}>
+        <ComboboxList>
+          {(option: FindOption) =>
+            option.kind === 'ask' ? (
+              <ComboboxItem key="ask" value={option}>
+                <Sparkles aria-hidden className="text-primary" />
+                <span className="min-w-0 flex-1 truncate">
+                  {m.files_preview_ask({ question: value.trim() })}
+                </span>
+                <Kbd>{formatHotkey('mod+enter')}</Kbd>
+              </ComboboxItem>
+            ) : (
+              <ComboboxItem
+                key={option.hit.citation_id}
+                value={option}
+                className="flex-col items-start gap-0.5 font-normal"
+              >
+                <span className="w-full truncate text-xs text-muted-foreground">
+                  {[
+                    m.files_preview_page_label({ page: option.hit.page_from }),
+                    ...option.hit.heading_path,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+                <span className="line-clamp-2 w-full">
+                  <Snippet text={option.hit.snippet} />
+                </span>
+              </ComboboxItem>
+            )
+          }
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
   )
 }
 
 /**
- * Preview of a file (M07 §6.1); `target` null closes it. Processed PDFs and documents get their
- * contents on the left, a search box whose hits open on the right, and (PDFs) a switch between
- * the original and the text Semestra read from it.
+ * Preview of a file (M07 §6.1); `target` null closes it. The file fills the dialog; its name,
+ * the find field and the actions float over the top, the page bar over the bottom, and the page
+ * rail (with the contents) along the right edge. Sem opens as a panel on the right.
  */
 export function PreviewDialog({
   target,
@@ -300,8 +445,10 @@ export function PreviewDialog({
   useEffect(() => {
     if (unseen) markSeen({ path: { item_id: unseen } })
   }, [unseen, markSeen])
-  const [contentsOpen, setContentsOpen] = useUiPref('files.preview_contents', true)
-  // The panel on the right (`files.previewPanels`), open or not like the contents.
+  // The sidebar: the pages as thumbnails (a PDF shown as itself) or the contents.
+  const [sidebarOpen, setSidebarOpen] = useUiPref('files.preview_contents', true)
+  const [pdfPages, setPdfPages] = useState<PdfPages | null>(null)
+  // The panel on the right (`files.previewPanels`).
   const [panelId, setPanelId] = useUiPref<string | null>('files.preview_panel', null)
 
   // What the reader is doing in this file; a new target starts over.
@@ -309,7 +456,8 @@ export function PreviewDialog({
   const [search, setSearch] = useState('')
   const [nav, setNav] = useState<PageTarget>(pageTarget(target?.page ?? 1))
   const [page, setPage] = useState(target?.page ?? 1)
-  const [selected, setSelected] = useState<string | null>(null)
+  const [hitIndex, setHitIndex] = useState(0)
+  const [question, setQuestion] = useState<{ text: string; key: number } | null>(null)
   // Words a source chip in the panel beside the file points at.
   const [cited, setCited] = useState<readonly string[] | null>(null)
   // Opened with its button in this preview (not along with the file, because it was open
@@ -323,7 +471,8 @@ export function PreviewDialog({
       setSearch('')
       setNav(pageTarget(target.page ?? 1))
       setPage(target.page ?? 1)
-      setSelected(null)
+      setHitIndex(0)
+      setQuestion(null)
       setCited(null)
       setOpenedHere(false)
     }
@@ -341,14 +490,27 @@ export function PreviewDialog({
   const entries = readable ? (outline.data?.entries ?? []) : []
   const searchable = readable && Boolean(programId)
   const searching = searchable && query.length >= 2
-  const hits = useContentSearch(programId ?? '', searching ? query : '', {
+  const found = useContentSearch(programId ?? '', searching ? query : '', {
     itemIds: data ? [data.id] : [],
   })
+  const hits = searching
+    ? (found.data?.results ?? []).toSorted((a, b) => a.page_from - b.page_from)
+    : null
+  const marks = new Set((hits ?? []).map((hit) => hit.page_from))
   const terms = searching ? searchTerms(query) : (cited ?? target?.terms ?? [])
   const go = (to: number) => setNav(pageTarget(to))
-  const openHit = (hit: SearchHit) => {
-    setSelected(hit.citation_id)
-    go(hit.page_from)
+  // A match is gone to where it is on its page: the how-manyth on that page it is.
+  const goToHit = (index: number) => {
+    const hit = hits?.[index]
+    if (!hit || !hits) return
+    setHitIndex(index)
+    const before = hits.slice(0, index).filter((h) => h.page_from === hit.page_from).length
+    setNav(pageTarget(hit.page_from, before))
+  }
+  const openHit = (hit: SearchHit) => goToHit(Math.max(hits?.indexOf(hit) ?? 0, 0))
+  const step = (direction: 1 | -1) => {
+    if (!hits || hits.length === 0) return
+    goToHit((hitIndex + direction + hits.length) % hits.length)
   }
 
   const panels = useExtensions<FilePreviewPanel>(FILE_PREVIEW_PANELS).filter(
@@ -359,6 +521,15 @@ export function PreviewDialog({
     setOpenedHere(panelId !== id)
     setPanelId(panelId === id ? null : id)
   }
+  // Sem, when it can be asked about this file: the find field's second use.
+  const sem = panels.find((p) => data && !p.unavailable?.(data)) ?? null
+  const ask = sem
+    ? () => {
+        setQuestion({ text: search.trim(), key: (question?.key ?? 0) + 1 })
+        setPanelId(sem.id)
+        setSearch('')
+      }
+    : null
   // The panel's code loads before it is shown (`preload`), the first time it is opened.
   const [loaded, setLoaded] = useState<string | null>(null)
   const shownPanel = panel ?? null
@@ -372,6 +543,29 @@ export function PreviewDialog({
       live = false
     }
   }, [shownPanel])
+
+  const viewSwitch =
+    searchable && kind === 'pdf' ? (
+      <ToggleGroup
+        aria-label={m.files_preview_view()}
+        value={[view]}
+        onValueChange={(next: string[]) => {
+          const picked = next[0]
+          if (picked === 'original' || picked === 'text') {
+            setView(picked)
+            go(page)
+          }
+        }}
+        className={cn(SEGMENTED, 'h-9 p-1', FLOATING_GROUP)}
+      >
+        <ToggleGroupItem value="original" className={SEGMENT}>
+          {m.files_preview_view_original()}
+        </ToggleGroupItem>
+        <ToggleGroupItem value="text" className={SEGMENT}>
+          {m.files_preview_view_text()}
+        </ToggleGroupItem>
+      </ToggleGroup>
+    ) : null
 
   return (
     <PreviewShell
@@ -390,9 +584,36 @@ export function PreviewDialog({
               .join(' · ')
           : null
       }
+      find={
+        searchable ? (
+          <FindField
+            value={search}
+            onChange={(next) => {
+              setSearch(next)
+              setHitIndex(0)
+            }}
+            enabled={props.open}
+            hits={hits}
+            loading={searching && found.isFetching}
+            index={hitIndex}
+            onStep={step}
+            onOpen={openHit}
+            onAsk={ask}
+          />
+        ) : null
+      }
       actions={
         data && data.kind === 'file' ? (
           <>
+            {panels.map((p) => (
+              <PanelButton
+                key={p.id}
+                panel={p}
+                open={p === panel}
+                unavailable={p.unavailable?.(data) ?? null}
+                onClick={() => togglePanel(p.id)}
+              />
+            ))}
             <OpenElsewhere
               item={data}
               actions={programId ? actions : []}
@@ -410,89 +631,40 @@ export function PreviewDialog({
           </>
         ) : null
       }
-      tools={
-        searchable ? (
-          <>
-            {kind === 'pdf' ? (
-              <ToggleGroup
-                aria-label={m.files_preview_view()}
-                value={[view]}
-                onValueChange={(next: string[]) => {
-                  const picked = next[0]
-                  if (picked === 'original' || picked === 'text') {
-                    setView(picked)
-                    go(page)
-                  }
-                }}
-                className={cn(SEGMENTED, 'h-9 p-1')}
-              >
-                <ToggleGroupItem value="original" className={SEGMENT}>
-                  {m.files_preview_view_original()}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="text" className={SEGMENT}>
-                  {m.files_preview_view_text()}
-                </ToggleGroupItem>
-              </ToggleGroup>
-            ) : null}
-            <SearchBox value={search} onChange={setSearch} enabled={props.open} />
-          </>
+      sidebar={
+        pdfPages && kind === 'pdf' && view === 'original' ? (
+          <Suspense fallback={null}>
+            <LazyPdfThumbnails pages={pdfPages} page={page} marks={marks} onGo={go} />
+          </Suspense>
+        ) : entries.length > 0 ? (
+          <PreviewOutline entries={entries} page={page} onOpen={go} />
         ) : null
       }
-      panels={
-        data && data.kind === 'file' && panels.length > 0
-          ? panels.map((p) => (
-              <PanelButton
-                key={p.id}
-                panel={p}
-                open={p === panel}
-                unavailable={p.unavailable?.(data) ?? null}
-                onClick={() => togglePanel(p.id)}
-              />
-            ))
-          : null
-      }
-      sidebar={
-        entries.length > 0 ? <PreviewOutline entries={entries} page={page} onOpen={go} /> : null
-      }
-      sidebarOpen={contentsOpen}
-      onSidebarOpenChange={setContentsOpen}
+      sidebarOpen={sidebarOpen}
+      onSidebarOpenChange={setSidebarOpen}
       aside={
-        searching || (panel && data) ? (
-          <>
-            {searching ? (
-              <PreviewSearchHits
-                hits={hits.data?.results ?? []}
-                loading={hits.isFetching}
-                selected={selected}
-                onOpen={openHit}
+        panel && data ? (
+          <PreviewHereContext
+            value={{
+              itemId: data.id,
+              open: (to, words) => {
+                setCited(words ?? null)
+                go(to)
+              },
+            }}
+          >
+            {loaded === panel.id ? (
+              <panel.Panel
+                // Another file is another conversation: what the panel holds starts over.
+                key={data.id}
+                item={data}
+                programId={programId ?? ''}
+                focusInput={openedHere}
+                question={question}
+                onClose={() => togglePanel(panel.id)}
               />
             ) : null}
-            {/* Kept, not unmounted, while search results take its place: a reply keeps coming. */}
-            {panel && data ? (
-              <div hidden={searching} className="flex min-h-0 flex-1 flex-col">
-                <PreviewHereContext
-                  value={{
-                    itemId: data.id,
-                    open: (to, words) => {
-                      setCited(words ?? null)
-                      go(to)
-                    },
-                  }}
-                >
-                  {loaded === panel.id ? (
-                    <panel.Panel
-                      // Another file is another conversation: what the panel holds starts over.
-                      key={data.id}
-                      item={data}
-                      programId={programId ?? ''}
-                      focusInput={openedHere}
-                      onClose={() => togglePanel(panel.id)}
-                    />
-                  ) : null}
-                </PreviewHereContext>
-              </div>
-            ) : null}
-          </>
+          </PreviewHereContext>
         ) : null
       }
       // Narrower windows narrow the panel down to 20rem; the file scales to what is left.
@@ -510,6 +682,8 @@ export function PreviewDialog({
               terms={terms}
               onNavigate={go}
               onPageChange={setPage}
+              tools={viewSwitch}
+              onPages={setPdfPages}
             />
           )}
         </AsyncBoundary>
@@ -539,7 +713,7 @@ function PanelButton({
       // Focusable while disabled, so the reason stays reachable from the keyboard.
       disabled={unavailable !== null}
       focusableWhenDisabled
-      className="aria-pressed:bg-muted aria-disabled:opacity-50"
+      className={cn(PRESSED, 'aria-disabled:opacity-50')}
       onClick={onClick}
     >
       <panel.icon aria-hidden />
@@ -593,25 +767,14 @@ function OpenElsewhere({
   }
   if (!inBrowser) return null
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            nativeButton={false}
-            aria-label={m.files_open_new_tab()}
-            render={
-              // oxlint-disable-next-line jsx-a11y/control-has-associated-label, jsx-a11y/anchor-has-content -- labelled by aria-label
-              <a href={contentUrl(item.id)} target="_blank" rel="noopener noreferrer" />
-            }
-          />
-        }
-      >
-        <SquareArrowOutUpRight aria-hidden />
-      </TooltipTrigger>
-      <TooltipContent>{m.files_open_new_tab()}</TooltipContent>
-    </Tooltip>
+    <IconAction
+      label={m.files_open_new_tab()}
+      nativeButton={false}
+      // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- IconAction gives it its label
+      render={<a href={contentUrl(item.id)} target="_blank" rel="noopener noreferrer" />}
+    >
+      <SquareArrowOutUpRight aria-hidden />
+    </IconAction>
   )
 }
 
@@ -628,18 +791,9 @@ function OpenMenu({
 }) {
   return (
     <DropdownMenu>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <DropdownMenuTrigger
-              render={<Button variant="ghost" size="icon-sm" aria-label={m.files_open_in()} />}
-            />
-          }
-        >
-          <SquareArrowOutUpRight aria-hidden />
-        </TooltipTrigger>
-        <TooltipContent>{m.files_open_in()}</TooltipContent>
-      </Tooltip>
+      <IconAction label={m.files_open_in()} render={<DropdownMenuTrigger />}>
+        <SquareArrowOutUpRight aria-hidden />
+      </IconAction>
       <DropdownMenuContent align="end">
         {inBrowser ? (
           <DropdownMenuItem

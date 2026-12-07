@@ -2,12 +2,12 @@ import { type DocumentPage, filesDocumentRead } from '@semestra/api-client'
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { CircleAlert } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Skeleton } from '@/ui/skeleton'
-import { showRanges, textRanges } from '../highlight'
+import { revealRange, showRanges, textRanges } from '../highlight'
 import type { PageTarget } from '../page-target'
 import { PREVIEW_SCROLL, usePreviewFocus } from '../preview-focus'
 import { Markdown } from './Markdown'
@@ -19,6 +19,7 @@ const HIGHLIGHT = 'files-preview-search'
 // Height of a page that has not been read yet (and so not measured), and the space around pages.
 const ESTIMATE = 360
 const GAP = 24
+// Room for the controls floating over the top of the file.
 const PADDING_START = 24
 // Room for the floating page bar under the last page.
 const PADDING_END = 96
@@ -59,6 +60,7 @@ export function DocumentText({
   terms,
   onNavigate,
   onPageChange,
+  tools,
 }: {
   itemId: string
   target?: PageTarget
@@ -66,6 +68,8 @@ export function DocumentText({
   /** The page bar asks for a page; it comes back as `target`. */
   onNavigate: (page: number) => void
   onPageChange?: (page: number) => void
+  /** More controls at the end of the page bar. */
+  tools?: ReactNode
 }) {
   // The run the document opens on: it tells the page count, the rest is read as it is reached.
   const [first] = useState(() => chunkOf(target?.page ?? 1))
@@ -80,6 +84,7 @@ export function DocumentText({
           terms={terms}
           onNavigate={onNavigate}
           onPageChange={onPageChange}
+          tools={tools}
         />
       )}
     </AsyncBoundary>
@@ -93,6 +98,7 @@ function TextPages({
   terms,
   onNavigate,
   onPageChange,
+  tools,
 }: {
   itemId: string
   pageCount: number
@@ -100,6 +106,8 @@ function TextPages({
   terms: readonly string[]
   onNavigate: (page: number) => void
   onPageChange?: (page: number) => void
+  /** More controls at the end of the page bar. */
+  tools?: ReactNode
 }) {
   const scroller = useRef<HTMLElement>(null)
   usePreviewFocus(scroller)
@@ -191,14 +199,19 @@ function TextPages({
                   state={read?.isError ? 'failed' : read?.isSuccess ? 'read' : 'reading'}
                   onRetry={() => void read?.refetch()}
                   terms={terms}
+                  reveal={
+                    target?.page === item.index + 1 && target.match !== undefined ? target : null
+                  }
                 />
               </div>
             )
           })}
         </div>
       </section>
-      {pageCount > 1 ? (
-        <PageControls page={current + 1} total={pageCount} onPage={onNavigate} />
+      {pageCount > 1 || tools ? (
+        <PageControls page={current + 1} total={pageCount} onPage={onNavigate}>
+          {tools}
+        </PageControls>
       ) : null}
     </>
   )
@@ -211,12 +224,15 @@ function TextPage({
   state,
   onRetry,
   terms,
+  reveal,
 }: {
   number: number
   page?: DocumentPage
   state: 'reading' | 'read' | 'failed'
   onRetry: () => void
   terms: readonly string[]
+  /** A request to go to one of the matches on this page. */
+  reveal: PageTarget | null
 }) {
   const section = useRef<HTMLElement>(null)
   // Search terms are marked with the CSS Custom Highlight API (`::highlight(files-preview-search)`
@@ -224,8 +240,10 @@ function TextPage({
   useEffect(() => {
     const element = section.current
     if (!element || !page) return
-    return showRanges(HIGHLIGHT, textRanges(element, terms))
-  }, [terms, page])
+    const ranges = textRanges(element, terms)
+    if (reveal?.match !== undefined) revealRange(reveal, ranges, reveal.match)
+    return showRanges(HIGHLIGHT, ranges)
+  }, [terms, page, reveal])
 
   return (
     <section

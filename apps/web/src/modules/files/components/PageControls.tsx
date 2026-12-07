@@ -1,9 +1,11 @@
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { m } from '@/paraglide/messages'
-import { Separator } from '@/ui/separator'
+import { ButtonGroup, ButtonGroupText } from '@/ui/button-group'
+import { Input } from '@/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { IconAction } from '@/components/IconAction'
+import { FLOATING_GROUP } from '../preview-ui'
 
 /** Zoom steps of the PDF viewer's buttons, as a share of the width that fits the window. */
 export const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const
@@ -33,6 +35,7 @@ export function PageControls({
   onPage,
   zoom,
   onZoom,
+  children,
 }: {
   page: number
   /** 0 while the page count is not known yet. */
@@ -40,6 +43,8 @@ export function PageControls({
   onPage: (page: number) => void
   zoom?: number
   onZoom?: (zoom: number) => void
+  /** More controls at the end (the original / text switch). */
+  children?: ReactNode
 }) {
   // What the page box shows while it is being edited; otherwise it follows the page.
   const [draft, setDraft] = useState<string | null>(null)
@@ -52,57 +57,56 @@ export function PageControls({
   }
   const smaller = zoom === undefined ? undefined : zoomStep(zoom, -1)
   const larger = zoom === undefined ? undefined : zoomStep(zoom, 1)
+  const submitPage = () => {
+    const n = Number(draft)
+    if (draft !== null && Number.isInteger(n) && total > 0) onPage(Math.min(Math.max(n, 1), total))
+    setDraft(null)
+  }
   return (
-    <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full bg-popover p-1 shadow-lg ring-1 ring-foreground/10 animate-in duration-200 fade-in-0 slide-in-from-bottom-2">
-      <IconAction
-        className="rounded-full"
-        label={m.files_preview_previous_page()}
-        disabled={page <= 1}
-        onClick={() => onPage(page - 1)}
-      >
-        <ChevronLeft aria-hidden />
-      </IconAction>
-      <form
-        className="flex items-center gap-1"
-        onSubmit={(event) => {
-          event.preventDefault()
-          const n = Number(draft)
-          if (Number.isInteger(n) && total > 0) onPage(Math.min(Math.max(n, 1), total))
-          setDraft(null)
-        }}
-      >
-        <input
+    <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 animate-in duration-200 fade-in-0 slide-in-from-bottom-2">
+      <ButtonGroup className={FLOATING_GROUP}>
+        <IconAction
+          variant="outline"
+          size="icon"
+          label={m.files_preview_previous_page()}
+          disabled={page <= 1}
+          onClick={() => onPage(page - 1)}
+        >
+          <ChevronLeft aria-hidden />
+        </IconAction>
+        <Input
           aria-label={m.files_preview_page()}
           inputMode="numeric"
-          className="h-7 w-10 rounded-md bg-muted text-center text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          className="w-12 shrink-0 bg-background text-center tabular-nums dark:bg-background"
           value={draft ?? String(page)}
           onFocus={(event) => {
             setDraft(event.target.value)
             event.target.select()
           }}
           onChange={(event) => setDraft(event.target.value)}
-          onBlur={() => setDraft(null)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') submitPage()
+          }}
+          onBlur={submitPage}
         />
-        <span className="pr-1 text-sm text-muted-foreground tabular-nums">
+        <ButtonGroupText className="bg-background font-normal text-muted-foreground tabular-nums">
           {m.files_preview_page_of({ total: total || '…' })}
-        </span>
-      </form>
-      <IconAction
-        className="rounded-full"
-        label={m.files_preview_next_page()}
-        disabled={total === 0 || page >= total}
-        onClick={() => onPage(page + 1)}
-      >
-        <ChevronRight aria-hidden />
-      </IconAction>
+        </ButtonGroupText>
+        <IconAction
+          variant="outline"
+          size="icon"
+          label={m.files_preview_next_page()}
+          disabled={total === 0 || page >= total}
+          onClick={() => onPage(page + 1)}
+        >
+          <ChevronRight aria-hidden />
+        </IconAction>
+      </ButtonGroup>
       {zoom !== undefined && onZoom ? (
-        <>
-          <Separator
-            orientation="vertical"
-            className="mx-1 data-vertical:h-5 data-vertical:self-center"
-          />
+        <ButtonGroup className={FLOATING_GROUP}>
           <IconAction
-            className="rounded-full"
+            variant="outline"
+            size="icon"
             label={m.files_preview_zoom_out()}
             disabled={smaller === undefined}
             onClick={() => onZoom(smaller ?? zoom)}
@@ -110,41 +114,39 @@ export function PageControls({
             <Minus aria-hidden />
           </IconAction>
           <Tooltip>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault()
-                applyZoom()
-              }}
-            >
-              <TooltipTrigger
-                render={
-                  <input
-                    aria-label={m.files_preview_zoom()}
-                    inputMode="numeric"
-                    className="h-7 w-14 rounded-md bg-transparent text-center text-sm text-muted-foreground tabular-nums outline-none hover:bg-muted hover:text-foreground focus:bg-muted focus:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
-                    value={zoomDraft ?? `${Math.round(zoom * 100)}%`}
-                    onFocus={(event) => {
-                      setZoomDraft(event.target.value)
-                      event.target.select()
-                    }}
-                    onChange={(event) => setZoomDraft(event.target.value)}
-                    onBlur={applyZoom}
-                  />
-                }
-              />
-            </form>
+            <TooltipTrigger
+              render={
+                <Input
+                  aria-label={m.files_preview_zoom()}
+                  inputMode="numeric"
+                  className="w-16 shrink-0 bg-background text-center tabular-nums dark:bg-background"
+                  value={zoomDraft ?? `${Math.round(zoom * 100)}%`}
+                  onFocus={(event) => {
+                    setZoomDraft(event.target.value)
+                    event.target.select()
+                  }}
+                  onChange={(event) => setZoomDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') applyZoom()
+                  }}
+                  onBlur={applyZoom}
+                />
+              }
+            />
             <TooltipContent>{m.files_preview_zoom_hint()}</TooltipContent>
           </Tooltip>
           <IconAction
-            className="rounded-full"
+            variant="outline"
+            size="icon"
             label={m.files_preview_zoom_in()}
             disabled={larger === undefined}
             onClick={() => onZoom(larger ?? zoom)}
           >
             <Plus aria-hidden />
           </IconAction>
-        </>
+        </ButtonGroup>
       ) : null}
+      {children}
     </div>
   )
 }

@@ -83,6 +83,27 @@ export function showRanges(name: string, ranges: readonly Range[]): () => void {
   }
 }
 
+// The requests already carried out: a page drawn again (a zoom) must not pull the view back.
+const revealed = new WeakSet<object>()
+
+/**
+ * Brings marked match `index` of `ranges` (the last one, when there are fewer) into the middle of
+ * the scrolling view it is in (`[data-preview-scroll]`), once per `request`. On the next frame,
+ * after the viewer has scrolled to the page itself.
+ */
+export function revealRange(request: object, ranges: readonly Range[], index: number) {
+  const range = ranges[Math.min(index, ranges.length - 1)]
+  if (!range || revealed.has(request)) return
+  revealed.add(request)
+  requestAnimationFrame(() => {
+    const view = range.startContainer.parentElement?.closest('[data-preview-scroll]')
+    if (!view) return
+    const box = range.getBoundingClientRect()
+    const frame = view.getBoundingClientRect()
+    view.scrollTop += box.top + box.height / 2 - (frame.top + frame.height / 2)
+  })
+}
+
 export type SnippetPart = { text: string; marked: boolean }
 
 /** A search snippet (plain text with `<mark>` around matches) split for rendering as text. */

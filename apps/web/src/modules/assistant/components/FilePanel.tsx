@@ -53,12 +53,15 @@ export default function FilePanel({
   item,
   programId,
   focusInput,
+  question,
   onClose,
 }: {
   item: ItemOut
   programId: string
   /** The user opened the panel just now: the caret goes to its input. */
   focusInput: boolean
+  /** Asked from the preview's find field: sent in this conversation. */
+  question?: { text: string; key: number } | null
   onClose: () => void
 }) {
   const [stored, setStored, loaded] = useUiPref<string | null>('assistant.file_session', null, {
@@ -112,6 +115,7 @@ export default function FilePanel({
           starters={starters(file)}
           onCreated={setStored}
           focusInput={focusInput}
+          question={question}
         />
       )}
     </section>

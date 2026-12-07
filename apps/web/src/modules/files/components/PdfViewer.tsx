@@ -1,8 +1,9 @@
 import 'react-pdf/dist/Page/TextLayer.css'
 import 'react-pdf/dist/Page/AnnotationLayer.css'
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Document, Page, pdfjs } from 'react-pdf'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { CircleAlert, RotateCw } from 'lucide-react'
 import { useExternalLink } from '@/components/ExternalLink'
 import { useHotkey } from '@/app/hotkeys'
@@ -12,7 +13,7 @@ import { m } from '@/paraglide/messages'
 import { Alert, AlertAction, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { Progress } from '@/ui/progress'
-import { showRanges, textRanges } from '../highlight'
+import { revealRange, showRanges, textRanges } from '../highlight'
 import type { PageTarget } from '../page-target'
 import { PREVIEW_SCROLL, usePreviewFocus } from '../preview-focus'
 import { clampZoom, PageControls, zoomStep } from './PageControls'
@@ -35,8 +36,13 @@ const OPTIONS = {
   isEvalSupported: false,
 }
 
+/** A read document and each page's height / width. */
+export type PdfPages = { doc: PDFDocumentProxy; shapes: readonly number[] }
+
 const MAX_WIDTH = 960
 const PADDING = 16
+// Room for the controls floating over the top of the file.
+const PADDING_TOP = 16
 const GAP = 16
 // Room for the floating page bar under the last page.
 const PADDING_END = PADDING + 64
@@ -118,6 +124,8 @@ export function PdfViewer({
   onPageChange,
   onFail,
   onRetry,
+  onPages,
+  tools,
 }: {
   url: string
   target?: PageTarget
@@ -127,6 +135,10 @@ export function PdfViewer({
   onFail?: () => void
   /** Read the file again after it failed. */
   onRetry?: () => void
+  /** The document and its pages' shapes (height / width), for thumbnails beside it. */
+  onPages?: (pages: PdfPages | null) => void
+  /** More controls at the end of the page bar. */
+  tools?: ReactNode
 }) {
   // Each page's height / width.
   const [shapes, setShapes] = useState<readonly number[]>([])
@@ -136,6 +148,13 @@ export function PdfViewer({
   // How much of the file has arrived, while it loads.
   const [progress, setProgress] = useState<number | null>(null)
   const scroller = useRef<HTMLElement>(null)
+  // The document, once read: thumbnails beside the viewer draw from it.
+  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
+  useEffect(() => {
+    if (!doc || shapes.length === 0) return
+    onPages?.({ doc, shapes })
+    return () => onPages?.(null)
+  }, [onPages, doc, shapes])
   const link = useExternalLink()
   usePreviewFocus(scroller)
   const fit = Math.min(Math.max((width ?? 0) - 2 * PADDING, 240), MAX_WIDTH)
@@ -149,7 +168,7 @@ export function PdfViewer({
   const heightOf = (index: number) => Math.round(pageWidth * (shapes[index] ?? DEFAULT_RATIO))
   // Where each page starts in the scroll.
   const starts: number[] = []
-  let totalSize = PADDING
+  let totalSize = PADDING_TOP
   for (let index = 0; index < pageCount; index++) {
     starts.push(totalSize)
     totalSize += heightOf(index) + GAP
@@ -271,10 +290,10 @@ export function PdfViewer({
     getScrollElement: () => scroller.current,
     estimateSize: (index) => heightOf(index) + GAP,
     overscan: 2,
-    paddingStart: PADDING,
+    paddingStart: PADDING_TOP,
     paddingEnd: PADDING_END,
     // A page opened from the contents or a search hit keeps a gap above it, as when scrolled to.
-    scrollPaddingStart: PADDING,
+    scrollPaddingStart: PADDING_TOP,
     // A scroller with no height yet (or no layout at all, as in tests) counts as the window's.
     observeElementRect: (instance, onChange) =>
       observeElementRect(instance, (rect) => {
@@ -370,6 +389,7 @@ export function PdfViewer({
           externalLinkRel="noopener noreferrer"
           suspense={false}
           onLoadSuccess={(pdf) => {
+            setDoc(pdf)
             // Lay every page out in the first page's shape at once, so the document shows (and
             // opens on a later page) without reading the rest; their own shapes follow in the
             // background, and the reader keeps their place when they arrive. A page that can't be
@@ -448,6 +468,9 @@ export function PdfViewer({
                     width={pageWidth}
                     height={heightOf(item.index)}
                     terms={terms}
+                    reveal={
+                      target?.page === item.index + 1 && target.match !== undefined ? target : null
+                    }
                   />
                 </div>
               ))}
@@ -462,7 +485,9 @@ export function PdfViewer({
           onPage={show}
           zoom={zoom}
           onZoom={(next) => zoomTo(next, undefined, undefined, next === 1)}
-        />
+        >
+          {tools}
+        </PageControls>
       ) : null}
       {link.dialog}
     </>
@@ -482,11 +507,14 @@ function PdfPage({
   width,
   height,
   terms,
+  reveal,
 }: {
   pageNumber: number
   width: number
   height: number
   terms: readonly string[]
+  /** A request to go to one of the matches on this page. */
+  reveal: PageTarget | null
 }) {
   const page = useRef<HTMLDivElement | null>(null)
   // The width to draw at: the page's, once it has settled.
@@ -506,9 +534,11 @@ function PdfPage({
   useEffect(() => {
     const layer = page.current?.querySelector('[data-shown] .textLayer')
     if (!layer || texts === 0) return
-    return showRanges(HIGHLIGHT, textRanges(layer, terms, { joined: true }))
+    const ranges = textRanges(layer, terms, { joined: true })
+    if (reveal?.match !== undefined) revealRange(reveal, ranges, reveal.match)
+    return showRanges(HIGHLIGHT, ranges)
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a sharper drawing on show brings its own text layer
-  }, [terms, texts, drawn])
+  }, [terms, texts, drawn, reveal])
   return (
     <div
       ref={page}

@@ -12,7 +12,6 @@ import { PdfLoading } from '@/modules/files/components/PdfLoading'
 import { Markdown } from '@/modules/files/components/Markdown'
 import { m } from '@/paraglide/messages'
 import { PreviewShell } from '@/modules/files/components/PreviewShell'
-import { Button } from '@/ui/button'
 import { fileKindName } from '@/modules/files/kinds'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Skeleton } from '@/ui/skeleton'
@@ -211,10 +210,13 @@ export function FilePreviewDialog({
       actions={
         shown ? (
           <>
-            <Button variant="outline" size="sm" disabled={!meta.data || saving} onClick={save}>
+            <IconAction
+              label={m.canvas_tab_file_save_short()}
+              disabled={!meta.data || saving}
+              onClick={save}
+            >
               <FolderInput aria-hidden />
-              {m.canvas_tab_file_save_short()}
-            </Button>
+            </IconAction>
             <IconAction
               label={m.canvas_tab_file_download_short()}
               nativeButton={false}
