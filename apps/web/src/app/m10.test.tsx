@@ -84,7 +84,7 @@ test('a board edit that fails to save is rolled back', async () => {
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Edit layout' }))
+  await user.click(await screen.findByRole('button', { name: 'Edit cards' }))
   await user.click(screen.getByRole('region', { name: 'Storage' }))
   await user.click(screen.getByRole('button', { name: 'Remove' }))
   await user.click(
@@ -120,7 +120,7 @@ test('a single-instance card removed while editing comes back when added again',
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Edit layout' }))
+  await user.click(await screen.findByRole('button', { name: 'Edit cards' }))
   await user.click(screen.getByRole('region', { name: 'Storage' }))
   await user.click(screen.getByRole('button', { name: 'Remove' }))
   await user.click(
@@ -155,7 +155,7 @@ test('a single-instance card already on the board cannot be added again', async 
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Edit layout' }))
+  await user.click(await screen.findByRole('button', { name: 'Edit cards' }))
   await user.click(screen.getByRole('button', { name: 'Add card' }))
   await user.click(await screen.findByRole('button', { name: /^Storage/ }))
   expect(screen.getByRole('button', { name: 'Already on this page' })).toBeDisabled()
@@ -190,7 +190,7 @@ test('a card is added at the size chosen in "Add card"', async () => {
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
-  await user.click((await screen.findAllByRole('button', { name: 'Edit layout' }))[0]!)
+  await user.click((await screen.findAllByRole('button', { name: 'Edit cards' }))[0]!)
   await user.click(screen.getByRole('button', { name: 'Add card' }))
   await user.click(await screen.findByRole('button', { name: 'Storage' }))
   // Shown at its default size (M); switch to S before adding.
@@ -233,7 +233,7 @@ test('"Add card" draws the card live at every size, from one request', async () 
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
-  await user.click((await screen.findAllByRole('button', { name: 'Edit layout' }))[0]!)
+  await user.click((await screen.findAllByRole('button', { name: 'Edit cards' }))[0]!)
   await user.click(screen.getByRole('button', { name: 'Add card' }))
   await user.click(await screen.findByRole('button', { name: 'Storage' }))
   const dialog = screen.getByRole('dialog')
@@ -258,7 +258,7 @@ test('a selected card shows its toolbar; narrow boards cannot drag or resize by 
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Edit layout' }))
+  await user.click(await screen.findByRole('button', { name: 'Edit cards' }))
   // The content stays visible but cannot be used while editing.
   expect(screen.getByText('0 byte of 1 byte used')).toBeVisible()
   expect(screen.queryByRole('toolbar')).not.toBeInTheDocument()
@@ -291,7 +291,7 @@ test('a board cannot be edited before the installed plugins are known', async ()
       </InstalledPluginsProvider>
     </ModuleRegistry>,
   )
-  const buttons = await screen.findAllByRole('button', { name: 'Edit layout' })
+  const buttons = await screen.findAllByRole('button', { name: 'Edit cards' })
   for (const button of buttons) expect(button).toBeDisabled()
 })
 
@@ -312,14 +312,14 @@ test('a board cannot be edited while it is refetched', async () => {
       <CardGrid scope={scope} />
     </ModuleRegistry>,
   )
-  const edit = await screen.findByRole('button', { name: 'Edit layout' })
+  const edit = await screen.findByRole('button', { name: 'Edit cards' })
   expect(edit).toBeEnabled()
   // A reinstalled plugin invalidates the board; its cards are missing until the refetch ends.
   act(() => void queryClient.invalidateQueries())
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit layout' })).toBeDisabled())
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit cards' })).toBeDisabled())
 })
 
-test('with a page header, "Edit layout" is an icon button there and the edit controls take the place of its buttons and subtitle', async () => {
+test('with a page header, "Edit cards" is an icon button there and the edit controls take the place of its buttons and subtitle', async () => {
   server.use(
     http.get(`${API}/storage/usage`, () =>
       HttpResponse.json({ used_bytes: 0, quota_bytes: 1, by_module: {} }),
@@ -335,14 +335,14 @@ test('with a page header, "Edit layout" is an icon button there and the edit con
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
-  const edit = await screen.findByRole('button', { name: 'Edit layout' })
-  expect(screen.getAllByRole('button', { name: 'Edit layout' })).toHaveLength(1)
+  const edit = await screen.findByRole('button', { name: 'Edit cards' })
+  expect(screen.getAllByRole('button', { name: 'Edit cards' })).toHaveLength(1)
   expect(screen.getByText('Sep 2 – Dec 4')).toBeInTheDocument()
   await waitFor(() => expect(edit).toBeEnabled())
   await user.click(edit)
   expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Add card' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Edit layout' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Edit cards' })).not.toBeInTheDocument()
   expect(screen.queryByText('Sep 2 – Dec 4')).not.toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 1, name: 'Fall 2026' })).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Done' }))
@@ -393,8 +393,7 @@ test('hiding a page from Manage pages saves it for the scope type', async () => 
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: 'Page options' }))
-  await user.click(await screen.findByRole('menuitem', { name: 'Manage pages' }))
+  await user.click(await screen.findByRole('button', { name: 'Manage pages' }))
   const dialog = await screen.findByRole('dialog', { name: 'Manage pages' })
   await user.click(within(dialog).getByRole('switch', { name: 'Show Background tasks' }))
   await waitFor(() => expect(saved).toEqual({ order: ['template'], hidden: ['template'] }))
