@@ -44,6 +44,8 @@ const PADDING_END = PADDING + 64
 const DEFAULT_RATIO = 297 / 210
 // Stable, so a page's text renderer keeps its identity across scroll renders.
 const NO_TERMS: readonly string[] = []
+// How long after the last step a zoom counts as stopped (pages that fit then glide to the middle).
+const SETTLE_DELAY = 200
 // How long a page's size must stay the same before it is drawn sharp at that size.
 const REDRAW_DELAY = 150
 // `::highlight(files-pdf-search)` in theme.css.
@@ -102,8 +104,8 @@ function spotAt(layout: Layout, element: HTMLElement, x: number, y: number): Spo
  *
  * Zooming (Ctrl/⌘ + the wheel, a trackpad pinch, the buttons, Ctrl/⌘ + plus/minus/0) changes the
  * layout at once and keeps the point under the pointer (the middle of the view for the buttons and
- * keys) where it is, wherever that leaves the pages (as in Figma): they go back to the middle
- * only at 100%, the width that fits. A new width (a panel opening beside the file) keeps the reader on
+ * keys) where it is while the zoom goes on; once it stops, pages no wider than the view glide back
+ * to the middle and wider ones stay where they are (as in Preview). A new width (a panel opening beside the file) keeps the reader on
  * the same spot of the same page. A page is not redrawn at every step: it shows its last drawing
  * scaled to the new size until a sharp one, drawn once the size has settled, takes its place
  * (`PdfPage`). The page bar floats at the bottom; `target` scrolls to a page, `onPageChange`
@@ -139,7 +141,8 @@ export function PdfViewer({
   const fit = Math.min(Math.max((width ?? 0) - 2 * PADDING, 240), MAX_WIDTH)
   const pageWidth = Math.round(fit * zoom)
   // Where a zoom put the pages: how far from the content's left edge, and how wide the content
-  // must be for the view to scroll to where the zoom left it. None: centred (and fitted at 100%).
+  // must be for the view to scroll to where the zoom left it. None: centred, where pages that fit
+  // the view go back to once the zoom stops (`settle`).
   const [place, setPlace] = useState<{ left: number; minWidth: number } | null>(null)
   const left = place?.left ?? Math.max(PADDING, ((width ?? 0) - pageWidth) / 2)
   const contentWidth = Math.max(left + pageWidth + PADDING, place?.minWidth ?? 0, width ?? 0)
@@ -192,15 +195,30 @@ export function PdfViewer({
       setPlace({ left: pagesLeft, minWidth: pagesLeft - at + element.clientWidth })
     }
     setZoom(to)
+    window.clearTimeout(settling.current)
+    settling.current = window.setTimeout(() => zoomer.current.settle(), SETTLE_DELAY)
   }
+  // Once a zoom has stopped, pages no wider than the view glide back to the middle, as in
+  // Preview; wider ones stay where the zoom left them. The pages are laid out in the middle at
+  // once and then animated from where they were (`slide`), so the scroll never jumps.
+  const settling = useRef<number>(undefined)
+  const slide = useRef<number | null>(null)
+  const settle = () => {
+    const element = scroller.current
+    if (!element || !place || pageWidth + 2 * PADDING > element.clientWidth) return
+    const centred = Math.max(PADDING, (element.clientWidth - pageWidth) / 2)
+    slide.current = left - element.scrollLeft - centred
+    setPlace(null)
+  }
+  useEffect(() => () => window.clearTimeout(settling.current), [])
   const zoomBy = (factor: number, x?: number, y?: number) =>
     zoomTo((pending.current?.zoom ?? latest.current.zoom) * factor, x, y)
 
   // Ctrl/⌘ + the wheel (Chrome, Firefox and Edge send a trackpad pinch the same way) and Safari's
   // pinch (its own gesture events) zoom around the pointer.
-  const zoomer = useRef({ zoomBy, zoomTo })
+  const zoomer = useRef({ zoomBy, zoomTo, settle })
   useLayoutEffect(() => {
-    zoomer.current = { zoomBy, zoomTo }
+    zoomer.current = { zoomBy, zoomTo, settle }
   })
   useEffect(() => {
     const element = scroller.current
@@ -279,6 +297,17 @@ export function PdfViewer({
   // A new size (zoom, a panel opening beside the file) or the pages' shapes move every page; the
   // spot that should stay (under the pointer for a zoom, at the top of the view otherwise) is put
   // back where it was. Before paint, so nothing jumps.
+  const content = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const dx = slide.current
+    slide.current = null
+    if (!dx || !content.current) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    content.current.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], {
+      duration: 250,
+      easing: 'cubic-bezier(0.2, 0, 0, 1)',
+    })
+  }, [place])
   useLayoutEffect(() => {
     virtualizer.measure()
     const element = scroller.current
@@ -394,6 +423,7 @@ export function PdfViewer({
             <PdfLoading />
           ) : (
             <div
+              ref={content}
               className="relative shrink-0"
               style={{
                 height: totalSize,
