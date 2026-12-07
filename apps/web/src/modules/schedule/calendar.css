@@ -45,3 +45,21 @@
 .semestra-calendar > * {
   font-size: inherit;
 }
+
+/*
+ * FullCalendar sets `user-select: none` inline on <body> on every pointerdown on an event or a day,
+ * and clears it on pointerup, so text isn't selected while dragging. user-select is inherited, so
+ * each change restyles every element in the document: two full style recalculations per click,
+ * about 250 ms each in month view at 4x CPU slowdown. Giving body's children their own value
+ * stops the change at them. Selection is still blocked during a drag: FullCalendar also cancels
+ * `selectstart` on body, and that doesn't depend on this property.
+ *
+ * Only while a calendar is on the page (`data-fullcalendar`, set by `markFullCalendar`): this file
+ * stays loaded after the calendar page is left, and the rest of the app shouldn't behave
+ * differently depending on whether the calendar was opened before. `body:has(.semestra-calendar)`
+ * would say the same without the attribute but measured nearly as slow as no rule at all.
+ */
+[data-fullcalendar] > body > * {
+  -webkit-user-select: auto;
+  user-select: auto;
+}
