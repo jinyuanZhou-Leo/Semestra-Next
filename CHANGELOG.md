@@ -3,6 +3,23 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.14.0 (2026-12-07)
+
+### Improved
+
+- **Canvas:** Course material settings are now set per program.
+- **Settings:** Settings are easier to find: one sidebar lists your account, AI, your program, terms and courses, and search finds any setting.
+
+### Fixed
+
+- **General:** Faster response across the app.
+- **Sem:** "Cache duration" moved to the Anthropic provider's settings.
+- **Terms & courses:** Clearer page header buttons on term and course pages.
+- **Terms & courses:** Pages in the sidebar are managed from a direct button, like on course pages.
+- **Grades:** Improved how the grading scale is shown and edited.
+- **Calendar:** Faster response when clicking in the calendar.
+- **Calendar:** Calendar display settings now apply to all your programs.
+
 ## 2.13.0 (2026-12-06)
 
 ### New
