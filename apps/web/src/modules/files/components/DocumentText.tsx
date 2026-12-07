@@ -9,6 +9,7 @@ import { Button } from '@/ui/button'
 import { Skeleton } from '@/ui/skeleton'
 import { showRanges, textRanges } from '../highlight'
 import type { PageTarget } from '../page-target'
+import { PREVIEW_SCROLL, usePreviewFocus } from '../preview-focus'
 import { Markdown } from './Markdown'
 import { PageControls } from './PageControls'
 
@@ -100,7 +101,8 @@ function TextPages({
   onNavigate: (page: number) => void
   onPageChange?: (page: number) => void
 }) {
-  const scroller = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLElement>(null)
+  usePreviewFocus(scroller)
   // The React Compiler leaves this component uncompiled: the virtualizer is one mutable object
   // that re-renders it on scroll, and cached reads from it would go stale.
   // oxlint-disable-next-line react/incompatible-library -- see above
@@ -159,7 +161,15 @@ function TextPages({
 
   return (
     <>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+      {/* A scrolling region the keyboard can reach (and scroll) is focusable. */}
+      <section
+        ref={scroller}
+        aria-label={m.files_preview_content()}
+        {...{ [PREVIEW_SCROLL]: '' }}
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- see above
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-auto outline-none"
+      >
         <div
           className="relative mx-auto w-full max-w-3xl px-6"
           style={{ height: virtualizer.getTotalSize() }}
@@ -186,7 +196,7 @@ function TextPages({
             )
           })}
         </div>
-      </div>
+      </section>
       {pageCount > 1 ? (
         <PageControls page={current + 1} total={pageCount} onPage={onNavigate} />
       ) : null}

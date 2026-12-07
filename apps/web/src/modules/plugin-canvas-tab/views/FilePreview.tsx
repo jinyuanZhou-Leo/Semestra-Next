@@ -215,17 +215,16 @@ export function FilePreviewDialog({
               <FolderInput aria-hidden />
               {m.canvas_tab_file_save_short()}
             </Button>
-            <Button
-              size="sm"
+            <IconAction
+              label={m.canvas_tab_file_download_short()}
               nativeButton={false}
               render={
-                // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the children label it
+                // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- IconAction gives it its label
                 <a href={fileContentUrl(courseId, shown, true)} download={name || undefined} />
               }
             >
               <Download aria-hidden />
-              {m.canvas_tab_file_download_short()}
-            </Button>
+            </IconAction>
           </>
         ) : null
       }

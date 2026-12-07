@@ -1,16 +1,18 @@
 import { PanelLeft, X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/ui/dialog'
 import { Separator } from '@/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
+import { passFocusToFile, PREVIEW_BODY } from '../preview-focus'
 
 /**
  * The frame every file preview shares (course files, Canvas files), M07 §6.1: a large dialog
- * whose top bar has the name and "PDF document · 2.4 MB", then the file's actions (open, download;
- * the last one primary), then the tools for reading it (view switch, search), then close. Below:
+ * whose top bar has the contents button, the name and "PDF document · 2.4 MB", then the file's
+ * actions (open elsewhere, download: icons, as reading is the point here), the tools for reading
+ * it (view switch, search), the buttons of the panels on the right, and close. Below:
  * an optional contents panel on the left, the file, and an optional panel on the right (search
  * results, or a panel another module adds, such as Sem).
  */
@@ -22,6 +24,7 @@ export function PreviewShell({
   meta,
   actions,
   tools,
+  panels,
   sidebar,
   sidebarOpen = false,
   onSidebarOpenChange,
@@ -39,6 +42,9 @@ export function PreviewShell({
   actions?: ReactNode
   /** How to read it: the view switch and the search box, next to each other. */
   tools?: ReactNode
+  /** Buttons that open a panel on the right (Sem): at the right end, next to that panel, as the
+   * contents button sits at the left end next to the contents. */
+  panels?: ReactNode
   /** The left panel (contents); with it comes a button to show or hide it. */
   sidebar?: ReactNode
   sidebarOpen?: boolean
@@ -49,6 +55,8 @@ export function PreviewShell({
   asideClassName?: string
   children: ReactNode
 }) {
+  // The file takes the focus on opening (`usePreviewFocus`), not the first button in the bar.
+  const body = useRef<HTMLDivElement>(null)
   const sidebarLabel = sidebarOpen
     ? m.files_preview_hide_contents()
     : m.files_preview_show_contents()
@@ -56,6 +64,7 @@ export function PreviewShell({
     <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
       <DialogContent
         showCloseButton={false}
+        initialFocus={body}
         className="flex h-[calc(100dvh-3rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(96rem,calc(100vw-3rem))]"
       >
         <header className="flex h-16 shrink-0 items-center gap-2 border-b px-4">
@@ -92,6 +101,13 @@ export function PreviewShell({
             />
           ) : null}
           {tools}
+          {panels && (actions || tools) ? (
+            <Separator
+              orientation="vertical"
+              className="mx-1 data-vertical:h-5 data-vertical:self-center"
+            />
+          ) : null}
+          {panels}
           <DialogClose
             render={
               <Button
@@ -119,7 +135,15 @@ export function PreviewShell({
               <div className="flex h-full w-64 flex-col">{sidebar}</div>
             </aside>
           ) : null}
-          <div className="relative flex min-w-0 flex-1 flex-col bg-muted">{children}</div>
+          <div
+            ref={body}
+            tabIndex={-1}
+            {...{ [PREVIEW_BODY]: '' }}
+            onFocus={passFocusToFile}
+            className="relative flex min-w-0 flex-1 flex-col bg-muted outline-none"
+          >
+            {children}
+          </div>
           <aside
             inert={!aside}
             className={cn(

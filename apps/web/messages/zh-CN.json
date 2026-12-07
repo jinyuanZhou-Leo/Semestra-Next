@@ -2199,6 +2199,7 @@
   "files_pin": "置顶",
   "files_unpin": "取消置顶",
   "files_preview_loading": "正在加载文件",
+  "files_preview_content": "文件内容",
   "files_preview_failed": "无法显示这个文件。",
   "files_preview_page": "页码",
   "files_preview_page_of": "/ {total}",

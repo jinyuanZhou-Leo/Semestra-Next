@@ -14,6 +14,7 @@ import { Button } from '@/ui/button'
 import { Progress } from '@/ui/progress'
 import { showRanges, textRanges } from '../highlight'
 import type { PageTarget } from '../page-target'
+import { PREVIEW_SCROLL, usePreviewFocus } from '../preview-focus'
 import { clampZoom, PageControls, zoomStep } from './PageControls'
 import { PdfLoading } from './PdfLoading'
 
@@ -66,13 +67,14 @@ type Spot = {
 type Layout = {
   zoom: number
   pageWidth: number
-  contentWidth: number
+  /** Where the pages start across the content (they are all centred on the same line). */
+  left: number
   starts: readonly number[]
   heightOf: (index: number) => number
 }
 
 function spotAt(layout: Layout, element: HTMLElement, x: number, y: number): Spot | null {
-  const { starts, heightOf, pageWidth, contentWidth } = layout
+  const { starts, heightOf, pageWidth, left } = layout
   if (starts.length === 0) return null
   const top = element.scrollTop + y
   const index = Math.max(
@@ -82,7 +84,6 @@ function spotAt(layout: Layout, element: HTMLElement, x: number, y: number): Spo
   const into = top - (starts[index] ?? 0)
   const height = heightOf(index)
   const down = Math.min(Math.max(into / height, 0), 1)
-  const left = (contentWidth - pageWidth) / 2
   return {
     x,
     y,
@@ -101,8 +102,8 @@ function spotAt(layout: Layout, element: HTMLElement, x: number, y: number): Spo
  *
  * Zooming (Ctrl/⌘ + the wheel, a trackpad pinch, the buttons, Ctrl/⌘ + plus/minus/0) changes the
  * layout at once and keeps the point under the pointer (the middle of the view for the buttons and
- * keys) where it is, as Preview and Google Drive do: a page narrower than the view stays centred,
- * a wider one scrolls sideways. A new width (a panel opening beside the file) keeps the reader on
+ * keys) where it is, wherever that leaves the pages (as in Figma): they go back to the middle
+ * only at 100%, the width that fits. A new width (a panel opening beside the file) keeps the reader on
  * the same spot of the same page. A page is not redrawn at every step: it shows its last drawing
  * scaled to the new size until a sharp one, drawn once the size has settled, takes its place
  * (`PdfPage`). The page bar floats at the bottom; `target` scrolls to a page, `onPageChange`
@@ -132,11 +133,16 @@ export function PdfViewer({
   const [zoom, setZoom] = useState(1)
   // How much of the file has arrived, while it loads.
   const [progress, setProgress] = useState<number | null>(null)
-  const scroller = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLElement>(null)
   const link = useExternalLink()
+  usePreviewFocus(scroller)
   const fit = Math.min(Math.max((width ?? 0) - 2 * PADDING, 240), MAX_WIDTH)
   const pageWidth = Math.round(fit * zoom)
-  const contentWidth = Math.max(pageWidth + 2 * PADDING, width ?? 0)
+  // Where a zoom put the pages: how far from the content's left edge, and how wide the content
+  // must be for the view to scroll to where the zoom left it. None: centred (and fitted at 100%).
+  const [place, setPlace] = useState<{ left: number; minWidth: number } | null>(null)
+  const left = place?.left ?? Math.max(PADDING, ((width ?? 0) - pageWidth) / 2)
+  const contentWidth = Math.max(left + pageWidth + PADDING, place?.minWidth ?? 0, width ?? 0)
   const heightOf = (index: number) => Math.round(pageWidth * (shapes[index] ?? DEFAULT_RATIO))
   // Where each page starts in the scroll.
   const starts: number[] = []
@@ -147,17 +153,20 @@ export function PdfViewer({
   }
   totalSize += PADDING_END
 
-  const latest = useRef<Layout>({ zoom, pageWidth, contentWidth, starts, heightOf })
+  const latest = useRef<Layout>({ zoom, pageWidth, left, starts, heightOf })
   useLayoutEffect(() => {
-    latest.current = { zoom, pageWidth, contentWidth, starts, heightOf }
+    latest.current = { zoom, pageWidth, left, starts, heightOf }
   })
   // The spot at the top of the view, as of the last scroll: kept in place when the width changes.
   const anchor = useRef<Spot | null>(null)
   // The spot a zoom keeps under the pointer, and the zoom asked for, until the new layout is in.
   const pending = useRef<{ spot: Spot | null; zoom: number } | null>(null)
 
-  /** Zoom to `next`, keeping the point at (x, y) of the view (default: its middle) in place. */
-  const zoomTo = (next: number, x?: number, y?: number) => {
+  /**
+   * Zoom to `next`, keeping the point at (x, y) of the view (default: its middle) in place;
+   * `recentre` puts the pages back in the middle (fitting them to the width).
+   */
+  const zoomTo = (next: number, x?: number, y?: number, recentre = false) => {
     const element = scroller.current
     if (!element) return
     const to = clampZoom(next)
@@ -172,6 +181,15 @@ export function PdfViewer({
         y ?? element.clientHeight / 2,
       )
       pending.current = { spot, zoom: to }
+    }
+    const spot = pending.current.spot
+    if (recentre || !spot) setPlace(null)
+    else {
+      // Where the pages' left edge must be in the view for the spot to stay put: the pages move
+      // there, and what is left of the view's edge is scrolled past (below, once laid out).
+      const at = spot.x - spot.across * Math.round(fit * to)
+      const pagesLeft = Math.max(PADDING, at)
+      setPlace({ left: pagesLeft, minWidth: pagesLeft - at + element.clientWidth })
     }
     setZoom(to)
   }
@@ -225,7 +243,7 @@ export function PdfViewer({
   }
   useHotkey('mod+equal, mod+shift+equal', () => step(1), { allowInInputs: true })
   useHotkey('mod+minus', () => step(-1), { allowInInputs: true })
-  useHotkey('mod+0', () => zoomTo(1), { allowInInputs: true })
+  useHotkey('mod+0', () => zoomTo(1, undefined, undefined, true), { allowInInputs: true })
 
   // The React Compiler leaves this component uncompiled: the virtualizer is one mutable object
   // that re-renders it on scroll, and cached reads from it would go stale.
@@ -271,12 +289,9 @@ export function PdfViewer({
     const height = heightOf(spot.index)
     element.scrollTop =
       (starts[spot.index] ?? 0) + spot.down * height + spot.past - (zoomed ? spot.y : 0)
-    if (zoomed) {
-      const left = (contentWidth - pageWidth) / 2
-      element.scrollLeft = left + spot.across * pageWidth - spot.x
-    }
+    if (zoomed) element.scrollLeft = left + spot.across * pageWidth - spot.x
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `starts` and `heightOf` follow these
-  }, [virtualizer, pageWidth, contentWidth, shapes])
+  }, [virtualizer, pageWidth, left, shapes])
 
   // Go to the requested page (the one the preview opened on, a contents entry, a search hit)
   // once the pages are laid out.
@@ -294,10 +309,15 @@ export function PdfViewer({
     <>
       {/* Links in the document (pdf.js's link layer) open after the usual question about leaving
       for another site; links within the document are left to pdf.js. */}
-      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-      <div
+      {/* A scrolling region the keyboard can reach (and scroll) is focusable. */}
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
+      <section
         ref={scroller}
-        className="flex min-h-0 flex-1 flex-col overflow-auto"
+        aria-label={m.files_preview_content()}
+        {...{ [PREVIEW_SCROLL]: '' }}
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- see above
+        tabIndex={0}
+        className="flex min-h-0 flex-1 flex-col overflow-auto outline-none"
         onClick={(event) => {
           if (event.defaultPrevented || event.button !== 0) return
           const clicked = (event.target as Element).closest('a[href]')
@@ -385,9 +405,10 @@ export function PdfViewer({
                 <div
                   key={item.key}
                   data-index={item.index}
-                  className="absolute top-0 left-0 flex w-full justify-center"
+                  className="absolute top-0 left-0 flex w-full"
                   style={{
                     transform: `translateY(${item.start}px)`,
+                    paddingLeft: left,
                     height: item.size,
                     paddingBottom: GAP,
                   }}
@@ -403,14 +424,14 @@ export function PdfViewer({
             </div>
           )}
         </Document>
-      </div>
+      </section>
       {pageCount > 0 ? (
         <PageControls
           page={current + 1}
           total={pageCount}
           onPage={show}
           zoom={zoom}
-          onZoom={(next) => zoomTo(next)}
+          onZoom={(next) => zoomTo(next, undefined, undefined, next === 1)}
         />
       ) : null}
       {link.dialog}

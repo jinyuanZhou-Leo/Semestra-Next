@@ -621,6 +621,12 @@ const openPreview = async () => {
   return screen.findByRole('dialog')
 }
 
+test('an opened PDF takes the keyboard, so the arrow keys scroll it at once', async () => {
+  const dialog = await openPreview()
+  const file = await within(dialog).findByRole('region', { name: 'File content' })
+  await waitFor(() => expect(file).toHaveFocus())
+})
+
 test('the preview goes to a heading of the contents or a match of its search', async () => {
   const dialog = await openPreview()
   await userEvent.click(await within(dialog).findByRole('button', { name: /^Schedule/ }))

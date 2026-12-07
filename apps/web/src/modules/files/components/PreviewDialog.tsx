@@ -399,24 +399,14 @@ export function PreviewDialog({
               programId={programId ?? ''}
               inBrowser={opensInBrowser(kind)}
             />
-            {panels.map((p) => (
-              <PanelButton
-                key={p.id}
-                panel={p}
-                open={p === panel}
-                unavailable={data ? (p.unavailable?.(data) ?? null) : null}
-                onClick={() => togglePanel(p.id)}
-              />
-            ))}
-            <Button
-              size="sm"
+            <IconAction
+              label={m.files_download()}
               nativeButton={false}
-              // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the children label it
+              // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- IconAction gives it its label
               render={<a href={contentUrl(data.id, 'attachment')} download />}
             >
               <Download aria-hidden />
-              {m.files_download()}
-            </Button>
+            </IconAction>
           </>
         ) : null
       }
@@ -447,6 +437,19 @@ export function PreviewDialog({
             <SearchBox value={search} onChange={setSearch} enabled={props.open} />
           </>
         ) : null
+      }
+      panels={
+        data && data.kind === 'file' && panels.length > 0
+          ? panels.map((p) => (
+              <PanelButton
+                key={p.id}
+                panel={p}
+                open={p === panel}
+                unavailable={p.unavailable?.(data) ?? null}
+                onClick={() => togglePanel(p.id)}
+              />
+            ))
+          : null
       }
       sidebar={
         entries.length > 0 ? <PreviewOutline entries={entries} page={page} onOpen={go} /> : null

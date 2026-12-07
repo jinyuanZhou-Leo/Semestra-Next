@@ -2199,6 +2199,7 @@
   "files_pin": "Pin to top",
   "files_unpin": "Unpin",
   "files_preview_loading": "Loading file",
+  "files_preview_content": "File content",
   "files_preview_failed": "The file couldn't be shown.",
   "files_preview_page": "Page",
   "files_preview_page_of": "of {total}",
