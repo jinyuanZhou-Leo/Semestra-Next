@@ -663,7 +663,10 @@ test('Sem opens beside the file, takes a question from the find field, and is op
     http.get(`${API}/agent/skills`, () => HttpResponse.json({ items: [] })),
     http.post(`${API}/agent/*`, async ({ request }) => {
       asked.push(await request.text())
-      return HttpResponse.json({ error: { code: 'common.unavailable', params: {} } }, { status: 503 })
+      return HttpResponse.json(
+        { error: { code: 'common.unavailable', params: {} } },
+        { status: 503 },
+      )
     }),
     ...academicsHandlers(defaultWorld()),
   )
