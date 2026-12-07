@@ -632,17 +632,23 @@ test('the preview goes to a heading of the contents or a match of its search', a
   await userEvent.click(await within(dialog).findByRole('button', { name: /^Schedule/ }))
   expect(await within(dialog).findByText('PDF page 5')).toBeInTheDocument()
 
-  await userEvent.type(
-    within(dialog).getByRole('searchbox', { name: 'Search this file' }),
-    'midterm',
-  )
-  const hit = await within(dialog).findByRole('button', { name: /^Grading\s*p\. 3/ })
+  const find = within(dialog).getByRole('combobox', { name: 'Find in file, or ask Sem' })
+  await userEvent.type(find, 'midterm')
+  const hit = await screen.findByRole('option', { name: /^Grading\s*p\. 3/ })
   expect(searches.at(-1)).toMatchObject({ query: 'midterm', item_ids: ['i1'] })
   await userEvent.click(hit)
   expect(await within(dialog).findByText('PDF page 3')).toBeInTheDocument()
+
+  // Enter steps to the next match (here the only one, so it stays) and says which it is.
+  await userEvent.type(find, '{Enter}')
+  expect(await within(dialog).findByText('1 / 1')).toBeInTheDocument()
+  // Esc with the list closed clears the field.
+  await userEvent.keyboard('{Escape}')
+  expect(find).toHaveValue('')
 })
 
-test('Sem opens beside the file, gives way to search results, and is open for the next file', async () => {
+test('Sem opens beside the file, takes a question from the find field, and is open for the next file', async () => {
+  const asked: string[] = []
   server.use(
     http.get(`${API}/ai/status`, () =>
       HttpResponse.json({
@@ -651,6 +657,10 @@ test('Sem opens beside the file, gives way to search results, and is open for th
     ),
     http.get(`${API}/agent/suggestions`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/agent/skills`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/agent/*`, async ({ request }) => {
+      asked.push(await request.text())
+      return HttpResponse.json({ error: { code: 'common.unavailable', params: {} } }, { status: 503 })
+    }),
     ...academicsHandlers(defaultWorld()),
   )
   // A document read as text (the PDF stand-in of these tests redraws without end).
@@ -665,15 +675,13 @@ test('Sem opens beside the file, gives way to search results, and is open for th
   const first = await within(sem).findByRole('textbox', { name: 'Message' })
   await waitFor(() => expect(first).toHaveFocus())
 
-  // Search results take the right side while there is a search; Sem stays, only hidden.
-  const search = within(dialog).getByRole('searchbox', { name: 'Search this file' })
-  await userEvent.type(search, 'midterm')
-  expect(await within(dialog).findByRole('button', { name: /^Grading\s*p\. 3/ })).toBeVisible()
-  expect(sem).not.toBeVisible()
-  await userEvent.clear(search)
-  await waitFor(() => expect(sem).toBeVisible())
+  // Ctrl/⌘+Enter in the find field asks Sem instead of finding.
+  const find = within(dialog).getByRole('combobox', { name: 'Find in file, or ask Sem' })
+  await userEvent.type(find, 'what is graded?')
+  await userEvent.keyboard('{Control>}{Enter}{/Control}')
+  await waitFor(() => expect(asked.join()).toContain('what is graded?'))
 
-  // Like the contents, it is open the next time a file is previewed.
+  // Like the sidebar, it is open the next time a file is previewed.
   await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   await userEvent.click(screen.getByRole('button', { name: /syllabus\.docx/ }))
