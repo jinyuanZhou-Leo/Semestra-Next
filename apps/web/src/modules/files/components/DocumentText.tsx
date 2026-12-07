@@ -217,11 +217,12 @@ function TextPage({
   /** A request to go to one of the matches on this page. */
   reveal: PageTarget | null
 }) {
-  const section = useRef<HTMLElement>(null)
+  const text = useRef<HTMLDivElement>(null)
   // Search terms are marked with the CSS Custom Highlight API (`::highlight(files-preview-search)`
-  // in theme.css), so the rendered Markdown is left as it is; a page marks only its own text.
+  // in theme.css), so the rendered Markdown is left as it is; a page marks only its own text, not
+  // its label, as the find field counts it (`renderedText`).
   useEffect(() => {
-    const element = section.current
+    const element = text.current
     if (!element || !page) return
     const ranges = textRanges(element, terms)
     if (reveal?.match !== undefined) revealRange(reveal, ranges, reveal.match)
@@ -230,7 +231,6 @@ function TextPage({
 
   return (
     <section
-      ref={section}
       data-page={number}
       className="space-y-2 rounded-xl bg-background p-8 shadow-sm ring-1 ring-border"
       style={page || state === 'read' ? undefined : { minHeight: ESTIMATE }}
@@ -239,7 +239,9 @@ function TextPage({
         {m.files_preview_page_label({ page: number })}
       </p>
       {page ? (
-        <Markdown math={page.latex}>{page.markdown}</Markdown>
+        <div ref={text}>
+          <Markdown math={page.latex}>{page.markdown}</Markdown>
+        </div>
       ) : state === 'read' ? null : state === 'failed' ? (
         <div className="flex items-center gap-3 text-sm text-muted-foreground">
           <CircleAlert aria-hidden className="size-4" />

@@ -1,8 +1,10 @@
+import type { DocumentPage } from '@semestra/api-client'
 import { useQueries } from '@tanstack/react-query'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { useEffect, useState } from 'react'
 import { CHUNK, chunkOptions } from './document-pages'
 import { matchSpans } from './highlight'
+import { renderedText } from './rendered-text'
 
 /** One place a search term occurs: the how-manyth match (from 0) on its page. */
 export type Occurrence = { page: number; match: number }
@@ -63,27 +65,51 @@ export function usePdfOccurrences(
   return found && found.doc === doc && found.key === key ? found.list : null
 }
 
+/** The pages read so far, once every run of them is: null while any is still being read. */
+function readPages(
+  reads: readonly { isPending: boolean; data?: { pages: DocumentPage[] } }[],
+): DocumentPage[] | null {
+  return reads.some((read) => read.isPending)
+    ? null
+    : reads.flatMap((read) => read.data?.pages ?? [])
+}
+
 /**
  * Every place the terms occur in the text the pipeline read (the find field of the text view),
- * counted line by line as the text view marks them. Null while the pages are being read.
+ * counted in the text each page shows, as the view marks it (`renderedText`). Null while the
+ * pages are being read and counted.
  */
 export function useTextOccurrences(
   itemId: string | undefined,
   pageCount: number,
   terms: readonly string[],
 ): Occurrence[] | null {
-  const finding = Boolean(itemId) && terms.length > 0
+  const key = terms.join('\n')
+  const finding = Boolean(itemId) && key !== ''
   const chunks = finding ? Array.from({ length: Math.ceil(pageCount / CHUNK) }, (_, i) => i) : []
-  const reads = useQueries({ queries: chunks.map((chunk) => chunkOptions(itemId ?? '', chunk)) })
-  if (!finding || reads.some((read) => read.isPending)) return null
-  return occurrences(
-    reads.flatMap((read) =>
-      (read.data?.pages ?? []).map((page) => ({
-        page: page.page_no,
-        count: page.markdown
-          .split('\n')
-          .reduce((sum, line) => sum + matchSpans(line, terms).length, 0),
-      })),
-    ),
-  )
+  const pages = useQueries({
+    queries: chunks.map((chunk) => chunkOptions(itemId ?? '', chunk)),
+    combine: readPages,
+  })
+  const [found, setFound] = useState<{ pages: DocumentPage[]; key: string; list: Occurrence[] }>()
+  useEffect(() => {
+    if (!pages || !key) return
+    let live = true
+    const words = key.split('\n')
+    void (async () => {
+      const counts: { page: number; count: number }[] = []
+      for (const [index, page] of pages.entries()) {
+        // Rendering pages takes a moment: let the reader keep typing in between.
+        if (index % 8 === 0) await new Promise((resolve) => setTimeout(resolve))
+        if (!live) return
+        const text = renderedText(page.markdown, page.latex)
+        counts.push({ page: page.page_no, count: matchSpans(text, words).length })
+      }
+      setFound({ pages, key, list: occurrences(counts) })
+    })()
+    return () => {
+      live = false
+    }
+  }, [pages, key])
+  return finding && found && found.pages === pages && found.key === key ? found.list : null
 }

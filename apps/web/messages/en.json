@@ -2208,6 +2208,7 @@
   "files_preview_find": "Find in file, or ask Sem",
   "files_preview_find_only": "Find in file",
   "files_preview_no_outline": "This file has no headings",
+  "files_preview_no_pages": "Pages can't be shown",
   "files_preview_ask": "Ask Sem: {question}",
   "files_preview_hit_count": "Matches: {count}",
   "files_preview_hit_of": "{index} / {total}",

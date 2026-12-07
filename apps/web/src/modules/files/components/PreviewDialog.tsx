@@ -75,7 +75,7 @@ import { PdfLoading } from './PdfLoading'
 import { Markdown } from './Markdown'
 import { LazyPdfThumbnails } from './LazyPdfThumbnails'
 import type { PdfPages } from './PdfViewer'
-import { NoOutline, PreviewOutline, SidebarSkeleton } from './PreviewPanels'
+import { NoOutline, NoPages, PreviewOutline, SidebarSkeleton } from './PreviewPanels'
 import { FLOATING_GROUP, PRESSED } from '../preview-ui'
 import { PreviewShell } from './PreviewShell'
 
@@ -154,6 +154,8 @@ function PreviewBody({
   onPageChange,
   tools,
   onPages,
+  onFail,
+  onRetry,
 }: {
   item: ItemOut
   programId?: string
@@ -164,11 +166,23 @@ function PreviewBody({
   onPageChange: (page: number) => void
   tools?: ReactNode
   onPages?: (pages: PdfPages | null) => void
+  /** The original could not be read (the sidebar and the find field stop waiting for it). */
+  onFail?: () => void
+  /** It is being read again. */
+  onRetry?: () => void
 }) {
   const kind = previewKind(item)
   // Which attempt at reading the original failed; "Try again" starts the next.
   const [attempt, setAttempt] = useState(0)
   const [failed, setFailed] = useState(-1)
+  const fail = () => {
+    setFailed(attempt)
+    onFail?.()
+  }
+  const retry = () => {
+    setAttempt(attempt + 1)
+    onRetry?.()
+  }
   const original = (kind === 'pdf' && view === 'original') || kind === 'image'
   if (original && failed === attempt && item.source_kind !== null && !item.stored) {
     // Read from its source, which can't be reached: what was read from it last time, if anything.
@@ -181,7 +195,7 @@ function PreviewBody({
             <AlertDescription>{m.files_preview_unreachable_description()}</AlertDescription>
           ) : null}
           <AlertAction>
-            <Button size="sm" variant="outline" onClick={() => setAttempt(attempt + 1)}>
+            <Button size="sm" variant="outline" onClick={retry}>
               <RotateCw aria-hidden />
               {m.common_retry()}
             </Button>
@@ -217,8 +231,8 @@ function PreviewBody({
         <LazyPdfViewer
           key={attempt}
           url={contentUrl(item.id)}
-          onFail={() => setFailed(attempt)}
-          onRetry={() => setAttempt(attempt + 1)}
+          onFail={fail}
+          onRetry={retry}
           target={target}
           terms={terms}
           onPageChange={onPageChange}
@@ -235,7 +249,7 @@ function PreviewBody({
           key={attempt}
           src={contentUrl(item.id)}
           alt={item.display_name}
-          onError={() => setFailed(attempt)}
+          onError={fail}
           className="max-h-full max-w-full"
         />
       </div>
@@ -434,6 +448,8 @@ export function PreviewDialog({
   // The sidebar: the pages as thumbnails (a PDF shown as itself) or the contents.
   const [sidebarOpen, setSidebarOpen] = useUiPref('files.preview_contents', true)
   const [pdfPages, setPdfPages] = useState<PdfPages | null>(null)
+  // The original could not be read: there are no pages to wait for.
+  const [pdfFailed, setPdfFailed] = useState(false)
   // The panel on the right (`files.previewPanels`).
   const [panelId, setPanelId] = useUiPref<string | null>('files.preview_panel', null)
 
@@ -462,6 +478,7 @@ export function PreviewDialog({
       setQuestion(null)
       setCited(null)
       setOpenedHere(false)
+      setPdfFailed(false)
     }
   }
   const query = useDebounced(search, 300).trim()
@@ -479,8 +496,10 @@ export function PreviewDialog({
   // Finding goes through the text the view shows: what pdf.js reads from a PDF shown as itself,
   // or the text the pipeline read (M07 §6.1). It counts every place the words occur, like ⌘F
   // in a browser; finding related passages is Sem's.
-  const pdfView = kind === 'pdf' && view === 'original'
-  const findable = pdfView || (readable && (kind === 'document' || view === 'text'))
+  // A PDF read from a source that can't be reached shows the text read from it instead.
+  const fellBack = Boolean(pdfFailed && data && data.source_kind !== null && !data.stored)
+  const pdfView = kind === 'pdf' && view === 'original' && !pdfFailed
+  const findable = pdfView || (readable && (kind === 'document' || view === 'text' || fellBack))
   const findTerms = findable ? searchTerms(query) : []
   const pdfFound = usePdfOccurrences(pdfView ? (pdfPages?.doc ?? null) : null, findTerms)
   const textFound = useTextOccurrences(
@@ -545,6 +564,7 @@ export function PreviewDialog({
           const picked = next[0]
           if (picked === 'original' || picked === 'text') {
             setView(picked)
+            setPdfFailed(false)
             go(page)
           }
         }}
@@ -641,6 +661,8 @@ export function PreviewDialog({
           ) : (
             <NoOutline />
           )
+        ) : kind === 'pdf' && view === 'original' ? (
+          <NoPages />
         ) : null
       }
       sidebarOpen={sidebarOpen}
@@ -687,6 +709,8 @@ export function PreviewDialog({
               onPageChange={setPage}
               tools={viewSwitch}
               onPages={setPdfPages}
+              onFail={() => setPdfFailed(true)}
+              onRetry={() => setPdfFailed(false)}
             />
           )}
         </AsyncBoundary>

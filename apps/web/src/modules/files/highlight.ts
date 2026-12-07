@@ -28,19 +28,13 @@ export function matchSpans(text: string, terms: readonly string[]): [number, num
 }
 
 /**
- * The places in `root`'s text where a search term occurs (case-insensitive), in reading order, as ranges
- * to hand to `showRanges`. With `joined`, the text nodes are searched as one string (a line break, `<br>`,
- * still ends a word), so a word the layout cut into several elements is found: the PDF text layer
- * does that. Otherwise every text node is searched on its own, so the end of one paragraph or
- * cell never joins the start of the next.
+ * `root`'s text as a search goes through it, with where each text node starts in it: see
+ * `textRanges`. `renderedText` counts matches in the same string, so a count and the marks agree.
  */
-export function textRanges(
+export function textOf(
   root: Node,
-  terms: readonly string[],
-  { joined = false }: { joined?: boolean } = {},
-): Range[] {
-  const needles = terms.filter(Boolean)
-  if (needles.length === 0) return []
+  joined = false,
+): { text: string; pieces: { node: Text; start: number }[] } {
   const pieces: { node: Text; start: number }[] = []
   let text = ''
   // KaTeX keeps a hidden MathML copy of each formula for screen readers; a match there is invisible.
@@ -60,6 +54,24 @@ export function textRanges(
     // A newline no search term contains, so a match never runs over it.
     if (!joined) text += '\n'
   }
+  return { text, pieces }
+}
+
+/**
+ * The places in `root`'s text where a search term occurs (case-insensitive), in reading order, as ranges
+ * to hand to `showRanges`. With `joined`, the text nodes are searched as one string (a line break, `<br>`,
+ * still ends a word), so a word the layout cut into several elements is found: the PDF text layer
+ * does that. Otherwise every text node is searched on its own, so the end of one paragraph or
+ * cell never joins the start of the next.
+ */
+export function textRanges(
+  root: Node,
+  terms: readonly string[],
+  { joined = false }: { joined?: boolean } = {},
+): Range[] {
+  const needles = terms.filter(Boolean)
+  if (needles.length === 0) return []
+  const { text, pieces } = textOf(root, joined)
   const pieceAt = (offset: number) => pieces.findLast((piece) => piece.start <= offset)
   const ranges: Range[] = []
   for (const [at, end] of matchSpans(text, needles)) {

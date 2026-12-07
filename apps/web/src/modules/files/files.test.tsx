@@ -529,6 +529,12 @@ test('a file new from the LMS is marked until opened, and shows where it is kept
     await screen.findByText("Can't read the original from Canvas right now"),
   ).toBeInTheDocument()
   expect(await screen.findByText('Read from page one')).toBeInTheDocument()
+  // The sidebar and the find field go by that text instead of waiting for the original.
+  const dialog = screen.getByRole('dialog')
+  await waitFor(() => expect(dialog.querySelector('[aria-busy="true"]')).toBeNull())
+  await user.type(within(dialog).getByRole('combobox', { name: /^Find in file/ }), 'page')
+  expect(await within(dialog).findByText('Matches: 1')).toBeInTheDocument()
+  await user.clear(within(dialog).getByRole('combobox', { name: /^Find in file/ }))
   // Where else it opens is one entry, not two look-alike icons.
   expect(screen.queryByRole('link', { name: 'Open in new tab' })).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Open in…' }))
@@ -760,7 +766,8 @@ test('a PDF can be read as the text Semestra recognized in it, formulas typeset'
         pages: [
           {
             page_no: 1,
-            markdown: 'Read from page one, where $V = IR$:\n\n$$P = I^2 R$$\n\n```\n$$a$$\n```',
+            markdown:
+              'Read from page one ([fee table](https://example.com/fee)), where $V = IR$:\n\n$$P = I^2 R$$\n\n```\n$$a$$\n```',
             ocr_used: true,
             latex: true,
             citation_id: 'x',
@@ -792,6 +799,9 @@ test('a PDF can be read as the text Semestra recognized in it, formulas typeset'
   expect(
     await within(dialog).findByText('Late fee is $5 and the kit costs $10.'),
   ).toBeInTheDocument()
+  // Find counts what is shown, as it is marked: not the link's address.
+  await userEvent.type(within(dialog).getByRole('combobox', { name: /^Find in file/ }), 'fee')
+  expect(await within(dialog).findByText('Matches: 2')).toBeInTheDocument()
 })
 
 /** jsdom has no scrolling or layout; the virtualizer scrolls with `scrollTo` and measures. */

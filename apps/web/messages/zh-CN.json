@@ -2208,6 +2208,7 @@
   "files_preview_find": "查找内容，或问 Sem",
   "files_preview_find_only": "在文件里查找",
   "files_preview_no_outline": "这份文件没有目录",
+  "files_preview_no_pages": "无法显示页面",
   "files_preview_ask": "问 Sem：{question}",
   "files_preview_hit_count": "{count} 处",
   "files_preview_hit_of": "{index} / {total}",

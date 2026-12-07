@@ -76,3 +76,8 @@ export function SidebarSkeleton({ pages }: { pages: boolean }) {
 export function NoOutline() {
   return <p className="px-5 text-xs text-muted-foreground">{m.files_preview_no_outline()}</p>
 }
+
+/** The sidebar of a PDF that could not be read: no pages to show (the file says why). */
+export function NoPages() {
+  return <p className="px-5 text-xs text-muted-foreground">{m.files_preview_no_pages()}</p>
+}
