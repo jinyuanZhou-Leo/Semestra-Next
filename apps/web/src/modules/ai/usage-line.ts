@@ -20,6 +20,6 @@ export function useUsageLimitLine(): StatusItem | null {
     label: m.ai_usage_line_reached(),
     hint: m.ai_usage_line_reached_hint({ date: formatDate(limit.resets_on) }),
     rank: 'attention',
-    onSelect: () => settings.open({ level: 'account', group: 'ai-budget' }),
+    onSelect: () => settings.open({ level: 'account', group: 'ai-usage', section: 'ai-budget' }),
   }
 }

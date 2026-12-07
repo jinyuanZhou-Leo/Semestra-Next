@@ -1,6 +1,5 @@
 import {
   ArrowDownToLine,
-  BellRing,
   ExternalLink,
   FolderSync,
   Link2,
@@ -77,7 +76,6 @@ import {
   settingsPrefetch,
 } from './queries'
 import { LMS_PROVIDER_UI } from './types'
-import { hiddenExcept } from '@/modules/notifications/categories'
 import { SYNC_LINE, hasSyncLine, syncStatusOptions } from './sync/status'
 import { SyncOnOpen } from './sync/SyncOnOpen'
 import { FIELD_ORIGINS, type FieldOrigin } from '@/components/field-origins'
@@ -260,17 +258,6 @@ export default defineModule({
       fields: { hidden: [...LMS_FIELDS.assignments] },
     },
     {
-      id: 'lms-materials',
-      level: 'account',
-      group: 'lms',
-      title: m.lms_settings_materials,
-      description: m.lms_settings_materials_description,
-      icon: FolderSync,
-      order: 25,
-      component: preloadable(() => sections().then((s) => ({ default: s.MaterialsSection }))),
-      prefetch: settingsPrefetch.materials,
-    },
-    {
       id: 'lms-follow',
       level: 'account',
       group: 'lms',
@@ -281,17 +268,6 @@ export default defineModule({
       namespace: 'lms',
       // What follows the platform, then the to-do it completes.
       fields: { hidden: [...LMS_FIELDS.general] },
-    },
-    {
-      id: 'lms-notify',
-      level: 'account',
-      group: 'lms',
-      title: m.lms_settings_notify,
-      icon: BellRing,
-      order: 35,
-      // The same setting as in Notifications, where it is one of the activity kinds.
-      namespace: 'notifications',
-      fields: { hidden: hiddenExcept(['lms']) },
     },
     {
       id: 'program-lms',
@@ -314,6 +290,17 @@ export default defineModule({
       order: 20,
       component: preloadable(() => sections().then((s) => ({ default: s.ProgramCoursesSection }))),
       prefetch: settingsPrefetch.programCourses,
+    },
+    {
+      id: 'lms-materials',
+      level: 'program',
+      group: 'lms',
+      title: m.lms_settings_materials,
+      description: m.lms_settings_materials_description,
+      icon: FolderSync,
+      order: 30,
+      component: preloadable(() => sections().then((s) => ({ default: s.MaterialsSection }))),
+      prefetch: settingsPrefetch.materials,
     },
     {
       id: 'course-lms',

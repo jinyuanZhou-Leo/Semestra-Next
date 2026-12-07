@@ -165,9 +165,9 @@ const bindingOf = (scope: Scope | undefined, queryClient: QueryClient) =>
 /** The settings namespace of how courses take in their materials (Program and course levels). */
 export const MATERIALS = 'lms.materials'
 
-/** What the materials form of the account or course LMS section shows (the same queries). */
+/** What the materials form of the Program or course LMS section shows (the same queries). */
 const materialSettings = (
-  query: { scope_type: 'account' } | { scope_type: 'course'; scope_id: string },
+  query: { scope_type: 'program' | 'course'; scope_id: string },
   queryClient: QueryClient,
 ) =>
   Promise.all([
@@ -181,12 +181,18 @@ export const settingsPrefetch = {
       queryClient.ensureQueryData(lmsConnectionListOptions()),
       queryClient.ensureQueryData(lmsProviderListOptions()),
     ]),
-  materials: (_scope: unknown, queryClient: QueryClient) =>
-    Promise.all([
+  // Without a Program the section shows nothing (MaterialsSection), so there is nothing to read.
+  materials: async (scope: Scope | undefined, queryClient: QueryClient) => {
+    const programId = scope?.programId
+    if (!programId) return
+    await Promise.all([
       queryClient.ensureQueryData(lmsConnectionListOptions()),
-      materialSettings({ scope_type: 'account' }, queryClient),
-      queryClient.ensureQueryData(lmsMaterialCountLeftOptions()),
-    ]),
+      materialSettings({ scope_type: 'program', scope_id: programId }, queryClient),
+      queryClient.ensureQueryData(
+        lmsMaterialCountLeftOptions({ query: { program_id: programId } }),
+      ),
+    ])
+  },
   program: (scope: Scope | undefined, queryClient: QueryClient) =>
     Promise.all([
       queryClient.ensureQueryData(lmsConnectionListOptions()),

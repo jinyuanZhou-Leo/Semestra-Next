@@ -97,8 +97,6 @@ class Turn:
     counters: Counters
     memo: dict[str, Any]  # session.state without "turn": the compaction summary
     work: str  # the work context (second part of the instructions)
-    # The `assistant.prompt_cache` setting: keep the conversation cached for an hour.
-    cache_hour: bool = False
     decided: dict[str, Outcome] = field(default_factory=lambda: {})  # approved, by call id
     edited: dict[str, dict[str, Any]] = field(
         default_factory=lambda: {}

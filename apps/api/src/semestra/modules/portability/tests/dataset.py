@@ -299,7 +299,7 @@ def populate(
             ),
             SettingsUiState(**u, key=f"courses.sort.{program.id}", value={"by": "code"}),
             SettingsValue(
-                **u, namespace="calendar", scope_type="program", scope_id=program.id, data={}
+                **u, namespace="lms.materials", scope_type="program", scope_id=program.id, data={}
             ),
             LayoutsBoard(
                 **u,

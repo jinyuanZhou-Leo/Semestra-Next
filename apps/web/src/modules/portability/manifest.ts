@@ -75,7 +75,7 @@ export default defineModule({
     {
       id: 'delete-account',
       level: 'account',
-      group: 'data',
+      group: 'account',
       title: m.settings_danger_zone,
       danger: true,
       icon: Trash2,

@@ -2,7 +2,7 @@ import { agentPreferenceGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { Check, Copy, ExternalLink } from 'lucide-react'
 import { useId } from 'react'
-import { SettingRow, SettingsGroup, SettingsNote } from '@/app/settings'
+import { SettingRow, SettingsGroup } from '@/app/settings'
 import { useCopy } from '@/hooks/use-copy'
 import { apiUrl } from '@/lib/api-extras'
 import { docsUrl } from '@/lib/docs'
@@ -85,13 +85,13 @@ export function McpPermissionsSection() {
           label={m.assistant_permissions_read()}
           description={m.assistant_mcp_read_description()}
         >
-          <span className="text-sm text-muted-foreground">{m.assistant_mcp_allowed()}</span>
+          {null}
         </SettingRow>
         <SettingRow
           label={m.assistant_permissions_write()}
           description={m.assistant_mcp_write_description()}
         >
-          <span className="text-sm text-muted-foreground">{m.assistant_mcp_allowed()}</span>
+          {null}
         </SettingRow>
         <SettingRow
           label={m.assistant_permissions_destructive()}
@@ -107,7 +107,6 @@ export function McpPermissionsSection() {
           )}
         </SettingRow>
       </SettingsGroup>
-      <SettingsNote>{m.assistant_mcp_permissions_note()}</SettingsNote>
     </div>
   )
 }

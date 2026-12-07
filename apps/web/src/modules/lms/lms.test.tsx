@@ -135,12 +135,7 @@ test('adding a connection sends the form; a rejected token shows and saves nothi
   await userEvent.clear(within(dialog).getByLabelText('Access token'))
   await userEvent.type(within(dialog).getByLabelText('Access token'), '7~abcdefghxy')
   await userEvent.click(save)
-  // Saved: before any course is linked (and syncs), how course materials come in.
-  expect(await within(dialog).findByText('Canvas connected')).toBeInTheDocument()
-  expect(
-    await within(dialog).findByRole('switch', { name: 'Bring in course materials' }),
-  ).toBeChecked()
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+  // Saved: the dialog closes; how materials come in is each Program's setting.
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(created).toHaveBeenLastCalledWith({
     provider: 'canvas',
@@ -193,7 +188,6 @@ test('school-page sign-in links to Canvas and pastes the callback address', asyn
     'https://sso.canvaslms.com/canvas/login?code=abc',
   )
   await userEvent.click(within(dialog).getByRole('button', { name: 'Check and save' }))
-  await userEvent.click(await within(dialog).findByRole('button', { name: 'Done' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(created).toHaveBeenCalledWith({
     provider: 'canvas',
@@ -317,7 +311,7 @@ test('deleting a connection in use says what it unlinks and detaches everything'
 
 const MATERIALS_SCHEMA = {
   namespace: 'lms.materials',
-  levels: ['account', 'course'],
+  levels: ['program', 'course'],
   plugin_id: null,
   json_schema: {
     type: 'object',
@@ -335,8 +329,8 @@ const materialsHandlers = (
   http.get(`${API}/me/settings/lms.materials`, () =>
     HttpResponse.json({
       namespace: 'lms.materials',
-      scope_type: 'account',
-      scope_id: null,
+      scope_type: 'program',
+      scope_id: 'p1',
       values,
       sources: { sync: 'default', store: 'default' },
       inherited: {},
@@ -344,7 +338,7 @@ const materialsHandlers = (
   ),
 ]
 
-test('account settings: how every course takes in its materials', async () => {
+test("Program settings: how the Program's courses take in their materials", async () => {
   server.use(
     ...materialsHandlers(),
     http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [connection()] })),
@@ -352,7 +346,7 @@ test('account settings: how every course takes in its materials', async () => {
       HttpResponse.json({ courses: 0, local: 0, online: 0 }),
     ),
   )
-  renderWithRouter(<MaterialsSection />)
+  renderWithRouter(<MaterialsSection scope={{ kind: 'program', programId: 'p1' }} />)
   expect(await screen.findByRole('switch', { name: 'Bring in course materials' })).toBeChecked()
   // Named after the platform of the account's connections.
   expect(screen.getByText(/from Canvas into course files/)).toBeInTheDocument()
@@ -408,7 +402,7 @@ test('materials left after turning the sync off can be removed', async () => {
       return HttpResponse.json(held)
     }),
   )
-  renderWithRouter(<MaterialsSection />)
+  renderWithRouter(<MaterialsSection scope={{ kind: 'program', programId: 'p1' }} />)
   expect(
     await screen.findByText('5 materials in 2 courses no longer update from Canvas.'),
   ).toBeInTheDocument()
@@ -421,7 +415,7 @@ test('materials left after turning the sync off can be removed', async () => {
     within(confirm).getByText('Read from Canvas (4): removed. They remain on Canvas.'),
   ).toBeInTheDocument()
   await userEvent.click(within(confirm).getByRole('button', { name: 'Remove' }))
-  await waitFor(() => expect(removed).toHaveBeenCalledWith({ course_id: null }))
+  await waitFor(() => expect(removed).toHaveBeenCalledWith({ program_id: 'p1' }))
   await waitFor(() => expect(screen.queryByText('Synced materials')).toBeNull())
 })
 
@@ -613,17 +607,17 @@ test('course settings: guidance without a binding, then the switches, materials 
       HttpResponse.json({ courses: 0, local: 0, online: 0 }),
     ),
     http.get(`${API}/me/settings-schemas`, () => HttpResponse.json({ items: [MATERIALS_SCHEMA] })),
-    // Local copies for every course; this one follows that.
+    // Local copies for the Program's courses; this one follows that.
     http.get(`${API}/me/settings/lms.materials`, () =>
       HttpResponse.json({
         namespace: 'lms.materials',
         scope_type: 'course',
         scope_id: 'c1',
         values: { sync: true, store: 'local' },
-        sources: { sync: 'default', store: 'account' },
+        sources: { sync: 'default', store: 'program' },
         inherited: {
           sync: { value: true, source: 'default' },
-          store: { value: 'local', source: 'account' },
+          store: { value: 'local', source: 'program' },
         },
       }),
     ),
@@ -634,10 +628,10 @@ test('course settings: guidance without a binding, then the switches, materials 
         scope_type: 'course',
         scope_id: 'c1',
         values: { sync: false, store: 'local' },
-        sources: { sync: 'course', store: 'account' },
+        sources: { sync: 'course', store: 'program' },
         inherited: {
           sync: { value: true, source: 'default' },
-          store: { value: 'local', source: 'account' },
+          store: { value: 'local', source: 'program' },
         },
       })
     }),
@@ -674,14 +668,15 @@ test('course settings: guidance without a binding, then the switches, materials 
   )
   await userEvent.click(screen.getByRole('switch', { name: 'Sync this course' }))
   await waitFor(() => expect(patched).toHaveBeenCalledWith({ sync_enabled: false }))
-  // Course materials: each setting follows the global one until the course picks its own.
+  // Course materials: each setting follows the Program's until the course picks its own.
   const [materials] = await screen.findAllByRole('region', { name: 'Course materials' })
   if (!materials) throw new Error('no materials block')
   expect(within(materials).getByText('Material storage')).toBeInTheDocument()
   // The first choice: whether materials come in (then scanned pages).
-  const [bring] = within(materials).getAllByRole('button', { name: 'Off' })
-  if (!bring) throw new Error('no materials switch')
-  await userEvent.click(bring)
+  await userEvent.click(
+    within(materials).getByRole('combobox', { name: 'Bring in course materials' }),
+  )
+  await userEvent.click(await screen.findByRole('option', { name: 'Off' }))
   await waitFor(() =>
     expect(settingsPatched).toHaveBeenCalledWith({
       scope_type: 'course',

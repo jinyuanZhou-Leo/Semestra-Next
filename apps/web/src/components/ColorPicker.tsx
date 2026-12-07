@@ -121,12 +121,11 @@ function CustomColor({ hex, onChange }: { hex: string | null; onChange: (value: 
         setOpen(next)
       }}
     >
-      <Named name={hex ? `${m.color_custom()} ${hex.toUpperCase()}` : m.color_custom()}>
-        <PopoverTrigger
-          nativeButton={false}
-          render={
-            // The trigger is a `role="button"` span around the radio, so it needs its own name.
-            <span className="relative flex" aria-label={m.color_custom_choose()}>
+      {/* The radio itself opens the panel: one control, entered once by keyboard and readers. */}
+      <span className="relative flex">
+        <Named name={hex ? `${m.color_custom()} ${hex.toUpperCase()}` : m.color_custom()}>
+          <PopoverTrigger
+            render={
               <ColorSwatch
                 value={CUSTOM}
                 aria-label={m.color_custom()}
@@ -135,16 +134,16 @@ function CustomColor({ hex, onChange }: { hex: string | null; onChange: (value: 
                 style={hex ? undefined : { backgroundColor: 'transparent' }}
                 checkColor={hex ? checkOn(hex) : undefined}
               />
-              {hex ? null : (
-                <Pipette
-                  aria-hidden
-                  className="pointer-events-none absolute inset-0 m-auto size-3.5 text-muted-foreground"
-                />
-              )}
-            </span>
-          }
-        />
-      </Named>
+            }
+          />
+        </Named>
+        {hex ? null : (
+          <Pipette
+            aria-hidden
+            className="pointer-events-none absolute inset-0 m-auto size-3.5 text-muted-foreground"
+          />
+        )}
+      </span>
       <PopoverContent side="top" align="end" className="color-picker w-56 gap-3 p-3">
         <div onPointerUp={() => commit(draft)}>
           <HexColorPicker color={shown} onChange={setDraft} />

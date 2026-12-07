@@ -57,11 +57,11 @@ export function useAiGate(purpose: AiPurpose): AiGateState | null {
       line: title,
       description: '',
       action: m.ai_gate_adjust_limit(),
-      fix: () => settings.open({ level: 'account', group: 'ai-budget' }),
+      fix: () => settings.open({ level: 'account', group: 'ai-usage', section: 'ai-budget' }),
     }
   }
   const providers = (item?: string) =>
-    settings.open({ level: 'account', group: 'ai-providers', section: 'ai-providers', item })
+    settings.open({ level: 'account', group: 'ai-models', section: 'ai-providers', item })
   if (block === 'no_provider') {
     return {
       block,
@@ -121,7 +121,7 @@ function useUsageLimit() {
       ? m.ai_gate_usage_limit_description({ date: formatDate(resets) })
       : m.ai_gate_usage_limit_raise(),
     action: m.ai_gate_adjust_limit(),
-    fix: () => settings.open({ level: 'account', group: 'ai-budget' }),
+    fix: () => settings.open({ level: 'account', group: 'ai-usage', section: 'ai-budget' }),
   }
 }
 
@@ -142,7 +142,7 @@ export function useAiProblem(
       limit: true,
       title: m.ai_gate_usage_limit_title(),
       action: m.ai_gate_adjust_limit(),
-      fix: () => settings.open({ level: 'account', group: 'ai-budget' }),
+      fix: () => settings.open({ level: 'account', group: 'ai-usage', section: 'ai-budget' }),
     }
   }
   if (!code || !(code in PROVIDER_ERROR_LABEL)) return null
@@ -154,7 +154,7 @@ export function useAiProblem(
     fix: () =>
       settings.open({
         level: 'account',
-        group: 'ai-providers',
+        group: 'ai-models',
         section: 'ai-providers',
         item: status?.provider_id ?? undefined,
       }),

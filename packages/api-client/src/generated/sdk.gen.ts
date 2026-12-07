@@ -6015,7 +6015,7 @@ export const lmsFolderGet = <ThrowOnError extends boolean = false>(options: Opti
  * Count the course files left from materials whose sync was turned off.
  *
  * They stay in the course files but no longer follow the platform. One course,
- * or every linked course.
+ * or a Program's linked courses.
  */
 export const lmsMaterialCountLeft = <ThrowOnError extends boolean = false>(options?: Options<LmsMaterialCountLeftData, ThrowOnError>): RequestResult<LmsMaterialCountLeftResponses, LmsMaterialCountLeftErrors, ThrowOnError> => (options?.client ?? client).get<LmsMaterialCountLeftResponses, LmsMaterialCountLeftErrors, ThrowOnError>({
     security: [{

@@ -53,6 +53,18 @@ function serve() {
       HttpResponse.json({ items: [UOFT, US, CUSTOM] }),
     ),
     http.get(`${API}/programs/p1/grading-scale`, () => HttpResponse.json(scale)),
+    // The section's namespace form ("count courses in progress"): nothing to set here.
+    http.get(`${API}/me/settings-schemas`, () => HttpResponse.json({ items: [] })),
+    http.get(`${API}/me/settings/grading`, () =>
+      HttpResponse.json({
+        namespace: 'grading',
+        scope_type: 'program',
+        scope_id: 'p1',
+        values: {},
+        sources: {},
+        inherited: {},
+      }),
+    ),
     http.put(`${API}/programs/p1/grading-scale`, async ({ request }) => {
       const body = (await request.json()) as Partial<GradingScale>
       puts.push(body)
@@ -62,8 +74,6 @@ function serve() {
   )
   return puts
 }
-
-const minInputs = () => screen.getAllByRole('textbox', { name: /: From \(%\)$/ })
 
 test('the preset picker shows the table in use and switches it after a confirmation', async () => {
   const puts = serve()
@@ -94,25 +104,38 @@ test('the preset picker shows the table in use and switches it after a confirmat
       'University of Toronto (4.0)',
     ),
   )
-  expect(minInputs().map((input) => (input as HTMLInputElement).value)).toEqual(['0', '85'])
+  expect(await screen.findByRole('cell', { name: '85–100%' })).toBeInTheDocument()
 })
 
-test('an edited table shows as Custom, apart from the blank-table preset, and picking the saved preset discards the edits', async () => {
+test('the table is edited in a dialog and saved as a whole; an edited table shows as Custom', async () => {
   const puts = serve()
   const user = userEvent.setup()
   renderWithRouter(<ProgramGradingSection scope={{ kind: 'program', programId: 'p1' }} />)
 
   const picker = await screen.findByRole('combobox', { name: 'Preset' })
   await waitFor(() => expect(picker).toHaveTextContent('US letter grades (4.0)'))
-  const top = screen.getByRole('textbox', { name: 'Band 2: From (%)' })
-  // The same number typed differently is still the preset.
-  await user.clear(top)
-  await user.type(top, '93.0')
-  expect(picker).toHaveTextContent('US letter grades (4.0)')
-  await user.clear(top)
-  await user.type(top, '90')
-  expect(picker).toHaveTextContent('Custom')
+  // The table in the settings is read-only: no inputs, nothing to remove row by row.
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
 
+  await user.click(screen.getByRole('button', { name: 'Edit table' }))
+  let dialog = await screen.findByRole('dialog')
+  const save = within(dialog).getByRole('button', { name: 'Save' })
+  // Nothing to save until something changes; an emptied cell is marked once it is left.
+  expect(save).toBeDisabled()
+  const top = within(dialog).getByRole('textbox', { name: 'Band 2: From (%)' })
+  await user.clear(top)
+  await user.tab()
+  expect(top).toHaveAttribute('aria-invalid', 'true')
+  expect(save).toBeDisabled()
+  await user.type(top, '90')
+  expect(top).not.toHaveAttribute('aria-invalid')
+  expect(puts).toEqual([])
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(puts).toHaveLength(1))
+  expect(puts[0]).toMatchObject({ bands: [{ min: 0 }, { min: 90 }], max_points: 4 })
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await waitFor(() => expect(picker).toHaveTextContent('Custom'))
   await user.click(picker)
   expect(await screen.findByRole('option', { name: /^Custom/ })).toHaveAttribute(
     'aria-disabled',
@@ -122,43 +145,19 @@ test('an edited table shows as Custom, apart from the blank-table preset, and pi
     'aria-disabled',
     'true',
   )
-  await user.click(screen.getByRole('option', { name: /US letter grades \(4\.0\)/ }))
-  const dialog = await screen.findByRole('alertdialog')
-  expect(dialog).toHaveTextContent('Discard changes to the table?')
-  await user.click(within(dialog).getByRole('button', { name: 'Discard changes' }))
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-  await waitFor(() => expect(picker).toHaveTextContent('US letter grades (4.0)'))
-  expect(minInputs().map((input) => (input as HTMLInputElement).value)).toEqual(['0', '93'])
-  expect(puts).toEqual([])
+  await user.keyboard('{Escape}')
 
-  // Switching with unsaved edits says they are lost.
-  await user.clear(top)
-  await user.type(top, '90')
-  await user.click(picker)
-  await user.click(await screen.findByRole('option', { name: /University of Toronto/ }))
-  expect(await screen.findByRole('alertdialog')).toHaveTextContent(
-    'Unsaved changes to the table are lost.',
-  )
-})
-
-test('unsaved edits can be discarded back to the saved table, whatever it is', async () => {
-  const puts = serve()
-  const user = userEvent.setup()
-  renderWithRouter(<ProgramGradingSection scope={{ kind: 'program', programId: 'p1' }} />)
-
-  const picker = await screen.findByRole('combobox', { name: 'Preset' })
-  await waitFor(() => expect(picker).toHaveTextContent('US letter grades (4.0)'))
-  const discard = screen.getByRole('button', { name: 'Discard changes' })
-  expect(discard).toBeDisabled()
-  const top = screen.getByRole('textbox', { name: 'Band 2: From (%)' })
-  await user.clear(top)
-  await user.type(top, '90')
-  await user.click(discard)
-  await user.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard changes' }),
-  )
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-  expect(minInputs().map((input) => (input as HTMLInputElement).value)).toEqual(['0', '93'])
-  expect(discard).toBeDisabled()
-  expect(puts).toEqual([])
+  // Cancelling asks before dropping the changes, then changes nothing; it opens on the saved table.
+  await user.click(screen.getByRole('button', { name: 'Edit table' }))
+  dialog = await screen.findByRole('dialog')
+  const again = within(dialog).getByRole('textbox', { name: 'Band 2: From (%)' })
+  expect(again).toHaveValue('90')
+  await user.clear(again)
+  await user.type(again, '80')
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  const discard = await screen.findByRole('alertdialog', { name: 'Discard changes to the table?' })
+  await user.click(within(discard).getByRole('button', { name: 'Discard' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(puts).toHaveLength(1)
+  expect(screen.getByRole('cell', { name: '90–100%' })).toBeInTheDocument()
 })

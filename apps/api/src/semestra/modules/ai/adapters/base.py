@@ -53,6 +53,8 @@ class Endpoint:
     display_name: str
     # Most requests sent at once (`limits`); None = the default.
     max_concurrency: int | None = None
+    # Keep conversations cached for an hour instead of the provider's default (Anthropic only).
+    cache_hour: bool = False
 
     def __repr__(self) -> str:  # keep the key out of tracebacks and logs
         return f"Endpoint(kind={self.kind!r}, base_url={self.base_url!r})"

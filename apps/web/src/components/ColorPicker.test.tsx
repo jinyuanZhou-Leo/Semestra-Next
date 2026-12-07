@@ -41,7 +41,7 @@ test('looking at the custom color panel and closing it keeps the color', async (
   expect(change).not.toHaveBeenCalled()
 })
 
-test('the button that opens the custom color panel has a name', async () => {
+test('the custom color is one control: choosing it opens its panel', async () => {
   render(
     <ColorPicker
       label="Color"
@@ -50,6 +50,7 @@ test('the button that opens the custom color panel has a name', async () => {
     />,
   )
 
-  await userEvent.click(screen.getByRole('button', { name: 'Choose a custom color' }))
+  expect(screen.queryByRole('button', { name: /custom color/i })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('radio', { name: 'Custom color' }))
   expect(await screen.findByRole('textbox', { name: 'Custom color' })).toHaveValue('#12ab34')
 })

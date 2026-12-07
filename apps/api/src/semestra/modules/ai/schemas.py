@@ -22,6 +22,8 @@ class Provider(BaseModel):
     enabled: bool
     # Most requests sent at once; None = the default (4).
     max_concurrency: int | None
+    # How long conversations stay cached; only Anthropic offers the hour.
+    prompt_cache: Literal["5m", "1h"]
     last_checked_at: datetime | None
     last_error_code: str | None
     created_at: datetime
@@ -67,6 +69,13 @@ class ProviderUpdateInput(BaseModel):
         ge=1,
         le=32,
         description="Most requests sent to the provider at once; null for the default (4).",
+    )
+    prompt_cache: Literal["5m", "1h"] | None = Field(
+        default=None,
+        description=(
+            "How long conversations stay cached (Anthropic only): an hour costs more to write and "
+            "saves only when the user comes back after 5 to 60 minutes."
+        ),
     )
 
 

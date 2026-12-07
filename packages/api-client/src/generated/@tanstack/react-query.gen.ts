@@ -5519,7 +5519,7 @@ export const lmsMaterialCountLeftQueryKey = (options?: Options<LmsMaterialCountL
  * Count the course files left from materials whose sync was turned off.
  *
  * They stay in the course files but no longer follow the platform. One course,
- * or every linked course.
+ * or a Program's linked courses.
  */
 export const lmsMaterialCountLeftOptions = (options?: Options<LmsMaterialCountLeftData>) => queryOptions<LmsMaterialCountLeftResponse, LmsMaterialCountLeftError, LmsMaterialCountLeftResponse, ReturnType<typeof lmsMaterialCountLeftQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

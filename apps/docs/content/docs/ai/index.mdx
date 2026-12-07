@@ -9,7 +9,7 @@ Gemini or Ollama). Your provider bills you directly; Semestra charges nothing ex
 
 ## Add a provider
 
-Add one in global settings → **AI → Providers**. Most providers need only a type and an API key;
+Add one under **AI providers** at the top of Settings → **AI → Models**. Most providers need only a type and an API key;
 Semestra tests the connection before saving. You can also add one during onboarding.
 
 For the providers you can use and what each needs, see [Provider types](./providers.mdx).
@@ -19,23 +19,23 @@ restoring one.
 
 ## Choose models
 
-In global settings → **AI → Models**, choose a model for each purpose:
+In Settings → **AI → Models → Model for each task**, choose a model for each purpose:
 
 | Purpose           | Used for                                                   |
 | ----------------- | ---------------------------------------------------------- |
 | Sem               | Conversations with Sem                                     |
 | Reading documents | Course details, deadlines and grade breakdowns from syllabi |
 | Reading images    | Timetable screenshots                                      |
-| OCR               | Text in scans, handwritten notes and photos                |
+| Reading scans     | Text in scans, handwritten notes and photos                |
 | Search            | Finding passages in your course files by meaning           |
-| Light tasks       | Conversation titles, suggested questions and tidying Sem's memory |
+| Small tasks       | Conversation titles, suggested questions and tidying Sem's memory |
 
 Leave a purpose on **Auto** to use the recommended model of a provider you added. When no model can
 serve a purpose, the features that need it ask you to add a provider.
 
 ## Text recognition
 
-The OCR row takes one of two kinds of model:
+The **Reading scans** row takes one of two kinds of model:
 
 - **Vision models**: a provider's models. They read handwriting, formulas and figures, and use
   credits. Recommended for handwritten notes.
@@ -47,13 +47,13 @@ drawings cover about a third of the page or more. The result is added after the 
 a vision model, each such page is one request, so decks with many large illustrations use more
 credits.
 
-PDFs read before are not recognized again on their own. The OCR row shows how many PDFs were read
+PDFs read before are not recognized again on their own. The **Reading scans** row shows how many PDFs were read
 by an earlier version; click **Read again** to update them.
 
 ## File indexing
 
 New course files are indexed as soon as you add them, which uses your OCR and search models. To
-keep that cost down, turn off **Index new files automatically** in program or course settings →
+keep that cost down, turn off **Make new files searchable** in program or course settings →
 **Files**, and index individual files when you need them.
 
 After you change the search model, your files are indexed again with the new one; until that
@@ -61,13 +61,13 @@ finishes, search results may be incomplete.
 
 ## Usage and cost
 
-Global settings → **AI → Usage** shows how much each purpose used and an estimated cost. Models
+Settings → **AI → Usage and limits** shows how much each purpose used and an estimated cost. Models
 without a public price show no cost, and models running on your own machine, such as Ollama, cost
 nothing. Usage details are kept for this month and the 12 full months before it; older details are removed when a new month starts.
 
 ### Monthly limit
 
-In global settings → **AI → Budget** you can set a monthly limit in US dollars; leave it empty for
+In Settings → **AI → Usage and limits → Monthly limit** you can set a monthly limit in US dollars; leave it empty for
 no limit. The same page shows how much this month has used.
 
 Once this month's estimated cost reaches the limit, AI features pause until the 1st of next month

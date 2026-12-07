@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from '@/ui/select'
 import { ChoiceControl, type FollowChoice } from './choice'
+import { useRowDescription } from './rows'
 import type { FieldDescriptor } from './schema'
 import { type TextParams, optionHint, optionLabel } from './texts'
 
@@ -81,6 +82,7 @@ function numberProblem(field: FieldDescriptor, text: string): string | null {
 }
 
 function NumberControl({ field, id, labelId, value, onChange }: ControlProps) {
+  const described = useRowDescription()
   const [text, setText] = useState(value == null ? '' : String(value))
   // Follow outside changes (a reset, a refetch) but never overwrite what is being typed.
   const [seen, setSeen] = useState(value)
@@ -98,7 +100,7 @@ function NumberControl({ field, id, labelId, value, onChange }: ControlProps) {
         inputMode={field.integer ? 'numeric' : 'decimal'}
         aria-labelledby={labelId}
         aria-invalid={problem ? true : undefined}
-        aria-describedby={problem ? `${id}-error` : undefined}
+        aria-describedby={problem ? `${id}-error` : described}
         min={field.min}
         max={field.max}
         step={field.integer ? 1 : 'any'}
@@ -124,6 +126,7 @@ function NumberControl({ field, id, labelId, value, onChange }: ControlProps) {
  */
 function FollowOrOwn(props: ControlProps & { inherit: Inheritance }) {
   const { inherit, labelId, value, onChange } = props
+  const described = useRowDescription()
   const followLabel = m.settings_follow_option({ level: inherit.from, value: inherit.valueText })
   return (
     <div className="flex items-start justify-end gap-2">
@@ -138,7 +141,11 @@ function FollowOrOwn(props: ControlProps & { inherit: Inheritance }) {
           else if (inherit.following) onChange(value)
         }}
       >
-        <SelectTrigger id={inherit.following ? props.id : undefined} aria-labelledby={labelId}>
+        <SelectTrigger
+          id={inherit.following ? props.id : undefined}
+          aria-labelledby={labelId}
+          aria-describedby={described}
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -164,7 +171,6 @@ export function FieldControlView(props: ControlProps) {
       {...props}
       follow={{
         selected: inherit.following,
-        short: m.settings_follow(),
         full: m.settings_follow_option({ level: inherit.from, value: inherit.valueText }),
         value: inherit.valueText,
         onSelect: inherit.follow,
@@ -176,6 +182,7 @@ export function FieldControlView(props: ControlProps) {
 /** A field's own control; `follow` adds the "follow the level above" choice to choice controls. */
 function PlainControl(props: ControlProps & { follow?: FollowChoice }) {
   const { namespace, field, id, labelId, value, onChange, follow, params } = props
+  const described = useRowDescription()
   switch (field.control) {
     case 'switch':
       // A switch cannot show a third state, so a following one becomes Follow / On / Off.
@@ -198,6 +205,7 @@ function PlainControl(props: ControlProps & { follow?: FollowChoice }) {
         <Switch
           id={id}
           aria-labelledby={labelId}
+          aria-describedby={described}
           checked={value === true}
           onCheckedChange={(checked) => onChange(checked)}
         />
@@ -229,6 +237,7 @@ function PlainControl(props: ControlProps & { follow?: FollowChoice }) {
             id={id}
             type="time"
             aria-labelledby={labelId}
+            aria-describedby={described}
             className={TIME_INPUT}
             value={typeof value === 'string' ? value.slice(0, 5) : ''}
             onChange={(event) => {
@@ -245,6 +254,7 @@ function PlainControl(props: ControlProps & { follow?: FollowChoice }) {
         <Input
           id={id}
           aria-labelledby={labelId}
+          aria-describedby={described}
           className="w-64"
           value={typeof value === 'string' ? value : ''}
           onChange={(event) => onChange(event.target.value)}

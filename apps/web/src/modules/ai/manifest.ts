@@ -70,7 +70,7 @@ export default defineModule({
     {
       id: 'ai-providers',
       level: 'account',
-      group: 'ai-providers',
+      group: 'ai-models',
       title: m.ai_settings_providers,
       description: m.ai_settings_providers_description,
       icon: KeyRound,
@@ -103,11 +103,12 @@ export default defineModule({
     {
       id: 'ai-budget',
       level: 'account',
-      group: 'ai-budget',
+      group: 'ai-usage',
       title: m.ai_settings_budget,
       description: m.ai_settings_budget_description,
       icon: Wallet,
-      order: 13,
+      // The limit comes before the numbers it caps.
+      order: 11.5,
       component: preloadable(() => settings().then((s) => ({ default: s.BudgetSection }))),
       prefetch: settingsPrefetch.status,
     },

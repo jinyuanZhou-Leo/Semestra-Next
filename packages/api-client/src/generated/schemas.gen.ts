@@ -13912,6 +13912,20 @@ export const MaterialCountsSchema = {
 
 export const MaterialsScopeBodySchema = {
     properties: {
+        program_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Program Id',
+            description: 'A Program\'s linked courses'
+        },
         course_id: {
             anyOf: [
                 {
@@ -13924,7 +13938,7 @@ export const MaterialsScopeBodySchema = {
                 }
             ],
             title: 'Course Id',
-            description: 'One course; left out: every linked course'
+            description: 'One course'
         }
     },
     type: 'object',
@@ -18159,6 +18173,14 @@ export const ProviderSchema = {
             ],
             title: 'Max Concurrency'
         },
+        prompt_cache: {
+            type: 'string',
+            enum: [
+                '5m',
+                '1h'
+            ],
+            title: 'Prompt Cache'
+        },
         last_checked_at: {
             anyOf: [
                 {
@@ -18204,6 +18226,7 @@ export const ProviderSchema = {
         'capabilities_editable',
         'enabled',
         'max_concurrency',
+        'prompt_cache',
         'last_checked_at',
         'last_error_code',
         'created_at',
@@ -18498,6 +18521,22 @@ export const ProviderUpdateInputBodySchema = {
             ],
             title: 'Max Concurrency',
             description: 'Most requests sent to the provider at once; null for the default (4).'
+        },
+        prompt_cache: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        '5m',
+                        '1h'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Prompt Cache',
+            description: 'How long conversations stay cached (Anthropic only): an hour costs more to write and saves only when the user comes back after 5 to 60 minutes.'
         }
     },
     type: 'object',
@@ -30649,6 +30688,22 @@ export const ProviderUpdateInputBodyWritableSchema = {
             ],
             title: 'Max Concurrency',
             description: 'Most requests sent to the provider at once; null for the default (4).'
+        },
+        prompt_cache: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        '5m',
+                        '1h'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Prompt Cache',
+            description: 'How long conversations stay cached (Anthropic only): an hour costs more to write and saves only when the user comes back after 5 to 60 minutes.'
         }
     },
     type: 'object',

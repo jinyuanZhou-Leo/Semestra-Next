@@ -78,6 +78,7 @@ def to_schema(row: AiProvider) -> Provider:
         capabilities_editable=catalog.KIND_INFO[row.kind].capabilities is None,  # pyright: ignore[reportArgumentType]
         enabled=row.enabled,
         max_concurrency=row.max_concurrency,
+        prompt_cache=row.prompt_cache,  # pyright: ignore[reportArgumentType]
         last_checked_at=row.last_checked_at,
         last_error_code=row.last_error_code,
         created_at=row.created_at,
@@ -238,6 +239,10 @@ def _provider_changes(
         changes["enabled"] = inp.enabled
     if "max_concurrency" in sent:
         changes["max_concurrency"] = inp.max_concurrency
+    if "prompt_cache" in sent and inp.prompt_cache is not None:
+        if row.kind != "anthropic":
+            raise _invalid("prompt_cache", "not_editable")
+        changes["prompt_cache"] = inp.prompt_cache
     return changes, recheck
 
 

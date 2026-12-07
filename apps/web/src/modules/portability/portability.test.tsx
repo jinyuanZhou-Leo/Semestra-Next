@@ -86,7 +86,7 @@ const upload = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-function mount(group: 'data' = 'data', signOut: AuthState['signOut'] = async () => {}) {
+function mount(group: 'data' | 'account' = 'data', signOut: AuthState['signOut'] = async () => {}) {
   server.use(
     http.post(`${API}/me/ui-state\\:get`, () => HttpResponse.json({ items: {} })),
     http.get(`${API}/account/reauth`, () => HttpResponse.json({ remaining_seconds: 600 })),
@@ -270,7 +270,7 @@ test('deletes the account after the sentence and the tick, then leaves', async (
       return HttpResponse.json(job({ kind: 'portability.account_delete' }))
     }),
   )
-  mount('data', signOut)
+  mount('account', signOut)
 
   await userEvent.click(await screen.findByRole('button', { name: 'Delete account' }))
   const dialog = await screen.findByRole('alertdialog')

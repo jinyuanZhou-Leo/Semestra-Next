@@ -162,16 +162,14 @@ export default defineModule({
       icon: Percent,
       order: 30,
       component: preloadable(() => settings().then((s) => ({ default: s.ProgramGradingSection }))),
-      prefetch: settingsPrefetch.program,
-    },
-    {
-      id: 'grading',
-      level: 'program',
-      group: 'grades',
-      title: m.grading_settings_term,
-      icon: Sigma,
-      order: 35,
-      namespace: 'grading',
+      // The section also shows the `grading` namespace form (counting courses in progress).
+      prefetch: (scope, queryClient) =>
+        Promise.all([
+          settingsPrefetch.program(scope, queryClient),
+          import('@/app/settings/namespace-queries').then((forms) =>
+            forms.prefetchNamespaceForm('grading', 'program', scope, queryClient),
+          ),
+        ]),
     },
     {
       id: 'course-grading',

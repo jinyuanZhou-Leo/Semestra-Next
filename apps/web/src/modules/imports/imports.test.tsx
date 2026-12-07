@@ -1104,7 +1104,7 @@ test('a reading the provider refused points to its settings, retrying stays poss
   expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
   await userEvent.click(screen.getByRole('button', { name: 'Check provider' }))
   // That provider's edit dialog opens from the settings link.
-  expect(router.state.location.search).toEqual({ settings: 'account/ai-providers', item: 'pv1' })
+  expect(router.state.location.search).toEqual({ settings: 'account/ai-models', item: 'pv1' })
 })
 
 test("on a phone an import's link says to review it on a computer (M17)", async () => {

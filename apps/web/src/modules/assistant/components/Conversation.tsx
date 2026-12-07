@@ -373,7 +373,7 @@ function AiSetupNeeded() {
       <EmptyContent>
         <Button
           onClick={() =>
-            settings.open({ level: 'account', group: 'ai-providers', section: 'ai-providers' })
+            settings.open({ level: 'account', group: 'ai-models', section: 'ai-providers' })
           }
         >
           {m.assistant_ai_missing_action()}

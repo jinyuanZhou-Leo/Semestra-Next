@@ -1,9 +1,9 @@
 """Inputs and outputs of the capabilities (M09 §5)."""
 
 from datetime import date, datetime, time
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, BeforeValidator, Field, SecretStr, computed_field
+from pydantic import BaseModel, BeforeValidator, Field, SecretStr, computed_field, model_validator
 
 from semestra.core.capability import HTTP_ONLY
 from semestra.modules.academics.schemas import Id
@@ -255,9 +255,16 @@ class MaterialCounts(BaseModel):
 
 
 class MaterialsScope(BaseModel):
-    course_id: Id | None = Field(
-        default=None, description="One course; left out: every linked course"
-    )
+    """Where the materials setting was changed: a Program (its linked courses) or one course."""
+
+    program_id: Id | None = Field(default=None, description="A Program's linked courses")
+    course_id: Id | None = Field(default=None, description="One course")
+
+    @model_validator(mode="after")
+    def _one(self) -> Self:
+        if (self.program_id is None) == (self.course_id is None):
+            raise ValueError("give either program_id or course_id")
+        return self
 
 
 class HeldMaterials(BaseModel):

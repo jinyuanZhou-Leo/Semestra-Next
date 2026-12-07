@@ -15357,7 +15357,7 @@
           "lms"
         ],
         "summary": "Count the course files left from materials whose sync was turned off.",
-        "description": "They stay in the course files but no longer follow the platform. One course,\nor every linked course.",
+        "description": "They stay in the course files but no longer follow the platform. One course,\nor a Program's linked courses.",
         "operationId": "lmsMaterialCountLeft",
         "security": [
           {
@@ -15368,6 +15368,26 @@
           }
         ],
         "parameters": [
+          {
+            "name": "program_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A Program's linked courses",
+              "title": "Program Id"
+            },
+            "description": "A Program's linked courses"
+          },
           {
             "name": "course_id",
             "in": "query",
@@ -15383,10 +15403,10 @@
                   "type": "null"
                 }
               ],
-              "description": "One course; left out: every linked course",
+              "description": "One course",
               "title": "Course Id"
             },
-            "description": "One course; left out: every linked course"
+            "description": "One course"
           }
         ],
         "responses": {
@@ -35208,6 +35228,20 @@
       },
       "MaterialsScopeBody": {
         "properties": {
+          "program_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program Id",
+            "description": "A Program's linked courses"
+          },
           "course_id": {
             "anyOf": [
               {
@@ -35220,7 +35254,7 @@
               }
             ],
             "title": "Course Id",
-            "description": "One course; left out: every linked course"
+            "description": "One course"
           }
         },
         "type": "object",
@@ -39374,6 +39408,14 @@
             ],
             "title": "Max Concurrency"
           },
+          "prompt_cache": {
+            "type": "string",
+            "enum": [
+              "5m",
+              "1h"
+            ],
+            "title": "Prompt Cache"
+          },
           "last_checked_at": {
             "anyOf": [
               {
@@ -39419,6 +39461,7 @@
           "capabilities_editable",
           "enabled",
           "max_concurrency",
+          "prompt_cache",
           "last_checked_at",
           "last_error_code",
           "created_at",
@@ -39718,6 +39761,22 @@
             ],
             "title": "Max Concurrency",
             "description": "Most requests sent to the provider at once; null for the default (4)."
+          },
+          "prompt_cache": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "5m",
+                  "1h"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Cache",
+            "description": "How long conversations stay cached (Anthropic only): an hour costs more to write and saves only when the user comes back after 5 to 60 minutes."
           }
         },
         "type": "object",

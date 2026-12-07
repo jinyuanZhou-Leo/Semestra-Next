@@ -6,20 +6,18 @@ import type {
   SettingsSectionContribution,
 } from '../extensions'
 
-/** Navigation order of the groups (M11 §5.1, §5.2). */
+/** Navigation order of the groups within a level (M11 §5.1, §5.2). */
 export const GROUP_ORDER: readonly SettingsGroup[] = [
   'general',
   'grades',
   'account',
   'preferences',
   'notifications',
-  'calendar',
-  'ai-providers',
   'ai-models',
   'ai-usage',
-  'ai-budget',
   'ai-sem',
   'api-mcp',
+  'calendar',
   'tasks',
   'files',
   'lms',
@@ -28,17 +26,15 @@ export const GROUP_ORDER: readonly SettingsGroup[] = [
   'about',
 ]
 
-export const GROUP_TITLES: Record<SettingsGroup, Message> = {
+const GROUP_TITLES: Record<SettingsGroup, Message> = {
   general: m.settings_group_general,
   grades: m.settings_group_grades,
   account: m.settings_group_account,
   preferences: m.settings_group_preferences,
   notifications: m.settings_group_notifications,
   calendar: m.settings_group_calendar,
-  'ai-providers': m.settings_group_ai_providers,
   'ai-models': m.settings_group_ai_models,
   'ai-usage': m.settings_group_ai_usage,
-  'ai-budget': m.settings_group_ai_budget,
   'ai-sem': m.settings_group_ai_sem,
   'api-mcp': m.settings_group_api_mcp,
   tasks: m.settings_group_tasks,
@@ -50,13 +46,47 @@ export const GROUP_TITLES: Record<SettingsGroup, Message> = {
 }
 
 /**
- * Old group ids that links outside the app still carry: `ai` (the single AI page that was split)
- * and `security` (merged into Account; new-sign-in emails already sent link to it). A `#section`
- * in a link wins over this: see `SettingsBody`.
+ * A group's name. The account's LMS group holds the connections themselves ("LMS accounts"); a
+ * Program's and a course's hold how their courses use them ("LMS").
  */
-export const GROUP_ALIASES: Readonly<Record<string, SettingsGroup>> = {
-  ai: 'ai-providers',
+export function groupTitle(id: SettingsGroup, level: SettingsLevel): string {
+  if (id === 'lms' && level === 'account') return m.settings_group_lms_account()
+  return GROUP_TITLES[id]()
+}
+
+/**
+ * Group ids that links outside the app still carry, used when the level has no group by that
+ * name: `ai` (the single AI page that was split), `security` (merged into Account; sign-in emails
+ * already sent link to it), `ai-providers` and `ai-budget` (merged into Models and Usage), and the
+ * account's `calendar` (now part of General). A `#section` in a link wins over this: see
+ * `resolveGroup`.
+ */
+const GROUP_ALIASES: Readonly<Record<string, SettingsGroup>> = {
+  ai: 'ai-models',
   security: 'account',
+  'ai-providers': 'ai-models',
+  'ai-budget': 'ai-usage',
+  calendar: 'preferences',
+}
+
+/**
+ * The group a link opens: the one holding `#section` when there is one (a section that moved to
+ * another group still opens), else the named group, else what an old name became, else the first.
+ */
+export function resolveGroup<G extends NavGroup>(
+  groups: readonly G[],
+  wanted: string | undefined,
+  hash?: string,
+): G | undefined {
+  const named =
+    groups.find((g) => g.id === wanted) ??
+    (wanted ? groups.find((g) => g.id === GROUP_ALIASES[wanted]) : undefined)
+  return (
+    (hash ? named?.sections.some((s) => s.id === hash) && named : undefined) ||
+    (hash ? groups.find((g) => g.sections.some((s) => s.id === hash)) : undefined) ||
+    named ||
+    groups[0]
+  )
 }
 
 export function groupOf(section: SettingsSectionContribution): SettingsGroup {
@@ -104,11 +134,8 @@ const ACCOUNT_CLUSTERS: Partial<Record<SettingsGroup, NavCluster>> = {
   account: 'personal',
   preferences: 'personal',
   notifications: 'personal',
-  calendar: 'personal',
-  'ai-providers': 'ai',
   'ai-models': 'ai',
   'ai-usage': 'ai',
-  'ai-budget': 'ai',
   'ai-sem': 'ai',
   'api-mcp': 'ai',
   lms: 'features',
