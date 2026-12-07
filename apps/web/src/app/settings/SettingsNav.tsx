@@ -19,7 +19,7 @@ import {
   Sparkles,
   UserRound,
 } from 'lucide-react'
-import { type KeyboardEvent, useState } from 'react'
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { m } from '@/paraglide/messages'
 import {
@@ -96,6 +96,13 @@ export function SettingsNav({ path, groups, active, onOpen, onPrepare }: Props) 
   const isActive = (level: SettingsLevel, group?: SettingsGroup) =>
     active?.level === level && (group === undefined || active.group === group)
   // The entry that takes Tab: the one on screen, else the first.
+  // The open entry is kept in view: a course's groups sit at the bottom of a long list.
+  const nav = useRef<HTMLElement>(null)
+  const shown = active ? `${active.level}:${active.group ?? ''}` : null
+  useEffect(() => {
+    if (shown === null) return
+    nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'center' })
+  }, [shown])
   const tabStop = active ? `${active.level}:${active.level === 'term' ? '' : active.group}` : null
   const first = groups.account[0] ? `account:${groups.account[0].id}` : null
   const tabIndex = (key: string) => (key === (tabStop ?? first) ? 0 : -1)
@@ -139,7 +146,7 @@ export function SettingsNav({ path, groups, active, onOpen, onPrepare }: Props) 
   const courses = path.courses ?? []
 
   return (
-    <nav aria-label={m.settings_title()}>
+    <nav ref={nav} aria-label={m.settings_title()}>
       {runs.filter((r) => r.cluster !== 'system').map(run)}
       {program ? (
         <SidebarGroup>

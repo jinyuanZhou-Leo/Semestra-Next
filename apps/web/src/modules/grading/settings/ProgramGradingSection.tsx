@@ -261,7 +261,7 @@ function ScaleBlock({ scale }: { scale: GradingScale }) {
               )}
               style={{
                 flexGrow: Math.max(b.max - b.min + 1, 1),
-                backgroundColor: `color-mix(in oklch, var(--primary) ${strength}%, var(--muted))`,
+                backgroundColor: `color-mix(in oklab, var(--primary) ${strength}%, var(--muted))`,
               }}
             >
               {b.letter ?? b.points}
