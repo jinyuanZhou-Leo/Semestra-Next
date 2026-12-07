@@ -36,7 +36,9 @@ import { COLLAPSE } from '@/lib/collapse'
 import { type DialogTargetProps, useDialogTarget } from '@/lib/dialog-target'
 import { errorMessage, toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
+import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { m } from '@/paraglide/messages'
+import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import {
@@ -137,6 +139,7 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
   const concurrencyValid =
     concurrencyValue === null ||
     (Number.isInteger(concurrencyValue) && concurrencyValue >= 1 && concurrencyValue <= 32)
+  const [promptCache, setPromptCache] = useState(provider.prompt_cache)
   const update = useMutation(aiProviderUpdateMutation())
 
   const submit = (e: FormEvent) => {
@@ -149,6 +152,7 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
     if (provider.capabilities_editable) body.capabilities = capabilities
     if (!concurrencyValid) return
     if (concurrencyValue !== provider.max_concurrency) body.max_concurrency = concurrencyValue
+    if (promptCache !== provider.prompt_cache) body.prompt_cache = promptCache
     update.mutate(
       { path: { id: provider.id }, body },
       {
@@ -201,6 +205,30 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
           </Field>
           {provider.capabilities_editable ? (
             <CapabilityChecks value={capabilities} onChange={setCapabilities} />
+          ) : null}
+          {provider.kind === 'anthropic' ? (
+            <Field>
+              <FieldLabel id={`${id}-cache`}>{m.ai_provider_prompt_cache()}</FieldLabel>
+              <ToggleGroup
+                aria-labelledby={`${id}-cache`}
+                aria-describedby={`${id}-cache-hint`}
+                className={SEGMENTED}
+                value={[promptCache]}
+                onValueChange={(value) => {
+                  if (value[0] === '5m' || value[0] === '1h') setPromptCache(value[0])
+                }}
+              >
+                <ToggleGroupItem value="5m" className={SEGMENT}>
+                  {m.ai_provider_prompt_cache_5m()}
+                </ToggleGroupItem>
+                <ToggleGroupItem value="1h" className={SEGMENT}>
+                  {m.ai_provider_prompt_cache_1h()}
+                </ToggleGroupItem>
+              </ToggleGroup>
+              <FieldDescription id={`${id}-cache-hint`}>
+                {m.ai_provider_prompt_cache_hint()}
+              </FieldDescription>
+            </Field>
           ) : null}
           <Collapsible defaultOpen={provider.max_concurrency !== null}>
             <CollapsibleTrigger

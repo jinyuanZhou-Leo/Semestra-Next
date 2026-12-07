@@ -649,6 +649,11 @@ class AgentModel:
         return catalog.KIND_INFO[self.resolved.endpoint.kind].reads_pdf  # pyright: ignore[reportArgumentType]
 
     @property
+    def cache_hour(self) -> bool:
+        """The provider keeps conversations cached for an hour (`AiProvider.prompt_cache`)."""
+        return self.resolved.endpoint.cache_hour
+
+    @property
     def context_window(self) -> int:
         ep = self.resolved.endpoint
         return catalog.context_window(self.resolved.model, ep.kind, ep.base_url)

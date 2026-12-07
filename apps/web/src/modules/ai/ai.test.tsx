@@ -28,6 +28,7 @@ function provider(overrides: Partial<Provider> = {}): Provider {
     capabilities_editable: false,
     enabled: true,
     max_concurrency: null,
+    prompt_cache: '5m',
     last_checked_at: '2026-01-15T12:00:00Z',
     last_error_code: null,
     created_at: '2026-01-15T12:00:00Z',
@@ -227,6 +228,40 @@ test('a link naming a provider opens its edit dialog, then lets go of it', async
   expect(within(dialog).getByRole('heading', { name: 'Edit provider' })).toBeInTheDocument()
   await waitFor(() =>
     expect(router.state.location.search).toEqual({ settings: 'account/ai-providers' }),
+  )
+})
+
+test('only an Anthropic provider asks how you chat, and saves the choice with the form', async () => {
+  world.providers.push(
+    provider(),
+    provider({ id: 'pv2', kind: 'openai', display_name: 'OpenAI', capabilities_editable: false }),
+  )
+  const user = userEvent.setup()
+  renderWithRouter(<ProvidersSection />, undefined, {
+    path: '/',
+    at: '/?settings=account/ai-providers&item=pv2',
+  })
+  let dialog = await screen.findByRole('dialog')
+  expect(within(dialog).queryByText('How you chat')).not.toBeInTheDocument()
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+  await user.click(await screen.findByRole('button', { name: 'Actions for Anthropic' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+  dialog = await screen.findByRole('dialog')
+  const habit = within(dialog).getByRole('group', { name: 'How you chat' })
+  expect(within(habit).getByRole('button', { name: 'Mostly back-to-back' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await user.click(within(habit).getByRole('button', { name: 'Often come back later' }))
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(requests.at(-1)).toMatchObject({
+      method: 'PATCH',
+      path: '/ai/providers/pv1',
+      body: { prompt_cache: '1h' },
+    }),
   )
 })
 

@@ -26,6 +26,8 @@ class AiProvider(Base, OwnedMixin, TimestampMixin):
     enabled: Mapped[bool] = mapped_column(default=True)
     # Most requests sent to the provider at once; None = the default (`adapters.limits`).
     max_concurrency: Mapped[int | None] = mapped_column(Integer, default=None)
+    # How long Anthropic keeps a conversation cached ("5m" or "1h"); other kinds ignore it.
+    prompt_cache: Mapped[str] = mapped_column(String, default="5m", server_default="5m")
     last_checked_at: Mapped[datetime | None] = mapped_column(default=None)
     last_error_code: Mapped[str | None] = mapped_column(String, default=None)
 

@@ -63,6 +63,9 @@ class ChatLike(Protocol):
     @property
     def context_window(self) -> int: ...
 
+    @property
+    def cache_hour(self) -> bool: ...
+
 
 def _chat_model(ctx: Ctx, session_id: str) -> AbstractAsyncContextManager[ChatLike]:
     """The conversation's id goes on its usage rows: hit rate and cost per conversation."""

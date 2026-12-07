@@ -121,6 +121,7 @@ class FakeModel:
     vision = True
     reads_pdf = True
     context_window = 128_000
+    cache_hour = False
 
     def __init__(self) -> None:
         self.source = "test:instance:fake-model"

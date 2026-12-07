@@ -178,31 +178,78 @@ const MODIFIED = 'modified'
 
 const ScaleEditDialog = preloadableNamed(() => import('./ScaleEditDialog'), 'ScaleEditDialog')
 
-type BandLine = ScaleBand & { index: number }
+/** The tint of a band: the more points, the more of the accent. */
+const bandStrength = (band: ScaleBand, max: number) =>
+  Math.round(25 + 75 * (max > 0 ? band.points / max : 0))
+
+type BandLine = ScaleBand & { index: number; strength: number }
+
+/** The letter on the band's tint, like the bar the editor shows. */
+function BandBadge({ band }: { band: BandLine }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex h-6 min-w-9 items-center justify-center rounded-md px-1.5 text-xs font-semibold',
+        band.strength >= 60 ? 'text-primary-foreground' : 'text-foreground',
+      )}
+      style={{
+        backgroundColor: `color-mix(in oklab, var(--primary) ${band.strength}%, var(--muted))`,
+      }}
+    >
+      {band.letter ?? band.points.toFixed(1)}
+    </span>
+  )
+}
+
+/** Where the range sits on 0–100%. */
+function RangeTrack({ band }: { band: BandLine }) {
+  return (
+    <span aria-hidden className="relative block h-1.5 w-full overflow-hidden rounded-full bg-muted">
+      <span
+        className="absolute inset-y-0 rounded-full"
+        style={{
+          left: `${band.min}%`,
+          width: `${Math.max(band.max - band.min + 1, 1)}%`,
+          backgroundColor: `color-mix(in oklab, var(--primary) ${band.strength}%, var(--muted))`,
+        }}
+      />
+    </span>
+  )
+}
 
 const bandColumn = createColumnHelper<typeof settingsTableFeatures, BandLine>()
 const bandColumns = bandColumn.columns([
   bandColumn.display({
+    id: 'letter',
+    header: () => m.grading_band_letter(),
+    cell: ({ row }) => <BandBadge band={row.original} />,
+  }),
+  bandColumn.display({
     id: 'range',
     header: () => m.grading_band_range(),
-    cell: ({ row }) => `${row.original.min}–${row.original.max}%`,
+    cell: ({ row }) => (
+      <span className="flex items-center gap-4">
+        <span className="w-20 shrink-0 tabular-nums">{`${row.original.min}–${row.original.max}%`}</span>
+        <RangeTrack band={row.original} />
+      </span>
+    ),
   }),
   bandColumn.display({
     id: 'points',
     header: () => m.grading_band_points(),
-    cell: ({ row }) => row.original.points,
-  }),
-  bandColumn.display({
-    id: 'letter',
-    header: () => m.grading_band_letter(),
-    cell: ({ row }) => row.original.letter ?? '',
+    cell: ({ row }) => row.original.points.toFixed(1),
   }),
 ])
-const BAND_COLUMN_CLASS = { points: 'tabular-nums', range: 'tabular-nums' }
+const BAND_COLUMN_CLASS = {
+  letter: 'h-10 w-16',
+  range: 'h-10 tabular-nums',
+  points: 'h-10 w-16 text-right tabular-nums font-medium',
+}
 
 /**
- * The conversion table: a bar showing the ranges, the table itself (read-only; "Edit table" opens
- * it in a dialog that saves as a whole) and the preset it is.
+ * The conversion table, read-only: the bands best first, each with its grade on its tint, its
+ * range and where that range sits on 0–100%. "Edit table" opens it in a dialog that saves as a
+ * whole; the preset picker sits beside it.
  */
 function ScaleBlock({ scale }: { scale: GradingScale }) {
   const presets = useScalePresets().data?.items
@@ -220,6 +267,11 @@ function ScaleBlock({ scale }: { scale: GradingScale }) {
     },
   })
   const bands = scale.bands.toSorted((a, b) => a.min - b.min)
+  const lines = bands.toReversed().map((band, index) => ({
+    ...band,
+    index,
+    strength: bandStrength(band, scale.max_points),
+  }))
   // Unknown until the presets load, so the picker never shows a table that is not the one in use.
   const presetId = presets && (presets.find((p) => sameTable(p, scale))?.id ?? MODIFIED)
   const switchingName = presetOptions(switching ? [switching.id] : [])[0]?.label ?? ''
@@ -235,75 +287,53 @@ function ScaleBlock({ scale }: { scale: GradingScale }) {
       title={m.grading_scale()}
       description={m.grading_scale_hint()}
       action={
-        <Button
-          size="sm"
-          variant="outline"
-          onPointerEnter={() => void preload(ScaleEditDialog)}
-          onFocus={() => void preload(ScaleEditDialog)}
-          onClick={() => void edit()}
-        >
-          <Pencil aria-hidden />
-          {m.grading_scale_edit()}
-        </Button>
+        <div className="flex items-center gap-2">
+          <ChoiceControl
+            label={m.grading_preset()}
+            options={[
+              ...presetOptions(presets?.map((p) => p.id) ?? []),
+              ...(presetId === MODIFIED
+                ? [
+                    {
+                      value: MODIFIED,
+                      label: m.grading_preset_modified(),
+                      hint: m.grading_preset_modified_hint(),
+                      disabled: true,
+                    },
+                  ]
+                : []),
+            ]}
+            value={presetId ?? ''}
+            onChange={(id) => {
+              // The select can report the value it now shows after the table changes under it.
+              if (id === presetId) return
+              setSwitching(presets?.find((p) => p.id === id) ?? null)
+              setConfirming(true)
+            }}
+            disabled={!presets || save.isPending}
+            selectClassName="w-44"
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            onPointerEnter={() => void preload(ScaleEditDialog)}
+            onFocus={() => void preload(ScaleEditDialog)}
+            onClick={() => void edit()}
+          >
+            <Pencil aria-hidden />
+            {m.grading_scale_edit()}
+          </Button>
+        </div>
       }
     >
-      <div className="flex h-8 overflow-hidden rounded-xl border border-border" aria-hidden>
-        {bands.map((b) => {
-          // The tint, not the whole band, fades with the points, so the letter keeps its contrast.
-          const strength = Math.round(25 + 75 * (b.points / scale.max_points))
-          return (
-            <div
-              key={`${b.min}-${b.max}`}
-              title={`${b.min}–${b.max}%`}
-              className={cn(
-                'flex min-w-0 items-center justify-center border-r border-background text-[11px] font-medium last:border-r-0',
-                strength >= 60 ? 'text-primary-foreground' : 'text-foreground',
-              )}
-              style={{
-                flexGrow: Math.max(b.max - b.min + 1, 1),
-                backgroundColor: `color-mix(in oklab, var(--primary) ${strength}%, var(--muted))`,
-              }}
-            >
-              {b.letter ?? b.points}
-            </div>
-          )
-        })}
-      </div>
       <SettingsTable
         label={m.grading_scale()}
-        data={bands.map((band, index) => ({ ...band, index }))}
+        data={lines}
         columns={bandColumns}
         getRowId={(line) => String(line.index)}
-        fill="letter"
+        fill="range"
         columnClassName={BAND_COLUMN_CLASS}
       />
-      <div className="flex justify-end">
-        <ChoiceControl
-          label={m.grading_preset()}
-          options={[
-            ...presetOptions(presets?.map((p) => p.id) ?? []),
-            ...(presetId === MODIFIED
-              ? [
-                  {
-                    value: MODIFIED,
-                    label: m.grading_preset_modified(),
-                    hint: m.grading_preset_modified_hint(),
-                    disabled: true,
-                  },
-                ]
-              : []),
-          ]}
-          value={presetId ?? ''}
-          onChange={(id) => {
-            // The select can report the value it now shows after the table changes under it.
-            if (id === presetId) return
-            setSwitching(presets?.find((p) => p.id === id) ?? null)
-            setConfirming(true)
-          }}
-          disabled={!presets || save.isPending}
-          selectClassName="w-52"
-        />
-      </div>
       {mounted ? (
         <Suspense fallback={null}>
           <ScaleEditDialog scale={scale} open={editing} onOpenChange={setEditing} />

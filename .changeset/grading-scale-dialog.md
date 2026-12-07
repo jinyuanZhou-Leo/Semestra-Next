@@ -4,6 +4,6 @@
 
 <!-- area: grades -->
 <!-- en -->
-The grading scale is edited in its own dialog.
+Improved how the grading scale is shown and edited.
 <!-- zh -->
-优化了换算表的编辑方式。
+优化了换算表的显示和编辑。

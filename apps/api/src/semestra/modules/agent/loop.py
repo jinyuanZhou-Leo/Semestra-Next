@@ -90,7 +90,6 @@ from semestra.modules.agent.routines import states as routine_states
 from semestra.modules.agent.routines.rules import QUIET_TOOL, Permission, allows
 from semestra.modules.agent.runtime import ChatLike, agent_ctx
 from semestra.modules.agent.schemas import AgentPreferencesOut
-from semestra.modules.agent.settings import AssistantSettings
 from semestra.modules.agent.store import (
     Answer,
     Event,
@@ -103,7 +102,6 @@ from semestra.modules.agent.store import (
 )
 from semestra.modules.agent.turn import Counters, Rows, Turn
 from semestra.modules.ai import Message, wrap_untrusted
-from semestra.modules.settings import service as settings_service
 
 log = structlog.get_logger()
 
@@ -481,9 +479,9 @@ def _skill(skill: skills.Skill) -> Bundle[Turn]:
 def _agent(
     turn: Turn, available: list[Capability], visible: list[skills.Skill]
 ) -> Agent[Turn, Any]:
-    # The user's choice (`assistant.prompt_cache`); a routine's run is not continued, so it keeps
-    # the provider's default.
-    retention = "1h" if turn.cache_hour and turn.permission is None else True
+    # The provider's setting (`AiProvider.prompt_cache`); a routine's run is not continued, so it
+    # keeps the provider's default.
+    retention = "1h" if turn.model.cache_hour and turn.permission is None else True
     capabilities: list[AbstractCapability[Turn]] = [_Hooks(), Caching(retention=retention)]
     toolsets = []
     if turn.model.supports_tools:
@@ -590,13 +588,10 @@ def _close_and_remember(
 
 def _turn_settings(
     ctx: SyncCtx, session: AgentSession
-) -> tuple[bool, Permission | None, AgentPreferencesOut, bool]:
-    """Whether the chat tools are offered, the routine run's permission, the preferences, and
-    whether the conversation stays cached for an hour."""
+) -> tuple[bool, Permission | None, AgentPreferencesOut]:
+    """Whether the chat tools are offered, the routine run's permission and the preferences."""
     offered = chats.offered(ctx, session)
-    values = settings_service.get_values(ctx, "assistant", "account", None).values
-    hour = AssistantSettings.model_validate(values).prompt_cache == "1h"
-    return offered, _routine_run(ctx, session.id), service.get_preferences(ctx), hour
+    return offered, _routine_run(ctx, session.id), service.get_preferences(ctx)
 
 
 async def _prepare(
@@ -635,7 +630,7 @@ async def _prepare(
                 resume.approvals[c.tool_call_id] = ToolDenied(text)
         _keep_callable(messages, calls)
     available = await registry.available(ctx, "agent")
-    offered, permission, prefs, cache_hour = await ctx.run(_turn_settings, session)
+    offered, permission, prefs = await ctx.run(_turn_settings, session)
     if not remembered:  # a temporary conversation, or memory turned off
         available = [c for c in available if c.name not in memory.TOOLS]
     if not offered:
@@ -658,7 +653,6 @@ async def _prepare(
         counters=Counters.load(st.pop("turn", None)),
         memo=st,
         work=f"{work.text}\n\n{remembered}" if remembered else work.text,
-        cache_hour=cache_hour,
         decided={
             p.call_id: outcome.proposal_outcome(p)
             for p in props.values()

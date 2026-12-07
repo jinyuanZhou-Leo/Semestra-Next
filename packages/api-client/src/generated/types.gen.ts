@@ -10322,6 +10322,10 @@ export type Provider = {
      */
     max_concurrency: number | null;
     /**
+     * Prompt Cache
+     */
+    prompt_cache: '5m' | '1h';
+    /**
      * Last Checked At
      */
     last_checked_at: string | null;
@@ -10487,6 +10491,12 @@ export type ProviderUpdateInputBody = {
      * Most requests sent to the provider at once; null for the default (4).
      */
     max_concurrency?: number | null;
+    /**
+     * Prompt Cache
+     *
+     * How long conversations stay cached (Anthropic only): an hour costs more to write and saves only when the user comes back after 5 to 60 minutes.
+     */
+    prompt_cache?: '5m' | '1h' | null;
 };
 
 /**
@@ -17350,6 +17360,12 @@ export type ProviderUpdateInputBodyWritable = {
      * Most requests sent to the provider at once; null for the default (4).
      */
     max_concurrency?: number | null;
+    /**
+     * Prompt Cache
+     *
+     * How long conversations stay cached (Anthropic only): an hour costs more to write and saves only when the user comes back after 5 to 60 minutes.
+     */
+    prompt_cache?: '5m' | '1h' | null;
 };
 
 /**
