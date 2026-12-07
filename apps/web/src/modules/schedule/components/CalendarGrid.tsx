@@ -17,7 +17,7 @@ import '@fullcalendar/react/themes/classic/theme.css'
 import timeGridPlugin from '@fullcalendar/react/timegrid'
 import type { Course, EventType, Occurrence, Term, TermWeek } from '@semestra/api-client'
 import { TriangleAlert } from 'lucide-react'
-import { createContext, type Ref, use, useState } from 'react'
+import { createContext, type Ref, use, useLayoutEffect, useRef, useState } from 'react'
 import type { CalendarSourceContribution } from '@/app/extensions'
 import { isoDay, plusDays } from '@/lib/day'
 import { firstDayOfWeek, getFormatPreferences, intl } from '@/lib/format'
@@ -109,9 +109,10 @@ export const midWeek = (firstDay: string) => plusDays(firstDay, 3)
  * The term calendar's FullCalendar (M04 §5.2), apart from the page around it. FullCalendar redraws
  * every item whenever one of its options or content callbacks changes, so this component gets only
  * what changes what it draws, works out the items itself, and is not redrawn when the page's own
- * state (the details, the dialogs, the toolbar) changes. That relies on React Compiler caching
- * the page's callbacks, so they must not read that state: take `show` out of `useDialogTarget()`
- * and `mutate` out of `useMutation()` rather than closing over the whole object.
+ * state (the details, the dialogs, the toolbar) changes. The page's callbacks (`on*`) never reach
+ * FullCalendar: it gets functions of this component that call the page's latest ones, so a page
+ * callback may read any state and be new on every render. `schedule.test.tsx` checks that opening
+ * and closing the details leaves FullCalendar alone.
  */
 export function CalendarGrid({
   ref,
@@ -166,6 +167,12 @@ export function CalendarGrid({
   onDatesSet: (view: GridView, date: string) => void
   onToggle: (occurrence: Occurrence, completed: boolean) => void
 }) {
+  // The page's latest callbacks, called from FullCalendar's handlers (never while rendering).
+  const page = useRef({ onSelect, onOpen, onChange, onDatesSet, onToggle })
+  useLayoutEffect(() => {
+    page.current = { onSelect, onOpen, onChange, onDatesSet, onToggle }
+  })
+  const change = (info: EventChangeInfo) => page.current.onChange(info)
   const timeFormat = TIME_FORMATS[getFormatPreferences().timeFormat]
   const events = toCalendarEvents(items, {
     show,
@@ -177,7 +184,11 @@ export function CalendarGrid({
     breaks,
     sources,
   })
-  const actions = { programId, sources, toggle: onToggle }
+  const actions = {
+    programId,
+    sources,
+    toggle: (o: Occurrence, completed: boolean) => page.current.onToggle(o, completed),
+  }
   // FullCalendar gets Program wall-clock times, so its "now" (today, the now line) must be too.
   const now = () => toWall(new Date().toISOString(), timezone)
   const weekNumberLabel = (day: string) => {
@@ -229,7 +240,7 @@ export function CalendarGrid({
         eventStartEditable
         select={(arg) => {
           const end = arg.allDay ? plusDays(isoDay(arg.end), -1) : wall(arg.end)
-          onSelect({
+          page.current.onSelect({
             start: arg.allDay ? `${isoDay(arg.start)}T00:00` : wall(arg.start).slice(0, 16),
             end: arg.allDay ? `${end}T00:00` : end.slice(0, 16),
             allDay: arg.allDay,
@@ -240,14 +251,14 @@ export function CalendarGrid({
           // The item's checkbox checks it off without opening its details.
           if ((arg.jsEvent.target as Element | null)?.closest('[data-calendar-check]')) return
           const o = arg.event.extendedProps.occurrence as Occurrence | undefined
-          if (o) onOpen(o, arg.el)
+          if (o) page.current.onOpen(o, arg.el)
         }}
-        eventDrop={onChange}
-        eventResize={onChange}
+        eventDrop={change}
+        eventResize={change}
         eventContent={renderEventContent}
         datesSet={(arg) => {
           const type = arg.view.type
-          onDatesSet(
+          page.current.onDatesSet(
             type === 'dayGridMonth' ? 'month' : type === 'listWeek' ? 'list' : 'week',
             isoDay(arg.view.calendar.getDate()),
           )

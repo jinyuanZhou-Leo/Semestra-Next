@@ -169,11 +169,6 @@ function TermCalendar({
   const eventEdit = useDialogTarget<{ event?: OneOffEvent; slot?: EventSlot }>()
   const drag = useDialogTarget<DragState>()
   const share = useDialogTarget<ShareKind>()
-  // What the calendar's callbacks open, taken out of the dialog state: the state changes when a
-  // dialog opens, these functions don't.
-  const { show: openDetails } = details
-  const { show: openEvent } = eventEdit
-  const { show: askDrag } = drag
   // Only the timetable and the export show sections; the other views show occurrences, and
   // editing one fetches its section or event when asked.
   const termSections = useTermSections(term.id, view === 'timetable' || share.target === 'image')
@@ -206,13 +201,13 @@ function TermCalendar({
   // A new item may be another source's (a to-do): its form starts loading with the dialog.
   const openNew = (slot: EventSlot) => {
     for (const source of sources) if (source.create) void preload(source.create.form)
-    openEvent({ slot })
+    eventEdit.show({ slot })
   }
   const showDetails = (o: Occurrence, item: HTMLElement) => {
     const box = item.getBoundingClientRect()
     const frame = frameRef.current
     const origin = frame?.getBoundingClientRect()
-    openDetails({
+    details.show({
       occurrence: o,
       anchor: {
         left: box.left - (origin?.left ?? 0) + (frame?.scrollLeft ?? 0),
@@ -258,8 +253,7 @@ function TermCalendar({
   }
   const showCancelled = filters.showCancelled ?? settings.cancelled_display === 'strike'
 
-  // Only `mutate` reaches the calendar's callbacks: the mutation object changes as it runs.
-  const { mutate: updateEvent } = useMutation({ ...scheduleEventUpdateMutation() })
+  const updateEvent = useMutation({ ...scheduleEventUpdateMutation() })
   const upsertException = useMutation({ ...scheduleExceptionUpsertMutation() })
   const updateMeeting = useMutation({ ...scheduleMeetingUpdateMutation() })
 
@@ -272,8 +266,7 @@ function TermCalendar({
     saveNav({ view: next, date: date ? isoDay(date) : anchor })
   }
 
-  // The calendar's callbacks (below) are made from what stays put while the page's own state
-  // (details, dialogs) changes, so opening the details does not redraw the calendar.
+  // The calendar reports the days it shows: the toolbar's title, the stored place, the next loads.
   const datesShown = (next: Exclude<CalendarView, 'timetable'>, date: string) => {
     setShownDate(date)
     // Shown once FullCalendar has sized the new view (setting the same view again changes nothing).
@@ -302,7 +295,7 @@ function TermCalendar({
       return
     }
     if (isOneOff(o)) {
-      updateEvent(
+      updateEvent.mutate(
         {
           path: { event_id: o.ref.id },
           // Whole days on the all-day row (FullCalendar's end is the day after the last one).
@@ -327,7 +320,7 @@ function TermCalendar({
     if (info.event.allDay || isoDay(start) !== isoDay(new Date(end.getTime() - 1))) {
       return info.revert()
     }
-    askDrag({ occurrence: o, start, end, revert: info.revert })
+    drag.show({ occurrence: o, start, end, revert: info.revert })
   }
 
   const dragOnlyThis = async () => {

@@ -1,11 +1,15 @@
 import path from 'node:path'
 import { paraglideVitePlugin } from '@inlang/paraglide-js'
+import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   define: { SEMESTRA_VERSION: JSON.stringify('0.0.0-test'), SEMESTRA_BUILD_TIME: JSON.stringify('2026-01-01T00:00:00.000Z') },
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
   plugins: [
+    // Compiled as in the build (`vite.config.ts`), so tests see the same caching: a test can check
+    // that an action doesn't redraw something (schedule.test.tsx, the calendar's details).
+    react({ compiler: { eslintSuppressionRules: [] } }),
     paraglideVitePlugin({
       project: './project.inlang',
       outdir: './src/paraglide',
