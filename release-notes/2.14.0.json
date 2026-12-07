@@ -1,0 +1,61 @@
+{
+  "version": "2.14.0",
+  "date": "2026-12-07",
+  "level": "minor",
+  "items": [
+    {
+      "kind": "improved",
+      "area": "canvas",
+      "en": "Course material settings are now set per program.",
+      "zh": "课程资料的同步设置改为按 Program 设置。"
+    },
+    {
+      "kind": "improved",
+      "area": "settings",
+      "en": "Settings are easier to find: one sidebar lists your account, AI, your program, terms and courses, and search finds any setting.",
+      "zh": "优化了设置的分类：所有设置都在同一个侧边栏里，搜索能找到任何一项设置。"
+    },
+    {
+      "kind": "fixed",
+      "area": "general",
+      "en": "Faster response across the app.",
+      "zh": "优化了各页面的响应速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "sem",
+      "en": "\"Cache duration\" moved to the Anthropic provider's settings.",
+      "zh": "“缓存时长”移到了 Anthropic 服务商的设置里。"
+    },
+    {
+      "kind": "fixed",
+      "area": "courses",
+      "en": "Clearer page header buttons on term and course pages.",
+      "zh": "优化了学期与课程页的页头按钮。"
+    },
+    {
+      "kind": "fixed",
+      "area": "courses",
+      "en": "Pages in the sidebar are managed from a direct button, like on course pages.",
+      "zh": "优化了侧边栏的管理页面入口。"
+    },
+    {
+      "kind": "fixed",
+      "area": "grades",
+      "en": "Improved how the grading scale is shown and edited.",
+      "zh": "优化了换算表的显示和编辑。"
+    },
+    {
+      "kind": "fixed",
+      "area": "calendar",
+      "en": "Faster response when clicking in the calendar.",
+      "zh": "优化了日历点击的响应速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "calendar",
+      "en": "Calendar display settings now apply to all your programs.",
+      "zh": "日历的显示设置改为对所有 Program 生效。"
+    }
+  ]
+}

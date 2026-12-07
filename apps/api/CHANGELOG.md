@@ -1,5 +1,35 @@
 # @semestra/api
 
+## 2.14.0
+
+### Minor Changes
+
+- 370454d: <!-- area: canvas -->
+  <!-- improved -->
+  <!-- en -->
+  Course material settings are now set per program.
+  <!-- zh -->
+  课程资料的同步设置改为按 Program 设置。
+- 370454d: <!-- area: settings -->
+  <!-- improved -->
+  <!-- en -->
+  Settings are easier to find: one sidebar lists your account, AI, your program, terms and courses, and search finds any setting.
+  <!-- zh -->
+  优化了设置的分类：所有设置都在同一个侧边栏里，搜索能找到任何一项设置。
+
+### Patch Changes
+
+- 370454d: <!-- area: calendar -->
+  <!-- en -->
+  Calendar display settings now apply to all your programs.
+  <!-- zh -->
+  日历的显示设置改为对所有 Program 生效。
+- 370454d: <!-- area: sem -->
+  <!-- en -->
+  "Cache duration" moved to the Anthropic provider's settings.
+  <!-- zh -->
+  “缓存时长”移到了 Anthropic 服务商的设置里。
+
 ## 2.13.0
 
 ### Minor Changes

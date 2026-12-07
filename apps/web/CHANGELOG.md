@@ -1,5 +1,61 @@
 # @semestra/web
 
+## 2.14.0
+
+### Minor Changes
+
+- 370454d: <!-- area: canvas -->
+  <!-- improved -->
+  <!-- en -->
+  Course material settings are now set per program.
+  <!-- zh -->
+  课程资料的同步设置改为按 Program 设置。
+- 370454d: <!-- area: settings -->
+  <!-- improved -->
+  <!-- en -->
+  Settings are easier to find: one sidebar lists your account, AI, your program, terms and courses, and search finds any setting.
+  <!-- zh -->
+  优化了设置的分类：所有设置都在同一个侧边栏里，搜索能找到任何一项设置。
+
+### Patch Changes
+
+- 480e710: <!-- area: calendar -->
+  <!-- en -->
+  Faster response when clicking in the calendar.
+  <!-- zh -->
+  优化了日历点击的响应速度。
+- 370454d: <!-- area: calendar -->
+  <!-- en -->
+  Calendar display settings now apply to all your programs.
+  <!-- zh -->
+  日历的显示设置改为对所有 Program 生效。
+- 370454d: <!-- area: grades -->
+  <!-- en -->
+  Improved how the grading scale is shown and edited.
+  <!-- zh -->
+  优化了换算表的显示和编辑。
+- 1f1a4cf: <!-- area: courses -->
+  <!-- en -->
+  Clearer page header buttons on term and course pages.
+  <!-- zh -->
+  优化了学期与课程页的页头按钮。
+- 8d78dec: <!-- area: general -->
+  <!-- en -->
+  Faster response across the app.
+  <!-- zh -->
+  优化了各页面的响应速度。
+- 370454d: <!-- area: sem -->
+  <!-- en -->
+  "Cache duration" moved to the Anthropic provider's settings.
+  <!-- zh -->
+  “缓存时长”移到了 Anthropic 服务商的设置里。
+- 98668fe: <!-- area: courses -->
+  <!-- en -->
+  Pages in the sidebar are managed from a direct button, like on course pages.
+  <!-- zh -->
+  优化了侧边栏的管理页面入口。
+- @semestra/api-client@2.14.0
+
 ## 2.13.0
 
 ### Minor Changes
