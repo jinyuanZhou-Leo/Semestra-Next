@@ -117,7 +117,8 @@ export default function ConnectLmsStep({ programId, nav }: OnboardingStepProps) 
         >
           <NamespaceForm
             namespace={MATERIALS}
-            level="account"
+            level="program"
+            scope={{ kind: 'program', programId }}
             fields={MATERIAL_FIELDS}
             params={{ provider }}
           />
@@ -129,7 +130,6 @@ export default function ConnectLmsStep({ programId, nav }: OnboardingStepProps) 
         open={adding !== null}
         chosen={adding?.kind}
         onClose={() => setAdding(null)}
-        setup={false}
         onSaved={(connection) => void choose(connection).catch(() => undefined)}
       />
       <StepFooter onBack={nav.back} onSkip={bound ? undefined : nav.next}>

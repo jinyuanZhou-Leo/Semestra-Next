@@ -17,7 +17,10 @@ export default function LmsSummary({ programId }: { programId: string }) {
   const bound = useQuery(lmsProgramBindingGetOptions({ path: { program_id: programId } })).data
     ?.connection
   const materials = useQuery(
-    settingsValueGetOptions({ path: { namespace: MATERIALS }, query: { scope_type: 'account' } }),
+    settingsValueGetOptions({
+      path: { namespace: MATERIALS },
+      query: { scope_type: 'program', scope_id: programId },
+    }),
   ).data?.values
   const provider = useProviderName(bound?.provider) ?? m.lms_name()
   const ui = bound ? uis.get(bound.provider) : undefined

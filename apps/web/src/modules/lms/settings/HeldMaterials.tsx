@@ -12,13 +12,20 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 
 /**
- * Under the materials settings (account, or one course): turning the sync off leaves what came
+ * Under the materials settings (a Program, or one course): turning the sync off leaves what came
  * in, no longer following the platform. This row says how much is left and removes it, so
  * turning materials off is never too late (M09 §4.2). Turning the sync on again brings them back.
  */
-export function HeldMaterials({ courseId, provider }: { courseId?: string; provider: string }) {
+export function HeldMaterials({
+  scope,
+  provider,
+}: {
+  /** Where the setting is: what is counted and removed is that Program's or course's only. */
+  scope: { program_id: string } | { course_id: string }
+  provider: string
+}) {
   const queryClient = useQueryClient()
-  const options = lmsMaterialCountLeftOptions(courseId ? { query: { course_id: courseId } } : {})
+  const options = lmsMaterialCountLeftOptions({ query: scope })
   const held = useQuery(options).data
   const [confirming, setConfirming] = useState(false)
   const remove = useMutation({
@@ -39,9 +46,9 @@ export function HeldMaterials({ courseId, provider }: { courseId?: string; provi
         <SettingRow
           label={m.lms_materials_held_label()}
           description={
-            courseId
+            'course_id' in scope
               ? m.lms_materials_held_course({ count: total, provider })
-              : m.lms_materials_held_account({ count: total, courses: held.courses, provider })
+              : m.lms_materials_held_program({ count: total, courses: held.courses, provider })
           }
         >
           <Button size="sm" variant="destructive" onClick={() => setConfirming(true)}>
@@ -72,7 +79,7 @@ export function HeldMaterials({ courseId, provider }: { courseId?: string; provi
         }
         confirmLabel={m.common_remove()}
         pending={remove.isPending}
-        onConfirm={() => remove.mutate({ body: { course_id: courseId ?? null } })}
+        onConfirm={() => remove.mutate({ body: scope })}
       />
     </>
   )

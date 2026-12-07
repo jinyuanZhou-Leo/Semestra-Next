@@ -135,12 +135,7 @@ test('adding a connection sends the form; a rejected token shows and saves nothi
   await userEvent.clear(within(dialog).getByLabelText('Access token'))
   await userEvent.type(within(dialog).getByLabelText('Access token'), '7~abcdefghxy')
   await userEvent.click(save)
-  // Saved: before any course is linked (and syncs), how course materials come in.
-  expect(await within(dialog).findByText('Canvas connected')).toBeInTheDocument()
-  expect(
-    await within(dialog).findByRole('switch', { name: 'Bring in course materials' }),
-  ).toBeChecked()
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+  // Saved: the dialog closes; how materials come in is each Program's setting.
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(created).toHaveBeenLastCalledWith({
     provider: 'canvas',
@@ -193,7 +188,6 @@ test('school-page sign-in links to Canvas and pastes the callback address', asyn
     'https://sso.canvaslms.com/canvas/login?code=abc',
   )
   await userEvent.click(within(dialog).getByRole('button', { name: 'Check and save' }))
-  await userEvent.click(await within(dialog).findByRole('button', { name: 'Done' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(created).toHaveBeenCalledWith({
     provider: 'canvas',
@@ -421,7 +415,7 @@ test('materials left after turning the sync off can be removed', async () => {
     within(confirm).getByText('Read from Canvas (4): removed. They remain on Canvas.'),
   ).toBeInTheDocument()
   await userEvent.click(within(confirm).getByRole('button', { name: 'Remove' }))
-  await waitFor(() => expect(removed).toHaveBeenCalledWith({ course_id: null }))
+  await waitFor(() => expect(removed).toHaveBeenCalledWith({ program_id: 'p1' }))
   await waitFor(() => expect(screen.queryByText('Synced materials')).toBeNull())
 })
 

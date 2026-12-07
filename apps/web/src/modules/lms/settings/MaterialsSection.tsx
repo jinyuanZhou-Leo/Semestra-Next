@@ -35,7 +35,7 @@ export function MaterialsSection({ scope }: SettingsSectionProps) {
         fields={MATERIAL_FIELDS}
         params={{ provider }}
       />
-      <HeldMaterials provider={provider} />
+      {scope ? <HeldMaterials scope={{ program_id: scope.programId }} provider={provider} /> : null}
     </div>
   )
 }

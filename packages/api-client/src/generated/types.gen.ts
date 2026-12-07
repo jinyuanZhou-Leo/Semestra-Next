@@ -7898,9 +7898,15 @@ export type MaterialCounts = {
  */
 export type MaterialsScopeBody = {
     /**
+     * Program Id
+     *
+     * A Program's linked courses
+     */
+    program_id?: string | null;
+    /**
      * Course Id
      *
-     * One course; left out: every linked course
+     * One course
      */
     course_id?: string | null;
 };
@@ -25714,9 +25720,15 @@ export type LmsMaterialCountLeftData = {
     path?: never;
     query?: {
         /**
+         * Program Id
+         *
+         * A Program's linked courses
+         */
+        program_id?: string | null;
+        /**
          * Course Id
          *
-         * One course; left out: every linked course
+         * One course
          */
         course_id?: string | null;
     };

@@ -345,7 +345,7 @@ function LinkedCourse({
             fields={MATERIAL_FIELDS}
             params={{ provider }}
           />
-          <HeldMaterials courseId={courseId} provider={provider} />
+          <HeldMaterials scope={{ course_id: courseId }} provider={provider} />
         </SettingsBlock>
       ) : null}
       <ConfirmDialog

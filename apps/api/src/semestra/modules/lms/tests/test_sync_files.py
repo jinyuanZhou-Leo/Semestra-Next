@@ -510,16 +510,23 @@ async def test_removing_what_turning_materials_off_left(api: Api, fake: FakeProv
     await api.call("POST", f"/files/{lecture['id']}:keep-copy")
     await api.run_jobs()
     held = "/me/lms/materials/held"
+    in_program = {"program_id": program_id}
     # Syncing: nothing is left over, and there is nothing to remove.
-    assert await api.call("GET", held) == {"courses": 0, "local": 0, "online": 0}
-    r = await api.client.post("/me/lms/materials:remove", json={})
+    assert await api.call("GET", held, params=in_program) == {"courses": 0, "local": 0, "online": 0}
+    r = await api.client.post("/me/lms/materials:remove", json=in_program)
     assert r.json()["error"]["code"] == "lms.sync_nothing_to_resolve"
 
-    # Turned off: what came in stays, counted for the account and for the course.
+    # Turned off: what came in stays, counted for the Program and for the course; another
+    # Program's settings never see it.
     await _materials_setting(api, course, sync=False)
     want = {"courses": 1, "local": 0, "online": len(brought) - 1}
-    assert await api.call("GET", held) == want
+    assert await api.call("GET", held, params=in_program) == want
     assert await api.call("GET", held, params={"course_id": course}) == want
+    other = await api.program()
+    nothing = {"courses": 0, "local": 0, "online": 0}
+    assert await api.call("GET", held, params={"program_id": other}) == nothing
+    r = await api.client.post("/me/lms/materials:remove", json={"program_id": other})
+    assert r.json()["error"]["code"] == "lms.sync_nothing_to_resolve"
 
     # Removed: gone from the files, and not as the user's deletes (nothing to restore).
     left = await api.call("POST", "/me/lms/materials:remove", json={"course_id": course})

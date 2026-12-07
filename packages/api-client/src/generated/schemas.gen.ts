@@ -13912,6 +13912,20 @@ export const MaterialCountsSchema = {
 
 export const MaterialsScopeBodySchema = {
     properties: {
+        program_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Program Id',
+            description: 'A Program\'s linked courses'
+        },
         course_id: {
             anyOf: [
                 {
@@ -13924,7 +13938,7 @@ export const MaterialsScopeBodySchema = {
                 }
             ],
             title: 'Course Id',
-            description: 'One course; left out: every linked course'
+            description: 'One course'
         }
     },
     type: 'object',
