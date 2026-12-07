@@ -20,7 +20,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
  * while a board is edited, and nothing around the grid moves.
  */
 
-/** The "Edit layout" icon button; absent unless a board is on screen outside edit mode. */
+/** The "Edit cards" icon button; absent unless a board is on screen outside edit mode. */
 export function EditLayoutButton() {
   const shown = useHasHostAction('board.shown')
   const canEdit = useHasHostAction('board.edit')
@@ -51,16 +51,12 @@ export function useBoardEditing(): boolean {
   return useHasHostAction('board.editing')
 }
 
-/** "Add card", the default-layout menu and "Done". */
+/** The default-layout menu, "Add card" and "Done" (the primary action last, where the gear was). */
 export function BoardEditActions() {
   // Absent while a card being added is still on its way to the server.
   const canFinish = useHasHostAction('board.done')
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => runHostAction('board.add')}>
-        <Plus aria-hidden />
-        {m.board_add_card()}
-      </Button>
       <DropdownMenu>
         <Tooltip>
           <TooltipTrigger
@@ -94,6 +90,10 @@ export function BoardEditActions() {
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+      <Button variant="outline" size="sm" onClick={() => runHostAction('board.add')}>
+        <Plus aria-hidden />
+        {m.board_add_card()}
+      </Button>
       <Button size="sm" disabled={!canFinish} onClick={() => runHostAction('board.done')}>
         <Check aria-hidden />
         {m.board_done()}

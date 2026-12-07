@@ -5,7 +5,8 @@ import {
   useBoardEditHint,
   useBoardEditing,
 } from '../board/BoardToolbar'
-import { useHostAction } from '../commands/bus'
+import { Separator } from '@/ui/separator'
+import { useHasHostAction, useHostAction } from '../commands/bus'
 import { ShellToolbar } from './ShellToolbar'
 
 /**
@@ -34,7 +35,7 @@ export function PageHeader({
    * empty (a subtitle still loading, a course without a separate title, a board's edit hint).
    */
   subtitle?: ReactNode
-  /** Icon buttons on the right, after "Edit layout" when the page has a board. */
+  /** Icon buttons on the right, after "Edit cards" when the page has a board. */
   actions?: ReactNode
   /** The tab bar, when the page has tabs. */
   children?: ReactNode
@@ -42,6 +43,8 @@ export function PageHeader({
   useHostAction('header.shown', () => {})
   const editing = useBoardEditing()
   const hint = useBoardEditHint()
+  // "Edit cards" acts on the page, the other buttons on what the page is about: a line between.
+  const board = useHasHostAction('board.shown')
   return (
     <header className="space-y-0.5 px-6 pt-1">
       {breadcrumb ? (
@@ -64,6 +67,12 @@ export function PageHeader({
           ) : (
             <>
               <EditLayoutButton />
+              {board && actions ? (
+                <Separator
+                  orientation="vertical"
+                  className="mx-1 data-vertical:h-4 data-vertical:self-center"
+                />
+              ) : null}
               {actions}
             </>
           )}
