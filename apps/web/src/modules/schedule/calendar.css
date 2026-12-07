@@ -55,10 +55,9 @@
  * `selectstart` on body, and that doesn't depend on this property.
  *
  * Only while a calendar is on the page (`data-fullcalendar`, set by `markFullCalendar`): this file
- * stays loaded after the calendar page is left, and elsewhere other code relies on body's
- * user-select being inherited (react-resizable-panels in the Sem panel sets it while dragging and
- * doesn't cancel `selectstart`). `body:has(.semestra-calendar)` would say the same without the
- * attribute but measured nearly as slow as no rule at all.
+ * stays loaded after the calendar page is left, and the rest of the app shouldn't behave
+ * differently depending on whether the calendar was opened before. `body:has(.semestra-calendar)`
+ * would say the same without the attribute but measured nearly as slow as no rule at all.
  */
 [data-fullcalendar] > body > * {
   -webkit-user-select: auto;
