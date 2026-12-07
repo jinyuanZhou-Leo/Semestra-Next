@@ -38,7 +38,7 @@ export function PreviewShell({
   onOpenChangeComplete?: (open: boolean) => void
   title: string
   meta?: string | null
-  /** What can be done with the file: icon buttons (`IconAction variant="outline"`), top right. */
+  /** What can be done with the file: icon buttons (`IconAction`), at the right of the header. */
   actions?: ReactNode
   /** Find in the file (and ask about it), top middle. */
   find?: ReactNode

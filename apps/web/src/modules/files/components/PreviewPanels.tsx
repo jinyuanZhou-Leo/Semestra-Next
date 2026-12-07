@@ -2,6 +2,7 @@ import type { OutlineEntry } from '@semestra/api-client'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Item, ItemContent, ItemTitle } from '@/ui/item'
+import { Skeleton } from '@/ui/skeleton'
 
 /** The entry the reader is in: the last one starting on or before the current page. */
 export function currentEntry(entries: readonly OutlineEntry[], page: number): number {
@@ -58,4 +59,20 @@ export function PreviewOutline({
       ))}
     </nav>
   )
+}
+
+/** The sidebar while what it shows is being read: thumbnails' shapes or contents lines. */
+export function SidebarSkeleton({ pages }: { pages: boolean }) {
+  return (
+    <div aria-busy className="flex min-h-0 flex-1 flex-col items-center gap-3 overflow-hidden px-3">
+      {pages
+        ? [0, 1, 2].map((n) => <Skeleton key={n} className="aspect-[210/297] w-28 rounded-sm" />)
+        : [0, 1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-5 w-full" />)}
+    </div>
+  )
+}
+
+/** The sidebar of a file without headings. */
+export function NoOutline() {
+  return <p className="px-5 text-xs text-muted-foreground">{m.files_preview_no_outline()}</p>
 }

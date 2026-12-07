@@ -6,8 +6,30 @@ export function searchTerms(query: string): string[] {
 }
 
 /**
- * The places in `root`'s text where a search term occurs (case-insensitive), as ranges to hand to
- * `showRanges`. With `joined`, the text nodes are searched as one string (a line break, `<br>`,
+ * Where the search terms occur in `text` (case-insensitive), as `[start, end)` offsets in reading
+ * order. The find field counts with it and the viewers mark with it, so the how-manyth match on a
+ * page is the same place for both.
+ */
+export function matchSpans(text: string, terms: readonly string[]): [number, number][] {
+  const lower = text.toLowerCase()
+  const spans: [number, number][] = []
+  for (const term of terms) {
+    const needle = term.toLowerCase()
+    if (!needle) continue
+    for (
+      let at = lower.indexOf(needle);
+      at !== -1;
+      at = lower.indexOf(needle, at + needle.length)
+    ) {
+      spans.push([at, at + needle.length])
+    }
+  }
+  return spans.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+}
+
+/**
+ * The places in `root`'s text where a search term occurs (case-insensitive), in reading order, as ranges
+ * to hand to `showRanges`. With `joined`, the text nodes are searched as one string (a line break, `<br>`,
  * still ends a word), so a word the layout cut into several elements is found: the PDF text layer
  * does that. Otherwise every text node is searched on its own, so the end of one paragraph or
  * cell never joins the start of the next.
@@ -17,7 +39,7 @@ export function textRanges(
   terms: readonly string[],
   { joined = false }: { joined?: boolean } = {},
 ): Range[] {
-  const needles = terms.map((t) => t.toLowerCase()).filter(Boolean)
+  const needles = terms.filter(Boolean)
   if (needles.length === 0) return []
   const pieces: { node: Text; start: number }[] = []
   let text = ''
@@ -38,23 +60,16 @@ export function textRanges(
     // A newline no search term contains, so a match never runs over it.
     if (!joined) text += '\n'
   }
-  const lower = text.toLowerCase()
   const pieceAt = (offset: number) => pieces.findLast((piece) => piece.start <= offset)
   const ranges: Range[] = []
-  for (const needle of needles) {
-    for (
-      let at = lower.indexOf(needle);
-      at !== -1;
-      at = lower.indexOf(needle, at + needle.length)
-    ) {
-      const first = pieceAt(at)
-      const last = pieceAt(at + needle.length - 1)
-      if (!first || !last) continue
-      const range = new Range()
-      range.setStart(first.node, at - first.start)
-      range.setEnd(last.node, at + needle.length - last.start)
-      ranges.push(range)
-    }
+  for (const [at, end] of matchSpans(text, needles)) {
+    const first = pieceAt(at)
+    const last = pieceAt(end - 1)
+    if (!first || !last) continue
+    const range = new Range()
+    range.setStart(first.node, at - first.start)
+    range.setEnd(last.node, end - last.start)
+    ranges.push(range)
   }
   return ranges
 }

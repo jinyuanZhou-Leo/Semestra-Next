@@ -41,7 +41,7 @@ export type PdfPages = { doc: PDFDocumentProxy; shapes: readonly number[] }
 
 const MAX_WIDTH = 960
 const PADDING = 16
-// Room for the controls floating over the top of the file.
+// Room above the first page; a page gone to keeps as much above it.
 const PADDING_TOP = 16
 const GAP = 16
 // Room for the floating page bar under the last page.

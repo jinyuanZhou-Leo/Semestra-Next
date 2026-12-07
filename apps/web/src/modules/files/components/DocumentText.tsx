@@ -1,4 +1,4 @@
-import { type DocumentPage, filesDocumentRead } from '@semestra/api-client'
+import type { DocumentPage } from '@semestra/api-client'
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { CircleAlert } from 'lucide-react'
@@ -7,19 +7,18 @@ import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Skeleton } from '@/ui/skeleton'
+import { CHUNK, chunkOptions } from '../document-pages'
 import { revealRange, showRanges, textRanges } from '../highlight'
 import type { PageTarget } from '../page-target'
 import { PREVIEW_SCROLL, usePreviewFocus } from '../preview-focus'
 import { Markdown } from './Markdown'
 import { PageControls } from './PageControls'
 
-/** Pages read per request; the document is read in these runs as the reader reaches them. */
-const CHUNK = 30
 const HIGHLIGHT = 'files-preview-search'
 // Height of a page that has not been read yet (and so not measured), and the space around pages.
 const ESTIMATE = 360
 const GAP = 24
-// Room for the controls floating over the top of the file.
+// Room above the first page.
 const PADDING_START = 24
 // Room for the floating page bar under the last page.
 const PADDING_END = 96
@@ -29,22 +28,6 @@ const OVERSCAN = 2
 const chunkOf = (page: number) => Math.floor((page - 1) / CHUNK)
 /** Where a page starts while no page has been measured. */
 const offsetOf = (page: number) => PADDING_START + (page - 1) * (ESTIMATE + GAP)
-
-function chunkOptions(itemId: string, chunk: number) {
-  return {
-    queryKey: ['files', 'document-text', itemId, chunk],
-    queryFn: async ({ signal }: { signal: AbortSignal }) => {
-      const { data } = await filesDocumentRead({
-        path: { item_id: itemId },
-        query: { page_from: chunk * CHUNK + 1, page_to: (chunk + 1) * CHUNK },
-        signal,
-        throwOnError: true,
-      })
-      return data
-    },
-    staleTime: Infinity,
-  }
-}
 
 /**
  * The text the pipeline read from a file, page by page (M07 §6.1): Word, PowerPoint, Excel and

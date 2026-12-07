@@ -44,7 +44,19 @@ vi.mock('react-pdf', () => ({
       }
       report.current.onLoadSuccess({
         numPages: 9,
-        getPage: async () => ({ getViewport: () => ({ width: 210, height: 297 }) }),
+        getPage: async (page: number) => ({
+          getViewport: () => ({ width: 210, height: 297 }),
+          // The midterm comes up twice on page 3 and once on page 7.
+          getTextContent: async () => ({
+            items: [
+              { str: `PDF page ${page}`, hasEOL: true },
+              ...(page === 3
+                ? [{ str: 'The midterm is worth 30%; midterm review', hasEOL: false }]
+                : []),
+              ...(page === 7 ? [{ str: 'Midterm grades', hasEOL: false }] : []),
+            ],
+          }),
+        }),
       })
     }, [file])
     return <div>{children}</div>
@@ -630,23 +642,29 @@ test('an opened PDF takes the keyboard, so the arrow keys scroll it at once', as
   await waitFor(() => expect(file).toHaveFocus())
 })
 
-test('the preview goes to a page from its thumbnails or to a match of its search', async () => {
+test('the preview goes to a page from its thumbnails, and steps through every place a word occurs', async () => {
   const dialog = await openPreview()
   const pages = await within(dialog).findByRole('navigation', { name: 'Pages' })
   await userEvent.click(await within(pages).findByRole('button', { name: 'Page 5' }))
   expect(await within(dialog).findByText('PDF page 5')).toBeInTheDocument()
 
-  const find = within(dialog).getByRole('combobox', { name: 'Find in file, or ask Sem' })
+  const find = within(dialog).getByRole('combobox', { name: /^Find in file/ })
   await userEvent.type(find, 'midterm')
-  const hit = await screen.findByRole('option', { name: /^Page 3 · Grading/ })
-  expect(searches.at(-1)).toMatchObject({ query: 'midterm', item_ids: ['i1'] })
-  await userEvent.click(hit)
-  expect(await within(dialog).findByText('PDF page 3')).toBeInTheDocument()
-
-  // Enter steps to the next match (here the only one, so it stays) and says which it is.
-  await userEvent.type(find, '{Enter}')
-  expect(await within(dialog).findByText('1 / 1')).toBeInTheDocument()
-  // Esc with the list closed clears the field.
+  // Every place in the file, like ⌘F: twice on page 3, once on page 7.
+  expect(await within(dialog).findByText('Matches: 3')).toBeInTheDocument()
+  await userEvent.keyboard('{Enter}')
+  expect(await within(dialog).findByText('1 / 3')).toBeInTheDocument()
+  // The pages with matches are marked among the thumbnails.
+  expect(
+    await within(pages).findByRole('button', { name: 'Page 3, has matches' }),
+  ).toBeInTheDocument()
+  await userEvent.keyboard('{Enter}')
+  expect(await within(dialog).findByText('2 / 3')).toBeInTheDocument()
+  await userEvent.keyboard('{Enter}')
+  expect(await within(dialog).findByText('3 / 3')).toBeInTheDocument()
+  await userEvent.keyboard('{Shift>}{Enter}{/Shift}')
+  expect(await within(dialog).findByText('2 / 3')).toBeInTheDocument()
+  // Esc clears the field (there is no list: Sem cannot be asked here).
   await userEvent.keyboard('{Escape}')
   expect(find).toHaveValue('')
 })
@@ -688,6 +706,13 @@ test('Sem opens beside the file, takes a question from the find field, and is op
   expect(asked).toEqual([])
   await userEvent.keyboard('{Control>}{Enter}{/Control}')
   await waitFor(() => expect(asked).not.toEqual([]))
+  expect(find).toHaveValue('')
+  // With its row picked in the list, Enter asks too, instead of going to the next match.
+  await userEvent.type(find, 'page')
+  expect(await within(dialog).findByText('Matches: 1')).toBeInTheDocument()
+  await userEvent.keyboard('{ArrowDown}{Enter}')
+  await waitFor(() => expect(find).toHaveValue(''))
+  expect(within(dialog).queryByText('1 / 1')).not.toBeInTheDocument()
 
   // Like the sidebar, it is open the next time a file is previewed.
   // The dialog's own close button comes last (Sem's panel has one too).

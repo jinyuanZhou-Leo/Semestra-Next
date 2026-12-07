@@ -5,6 +5,6 @@
 <!-- area: files -->
 <!-- improved -->
 <!-- en -->
-Smoother file preview: pages load in place, zoom stays under the pointer, and panels slide open without the page jumping.
+Improved file preview: find in the file, page thumbnails, and zoom that follows the pointer.
 <!-- zh -->
-优化了文件预览：页面原位加载，缩放以指针为中心，展开面板时页面不再跳动。
+优化了文件预览：可在文件里查找，有页面缩略图，缩放跟随指针。

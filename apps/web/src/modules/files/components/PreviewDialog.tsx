@@ -1,4 +1,4 @@
-import type { ItemOut, SearchHit } from '@semestra/api-client'
+import type { ItemOut } from '@semestra/api-client'
 import {
   filesContentOptions,
   filesDocumentOutlineOptions,
@@ -60,6 +60,7 @@ import { Kbd } from '@/ui/kbd'
 import { Spinner } from '@/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
+import { usePdfOccurrences, useTextOccurrences } from '../find'
 import { searchTerms } from '../highlight'
 import { fileKindName, opensInBrowser, previewKind } from '../kinds'
 import { type PageTarget, pageTarget } from '../page-target'
@@ -74,10 +75,9 @@ import { PdfLoading } from './PdfLoading'
 import { Markdown } from './Markdown'
 import { LazyPdfThumbnails } from './LazyPdfThumbnails'
 import type { PdfPages } from './PdfViewer'
-import { PreviewOutline } from './PreviewPanels'
+import { NoOutline, PreviewOutline, SidebarSkeleton } from './PreviewPanels'
 import { FLOATING_GROUP, PRESSED } from '../preview-ui'
 import { PreviewShell } from './PreviewShell'
-import { Snippet, useContentSearch } from './SearchResults'
 
 // pdf.js is large; load it only when a PDF is opened.
 
@@ -248,13 +248,12 @@ function PreviewBody({
 }
 
 /** What the find field's list offers: asking Sem, or a passage of the file. */
-type FindOption = { kind: 'ask' } | { kind: 'hit'; hit: SearchHit }
-
 /**
- * The find field over the top of the preview (shadcn `Combobox`): finds in the file and, in its
- * list, asks Sem about what was typed. Enter and Shift+Enter go to the next and previous match
- * (the counter says which), ↓ moves into the list, ⌘/Ctrl+Enter asks Sem. ⌘F focuses it; Esc
- * closes the list, then clears the field, before it closes the preview.
+ * The find field over the file: finds every place the typed words occur in the file, like ⌘F in
+ * a browser (the counter says which one is shown), and, when Sem can be asked about this file,
+ * offers to ask Sem what was typed. Enter and Shift+Enter go to the next and previous place,
+ * ⌘/Ctrl+Enter (or the row in the list) asks Sem. ⌘F focuses it; Esc closes the list, then
+ * clears the field, before it closes the preview.
  */
 function FindField({
   value,
@@ -264,40 +263,39 @@ function FindField({
   loading,
   index,
   onStep,
-  onOpen,
   onAsk,
 }: {
   value: string
   onChange: (value: string) => void
   enabled: boolean
-  /** The matches, in page order; null while nothing is being found. */
-  hits: readonly SearchHit[] | null
+  /** How many places the words occur; null while nothing is being found. */
+  hits: number | null
   loading: boolean
-  /** The match last gone to. */
-  index: number
+  /** The place last gone to; null before the first. */
+  index: number | null
   onStep: (direction: 1 | -1) => void
-  onOpen: (hit: SearchHit) => void
   /** Asking Sem, when Sem can be asked about this file. */
   onAsk: (() => void) | null
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
+  // A row picked in the list (↓) takes Enter; otherwise Enter steps through the places.
+  const [highlighted, setHighlighted] = useState(false)
   // The list lines up with the whole field, not just its text box.
   const anchor = useComboboxAnchor()
   useHotkey('mod+f', () => input.current?.focus(), { enabled, allowInInputs: true })
   const typed = value.trim().length > 0
-  const options: FindOption[] = [
-    ...(onAsk && typed ? [{ kind: 'ask' } as const] : []),
-    ...(hits ?? []).map((hit) => ({ kind: 'hit', hit }) as const),
-  ]
-  const found = hits !== null && hits.length > 0
+  const options = onAsk && typed ? ['ask'] : []
+  const found = hits !== null && hits > 0
+  const label = onAsk ? m.files_preview_find() : m.files_preview_find_only()
   return (
-    <Combobox<FindOption>
+    <Combobox<string>
       items={options}
       filter={null}
       value={null}
-      open={open && typed && options.length > 0}
+      open={open && options.length > 0}
       onOpenChange={setOpen}
+      onItemHighlighted={(item) => setHighlighted(item !== undefined)}
       inputValue={value}
       onInputValueChange={(next, details) => {
         if (details.reason === 'input-change') {
@@ -308,26 +306,32 @@ function FindField({
       itemToStringLabel={() => value}
       onValueChange={(option) => {
         setOpen(false)
-        if (option?.kind === 'ask') onAsk?.()
-        else if (option) onOpen(option.hit)
+        if (option === 'ask') onAsk?.()
       }}
     >
       <div ref={anchor} className="w-[min(30rem,100%)]">
         <ComboboxInput
           ref={input}
           showTrigger={false}
-          aria-label={m.files_preview_find()}
-          placeholder={m.files_preview_find()}
+          aria-label={label}
+          placeholder={label}
           className="w-full"
           onKeyDown={(event) => {
             if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
               if (!onAsk || !typed) return
               event.preventDefault()
+              event.preventBaseUIHandler()
               setOpen(false)
               onAsk()
-            } else if (event.key === 'Enter' && found && !event.nativeEvent.isComposing) {
-              // Going through the matches: the list steps aside so the page shows.
+            } else if (
+              event.key === 'Enter' &&
+              found &&
+              !(open && highlighted) &&
+              !event.nativeEvent.isComposing
+            ) {
+              // Going through the places: the list steps aside so the page shows.
               event.preventDefault()
+              event.preventBaseUIHandler()
               setOpen(false)
               onStep(event.shiftKey ? -1 : 1)
             } else if (event.key === 'Escape' && value && !open) {
@@ -345,11 +349,13 @@ function FindField({
               <>
                 {loading ? (
                   <Spinner />
-                ) : hits ? (
+                ) : hits !== null ? (
                   <span aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
-                    {found
-                      ? m.files_preview_hit_of({ index: index + 1, total: hits.length })
-                      : m.files_preview_no_hits()}
+                    {!found
+                      ? m.files_preview_no_hits()
+                      : index === null
+                        ? m.files_preview_hit_count({ count: hits })
+                        : m.files_preview_hit_of({ index: index + 1, total: hits })}
                   </span>
                 ) : null}
                 <InputGroupButton
@@ -387,35 +393,15 @@ function FindField({
       </div>
       <ComboboxContent anchor={anchor}>
         <ComboboxList>
-          {(option: FindOption) =>
-            option.kind === 'ask' ? (
-              <ComboboxItem key="ask" value={option}>
-                <Sparkles aria-hidden className="text-primary" />
-                <span className="min-w-0 flex-1 truncate">
-                  {m.files_preview_ask({ question: value.trim() })}
-                </span>
-                <Kbd>{formatHotkey('mod+enter')}</Kbd>
-              </ComboboxItem>
-            ) : (
-              <ComboboxItem
-                key={option.hit.citation_id}
-                value={option}
-                className="flex-col items-start gap-0.5 font-normal"
-              >
-                <span className="w-full truncate text-xs text-muted-foreground">
-                  {[
-                    m.files_preview_page_label({ page: option.hit.page_from }),
-                    ...option.hit.heading_path,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </span>
-                <span className="line-clamp-2 w-full">
-                  <Snippet text={option.hit.snippet} />
-                </span>
-              </ComboboxItem>
-            )
-          }
+          {(option: string) => (
+            <ComboboxItem key={option} value={option}>
+              <Sparkles aria-hidden className="text-primary" />
+              <span className="min-w-0 flex-1 truncate">
+                {m.files_preview_ask({ question: value.trim() })}
+              </span>
+              <Kbd>{formatHotkey('mod+enter')}</Kbd>
+            </ComboboxItem>
+          )}
         </ComboboxList>
       </ComboboxContent>
     </Combobox>
@@ -423,9 +409,9 @@ function FindField({
 }
 
 /**
- * Preview of a file (M07 §6.1); `target` null closes it. The file fills the dialog; its name,
- * the find field and the actions float over the top, the page bar over the bottom, and the page
- * rail (with the contents) along the right edge. Sem opens as a panel on the right.
+ * Preview of a file (M07 §6.1); `target` null closes it. The dialog's header holds the sidebar
+ * toggle, the file's name, the find field and the actions; the page bar floats over the bottom of
+ * the file. The sidebar shows a PDF's pages as thumbnails, or the contents; Sem opens on the right.
  */
 export function PreviewDialog({
   target,
@@ -456,7 +442,8 @@ export function PreviewDialog({
   const [search, setSearch] = useState('')
   const [nav, setNav] = useState<PageTarget>(pageTarget(target?.page ?? 1))
   const [page, setPage] = useState(target?.page ?? 1)
-  const [hitIndex, setHitIndex] = useState(0)
+  // The place last gone to; null until the first Enter after typing.
+  const [hitIndex, setHitIndex] = useState<number | null>(null)
   const [question, setQuestion] = useState<{ text: string; key: number } | null>(null)
   // Words a source chip in the panel beside the file points at.
   const [cited, setCited] = useState<readonly string[] | null>(null)
@@ -471,7 +458,7 @@ export function PreviewDialog({
       setSearch('')
       setNav(pageTarget(target.page ?? 1))
       setPage(target.page ?? 1)
-      setHitIndex(0)
+      setHitIndex(null)
       setQuestion(null)
       setCited(null)
       setOpenedHere(false)
@@ -489,28 +476,33 @@ export function PreviewDialog({
   })
   const entries = readable ? (outline.data?.entries ?? []) : []
   const searchable = readable && Boolean(programId)
-  const searching = searchable && query.length >= 2
-  const found = useContentSearch(programId ?? '', searching ? query : '', {
-    itemIds: data ? [data.id] : [],
-  })
-  const hits = searching
-    ? (found.data?.results ?? []).toSorted((a, b) => a.page_from - b.page_from)
-    : null
-  const marks = new Set((hits ?? []).map((hit) => hit.page_from))
-  const terms = searching ? searchTerms(query) : (cited ?? target?.terms ?? [])
+  // Finding goes through the text the view shows: what pdf.js reads from a PDF shown as itself,
+  // or the text the pipeline read (M07 §6.1). It counts every place the words occur, like ⌘F
+  // in a browser; finding related passages is Sem's.
+  const pdfView = kind === 'pdf' && view === 'original'
+  const findable = pdfView || (readable && (kind === 'document' || view === 'text'))
+  const findTerms = findable ? searchTerms(query) : []
+  const pdfFound = usePdfOccurrences(pdfView ? (pdfPages?.doc ?? null) : null, findTerms)
+  const textFound = useTextOccurrences(
+    findable && !pdfView ? data?.id : undefined,
+    data?.page_count ?? 0,
+    findTerms,
+  )
+  const hits = findTerms.length > 0 ? (pdfView ? pdfFound : textFound) : null
+  const marks = new Set((hits ?? []).map((hit) => hit.page))
+  const terms = findTerms.length > 0 ? findTerms : (cited ?? target?.terms ?? [])
   const go = (to: number) => setNav(pageTarget(to))
-  // A match is gone to where it is on its page: the how-manyth on that page it is.
   const goToHit = (index: number) => {
     const hit = hits?.[index]
-    if (!hit || !hits) return
+    if (!hit) return
     setHitIndex(index)
-    const before = hits.slice(0, index).filter((h) => h.page_from === hit.page_from).length
-    setNav(pageTarget(hit.page_from, before))
+    setNav(pageTarget(hit.page, hit.match))
   }
-  const openHit = (hit: SearchHit) => goToHit(Math.max(hits?.indexOf(hit) ?? 0, 0))
   const step = (direction: 1 | -1) => {
     if (!hits || hits.length === 0) return
-    goToHit((hitIndex + direction + hits.length) % hits.length)
+    // The first step goes to the first (or, backwards, the last) place.
+    const from = hitIndex ?? (direction === 1 ? -1 : 0)
+    goToHit((from + direction + hits.length) % hits.length)
   }
 
   const panels = useExtensions<FilePreviewPanel>(FILE_PREVIEW_PANELS).filter(
@@ -585,19 +577,18 @@ export function PreviewDialog({
           : null
       }
       find={
-        searchable ? (
+        findable ? (
           <FindField
             value={search}
             onChange={(next) => {
               setSearch(next)
-              setHitIndex(0)
+              setHitIndex(null)
             }}
             enabled={props.open}
-            hits={hits}
-            loading={searching && found.isFetching}
+            hits={hits?.length ?? null}
+            loading={findTerms.length > 0 && hits === null}
             index={hitIndex}
             onStep={step}
-            onOpen={openHit}
             onAsk={ask}
           />
         ) : null
@@ -631,13 +622,25 @@ export function PreviewDialog({
           </>
         ) : null
       }
+      // Whether there is a sidebar is known from the file itself, not from what is read later,
+      // so the header and the page stay where they are while the file loads.
       sidebar={
-        pdfPages && kind === 'pdf' && view === 'original' ? (
-          <Suspense fallback={null}>
-            <LazyPdfThumbnails pages={pdfPages} page={page} marks={marks} onGo={go} />
-          </Suspense>
-        ) : entries.length > 0 ? (
-          <PreviewOutline entries={entries} page={page} onOpen={go} />
+        pdfView ? (
+          pdfPages ? (
+            <Suspense fallback={<SidebarSkeleton pages />}>
+              <LazyPdfThumbnails pages={pdfPages} page={page} marks={marks} onGo={go} />
+            </Suspense>
+          ) : (
+            <SidebarSkeleton pages />
+          )
+        ) : findable ? (
+          outline.isPending ? (
+            <SidebarSkeleton pages={false} />
+          ) : entries.length > 0 ? (
+            <PreviewOutline entries={entries} page={page} onOpen={go} />
+          ) : (
+            <NoOutline />
+          )
         ) : null
       }
       sidebarOpen={sidebarOpen}

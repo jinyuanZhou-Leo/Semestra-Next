@@ -7,7 +7,12 @@ import { toast } from 'sonner'
 import type { DialogTargetProps } from '@/lib/dialog-target'
 import { errorCode, toastError } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
+import { useUiPref } from '@/app/ui-pref'
+import { LazyPdfThumbnails } from '@/modules/files/components/LazyPdfThumbnails'
 import { LazyPdfViewer } from '@/modules/files/components/LazyPdfViewer'
+import type { PdfPages } from '@/modules/files/components/PdfViewer'
+import { SidebarSkeleton } from '@/modules/files/components/PreviewPanels'
+import { type PageTarget, pageTarget } from '@/modules/files/page-target'
 import { PdfLoading } from '@/modules/files/components/PdfLoading'
 import { Markdown } from '@/modules/files/components/Markdown'
 import { m } from '@/paraglide/messages'
@@ -33,6 +38,7 @@ const AS_TEXT = new Set([
   'text/markdown',
 ])
 const AS_TEXT_NAME = /\.(docx|pptx|xlsx|csv|md)$/i
+const NO_MARKS = new Set<number>()
 
 function previewKind(file: { name: string; mime_type?: string | null }) {
   const mime = file.mime_type ?? ''
@@ -196,6 +202,18 @@ export function FilePreviewDialog({
   const name = meta.data?.name ?? ''
   const { saving, save } = useSaveToCourse(shown ?? '', name)
   const size = meta.data?.size_bytes
+  // A PDF's pages as thumbnails beside it, as in the course files preview.
+  const [sidebarOpen, setSidebarOpen] = useUiPref('files.preview_contents', true)
+  const [pdfPages, setPdfPages] = useState<PdfPages | null>(null)
+  const [nav, setNav] = useState<PageTarget>(pageTarget(1))
+  const [page, setPage] = useState(1)
+  const [opened, setOpened] = useState(shown)
+  if (shown !== opened) {
+    setOpened(shown)
+    setNav(pageTarget(1))
+    setPage(1)
+  }
+  const isPdf = meta.data ? previewKind(meta.data) === 'pdf' : false
   const details = [
     meta.data ? fileKindName(meta.data) : null,
     size == null ? null : formatBytes(size),
@@ -207,6 +225,24 @@ export function FilePreviewDialog({
       {...props}
       title={name || m.common_loading()}
       meta={details}
+      sidebar={
+        isPdf ? (
+          pdfPages ? (
+            <Suspense fallback={<SidebarSkeleton pages />}>
+              <LazyPdfThumbnails
+                pages={pdfPages}
+                page={page}
+                marks={NO_MARKS}
+                onGo={(to) => setNav(pageTarget(to))}
+              />
+            </Suspense>
+          ) : (
+            <SidebarSkeleton pages />
+          )
+        ) : null
+      }
+      sidebarOpen={sidebarOpen}
+      onSidebarOpenChange={setSidebarOpen}
       actions={
         shown ? (
           <>
@@ -232,13 +268,27 @@ export function FilePreviewDialog({
       }
     >
       {shown ? (
-        <CanvasBoundary query={meta}>{(file) => <PreviewBody file={file} />}</CanvasBoundary>
+        <CanvasBoundary query={meta}>
+          {(file) => (
+            <PreviewBody file={file} target={nav} onPageChange={setPage} onPages={setPdfPages} />
+          )}
+        </CanvasBoundary>
       ) : null}
     </PreviewShell>
   )
 }
 
-function PreviewBody({ file }: { file: FileMeta }) {
+function PreviewBody({
+  file,
+  target,
+  onPageChange,
+  onPages,
+}: {
+  file: FileMeta
+  target: PageTarget
+  onPageChange: (page: number) => void
+  onPages: (pages: PdfPages | null) => void
+}) {
   const { courseId } = useCanvasPage()
   const src = fileContentUrl(courseId, file.external_id)
   const kind = previewKind(file)
@@ -246,7 +296,7 @@ function PreviewBody({ file }: { file: FileMeta }) {
     return (
       <ContentCheck file={file}>
         <Suspense fallback={<PdfLoading />}>
-          <LazyPdfViewer url={src} />
+          <LazyPdfViewer url={src} target={target} onPageChange={onPageChange} onPages={onPages} />
         </Suspense>
       </ContentCheck>
     )
