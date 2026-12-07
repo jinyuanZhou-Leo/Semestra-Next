@@ -47,12 +47,16 @@ vi.mock('react-pdf', () => ({
     }, [file, onLoadSuccess, onLoadError])
     return <div>{children}</div>
   },
-  Page: ({ pageNumber }: { pageNumber: number }) => (
-    <p>
-      PDF page {pageNumber}{' '}
-      <a href={`https://example.com/notes/${pageNumber}`}>notes {pageNumber}</a>
-    </p>
-  ),
+  Page: ({ pageNumber, onRenderSuccess }: { pageNumber: number; onRenderSuccess?: () => void }) => {
+    // Drawn as soon as it is shown.
+    useEffect(() => onRenderSuccess?.(), [onRenderSuccess])
+    return (
+      <p>
+        PDF page {pageNumber}{' '}
+        <a href={`https://example.com/notes/${pageNumber}`}>notes {pageNumber}</a>
+      </p>
+    )
+  },
 }))
 
 beforeAll(async () => {

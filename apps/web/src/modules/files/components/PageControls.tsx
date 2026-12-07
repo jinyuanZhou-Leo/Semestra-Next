@@ -16,7 +16,7 @@ export function clampZoom(zoom: number) {
 }
 
 /** The next step above or below `zoom`; none when it is already at the end. */
-function stepFrom(zoom: number, direction: 1 | -1) {
+export function zoomStep(zoom: number, direction: 1 | -1) {
   const eps = 0.001
   return direction > 0
     ? ZOOM_STEPS.find((z) => z > zoom + eps)
@@ -50,8 +50,8 @@ export function PageControls({
     if (onZoom && Number.isFinite(n) && n > 0) onZoom(clampZoom(n / 100))
     setZoomDraft(null)
   }
-  const smaller = zoom === undefined ? undefined : stepFrom(zoom, -1)
-  const larger = zoom === undefined ? undefined : stepFrom(zoom, 1)
+  const smaller = zoom === undefined ? undefined : zoomStep(zoom, -1)
+  const larger = zoom === undefined ? undefined : zoomStep(zoom, 1)
   return (
     <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full bg-popover p-1 shadow-lg ring-1 ring-foreground/10 animate-in duration-200 fade-in-0 slide-in-from-bottom-2">
       <IconAction

@@ -106,22 +106,29 @@ export function PreviewShell({
           </DialogClose>
         </header>
         <div className="flex min-h-0 flex-1">
-          {sidebar && sidebarOpen ? (
-            <aside className="flex w-64 shrink-0 flex-col border-r animate-in duration-200 fade-in-0 slide-in-from-left-4">
-              {sidebar}
-            </aside>
-          ) : null}
-          <div className="relative flex min-w-0 flex-1 flex-col bg-muted/50">{children}</div>
-          {aside ? (
+          {/* The panels slide open and shut (their width changes), so the file beside them
+          moves with them instead of jumping; a closed panel is out of the tab order. */}
+          {sidebar ? (
             <aside
+              inert={!sidebarOpen}
               className={cn(
-                'flex w-80 shrink-0 flex-col border-l animate-in duration-200 fade-in-0 slide-in-from-right-4',
-                asideClassName,
+                'shrink-0 overflow-hidden border-r transition-[width,border-color] duration-200 ease-out motion-reduce:transition-none',
+                sidebarOpen ? 'w-64' : 'w-0 border-transparent',
               )}
             >
-              {aside}
+              <div className="flex h-full w-64 flex-col">{sidebar}</div>
             </aside>
           ) : null}
+          <div className="relative flex min-w-0 flex-1 flex-col bg-muted">{children}</div>
+          <aside
+            inert={!aside}
+            className={cn(
+              'shrink-0 overflow-hidden border-l transition-[width,border-color] duration-200 ease-out motion-reduce:transition-none',
+              aside ? cn('w-80', asideClassName) : 'w-0 border-transparent',
+            )}
+          >
+            <div className="flex h-full w-full min-w-80 flex-col">{aside}</div>
+          </aside>
         </div>
       </DialogContent>
     </Dialog>

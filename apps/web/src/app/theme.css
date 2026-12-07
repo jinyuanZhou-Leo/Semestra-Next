@@ -64,6 +64,7 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-paper: var(--paper);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
   --radius-sm: calc(var(--radius) * 0.6);
@@ -94,6 +95,8 @@
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
+  /* A document page (PDF preview) before it is drawn: paper stays white in both themes. */
+  --paper: oklch(1 0 0);
   /* Sticky notes (M14 §4): the note's color at this lightness, a little of its chroma. */
   --note-lightness: 0.965;
   --note-chroma: 0.035;
@@ -143,6 +146,7 @@
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
+  --paper: oklch(1 0 0);
   --note-lightness: 0.3;
   --note-chroma: 0.035;
   --note-ring-lightness: 0.72;

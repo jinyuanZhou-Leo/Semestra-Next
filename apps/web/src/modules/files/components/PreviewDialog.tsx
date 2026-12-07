@@ -46,7 +46,6 @@ import {
 } from '@/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { Kbd } from '@/ui/kbd'
-import { Spinner } from '@/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { searchTerms } from '../highlight'
@@ -59,6 +58,7 @@ import { DocumentText } from './DocumentText'
 import { FileIcon } from './FileIcon'
 import { ItemActionButton, useItemActions } from './ItemActions'
 import { LazyPdfViewer } from './LazyPdfViewer'
+import { PdfLoading } from './PdfLoading'
 import { Markdown } from './Markdown'
 import { PreviewOutline, PreviewSearchHits } from './PreviewPanels'
 import { PreviewShell } from './PreviewShell'
@@ -193,17 +193,12 @@ function PreviewBody({
   }
   if (kind === 'pdf') {
     return (
-      <Suspense
-        fallback={
-          <div className="flex flex-1 items-center justify-center">
-            <Spinner />
-          </div>
-        }
-      >
+      <Suspense fallback={<PdfLoading />}>
         <LazyPdfViewer
           key={attempt}
           url={contentUrl(item.id)}
           onFail={() => setFailed(attempt)}
+          onRetry={() => setAttempt(attempt + 1)}
           target={target}
           terms={terms}
           onPageChange={onPageChange}

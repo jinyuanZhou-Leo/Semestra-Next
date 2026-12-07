@@ -3,13 +3,19 @@ import 'react-pdf/dist/Page/AnnotationLayer.css'
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Document, Page, pdfjs } from 'react-pdf'
+import { CircleAlert, RotateCw } from 'lucide-react'
 import { useExternalLink } from '@/components/ExternalLink'
+import { useHotkey } from '@/app/hotkeys'
+import { useDebounced } from '@/hooks/use-debounced'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Alert, AlertDescription } from '@/ui/alert'
-import { Spinner } from '@/ui/spinner'
+import { Alert, AlertAction, AlertTitle } from '@/ui/alert'
+import { Button } from '@/ui/button'
+import { Progress } from '@/ui/progress'
 import { showRanges, textRanges } from '../highlight'
 import type { PageTarget } from '../page-target'
-import { clampZoom, PageControls } from './PageControls'
+import { clampZoom, PageControls, zoomStep } from './PageControls'
+import { PdfLoading } from './PdfLoading'
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -37,16 +43,70 @@ const PADDING_END = PADDING + 64
 const DEFAULT_RATIO = 297 / 210
 // Stable, so a page's text renderer keeps its identity across scroll renders.
 const NO_TERMS: readonly string[] = []
+// How long a page's size must stay the same before it is drawn sharp at that size.
+const REDRAW_DELAY = 150
 // `::highlight(files-pdf-search)` in theme.css.
 const HIGHLIGHT = 'files-pdf-search'
+
+/** Where a point of the view falls in the document, so it can be found again at another size. */
+type Spot = {
+  /** The point, from the view's top left corner. */
+  x: number
+  y: number
+  /** The page it falls on, and where: a share of the page's height, plus how far past its end
+   * (in the gap below it, or the padding above the first page). */
+  index: number
+  down: number
+  past: number
+  /** A share of the page's width (outside the page below 0 or above 1). */
+  across: number
+}
+
+/** The layout the view has, as of the last render. */
+type Layout = {
+  zoom: number
+  pageWidth: number
+  contentWidth: number
+  starts: readonly number[]
+  heightOf: (index: number) => number
+}
+
+function spotAt(layout: Layout, element: HTMLElement, x: number, y: number): Spot | null {
+  const { starts, heightOf, pageWidth, contentWidth } = layout
+  if (starts.length === 0) return null
+  const top = element.scrollTop + y
+  const index = Math.max(
+    starts.findLastIndex((start) => start <= top),
+    0,
+  )
+  const into = top - (starts[index] ?? 0)
+  const height = heightOf(index)
+  const down = Math.min(Math.max(into / height, 0), 1)
+  const left = (contentWidth - pageWidth) / 2
+  return {
+    x,
+    y,
+    index,
+    down,
+    past: into - down * height,
+    across: (element.scrollLeft + x - left) / pageWidth,
+  }
+}
 
 /**
  * The whole document as one vertical scroll, fitted to the width and zoomable, with search terms
  * highlighted (M07 §6.1). Only the pages near the viewport are rendered; every page's size comes
  * from its shape (height / width: the first page's at once, each page's own once read in the
- * background), so the layout is known before pdf.js draws anything and a new width or shape
- * keeps the reader where they were. The page bar floats at
- * the bottom; `target` scrolls to a page, `onPageChange` reports the page being read.
+ * background), so the layout is known before pdf.js draws anything.
+ *
+ * Zooming (Ctrl/⌘ + the wheel, a trackpad pinch, the buttons, Ctrl/⌘ + plus/minus/0) changes the
+ * layout at once and keeps the point under the pointer (the middle of the view for the buttons and
+ * keys) where it is, as Preview and Google Drive do: a page narrower than the view stays centred,
+ * a wider one scrolls sideways. A new width (a panel opening beside the file) keeps the reader on
+ * the same spot of the same page. A page is not redrawn at every step: it shows its last drawing
+ * scaled to the new size until a sharp one, drawn once the size has settled, takes its place
+ * (`PdfPage`). The page bar floats at the bottom; `target` scrolls to a page, `onPageChange`
+ * reports the page being read.
  */
 export function PdfViewer({
   url,
@@ -54,6 +114,7 @@ export function PdfViewer({
   terms = NO_TERMS,
   onPageChange,
   onFail,
+  onRetry,
 }: {
   url: string
   target?: PageTarget
@@ -61,18 +122,21 @@ export function PdfViewer({
   onPageChange?: (page: number) => void
   /** The file could not be read (say its source cannot be reached). */
   onFail?: () => void
+  /** Read the file again after it failed. */
+  onRetry?: () => void
 }) {
   // Each page's height / width.
   const [shapes, setShapes] = useState<readonly number[]>([])
   const pageCount = shapes.length
   const [width, setWidth] = useState<number>()
   const [zoom, setZoom] = useState(1)
+  // How much of the file has arrived, while it loads.
+  const [progress, setProgress] = useState<number | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const link = useExternalLink()
-  // The page at the top of the view and how far into it, as of the last scroll.
-  const anchor = useRef<{ index: number; fraction: number } | null>(null)
   const fit = Math.min(Math.max((width ?? 0) - 2 * PADDING, 240), MAX_WIDTH)
   const pageWidth = Math.round(fit * zoom)
+  const contentWidth = Math.max(pageWidth + 2 * PADDING, width ?? 0)
   const heightOf = (index: number) => Math.round(pageWidth * (shapes[index] ?? DEFAULT_RATIO))
   // Where each page starts in the scroll.
   const starts: number[] = []
@@ -83,60 +147,85 @@ export function PdfViewer({
   }
   totalSize += PADDING_END
 
-  // Ctrl/⌘ + the wheel (a trackpad pinch arrives the same way) zooms around the pointer. While
-  // the gesture runs the pages are only scaled with CSS (like pdf.js's own viewer); once it has
-  // paused the new width is applied, so the pages are not redrawn on every wheel event.
-  const content = useRef<HTMLDivElement>(null)
-  const latest = useRef({ zoom, starts, heightOf })
-  useEffect(() => {
-    latest.current = { zoom, starts, heightOf }
+  const latest = useRef<Layout>({ zoom, pageWidth, contentWidth, starts, heightOf })
+  useLayoutEffect(() => {
+    latest.current = { zoom, pageWidth, contentWidth, starts, heightOf }
   })
-  const gesture = useRef<{ ratio: number; x: number; y: number; timer?: number } | null>(null)
-  // After a gesture: where the pointer was, so the same spot stays under it.
-  const pinned = useRef<{ x: number; y: number; ratio: number } | null>(null)
+  // The spot at the top of the view, as of the last scroll: kept in place when the width changes.
+  const anchor = useRef<Spot | null>(null)
+  // The spot a zoom keeps under the pointer, and the zoom asked for, until the new layout is in.
+  const pending = useRef<{ spot: Spot | null; zoom: number } | null>(null)
+
+  /** Zoom to `next`, keeping the point at (x, y) of the view (default: its middle) in place. */
+  const zoomTo = (next: number, x?: number, y?: number) => {
+    const element = scroller.current
+    if (!element) return
+    const to = clampZoom(next)
+    if (pending.current) {
+      // The layout has not caught up with the last step yet: the spot found then still holds.
+      pending.current.zoom = to
+    } else {
+      const spot = spotAt(
+        latest.current,
+        element,
+        x ?? element.clientWidth / 2,
+        y ?? element.clientHeight / 2,
+      )
+      pending.current = { spot, zoom: to }
+    }
+    setZoom(to)
+  }
+  const zoomBy = (factor: number, x?: number, y?: number) =>
+    zoomTo((pending.current?.zoom ?? latest.current.zoom) * factor, x, y)
+
+  // Ctrl/⌘ + the wheel (Chrome, Firefox and Edge send a trackpad pinch the same way) and Safari's
+  // pinch (its own gesture events) zoom around the pointer.
+  const zoomer = useRef({ zoomBy, zoomTo })
+  useLayoutEffect(() => {
+    zoomer.current = { zoomBy, zoomTo }
+  })
   useEffect(() => {
     const element = scroller.current
     if (!element) return
+    const pointer = (event: { clientX: number; clientY: number }) => {
+      const box = element.getBoundingClientRect()
+      return [event.clientX - box.left, event.clientY - box.top] as const
+    }
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return
       event.preventDefault()
-      const box = element.getBoundingClientRect()
-      const g = (gesture.current ??= {
-        ratio: 1,
-        x: event.clientX - box.left,
-        y: event.clientY - box.top,
-      })
       // One notch of a mouse wheel (deltaY ≈ 100) is about 10%; a pinch sends small deltas.
       const delta = Math.max(Math.min(event.deltaY, 10), -10)
-      const base = latest.current.zoom
-      g.ratio = clampZoom(base * g.ratio * Math.exp(-delta * 0.01)) / base
-      const node = content.current
-      if (node) {
-        node.style.transformOrigin = `${element.scrollLeft + g.x}px ${element.scrollTop + g.y}px`
-        node.style.transform = `scale(${g.ratio})`
-      }
-      window.clearTimeout(g.timer)
-      g.timer = window.setTimeout(() => {
-        gesture.current = null
-        const { zoom: current, starts: at, heightOf: heightAt } = latest.current
-        const top = element.scrollTop + g.y
-        const index = Math.max(
-          at.findLastIndex((start) => start <= top),
-          0,
-        )
-        const size = heightAt(index) + GAP
-        anchor.current = {
-          index,
-          fraction: Math.min(Math.max((top - (at[index] ?? 0)) / size, 0), 1),
-        }
-        pinned.current = { x: g.x, y: g.y, ratio: g.ratio }
-        if (content.current) content.current.style.transform = ''
-        setZoom(clampZoom(current * g.ratio))
-      }, 150)
+      zoomer.current.zoomBy(Math.exp(-delta * 0.01), ...pointer(event))
+    }
+    let pinchFrom = 1
+    const onGestureStart = (event: Event) => {
+      event.preventDefault()
+      pinchFrom = latest.current.zoom
+    }
+    const onGestureChange = (event: Event) => {
+      event.preventDefault()
+      const gesture = event as Event & { scale: number; clientX: number; clientY: number }
+      zoomer.current.zoomTo(pinchFrom * gesture.scale, ...pointer(gesture))
     }
     element.addEventListener('wheel', onWheel, { passive: false })
-    return () => element.removeEventListener('wheel', onWheel)
+    element.addEventListener('gesturestart', onGestureStart)
+    element.addEventListener('gesturechange', onGestureChange)
+    return () => {
+      element.removeEventListener('wheel', onWheel)
+      element.removeEventListener('gesturestart', onGestureStart)
+      element.removeEventListener('gesturechange', onGestureChange)
+    }
   }, [])
+
+  // Ctrl/⌘ + plus, minus and 0 zoom the file, not the whole app.
+  const step = (direction: 1 | -1) => {
+    const from = pending.current?.zoom ?? zoom
+    zoomTo(zoomStep(from, direction) ?? from)
+  }
+  useHotkey('mod+equal, mod+shift+equal', () => step(1), { allowInInputs: true })
+  useHotkey('mod+minus', () => step(-1), { allowInInputs: true })
+  useHotkey('mod+0', () => zoomTo(1), { allowInInputs: true })
 
   // The React Compiler leaves this component uncompiled: the virtualizer is one mutable object
   // that re-renders it on scroll, and cached reads from it would go stale.
@@ -148,6 +237,8 @@ export function PdfViewer({
     overscan: 2,
     paddingStart: PADDING,
     paddingEnd: PADDING_END,
+    // A page opened from the contents or a search hit keeps a gap above it, as when scrolled to.
+    scrollPaddingStart: PADDING,
     // A scroller with no height yet (or no layout at all, as in tests) counts as the window's.
     observeElementRect: (instance, onChange) =>
       observeElementRect(instance, (rect) => {
@@ -167,20 +258,25 @@ export function PdfViewer({
     virtualizer.scrollToIndex(Math.min(Math.max(page, 1), pageCount) - 1, { align: 'start' })
   }
 
-  // A new width (zoom, a panel opening beside the file) or the pages' shapes resize every page;
-  // the reader stays on the same spot of the same page. Before paint, so nothing jumps.
+  // A new size (zoom, a panel opening beside the file) or the pages' shapes move every page; the
+  // spot that should stay (under the pointer for a zoom, at the top of the view otherwise) is put
+  // back where it was. Before paint, so nothing jumps.
   useLayoutEffect(() => {
     virtualizer.measure()
-    const at = anchor.current
     const element = scroller.current
-    if (!at || !element || at.index >= pageCount) return
-    const pin = pinned.current
-    pinned.current = null
+    const zoomed = pending.current
+    pending.current = null
+    const spot = zoomed?.spot ?? anchor.current
+    if (!element || !spot || spot.index >= pageCount) return
+    const height = heightOf(spot.index)
     element.scrollTop =
-      (starts[at.index] ?? 0) + at.fraction * (heightOf(at.index) + GAP) - (pin?.y ?? 0)
-    if (pin) element.scrollLeft = (element.scrollLeft + pin.x) * pin.ratio - pin.x
+      (starts[spot.index] ?? 0) + spot.down * height + spot.past - (zoomed ? spot.y : 0)
+    if (zoomed) {
+      const left = (contentWidth - pageWidth) / 2
+      element.scrollLeft = left + spot.across * pageWidth - spot.x
+    }
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `starts` and `heightOf` follow these
-  }, [virtualizer, pageWidth, shapes])
+  }, [virtualizer, pageWidth, contentWidth, shapes])
 
   // Go to the requested page (the one the preview opened on, a contents entry, a search hit)
   // once the pages are laid out.
@@ -201,7 +297,7 @@ export function PdfViewer({
       {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
       <div
         ref={scroller}
-        className="min-h-0 flex-1 overflow-auto"
+        className="flex min-h-0 flex-1 flex-col overflow-auto"
         onClick={(event) => {
           if (event.defaultPrevented || event.button !== 0) return
           const clicked = (event.target as Element).closest('a[href]')
@@ -211,21 +307,15 @@ export function PdfViewer({
           link.open(href)
         }}
         onScroll={(event) => {
-          const top = event.currentTarget.scrollTop
-          const index = Math.max(
-            starts.findLastIndex((start) => start <= top),
-            0,
-          )
-          const size = heightOf(index) + GAP
-          anchor.current =
-            pageCount > 0
-              ? { index, fraction: Math.min(Math.max((top - (starts[index] ?? 0)) / size, 0), 1) }
-              : null
+          anchor.current = spotAt(latest.current, event.currentTarget, 0, 0)
         }}
       >
         <Document
           file={url}
           onLoadError={onFail}
+          onLoadProgress={({ loaded, total }) => {
+            if (total > 0) setProgress(Math.min(loaded / total, 1))
+          }}
           options={OPTIONS}
           externalLinkTarget="_blank"
           externalLinkRel="noopener noreferrer"
@@ -254,45 +344,64 @@ export function PdfViewer({
             })
           }}
           loading={
-            <div className="flex h-64 items-center justify-center">
-              <Spinner />
-            </div>
+            <PdfLoading>
+              {progress === null ? null : (
+                <Progress
+                  value={progress * 100}
+                  aria-label={m.files_preview_loading()}
+                  className="absolute inset-x-0 top-0 animate-in delay-300 duration-300 fill-mode-backwards fade-in-0 *:h-0.5 *:rounded-none *:bg-transparent"
+                />
+              )}
+            </PdfLoading>
           }
           error={
             <Alert variant="destructive" className="m-4 w-auto">
-              <AlertDescription>{m.files_preview_failed()}</AlertDescription>
+              <CircleAlert aria-hidden />
+              <AlertTitle>{m.files_preview_failed()}</AlertTitle>
+              {onRetry ? (
+                <AlertAction>
+                  <Button size="sm" variant="outline" onClick={onRetry}>
+                    <RotateCw aria-hidden />
+                    {m.common_retry()}
+                  </Button>
+                </AlertAction>
+              ) : null}
             </Alert>
           }
         >
-          <div
-            ref={content}
-            className="relative"
-            style={{
-              height: totalSize,
-              // Zoomed past the window, the pages scroll sideways too.
-              width: Math.max(pageWidth + 2 * PADDING, width ?? 0),
-            }}
-          >
-            {items.map((item) => (
-              <div
-                key={item.key}
-                data-index={item.index}
-                className="absolute top-0 left-0 flex w-full justify-center"
-                style={{
-                  transform: `translateY(${item.start}px)`,
-                  height: item.size,
-                  paddingBottom: GAP,
-                }}
-              >
-                <PdfPage
-                  pageNumber={item.index + 1}
-                  width={pageWidth}
-                  height={heightOf(item.index)}
-                  terms={terms}
-                />
-              </div>
-            ))}
-          </div>
+          {pageCount === 0 ? (
+            // Read, but the first page's shape is still on its way.
+            <PdfLoading />
+          ) : (
+            <div
+              className="relative shrink-0"
+              style={{
+                height: totalSize,
+                // Zoomed past the window, the pages scroll sideways too.
+                width: contentWidth,
+              }}
+            >
+              {items.map((item) => (
+                <div
+                  key={item.key}
+                  data-index={item.index}
+                  className="absolute top-0 left-0 flex w-full justify-center"
+                  style={{
+                    transform: `translateY(${item.start}px)`,
+                    height: item.size,
+                    paddingBottom: GAP,
+                  }}
+                >
+                  <PdfPage
+                    pageNumber={item.index + 1}
+                    width={pageWidth}
+                    height={heightOf(item.index)}
+                    terms={terms}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
         </Document>
       </div>
       {pageCount > 0 ? (
@@ -301,7 +410,7 @@ export function PdfViewer({
           total={pageCount}
           onPage={show}
           zoom={zoom}
-          onZoom={setZoom}
+          onZoom={(next) => zoomTo(next)}
         />
       ) : null}
       {link.dialog}
@@ -310,7 +419,11 @@ export function PdfViewer({
 }
 
 /**
- * One page. Its own (compiled) component so the text renderer keeps its identity while the
+ * One page, as a sheet of paper of its final size from the start: blank until pdf.js has drawn
+ * it, then the drawing fades in. When its size changes (a zoom, a panel beside the file) the
+ * drawing it has is scaled to the new size at once, and a sharp one is drawn once the size has
+ * stayed the same for a moment, behind it; it replaces the old one when done, so the page never
+ * goes blank. Its own (compiled) component so the text renderer keeps its identity while the
  * viewer re-renders on every scroll: react-pdf rebuilds a page's text layer when it changes.
  */
 function PdfPage({
@@ -325,36 +438,64 @@ function PdfPage({
   terms: readonly string[]
 }) {
   const page = useRef<HTMLDivElement | null>(null)
-  // How many times the text layer has been drawn: a redraw (new width) replaces its elements, so
-  // the marks are made again.
-  const [drawn, setDrawn] = useState(0)
+  // The width to draw at: the page's, once it has settled.
+  const wanted = useDebounced(width, REDRAW_DELAY)
+  // The width of the drawing on show (none yet: blank paper).
+  const [drawn, setDrawn] = useState<number | null>(null)
+  // The drawings on the page: the one on show and, while it is drawn, the sharper one.
+  const layers = drawn === null || drawn === wanted ? [wanted] : [drawn, wanted]
+  // How many times a text layer has been drawn: a redraw replaces its elements, so the marks are
+  // made again.
+  const [texts, setTexts] = useState(0)
   // The text layer is invisible text over the page image, so a match is marked on that text with
   // the highlight API (as in the text view) and not by wrapping it in an element, whose own
   // default style would draw the letters a second time. Where the mark falls follows the layer's
   // letters, so it can sit slightly off the printed ones when the layer's font is a stand-in for
   // the PDF's (as in pdf.js's own find).
   useEffect(() => {
-    const layer = page.current?.querySelector('.textLayer')
-    if (!layer || drawn === 0) return
+    const layer = page.current?.querySelector('[data-shown] .textLayer')
+    if (!layer || texts === 0) return
     return showRanges(HIGHLIGHT, textRanges(layer, terms, { joined: true }))
-  }, [terms, drawn])
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a sharper drawing on show brings its own text layer
+  }, [terms, texts, drawn])
   return (
-    <Page
-      pageNumber={pageNumber}
-      width={width}
-      inputRef={page}
-      onRenderTextLayerSuccess={() => setDrawn((n) => n + 1)}
-      loading={
-        <div className="flex items-center justify-center bg-background" style={{ width, height }}>
-          <Spinner />
-        </div>
-      }
-      error={
-        <Alert variant="destructive" className="w-auto">
-          <AlertDescription>{m.files_preview_failed()}</AlertDescription>
-        </Alert>
-      }
-      className="shadow-sm"
-    />
+    <div
+      ref={page}
+      className="relative shrink-0 overflow-hidden bg-paper shadow-sm ring-1 ring-foreground/10"
+      style={{ width, height }}
+    >
+      <span className="sr-only">{m.files_preview_page_label({ page: pageNumber })}</span>
+      {layers.map((at) => {
+        const shown = at === drawn
+        return (
+          <div
+            key={at}
+            data-shown={shown ? '' : undefined}
+            aria-hidden={!shown}
+            className={cn(
+              'absolute top-0 left-0 origin-top-left',
+              shown ? 'opacity-100' : 'pointer-events-none opacity-0',
+              // The first drawing fades in; a sharper one simply replaces it.
+              layers.length === 1 && 'transition-opacity duration-200',
+            )}
+            style={{ transform: at === width ? undefined : `scale(${width / at})` }}
+          >
+            <Page
+              pageNumber={pageNumber}
+              width={at}
+              onRenderSuccess={() => setDrawn(at)}
+              onRenderTextLayerSuccess={() => setTexts((n) => n + 1)}
+              loading={null}
+              error={
+                <Alert variant="destructive" className="m-4 w-auto">
+                  <CircleAlert aria-hidden />
+                  <AlertTitle>{m.files_preview_failed()}</AlertTitle>
+                </Alert>
+              }
+            />
+          </div>
+        )
+      })}
+    </div>
   )
 }

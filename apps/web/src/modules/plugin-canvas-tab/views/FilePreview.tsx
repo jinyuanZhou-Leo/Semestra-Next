@@ -8,12 +8,12 @@ import type { DialogTargetProps } from '@/lib/dialog-target'
 import { errorCode, toastError } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
 import { LazyPdfViewer } from '@/modules/files/components/LazyPdfViewer'
+import { PdfLoading } from '@/modules/files/components/PdfLoading'
 import { Markdown } from '@/modules/files/components/Markdown'
 import { m } from '@/paraglide/messages'
 import { PreviewShell } from '@/modules/files/components/PreviewShell'
 import { Button } from '@/ui/button'
 import { fileKindName } from '@/modules/files/kinds'
-import { Spinner } from '@/ui/spinner'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Skeleton } from '@/ui/skeleton'
 import { CanvasBoundary } from '../CanvasBoundary'
@@ -244,13 +244,7 @@ function PreviewBody({ file }: { file: FileMeta }) {
   if (kind === 'pdf') {
     return (
       <ContentCheck file={file}>
-        <Suspense
-          fallback={
-            <div className="flex h-64 items-center justify-center">
-              <Spinner />
-            </div>
-          }
-        >
+        <Suspense fallback={<PdfLoading />}>
           <LazyPdfViewer url={src} />
         </Suspense>
       </ContentCheck>
