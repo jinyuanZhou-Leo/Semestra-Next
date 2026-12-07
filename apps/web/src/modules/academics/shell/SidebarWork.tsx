@@ -8,7 +8,7 @@ import {
   Check,
   ChevronDown,
   LibraryBig,
-  MoreHorizontal,
+  SlidersHorizontal,
   Undo2,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -192,23 +192,17 @@ function BackToCurrent({
   )
 }
 
-function PagesMenu({ onManage }: { onManage: () => void }) {
+/** Opens "Manage pages" for the Program's and the term's pages, like the course tab bar's button. */
+function ManagePagesButton({ onManage }: { onManage: () => void }) {
   return (
-    <DropdownMenu>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <DropdownMenuTrigger render={<SidebarGroupAction aria-label={m.host_nav_more()} />} />
-          }
-        >
-          <MoreHorizontal aria-hidden />
-        </TooltipTrigger>
-        <TooltipContent>{m.host_nav_more()}</TooltipContent>
-      </Tooltip>
-      <DropdownMenuContent align="start" side="right">
-        <DropdownMenuItem onClick={onManage}>{m.host_nav_manage_pages()}</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Tooltip>
+      <TooltipTrigger
+        render={<SidebarGroupAction aria-label={m.host_nav_manage_pages()} onClick={onManage} />}
+      >
+        <SlidersHorizontal aria-hidden />
+      </TooltipTrigger>
+      <TooltipContent>{m.host_nav_manage_pages()}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -384,7 +378,7 @@ export function SidebarWork({ programId, pathname }: { programId: string; pathna
             onBack={backToCurrent}
           />
         ) : (
-          <PagesMenu onManage={() => setManaging(true)} />
+          <ManagePagesButton onManage={() => setManaging(true)} />
         )}
         <SidebarGroupContent>
           <SidebarMenu>

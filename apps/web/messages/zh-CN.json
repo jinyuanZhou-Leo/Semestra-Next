@@ -1435,7 +1435,6 @@
   "host_plugin_failed_title": "这里出了点问题",
   "host_plugin_failed_description": "这部分内容无法显示。请重试或刷新页面。",
   "hotkeys_edit_board": "编辑本页卡片",
-  "host_nav_more": "页面选项",
   "host_nav_unread": "{count} 条未读",
   "host_nav_manage_pages": "管理页面",
   "host_nav_applies_program": "拖动调整顺序，关闭开关可隐藏页面。对 Program 的页面生效。",
