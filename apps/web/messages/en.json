@@ -1435,7 +1435,6 @@
   "host_plugin_failed_title": "Something went wrong here",
   "host_plugin_failed_description": "This part of the page couldn't be shown. Try again, or reload the page.",
   "hotkeys_edit_board": "Edit the cards on this page",
-  "host_nav_more": "Page options",
   "host_nav_unread": "{count} unread",
   "host_nav_manage_pages": "Manage pages",
   "host_nav_applies_program": "Drag to reorder, switch off to hide. Applies to the program's pages.",
