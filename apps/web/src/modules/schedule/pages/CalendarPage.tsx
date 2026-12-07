@@ -1,20 +1,4 @@
-import FullCalendar, {
-  type CalendarRef,
-  type DayHeaderInfo,
-  type EventChangeInfo,
-  type EventDisplayInfo,
-  type FormatterInput,
-  type ListDayHeaderInnerInfo,
-  type SlotHeaderInfo,
-} from '@fullcalendar/react'
-import dayGridPlugin from '@fullcalendar/react/daygrid'
-import interactionPlugin from '@fullcalendar/react/interaction'
-import listPlugin from '@fullcalendar/react/list'
-import zhCnLocale from '@fullcalendar/react/locales/zh-cn'
-import '@fullcalendar/react/skeleton.css'
-import classicThemePlugin from '@fullcalendar/react/themes/classic'
-import '@fullcalendar/react/themes/classic/theme.css'
-import timeGridPlugin from '@fullcalendar/react/timegrid'
+import type { CalendarRef, EventChangeInfo } from '@fullcalendar/react'
 import type { OneOffEvent, Occurrence, Term } from '@semestra/api-client'
 import {
   scheduleEventGetOptions,
@@ -25,30 +9,21 @@ import {
 } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import {
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  ChevronDown,
-  ListFilter,
-  Plus,
-  TriangleAlert,
-} from 'lucide-react'
-import { createContext, use, useCallback, useRef, useState } from 'react'
-import { type CalendarSourceContribution, type PageProps, preload } from '@/app/extensions'
+import { ChevronLeft, ChevronRight, Download, ChevronDown, ListFilter, Plus } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { type PageProps, preload } from '@/app/extensions'
 import { useCalendarSources } from '@/app/registry'
 import { useUiPref } from '@/app/ui-pref'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { PAGE_HEADING, PAGE_SIDE, PAGE_TOOLBAR } from '@/lib/page'
 import { toastError } from '@/lib/errors'
-import { firstDayOfWeek, getFormatPreferences, intl } from '@/lib/format'
+import { firstDayOfWeek, intl } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { useCourses, useTerms } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 import { Button } from '@/ui/button'
-import { Checkbox } from '@/ui/checkbox'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,7 +32,7 @@ import {
 } from '@/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/ui/sheet'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
-import '../calendar.css'
+import { CalendarGrid, midWeek } from '../components/CalendarGrid'
 import { DragChoiceDialog } from '../components/DragChoiceDialog'
 import { EventDialog, type EventSlot } from '../components/EventDialog'
 import { SHARE_KINDS, ShareDialog, type ShareKind } from '../components/ExportDialog'
@@ -76,7 +51,7 @@ import {
 } from '../filters'
 import { useProgramTimezone } from '../hooks'
 import { weekLabel } from '../labels'
-import { isMeeting, isOneOff, occurrenceColor, weekOf } from '../occurrence'
+import { isMeeting, isOneOff, weekOf } from '../occurrence'
 import { type SectionTime, sectionTimes } from '../sections'
 import {
   type CalendarNav,
@@ -94,75 +69,11 @@ import {
   useEventTypes,
   useTermSections,
 } from '../queries'
-import { toCalendarEvents } from '../calendar-events'
 import { dayDate, isoDay, isoWeekday, plusDays } from '@/lib/day'
 import { hhmm, toWall, todayIn, wall } from '../time'
 
-const FC_VIEW: Record<Exclude<CalendarView, 'timetable'>, string> = {
-  week: 'timeGridWeek',
-  month: 'dayGridMonth',
-  list: 'listWeek',
-}
-
-// Module constants: FullCalendar resets its view (and reports the dates again) when these change.
-const PLUGINS = [classicThemePlugin, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]
-const LOCALES = [zhCnLocale]
-const DAY_HEADER_FORMAT = { weekday: 'short' } as const
-// Times follow the user's clock preference (M11), like `formatTime` elsewhere.
-const TIME_FORMATS = {
-  auto: { hour: '2-digit', minute: '2-digit' },
-  '12h': { hour: 'numeric', minute: '2-digit', hour12: true },
-  '24h': { hour: '2-digit', minute: '2-digit', hour12: false },
-} as const satisfies Record<string, FormatterInput>
-// Within a day, to-dos in the all-day row follow their due time (`dueAt`), then their titles.
-const EVENT_ORDER = 'start,-duration,allDay,dueAt,title'
-const FRAME = 'rounded-2xl overflow-clip'
-// Course blocks are the course color mixed into the page (the theme fills them solid).
-const TINTED =
-  'text-[0.85em] border-0! bg-[color-mix(in_oklab,var(--fc-event-color)_18%,var(--background))]! shadow-none!'
-/*
- * The week view drawn like the timetable (WeekGrid, M04 §5.2): no outer frame, columns split by
- * a single line, one line per hour with its label sitting on the line, rounded blocks with a
- * straight course-colored bar (drawn by the event content). The theme's own classes still apply;
- * these are added to them, `!` where they must win.
- */
-const VIEWS = {
-  timeGridWeek: {
-    borderless: true,
-    slotMinHeight: 48,
-    dayHeaderContent: (arg: DayHeaderInfo) => <WeekDayHeader arg={arg} />,
-    dayHeaderClass: 'border-0!',
-    dayHeaderInnerClass: 'font-medium',
-    weekNumberHeaderClass: 'text-muted-foreground font-medium',
-    allDayHeaderClass: 'text-muted-foreground',
-    slotHeaderClass: 'border-0! items-start!',
-    // Each label sits on its hour line; the first one hangs below it, so nothing is cut off and
-    // the columns run on unbroken from the all-day row.
-    slotHeaderInnerClass: (arg: SlotHeaderInfo) =>
-      cn(
-        'px-1.5 text-[0.7rem]! text-muted-foreground tabular-nums',
-        !arg.isFirst && '-translate-y-1/2',
-      ),
-    columnEventClass: `${TINTED} m-px rounded-[calc(var(--radius)-2px)]!`,
-    columnEventInnerClass: 'p-0!',
-    allDayDividerClass: 'border-t-0! pb-0! bg-transparent!',
-  },
-  // The framed views take the rounded frame of the app's other tables (SettingsTable, M11).
-  dayGridMonth: {
-    viewClass: FRAME,
-    // "Week 3" as plain secondary text in the corner, like the week view's header.
-    inlineWeekNumberClass: 'bg-transparent! px-1.5! pt-1! text-muted-foreground',
-  },
-  listWeek: {
-    viewClass: FRAME,
-    listDayHeaderInnerClass: (arg: ListDayHeaderInnerInfo) =>
-      cn('font-medium! text-muted-foreground', arg.isToday && 'text-primary!'),
-  },
-}
-// All-day and multi-day blocks: the tint with a course-colored bar on the left, as in the week view
-// and the timetable. The bar takes the block's corners itself: clipping the block would cut off
-// half of FullCalendar's resize handles, which stick out past its edges.
-const ROW_EVENT_CLASS = `${TINTED} relative rounded-[calc(var(--radius)-6px)]! pl-[3px]! before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:rounded-l-[inherit] before:bg-(--fc-event-color)`
+// One empty list for every "not loaded yet", so the calendar's inputs keep their identity.
+const NONE: never[] = []
 
 const LONG_DATE = { year: 'numeric', month: 'long', day: 'numeric' } as const
 const MONTH_TITLE = { year: 'numeric', month: 'long' } as const
@@ -183,9 +94,6 @@ const rangeTitle = (start: Date, end: Date) => {
         : LONG_DATE
   return `${intl(Intl.DateTimeFormat, LONG_DATE).format(start)} – ${intl(Intl.DateTimeFormat, endFormat).format(end)}`
 }
-
-/** A week row or column is named after the term week holding most of its days. */
-const midWeek = (firstDay: string) => plusDays(firstDay, 3)
 
 /** The term calendar (M04 §5.2). */
 export default function CalendarPage({ scope }: PageProps) {
@@ -220,8 +128,8 @@ function TermCalendar({
   const calendarRef = useRef<CalendarRef>(null)
   const settings = useCalendarSettings(term.id)
   const sources = useCalendarSources()
-  const courses = useCourses(programId, term.id).data?.items ?? []
-  const types = useEventTypes(programId).data?.items ?? []
+  const courses = useCourses(programId, term.id).data?.items ?? NONE
+  const types = useEventTypes(programId).data?.items ?? NONE
   const loadedWeeks = useCalendarInfo(term.id).data?.weeks
   const weeks = loadedWeeks ?? []
   const [nav, setNav] = useUiPref<CalendarNav | null>('calendar.nav', null, { scope: term.id })
@@ -230,8 +138,6 @@ function TermCalendar({
   })
   const hidden = hiddenNow(filters, courses, types)
   const today = todayIn(timezone)
-  // FullCalendar gets Program wall-clock times, so its "now" (today, the now line) must be too.
-  const now = useCallback(() => toWall(new Date().toISOString(), timezone), [timezone])
   const view: CalendarView = nav?.view ?? settings.default_view
   const anchor = calendarAnchor(nav, term, today)
   // The day the calendar reports showing; until it has drawn, the one it opens on.
@@ -263,6 +169,11 @@ function TermCalendar({
   const eventEdit = useDialogTarget<{ event?: OneOffEvent; slot?: EventSlot }>()
   const drag = useDialogTarget<DragState>()
   const share = useDialogTarget<ShareKind>()
+  // What the calendar's callbacks open, taken out of the dialog state: the state changes when a
+  // dialog opens, these functions don't.
+  const { show: openDetails } = details
+  const { show: openEvent } = eventEdit
+  const { show: askDrag } = drag
   // Only the timetable and the export show sections; the other views show occurrences, and
   // editing one fetches its section or event when asked.
   const termSections = useTermSections(term.id, view === 'timetable' || share.target === 'image')
@@ -295,13 +206,13 @@ function TermCalendar({
   // A new item may be another source's (a to-do): its form starts loading with the dialog.
   const openNew = (slot: EventSlot) => {
     for (const source of sources) if (source.create) void preload(source.create.form)
-    eventEdit.show({ slot })
+    openEvent({ slot })
   }
   const showDetails = (o: Occurrence, item: HTMLElement) => {
     const box = item.getBoundingClientRect()
     const frame = frameRef.current
     const origin = frame?.getBoundingClientRect()
-    details.show({
+    openDetails({
       occurrence: o,
       anchor: {
         left: box.left - (origin?.left ?? 0) + (frame?.scrollLeft ?? 0),
@@ -347,7 +258,8 @@ function TermCalendar({
   }
   const showCancelled = filters.showCancelled ?? settings.cancelled_display === 'strike'
 
-  const updateEvent = useMutation({ ...scheduleEventUpdateMutation() })
+  // Only `mutate` reaches the calendar's callbacks: the mutation object changes as it runs.
+  const { mutate: updateEvent } = useMutation({ ...scheduleEventUpdateMutation() })
   const upsertException = useMutation({ ...scheduleExceptionUpsertMutation() })
   const updateMeeting = useMutation({ ...scheduleMeetingUpdateMutation() })
 
@@ -360,18 +272,15 @@ function TermCalendar({
     saveNav({ view: next, date: date ? isoDay(date) : anchor })
   }
 
-  const fcEvents = toCalendarEvents(occurrences?.items ?? [], {
-    show: wanted.length > 0,
-    hidden,
-    showCancelled,
-    view,
-    timezone,
-    timeFormat: intl(Intl.DateTimeFormat, TIME_FORMATS[getFormatPreferences().timeFormat]),
-    breaks: term.breaks,
-    sources,
-  })
-
-  const actions = { programId, sources, toggle }
+  // The calendar's callbacks (below) are made from what stays put while the page's own state
+  // (details, dialogs) changes, so opening the details does not redraw the calendar.
+  const datesShown = (next: Exclude<CalendarView, 'timetable'>, date: string) => {
+    setShownDate(date)
+    // Shown once FullCalendar has sized the new view (setting the same view again changes nothing).
+    requestAnimationFrame(() => requestAnimationFrame(() => setSizedView(next)))
+    saveNav({ view: next, date })
+    loadNeighbours(next, date)
+  }
 
   const onChange = (info: EventChangeInfo) => {
     const o = info.event.extendedProps.occurrence as Occurrence | undefined
@@ -393,7 +302,7 @@ function TermCalendar({
       return
     }
     if (isOneOff(o)) {
-      updateEvent.mutate(
+      updateEvent(
         {
           path: { event_id: o.ref.id },
           // Whole days on the all-day row (FullCalendar's end is the day after the last one).
@@ -418,7 +327,7 @@ function TermCalendar({
     if (info.event.allDay || isoDay(start) !== isoDay(new Date(end.getTime() - 1))) {
       return info.revert()
     }
-    drag.show({ occurrence: o, start, end, revert: info.revert })
+    askDrag({ occurrence: o, start, end, revert: info.revert })
   }
 
   const dragOnlyThis = async () => {
@@ -466,10 +375,6 @@ function TermCalendar({
     await invalidateSchedule(queryClient)
   }
 
-  const weekNumberLabel = (day: string) => {
-    const week = weekOf(weeks, day)
-    return week ? weekLabel(week.number, week.break_info?.name) : ''
-  }
   // Named after the week holding most of the days shown, as the week-number column is.
   const currentWeek = weekOf(weeks, midWeek(shownRange.start))
   const shownDetails = details.target?.occurrence
@@ -651,86 +556,30 @@ function TermCalendar({
               style={{ minWidth }}
             >
               {loadedWeeks ? (
-                <CalendarActionsContext value={actions}>
-                  <FullCalendar
-                    // A new view (the toggle, or the stored one arriving) starts a fresh calendar.
-                    key={view}
-                    ref={calendarRef}
-                    plugins={PLUGINS}
-                    initialView={FC_VIEW[view]}
-                    initialDate={anchor}
-                    height="auto"
-                    locales={LOCALES}
-                    locale={getLocale().startsWith('zh') ? 'zh-cn' : 'en'}
-                    firstDay={firstDayOfWeek() % 7}
-                    weekends={settings.show_weekends}
-                    slotMinTime={settings.day_start}
-                    slotMaxTime={settings.day_end === '24:00' ? '24:00:00' : settings.day_end}
-                    scrollTime={settings.day_start}
-                    nowIndicator
-                    now={now}
-                    weekNumbers
-                    weekNumberHeaderContent={(arg) =>
-                      arg.date ? weekNumberLabel(midWeek(isoDay(arg.date))) : ''
-                    }
-                    inlineWeekNumberContent={(arg) => weekNumberLabel(midWeek(isoDay(arg.date)))}
-                    dayHeaderFormat={DAY_HEADER_FORMAT}
-                    views={VIEWS}
-                    rowEventClass={ROW_EVENT_CLASS}
-                    eventOrder={EVENT_ORDER}
-                    // Items without an end (a to-do due at a time) are points: one due at 23:59 must
-                    // not run into the next day.
-                    defaultTimedEventDuration="00:01"
-                    slotDuration="01:00:00"
-                    snapDuration="00:15:00"
-                    slotHeaderFormat={TIME_FORMATS[getFormatPreferences().timeFormat]}
-                    eventTimeFormat={TIME_FORMATS[getFormatPreferences().timeFormat]}
-                    allDayText={m.schedule_all_day()}
-                    noEventsText={m.schedule_no_events()}
-                    events={fcEvents}
-                    selectable
-                    selectMirror
-                    editable
-                    eventStartEditable
-                    select={(arg) => {
-                      const end = arg.allDay ? plusDays(isoDay(arg.end), -1) : wall(arg.end)
-                      openNew({
-                        start: arg.allDay
-                          ? `${isoDay(arg.start)}T00:00`
-                          : wall(arg.start).slice(0, 16),
-                        end: arg.allDay ? `${end}T00:00` : end.slice(0, 16),
-                        allDay: arg.allDay,
-                      })
-                      arg.view.calendar.unselect()
-                    }}
-                    eventClick={(arg) => {
-                      // The item's checkbox checks it off without opening its details.
-                      if (
-                        (arg.jsEvent.target as Element | null)?.closest('[data-calendar-check]')
-                      ) {
-                        return
-                      }
-                      const o = arg.event.extendedProps.occurrence as Occurrence | undefined
-                      if (o) showDetails(o, arg.el)
-                    }}
-                    eventDrop={onChange}
-                    eventResize={onChange}
-                    eventContent={renderEventContent}
-                    datesSet={(arg) => {
-                      const type = arg.view.type
-                      const nextView =
-                        type === 'dayGridMonth' ? 'month' : type === 'listWeek' ? 'list' : 'week'
-                      const date = isoDay(arg.view.calendar.getDate())
-                      setShownDate(date)
-                      if (sizedView !== nextView)
-                        requestAnimationFrame(() =>
-                          requestAnimationFrame(() => setSizedView(nextView)),
-                        )
-                      saveNav({ view: nextView, date })
-                      loadNeighbours(nextView, date)
-                    }}
-                  />
-                </CalendarActionsContext>
+                <CalendarGrid
+                  ref={calendarRef}
+                  view={view}
+                  anchor={anchor}
+                  programId={programId}
+                  timezone={timezone}
+                  weeks={loadedWeeks}
+                  breaks={term.breaks}
+                  showWeekends={settings.show_weekends}
+                  dayStart={settings.day_start}
+                  dayEnd={settings.day_end}
+                  items={occurrences?.items ?? NONE}
+                  show={wanted.length > 0}
+                  filters={filters}
+                  courses={courses}
+                  types={types}
+                  showCancelled={showCancelled}
+                  sources={sources}
+                  onSelect={openNew}
+                  onOpen={showDetails}
+                  onChange={onChange}
+                  onDatesSet={datesShown}
+                  onToggle={toggle}
+                />
               ) : null}
             </div>
             {shownDetails && shownAnchor ? (
@@ -840,148 +689,6 @@ function TermCalendar({
           settings={settings}
           {...share.props}
         />
-      ) : null}
-    </div>
-  )
-}
-
-type CalendarActions = {
-  programId: string
-  sources: CalendarSourceContribution[]
-  toggle: (o: Occurrence, completed: boolean) => void
-}
-/** What an item's content needs from the page; kept out of the events so they stay unchanged. */
-const CalendarActionsContext = createContext<CalendarActions | null>(null)
-
-const renderEventContent = (arg: EventDisplayInfo) => <EventContent arg={arg} />
-
-/** A week view's day header as in the timetable (WeekGrid): the weekday, the date under it. */
-function WeekDayHeader({ arg }: { arg: DayHeaderInfo }) {
-  return (
-    <span className={cn('block text-center', arg.isToday && 'text-primary')}>
-      {arg.text}
-      <span
-        className={cn('block font-normal text-muted-foreground', arg.isToday && 'text-primary')}
-      >
-        {arg.date.getDate()}
-      </span>
-    </span>
-  )
-}
-
-// A round check like a reminder's: a primary ring, filled with a dot once done.
-// The to-do list's round check (`task-check`), sized for a calendar line.
-// An opaque circle, so the course color under it doesn't tint the empty check.
-const CHECK = 'task-check size-3.5 rounded-full bg-background [&_svg]:size-2.5!'
-
-/** Checks an item off in place; clicks on it do not open the details (see `eventClick`). */
-function Check({ o, onToggle }: { o: Occurrence; onToggle: (completed: boolean) => void }) {
-  // Checking it off pops the circle as on the to-do list (`data-completing` in theme.css).
-  const [popped, setPopped] = useState(false)
-  return (
-    <span
-      data-calendar-check
-      data-completing={popped ? 'checking' : undefined}
-      className="flex shrink-0"
-    >
-      <Checkbox
-        aria-label={m.schedule_check_item({ title: o.title })}
-        checked={o.status === 'done'}
-        onCheckedChange={(checked) => {
-          setPopped(checked)
-          onToggle(checked)
-        }}
-        className={CHECK}
-      />
-    </span>
-  )
-}
-
-function EventContent({ arg }: { arg: EventDisplayInfo }) {
-  const actions = use(CalendarActionsContext)
-  const o = arg.event.extendedProps.occurrence as Occurrence | undefined
-  if (!o) return <span className="fc-event-title">{arg.event.title}</span>
-  const conflict = (o.meta?.conflicts_with?.length ?? 0) > 0
-  const source = actions?.sources.find((s) => s.source === o.source)
-  const toggle = actions?.toggle
-  const check =
-    toggle && source?.complete ? (
-      <Check o={o} onToggle={(completed) => toggle(o, completed)} />
-    ) : null
-  const dueTime = arg.event.extendedProps.dueTime as string | undefined
-  const Mark = source?.Mark
-  const mark = Mark && actions ? <Mark programId={actions.programId} /> : null
-  if (arg.view.type === 'timeGridWeek' && !arg.event.allDay) {
-    // The timetable's block (WeekGrid): a straight-edged course-colored bar, title, place. The
-    // content takes the block's corners and clips the bar to them (a 4px bar cannot round a
-    // larger corner itself); FullCalendar's resize handles sit outside it, so they stay whole.
-    return (
-      <div className="flex h-full min-w-0 overflow-hidden rounded-[calc(var(--radius)-2px)] leading-tight">
-        <span
-          aria-hidden
-          className="w-1 shrink-0"
-          style={{ backgroundColor: occurrenceColor(o) }}
-        />
-        <span className="min-w-0 flex-1 px-1 py-0.5">
-          <span className="flex items-center gap-1 font-medium">
-            {check}
-            {conflict ? (
-              <TriangleAlert
-                aria-label={m.schedule_conflict()}
-                className="size-3 shrink-0 text-destructive"
-              />
-            ) : null}
-            <span className="truncate">{o.title}</span>
-            {mark}
-          </span>
-          {o.location ? (
-            <span className="block truncate text-muted-foreground">{o.location}</span>
-          ) : null}
-        </span>
-      </div>
-    )
-  }
-  if (arg.view.type === 'listWeek') {
-    // The custom content stands in for FullCalendar's time and title, so it draws both.
-    return (
-      <span className="flex min-w-0 items-center gap-1">
-        <span className="w-28 shrink-0 text-muted-foreground tabular-nums">
-          {arg.timeText || m.schedule_all_day()}
-        </span>
-        {check}
-        {conflict ? (
-          <TriangleAlert
-            aria-label={m.schedule_conflict()}
-            className="size-3 shrink-0 text-destructive"
-          />
-        ) : null}
-        <span className="truncate font-medium">{o.title}</span>
-        {mark}
-      </span>
-    )
-  }
-  return (
-    <div className="flex min-w-0 flex-col overflow-hidden px-1 leading-tight">
-      <span className="flex items-center gap-1 truncate font-medium">
-        {check}
-        {conflict ? (
-          <TriangleAlert
-            aria-label={m.schedule_conflict()}
-            className="size-3 shrink-0 text-destructive"
-          />
-        ) : null}
-        {arg.timeText && arg.view.type === 'dayGridMonth' ? (
-          <span className="text-muted-foreground">{arg.timeText}</span>
-        ) : null}
-        {/* The week's all-day row lists the day's deadlines; their times are in the details. */}
-        {dueTime && arg.view.type !== 'timeGridWeek' ? (
-          <span className="text-muted-foreground tabular-nums">{dueTime}</span>
-        ) : null}
-        <span className="truncate">{o.title}</span>
-        {mark}
-      </span>
-      {arg.view.type === 'timeGridWeek' && o.location ? (
-        <span className="truncate text-muted-foreground">{o.location}</span>
       ) : null}
     </div>
   )
