@@ -36,12 +36,13 @@ type CalendarProps = {
   initialDate: string
   weekNumberHeaderContent: (arg: { date?: Date }) => string
 }
-const calendar = vi.hoisted(() => ({ props: null as CalendarProps | null }))
+const calendar = vi.hoisted(() => ({ props: null as CalendarProps | null, draws: 0 }))
 
 vi.mock('@fullcalendar/react', () => ({
   default: forwardRef<unknown, CalendarProps>(function FakeCalendar(props, ref) {
     useEffect(() => {
       calendar.props = props
+      calendar.draws += 1
     })
     useImperativeHandle(ref, () => ({
       getApi: () => ({ prev() {}, next() {}, gotoDate() {}, changeView() {} }),
@@ -292,6 +293,24 @@ async function openCalendar(modules?: Parameters<typeof mount>[1]) {
     { timeout: 10_000 },
   )
 }
+
+test("opening and closing an item's details doesn't redraw the calendar", async () => {
+  await openCalendar()
+  // FullCalendar redraws every item when it gets new options; the details are the page's own.
+  const draws = calendar.draws
+  const item = screen.getByText('APS105H1', { selector: '[data-testid=calendar] li' })
+  act(() =>
+    calendar.props!.eventClick({
+      event: { extendedProps: { occurrence: lecture } },
+      el: item,
+      jsEvent: { target: item },
+    }),
+  )
+  await screen.findByRole('dialog')
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(calendar.draws).toBe(draws)
+})
 
 function dropLecture(revert = vi.fn<() => void>()) {
   act(() =>
