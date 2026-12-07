@@ -8,7 +8,7 @@ import { whenSettled } from '@/lib/when-settled'
 import { useHostAction } from '../commands'
 import { type Scope, type SettingsLevel, preload, preloadable } from '../extensions'
 import { useModules } from '../registry'
-import { GROUP_ALIASES, buildNavigation } from './groups'
+import { buildNavigation, resolveGroup } from './groups'
 import { loadSections } from './prefetch'
 import type { Params } from './SettingsBody'
 import {
@@ -45,8 +45,8 @@ function scopeOf(target: SettingsTarget, page: Params): Scope | undefined {
 }
 
 /**
- * Settings as a dialog (M11 §5.2), shaped like shadcn's "sidebar in a dialog": the level path and
- * the groups on the left, the sections of the chosen group on the right. Account, Program, term
+ * Settings as a dialog (M11 §5.2), shaped like shadcn's "sidebar in a dialog": every category in
+ * one sidebar on the left, the sections of the chosen group on the right. Account, Program, term
  * and course settings share it; `?settings=` names the level and `&scope=` its Program, term or
  * course, which otherwise comes from the page.
  */
@@ -80,8 +80,7 @@ export function SettingsDialog() {
       setSettingsPrefetcher((next) => {
         const sections = modules.flatMap((module) => module.settingsSections ?? [])
         const groups = buildNavigation(sections, next.level)
-        const wanted = next.group ? (GROUP_ALIASES[next.group] ?? next.group) : undefined
-        const group = groups.find((g) => g.id === wanted) ?? groups[0]
+        const group = resolveGroup(groups, next.group, next.section)
         const scope = scopeOf(next, params)
         if (!group || (next.level !== 'account' && !scope)) return
         void loadSections(group.sections, scope, queryClient, modules)
@@ -93,10 +92,10 @@ export function SettingsDialog() {
     <Dialog open={target !== undefined} onOpenChange={(next) => !next && close()}>
       {target ? (
         <DialogContent
-          // Focus the level being edited, not the first node of the path; while the path is still
-          // loading, the dialog itself (no focus ring on a level that is not the current one).
+          // Focus the entry being shown, not the first one of the sidebar; while it is still
+          // loading, the dialog itself (no focus ring on an entry that is not the current one).
           initialFocus={() =>
-            document.querySelector<HTMLElement>('[data-settings-level-current]') ??
+            document.querySelector<HTMLElement>('[data-settings-nav-item][aria-current="page"]') ??
             document.querySelector<HTMLElement>('[data-slot="dialog-content"]') ??
             true
           }

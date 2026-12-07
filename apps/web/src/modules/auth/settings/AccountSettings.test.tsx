@@ -123,7 +123,7 @@ test('an action refused for an old sign-in is sent again after an emailed code',
   expect(codes).toEqual([{ code: '123456' }])
 })
 
-test('setting a name saves the profile', async () => {
+test('a new name is saved as typed, without a Save button', async () => {
   const saved = vi.fn<(body: unknown) => void>()
   server.use(
     http.get(`${API}/account/sessions`, () => HttpResponse.json({ items: [] })),
@@ -137,8 +137,9 @@ test('setting a name saves the profile', async () => {
   const name = await screen.findByLabelText('Name')
   await userEvent.clear(name)
   await userEvent.type(name, 'Ada L.')
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await userEvent.tab()
   await waitFor(() => expect(saved).toHaveBeenCalledWith({ display_name: 'Ada L.' }))
+  expect(saved).toHaveBeenCalledTimes(1)
 })
 
 const googleIdentity = {

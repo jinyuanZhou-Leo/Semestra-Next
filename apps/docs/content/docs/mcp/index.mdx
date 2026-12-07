@@ -7,13 +7,13 @@ Semestra runs an [MCP](https://modelcontextprotocol.io) server, so an AI client 
 can read your schedule, grades and tasks, and change them when you allow it. It offers the same
 operations as the in-app assistant Sem.
 
-- **Endpoint**: `<your Semestra address>/mcp`, e.g. `https://semestra.example.com/mcp`. Global settings → **AI → API & MCP → MCP server** shows the exact address
+- **Endpoint**: `<your Semestra address>/mcp`, e.g. `https://semestra.example.com/mcp`. Settings → **AI → API & MCP → MCP server** shows the exact address
 - **Transport**: Streamable HTTP (stateless, JSON responses)
 - **Authentication**: ChatGPT and Claude sign in to your account (OAuth). Other clients send an API token as `Authorization: Bearer spat_…`. Session cookies are not accepted
 
 ## Connect a client
 
-The quickest way: in global settings → **AI → API & MCP**, click **New connection**, then choose the client. ChatGPT and Claude only need the server address: you add it in the app, sign in to Semestra and choose what it may do. For the other clients you choose the access, and Semestra creates an API token named after the client and gives you an install link, command or config with the token already filled in, so you never copy the token by hand.
+The quickest way: in Settings → **AI → API & MCP**, click **New connection**, then choose the client. ChatGPT and Claude only need the server address: you add it in the app, sign in to Semestra and choose what it may do. For the other clients you choose the access, and Semestra creates an API token named after the client and gives you an install link, command or config with the token already filled in, so you never copy the token by hand.
 
 | Client | How |
 | --- | --- |
@@ -32,7 +32,7 @@ Each client's page covers setting it up by hand, where its config file lives and
 
 ### API tokens
 
-To set a client up by hand, create a token first: in global settings → **AI → API & MCP**, click **New connection**, choose **Other client or script**, enter a name and choose:
+To set a client up by hand, create a token first: in Settings → **AI → API & MCP**, click **New connection**, choose **Other client or script**, enter a name and choose:
 
 - **Access**: _Read only_ or _Read and write_.
 - **Expiry**: never, 30, 90 or 365 days.
@@ -48,7 +48,7 @@ The token is shown once. Give each client its own token and revoke it under **Cl
 | Read and write, and **Delete data** turned on      | yes        | yes         | yes          |
 
 - **Write tools run immediately**, except in the cases under "Confirming and choosing" below.
-- **Delete data** is off by default. Turn it on in global settings → **AI → API & MCP**, under
+- **Delete data** is off by default. Turn it on in Settings → **AI → API & MCP**, under
   **Client permissions**. It applies to every connection, including API tokens used with the REST
   endpoints.
 - Tools of a plugin appear only while that plugin is installed on your account.

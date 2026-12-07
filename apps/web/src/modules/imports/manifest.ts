@@ -65,11 +65,12 @@ export default defineModule({
     {
       id: 'import-history',
       level: 'program',
-      group: 'files',
+      // What was imported into the Program, from anywhere: not only files.
+      group: 'general',
       title: m.imports_history,
       description: m.imports_history_description,
       icon: History,
-      order: 20,
+      order: 800,
       component: preloadable(() =>
         import('./settings/ImportHistorySection').then((s) => ({
           default: s.ImportHistorySection,

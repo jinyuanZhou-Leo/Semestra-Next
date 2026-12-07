@@ -206,7 +206,7 @@ test('AiRequired greys out the entry and says beside it what is needed until AI 
   expect(screen.getByRole('button', { name: 'Import from syllabus' })).toBeDisabled()
   // The link opens the providers section of the account settings over the current page.
   await user.click(screen.getByRole('button', { name: 'Connect provider' }))
-  expect(router.state.location.search).toEqual({ settings: 'account/ai-providers' })
+  expect(router.state.location.search).toEqual({ settings: 'account/ai-models' })
   expect(router.state.location.hash).toBe('ai-providers')
 
   world.providers.push(provider())
@@ -501,7 +501,7 @@ test('PDFs read by an earlier version are not offered again while nothing can re
     ),
   )
   renderWithQuery(<ModelsSection />)
-  await waitFor(() => expect(modelBox('OCR')).toHaveTextContent('Unavailable'))
+  await waitFor(() => expect(modelBox('Reading scans')).toHaveTextContent('Unavailable'))
   expect(screen.queryByRole('button', { name: 'Read again' })).not.toBeInTheDocument()
 })
 
@@ -619,7 +619,7 @@ test('a local OCR model downloads from its row, which then shows the progress', 
   expect(screen.queryByText('Not downloaded')).not.toBeInTheDocument()
 
   // The picker shows each local model's size, speed and accuracy.
-  await user.click(modelBox('OCR'))
+  await user.click(modelBox('Reading scans'))
   const tiny = await screen.findByRole('option', { name: /^PP-OCRv6_tiny/ })
   expect(tiny).toHaveTextContent('6.4 MB')
   expect(tiny).toHaveTextContent('Speed: 3 of 3')
@@ -678,10 +678,10 @@ test('a server that allows it runs a Hugging Face model typed into the search bo
   )
 })
 
-test('with no provider the models page is one empty state that leads to adding one', async () => {
-  renderWithRouter(<ModelsSection />)
-  expect(await screen.findByText('No provider connected yet.')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Add provider' })).toBeInTheDocument()
+test('with no provider the models section is left out: the providers section above leads on', async () => {
+  const { container } = renderWithRouter(<ModelsSection />)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  await waitFor(() => expect(container).toBeEmptyDOMElement())
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
 })
 

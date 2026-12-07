@@ -32,14 +32,61 @@ function wordRanges(root: Node, words: readonly string[]): Range[] {
   return ranges
 }
 
+const MISS = 'data-search-miss'
+
+/** Whether the text of `element` holds every word. */
+const holds = (element: Element | null | undefined, words: readonly string[]) =>
+  element ? matchesWords(element.textContent ?? '', words) : false
+
 /**
- * Full-text search over rendered settings sections (M11 §5.2): every section of the level is
- * rendered under the returned ref, each a `[data-settings-section]` element. A section matches
- * when its text holds every word of the query; the words are highlighted with the CSS Custom
- * Highlight API, so the sections' DOM stays React's. Sections fill in as their data loads, so the
- * match is redone whenever their text changes.
+ * Narrows a matching section to its matching rows (`[data-settings-row]`): a row matches when its
+ * own text or the heading of its block holds every word. Rows that do not are marked
+ * `data-search-miss` (hidden by `theme.css`), and so are a list or block left without rows and the
+ * hairlines that would no longer sit between two rows. Returns the elements still shown, or
+ * `undefined` when the whole section stays (its heading matches, it has no rows, or no single row
+ * holds every word).
+ */
+function narrow(section: HTMLElement, words: readonly string[]): Element[] | undefined {
+  if (holds(section.querySelector(':scope > header'), words)) return undefined
+  const rows = [...section.querySelectorAll('[data-settings-row]')]
+  const blockTitle = (row: Element) =>
+    row.closest('[data-settings-block]')?.querySelector(':scope > div')
+  const hits = rows.filter((row) => holds(row, words) || holds(blockTitle(row), words))
+  if (hits.length === 0) return undefined
+  for (const row of rows) if (!hits.includes(row)) row.setAttribute(MISS, '')
+  for (const list of section.querySelectorAll('[data-settings-rows], [data-settings-block]')) {
+    const own = list.querySelectorAll('[data-settings-row]')
+    if (own.length > 0 && [...own].every((row) => row.hasAttribute(MISS)))
+      list.setAttribute(MISS, '')
+  }
+  // A hairline stays only between two rows that are both shown.
+  for (const list of section.querySelectorAll('[data-settings-rows]')) {
+    let afterRow = false
+    let pending: Element | undefined
+    for (const child of list.children) {
+      if (child.getAttribute('data-slot') === 'item-separator') {
+        child.setAttribute(MISS, '')
+        if (afterRow) pending = child
+      } else if (!child.hasAttribute(MISS)) {
+        pending?.removeAttribute(MISS)
+        pending = undefined
+        afterRow = true
+      }
+    }
+  }
+  return hits
+}
+
+/**
+ * Full-text search over rendered settings sections (M11 §5.2): every section to search is
+ * rendered under the returned ref, each a `[data-settings-section]` element whose value is its key.
+ * A section matches when its text holds every word of the query; within it only the matching rows
+ * stay (see `narrow`). The words are highlighted with the CSS Custom Highlight API, so the
+ * sections' DOM stays React's apart from the `data-search-miss` marks, which are cleared when the
+ * query changes. Sections fill in as their data loads, so the match is redone whenever their text
+ * changes.
  *
- * Returns the ids of the matching sections, `undefined` until the first pass has run.
+ * Returns the keys of the matching sections, `undefined` until the first pass has run.
  */
 export function useSectionSearch(query: string): {
   ref: (element: HTMLDivElement | null) => void
@@ -53,28 +100,37 @@ export function useSectionSearch(query: string): {
     const words = searchWords(query)
     if (!root || words.length === 0) return
     let frame = 0
+    const clear = () => {
+      for (const element of root.querySelectorAll(`[${MISS}]`)) element.removeAttribute(MISS)
+    }
     const run = () => {
       frame = 0
-      const ids = new Set<string>()
+      clear()
+      const keys = new Set<string>()
       const ranges: Range[] = []
       for (const section of root.querySelectorAll<HTMLElement>('[data-settings-section]')) {
-        if (!matchesWords(section.textContent ?? '', words)) continue
-        ids.add(section.id)
-        ranges.push(...wordRanges(section, words))
+        if (!holds(section, words)) continue
+        keys.add(section.dataset.settingsSection || section.id)
+        const shown = narrow(section, words)
+        if (!shown) ranges.push(...wordRanges(section, words))
+        else {
+          for (const row of shown) ranges.push(...wordRanges(row, words))
+        }
       }
       if (canHighlight()) CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges))
-      setMatched((last) => (last && sameIds(last, ids) ? last : ids))
+      setMatched((last) => (last && sameIds(last, keys) ? last : keys))
     }
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(run)
     }
-    // Showing or hiding a section changes no text, so attributes are not watched.
+    // Showing or hiding a section or a row changes no text, so attributes are not watched.
     const observer = new MutationObserver(schedule)
     observer.observe(root, { subtree: true, childList: true, characterData: true })
     schedule()
     return () => {
       observer.disconnect()
       cancelAnimationFrame(frame)
+      clear()
       if (canHighlight()) CSS.highlights.delete(HIGHLIGHT)
     }
   }, [query, root])

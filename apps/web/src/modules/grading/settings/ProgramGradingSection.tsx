@@ -8,11 +8,12 @@ import type {
 import { gradingScaleUpdateMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
-import { Plus, Trash2 } from 'lucide-react'
-import { createContext, use, useId, useState } from 'react'
-import type { SettingsSectionProps } from '@/app/extensions'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Suspense, createContext, use, useId, useState } from 'react'
+import { type Scope, type SettingsSectionProps, preload, preloadableNamed } from '@/app/extensions'
 import {
   ChoiceControl,
+  NamespaceForm,
   MoveMenuItems,
   RowMenu,
   SettingRow,
@@ -26,10 +27,10 @@ import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { NewCategoryDialog } from './NewCategoryDialog'
 import { Button } from '@/ui/button'
-import { Field, FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import { Switch } from '@/ui/switch'
@@ -44,12 +45,12 @@ export function ProgramGradingSection({ scope }: SettingsSectionProps) {
   const programId = scope?.programId ?? ''
   return (
     <AsyncBoundary query={useGradingScale(programId)}>
-      {(scale) => <ProgramGrading key={scale.program_id} scale={scale} />}
+      {(scale) => <ProgramGrading key={scale.program_id} scale={scale} scope={scope} />}
     </AsyncBoundary>
   )
 }
 
-function ProgramGrading({ scale }: { scale: GradingScale }) {
+function ProgramGrading({ scale, scope }: { scale: GradingScale; scope?: Scope }) {
   const queryClient = useQueryClient()
   const update = useMutation({ ...gradingScaleUpdateMutation() })
   const { queue } = useAutosave<ScaleUpdateInputBody>({
@@ -86,7 +87,7 @@ function ProgramGrading({ scale }: { scale: GradingScale }) {
   ] as const
   return (
     <div className="space-y-6">
-      <BandEditor key={JSON.stringify([scale.bands, scale.max_points])} scale={scale} />
+      <ScaleBlock scale={scale} />
       <SettingsGroup>
         <SettingRow
           label={m.grading_year_rule()}
@@ -147,6 +148,8 @@ function ProgramGrading({ scale }: { scale: GradingScale }) {
           />
         </SettingRow>
       </SettingsGroup>
+      {/* The Program's term-GPA rule ("count courses in progress") is a settings namespace. */}
+      <NamespaceForm namespace="grading" level="program" scope={scope} />
       <DefaultCategories
         initial={scale.default_categories}
         onChange={(templates) => queue({ default_categories: templates })}
@@ -154,85 +157,6 @@ function ProgramGrading({ scale }: { scale: GradingScale }) {
     </div>
   )
 }
-
-type BandRow = { min: string; max: string; points: string; letter: string }
-
-const toRows = (bands: readonly ScaleBand[]): BandRow[] =>
-  bands
-    .toSorted((a, b) => a.min - b.min)
-    .map((b) => ({
-      min: String(b.min),
-      max: String(b.max),
-      points: String(b.points),
-      letter: b.letter ?? '',
-    }))
-
-/** A row of the conversion table with its position; rows are edited in place and have no id. */
-type BandLine = { index: number; row: BandRow }
-type BandField = keyof BandRow
-
-const BandsContext = createContext<{
-  edit: (index: number, patch: Partial<BandRow>) => void
-  remove: (index: number) => void
-} | null>(null)
-
-function useBands() {
-  const state = use(BandsContext)
-  if (!state) throw new Error('band cells must render inside the conversion table')
-  return state
-}
-
-const BAND_FIELDS: Record<BandField, { header: () => string }> = {
-  min: { header: () => m.grading_band_min() },
-  max: { header: () => m.grading_band_max() },
-  points: { header: () => m.grading_band_points() },
-  letter: { header: () => m.grading_band_letter() },
-}
-
-function BandInput({ line, field }: { line: BandLine; field: BandField }) {
-  const { edit } = useBands()
-  return (
-    <Input
-      aria-label={`${m.grading_band()} ${line.index + 1}: ${BAND_FIELDS[field].header()}`}
-      inputMode={field === 'letter' ? 'text' : 'decimal'}
-      value={line.row[field]}
-      maxLength={field === 'letter' ? 8 : undefined}
-      onChange={(event) => edit(line.index, { [field]: event.target.value })}
-      className="h-8 w-24 tabular-nums"
-    />
-  )
-}
-
-function BandRemove({ line }: { line: BandLine }) {
-  const { remove } = useBands()
-  return (
-    <Button
-      variant="destructive"
-      size="icon-sm"
-      aria-label={`${m.grading_band_remove()} ${line.index + 1}`}
-      onClick={() => remove(line.index)}
-    >
-      <Trash2 aria-hidden />
-    </Button>
-  )
-}
-
-const bandColumn = createColumnHelper<typeof settingsTableFeatures, BandLine>()
-const bandColumns = bandColumn.columns([
-  ...(Object.keys(BAND_FIELDS) as BandField[]).map((field) =>
-    bandColumn.display({
-      id: field,
-      header: BAND_FIELDS[field].header,
-      cell: ({ row }) => <BandInput line={row.original} field={field} />,
-    }),
-  ),
-  bandColumn.display({
-    id: 'remove',
-    header: () => <span className="sr-only">{m.common_actions()}</span>,
-    cell: ({ row }) => <BandRemove line={row.original} />,
-  }),
-])
-const BAND_COLUMN_CLASS = { remove: 'w-14' }
 
 /** Whether two tables convert the same, however their numbers were typed. */
 const sameTable = (
@@ -252,126 +176,108 @@ const sameTable = (
 /** The picker's value when the table matches no preset; shown, never picked. */
 const MODIFIED = 'modified'
 
-/** The conversion table: a bar showing the ranges, an editable table, and the preset it is. */
-function BandEditor({ scale }: { scale: GradingScale }) {
-  const maxPointsId = useId()
-  const queryClient = useQueryClient()
+const ScaleEditDialog = preloadableNamed(() => import('./ScaleEditDialog'), 'ScaleEditDialog')
+
+type BandLine = ScaleBand & { index: number }
+
+const bandColumn = createColumnHelper<typeof settingsTableFeatures, BandLine>()
+const bandColumns = bandColumn.columns([
+  bandColumn.display({
+    id: 'range',
+    header: () => m.grading_band_range(),
+    cell: ({ row }) => `${row.original.min}–${row.original.max}%`,
+  }),
+  bandColumn.display({
+    id: 'points',
+    header: () => m.grading_band_points(),
+    cell: ({ row }) => row.original.points,
+  }),
+  bandColumn.display({
+    id: 'letter',
+    header: () => m.grading_band_letter(),
+    cell: ({ row }) => row.original.letter ?? '',
+  }),
+])
+const BAND_COLUMN_CLASS = { points: 'tabular-nums', range: 'tabular-nums' }
+
+/**
+ * The conversion table: a bar showing the ranges, the table itself (read-only; "Edit table" opens
+ * it in a dialog that saves as a whole) and the preset it is.
+ */
+function ScaleBlock({ scale }: { scale: GradingScale }) {
   const presets = useScalePresets().data?.items
-  const [rows, setRows] = useState(() => toRows(scale.bands))
-  const removingBand = useDialogTarget<number>()
-  const [maxPoints, setMaxPoints] = useState(String(scale.max_points))
+  const [editing, setEditing] = useState(false)
+  const [mounted, setMounted] = useState(false)
   const [switching, setSwitching] = useState<ScalePreset | null>(null)
   const [confirming, setConfirming] = useState(false)
-  const [discardingEdits, setDiscardingEdits] = useState(false)
-  const restoreSaved = () => {
-    setRows(toRows(scale.bands))
-    setMaxPoints(String(scale.max_points))
-  }
+  const queryClient = useQueryClient()
   const save = useMutation({
     ...gradingScaleUpdateMutation(),
     onError: toastError,
-    onSuccess: async (saved) => {
-      // Unsaved edits go too: the saved table can equal the old one, which keeps this mounted.
-      setRows(toRows(saved.bands))
-      setMaxPoints(String(saved.max_points))
+    onSuccess: async () => {
       setConfirming(false)
       await invalidateGrading(queryClient)
     },
   })
-  const bands: ScaleBand[] = rows.map((r) => ({
-    min: Number(r.min),
-    max: Number(r.max),
-    points: Number(r.points),
-    letter: r.letter.trim() || null,
-  }))
-  const valid =
-    Number(maxPoints) > 0 &&
-    rows.length > 0 &&
-    rows.every((r) => r.min !== '' && r.max !== '' && r.points !== '') &&
-    bands.every((b) => [b.min, b.max, b.points].every(Number.isFinite))
-  const dirty =
-    JSON.stringify([rows, maxPoints]) !==
-    JSON.stringify([toRows(scale.bands), String(scale.max_points)])
-  const edit = (i: number, patch: Partial<BandRow>) =>
-    setRows(rows.map((r, index) => (index === i ? { ...r, ...patch } : r)))
-  const table = { bands, max_points: Number(maxPoints) }
+  const bands = scale.bands.toSorted((a, b) => a.min - b.min)
   // Unknown until the presets load, so the picker never shows a table that is not the one in use.
-  const presetId = presets && (presets.find((p) => sameTable(p, table))?.id ?? MODIFIED)
-  const discarding = switching !== null && sameTable(switching, scale)
+  const presetId = presets && (presets.find((p) => sameTable(p, scale))?.id ?? MODIFIED)
   const switchingName = presetOptions(switching ? [switching.id] : [])[0]?.label ?? ''
+  // Hovering the button has usually loaded the dialog already; it opens once its code is in.
+  const edit = async () => {
+    await preload(ScaleEditDialog)
+    setMounted(true)
+    setEditing(true)
+  }
 
   return (
-    <SettingsBlock title={m.grading_scale()} description={m.grading_scale_hint()}>
+    <SettingsBlock
+      title={m.grading_scale()}
+      description={m.grading_scale_hint()}
+      action={
+        <Button
+          size="sm"
+          variant="outline"
+          onPointerEnter={() => void preload(ScaleEditDialog)}
+          onFocus={() => void preload(ScaleEditDialog)}
+          onClick={() => void edit()}
+        >
+          <Pencil aria-hidden />
+          {m.grading_scale_edit()}
+        </Button>
+      }
+    >
       <div className="flex h-8 overflow-hidden rounded-xl border border-border" aria-hidden>
-        {valid
-          ? bands
-              .toSorted((a, b) => a.min - b.min)
-              .map((b) => (
-                <div
-                  key={`${b.min}-${b.max}`}
-                  title={`${b.min}–${b.max}%`}
-                  className="flex min-w-0 items-center justify-center border-r border-background bg-primary text-[11px] text-primary-foreground last:border-r-0"
-                  style={{
-                    flexGrow: Math.max(b.max - b.min + 1, 1),
-                    opacity: 0.25 + 0.75 * (b.points / Number(maxPoints)),
-                  }}
-                >
-                  {b.letter ?? b.points}
-                </div>
-              ))
-          : null}
+        {bands.map((b) => {
+          // The tint, not the whole band, fades with the points, so the letter keeps its contrast.
+          const strength = Math.round(25 + 75 * (b.points / scale.max_points))
+          return (
+            <div
+              key={`${b.min}-${b.max}`}
+              title={`${b.min}–${b.max}%`}
+              className={cn(
+                'flex min-w-0 items-center justify-center border-r border-background text-[11px] font-medium last:border-r-0',
+                strength >= 60 ? 'text-primary-foreground' : 'text-foreground',
+              )}
+              style={{
+                flexGrow: Math.max(b.max - b.min + 1, 1),
+                backgroundColor: `color-mix(in oklch, var(--primary) ${strength}%, var(--muted))`,
+              }}
+            >
+              {b.letter ?? b.points}
+            </div>
+          )
+        })}
       </div>
-      <BandsContext value={{ edit, remove: removingBand.show }}>
-        <SettingsTable
-          label={m.grading_scale()}
-          data={rows.map((row, index) => ({ index, row }))}
-          columns={bandColumns}
-          getRowId={(line) => String(line.index)}
-          fill={null}
-          columnClassName={BAND_COLUMN_CLASS}
-        />
-      </BandsContext>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="sm"
-          onClick={() => setRows([...rows, { min: '', max: '', points: '', letter: '' }])}
-        >
-          <Plus aria-hidden />
-          {m.grading_band_add()}
-        </Button>
-        <Field orientation="horizontal" className="w-auto">
-          <FieldLabel htmlFor={maxPointsId} className="font-normal text-muted-foreground">
-            {m.grading_max_points()}
-          </FieldLabel>
-          <Input
-            id={maxPointsId}
-            inputMode="decimal"
-            value={maxPoints}
-            onChange={(event) => setMaxPoints(event.target.value)}
-            className="h-8 w-20 tabular-nums"
-          />
-        </Field>
-        <Button
-          size="sm"
-          disabled={!valid || !dirty || save.isPending}
-          onClick={() =>
-            save.mutate({
-              path: { program_id: scale.program_id },
-              body: { bands, max_points: Number(maxPoints) },
-            })
-          }
-        >
-          {save.isPending ? m.common_saving() : m.grading_scale_save()}
-        </Button>
-        <Button
-          variant="destructive"
-          size="sm"
-          disabled={!dirty || save.isPending}
-          onClick={() => setDiscardingEdits(true)}
-        >
-          {m.grading_preset_discard()}
-        </Button>
-        <span className="flex-1" />
+      <SettingsTable
+        label={m.grading_scale()}
+        data={bands.map((band, index) => ({ ...band, index }))}
+        columns={bandColumns}
+        getRowId={(line) => String(line.index)}
+        fill="letter"
+        columnClassName={BAND_COLUMN_CLASS}
+      />
+      <div className="flex justify-end">
         <ChoiceControl
           label={m.grading_preset()}
           options={[
@@ -398,56 +304,24 @@ function BandEditor({ scale }: { scale: GradingScale }) {
           selectClassName="w-52"
         />
       </div>
-      <ConfirmDialog
-        {...removingBand.props}
-        title={m.grading_band_remove()}
-        description={m.grading_band_remove_confirm()}
-        confirmLabel={m.grading_band_remove()}
-        onConfirm={() => {
-          setRows(rows.filter((_, index) => index !== removingBand.target))
-          removingBand.close()
-        }}
-      />
+      {mounted ? (
+        <Suspense fallback={null}>
+          <ScaleEditDialog scale={scale} open={editing} onOpenChange={setEditing} />
+        </Suspense>
+      ) : null}
       <ConfirmDialog
         open={confirming && switching !== null}
         onOpenChange={setConfirming}
-        title={
-          discarding
-            ? m.grading_preset_discard_title()
-            : m.grading_preset_switch_title({ name: switchingName })
-        }
-        description={
-          discarding
-            ? m.grading_preset_discard_confirm({ name: switchingName })
-            : dirty
-              ? `${m.grading_preset_switch_confirm()} ${m.grading_preset_switch_unsaved()}`
-              : m.grading_preset_switch_confirm()
-        }
-        confirmLabel={discarding ? m.grading_preset_discard() : m.grading_preset_switch()}
+        title={m.grading_preset_switch_title({ name: switchingName })}
+        description={m.grading_preset_switch_confirm()}
+        confirmLabel={m.grading_preset_switch()}
         pending={save.isPending}
         onConfirm={() => {
           if (!switching) return
-          if (discarding) {
-            // The saved table already is this preset: only the edits go, nothing to save.
-            restoreSaved()
-            setConfirming(false)
-            return
-          }
           save.mutate({
             path: { program_id: scale.program_id },
             body: { bands: switching.bands, max_points: switching.max_points },
           })
-        }}
-      />
-      <ConfirmDialog
-        open={discardingEdits}
-        onOpenChange={setDiscardingEdits}
-        title={m.grading_preset_discard_title()}
-        description={m.grading_preset_switch_unsaved()}
-        confirmLabel={m.grading_preset_discard()}
-        onConfirm={() => {
-          restoreSaved()
-          setDiscardingEdits(false)
         }}
       />
     </SettingsBlock>

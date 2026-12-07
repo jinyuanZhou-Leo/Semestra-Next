@@ -126,12 +126,18 @@ export function SessionsSection() {
               columns={columns}
               getRowId={(session) => session.id}
               columnClassName={COLUMN_CLASS}
+              // Signing out sits with the devices it signs out of (this one, or all the others).
               footer={
-                items.some((s) => !s.current) ? (
-                  <ActionRow destructive onClick={() => revoking.show({ kind: 'others' })}>
-                    {m.auth_account_sessions_revoke_others()}
+                <div className="divide-y">
+                  {items.some((s) => !s.current) ? (
+                    <ActionRow destructive onClick={() => revoking.show({ kind: 'others' })}>
+                      {m.auth_account_sessions_revoke_others()}
+                    </ActionRow>
+                  ) : null}
+                  <ActionRow destructive onClick={() => setSigningOut(true)}>
+                    {m.auth_account_signout()}
                   </ActionRow>
-                ) : undefined
+                </div>
               }
             />
           </RevokeContext>

@@ -6,9 +6,9 @@ import {
 } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Camera, Trash2 } from 'lucide-react'
-import { useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type ChangeEvent } from 'react'
 import { toast } from 'sonner'
-import { SettingRow, SettingsGroup } from '@/app/settings'
+import { SettingRow, SettingsGroup, useAutosave } from '@/app/settings'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
@@ -21,7 +21,7 @@ import { UserAvatar } from './UserAvatar'
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024
 const AVATAR_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 
-export function ProfileSection({ user, children }: { user: UserOut; children?: ReactNode }) {
+export function ProfileSection({ user }: { user: UserOut }) {
   const queryClient = useQueryClient()
   const id = useId()
   const fileInput = useRef<HTMLInputElement>(null)
@@ -29,11 +29,11 @@ export function ProfileSection({ user, children }: { user: UserOut; children?: R
   const [removing, setRemoving] = useState(false)
   const update = useMutation({
     ...accountProfileUpdateMutation(),
-    onSuccess: (data) => {
-      queryClient.setQueryData(accountProfileGetQueryKey(), data)
-      toast.success(m.auth_account_saved())
-    },
-    onError: toastError,
+    onSuccess: (data) => queryClient.setQueryData(accountProfileGetQueryKey(), data),
+  })
+  // Saved as typed, like every other text setting; the section header shows "Saved".
+  const autosave = useAutosave<{ display_name: string }>({
+    save: (patch) => update.mutateAsync({ body: patch }),
   })
   const upload = useMutation({
     ...accountAvatarUploadMutation(),
@@ -61,10 +61,10 @@ export function ProfileSection({ user, children }: { user: UserOut; children?: R
     upload.mutate({ body: { file } })
   }
 
-  const dirty = name.trim() !== user.display_name && name.trim().length > 0
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (dirty) update.mutate({ body: { display_name: name.trim() } })
+  const rename = (next: string) => {
+    setName(next)
+    if (next.trim()) autosave.queue({ display_name: next.trim() })
+    else autosave.discard(['display_name'])
   }
 
   return (
@@ -114,21 +114,16 @@ export function ProfileSection({ user, children }: { user: UserOut; children?: R
           </ItemActions>
         </Item>
         <SettingRow label={m.auth_display_name_label()} htmlFor={id}>
-          <form onSubmit={submit} className="flex items-center gap-2">
-            <Input
-              id={id}
-              className="w-56"
-              value={name}
-              maxLength={60}
-              onChange={(e) => setName(e.target.value)}
-              disabled={update.isPending}
-            />
-            <Button type="submit" disabled={!dirty || update.isPending}>
-              {update.isPending ? m.common_saving() : m.common_save()}
-            </Button>
-          </form>
+          <Input
+            id={id}
+            className="w-56"
+            value={name}
+            maxLength={60}
+            aria-invalid={name.trim() ? undefined : true}
+            onChange={(e) => rename(e.target.value)}
+            onBlur={() => void autosave.flush()}
+          />
         </SettingRow>
-        {children}
       </SettingsGroup>
       <ConfirmDialog
         open={removing}

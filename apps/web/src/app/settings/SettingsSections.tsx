@@ -26,10 +26,13 @@ export function SectionAction({ children }: { children: ReactNode }) {
 export function SectionFrame({
   section,
   scope,
+  searchKey,
   hidden,
 }: {
   section: SettingsSectionContribution
   scope?: Scope
+  /** What the settings search reports when this section matches; its id by default. */
+  searchKey?: string
   /** Kept rendered but out of sight (a section that does not match the settings search). */
   hidden?: boolean
 }) {
@@ -40,7 +43,7 @@ export function SectionFrame({
   return (
     <section
       id={section.id}
-      data-settings-section
+      data-settings-section={searchKey ?? section.id}
       hidden={hidden}
       aria-labelledby={headingId}
       // A custom section that renders nothing (nothing to set on this server) is left out.

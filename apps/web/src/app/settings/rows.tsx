@@ -2,6 +2,8 @@ import type { LucideIcon } from 'lucide-react'
 import {
   Children,
   type ComponentProps,
+  createContext,
+  use,
   isValidElement,
   type ReactNode,
   useId,
@@ -41,7 +43,7 @@ export function SettingsBlock({
   children: ReactNode
 }) {
   return (
-    <section aria-label={title} className="space-y-3">
+    <section aria-label={title} data-settings-block className="space-y-3">
       <div className="flex items-end justify-between gap-3">
         <div>
           <h3 className="font-heading text-sm font-medium">{title}</h3>
@@ -67,6 +69,7 @@ export function SettingsGroup({ children, className, ...props }: ComponentProps<
         'gap-0 has-data-[size=sm]:gap-0 has-data-[size=xs]:gap-0',
         className ?? 'rounded-2xl border',
       )}
+      data-settings-rows
       {...props}
     >
       {rows.map((row, index) => (
@@ -105,6 +108,16 @@ type RowProps = Omit<ComponentProps<typeof Item>, 'children' | 'title'> & {
   children: ReactNode | ((labelId: string) => ReactNode)
 }
 
+const RowDescriptionContext = createContext<string | undefined>(undefined)
+
+/**
+ * The id of the help line of the `SettingRow` around a control, for its `aria-describedby`: a
+ * screen reader then reads that line with the control's name.
+ */
+export function useRowDescription(): string | undefined {
+  return use(RowDescriptionContext)
+}
+
 /** One setting: its name and a line of help on the left, the control on the right. */
 export function SettingRow({
   label,
@@ -117,18 +130,22 @@ export function SettingRow({
 }: RowProps) {
   const generated = useId()
   const id = labelId ?? `${generated}-label`
+  const descriptionId = description ? `${generated}-description` : undefined
   return (
-    <Item {...props}>
+    <Item data-settings-row {...props}>
       <ItemContent className="min-w-0 basis-40">
         <ItemTitle>
           <Label id={id} htmlFor={htmlFor}>
             {label}
           </Label>
         </ItemTitle>
-        {description ? <ItemDescription>{description}</ItemDescription> : null}
+        {description ? <ItemDescription id={descriptionId}>{description}</ItemDescription> : null}
         {note}
       </ItemContent>
-      <ItemActions>{typeof children === 'function' ? children(id) : children}</ItemActions>
+      {/* The shared controls point `aria-describedby` at the help line (`useRowDescription`). */}
+      <RowDescriptionContext value={descriptionId}>
+        <ItemActions>{typeof children === 'function' ? children(id) : children}</ItemActions>
+      </RowDescriptionContext>
     </Item>
   )
 }
@@ -149,6 +166,7 @@ export function ActionRow({
 }) {
   return (
     <Item
+      data-settings-row
       render={<button type="button" {...props} />}
       // The hover tint is inset from the group's border, with its own corners.
       className={cn(

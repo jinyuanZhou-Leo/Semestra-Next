@@ -8,13 +8,20 @@ Version 2 only drops settings that no longer exist: `_v1_to_v2` removes the task
 namespace whose rows a later migration moved (other levels, another namespace) is read by that
 migration's reshape step, registered by the module that owns the namespace with `move_rows`:
 M09's materials settings were per Program, and its `display` was the Canvas tab's.
+
+Migration 0109's step is here (`_0109`), since it moves two modules' namespaces for the settings
+dialog: calendar settings became personal, materials settings went back to the Program.
 """
 
 from collections.abc import Callable
 from typing import Any
 
 from semestra.modules.portability import Table
-from semestra.modules.portability.registry import OlderArchive, register_portability
+from semestra.modules.portability.registry import (
+    OlderArchive,
+    register_portability,
+    register_reshape,
+)
 from semestra.modules.portability.tables import TableAdapter
 from semestra.modules.settings.models import SettingsPreferences, SettingsUiState, SettingsValue
 
@@ -60,6 +67,54 @@ def move_rows(
     return {**payload, "values": list(merged.values())}
 
 
+def _column_width(px: object) -> int:
+    """As migration 0109: a day column width in pixels, as the nearest of the three choices."""
+    if not isinstance(px, int) or px <= 0:
+        return 0
+    return 140 if px < 170 else 200
+
+
+def _0109(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    """As migration 0109: calendar settings of a Program or term go, and a day column width
+    becomes one of the three choices; the account's materials settings become each Program's
+    in the backup, unless the Program had its own."""
+    values: list[Any] = []
+    for r in payload.get("values") or []:
+        if isinstance(r, dict) and r.get("namespace") == "calendar":  # pyright: ignore[reportUnknownMemberType]
+            if r.get("scope_type") != "account":  # pyright: ignore[reportUnknownMemberType]
+                continue
+            data = r.get("data")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+            if isinstance(data, dict) and "min_column_width" in data:
+                width = _column_width(data["min_column_width"])
+                r = {**r, "data": {**data, "min_column_width": width}}  # pyright: ignore[reportUnknownVariableType]
+        values.append(r)
+    payload = {**payload, "values": values}
+    programs = [
+        str(p.get("id"))
+        for p in (archive.payload("academics") or {}).get("programs") or []
+        if isinstance(p, dict)
+    ]
+
+    def read(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        account = next((r for r in rows if r.get("scope_type") == "account"), None)
+        kept = [r for r in rows if r.get("scope_type") != "account"]
+        if account is None or not account.get("data"):
+            return kept
+        made = [
+            {
+                **account,
+                "id": f"{account.get('id')}:program:{program_id}",
+                "scope_type": "program",
+                "scope_id": program_id,
+            }
+            for program_id in programs
+        ]
+        # `move_rows` merges rows of one scope, the first one's values winning: the Program's own.
+        return [*kept, *made]
+
+    return move_rows(payload, "lms.materials", read)
+
+
 ADAPTER = TableAdapter(
     "settings",
     SCHEMA_VERSION,
@@ -96,3 +151,5 @@ register_portability(
     limits={t.model.__tablename__: t.limit for t in ADAPTER.tables if t.limit is not None},
     upgrades={1: _v1_to_v2},
 )
+
+register_reshape("0109", "settings", _0109)

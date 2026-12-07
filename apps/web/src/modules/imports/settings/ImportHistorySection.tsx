@@ -8,7 +8,7 @@ import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { formatDateTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { SOURCE_KINDS, STATUS_LABELS } from '../labels'
 import { openImport } from '../launcher'
 import { useImportHistory } from '../queries'
@@ -35,13 +35,12 @@ export function ImportHistorySection({ scope }: SettingsSectionProps) {
       query={history}
       isEmpty={(page) => page.items.length === 0}
       empty={
-        <Empty>
+        <Empty className="rounded-2xl border border-solid border-border p-6">
           <EmptyHeader>
-            <EmptyMedia variant="icon">
+            <EmptyMedia>
               <History aria-hidden />
             </EmptyMedia>
             <EmptyTitle>{m.imports_history_empty()}</EmptyTitle>
-            <EmptyDescription>{m.imports_history_empty_hint()}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       }

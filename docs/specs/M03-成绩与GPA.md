@@ -147,7 +147,7 @@ grading_assessments
 - `academics.courseColumns`：成绩（百分比/字母）、GPA（`showInTermCard=true`），以及筛选器 GPA=满分、≥满分的 87.5%（4.0 制的 3.5）、≥满分的 75%（3.0）（阈值随 `max_points` 缩放）。
 - `academics.programSetupFields`：GPA 换算预设选择。
 - M04 日历源：考核截止事件（见 M04 的 `CalendarSourceContribution`），颜色取课程颜色，点击打开课程 `grades` Page 并高亮该行。
-- Program 设置分区（program 级）："GPA 与成绩"：换算表编辑器（可视化区间条 + 表格编辑 + 预设重置）、年课计入规则、默认分类模板、默认预测模型、先取整再定等级、隐藏 GPA。
+- Program 设置分区（program 级）："成绩"：换算表（只读：一条按绩点深浅着色的区间条 + 只读表格；预设用下拉切换并确认；“编辑换算表”打开对话框逐行编辑区间、绩点与字母，“保存”一次写入，删除尚未保存的行不确认；2026-12-07 起，之前是页面里直接编辑并单独“保存换算表”）、计算规则（年课计入规则、先取整再定等级、计入未结课，原来单独的“学期成绩”分区并入这里）、默认分类模板、默认预测模型、隐藏 GPA。
 
 ## 6. Agent 集成
 - 全部 capability 暴露；读操作返回值必须精简（摘要字段可选）。

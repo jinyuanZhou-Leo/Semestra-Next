@@ -22,8 +22,8 @@ class CalendarSettings(BaseModel):
         description="Last hour shown",
     )
     show_weekends: bool = Field(default=True, description="Show Saturday and Sunday")
-    min_column_width: int = Field(
-        default=0, ge=0, le=400, description="Minimum width of a day column in pixels; 0 = fit"
+    min_column_width: Literal[0, 140, 200] = Field(
+        default=0, description="Minimum width of a day column in pixels; 0 = fit the screen"
     )
     cancelled_display: Literal["strike", "hide"] = Field(
         default="strike", description="How cancelled classes are shown"

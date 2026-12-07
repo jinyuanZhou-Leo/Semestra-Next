@@ -219,7 +219,7 @@ export type CalendarSettings = {
   day_start: string
   day_end: string
   show_weekends: boolean
-  min_column_width: number
+  min_column_width: 0 | 140 | 200
   cancelled_display: 'strike' | 'hide'
 }
 

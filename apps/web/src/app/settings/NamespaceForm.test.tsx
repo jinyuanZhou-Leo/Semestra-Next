@@ -86,6 +86,12 @@ function backend(initial: Resolved) {
   return state
 }
 
+/** Picks `option` in the select of the setting named `field`. */
+async function choose(field: string, option: string | RegExp) {
+  await userEvent.click(await screen.findByRole('combobox', { name: field }))
+  await userEvent.click(await screen.findByRole('option', { name: option }))
+}
+
 const defaults = (): Resolved => ({
   values: { compact: false, greeting: 'casual', countdown_steps: 3 },
   sources: { compact: 'default', greeting: 'default', countdown_steps: 'default' },
@@ -198,22 +204,21 @@ test('scoped fields start with "follow" and following removes the value set here
     />,
   )
 
-  // The switch becomes Follow / On / Off; set here, so On is chosen.
-  expect(await screen.findByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true')
-  const [followCompact, followGreeting] = screen.getAllByRole('button', { name: 'Follow' })
-  expect(followCompact).toHaveAttribute('aria-pressed', 'false')
-  expect(followGreeting).toHaveAttribute('aria-pressed', 'true')
+  // A field that can follow is a select whose trigger shows the followed value.
+  expect(await screen.findByRole('combobox', { name: 'Compact task list' })).toHaveTextContent('On')
+  expect(screen.getByRole('combobox', { name: 'Greeting tone' })).toHaveTextContent(
+    'Follow (Casual)',
+  )
   // A typed field names the level it follows; a default comes from the nearest level above.
   expect(screen.getByText('Follow global settings (3)')).toBeInTheDocument()
   expect(screen.queryByRole('spinbutton')).toBeNull()
   expect(store.scopes).toEqual(['program'])
 
-  await userEvent.click(followCompact!)
+  await choose('Compact task list', /^Follow/)
   await waitFor(() => expect(store.resets).toEqual(['compact']))
   await waitFor(() =>
-    expect(screen.getAllByRole('button', { name: 'Follow' })[0]).toHaveAttribute(
-      'aria-pressed',
-      'true',
+    expect(screen.getByRole('combobox', { name: 'Compact task list' })).toHaveTextContent(
+      'Follow (Off)',
     ),
   )
 })
@@ -227,9 +232,12 @@ test('choosing the same value as the level above sets it here instead of followi
       scope={{ kind: 'program', programId: 'p1' }}
     />,
   )
-  await userEvent.click(await screen.findByRole('button', { name: 'Casual' }))
+  await choose('Greeting tone', 'Casual')
   await waitFor(() => expect(store.patches).toEqual([{ greeting: 'casual' }]))
-  expect(screen.getByRole('button', { name: 'Casual' })).toHaveAttribute('aria-pressed', 'true')
+  await waitFor(() =>
+    expect(screen.getByRole('combobox', { name: 'Greeting tone' })).not.toHaveTextContent('Follow'),
+  )
+  expect(screen.getByRole('combobox', { name: 'Greeting tone' })).toHaveTextContent('Casual')
 })
 
 test('following drops a value that failed to save, so it is not sent again later', async () => {
@@ -262,13 +270,13 @@ test('following drops a value that failed to save, so it is not sent again later
       scope={{ kind: 'program', programId: 'p1' }}
     />,
   )
-  await userEvent.click(await screen.findByRole('button', { name: 'Off' }))
+  await choose('Compact task list', 'Off')
   await waitFor(() => expect(store.patches).toEqual([{ compact: false }]))
 
-  await userEvent.click(screen.getAllByRole('button', { name: 'Follow' })[0]!)
+  await choose('Compact task list', /^Follow/)
   await waitFor(() => expect(store.resets).toEqual(['compact']))
   // A later change of another field goes out alone.
-  await userEvent.click(screen.getByRole('button', { name: 'Formal' }))
+  await choose('Greeting tone', 'Formal')
   await waitFor(() => expect(store.patches).toHaveLength(2))
   expect(store.patches[1]).toEqual({ greeting: 'formal' })
 })
@@ -324,9 +332,9 @@ test('Follow waits for a save that is still running, so the reset is applied las
     />,
   )
 
-  await userEvent.click(await screen.findByRole('button', { name: 'Formal' }))
+  await choose('Greeting tone', 'Formal')
   await waitFor(() => expect(order).toHaveLength(1)) // the save is in flight
-  await userEvent.click(screen.getAllByRole('button', { name: 'Follow' })[0]!)
+  await choose('Greeting tone', /^Follow/)
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(order).toEqual(['patch {"greeting":"formal"}']) // the reset has not raced ahead
   release()

@@ -1516,12 +1516,13 @@ async def test_a_2_1_backup_keeps_where_the_sync_filed_and_its_settings(
     await api.call("POST", f"/me/imports/{uploaded.json()['id']}:start", json=body)
     await api.run_jobs()
 
-    settings = await api.call("GET", "/me/settings/lms.materials", params={"scope_type": "account"})
+    [program] = (await api.call("GET", "/programs"))["items"]
+    scope = {"scope_type": "program", "scope_id": program["id"]}
+    settings = await api.call("GET", "/me/settings/lms.materials", params=scope)
     assert settings["values"]["store"] == "local"
     [connection] = (await api.call("GET", "/lms/connections"))["items"]
     token = {"credentials": {"token": "good-token-1"}}
     await api.call("PATCH", f"/lms/connections/{connection['id']}", json=token)
-    [program] = (await api.call("GET", "/programs"))["items"]
     [course] = [
         c["id"] for c in (await api.call("GET", f"/programs/{program['id']}/courses"))["items"]
     ]
@@ -2604,7 +2605,8 @@ async def test_ways_in_turned_off_bring_nothing_new(api: Api, fake: FakeProvider
     _attached(fake)
     program_id, course = await _course(api)
     body = {
-        "scope_type": "account",
+        "scope_type": "program",
+        "scope_id": program_id,
         "values": {
             "announcement_attachments": False,
             "calendar_links": False,

@@ -7,7 +7,7 @@ By default nothing is copied: an item follows the platform (`source_kind` `lms`;
 page it is, its `LmsMaterial.item_id` says, M09 §4.6) and M07 reads the bytes from the platform
 when they are needed (`material_items.open_source`, its content source), so the materials take
 none of the user's storage. With the course's `store`
-setting at `local` (M11 namespace `lms.materials`, account and course) a local copy is kept too,
+setting at `local` (M11 namespace `lms.materials`, Program and course) a local copy is kept too,
 so they open after the platform course closes (`sources.apply_copies`; the user may choose
 otherwise for one file). Their text is read and indexed like any file's (M07's `auto_index`),
 for search and Sem.

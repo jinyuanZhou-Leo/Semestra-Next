@@ -626,10 +626,28 @@ async function settingsButtons() {
   return { sidebar: buttons.find(inSidebar)!, gear: buttons.find((b) => !inSidebar(b))! }
 }
 
+/** The settings dialog once its breadcrumb names `place` (the scope and group shown). */
+async function settingsAt(place: string | RegExp) {
+  const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+  await waitFor(() =>
+    expect(within(dialog).getByRole('navigation', { name: 'breadcrumb' })).toHaveTextContent(place),
+  )
+  return dialog
+}
+
+/** A section of the settings sidebar, by its heading (the Program's name, "Terms & courses"). */
+function navSection(dialog: HTMLElement, heading: string) {
+  const label = [...dialog.querySelectorAll('[data-slot="sidebar-group-label"]')].find(
+    (l) => l.textContent === heading,
+  )
+  if (!label) throw new Error(`no sidebar section ${heading}`)
+  return within(label.closest<HTMLElement>('[data-slot="sidebar-group"]')!)
+}
+
 test("the gear of a page header opens that scope's settings as a dialog, and Back closes it", async () => {
   const { router } = mount('/p/p1/t/t2')
   await userEvent.click((await settingsButtons()).gear)
-  const dialog = await screen.findByRole('dialog', { name: 'Winter 2026' })
+  const dialog = await settingsAt('Winter 2026')
   expect(router.state.location.pathname).toBe('/p/p1/t/t2')
   expect(router.state.location.search).toEqual({ settings: 'term' })
   expect(await within(dialog).findByRole('heading', { name: 'Basics' })).toBeInTheDocument()
@@ -657,49 +675,58 @@ test('the sidebar Settings entry opens the account settings and closing leaves t
 
 test('old settings links open the dialog over the scope page', async () => {
   const { router } = mount('/p/p1/c/c1/settings/general')
-  expect(await screen.findByRole('dialog', { name: /APS105H1/ })).toBeInTheDocument()
+  await settingsAt(/APS105H1/)
   expect(router.state.location.pathname).toBe('/p/p1/c/c1')
   expect(router.state.location.search).toEqual({ settings: 'course/general' })
 })
 
 test('a level the page does not have opens on the current term, with the course still to pick', async () => {
   mount('/p/p1?settings=term/general')
-  const dialog = await screen.findByRole('dialog', { name: 'Winter 2026' })
-  const path = within(dialog).getByRole('list', { name: 'Settings level' })
-  expect(await within(path).findByRole('button', { name: /Term\s*Winter 2026/ })).toHaveAttribute(
+  const dialog = await settingsAt('Winter 2026')
+  const section = navSection(dialog, 'Terms & courses')
+  expect(section.getByRole('button', { name: /^Term\s*· Winter 2026$/ })).toHaveAttribute(
     'aria-current',
-    'true',
+    'page',
   )
-  expect(within(path).getByRole('button', { name: /Course\s*Choose a course/ })).toBeInTheDocument()
+  expect(section.getByRole('button', { name: /^Course\s*· Choose…$/ })).toBeInTheDocument()
 })
 
-test('the level path switches levels and courses in the same dialog, with the scope in the URL', async () => {
-  const { router } = mount('/p/p1/c/c1?settings=course/general')
-  const dialog = await screen.findByRole('dialog', { name: /APS105H1/ })
-  const path = within(dialog).getByRole('list', { name: 'Settings level' })
+test("search finds a setting of the page's course from the account settings, and names where it is", async () => {
+  mount('/p/p1/c/c1?settings=account')
+  const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+  await userEvent.type(await within(dialog).findByRole('searchbox'), 'runs in')
+  expect(await within(dialog).findByText(/APS105H1.* · General/)).toBeVisible()
+  expect(within(dialog).getByRole('combobox', { name: 'Runs in' })).toBeInTheDocument()
+})
 
-  await userEvent.click(await within(path).findByRole('button', { name: /Program/ }))
+test('the sidebar switches levels and courses in the same dialog, with the scope in the URL', async () => {
+  const { router } = mount('/p/p1/c/c1?settings=course/general')
+  const dialog = await settingsAt(/APS105H1/)
+
+  await userEvent.click(
+    await navSection(dialog, 'Computer Engineering').findByRole('button', { name: 'General' }),
+  )
   await waitFor(() =>
     expect(router.state.location.search).toEqual({ settings: 'program/general', scope: 'p1' }),
   )
   expect(router.state.location.pathname).toBe('/p/p1/c/c1')
 
-  await userEvent.click(within(path).getByLabelText('Switch course'))
+  await userEvent.click(navSection(dialog, 'Terms & courses').getByLabelText('Switch course'))
   await userEvent.click(await screen.findByRole('option', { name: /MAT188H1/ }))
   await waitFor(() =>
     expect(router.state.location.search).toEqual({ settings: 'course/general', scope: 'c2' }),
   )
-  expect(await screen.findByRole('dialog', { name: /MAT188H1/ })).toBeInTheDocument()
+  await settingsAt(/MAT188H1/)
 })
 
 test('a course deleted while the dialog shows it falls back to its term and leaves the URL', async () => {
   const { router, queryClient } = mount('/p/p1/c/c1?settings=course/general&scope=c2')
-  expect(await screen.findByRole('dialog', { name: /MAT188H1/ })).toBeInTheDocument()
+  await settingsAt(/MAT188H1/)
 
   // As the course's danger zone does: delete it, then refresh the academic queries.
   world.courses = world.courses.filter((c) => c.id !== 'c2')
   await act(() => queryClient.invalidateQueries())
-  expect(await screen.findByRole('dialog', { name: 'Winter 2026' })).toBeInTheDocument()
+  await settingsAt('Winter 2026')
   await waitFor(() =>
     expect(router.state.location.search).toEqual({ settings: 'term/general', scope: 't2' }),
   )
@@ -741,7 +768,7 @@ test('a term created elsewhere opens before the term list has caught up', async 
 test("another Program deleted while the dialog shows it falls back to the page's Program", async () => {
   world.programs.push({ ...world.programs[0]!, id: 'p2', name: 'Minor in Music' })
   const { router, queryClient } = mount('/p/p1/today?settings=program/general&scope=p2')
-  expect(await screen.findByRole('dialog', { name: /Minor in Music/ })).toBeInTheDocument()
+  await settingsAt(/Minor in Music/)
 
   world.programs = world.programs.filter((p) => p.id !== 'p2')
   await act(() => queryClient.invalidateQueries())
@@ -753,7 +780,8 @@ test("another Program deleted while the dialog shows it falls back to the page's
 
 test('a link with a scope opens that course from any page', async () => {
   mount('/p/p1?settings=course/general&scope=c3')
-  expect(await screen.findByRole('dialog', { name: /ESC180Y1/ })).toBeInTheDocument()
+  const dialog = await settingsAt(/ESC180Y1/)
+  expect(within(dialog).getByRole('button', { name: /^Course\s*· ESC180Y1/ })).toBeInTheDocument()
 })
 
 test("on Sem's page the side panel button continues the conversation there", async () => {
@@ -776,7 +804,7 @@ test('a course takes any terms, and spans the terms picked', async () => {
     }),
   )
   mount('/p/p1/c/c1?settings=course/general')
-  const dialog = await screen.findByRole('dialog', { name: /APS105H1/ })
+  const dialog = await settingsAt(/APS105H1/)
   await userEvent.click(await within(dialog).findByRole('combobox', { name: 'Runs in' }))
   await userEvent.click(await screen.findByRole('option', { name: 'Fall 2025' }))
   await waitFor(() => expect(saved).toEqual([{ term_ids: ['t1', 't2'], planned_terms: 2 }]))
@@ -801,7 +829,7 @@ test("leaving a term asks first when the course's schedule there is deleted with
     }),
   )
   mount('/p/p1/c/c3?settings=course/general')
-  const dialog = await screen.findByRole('dialog', { name: /ESC180Y1/ })
+  const dialog = await settingsAt(/ESC180Y1/)
   const removeWinter = async () => {
     await within(dialog).findByRole('combobox', { name: 'Runs in' })
     const chip = [...dialog.querySelectorAll<HTMLElement>('[data-slot="combobox-chip"]')].find(

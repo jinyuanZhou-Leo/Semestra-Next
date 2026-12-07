@@ -639,7 +639,7 @@ test('at the monthly AI limit the input waits and the notice leads to the limit'
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
   await userEvent.click(screen.getByRole('button', { name: 'Adjust limit' }))
   await waitFor(() =>
-    expect(router.state.location.search).toEqual({ settings: 'account/ai-budget' }),
+    expect(router.state.location.search).toEqual({ settings: 'account/ai-usage' }),
   )
 })
 

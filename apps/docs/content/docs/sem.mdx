@@ -59,7 +59,7 @@ A change to something you have shows each value as before → after. When Sem ad
 at once, each one gets its own row: every section with its class times, every to-do with its due
 time.
 
-To have Sem ask less often, choose an option in global settings → **AI → Sem → Approvals**:
+To have Sem ask less often, choose an option in Settings → **AI → Sem → Approvals**:
 
 - **Ask every time**: every change needs your approval.
 - **By feature**: changes in the features you choose are approved automatically.
@@ -75,7 +75,7 @@ automatically.
 ## Memory
 
 Sem remembers lasting things about you: your background and preferences, how you want it to work,
-your plans, and where to find what you use often. Review, edit or delete them in global settings →
+your plans, and where to find what you use often. Review, edit or delete them in Settings →
 **AI → Sem → Memory**.
 
 With **Auto Dream** on, Sem tidies its memories in the background at most once a day: it adds what
@@ -88,7 +88,7 @@ memories, and other conversations can't refer to it.
 
 When you bring up something you discussed before (“What did we decide about the lab report?”),
 Sem looks through your other conversations in the same program and links the one it used. To turn
-this off, go to global settings → **AI → Sem → Memory** and turn off **Reference other
+this off, go to Settings → **AI → Sem → Memory** and turn off **Reference other
 conversations**.
 
 ## Routines
@@ -165,10 +165,11 @@ When a conversation gets long, Sem summarizes the earlier part and keeps the lat
 they are, so you can keep going. To do it yourself, type `/compact`, optionally followed by what
 the summary must keep.
 
-## Conversation cache
+## How you chat
 
 Providers keep the start of a conversation cached for a while, and continuing it then costs much
-less. With Anthropic you can change **Conversation cache** from 5 minutes to 1 hour in global
-settings → **AI → Sem → Conversations**. Writing an hour-long cache costs more (twice the input
-price, against 1.25 times for 5 minutes), so it only saves when you often come back to a chat after
-5 to 60 minutes; that is why 5 minutes is the default. Other providers ignore the setting.
+less. With Anthropic you can change **How you chat** from **Mostly back-to-back** to **Often come
+back later** in Settings → **AI → Sem → Conversations**: the first keeps the cache for 5 minutes,
+the second for an hour. Writing an hour-long cache costs more (twice the input price, against 1.25
+times for 5 minutes), so it only saves when you often come back to a chat after 5 to 60 minutes;
+that is why **Mostly back-to-back** is the default. Other providers ignore the setting.
