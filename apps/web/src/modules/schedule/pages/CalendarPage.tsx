@@ -74,6 +74,7 @@ import {
   passesFilters,
   visibleSources,
 } from '../filters'
+import { markFullCalendar } from '../fullcalendar-page'
 import { useProgramTimezone } from '../hooks'
 import { weekLabel } from '../labels'
 import { isMeeting, isOneOff, occurrenceColor, weekOf } from '../occurrence'
@@ -647,6 +648,7 @@ function TermCalendar({
                 measuring them, and they would jump into place. Drawn once the weeks are in, as
                 its week-number column sizes to them. */}
             <div
+              ref={markFullCalendar}
               className={cn('semestra-calendar', sizedView !== view && 'invisible')}
               style={{ minWidth }}
             >
