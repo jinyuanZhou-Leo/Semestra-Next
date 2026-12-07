@@ -13,6 +13,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
+import { FieldError } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/item'
 import { Spinner } from '@/ui/spinner'
@@ -27,6 +28,7 @@ export function ProfileSection({ user }: { user: UserOut }) {
   const fileInput = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(user.display_name)
   const [removing, setRemoving] = useState(false)
+  const [left, setLeft] = useState(false)
   const update = useMutation({
     ...accountProfileUpdateMutation(),
     onSuccess: (data) => queryClient.setQueryData(accountProfileGetQueryKey(), data),
@@ -60,6 +62,10 @@ export function ProfileSection({ user }: { user: UserOut }) {
     if (file.size > MAX_AVATAR_BYTES) return void toast.error(m.error_auth_avatar_too_large())
     upload.mutate({ body: { file } })
   }
+
+  // An empty name is not saved; say so once the field is left, not while typing.
+  const emptyShown = left && !name.trim()
+  const errorId = `${id}-error`
 
   const rename = (next: string) => {
     setName(next)
@@ -113,15 +119,29 @@ export function ProfileSection({ user }: { user: UserOut }) {
             ) : null}
           </ItemActions>
         </Item>
-        <SettingRow label={m.auth_display_name_label()} htmlFor={id}>
+        <SettingRow
+          label={m.auth_display_name_label()}
+          htmlFor={id}
+          note={
+            emptyShown ? (
+              <FieldError id={errorId}>
+                {m.auth_display_name_kept({ name: user.display_name })}
+              </FieldError>
+            ) : null
+          }
+        >
           <Input
             id={id}
             className="w-56"
             value={name}
             maxLength={60}
-            aria-invalid={name.trim() ? undefined : true}
+            aria-invalid={emptyShown ? true : undefined}
+            aria-describedby={emptyShown ? errorId : undefined}
             onChange={(e) => rename(e.target.value)}
-            onBlur={() => void autosave.flush()}
+            onBlur={() => {
+              setLeft(true)
+              void autosave.flush()
+            }}
           />
         </SettingRow>
       </SettingsGroup>

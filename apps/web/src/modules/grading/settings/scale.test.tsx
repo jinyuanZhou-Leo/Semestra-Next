@@ -119,9 +119,16 @@ test('the table is edited in a dialog and saved as a whole; an edited table show
 
   await user.click(screen.getByRole('button', { name: 'Edit table' }))
   let dialog = await screen.findByRole('dialog')
+  const save = within(dialog).getByRole('button', { name: 'Save' })
+  // Nothing to save until something changes; an emptied cell is marked once it is left.
+  expect(save).toBeDisabled()
   const top = within(dialog).getByRole('textbox', { name: 'Band 2: From (%)' })
   await user.clear(top)
+  await user.tab()
+  expect(top).toHaveAttribute('aria-invalid', 'true')
+  expect(save).toBeDisabled()
   await user.type(top, '90')
+  expect(top).not.toHaveAttribute('aria-invalid')
   expect(puts).toEqual([])
   await user.click(within(dialog).getByRole('button', { name: 'Save' }))
 
@@ -140,7 +147,7 @@ test('the table is edited in a dialog and saved as a whole; an edited table show
   )
   await user.keyboard('{Escape}')
 
-  // Cancelling the dialog changes nothing, and it opens again on the saved table.
+  // Cancelling asks before dropping the changes, then changes nothing; it opens on the saved table.
   await user.click(screen.getByRole('button', { name: 'Edit table' }))
   dialog = await screen.findByRole('dialog')
   const again = within(dialog).getByRole('textbox', { name: 'Band 2: From (%)' })
@@ -148,6 +155,8 @@ test('the table is edited in a dialog and saved as a whole; an edited table show
   await user.clear(again)
   await user.type(again, '80')
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  const discard = await screen.findByRole('alertdialog', { name: 'Discard changes to the table?' })
+  await user.click(within(discard).getByRole('button', { name: 'Discard' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(puts).toHaveLength(1)
   expect(screen.getByRole('cell', { name: '90–100%' })).toBeInTheDocument()

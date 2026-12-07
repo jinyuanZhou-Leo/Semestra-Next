@@ -27,7 +27,6 @@ import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
-import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { NewCategoryDialog } from './NewCategoryDialog'
 import { Button } from '@/ui/button'
@@ -188,12 +187,10 @@ type BandLine = ScaleBand & { index: number; strength: number }
 function BandBadge({ band }: { band: BandLine }) {
   return (
     <span
-      className={cn(
-        'inline-flex h-6 min-w-9 items-center justify-center rounded-md px-1.5 text-xs font-semibold',
-        band.strength >= 60 ? 'text-primary-foreground' : 'text-foreground',
-      )}
+      className="inline-flex h-6 min-w-9 items-center justify-center rounded-md px-1.5 text-xs font-semibold text-foreground"
+      // A light tint keeps the text readable (4.5:1) in both themes; the track carries the strength.
       style={{
-        backgroundColor: `color-mix(in oklab, var(--primary) ${band.strength}%, var(--muted))`,
+        backgroundColor: `color-mix(in oklab, var(--primary) ${Math.round(band.strength * 0.35)}%, var(--muted))`,
       }}
     >
       {band.letter ?? band.points.toFixed(1)}
