@@ -249,12 +249,13 @@ test('only an Anthropic provider has a cache duration, and saves the choice with
   await user.click(await screen.findByRole('button', { name: 'Actions for Anthropic' }))
   await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
   dialog = await screen.findByRole('dialog')
-  const habit = within(dialog).getByRole('group', { name: 'Cache duration' })
-  expect(within(habit).getByRole('button', { name: '5 minutes' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
-  await user.click(within(habit).getByRole('button', { name: '1 hour' }))
+  // A rarely changed choice: under Advanced, which stays closed while it is on the default.
+  expect(within(dialog).queryByRole('combobox', { name: 'Cache duration' })).toBeNull()
+  await user.click(within(dialog).getByRole('button', { name: 'Advanced' }))
+  const cache = within(dialog).getByRole('combobox', { name: 'Cache duration' })
+  expect(cache).toHaveTextContent('5 minutes')
+  await user.click(cache)
+  await user.click(await screen.findByRole('option', { name: '1 hour' }))
   await user.click(within(dialog).getByRole('button', { name: 'Save' }))
   await waitFor(() =>
     expect(requests.at(-1)).toMatchObject({
