@@ -1,4 +1,4 @@
-import { useVirtualizer } from '@tanstack/react-virtual'
+import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual'
 import { type KeyboardEvent, useEffect, useRef } from 'react'
 import { Thumbnail } from 'react-pdf'
 import { cn } from '@/lib/utils'
@@ -40,6 +40,12 @@ export function PdfThumbnails({
     overscan: 4,
     paddingStart: 4,
     paddingEnd: 12,
+    // A list with no height yet (or no layout at all, as in tests) counts as the window's.
+    observeElementRect: (instance, onChange) =>
+      observeElementRect(instance, (rect) =>
+        onChange(rect.height > 0 ? rect : { width: rect.width, height: window.innerHeight }),
+      ),
+    useFlushSync: false,
   })
   // The page being read stays in view, and keeps the focus while ↑/↓ move through the pages.
   useEffect(() => {

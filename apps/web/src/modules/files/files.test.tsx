@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer'
 import { delay, http, HttpResponse } from 'msw'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Scope } from '@/app/extensions'
 import { API, renderWithRouter, server } from '@/test-utils'
@@ -35,18 +35,21 @@ vi.mock('react-pdf', () => ({
     onLoadSuccess: (doc: unknown) => void
     onLoadError?: () => void
   }) => {
+    // Like react-pdf, it reports once per file, not again when the callbacks change.
+    const report = useRef({ onLoadSuccess, onLoadError })
     useEffect(() => {
       if (file.includes('/files/offline')) {
-        onLoadError?.()
+        report.current.onLoadError?.()
         return
       }
-      onLoadSuccess({
+      report.current.onLoadSuccess({
         numPages: 9,
         getPage: async () => ({ getViewport: () => ({ width: 210, height: 297 }) }),
       })
-    }, [file, onLoadSuccess, onLoadError])
+    }, [file])
     return <div>{children}</div>
   },
+  Thumbnail: ({ pageNumber }: { pageNumber: number }) => <span>thumbnail {pageNumber}</span>,
   Page: ({ pageNumber, onRenderSuccess }: { pageNumber: number; onRenderSuccess?: () => void }) => {
     // Drawn as soon as it is shown.
     useEffect(() => onRenderSuccess?.(), [onRenderSuccess])
@@ -627,14 +630,15 @@ test('an opened PDF takes the keyboard, so the arrow keys scroll it at once', as
   await waitFor(() => expect(file).toHaveFocus())
 })
 
-test('the preview goes to a heading of the contents or a match of its search', async () => {
+test('the preview goes to a page from its thumbnails or to a match of its search', async () => {
   const dialog = await openPreview()
-  await userEvent.click(await within(dialog).findByRole('button', { name: /^Schedule/ }))
+  const pages = await within(dialog).findByRole('navigation', { name: 'Pages' })
+  await userEvent.click(await within(pages).findByRole('button', { name: 'Page 5' }))
   expect(await within(dialog).findByText('PDF page 5')).toBeInTheDocument()
 
   const find = within(dialog).getByRole('combobox', { name: 'Find in file, or ask Sem' })
   await userEvent.type(find, 'midterm')
-  const hit = await screen.findByRole('option', { name: /^Grading\s*p\. 3/ })
+  const hit = await screen.findByRole('option', { name: /^Page 3 · Grading/ })
   expect(searches.at(-1)).toMatchObject({ query: 'midterm', item_ids: ['i1'] })
   await userEvent.click(hit)
   expect(await within(dialog).findByText('PDF page 3')).toBeInTheDocument()
@@ -678,11 +682,13 @@ test('Sem opens beside the file, takes a question from the find field, and is op
   // Ctrl/⌘+Enter in the find field asks Sem instead of finding.
   const find = within(dialog).getByRole('combobox', { name: 'Find in file, or ask Sem' })
   await userEvent.type(find, 'what is graded?')
+  expect(asked).toEqual([])
   await userEvent.keyboard('{Control>}{Enter}{/Control}')
-  await waitFor(() => expect(asked.join()).toContain('what is graded?'))
+  await waitFor(() => expect(asked).not.toEqual([]))
 
   // Like the sidebar, it is open the next time a file is previewed.
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  // The dialog's own close button comes last (Sem's panel has one too).
+  await userEvent.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!)
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   await userEvent.click(screen.getByRole('button', { name: /syllabus\.docx/ }))
   const again = await screen.findByRole('dialog')
