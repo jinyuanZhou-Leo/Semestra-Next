@@ -17,7 +17,7 @@ import '@fullcalendar/react/themes/classic/theme.css'
 import timeGridPlugin from '@fullcalendar/react/timegrid'
 import type { Course, EventType, Occurrence, Term, TermWeek } from '@semestra/api-client'
 import { TriangleAlert } from 'lucide-react'
-import { createContext, type Ref, use, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, type Ref, use, useInsertionEffect, useRef, useState } from 'react'
 import type { CalendarSourceContribution } from '@/app/extensions'
 import { isoDay, plusDays } from '@/lib/day'
 import { firstDayOfWeek, getFormatPreferences, intl } from '@/lib/format'
@@ -168,8 +168,11 @@ export function CalendarGrid({
   onToggle: (occurrence: Occurrence, completed: boolean) => void
 }) {
   // The page's latest callbacks, called from FullCalendar's handlers (never while rendering).
+  // Updated in an insertion effect: FullCalendar reports `datesSet` from its own
+  // componentDidMount/DidUpdate (a remount on a view change included), which run in the same
+  // commit before this component's layout effects, and must see this render's callbacks.
   const page = useRef({ onSelect, onOpen, onChange, onDatesSet, onToggle })
-  useLayoutEffect(() => {
+  useInsertionEffect(() => {
     page.current = { onSelect, onOpen, onChange, onDatesSet, onToggle }
   })
   const change = (info: EventChangeInfo) => page.current.onChange(info)
