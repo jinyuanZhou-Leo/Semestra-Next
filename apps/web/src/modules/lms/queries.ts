@@ -181,12 +181,18 @@ export const settingsPrefetch = {
       queryClient.ensureQueryData(lmsConnectionListOptions()),
       queryClient.ensureQueryData(lmsProviderListOptions()),
     ]),
-  materials: (scope: Scope | undefined, queryClient: QueryClient) =>
-    Promise.all([
+  // Without a Program the section shows nothing (MaterialsSection), so there is nothing to read.
+  materials: async (scope: Scope | undefined, queryClient: QueryClient) => {
+    const programId = scope?.programId
+    if (!programId) return
+    await Promise.all([
       queryClient.ensureQueryData(lmsConnectionListOptions()),
-      materialSettings({ scope_type: 'program', scope_id: scope?.programId ?? '' }, queryClient),
-      queryClient.ensureQueryData(lmsMaterialCountLeftOptions()),
-    ]),
+      materialSettings({ scope_type: 'program', scope_id: programId }, queryClient),
+      queryClient.ensureQueryData(
+        lmsMaterialCountLeftOptions({ query: { program_id: programId } }),
+      ),
+    ])
+  },
   program: (scope: Scope | undefined, queryClient: QueryClient) =>
     Promise.all([
       queryClient.ensureQueryData(lmsConnectionListOptions()),
