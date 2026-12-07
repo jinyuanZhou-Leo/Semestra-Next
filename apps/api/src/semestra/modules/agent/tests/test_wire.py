@@ -183,17 +183,17 @@ def _openai_sse(text: str) -> Response:
     return Response(200, text=body, headers={"content-type": "text/event-stream"})
 
 
-async def test_the_chat_cache_lasts_as_long_as_the_user_chose(
+async def test_the_chat_cache_lasts_as_long_as_the_provider_is_set_to(
     agent: Agent, app: FastAPI, monkeypatch: Any
 ):
-    """The provider's default (5 minutes) unless the user picked an hour: an hour costs more to
-    write and saves only when they come back 5 to 60 minutes later."""
+    """The provider's default (5 minutes) unless the user set the Anthropic provider to an hour:
+    an hour costs more to write and saves only when they come back 5 to 60 minutes later."""
     monkeypatch.setattr(base, "RETRY_BASE_SECONDS", 0)
     app.state.agent.chat_model = runtime._chat_model  # pyright: ignore[reportPrivateUsage]
     ttls: list[set[str]] = []
     with respx.mock(assert_all_called=False, assert_all_mocked=True) as mock:
         models_ok(mock)  # pyright: ignore[reportArgumentType]
-        await agent.call(
+        provider = await agent.call(
             "POST",
             "/ai/providers",
             json={"kind": "anthropic", "display_name": "Anthropic", "api_key": ANTHROPIC_KEY},
@@ -204,7 +204,7 @@ async def test_the_chat_cache_lasts_as_long_as_the_user_chose(
         for choice in (None, "1h"):
             if choice:
                 await agent.call(
-                    "PATCH", "/me/settings/assistant", json={"values": {"prompt_cache": choice}}
+                    "PATCH", f"/ai/providers/{provider['id']}", json={"prompt_cache": choice}
                 )
             session = await agent.session()
             await agent.send(session["id"], "hello")

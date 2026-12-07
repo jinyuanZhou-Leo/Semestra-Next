@@ -12,7 +12,7 @@ import {
   academicsCourseUpdateMutation,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2, UserRound } from 'lucide-react'
 import { createColumnHelper } from '@tanstack/react-table'
 import { createContext, use, useState } from 'react'
 import type { SettingsSectionProps } from '@/app/extensions'
@@ -36,7 +36,7 @@ import { subjectColor } from '@/lib/subject-color'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/input'
-import { Empty, EmptyHeader, EmptyTitle } from '@/ui/empty'
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import {
   Combobox,
   ComboboxChip,
@@ -321,6 +321,9 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
         ) : (
           <Empty className="rounded-2xl border border-solid border-border p-6">
             <EmptyHeader>
+              <EmptyMedia>
+                <UserRound aria-hidden />
+              </EmptyMedia>
               <EmptyTitle>{m.academics_instructors_empty()}</EmptyTitle>
             </EmptyHeader>
           </Empty>

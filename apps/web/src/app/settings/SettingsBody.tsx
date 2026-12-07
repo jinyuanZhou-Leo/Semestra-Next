@@ -1,32 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
-import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { useLocation } from '@tanstack/react-router'
-import {
-  BarChart3,
-  BellRing,
-  Boxes,
-  CalendarDays,
-  Database,
-  FolderOpen,
-  GraduationCap,
-  Info,
-  KeyRound,
-  ListChecks,
-  Palette,
-  Plug,
-  Puzzle,
-  School,
-  Search,
-  SearchX,
-  SlidersHorizontal,
-  Sparkles,
-  UserRound,
-  Wallet,
-  type LucideIcon,
-  X,
-} from 'lucide-react'
+import { Search, SearchX, X } from 'lucide-react'
 import { type CSSProperties, useDeferredValue, useEffect, useEffectEvent, useState } from 'react'
+import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { whenIdle } from '@/lib/when-settled'
 import { courseLabel } from '@/modules/academics/color'
 import { m } from '@/paraglide/messages'
@@ -47,61 +23,31 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/ui/empty'
-import { Spinner } from '@/ui/spinner'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/ui/native-select'
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-  SidebarSeparator,
-} from '@/ui/sidebar'
+import { Sidebar, SidebarContent, SidebarHeader, SidebarProvider } from '@/ui/sidebar'
+import { Spinner } from '@/ui/spinner'
 import { type Scope, type SettingsGroup, type SettingsLevel, preload } from '../extensions'
-import { useModules, useSettingsSections } from '../registry'
+import { useModules } from '../registry'
 import {
   CLUSTER_TITLES,
-  GROUP_ALIASES,
-  GROUP_TITLES,
   type NavGroup,
   buildNavigation,
   clusterNavigation,
+  groupTitle,
+  resolveGroup,
 } from './groups'
-import { type PathIds, type SettingsPath, scopeIdAt, useSettingsPath } from './scope-path'
 import { loadSections, sectionsReady } from './prefetch'
 import { useReadyValue } from './ready'
-import { PATH_LEVEL_NAMES, ScopePath } from './ScopePath'
+import { type PathIds, type SettingsPath, scopeIdAt, useSettingsPath } from './scope-path'
 import { searchWords, useSectionSearch } from './search'
+import { type NavLevels, SettingsNav } from './SettingsNav'
 import { SectionFrame, SettingsSections } from './SettingsSections'
 import { type SettingsTarget, useSettingsDialog } from './use-settings-dialog'
 
-const GROUP_ICONS: Record<SettingsGroup, LucideIcon> = {
-  general: SlidersHorizontal,
-  grades: GraduationCap,
-  account: UserRound,
-  preferences: Palette,
-  notifications: BellRing,
-  calendar: CalendarDays,
-  'ai-providers': KeyRound,
-  'ai-models': Boxes,
-  'ai-usage': BarChart3,
-  'ai-budget': Wallet,
-  'ai-sem': Sparkles,
-  'api-mcp': Plug,
-  tasks: ListChecks,
-  files: FolderOpen,
-  lms: School,
-  plugins: Puzzle,
-  data: Database,
-  about: Info,
-}
-
 export type Params = { programId?: string; termId?: string; courseId?: string }
+
+const LEVELS = ['account', 'program', 'term', 'course'] as const
 
 /** The group in the pane, which follows the one picked once its code and data are in. */
 type Shown = {
@@ -112,77 +58,99 @@ type Shown = {
   group: SettingsGroup
 }
 
-/** The name shown above the groups: the Program, term or course being configured. */
-function scopeName(path: SettingsPath): string | undefined {
-  if (path.level === 'program') return path.program?.name
-  if (path.level === 'term') return path.term?.name
-  if (path.level === 'course') return path.course ? courseLabel(path.course) : undefined
+/** The scope each level's sections get; a level without one (no term picked) is not listed. */
+function levelScopes(path: SettingsPath): Record<SettingsLevel, Scope | undefined> {
+  const { program, term, course } = path
+  return {
+    account: undefined,
+    program: program && { kind: 'program', programId: program.id },
+    term: program && term && { kind: 'term', programId: program.id, termId: term.id },
+    course: program && course && { kind: 'course', programId: program.id, courseId: course.id },
+  }
+}
+
+/** The name of the Program, term or course a level's settings are about. */
+function scopeName(level: SettingsLevel, path: SettingsPath): string | undefined {
+  if (level === 'program') return path.program?.name
+  if (level === 'term') return path.term?.name
+  if (level === 'course') return path.course ? courseLabel(path.course) : undefined
   return undefined
 }
 
+/** Where a group of a level sits, as the breadcrumb and the search results name it. */
+function placeOf(level: SettingsLevel, group: SettingsGroup, path: SettingsPath): string[] {
+  if (level === 'account') return [groupTitle(group, level)]
+  if (level === 'term') return [m.settings_path_term(), path.term?.name ?? '']
+  return [scopeName(level, path) ?? '', groupTitle(group, level)]
+}
+
 export function SettingsBody({ target, page }: { target: SettingsTarget; page: Params }) {
-  const { select, switchTo } = useSettingsDialog()
-  // What was picked on the level path; until then the path follows the page on screen.
+  const { switchTo } = useSettingsDialog()
+  // What was picked in the sidebar; until then the Program, term and course follow the page.
   const [picked, setPicked] = useState<PathIds | undefined>(undefined)
   const path = useSettingsPath(target, picked ?? page)
-  const { level, scope } = path
-  const groupId = target.group
-  const name = scopeName(path)
-  const sections = useSettingsSections(level)
+  const { level } = path
+  const scopes = levelScopes(path)
   const queryClient = useQueryClient()
   const modules = useModules()
-  // Until the path is known the level is not either: show no groups rather than the wrong ones.
-  const groups = path.pending ? [] : buildNavigation(sections, level)
-  const runs = clusterNavigation(groups, level)
+  const contributions = modules.flatMap((module) => module.settingsSections ?? [])
+  // Every level the sidebar lists. Until the path is known, only the account settings show: the
+  // Program, term and course ones would be those of the wrong one.
+  const listedAt = (l: SettingsLevel) =>
+    l === 'account' || (!path.pending && scopes[l]) ? buildNavigation(contributions, l) : []
+  const groups: NavLevels = {
+    account: listedAt('account'),
+    program: listedAt('program'),
+    term: listedAt('term'),
+    course: listedAt('course'),
+  }
   const hash = useLocation({ select: (location) => location.hash })
-  // Old links name a group that was split (`account/ai`): they open the page that replaced it.
-  const wanted = groupId ? (GROUP_ALIASES[groupId] ?? groupId) : undefined
-  // A link to a section that has since moved to another group still lands on that section.
-  const current =
-    groups.find((g) => g.id === wanted && g.sections.some((s) => s.id === hash)) ??
-    groups.find((g) => g.sections.some((s) => s.id === hash)) ??
-    groups.find((g) => g.id === wanted) ??
-    groups[0]
-  const title = name ?? m.settings_title()
+  const levelGroups = path.pending && level !== 'account' ? [] : groups[level]
+  const current = resolveGroup(levelGroups, target.group, hash || undefined)
 
-  // Search (M11 §5.2): every section of the level is rendered, the ones without the words hidden.
+  // Search (M11 §5.2) covers every level in the sidebar: their sections are all rendered, and
+  // the rows without the words hidden.
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
   const searchWanted = searchWords(deferredQuery).length > 0
-  const paneKey = path.pending ? '' : `${level}:${scopeIdAt(level, path) ?? ''}`
-  // Search reads the rendered text, so it waits for every section of the level to have its code
-  // and data, but like a group switch for at most READY_TIMEOUT_MS: a section that reads an
-  // external service (models, Canvas courses) may take far longer, and its results are matched
-  // again when it fills in. The pane shows a spinner meanwhile; focusing the field starts the
-  // loading before the first letter.
-  const allSections = groups.flatMap((group) => group.sections)
-  const searchReady = useReadyValue(
-    searchWanted && paneKey !== '' ? paneKey : undefined,
-    undefined,
-    () => sectionsReady(allSections, scope, queryClient, modules),
+  const listed = LEVELS.filter((l) => groups[l].length > 0)
+  const searchKey = listed.map((l) => `${l}:${scopeIdAt(l, path) ?? ''}`).join('|')
+  const loadAll = (wait: typeof loadSections) =>
+    Promise.all(
+      listed.map((l) =>
+        wait(
+          groups[l].flatMap((group) => group.sections),
+          scopes[l],
+          queryClient,
+          modules,
+        ),
+      ),
+    ).then(() => undefined)
+  // Search reads the rendered text, so it waits for the sections' code and data, but like a group
+  // switch for at most READY_TIMEOUT_MS: a section that reads an external service (models, Canvas
+  // courses) may take far longer, and its results are matched again when it fills in. Focusing the
+  // field starts the loading before the first letter.
+  const searchReady = useReadyValue(searchWanted ? searchKey : undefined, undefined, () =>
+    loadAll(sectionsReady),
   )
-  const searching = searchWanted && searchReady?.key === paneKey
+  const searching = searchWanted && searchReady?.key === searchKey
   const searchLoading = searchWanted && !searching
-  const { ref: searchRef, matched: found } = useSectionSearch(searching ? deferredQuery : '')
-  const matched = searching ? found : undefined
-  const isHit = (section: { id: string }) => matched?.has(section.id) === true
-  const hitGroups = groups.filter((group) => group.sections.some(isHit))
-  const navRuns = searching ? clusterNavigation(hitGroups, level) : runs
+  const { ref: searchRef, matched } = useSectionSearch(searching ? deferredQuery : '')
+  const isHit = (l: SettingsLevel, section: { id: string }) =>
+    searching && matched?.has(`${l}:${section.id}`) === true
 
-  // Another level keeps the group on screen when that level has one with the same name.
-  const goTo = (next: SettingsLevel, ids: PathIds) => {
+  /** Opens a group of a level; picking another Program, term or course keeps the group. */
+  const openGroup = (next: SettingsLevel, group: SettingsGroup | undefined, ids: PathIds) => {
     setPicked(ids)
-    const id =
+    setQuery('')
+    const scope =
       next === 'program'
         ? ids.programId
         : next === 'term'
           ? ids.termId
           : (ids.courseId ?? undefined)
-    switchTo({ level: next, group: current?.id, scope: id })
+    switchTo({ level: next, group: group ?? (next === level ? current?.id : undefined), scope })
   }
-  const levels = (['account', 'program', 'term', 'course'] as const).filter(
-    (l) => l === 'account' || scopeIdAt(l, path) !== undefined,
-  )
 
   // The course, term or Program the URL names is gone (deleted from this dialog, say): show the
   // nearest level above it and drop the stale id from the URL.
@@ -197,31 +165,32 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   // The pane changes to the picked group once its code and data are in (at most a moment), so a
   // group shows complete instead of titles over spinners that then push it down (M11 §5.2). Until
   // then the previous group stays; when the dialog opens, the pane is empty.
-  const wantedKey = path.pending || !current ? undefined : `${paneKey}:${current.id}`
+  const paneKey = `${level}:${shownScope ?? ''}`
+  const wantedKey = !current ? undefined : `${paneKey}:${current.id}`
   const shown = useReadyValue<Shown | undefined>(
     wantedKey,
     current && {
       key: wantedKey ?? '',
       level,
-      scope,
-      scopeId: scopeIdAt(level, path),
+      scope: scopes[level],
+      scopeId: shownScope,
       group: current.id,
     },
-    () => sectionsReady(current?.sections ?? [], scope, queryClient, modules),
+    () => sectionsReady(current?.sections ?? [], scopes[level], queryClient, modules),
   )?.value
   // A group of a course, term or Program that is gone (deleted here) is not kept up.
   const kept = shown && scopeIdAt(shown.level, path) === shown.scopeId ? shown : undefined
 
-  // Once a group shows, the code of the level's other groups loads in an idle moment; their data
-  // loads when the group's button is hovered or focused, like a page's on a link (M11 §5.2).
+  // Once a group shows, the code of the other groups loads in an idle moment; their data loads
+  // when the group's entry is hovered or focused, like a page's on a link (M11 §5.2).
   const preloadOthers = useEffectEvent(() => {
-    for (const group of groups)
-      for (const section of group.sections) void preload(section.component)
+    for (const l of LEVELS)
+      for (const group of groups[l]) for (const s of group.sections) void preload(s.component)
   })
   const shownPane = shown ? `${shown.level}:${shown.scopeId ?? ''}` : undefined
   useEffect(() => (shownPane === undefined ? undefined : whenIdle(preloadOthers)), [shownPane])
-  const prepare = (group: NavGroup) =>
-    void loadSections(group.sections, scope, queryClient, modules)
+  const prepare = (l: SettingsLevel, group: NavGroup) =>
+    void loadSections(group.sections, scopes[l], queryClient, modules)
 
   // Jump to `#section` when the dialog opens with a hash or the group changes.
   const shownGroupKey = kept?.key
@@ -229,9 +198,17 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
     if (hash && shownGroupKey !== undefined) document.getElementById(hash)?.scrollIntoView()
   }, [hash, shownGroupKey])
 
+  const crumbs =
+    current && !(path.pending && level !== 'account') ? placeOf(level, current.id, path) : []
+  const ids: PathIds = {
+    programId: path.program?.id,
+    termId: path.term?.id,
+    courseId: path.course ? path.course.id : null,
+  }
+
   return (
     <>
-      <DialogTitle className="sr-only">{title}</DialogTitle>
+      <DialogTitle className="sr-only">{m.settings_title()}</DialogTitle>
       <DialogDescription className="sr-only">{m.settings_dialog_description()}</DialogDescription>
       <SidebarProvider
         className="h-full min-h-0 items-start"
@@ -245,7 +222,7 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                 aria-label={m.settings_search_label()}
                 placeholder={m.settings_search_label()}
                 value={query}
-                onFocus={() => void loadSections(allSections, scope, queryClient, modules)}
+                onFocus={() => void loadAll(loadSections)}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={clearOnEscape(query, () => setQuery(''))}
               />
@@ -266,116 +243,77 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
             </InputGroup>
           </SidebarHeader>
           <SidebarContent>
-            <ScopePath path={path} onSelect={goTo} />
-            {/* The Separator's `data-horizontal:w-full` outranks SidebarSeparator's `w-auto`, so with
-                side margins it ends up wider than the column and the sidebar scrolls sideways. */}
-            <SidebarSeparator className="mx-3 data-horizontal:w-auto" />
-            <nav aria-label={m.settings_title()}>
-              {navRuns.map((run) => (
-                <SidebarGroup key={run.cluster ?? 'all'}>
-                  {run.cluster ? (
-                    <SidebarGroupLabel>{CLUSTER_TITLES[run.cluster]()}</SidebarGroupLabel>
-                  ) : null}
-                  <SidebarGroupContent>
-                    <SidebarMenu>
-                      {run.groups.map((group) => {
-                        const Icon = GROUP_ICONS[group.id]
-                        const active = !searching && group.id === current?.id
-                        return (
-                          <SidebarMenuItem key={group.id}>
-                            <SidebarMenuButton
-                              isActive={active}
-                              aria-current={active ? 'page' : undefined}
-                              onPointerEnter={() => prepare(group)}
-                              onFocus={() => prepare(group)}
-                              onClick={() => {
-                                setQuery('')
-                                select(group.id)
-                              }}
-                            >
-                              <Icon aria-hidden />
-                              <span>{GROUP_TITLES[group.id]()}</span>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )
-                      })}
-                    </SidebarMenu>
-                  </SidebarGroupContent>
-                </SidebarGroup>
-              ))}
-            </nav>
+            <SettingsNav
+              path={path}
+              groups={groups}
+              active={searching || !current ? undefined : { level, group: current.id }}
+              onOpen={openGroup}
+              onPrepare={prepare}
+            />
           </SidebarContent>
         </Sidebar>
         <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
           <header className="flex h-14 shrink-0 items-center gap-3 pr-14 pl-4 md:pl-6">
-            <Breadcrumb className="min-w-0">
+            <Breadcrumb className="min-w-0 max-md:hidden">
               <BreadcrumbList className="flex-nowrap">
-                <BreadcrumbItem className="min-w-0 max-md:hidden">
-                  <span className="truncate">
-                    {level === 'account' && !path.pending ? m.settings_path_account() : title}
-                  </span>
-                </BreadcrumbItem>
-                <BreadcrumbSeparator className="max-md:hidden" />
-                <BreadcrumbItem>
-                  <BreadcrumbPage className="max-md:hidden">
-                    {searching
-                      ? m.settings_search_results()
-                      : current
-                        ? GROUP_TITLES[current.id]()
-                        : null}
-                  </BreadcrumbPage>
-                </BreadcrumbItem>
+                {searching ? (
+                  <BreadcrumbItem>
+                    <BreadcrumbPage>{m.settings_search_results()}</BreadcrumbPage>
+                  </BreadcrumbItem>
+                ) : (
+                  crumbs.map((crumb, index) => (
+                    <BreadcrumbItem key={index} className="min-w-0">
+                      {index > 0 ? <BreadcrumbSeparator /> : null}
+                      {index === crumbs.length - 1 ? (
+                        <BreadcrumbPage className="truncate">{crumb}</BreadcrumbPage>
+                      ) : (
+                        <span className="truncate">{crumb}</span>
+                      )}
+                    </BreadcrumbItem>
+                  ))
+                )}
               </BreadcrumbList>
             </Breadcrumb>
-            {/* Without the sidebar column, selects switch the level and the group. */}
-            <NativeSelect
-              aria-label={m.settings_path_label()}
-              className="md:hidden"
-              value={level}
-              onChange={(event) =>
-                goTo(event.target.value as SettingsLevel, {
-                  programId: path.program?.id,
-                  termId: path.term?.id,
-                  courseId: path.course?.id ?? null,
-                })
-              }
-            >
-              {levels.map((l) => (
-                <NativeSelectOption key={l} value={l}>
-                  {PATH_LEVEL_NAMES[l]()}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+            {/* Without the sidebar column, one select lists every group of every level. */}
             {current ? (
               <NativeSelect
                 aria-label={m.settings_title()}
                 className="md:hidden"
-                value={current.id}
-                onChange={(event) => select(event.target.value)}
+                value={`${level}:${current.id}`}
+                onChange={(event) => {
+                  const [l, g] = event.target.value.split(':') as [SettingsLevel, SettingsGroup]
+                  openGroup(l, g, ids)
+                }}
               >
-                {runs.map((run) => {
-                  const options = run.groups.map((group) => (
-                    <NativeSelectOption key={group.id} value={group.id}>
-                      {GROUP_TITLES[group.id]()}
-                    </NativeSelectOption>
-                  ))
-                  return run.cluster ? (
-                    <NativeSelectOptGroup key={run.cluster} label={CLUSTER_TITLES[run.cluster]()}>
-                      {options}
+                {listed.flatMap((l) =>
+                  clusterNavigation(groups[l], l).map((run) => (
+                    <NativeSelectOptGroup
+                      key={`${l}:${run.cluster ?? ''}`}
+                      label={
+                        run.cluster
+                          ? CLUSTER_TITLES[run.cluster]()
+                          : l === 'term'
+                            ? m.settings_path_term()
+                            : (scopeName(l, path) ?? '')
+                      }
+                    >
+                      {run.groups.map((group) => (
+                        <NativeSelectOption key={group.id} value={`${l}:${group.id}`}>
+                          {l === 'term' ? path.term?.name : groupTitle(group.id, l)}
+                        </NativeSelectOption>
+                      ))}
                     </NativeSelectOptGroup>
-                  ) : (
-                    options
-                  )
-                })}
+                  )),
+                )}
               </NativeSelect>
             ) : null}
           </header>
           {/* Keyed by scope and group: a new one opens at its top and its forms start fresh. */}
           <div
-            key={searchWanted ? `${paneKey}:?` : (kept?.key ?? '')}
+            key={searchWanted ? `${searchKey}:?` : (kept?.key ?? '')}
             className="flex flex-1 flex-col overflow-y-auto px-4 pb-8 md:px-6"
           >
-            {path.pending ? null : searchLoading ? (
+            {searchLoading ? (
               <Empty>
                 <Spinner />
               </Empty>
@@ -398,28 +336,35 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                   </Empty>
                 ) : null}
                 <div ref={searchRef} className="mx-auto w-full max-w-3xl space-y-10">
-                  {groups.map((group) => (
-                    <div key={group.id} hidden={!group.sections.some(isHit)} className="space-y-6">
-                      <p className="text-xs font-medium text-muted-foreground">
-                        {GROUP_TITLES[group.id]()}
-                      </p>
-                      {group.sections.map((section) => (
-                        <SectionFrame
-                          key={section.id}
-                          section={section}
-                          scope={scope}
-                          hidden={!isHit(section)}
-                        />
-                      ))}
-                    </div>
-                  ))}
+                  {listed.flatMap((l) =>
+                    groups[l].map((group) => (
+                      <div
+                        key={`${l}:${group.id}`}
+                        hidden={!group.sections.some((s) => isHit(l, s))}
+                        className="space-y-6"
+                      >
+                        <p className="text-xs font-medium text-muted-foreground">
+                          {placeOf(l, group.id, path).join(' · ')}
+                        </p>
+                        {group.sections.map((section) => (
+                          <SectionFrame
+                            key={section.id}
+                            section={section}
+                            scope={scopes[l]}
+                            searchKey={`${l}:${section.id}`}
+                            hidden={!isHit(l, section)}
+                          />
+                        ))}
+                      </div>
+                    )),
+                  )}
                 </div>
               </>
             ) : kept ? (
               <div className="mx-auto w-full max-w-3xl">
                 <SettingsSections level={kept.level} scope={kept.scope} group={kept.group} />
               </div>
-            ) : current ? null : (
+            ) : current || path.pending ? null : (
               <Empty>
                 <EmptyHeader>
                   <EmptyTitle>{m.settings_empty()}</EmptyTitle>

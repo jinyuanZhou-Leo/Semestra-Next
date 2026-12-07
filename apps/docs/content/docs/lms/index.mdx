@@ -6,8 +6,8 @@ description: Connect your school's Canvas so courses, assignments and grades sta
 Once your school's LMS is connected, you can import courses and assignments directly, and when
 grades or due dates change on Canvas, Semestra follows. Canvas is supported today.
 
-Semestra only reads from Canvas and doesn't change anything there. Only if you turn on **Allow
-changes on the platform** in global settings → **LMS → General** does it mark announcements
+Semestra only reads from Canvas and doesn't change anything there. Only if you turn on **Sync
+announcement read status** in Settings → **LMS accounts** does it mark announcements
 you read in Semestra as read on Canvas.
 
 ## 1. Add a connection
@@ -21,7 +21,7 @@ integrations_. Copy the token; Canvas shows it only once.
 </Step>
 <Step>
 
-In global settings → **LMS**, add a connection, choose **Canvas**, and enter your school's Canvas
+In Settings → **LMS accounts**, add a connection, choose **Canvas**, and enter your school's Canvas
 address (for example `https://school.instructure.com`) and the access token. Semestra checks that it
 works before saving.
 
@@ -85,13 +85,14 @@ calendar events are hidden, but you can still read it in the Canvas tab and ask 
 
 ## Automatic sync
 
-Linked courses sync in the background, without you opening anything. Change how often in global
-settings → **LMS → General**, or choose **Sync now** at any time. All sync settings are in global
-settings → **LMS**; a course can set its own course material settings in course settings → **LMS**.
+Linked courses sync in the background, without you opening anything. Change how often in Settings
+→ **LMS accounts**, or choose **Sync now** at any time. How course materials come in is set in
+program settings → **LMS → Course materials**; a course can set its own in course settings →
+**LMS**.
 
 - **Imported assignments follow Canvas**: when a name, due date, weight or grade changes on Canvas,
   Semestra updates it, and an assignment excused on Canvas no longer counts. Values you changed yourself aren't overwritten; if both sides changed, you
-  choose which to keep. To review a kind of change first, turn it off in global settings → **LMS →
+  choose which to keep. To review a kind of change first, turn it off in Settings → **LMS accounts →
   Assignments**.
 - **New assignments wait for you**: new assignments on Canvas aren't added on their own; import or
   ignore them.
@@ -182,9 +183,8 @@ no longer there.
   marked, and the page's tab shows how many there are. Announcements are kept in Semestra, so you
   can read them even when Canvas can't be reached. Links to course files, assignments and pages
   open them in Semestra. Attachments that are in the course's files open in the file preview;
-  others open in a new tab without going to Canvas. Choose how announcements look in global
-  settings → **LMS → General**. With **Allow changes on the
-  platform** on, what you read here is also marked read on Canvas, and the other way around.
+  others open in a new tab without going to Canvas. Choose how announcements look in Settings →
+  **LMS accounts**. With **Sync announcement read status** on, what you read here is also marked read on Canvas, and the other way around.
   You can also search them in the command palette (⌘K, or Ctrl + K on Windows).
 - **Flag, search and add to to-dos**: flag an announcement you'll want again (an exam room, a
   policy, a link), then turn on **Flagged only** above the list to see just those. Flags stay in

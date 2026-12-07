@@ -2,7 +2,7 @@ import type { UsageLimit } from '@semestra/api-client'
 import { settingsValueUpdateMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { SettingRow, SettingsGroup, SettingsNote } from '@/app/settings'
+import { SettingRow, SettingsGroup } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { aiStatusOptions } from '@/hooks/use-ai-status'
 import { toastError } from '@/lib/errors'
@@ -108,7 +108,6 @@ export function BudgetSection() {
             <LimitRow saved={limit.monthly_limit_usd} />
             <SpentRow limit={limit} />
           </SettingsGroup>
-          <SettingsNote>{m.ai_budget_note()}</SettingsNote>
         </div>
       )}
     </AsyncBoundary>

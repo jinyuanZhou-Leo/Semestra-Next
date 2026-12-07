@@ -46,6 +46,7 @@ def endpoint_for(settings: Settings, row: AiProvider, *, with_key: bool = True) 
         provider_id=row.id,
         display_name=row.display_name,
         max_concurrency=row.max_concurrency,
+        cache_hour=row.kind == "anthropic" and row.prompt_cache == "1h",
     )
 
 

@@ -107,7 +107,8 @@
   --secondary: oklch(0.967 0.001 286.375);
   --secondary-foreground: oklch(0.21 0.006 285.885);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  /* Darker than the preset (0.556): 4.5:1 also on `--muted` backgrounds (WCAG 1.4.3). */
+  --muted-foreground: oklch(0.52 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
@@ -732,6 +733,11 @@
 [data-settings-section] ::highlight(settings-search) {
   background-color: color-mix(in oklch, var(--primary) 25%, transparent);
   color: var(--foreground);
+}
+
+/* Rows, lists and hairlines the settings search leaves out of a matching section. */
+[data-search-miss] {
+  display: none !important;
 }
 
 /* Search terms in a file preview: a page of the text view (`files/components/DocumentText.tsx`)

@@ -52,7 +52,7 @@ test('account groups are clustered under headings; scoped levels stay one run', 
       section('s', { group: 'preferences' }),
       section('m', { group: 'ai-models' }),
       section('u', { group: 'ai-usage' }),
-      section('c', { group: 'calendar' }),
+      section('n', { group: 'notifications' }),
       section('a', { group: 'about' }),
     ],
     'account',
@@ -60,7 +60,7 @@ test('account groups are clustered under headings; scoped levels stay one run', 
   expect(
     clusterNavigation(account, 'account').map((r) => [r.cluster, r.groups.map((g) => g.id)]),
   ).toEqual([
-    ['personal', ['account', 'preferences', 'calendar']],
+    ['personal', ['account', 'preferences', 'notifications']],
     ['ai', ['ai-models', 'ai-usage']],
     ['system', ['about']],
   ])

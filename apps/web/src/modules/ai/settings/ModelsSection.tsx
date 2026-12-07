@@ -18,9 +18,9 @@ import {
   filesUsageGetOptions,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, CircleAlert, Download, KeyRound, Plus } from 'lucide-react'
+import { ChevronRight, CircleAlert, Download } from 'lucide-react'
 import { useState } from 'react'
-import { SettingRow, SettingsGroup, SettingsNote, useSettingsDialog } from '@/app/settings'
+import { SettingRow, SettingsGroup, SettingsNote } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { JobProgress } from '@/components/JobProgress'
@@ -45,14 +45,6 @@ import {
   ComboboxSeparator,
   ComboboxTrigger,
 } from '@/ui/combobox'
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/ui/empty'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/collapsible'
 import { FieldError } from '@/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/ui/input-group'
@@ -677,33 +669,6 @@ function AdvancedSection({ assignments }: { assignments: readonly Assignment[] }
   )
 }
 
-/** No provider at all: one empty state that leads to adding one. */
-function NoProviders() {
-  const settings = useSettingsDialog()
-  return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <KeyRound aria-hidden />
-        </EmptyMedia>
-        <EmptyTitle>{m.ai_providers_empty()}</EmptyTitle>
-        <EmptyDescription>{m.ai_models_empty_description()}</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button
-          size="sm"
-          onClick={() =>
-            settings.open({ level: 'account', group: 'ai-providers', section: 'ai-providers' })
-          }
-        >
-          <Plus aria-hidden />
-          {m.ai_provider_add()}
-        </Button>
-      </EmptyContent>
-    </Empty>
-  )
-}
-
 /** Account settings → AI → models (M06 §7): one searchable box per task, "Auto" first. */
 export function ModelsSection() {
   const assignments = useQuery(aiAssignmentGetOptions())
@@ -731,7 +696,8 @@ export function ModelsSection() {
     providers.data?.items.length === 0 &&
     !status.data?.items.some((item) => item.source === 'instance') &&
     !status.data?.local?.length
-  if (noProviders) return <NoProviders />
+  // Without a provider there is nothing to choose: the providers section above says what to do.
+  if (noProviders) return null
 
   return (
     <AsyncBoundary query={assignments}>

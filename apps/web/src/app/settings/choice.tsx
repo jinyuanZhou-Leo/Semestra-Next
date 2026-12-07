@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from '@/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
+import { useRowDescription } from './rows'
 
 export type ChoiceOption<T extends string> = {
   value: T
@@ -28,12 +28,11 @@ export type ChoiceOption<T extends string> = {
 
 /**
  * A first choice that stands for "follow the level above" (M11 §5.2). It is a state of its own,
- * not one of the values, so it does not count towards the four segments.
+ * not one of the values. A control that can follow is always a select, whose trigger shows the
+ * followed value ("Follow (On)"): a segment would only say "Follow", hiding what it follows.
  */
 export type FollowChoice = {
   selected: boolean
-  /** The segment's text, e.g. "Follow". */
-  short: string
   /** Where the value comes from and what it is: the segment's tooltip and the select item. */
   full: string
   /** The followed value, shown in a select's trigger without the level (which can cut it off). */
@@ -74,6 +73,7 @@ export function ChoiceControl<T extends string>({
   /** Always a select: for options that come from the user's data (terms), so their count varies. */
   select?: boolean
 }) {
+  const described = useRowDescription()
   const shown = follow?.selected ? FOLLOW : value
   const pick = (next: unknown) => {
     if (next === FOLLOW) {
@@ -83,11 +83,12 @@ export function ChoiceControl<T extends string>({
     const option = options.find((o) => o.value === next)
     if (option) onChange(option.value)
   }
-  if (!select && options.length <= 4 && options.every((o) => !o.hint)) {
+  if (!select && !follow && options.length <= 4 && options.every((o) => !o.hint)) {
     return (
       <ToggleGroup
         id={id}
         aria-labelledby={labelId}
+        aria-describedby={described}
         aria-label={label}
         disabled={disabled}
         value={[shown]}
@@ -96,14 +97,6 @@ export function ChoiceControl<T extends string>({
         // `Field` stretches its children (`*:w-full`); the track should hug its options.
         className={cn(SEGMENTED, 'w-fit!')}
       >
-        {follow ? (
-          <Tooltip>
-            <TooltipTrigger render={<ToggleGroupItem value={FOLLOW} className={SEGMENT} />}>
-              {follow.short}
-            </TooltipTrigger>
-            <TooltipContent>{follow.full}</TooltipContent>
-          </Tooltip>
-        ) : null}
         {options.map((o) => (
           <ToggleGroupItem key={o.value} value={o.value} className={SEGMENT}>
             {o.label}
@@ -125,6 +118,7 @@ export function ChoiceControl<T extends string>({
       <SelectTrigger
         id={id}
         aria-labelledby={labelId}
+        aria-describedby={described}
         aria-label={label}
         className={cn('w-56', selectClassName)}
       >

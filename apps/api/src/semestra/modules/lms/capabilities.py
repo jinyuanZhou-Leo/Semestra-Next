@@ -1006,14 +1006,14 @@ def sync_material_remove_all(ctx: SyncCtx, inp: ProgramRef) -> SyncStatus:
     name="lms.material.count_left",
     summary="Count the course files left from materials whose sync was turned off.",
     description="""They stay in the course files but no longer follow the platform. One course,
-or every linked course.""",
+or a Program's linked courses.""",
     effect="read",
     http=Http("GET", "/me/lms/materials/held"),
     expose=HTTP_ONLY,
     tags=TAGS,
 )
 def materials_held(ctx: SyncCtx, inp: MaterialsScope) -> HeldMaterials:
-    return material_items.held(ctx, inp.course_id)
+    return material_items.held(ctx, inp)
 
 
 @capability(
@@ -1027,7 +1027,7 @@ on again brings them back.""",
     tags=TAGS,
 )
 def materials_remove(ctx: SyncCtx, inp: MaterialsScope) -> HeldMaterials:
-    return material_items.remove_held(ctx, inp.course_id)
+    return material_items.remove_held(ctx, inp)
 
 
 @capability(

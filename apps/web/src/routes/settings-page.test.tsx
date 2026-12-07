@@ -125,11 +125,13 @@ test('the settings dialog groups sections in a navigation and shows the chosen g
   const nav = await screen.findByRole('navigation', { name: 'Settings' })
 
   expect(within(nav).getByRole('button', { name: 'Account' })).toBeInTheDocument()
-  expect(within(nav).getByRole('button', { name: 'Preferences' })).toHaveAttribute(
+  expect(within(nav).getByRole('button', { name: 'General' })).toHaveAttribute(
     'aria-current',
     'page',
   )
   expect(within(nav).getByRole('button', { name: 'About' })).toBeInTheDocument()
+  // Deleting the account is with the account, not with the data.
+  expect(within(nav).getByRole('button', { name: 'Storage and backup' })).toBeInTheDocument()
   // Sessions and API tokens are part of Account; groups sit under headings.
   expect(within(nav).queryByRole('button', { name: 'Security' })).not.toBeInTheDocument()
   expect(within(nav).getByText('Personal')).toBeInTheDocument()
@@ -145,6 +147,20 @@ test('the settings dialog groups sections in a navigation and shows the chosen g
   expect(router.state.location.pathname).toBe('/onboarding')
 })
 
+test('the sidebar is one Tab stop: the arrow keys move between its entries', async () => {
+  mount('/?settings=account/preferences')
+  const nav = await screen.findByRole('navigation', { name: 'Settings' })
+  const entries = within(nav).getAllByRole('button')
+  const general = within(nav).getByRole('button', { name: 'General' })
+  expect(entries.filter((b) => b.tabIndex === 0)).toEqual([general])
+
+  general.focus()
+  await userEvent.keyboard('{ArrowDown}')
+  expect(document.activeElement).toBe(entries[entries.indexOf(general) + 1])
+  await userEvent.keyboard('{Home}')
+  expect(document.activeElement).toBe(entries[0])
+})
+
 test('searching shows the sections of every group whose text holds the words', async () => {
   mount('/?settings=account/account')
   const search = await screen.findByRole('searchbox', { name: 'Search settings' })
@@ -156,9 +172,14 @@ test('searching shows the sections of every group whose text holds the words', a
   await waitFor(() =>
     expect(screen.getByRole('heading', { name: 'Profile', hidden: true })).not.toBeVisible(),
   )
+  // Only the matching row of the section shows (the others are marked, which hides them), under
+  // where it lives.
+  expect(screen.getByText('General', { selector: 'p' })).toBeVisible()
+  const clock = screen.getByText('Clock', { selector: 'label' }).closest('[data-settings-row]')
+  expect(clock).toHaveAttribute('data-search-miss')
+  // While searching, no entry of the sidebar is the one on screen.
   const nav = screen.getByRole('navigation', { name: 'Settings' })
-  expect(within(nav).getByRole('button', { name: 'Preferences' })).toBeInTheDocument()
-  expect(within(nav).queryByRole('button', { name: 'Account' })).not.toBeInTheDocument()
+  expect(within(nav).queryByRole('button', { current: 'page' })).not.toBeInTheDocument()
 
   await userEvent.type(search, ' zzqq')
   expect(await screen.findByText('No matching settings')).toBeInTheDocument()
@@ -258,7 +279,7 @@ test('an old link to a merged group opens the group that took it in', async () =
 test('old links to the single AI page open the AI page that now holds the section', async () => {
   mount('/?settings=account/ai')
   const nav = await screen.findByRole('navigation', { name: 'Settings' })
-  expect(within(nav).getByRole('button', { name: 'Providers' })).toHaveAttribute(
+  expect(within(nav).getByRole('button', { name: 'Models' })).toHaveAttribute(
     'aria-current',
     'page',
   )
@@ -277,16 +298,15 @@ test('an old AI link with a section lands on the page holding it', async () => {
   expect(screen.queryByRole('heading', { name: 'AI providers' })).not.toBeInTheDocument()
 })
 
-test('a link inside the dialog to other settings does not make Close step back to it', async () => {
+test('moving to other settings inside the dialog does not make Close step back to them', async () => {
   const router = mount('/')
   await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding'))
   router.history.push('/onboarding?settings=account/ai-models', { settingsOpened: true })
   const dialog = await screen.findByRole('dialog')
 
-  await userEvent.click(await within(dialog).findByRole('button', { name: 'Add provider' }))
-  await waitFor(() =>
-    expect(router.state.location.search).toEqual({ settings: 'account/ai-providers' }),
-  )
+  const nav = await within(dialog).findByRole('navigation', { name: 'Settings' })
+  await userEvent.click(within(nav).getByRole('button', { name: 'Sem' }))
+  await waitFor(() => expect(router.state.location.search).toEqual({ settings: 'account/ai-sem' }))
   await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
 
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

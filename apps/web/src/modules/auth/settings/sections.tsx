@@ -1,7 +1,3 @@
-import { useState } from 'react'
-import { ActionRow } from '@/app/settings'
-import { m } from '@/paraglide/messages'
-import { SignOutDialog } from '../components/SignOutDialog'
 import { useUser } from '../useAuth'
 import { PasskeysSection } from './PasskeysSection'
 import { ProfileSection } from './ProfileSection'
@@ -12,17 +8,7 @@ import { SignInMethodsSection } from './SignInMethodsSection'
 // description come from the manifest).
 
 export function ProfileSettings() {
-  const [signingOut, setSigningOut] = useState(false)
-  return (
-    <>
-      <ProfileSection user={useUser()}>
-        <ActionRow destructive onClick={() => setSigningOut(true)}>
-          {m.auth_account_signout()}
-        </ActionRow>
-      </ProfileSection>
-      <SignOutDialog open={signingOut} onOpenChange={setSigningOut} />
-    </>
-  )
+  return <ProfileSection user={useUser()} />
 }
 
 export function SignInMethodsSettings() {

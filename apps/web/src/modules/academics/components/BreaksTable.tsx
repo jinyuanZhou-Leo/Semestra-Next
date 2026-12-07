@@ -1,11 +1,11 @@
 import type { BreakIn } from '@semestra/api-client'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
-import { Plus, Trash2 } from 'lucide-react'
+import { CalendarOff, Plus, Trash2 } from 'lucide-react'
 import { createContext, type ReactNode, use, useState } from 'react'
 import { SettingsBlock, SettingsTable, settingsTableFeatures } from '@/app/settings'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
-import { Empty, EmptyHeader, EmptyTitle } from '@/ui/empty'
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Input } from '@/ui/input'
 import { DateRangeField } from './DateRangeField'
 
@@ -162,6 +162,9 @@ export function BreaksTable({
       ) : (
         <Empty className="rounded-2xl border border-solid border-border p-6">
           <EmptyHeader>
+            <EmptyMedia>
+              <CalendarOff aria-hidden />
+            </EmptyMedia>
             <EmptyTitle>{m.academics_breaks_empty()}</EmptyTitle>
           </EmptyHeader>
         </Empty>

@@ -177,22 +177,14 @@ export default defineModule({
           scheduleEventTypeListOptions({ path: { program_id: scope?.programId ?? '' } }),
         ),
     },
-    ...(['program', 'term'] as const).map((level) => ({
-      id: 'calendar',
-      level,
-      group: 'calendar' as const,
-      title: m.schedule_settings_calendar,
-      icon: Settings2,
-      order: 40,
-      namespace: 'calendar',
-    })),
     {
       id: 'calendar',
       level: 'account',
-      group: 'calendar',
+      // How calendars look is a personal preference, the same in every Program.
+      group: 'preferences',
       title: m.schedule_settings_calendar,
       icon: Settings2,
-      order: 30,
+      order: 40,
       namespace: 'calendar',
       fields: {
         order: [

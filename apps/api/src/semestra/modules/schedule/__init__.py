@@ -17,9 +17,7 @@ from semestra.modules.schedule.settings import CalendarSettings
 from semestra.modules.settings import register_settings
 
 register_term_usage("schedule", cleanup.TERM_USAGE_KINDS, cleanup.term_usage)
-register_settings(
-    namespace="calendar", schema=CalendarSettings, levels=("account", "program", "term")
-)
+register_settings(namespace="calendar", schema=CalendarSettings, levels=("account",))
 
 
 def register(app: FastAPI) -> None:

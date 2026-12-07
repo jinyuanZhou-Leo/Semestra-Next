@@ -43,7 +43,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from '@/ui/dropdown-menu'
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Field, FieldDescription, FieldError, FieldLabel, FieldSet } from '@/ui/field'
 import { Input } from '@/ui/input'
 import {
@@ -188,13 +188,12 @@ export function MemorySection() {
     <AsyncBoundary query={memories}>
       {(list) =>
         list.items.length === 0 ? (
-          <Empty>
+          <Empty className="rounded-2xl border border-solid border-border p-6">
             <EmptyHeader>
-              <EmptyMedia variant="icon">
+              <EmptyMedia>
                 <Bookmark aria-hidden />
               </EmptyMedia>
               <EmptyTitle>{m.assistant_memory_empty()}</EmptyTitle>
-              <EmptyDescription>{m.assistant_memory_empty_description()}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (

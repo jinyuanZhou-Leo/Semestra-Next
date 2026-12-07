@@ -37,6 +37,14 @@ import { type DialogTargetProps, useDialogTarget } from '@/lib/dialog-target'
 import { errorMessage, toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/ui/select'
 import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import {
@@ -124,6 +132,12 @@ function EditProviderDialog({
   )
 }
 
+/** The cache lengths Anthropic offers, as the select lists them. */
+const cacheItems = () => [
+  { value: '5m', label: m.ai_provider_prompt_cache_5m() },
+  { value: '1h', label: m.ai_provider_prompt_cache_1h() },
+]
+
 function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: () => void }) {
   const queryClient = useQueryClient()
   const id = useId()
@@ -137,6 +151,7 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
   const concurrencyValid =
     concurrencyValue === null ||
     (Number.isInteger(concurrencyValue) && concurrencyValue >= 1 && concurrencyValue <= 32)
+  const [promptCache, setPromptCache] = useState(provider.prompt_cache)
   const update = useMutation(aiProviderUpdateMutation())
 
   const submit = (e: FormEvent) => {
@@ -149,6 +164,7 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
     if (provider.capabilities_editable) body.capabilities = capabilities
     if (!concurrencyValid) return
     if (concurrencyValue !== provider.max_concurrency) body.max_concurrency = concurrencyValue
+    if (promptCache !== provider.prompt_cache) body.prompt_cache = promptCache
     update.mutate(
       { path: { id: provider.id }, body },
       {
@@ -202,7 +218,9 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
           {provider.capabilities_editable ? (
             <CapabilityChecks value={capabilities} onChange={setCapabilities} />
           ) : null}
-          <Collapsible defaultOpen={provider.max_concurrency !== null}>
+          <Collapsible
+            defaultOpen={provider.max_concurrency !== null || provider.prompt_cache !== '5m'}
+          >
             <CollapsibleTrigger
               render={
                 <Button
@@ -222,6 +240,38 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
             <CollapsibleContent className={COLLAPSE}>
               {/* The left rule ties the fields to the trigger; padding keeps focus rings visible. */}
               <FieldGroup className="mt-3 ml-1.5 w-auto border-l-2 py-1 pr-1 pl-4">
+                {provider.kind === 'anthropic' ? (
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-cache`}>{m.ai_provider_prompt_cache()}</FieldLabel>
+                    <Select
+                      value={promptCache}
+                      items={cacheItems()}
+                      onValueChange={(next) => {
+                        if (next === '5m' || next === '1h') setPromptCache(next)
+                      }}
+                    >
+                      <SelectTrigger
+                        id={`${id}-cache`}
+                        aria-describedby={`${id}-cache-hint`}
+                        className="w-32"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {cacheItems().map((item) => (
+                            <SelectItem key={item.value} value={item.value}>
+                              {item.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <FieldDescription id={`${id}-cache-hint`}>
+                      {m.ai_provider_prompt_cache_hint()}
+                    </FieldDescription>
+                  </Field>
+                ) : null}
                 <Field data-invalid={concurrencyValid ? undefined : true}>
                   <FieldLabel htmlFor={`${id}-concurrency`}>
                     {m.ai_provider_max_concurrency()}

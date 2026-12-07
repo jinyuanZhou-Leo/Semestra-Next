@@ -20,7 +20,7 @@ The default image reads scanned PDF pages and photos on the server with
 them. Reading takes up to 2 GB of RAM on top of the app's 1 GB, one document at a time, about 2
 seconds per page.
 
-Each user picks the model in the **OCR** row of AI settings → Models: a local PaddleOCR model
+Each user picks the model in the **Reading scans** row of Settings → AI → Models: a local PaddleOCR model
 (classic OCR) or a provider's vision model. PaddleOCR reads printed text well but handwriting
 poorly, so it keeps only the lines it is sure of; users with many handwritten notes should pick a
 vision model. The picker shows each local model's download size, speed and accuracy. Local
@@ -32,7 +32,7 @@ it still has it:
 docker compose exec semestra semestra ocr-models --all
 ```
 
-With the smaller image, users choose a provider's model for **OCR** and **Search**. Switch either way by changing
+With the smaller image, users choose a provider's model for **Reading scans** and **Search**. Switch either way by changing
 `SEMESTRA_IMAGE_VARIANT` and running `docker compose up -d`; no data changes.
 
 ## Local embedding
@@ -41,8 +41,8 @@ The default image also turns text into vectors for search on the server, so sema
 files works without an AI provider. It runs [ONNX](https://onnx.ai) models from Hugging Face on
 ONNX Runtime, CPU only. When a user has a provider (or the server has an
 [instance-wide provider](/docs/self-hosting/instance-provider)) with an embedding model, **Auto** keeps using
-that; otherwise it uses the local default. Users can also pick a model in the **Search** row of AI
-settings → Models:
+that; otherwise it uses the local default. Users can also pick a model in the **Search** row of Settings →
+AI → Models:
 
 | Model                   | Notes                                                         |
 | ----------------------- | ------------------------------------------------------------- |
@@ -67,7 +67,7 @@ pick its embedding model instead. Settings are under
 
 ## Free up disk space
 
-Settings → Data → **Local models** shows how much space each downloaded model takes and deletes
+Settings → **Storage and backup → Local models** shows how much space each downloaded model takes and deletes
 the ones nobody needs. Any account can do this; a model someone still uses downloads again when
 it is next needed.
 

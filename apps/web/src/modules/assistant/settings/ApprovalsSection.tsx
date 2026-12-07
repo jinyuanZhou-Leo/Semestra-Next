@@ -2,7 +2,6 @@ import type { AgentToolInfo } from '@semestra/api-client'
 import { agentPreferenceGetOptions, agentToolListOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { createColumnHelper } from '@tanstack/react-table'
-import { Lock } from 'lucide-react'
 import { createContext, use, useState } from 'react'
 import {
   ChoiceControl,
@@ -37,15 +36,6 @@ function withAll(chosen: ReadonlySet<string>, tools: readonly AgentToolInfo[], o
 }
 
 /** A rule that cannot be changed, such as "No approval needed", in place of a control. */
-function Fixed({ children, locked }: { children: string; locked?: boolean }) {
-  return (
-    <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-      {locked ? <Lock aria-hidden className="size-3.5" /> : null}
-      {children}
-    </span>
-  )
-}
-
 type ModuleRow = ToolGroup & { on: number }
 
 type ModuleActions = {
@@ -226,7 +216,7 @@ export function ApprovalsSection() {
                   label={m.assistant_permissions_read()}
                   description={m.assistant_permissions_read_description()}
                 >
-                  <Fixed>{m.assistant_permissions_no_approval()}</Fixed>
+                  {null}
                 </SettingRow>
                 <SettingRow
                   label={m.assistant_permissions_write()}
@@ -250,7 +240,7 @@ export function ApprovalsSection() {
                   label={m.assistant_permissions_destructive()}
                   description={m.assistant_permissions_destructive_description()}
                 >
-                  <Fixed locked>{m.assistant_permissions_mode_ask()}</Fixed>
+                  {null}
                 </SettingRow>
               </SettingsGroup>
               {mode === 'module' ? (

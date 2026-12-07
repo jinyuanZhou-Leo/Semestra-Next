@@ -2,6 +2,9 @@
 
 A provider that had a key comes back disabled until the user enters one again. Usage records
 are not exported; they are deleted with the account.
+
+Migration 0110's step (`_0110`) moves Sem's conversation cache setting (`assistant.prompt_cache`
+in the settings payload) to the Anthropic providers, as the migration does.
 """
 
 from typing import Any
@@ -9,6 +12,7 @@ from typing import Any
 from semestra.core.context import SyncCtx
 from semestra.modules.ai.models import AiModelAssignment, AiProvider, AiUsageEvent
 from semestra.modules.portability import ImportOptions, Table, table_adapter
+from semestra.modules.portability.registry import OlderArchive, register_reshape
 
 SECRET_COLUMNS = ("api_key_encrypted", "key_hint", "last_checked_at", "last_error_code")
 
@@ -48,3 +52,42 @@ ADAPTER = table_adapter(
         Table(AiUsageEvent, "usage_events", exported=False),
     ),
 )
+
+
+def _hour_chosen(settings: dict[str, Any] | None) -> bool:
+    for row in (settings or {}).get("values") or []:
+        if isinstance(row, dict) and row.get("namespace") == "assistant":  # pyright: ignore[reportUnknownMemberType]
+            data = row.get("data")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+            if isinstance(data, dict) and data.get("prompt_cache") == "1h":  # pyright: ignore[reportUnknownMemberType]
+                return True
+    return False
+
+
+def _0110(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    """As migration 0110: the hour, if the backup's Sem settings chose it, goes to each Anthropic
+    provider."""
+    hour = _hour_chosen(archive.payload("settings"))
+    providers = [
+        {**p, "prompt_cache": "1h" if hour and p.get("kind") == "anthropic" else "5m"}
+        if isinstance(p, dict)
+        else p
+        for p in payload.get("providers") or []
+    ]
+    return {**payload, "providers": providers}
+
+
+def _0110_settings(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    """As migration 0110: the setting leaves Sem's settings."""
+    del archive
+    values: list[Any] = []
+    for row in payload.get("values") or []:
+        if isinstance(row, dict) and row.get("namespace") == "assistant":  # pyright: ignore[reportUnknownMemberType]
+            data = row.get("data")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+            if isinstance(data, dict) and "prompt_cache" in data:
+                row = {**row, "data": {k: v for k, v in data.items() if k != "prompt_cache"}}  # pyright: ignore[reportUnknownVariableType]
+        values.append(row)
+    return {**payload, "values": values}
+
+
+register_reshape("0110", "ai", _0110)
+register_reshape("0110", "settings", _0110_settings)

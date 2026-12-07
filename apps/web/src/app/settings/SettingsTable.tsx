@@ -162,6 +162,7 @@ export function SettingsTable<T extends RowData>({
         ) : (
           <TableRow
             key={row.id}
+            data-settings-row
             className={cn('hover:bg-transparent', rowClassName?.(row.original))}
           >
             <Cells row={row} columnClassName={columnClassName} table={table} cellSpan={cellSpan} />
@@ -172,7 +173,7 @@ export function SettingsTable<T extends RowData>({
   )
 
   const frame = (
-    <div className="w-full overflow-hidden rounded-2xl border">
+    <div data-settings-rows className="w-full overflow-hidden rounded-2xl border">
       <Table aria-label={label}>
         <TableHeader>
           {table.getHeaderGroups().map((group) => (
@@ -302,6 +303,7 @@ function SortableRow<T extends RowData>({
   return (
     <TableRow
       ref={setNodeRef}
+      data-settings-row
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
         'hover:bg-transparent',

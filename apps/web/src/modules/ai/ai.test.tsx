@@ -28,6 +28,7 @@ function provider(overrides: Partial<Provider> = {}): Provider {
     capabilities_editable: false,
     enabled: true,
     max_concurrency: null,
+    prompt_cache: '5m',
     last_checked_at: '2026-01-15T12:00:00Z',
     last_error_code: null,
     created_at: '2026-01-15T12:00:00Z',
@@ -206,7 +207,7 @@ test('AiRequired greys out the entry and says beside it what is needed until AI 
   expect(screen.getByRole('button', { name: 'Import from syllabus' })).toBeDisabled()
   // The link opens the providers section of the account settings over the current page.
   await user.click(screen.getByRole('button', { name: 'Connect provider' }))
-  expect(router.state.location.search).toEqual({ settings: 'account/ai-providers' })
+  expect(router.state.location.search).toEqual({ settings: 'account/ai-models' })
   expect(router.state.location.hash).toBe('ai-providers')
 
   world.providers.push(provider())
@@ -227,6 +228,41 @@ test('a link naming a provider opens its edit dialog, then lets go of it', async
   expect(within(dialog).getByRole('heading', { name: 'Edit provider' })).toBeInTheDocument()
   await waitFor(() =>
     expect(router.state.location.search).toEqual({ settings: 'account/ai-providers' }),
+  )
+})
+
+test('only an Anthropic provider has a cache duration, and saves the choice with the form', async () => {
+  world.providers.push(
+    provider(),
+    provider({ id: 'pv2', kind: 'openai', display_name: 'OpenAI', capabilities_editable: false }),
+  )
+  const user = userEvent.setup()
+  renderWithRouter(<ProvidersSection />, undefined, {
+    path: '/',
+    at: '/?settings=account/ai-providers&item=pv2',
+  })
+  let dialog = await screen.findByRole('dialog')
+  expect(within(dialog).queryByText('Cache duration')).not.toBeInTheDocument()
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+  await user.click(await screen.findByRole('button', { name: 'Actions for Anthropic' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+  dialog = await screen.findByRole('dialog')
+  // A rarely changed choice: under Advanced, which stays closed while it is on the default.
+  expect(within(dialog).queryByRole('combobox', { name: 'Cache duration' })).toBeNull()
+  await user.click(within(dialog).getByRole('button', { name: 'Advanced' }))
+  const cache = within(dialog).getByRole('combobox', { name: 'Cache duration' })
+  expect(cache).toHaveTextContent('5 minutes')
+  await user.click(cache)
+  await user.click(await screen.findByRole('option', { name: '1 hour' }))
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(requests.at(-1)).toMatchObject({
+      method: 'PATCH',
+      path: '/ai/providers/pv1',
+      body: { prompt_cache: '1h' },
+    }),
   )
 })
 
@@ -501,7 +537,7 @@ test('PDFs read by an earlier version are not offered again while nothing can re
     ),
   )
   renderWithQuery(<ModelsSection />)
-  await waitFor(() => expect(modelBox('OCR')).toHaveTextContent('Unavailable'))
+  await waitFor(() => expect(modelBox('Reading scans')).toHaveTextContent('Unavailable'))
   expect(screen.queryByRole('button', { name: 'Read again' })).not.toBeInTheDocument()
 })
 
@@ -619,7 +655,7 @@ test('a local OCR model downloads from its row, which then shows the progress', 
   expect(screen.queryByText('Not downloaded')).not.toBeInTheDocument()
 
   // The picker shows each local model's size, speed and accuracy.
-  await user.click(modelBox('OCR'))
+  await user.click(modelBox('Reading scans'))
   const tiny = await screen.findByRole('option', { name: /^PP-OCRv6_tiny/ })
   expect(tiny).toHaveTextContent('6.4 MB')
   expect(tiny).toHaveTextContent('Speed: 3 of 3')
@@ -678,10 +714,10 @@ test('a server that allows it runs a Hugging Face model typed into the search bo
   )
 })
 
-test('with no provider the models page is one empty state that leads to adding one', async () => {
-  renderWithRouter(<ModelsSection />)
-  expect(await screen.findByText('No provider connected yet.')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Add provider' })).toBeInTheDocument()
+test('with no provider the models section is left out: the providers section above leads on', async () => {
+  const { container } = renderWithRouter(<ModelsSection />)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  await waitFor(() => expect(container).toBeEmptyDOMElement())
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
 })
 

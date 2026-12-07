@@ -17,21 +17,21 @@ arm64 机器（如树莓派、Apple Silicon 上的 Docker）请用默认镜像�
 默认镜像在服务器上用 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)（只用 CPU）识别扫描版 PDF 和照片，不会为此调用
 AI 模型。识别时在应用本身约 1 GB 之外再占用最多 2 GB 内存，一次处理一个文档，每页约 2 秒。
 
-每个用户在 AI 设置 → 模型的 **OCR** 一行里选择模型：本机的 PaddleOCR 模型（传统 OCR），或某个服务商的视觉模型。PaddleOCR 读印刷文字效果好，读手写效果有限，只留下把握较大的行；手写笔记多的用户建议选视觉模型。选择器里会显示每个本机模型的
+每个用户在设置 → AI → 模型的**识别扫描件**一行里选择模型：本机的 PaddleOCR 模型（传统 OCR），或某个服务商的视觉模型。PaddleOCR 读印刷文字效果好，读手写效果有限，只留下把握较大的行；手写笔记多的用户建议选视觉模型。选择器里会显示每个本机模型的
 下载大小、速度和准确程度。本机模型在第一次用到时、或用户在该行点**下载**时下载到数据卷，应用里会显示进度。服务器之后不能联网的话，请趁还能联网时先下载：
 
 ```bash
 docker compose exec semestra semestra ocr-models --all
 ```
 
-用小镜像时，用户在 **OCR** 和**搜索**两行里选服务商的模型。改 `SEMESTRA_IMAGE_VARIANT` 再运行 `docker compose up -d`
+用小镜像时，用户在**识别扫描件**和**搜索**两行里选服务商的模型。改 `SEMESTRA_IMAGE_VARIANT` 再运行 `docker compose up -d`
 就能来回切换，数据不受影响。
 
 ## 本机 embedding
 
 默认镜像还会在服务器上计算搜索用的向量，不接 模型服务商也能在文件里做语义搜索。它用 ONNX Runtime 跑 Hugging Face 上的
 [ONNX](https://onnx.ai) 模型，只用 CPU。用户已经有带 embedding 模型的服务商（或服务器配置了
-[全实例模型服务商](/docs/self-hosting/instance-provider)）时，**自动**会继续用它；没有时才用本机的默认模型。用户也可以在 AI 设置 → 模型的
+[全实例模型服务商](/docs/self-hosting/instance-provider)）时，**自动**会继续用它；没有时才用本机的默认模型。用户也可以在设置 → AI → 模型的
 **搜索**一行里选模型：
 
 | 模型                    | 说明                                                          |
@@ -52,7 +52,7 @@ docker compose exec semestra semestra embedding-models --all
 
 ## 释放磁盘空间
 
-设置 → 数据 → **本地模型**显示每个已下载模型占用的空间，可以删掉不需要的模型。任何账户都能删除；仍有人在用的模型下次用到时会重新下载。
+设置 → **存储与备份 → 本地模型**显示每个已下载模型占用的空间，可以删掉不需要的模型。任何账户都能删除；仍有人在用的模型下次用到时会重新下载。
 
 ## 固定版本
 

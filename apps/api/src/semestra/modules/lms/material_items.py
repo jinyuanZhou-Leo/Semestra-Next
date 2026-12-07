@@ -26,7 +26,7 @@ from semestra.modules.lms.materials import enter
 from semestra.modules.lms.models import LmsConnection, LmsCourseLink, LmsMaterial
 from semestra.modules.lms.providers.base import get_provider
 from semestra.modules.lms.schemas.dto import FileMeta
-from semestra.modules.lms.schemas.io import HeldMaterials
+from semestra.modules.lms.schemas.io import HeldMaterials, MaterialsScope
 from semestra.modules.lms.settings import materials as material_settings
 from semestra.modules.lms.settings import materials_of
 from semestra.modules.lms.sync import UPDATED, hold
@@ -334,9 +334,12 @@ def remove_all_unreadable(ctx: SyncCtx, program_id: str) -> None:
     events.publish(ctx, UPDATED, {"program_id": program_id})
 
 
-def _scope_links(ctx: SyncCtx, course_id: str | None) -> list[LmsCourseLink]:
-    if course_id is None:
-        return service.user_links(ctx)
+def _scope_links(ctx: SyncCtx, scope: MaterialsScope) -> list[LmsCourseLink]:
+    """The links where the setting was changed: a Program's, like its settings, or one course's."""
+    if scope.program_id is not None:
+        academics.get_program_row(ctx, scope.program_id)  # owned, or not found
+        return service.program_links(ctx, scope.program_id)
+    course_id = scope.course_id or ""
     academics.get_course_row(ctx, course_id)  # owned, or not found
     link = service.link_row(ctx, course_id)
     if link is None:
@@ -372,11 +375,11 @@ def _left(ctx: SyncCtx, link: LmsCourseLink) -> tuple[list[LmsMaterial], list[Fi
     return mats, [rows[m.item_id] for m in mats if m.item_id]
 
 
-def held(ctx: SyncCtx, course_id: str | None) -> HeldMaterials:
+def held(ctx: SyncCtx, scope: MaterialsScope) -> HeldMaterials:
     """What turning the materials sync off left in the course files (they stay, no longer
     updated), so the user can take it out (`remove_held`)."""
     out = HeldMaterials(courses=0, local=0, online=0)
-    for link in _held_links(_scope_links(ctx, course_id), ctx):
+    for link in _held_links(_scope_links(ctx, scope), ctx):
         _, rows = _left(ctx, link)
         if not rows:
             continue
@@ -387,17 +390,17 @@ def held(ctx: SyncCtx, course_id: str | None) -> HeldMaterials:
     return out
 
 
-def remove_held(ctx: SyncCtx, course_id: str | None) -> HeldMaterials:
+def remove_held(ctx: SyncCtx, scope: MaterialsScope) -> HeldMaterials:
     """Deletes the materials left in the course files after their sync was turned off, local
     copies too, except the ones the user kept for themselves (`_left`). They are not dismissed:
     turning the sync on again brings them back (`absent`), unlike a material the user deleted by
     hand."""
-    scope = _scope_links(ctx, course_id)
-    if not scope:
+    scoped = _scope_links(ctx, scope)
+    if not scoped:
         raise lms_error("lms.sync_nothing_to_resolve")
-    hold(ctx, scope[0])  # the database's write lock: one for every course
+    hold(ctx, scoped[0])  # the database's write lock: one for every course
     # The settings are read under the lock, like a sync stage does (`run`).
-    links = _held_links(scope, ctx)
+    links = _held_links(scoped, ctx)
     if not links:
         raise lms_error("lms.sync_nothing_to_resolve")
     for link in links:
@@ -409,12 +412,12 @@ def remove_held(ctx: SyncCtx, course_id: str | None) -> HeldMaterials:
             enter(mat, "released", ctx.now)
         sources.purge_items(ctx, rows)
         events.publish(ctx, UPDATED, {"program_id": link.program_id})
-    return held(ctx, course_id)
+    return held(ctx, scope)
 
 
 @events.subscribe("settings.values.updated", in_transaction=True)
 def on_store_changing(ctx: SyncCtx, event: Event) -> None:
-    """The way a course keeps its materials changed (its own value, or the account's it
+    """The way a course keeps its materials changed (its own value, or its Program's it
     follows): the choices made for single files there are cleared, so every file follows the
     new setting (owner 2026-11-19: the last change the user made wins). In the settings'
     transaction, before the change is applied after it commits (`on_settings_changed`)."""
@@ -426,8 +429,8 @@ def on_store_changing(ctx: SyncCtx, event: Event) -> None:
         or not isinstance(scope, dict)
     ):
         return
-    if scope.get("type") == "account":
-        every = service.user_links(ctx)
+    if scope.get("type") == "program" and isinstance(program_id := scope.get("id"), str):
+        every = service.program_links(ctx, program_id)
         resolved = settings_service.get_values_many(
             ctx, "lms.materials", "course", [li.course_id for li in every]
         )
@@ -449,17 +452,17 @@ BRINGING = frozenset({"announcement_attachments", "calendar_links"})
 
 @events.subscribe("settings.values.updated")
 def on_settings_changed(ctx: SyncCtx, event: Event) -> None:
-    """The materials settings of the account or a course changed: turned on, the courses sync
+    """The materials settings of a Program or a course changed: turned on, the courses sync
     now and quietly, as at first (what came meanwhile is not told as new); a new way of keeping
     them applies at once (local copies let go, or stored). A course with its own value is left
-    alone by a change to the account's (`material_settings` reads what applies)."""
+    alone by a change to its Program's (`material_settings` reads what applies)."""
     data = event.data
     scope = data.get("scope")
     changed = set(data.get("changed") or [])
     if data.get("namespace") != "lms.materials" or not isinstance(scope, dict):
         return
-    if scope.get("type") == "account":
-        links = service.user_links(ctx)
+    if scope.get("type") == "program" and isinstance(program_id := scope.get("id"), str):
+        links = service.program_links(ctx, program_id)
     elif scope.get("type") == "course" and isinstance(scope_id := scope.get("id"), str):
         link = service.link_row(ctx, scope_id)
         links = [link] if link is not None else []
