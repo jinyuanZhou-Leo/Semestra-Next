@@ -524,12 +524,17 @@ export function PromptEditor({
 
   return (
     <ChipCourses value={courses}>
-      {/* Over the page, along the input box: a message being edited sits in a list that cuts off
-          what overflows it. Focus stays in the input. */}
+      {/* Over the page, along the input box (the input group around it, or the editor's own box
+          in a form): a message being edited sits in a list that cuts off what overflows it. Focus
+          stays in the input. */}
       <Popover.Root open={shown.length > 0}>
         <Popover.Portal>
           <Popover.Positioner
-            anchor={() => editor?.view.dom.closest('[data-slot="input-group"]') ?? null}
+            anchor={() =>
+              editor?.view.dom.closest('[data-slot="input-group"]') ??
+              editor?.view.dom.parentElement ??
+              null
+            }
             side={menuSide}
             sideOffset={8}
             className="isolate z-50"

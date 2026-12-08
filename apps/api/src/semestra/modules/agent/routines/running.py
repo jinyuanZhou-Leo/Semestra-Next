@@ -15,11 +15,12 @@ from typing import Any
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from semestra.core.capability import registry
 from semestra.core.context import Ctx, SyncCtx, run_after_commit, run_as_system
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.core.jobs import JobCtx, enqueue, job_handler
-from semestra.modules.agent import service
+from semestra.modules.agent import service, skills
 from semestra.modules.agent.models import AgentRoutine, AgentRoutineRun, AgentSession
 from semestra.modules.agent.routines import states, views
 from semestra.modules.agent.routines.states import RunStatus
@@ -177,13 +178,12 @@ async def _open(ctx: Ctx, payload: RunPayload) -> str:
         raise AppError("ai.not_configured", 409, purpose="chat")
     session = await ctx.run(_new_session, routine)
     refs = [MessageReference.model_validate(r) for r in routine.references]
-    try:
-        skill_blocks, reference_blocks = await service.chip_blocks(ctx, session.id, refs)
-    except AppError:
-        # A skill picked then is not available now: the text still names it.
-        skill_blocks, reference_blocks = await service.chip_blocks(
-            ctx, session.id, [r for r in refs if r.kind != "skill"]
-        )
+    if any(r.kind == "skill" for r in refs):
+        # A skill picked then that is not available now is left out, the others still come: the
+        # text still names it.
+        usable = {s.name for s in skills.visible_skills(await registry.available(ctx, "agent"))}
+        refs = [r for r in refs if r.kind != "skill" or r.id in usable]
+    skill_blocks, reference_blocks = await service.chip_blocks(ctx, session.id, refs)
     blocks: list[dict[str, Any]] = [
         {
             "type": "routine",

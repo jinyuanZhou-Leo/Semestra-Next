@@ -394,3 +394,47 @@ test('a run on events says what it ran on, and one with nothing new can run agai
   await waitFor(() => expect(navigate.session).toHaveBeenLastCalledWith('s8'))
   expect(calls).toContainEqual({ method: 'POST', path: '/agent/routine-runs/u3:again', body: null })
 })
+
+test('the prompt takes skills with / and courses with @, and the routine keeps them', async () => {
+  const calls = serve([routine()])
+  server.use(
+    http.get(`${API}/agent/skills`, () =>
+      HttpResponse.json({
+        items: [
+          {
+            name: 'use-lms',
+            title: { en: 'Use the LMS', 'zh-CN': '使用 LMS' },
+            command: '/lms',
+            description: 'Read the learning platform',
+            module: 'lms',
+          },
+        ],
+      }),
+    ),
+    http.get(`${API}/programs/p1/file-names`, () => HttpResponse.json({ items: [] })),
+  )
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New routine' })
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Announcements')
+  const prompt = within(dialog).getByRole('textbox', { name: 'Prompt' })
+  await userEvent.type(prompt, 'Check /')
+  // Placed along the input, though the dialog's input has no input group around it.
+  expect(await screen.findByRole('option', { name: /Use the LMS/ })).toBeVisible()
+  await userEvent.click(await screen.findByRole('option', { name: /Use the LMS/ }))
+  await userEvent.type(prompt, 'for @MAT')
+  await userEvent.click(await screen.findByRole('option', { name: /MAT188H1/ }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      method: 'POST',
+      path: '/agent/routines',
+      body: expect.objectContaining({
+        references: [
+          { kind: 'skill', id: 'use-lms', label: 'Use the LMS' },
+          expect.objectContaining({ kind: 'course', label: 'MAT188H1' }),
+        ],
+      }),
+    }),
+  )
+})

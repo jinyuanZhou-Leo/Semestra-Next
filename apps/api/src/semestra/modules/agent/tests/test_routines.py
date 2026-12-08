@@ -142,6 +142,29 @@ async def test_run_now_is_the_users_own_and_keeps_the_schedule(
     assert again["next_run_at"] == routine["next_run_at"]
 
 
+async def test_a_run_has_the_skills_and_courses_its_prompt_picked(
+    agent: Agent, model: FakeModel, run_jobs: RunJobs
+):
+    _, course, _ = await agent.course_with_lab()
+    skill = {"kind": "skill", "id": "record-grades", "label": "Record grades"}
+    # Removed since it was picked: left out, the rest still comes.
+    gone = {"kind": "skill", "id": "gone", "label": "Gone"}
+    ref = {"kind": "course", "id": course["id"], "label": "APS105H1"}
+    text = "/Record grades from the new feedback in @APS105H1, then /Gone"
+    routine = await _routine(agent, prompt=text, references=[skill, gone, ref])
+    model.then(say("Recorded."))
+    await agent.call("POST", f"/agent/routines/{routine['id']}:run")
+    await run_jobs()
+    await agent.app.state.agent.drain()
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    assert run["status"] == "done", run["reason"]
+    prompt = " ".join(str(p) for p in model.prompts(0)[0])
+    assert '`record-grades` ("/Record grades" in the message)' in prompt
+    assert f'["@APS105H1" in the message is the course with id {course["id"]}]' in prompt
+    assert "`gone`" not in prompt
+    assert "grading__assessment__create_many" in model.tools_of(0)
+
+
 async def test_at_the_monthly_ai_limit_runs_are_skipped_and_run_now_refused(
     agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs,
     monkeypatch: pytest.MonkeyPatch,
