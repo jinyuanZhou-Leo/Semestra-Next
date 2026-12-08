@@ -3928,7 +3928,7 @@
   "sticky_color_subject_10": "紫色",
   "sticky_color_subject_11": "粉色",
   "routines_title": "自动任务",
-  "routines_description": "让 Sem 按时或在发生某件事时运行你的指令，结果会通知你。",
+  "routines_description": "让 Sem 按时或在发生某件事时运行你的指令，有需要时通知你。",
   "routines_new": "新建",
   "routines_new_title": "新建自动任务",
   "routines_command_open": "打开自动任务",

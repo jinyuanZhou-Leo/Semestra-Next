@@ -1918,7 +1918,7 @@ export const agentRoutineListOptions = (options?: Options<AgentRoutineListData>)
 });
 
 /**
- * Create a routine: a prompt Sem runs on its own at set times or when something happens, in a new conversation; Sem notifies the user of the result unless the prompt says when to.
+ * Create a routine: a prompt Sem runs on its own at set times or when something happens, in a new conversation; Sem notifies the user when the result needs their attention, or as the prompt says.
  *
  * Use when the user wants Sem to do something later, regularly or whenever
  * something happens that needs reading their data and thinking (a morning plan, a weekly review,

@@ -3928,7 +3928,7 @@
   "sticky_color_subject_10": "Purple",
   "sticky_color_subject_11": "Pink",
   "routines_title": "Routines",
-  "routines_description": "Sem runs your prompt at set times or when something happens, and lets you know the result.",
+  "routines_description": "Sem runs your prompt at set times or when something happens, and lets you know when it matters.",
   "routines_new": "New",
   "routines_new_title": "New routine",
   "routines_command_open": "Open routines",

@@ -160,11 +160,11 @@ didn't finish or had nothing new can be run again on the same events.
 
 ### Notifying you
 
-When a run finishes, Sem sends you its result in a sentence or two as a notification titled with
-the routine's name, which opens the run's conversation. If you don't want one every time, your
-prompt can say when to notify you and what to say, such as "only notify me about assignments I
-haven't handed in, with their due time"; Sem follows it, and other results wait in the
-conversation list. The presets all include this. A run with nothing new, or one you start with **Run now**, doesn't notify you.
+When a run finishes, Sem decides whether its result is worth a notification: only when there's
+something you should know or act on soon does it send a short one, which opens the run's conversation. Other results wait in the conversation list.
+To decide yourself, say in the prompt when to notify you and what to say, such as "notify me
+every time" or "only notify me about assignments I haven't handed in, with their due time"; Sem
+follows it. The presets all include this. A run with nothing new, or one you start with **Run now**, doesn't notify you.
 
 When a run doesn't finish, or skips something its permission doesn't allow, Semestra notifies you
 itself; your prompt doesn't need to ask for it. You can turn all of these off under **Routines**

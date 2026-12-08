@@ -158,9 +158,9 @@ async def user_request(
             else:
                 how = (
                     "It runs on its own; your answer stays in the conversation list, unread. "
-                    "When you finish, send the user a notification with the result in a "
-                    "sentence or two (agent.notification.send), unless the message says when to "
-                    "notify: then follow it"
+                    "Send the user a notification (agent.notification.send) when what you found "
+                    "needs their attention soon, and only then; when the message says when to "
+                    "notify, follow it"
                 )
             content.append(
                 f"[This message is the user's routine {json.dumps(block.get('title', ''))} "

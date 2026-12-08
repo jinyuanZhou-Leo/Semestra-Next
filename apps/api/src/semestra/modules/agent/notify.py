@@ -4,9 +4,8 @@ one ("tell me when you're done").
 
 It goes through M18 like every other notification: the user's settings (a routine's under
 "Routines", Sem's own under "Notifications from Sem"), quiet hours (held until they end) and their
-devices. Sem writes only the text: the title is the routine's name, or "Sem", so what a run reads
-(announcements, feedback, files) cannot pass for another sender, and clicking it opens the
-conversation it came from. One routine's notifications replace each other on the device, as its
+devices. Sem writes its title and text; clicking it opens the conversation it came from, and Sem
+cannot point it anywhere else. One routine's notifications replace each other on the device, as its
 failure notice does (`subscribers.on_routine_finished`): the latest says how its last run went."""
 
 from typing import Literal
@@ -23,15 +22,21 @@ from semestra.modules.notifications import service as notifications
 from semestra.modules.notifications import texts
 from semestra.modules.notifications.service import Message
 
+TITLE_CHARS = 60
 BODY_CHARS = 200
 
 
 class NotifyInput(BaseModel):
+    title: str = Field(
+        min_length=1,
+        max_length=TITLE_CHARS,
+        description="A few words saying what it is about, in the user's language",
+    )
     text: str = Field(
         min_length=1,
         max_length=BODY_CHARS,
         description="One or two plain sentences in the user's language: what they need to know "
-        "or do. The title is set for you (the routine's name, or Sem)",
+        "or do",
     )
 
 
@@ -80,7 +85,7 @@ def _send(ctx: SyncCtx, session_id: str, inp: NotifyInput) -> Notified:
     message = Message(
         kind=kind,
         params={
-            "title": routine.title if routine else "",
+            "title": texts.plain(inp.title, TITLE_CHARS),
             "body": texts.plain(inp.text, BODY_CHARS),
         },
         url=where,
@@ -90,6 +95,4 @@ def _send(ctx: SyncCtx, session_id: str, inp: NotifyInput) -> Notified:
     status = notifications.outlook(ctx, message)
     if status in ("sending", "held"):
         notifications.notify_after_commit(ctx, message, user_id=ctx.user_id)
-    locale = ctx.user.locale if ctx.user and ctx.user.locale else ctx.locale
-    title, _ = texts.render(kind, locale, **message.params)
-    return Notified(title=title, status=status)
+    return Notified(title=message.params["title"], status=status)

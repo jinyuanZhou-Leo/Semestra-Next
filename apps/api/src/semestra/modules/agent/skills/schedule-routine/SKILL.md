@@ -16,10 +16,10 @@ metadata:
 
 # Scheduling a routine
 
-A routine is a prompt Sem runs on its own, each time in a new conversation. Each run sends the
-user a notification with its result, unless the prompt says when to notify (only when something
-is missing, only on exam days, …): when the user wants fewer notifications, or a particular kind,
-write that into the prompt. It runs either at set times (`schedule`) or when something happens in the
+A routine is a prompt Sem runs on its own, each time in a new conversation. A run notifies the
+user only when its result needs their attention soon, as Sem judges it, unless the prompt says
+when to notify (every time, only when something is missing, only on exam days, …): when the
+user says when they want to hear from it, write that into the prompt. It runs either at set times (`schedule`) or when something happens in the
 Program's courses (`event`), never both. It costs AI usage on every run, so only suggest one when the work
 needs Sem to read data and think. A plain "remind me to…" is a to-do with a due time
 (the `manage-tasks` skill), not a routine.

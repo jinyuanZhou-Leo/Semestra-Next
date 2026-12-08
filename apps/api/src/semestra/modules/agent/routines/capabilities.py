@@ -68,8 +68,8 @@ def routine_get(ctx: SyncCtx, inp: RoutineRef) -> RoutineOut:
 @capability(
     name="agent.routine.create",
     summary="Create a routine: a prompt Sem runs on its own at set times or when something "
-    "happens, in a new conversation; Sem notifies the user of the result unless the prompt says "
-    "when to.",
+    "happens, in a new conversation; Sem notifies the user when the result needs their attention, "
+    "or as the prompt says.",
     description=f"""Use when the user wants Sem to do something later, regularly or whenever
 something happens that needs reading their data and thinking (a morning plan, a weekly review,
 explaining each new grade, checking what new announcements change). Not for a plain reminder:
