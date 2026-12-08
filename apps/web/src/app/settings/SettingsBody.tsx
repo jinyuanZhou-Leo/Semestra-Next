@@ -258,7 +258,7 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
         </Sidebar>
         <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
           {/* Lined up with the column of sections below, clear of the close button. */}
-          <header className="flex h-14 shrink-0 items-center overflow-hidden px-4 [scrollbar-gutter:stable] md:px-6">
+          <header className="flex h-14 shrink-0 items-center px-4 md:px-6">
             <div className="mx-auto flex w-full max-w-3xl min-w-0 items-center gap-3 pr-10">
               <Breadcrumb className="min-w-0 max-md:hidden">
                 <BreadcrumbList className="flex-nowrap">
@@ -318,69 +318,71 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
             </div>
           </header>
           {/* Keyed by scope and group: a new one opens at its top and its forms start fresh. */}
-          <div
+          <ScrollArea
             key={searchWanted ? `${searchKey}:?` : (kept?.key ?? '')}
-            className="scroll-fade flex flex-1 flex-col overflow-y-auto px-4 pb-8 [scrollbar-gutter:stable] md:px-6"
+            className="scroll-area-fade min-h-0 flex-1"
           >
-            {searchLoading ? (
-              <Empty>
-                <Spinner />
-              </Empty>
-            ) : searching ? (
-              <>
-                {matched?.size === 0 ? (
-                  <Empty>
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <SearchX />
-                      </EmptyMedia>
-                      <EmptyTitle>{m.settings_search_empty_title()}</EmptyTitle>
-                      <EmptyDescription>{m.settings_search_empty_description()}</EmptyDescription>
-                    </EmptyHeader>
-                    <EmptyContent>
-                      <Button variant="outline" onClick={() => setQuery('')}>
-                        {m.settings_search_clear()}
-                      </Button>
-                    </EmptyContent>
-                  </Empty>
-                ) : null}
-                <div ref={searchRef} className="mx-auto w-full max-w-3xl space-y-10">
-                  {listed.flatMap((l) =>
-                    groups[l].map((group) => (
-                      <div
-                        key={`${l}:${group.id}`}
-                        hidden={!group.sections.some((s) => isHit(l, s))}
-                        className="space-y-6"
-                      >
-                        <p className="text-xs font-medium text-muted-foreground">
-                          {placeOf(l, group.id, path).join(' · ')}
-                        </p>
-                        {group.sections.map((section) => (
-                          <SectionFrame
-                            key={section.id}
-                            section={section}
-                            scope={scopes[l]}
-                            searchKey={`${l}:${section.id}`}
-                            hidden={!isHit(l, section)}
-                          />
-                        ))}
-                      </div>
-                    )),
-                  )}
+            <div className="flex min-h-full flex-col px-4 pb-8 md:px-6">
+              {searchLoading ? (
+                <Empty>
+                  <Spinner />
+                </Empty>
+              ) : searching ? (
+                <>
+                  {matched?.size === 0 ? (
+                    <Empty>
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon">
+                          <SearchX />
+                        </EmptyMedia>
+                        <EmptyTitle>{m.settings_search_empty_title()}</EmptyTitle>
+                        <EmptyDescription>{m.settings_search_empty_description()}</EmptyDescription>
+                      </EmptyHeader>
+                      <EmptyContent>
+                        <Button variant="outline" onClick={() => setQuery('')}>
+                          {m.settings_search_clear()}
+                        </Button>
+                      </EmptyContent>
+                    </Empty>
+                  ) : null}
+                  <div ref={searchRef} className="mx-auto w-full max-w-3xl space-y-10">
+                    {listed.flatMap((l) =>
+                      groups[l].map((group) => (
+                        <div
+                          key={`${l}:${group.id}`}
+                          hidden={!group.sections.some((s) => isHit(l, s))}
+                          className="space-y-6"
+                        >
+                          <p className="text-xs font-medium text-muted-foreground">
+                            {placeOf(l, group.id, path).join(' · ')}
+                          </p>
+                          {group.sections.map((section) => (
+                            <SectionFrame
+                              key={section.id}
+                              section={section}
+                              scope={scopes[l]}
+                              searchKey={`${l}:${section.id}`}
+                              hidden={!isHit(l, section)}
+                            />
+                          ))}
+                        </div>
+                      )),
+                    )}
+                  </div>
+                </>
+              ) : kept ? (
+                <div className="mx-auto w-full max-w-3xl">
+                  <SettingsSections level={kept.level} scope={kept.scope} group={kept.group} />
                 </div>
-              </>
-            ) : kept ? (
-              <div className="mx-auto w-full max-w-3xl">
-                <SettingsSections level={kept.level} scope={kept.scope} group={kept.group} />
-              </div>
-            ) : current || path.pending ? null : (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>{m.settings_empty()}</EmptyTitle>
-                </EmptyHeader>
-              </Empty>
-            )}
-          </div>
+              ) : current || path.pending ? null : (
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyTitle>{m.settings_empty()}</EmptyTitle>
+                  </EmptyHeader>
+                </Empty>
+              )}
+            </div>
+          </ScrollArea>
         </main>
       </SidebarProvider>
     </>
