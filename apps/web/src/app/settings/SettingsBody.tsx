@@ -36,7 +36,7 @@ import { useReadyValue } from './ready'
 import { type PathIds, type SettingsPath, scopeIdAt, useSettingsPath } from './scope-path'
 import { searchWords, useSectionSearch } from './search'
 import { type NavLevels, SettingsNav } from './SettingsNav'
-import { SectionFrame, SettingsSections } from './SettingsSections'
+import { PANE_TITLE_ID, SectionFrame, SettingsSections } from './SettingsSections'
 import { type SettingsTarget, useSettingsDialog } from './use-settings-dialog'
 
 export type Params = { programId?: string; termId?: string; courseId?: string }
@@ -260,7 +260,7 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                     {crumbs.slice(0, -1).join(' · ')}
                   </p>
                 ) : null}
-                <h2 className="truncate font-heading text-lg font-semibold">
+                <h2 id={PANE_TITLE_ID} className="truncate font-heading text-lg font-semibold">
                   {searching ? m.settings_search_results() : crumbs.at(-1)}
                 </h2>
               </div>

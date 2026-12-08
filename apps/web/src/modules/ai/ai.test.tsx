@@ -930,6 +930,7 @@ test('the usage axis is evenly spaced in round steps', () => {
   expect(tokenTicks(45_000)).toEqual([0, 10_000, 20_000, 30_000, 40_000, 50_000])
   expect(tokenTicks(900)).toEqual([0, 200, 400, 600, 800, 1000])
   expect(tokenTicks(3)).toEqual([0, 1, 2, 3])
+  expect(tokenTicks(11)).toEqual([0, 5, 10, 15])
   expect(tokenTicks(0)).toEqual([0])
 })
 

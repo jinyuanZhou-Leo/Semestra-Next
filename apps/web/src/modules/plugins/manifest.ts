@@ -18,6 +18,7 @@ export default defineModule({
     {
       id: 'plugins',
       level: 'account',
+      untitled: true,
       group: 'plugins',
       title: m.plugins_section_title,
       description: m.plugins_section_description,

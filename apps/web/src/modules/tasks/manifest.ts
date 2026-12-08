@@ -114,6 +114,7 @@ export default defineModule({
     {
       id: 'tasks',
       level: 'program',
+      untitled: true,
       group: 'tasks',
       title: m.tasks_name,
       icon: ListChecks,

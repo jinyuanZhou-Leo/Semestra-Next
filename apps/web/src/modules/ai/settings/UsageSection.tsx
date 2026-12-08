@@ -106,7 +106,11 @@ export function tokenTicks(max: number): number[] {
   if (max <= 0) return [0]
   const rough = max / 5
   const power = 10 ** Math.floor(Math.log10(rough))
-  const step = Math.max(1, [1, 2, 2.5, 5, 10].map((f) => f * power).find((s) => s >= rough) ?? 1)
+  // 2.5 only from 25 up: a step of 2.5 tokens would label 2.5 / 7.5.
+  const step = Math.max(
+    1,
+    [1, 2, 2.5, 5, 10].map((f) => f * power).find((s) => s >= rough && Number.isInteger(s)) ?? 1,
+  )
   const top = Math.ceil(max / step) * step
   return Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step)
 }

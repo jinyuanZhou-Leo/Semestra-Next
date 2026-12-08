@@ -66,6 +66,7 @@ export default defineModule({
     {
       id: 'about',
       level: 'account',
+      untitled: true,
       group: 'about',
       title: m.settings_about_title,
       icon: Info,
