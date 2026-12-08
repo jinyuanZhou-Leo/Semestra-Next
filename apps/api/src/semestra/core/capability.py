@@ -132,6 +132,10 @@ class Capability:
     # This write only prepares something the user still reviews before anything takes effect
     # (an import to review): a routine allowed to create drafts may make it (M12 自动任务 · 权限).
     draft: bool = False
+    # False: a write that changes none of the user's data, only Sem's own notes (its memory) or
+    # how it reaches the user (a notification, a routine run's quiet mark). Sem runs it without
+    # a card, a routine may run it whatever its permission, and it is not shown as a change.
+    changes_data: bool = True
     # Where what the call would write disagrees with what the user has (an import's field that
     # differs from the course, an assessment that is already there). An MCP client that can show
     # forms lets the user choose for each one before it runs; `resolve_conflicts` records the
@@ -380,6 +384,7 @@ def capability(
     confirm: bool | tuple[str, ...] = False,
     always_ask: bool = False,
     draft: bool = False,
+    changes_data: bool = True,
     conflicts: Part[Any, list[Conflict]] | None = None,
     resolve_conflicts: Part[Any, dict[str, bool], None] | None = None,
     target: Registry | None = None,
@@ -402,6 +407,8 @@ def capability(
             wrong = [n for n in confirm if n not in fields or not _is_list(fields[n].annotation)]
             if not confirm or wrong:
                 raise TypeError(f"{name}: confirm names list arguments of the input: {wrong}")
+        if not changes_data and effect != "write":
+            raise TypeError(f"{name}: only a write can leave the user's data unchanged")
         (target or registry).register(
             Capability(
                 name=name,
@@ -426,6 +433,7 @@ def capability(
                 confirm=confirm,
                 always_ask=always_ask,
                 draft=draft,
+                changes_data=changes_data,
                 conflicts=conflicts,
                 resolve_conflicts=resolve_conflicts,
             )

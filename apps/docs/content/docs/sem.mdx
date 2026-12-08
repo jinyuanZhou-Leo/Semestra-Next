@@ -118,8 +118,8 @@ run:
   choose it.
 
 A routine's page shows its permission, and one with full access is marked in red in the list.
-Whatever the permission doesn't allow isn't done, and the run lists it. Setting up or changing a
-routine always needs you, whatever the permission.
+Whatever the permission doesn't allow isn't done, and the run lists it. Whatever the permission, a
+routine can send you notifications; setting up or changing a routine always needs you.
 
 **Presets** below the list are ready-made routines, such as a daily plan, a weekly review or date
 changes in announcements. Select one to open it filled in, change anything you like, and create
@@ -145,8 +145,7 @@ or an import saved for you, don't start it. A run about new files waits until Se
 them, so Sem can see what's inside. **Due soon** also counts a to-do added or moved into that
 time after you turned the routine on.
 
-When a run finishes and Semestra isn't open, you get a notification with a summary of the result
-(you can turn this off in [Notifications](/docs/notifications)). Each routine's page lists its runs,
+Each routine's page lists its runs,
 and **Run now** tries a routine on a schedule right away. A run on an event that was skipped,
 didn't finish or had nothing new can be run again on the same events.
 
@@ -158,6 +157,21 @@ didn't finish or had nothing new can be run again on the same events.
 - When the month's AI usage reaches your [monthly limit](/docs/ai#monthly-limit), routines don't run,
   on their own or with **Run now** or **Run again**, until next month or until you raise the limit.
 - Routines restored from a backup start turned off; turn them on once you've checked them.
+
+### Notifying you
+
+Sem decides whether a run's result is worth a notification: only when there's something you should
+know or act on soon does it send a short one, which opens the run's conversation. Everything else
+waits in the conversation list for the next time you open Semestra. Your prompt can say when to
+notify you and what to say, such as "only notify me about assignments I haven't handed in, with
+the assignment as the title"; the presets all include this.
+
+When a run doesn't finish, or skips something its permission doesn't allow, Semestra notifies you
+itself; your prompt doesn't need to ask for it. You can turn all of these off under **Routines**
+in [Notifications](/docs/notifications).
+
+You can also ask Sem for a notification in an ordinary conversation, such as "let me know when
+you're done".
 
 ## Long conversations
 
