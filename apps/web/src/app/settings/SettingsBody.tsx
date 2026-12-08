@@ -6,13 +6,6 @@ import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { whenIdle } from '@/lib/when-settled'
 import { courseLabel } from '@/modules/academics/color'
 import { m } from '@/paraglide/messages'
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from '@/ui/breadcrumb'
 import { Button } from '@/ui/button'
 import { DialogDescription, DialogTitle } from '@/ui/dialog'
 import {
@@ -25,6 +18,7 @@ import {
 } from '@/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/ui/native-select'
+import { ScrollArea } from '@/ui/scroll-area'
 import { Sidebar, SidebarContent, SidebarHeader, SidebarProvider } from '@/ui/sidebar'
 import { Spinner } from '@/ui/spinner'
 import { type Scope, type SettingsGroup, type SettingsLevel, preload } from '../extensions'
@@ -42,7 +36,7 @@ import { useReadyValue } from './ready'
 import { type PathIds, type SettingsPath, scopeIdAt, useSettingsPath } from './scope-path'
 import { searchWords, useSectionSearch } from './search'
 import { type NavLevels, SettingsNav } from './SettingsNav'
-import { SectionFrame, SettingsSections } from './SettingsSections'
+import { PANE_TITLE_ID, SectionFrame, SettingsSections } from './SettingsSections'
 import { type SettingsTarget, useSettingsDialog } from './use-settings-dialog'
 
 export type Params = { programId?: string; termId?: string; courseId?: string }
@@ -242,136 +236,135 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
               </InputGroupAddon>
             </InputGroup>
           </SidebarHeader>
-          <SidebarContent>
-            <SettingsNav
-              path={path}
-              groups={groups}
-              active={searching || !current ? undefined : { level, group: current.id }}
-              onOpen={openGroup}
-              onPrepare={prepare}
-            />
+          {/* The list is taller than the dialog: a scroll bar and fading edges show there is more. */}
+          <SidebarContent className="overflow-hidden">
+            <ScrollArea className="scroll-area-fade min-h-0 flex-1">
+              <SettingsNav
+                path={path}
+                groups={groups}
+                active={searching || !current ? undefined : { level, group: current.id }}
+                onOpen={openGroup}
+                onPrepare={prepare}
+              />
+            </ScrollArea>
           </SidebarContent>
         </Sidebar>
         <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-          <header className="flex h-14 shrink-0 items-center gap-3 pr-14 pl-4 md:pl-6">
-            <Breadcrumb className="min-w-0 max-md:hidden">
-              <BreadcrumbList className="flex-nowrap">
-                {searching ? (
-                  <BreadcrumbItem>
-                    <BreadcrumbPage>{m.settings_search_results()}</BreadcrumbPage>
-                  </BreadcrumbItem>
-                ) : (
-                  crumbs.map((crumb, index) => (
-                    <BreadcrumbItem key={index} className="min-w-0">
-                      {index > 0 ? <BreadcrumbSeparator /> : null}
-                      {index === crumbs.length - 1 ? (
-                        <BreadcrumbPage className="truncate">{crumb}</BreadcrumbPage>
-                      ) : (
-                        <span className="truncate">{crumb}</span>
-                      )}
-                    </BreadcrumbItem>
-                  ))
-                )}
-              </BreadcrumbList>
-            </Breadcrumb>
-            {/* Without the sidebar column, one select lists every group of every level. */}
-            {current ? (
-              <NativeSelect
-                aria-label={m.settings_title()}
-                className="md:hidden"
-                value={`${level}:${current.id}`}
-                onChange={(event) => {
-                  const [l, g] = event.target.value.split(':') as [SettingsLevel, SettingsGroup]
-                  openGroup(l, g, ids)
-                }}
-              >
-                {listed.flatMap((l) =>
-                  clusterNavigation(groups[l], l).map((run) => (
-                    <NativeSelectOptGroup
-                      key={`${l}:${run.cluster ?? ''}`}
-                      label={
-                        run.cluster
-                          ? CLUSTER_TITLES[run.cluster]()
-                          : l === 'term'
-                            ? m.settings_path_term()
-                            : (scopeName(l, path) ?? '')
-                      }
-                    >
-                      {run.groups.map((group) => (
-                        <NativeSelectOption key={group.id} value={`${l}:${group.id}`}>
-                          {l === 'term' ? path.term?.name : groupTitle(group.id, l)}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelectOptGroup>
-                  )),
-                )}
-              </NativeSelect>
-            ) : null}
-          </header>
-          {/* Keyed by scope and group: a new one opens at its top and its forms start fresh. */}
-          <div
-            key={searchWanted ? `${searchKey}:?` : (kept?.key ?? '')}
-            className="flex flex-1 flex-col overflow-y-auto px-4 pb-8 md:px-6"
-          >
-            {searchLoading ? (
-              <Empty>
-                <Spinner />
-              </Empty>
-            ) : searching ? (
-              <>
-                {matched?.size === 0 ? (
-                  <Empty>
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <SearchX />
-                      </EmptyMedia>
-                      <EmptyTitle>{m.settings_search_empty_title()}</EmptyTitle>
-                      <EmptyDescription>{m.settings_search_empty_description()}</EmptyDescription>
-                    </EmptyHeader>
-                    <EmptyContent>
-                      <Button variant="outline" onClick={() => setQuery('')}>
-                        {m.settings_search_clear()}
-                      </Button>
-                    </EmptyContent>
-                  </Empty>
+          {/* Lined up with the column of sections below, clear of the close button. */}
+          <header className="flex h-16 shrink-0 items-center px-4 md:px-6">
+            <div className="mx-auto flex w-full max-w-3xl min-w-0 items-center gap-3 pr-10">
+              {/* The group as the pane's title, where it lives above it (like System Settings). */}
+              <div className="min-w-0 max-md:hidden">
+                {!searching && crumbs.length > 1 ? (
+                  <p className="truncate text-xs text-muted-foreground">
+                    {crumbs.slice(0, -1).join(' · ')}
+                  </p>
                 ) : null}
-                <div ref={searchRef} className="mx-auto w-full max-w-3xl space-y-10">
+                <h2 id={PANE_TITLE_ID} className="truncate font-heading text-lg font-semibold">
+                  {searching ? m.settings_search_results() : crumbs.at(-1)}
+                </h2>
+              </div>
+              {/* Without the sidebar column, one select lists every group of every level. */}
+              {current ? (
+                <NativeSelect
+                  aria-label={m.settings_title()}
+                  className="md:hidden"
+                  value={`${level}:${current.id}`}
+                  onChange={(event) => {
+                    const [l, g] = event.target.value.split(':') as [SettingsLevel, SettingsGroup]
+                    openGroup(l, g, ids)
+                  }}
+                >
                   {listed.flatMap((l) =>
-                    groups[l].map((group) => (
-                      <div
-                        key={`${l}:${group.id}`}
-                        hidden={!group.sections.some((s) => isHit(l, s))}
-                        className="space-y-6"
+                    clusterNavigation(groups[l], l).map((run) => (
+                      <NativeSelectOptGroup
+                        key={`${l}:${run.cluster ?? ''}`}
+                        label={
+                          run.cluster
+                            ? CLUSTER_TITLES[run.cluster]()
+                            : l === 'term'
+                              ? m.settings_path_term()
+                              : (scopeName(l, path) ?? '')
+                        }
                       >
-                        <p className="text-xs font-medium text-muted-foreground">
-                          {placeOf(l, group.id, path).join(' · ')}
-                        </p>
-                        {group.sections.map((section) => (
-                          <SectionFrame
-                            key={section.id}
-                            section={section}
-                            scope={scopes[l]}
-                            searchKey={`${l}:${section.id}`}
-                            hidden={!isHit(l, section)}
-                          />
+                        {run.groups.map((group) => (
+                          <NativeSelectOption key={group.id} value={`${l}:${group.id}`}>
+                            {l === 'term' ? path.term?.name : groupTitle(group.id, l)}
+                          </NativeSelectOption>
                         ))}
-                      </div>
+                      </NativeSelectOptGroup>
                     )),
                   )}
+                </NativeSelect>
+              ) : null}
+            </div>
+          </header>
+          {/* Keyed by scope and group: a new one opens at its top and its forms start fresh. */}
+          <ScrollArea
+            key={searchWanted ? `${searchKey}:?` : (kept?.key ?? '')}
+            className="scroll-area-fade min-h-0 flex-1"
+          >
+            <div className="flex min-h-full flex-col px-4 pb-8 md:px-6">
+              {searchLoading ? (
+                <Empty>
+                  <Spinner />
+                </Empty>
+              ) : searching ? (
+                <>
+                  {matched?.size === 0 ? (
+                    <Empty>
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon">
+                          <SearchX />
+                        </EmptyMedia>
+                        <EmptyTitle>{m.settings_search_empty_title()}</EmptyTitle>
+                        <EmptyDescription>{m.settings_search_empty_description()}</EmptyDescription>
+                      </EmptyHeader>
+                      <EmptyContent>
+                        <Button variant="outline" onClick={() => setQuery('')}>
+                          {m.settings_search_clear()}
+                        </Button>
+                      </EmptyContent>
+                    </Empty>
+                  ) : null}
+                  <div ref={searchRef} className="mx-auto w-full max-w-3xl space-y-10">
+                    {listed.flatMap((l) =>
+                      groups[l].map((group) => (
+                        <div
+                          key={`${l}:${group.id}`}
+                          hidden={!group.sections.some((s) => isHit(l, s))}
+                          className="space-y-6"
+                        >
+                          <p className="text-xs font-medium text-muted-foreground">
+                            {placeOf(l, group.id, path).join(' · ')}
+                          </p>
+                          {group.sections.map((section) => (
+                            <SectionFrame
+                              key={section.id}
+                              section={section}
+                              scope={scopes[l]}
+                              searchKey={`${l}:${section.id}`}
+                              hidden={!isHit(l, section)}
+                            />
+                          ))}
+                        </div>
+                      )),
+                    )}
+                  </div>
+                </>
+              ) : kept ? (
+                <div className="mx-auto w-full max-w-3xl">
+                  <SettingsSections level={kept.level} scope={kept.scope} group={kept.group} />
                 </div>
-              </>
-            ) : kept ? (
-              <div className="mx-auto w-full max-w-3xl">
-                <SettingsSections level={kept.level} scope={kept.scope} group={kept.group} />
-              </div>
-            ) : current || path.pending ? null : (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>{m.settings_empty()}</EmptyTitle>
-                </EmptyHeader>
-              </Empty>
-            )}
-          </div>
+              ) : current || path.pending ? null : (
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyTitle>{m.settings_empty()}</EmptyTitle>
+                  </EmptyHeader>
+                </Empty>
+              )}
+            </div>
+          </ScrollArea>
         </main>
       </SidebarProvider>
     </>

@@ -285,6 +285,11 @@ type SettingsSectionBase = {
   order: number
   /** Irreversible actions of the group (delete…): the title turns red. Give it the highest `order`. */
   danger?: boolean
+  /**
+   * The section is its group's own page (Plugins, About…): the pane's title already names it, so
+   * in its group it shows no heading of its own. Settings search still shows its title.
+   */
+  untitled?: boolean
   /** Marks a plugin's section: shown on its plugin page (M10), not in the settings navigation. */
   pluginId?: string
 }

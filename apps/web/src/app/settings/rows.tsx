@@ -44,7 +44,13 @@ export function SettingsBlock({
 }) {
   return (
     <section aria-label={title} data-settings-block className="space-y-3">
-      <div className="flex items-end justify-between gap-3">
+      {/* A title without a description sits level with the action, not on its bottom edge. */}
+      <div
+        className={cn(
+          'flex justify-between gap-3',
+          description ? 'items-end' : 'min-h-8 items-center',
+        )}
+      >
         <div>
           <h3 className="font-heading text-sm font-medium">{title}</h3>
           {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}

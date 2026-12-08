@@ -50,17 +50,10 @@ export function McpSection() {
           description={m.assistant_mcp_reference_description()}
         >
           <Button
-            variant="outline"
-            size="sm"
+            variant="link"
             nativeButton={false}
-            render={
-              <a
-                href={docsUrl('mcp/tools')}
-                target="_blank"
-                rel="noreferrer noopener"
-                aria-label={m.assistant_mcp_reference_open()}
-              />
-            }
+            // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the children label it
+            render={<a href={docsUrl('mcp/tools')} target="_blank" rel="noreferrer noopener" />}
           >
             {m.assistant_mcp_reference_open()}
             <ExternalLink aria-hidden />

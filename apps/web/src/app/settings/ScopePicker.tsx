@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react'
+import type { ReactElement, RefObject } from 'react'
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
 import {
@@ -26,6 +26,7 @@ export function ScopePicker({
   open,
   onOpenChange,
   trigger,
+  anchor,
   onPick,
 }: {
   label: string
@@ -37,7 +38,9 @@ export function ScopePicker({
   open?: boolean
   onOpenChange?: (open: boolean) => void
   /** The button that opens the list, e.g. a `SidebarMenuAction`. */
-  trigger: ReactElement
+  trigger?: ReactElement
+  /** Without `trigger`: the element the list opens under (a row that opens it itself). */
+  anchor?: RefObject<HTMLElement | null>
   onPick: (id: string) => void
 }) {
   return (
@@ -52,8 +55,8 @@ export function ScopePicker({
       open={open}
       onOpenChange={onOpenChange}
     >
-      <ComboboxTrigger aria-label={label} render={trigger} />
-      <ComboboxContent align="end" className="w-64">
+      {trigger ? <ComboboxTrigger aria-label={label} render={trigger} /> : null}
+      <ComboboxContent align={anchor ? 'start' : 'end'} anchor={anchor} className="w-64">
         <ComboboxInput showTrigger={false} placeholder={search} aria-label={search} />
         <ComboboxEmpty>{empty ?? m.settings_path_no_match()}</ComboboxEmpty>
         <ComboboxList>

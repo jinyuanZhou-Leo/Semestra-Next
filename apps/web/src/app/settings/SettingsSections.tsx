@@ -12,6 +12,9 @@ import { groupOf, isNavigable } from './groups'
 import { NamespaceForm } from './NamespaceForm'
 import { SaveIndicator, type SectionStatus, SectionStatusContext } from './status'
 
+/** The pane's title (the group's name), which names an `untitled` section. */
+export const PANE_TITLE_ID = 'settings-pane-title'
+
 const SlotContext = createContext<HTMLElement | null>(null)
 /**
  * Puts its children at the right end of the section's header, e.g. the "Add" button of the
@@ -28,6 +31,7 @@ export function SectionFrame({
   scope,
   searchKey,
   hidden,
+  titleHidden,
 }: {
   section: SettingsSectionContribution
   scope?: Scope
@@ -35,6 +39,8 @@ export function SectionFrame({
   searchKey?: string
   /** Kept rendered but out of sight (a section that does not match the settings search). */
   hidden?: boolean
+  /** No heading: the pane's title names the section (`untitled`, shown in its group). */
+  titleHidden?: boolean
 }) {
   const [status, setStatus] = useState<SectionStatus>({ status: 'idle' })
   const headingId = `settings-${section.id}-title`
@@ -45,21 +51,23 @@ export function SectionFrame({
       id={section.id}
       data-settings-section={searchKey ?? section.id}
       hidden={hidden}
-      aria-labelledby={headingId}
+      aria-labelledby={titleHidden ? PANE_TITLE_ID : headingId}
       // A custom section that renders nothing (nothing to set on this server) is left out.
       className="scroll-mt-6 space-y-4 has-[>div:empty]:hidden"
     >
       <header className="flex items-start justify-between gap-4">
         <div>
-          <h2
-            id={headingId}
-            className={cn(
-              'font-heading text-base font-medium',
-              section.danger && 'text-destructive',
-            )}
-          >
-            {section.title()}
-          </h2>
+          {titleHidden ? null : (
+            <h2
+              id={headingId}
+              className={cn(
+                'font-heading text-base font-medium',
+                section.danger && 'text-destructive',
+              )}
+            >
+              {section.title()}
+            </h2>
+          )}
           {section.description ? (
             <p className="text-sm text-muted-foreground">{section.description()}</p>
           ) : null}
@@ -110,7 +118,12 @@ export function SettingsSections({
   return (
     <div className="space-y-8">
       {sections.map((section) => (
-        <SectionFrame key={section.id} section={section} scope={scope} />
+        <SectionFrame
+          key={section.id}
+          section={section}
+          scope={scope}
+          titleHidden={group !== undefined && section.untitled === true}
+        />
       ))}
     </div>
   )

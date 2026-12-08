@@ -127,7 +127,9 @@ function StatusCell({ row }: CellProps) {
       ) : (
         <ConnectionStatus connection={connection} />
       )}
-      {connection.last_checked_at ? <TimeAgo value={connection.last_checked_at} /> : null}
+      {connection.last_checked_at ? (
+        <TimeAgo value={connection.last_checked_at} label={m.common_checked_ago} />
+      ) : null}
     </div>
   )
 }

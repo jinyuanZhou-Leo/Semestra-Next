@@ -305,6 +305,7 @@ export default defineModule({
     {
       id: 'course-lms',
       level: 'course',
+      untitled: true,
       group: 'lms',
       title: m.lms_settings_course,
       description: m.lms_settings_course_description,

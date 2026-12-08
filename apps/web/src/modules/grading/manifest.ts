@@ -174,6 +174,7 @@ export default defineModule({
     {
       id: 'course-grading',
       level: 'course',
+      untitled: true,
       group: 'grades',
       title: m.grading_settings_course,
       icon: Percent,

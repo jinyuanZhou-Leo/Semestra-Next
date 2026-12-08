@@ -626,12 +626,10 @@ async function settingsButtons() {
   return { sidebar: buttons.find(inSidebar)!, gear: buttons.find((b) => !inSidebar(b))! }
 }
 
-/** The settings dialog once its breadcrumb names `place` (the scope and group shown). */
+/** The settings dialog once its title names `place` (the scope and group shown). */
 async function settingsAt(place: string | RegExp) {
   const dialog = await screen.findByRole('dialog', { name: 'Settings' })
-  await waitFor(() =>
-    expect(within(dialog).getByRole('navigation', { name: 'breadcrumb' })).toHaveTextContent(place),
-  )
+  await waitFor(() => expect(dialog.querySelector('main > header')).toHaveTextContent(place))
   return dialog
 }
 
@@ -684,10 +682,9 @@ test('a level the page does not have opens on the current term, with the course 
   mount('/p/p1?settings=term/general')
   const dialog = await settingsAt('Winter 2026')
   const section = navSection(dialog, 'Terms & courses')
-  expect(section.getByRole('button', { name: /^Term\s*· Winter 2026$/ })).toHaveAttribute(
-    'aria-current',
-    'page',
-  )
+  expect(section.getByRole('button', { name: /^Term\s*· Winter 2026$/ })).toBeInTheDocument()
+  // The term's settings are the entry under its row.
+  expect(section.getByRole('button', { name: 'General' })).toHaveAttribute('aria-current', 'page')
   expect(section.getByRole('button', { name: /^Course\s*· Choose…$/ })).toBeInTheDocument()
 })
 
@@ -711,7 +708,9 @@ test('the sidebar switches levels and courses in the same dialog, with the scope
   )
   expect(router.state.location.pathname).toBe('/p/p1/c/c1')
 
-  await userEvent.click(navSection(dialog, 'Terms & courses').getByLabelText('Switch course'))
+  await userEvent.click(
+    navSection(dialog, 'Terms & courses').getByRole('button', { name: /^Course\s*·/ }),
+  )
   await userEvent.click(await screen.findByRole('option', { name: /MAT188H1/ }))
   await waitFor(() =>
     expect(router.state.location.search).toEqual({ settings: 'course/general', scope: 'c2' }),
