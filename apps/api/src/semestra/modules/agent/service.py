@@ -121,7 +121,9 @@ async def chip_blocks(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The `skill` and `reference` blocks of what was picked with `/` and `@`, each once.
 
-    A skill brings its workflow and tools; one the user cannot use (now) is refused. A course
+    A skill brings its workflow and tools; one the user cannot use (now) is refused with
+    `agent.skill_unavailable`: what was asked for depends on it, unlike a mention, which only
+    points at something. A course
     file is kept as an attachment of the message (`attachments.snapshot_file`), its id in the
     block. A course, term or file that is not the user's (deleted since, or never theirs) is
     left out: the text still says `@<label>`. `previous` are the blocks of the message being
@@ -148,7 +150,7 @@ async def chip_blocks(
                 continue
             skill = visible.get(ref.id)
             if skill is None:
-                raise not_found("skill", ref.id)
+                raise AppError("agent.skill_unavailable", 404, name=ref.id, label=ref.label)
             skill_blocks.append(
                 {
                     "type": "skill",

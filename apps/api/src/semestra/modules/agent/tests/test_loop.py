@@ -1069,7 +1069,7 @@ async def test_unknown_skill_is_refused(agent: Agent):
     out = await agent.stream(
         f"/agent/sessions/{session['id']}/messages", {"text": "", "references": refs}, status=404
     )
-    assert out[0][1]["error"]["code"] == "common.not_found"
+    assert out[0][1]["error"]["code"] == "agent.skill_unavailable"
 
 
 # --- proposals after the conversation moved on ------------------------------------------------

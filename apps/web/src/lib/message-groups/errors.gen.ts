@@ -36,6 +36,7 @@ export const errorMessages = {
   error_agent_routine_not_allowed: m.error_agent_routine_not_allowed,
   error_agent_routine_on_event: m.error_agent_routine_on_event,
   error_agent_routine_run_not_again: m.error_agent_routine_run_not_again,
+  error_agent_skill_unavailable: m.error_agent_skill_unavailable,
   error_agent_stopped: m.error_agent_stopped,
   error_agent_tool_limit_reached: m.error_agent_tool_limit_reached,
   error_agent_view_unsupported: m.error_agent_view_unsupported,

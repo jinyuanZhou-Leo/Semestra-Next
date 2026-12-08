@@ -679,6 +679,8 @@ function reasonText(code: string | null): string {
       return m.routines_reason_no_model()
     case 'agent.routine_time_limit':
       return m.routines_reason_time_limit()
+    case 'agent.skill_unavailable':
+      return m.routines_reason_skill_unavailable()
     case 'agent.interrupted':
     case null:
       return m.routines_reason_interrupted()

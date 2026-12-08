@@ -2,9 +2,10 @@ import type { EventTrigger, PresetOut, RoutineOut, Schedule } from '@semestra/ap
 import {
   agentRoutineCreateMutation,
   agentRoutineUpdateMutation,
+  agentSkillListOptions,
 } from '@semestra/api-client/react-query'
 import { RoutineCreateInputBodySchema } from '@semestra/api-client/schemas'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Clock2 } from 'lucide-react'
 import { type FormEvent, useId, useRef, useState } from 'react'
 import { toApiError } from '@/app/api'
@@ -218,6 +219,11 @@ function RoutineForm({
   const titleMissing = !draft.title.trim()
   const promptMissing = !prompt.text.trim()
   const promptTooLong = prompt.text.trim().length > PROMPT_MAX
+  // A skill picked earlier that is no longer there: a run would fail on it.
+  const skills = useQuery({ ...agentSkillListOptions(), staleTime: 5 * 60_000 }).data?.items
+  const goneSkills = skills
+    ? prompt.references.filter((r) => r.kind === 'skill' && !skills.some((s) => s.name === r.id))
+    : []
 
   function submit(event?: FormEvent) {
     event?.preventDefault()
@@ -225,7 +231,9 @@ function RoutineForm({
     // Read from the editor: Enter right after a keystroke can come before `prompt` re-renders.
     const value = editor.current?.read() ?? prompt
     const text = value.text.trim()
-    if (titleMissing || !text || text.length > PROMPT_MAX || pending) return
+    if (titleMissing || !text || text.length > PROMPT_MAX || goneSkills.length > 0 || pending) {
+      return
+    }
     const trigger =
       draft.trigger === 'event'
         ? { schedule: null, event: eventOf(draft) }
@@ -286,6 +294,13 @@ function RoutineForm({
           {touched && promptMissing ? <FieldError>{m.common_required()}</FieldError> : null}
           {promptTooLong ? (
             <FieldError>{m.routines_prompt_too_long({ max: PROMPT_MAX })}</FieldError>
+          ) : null}
+          {goneSkills.length > 0 ? (
+            <FieldError>
+              {m.routines_skill_unavailable({
+                skills: goneSkills.map((r) => `/${r.label}`).join(m.routines_list_separator()),
+              })}
+            </FieldError>
           ) : null}
         </Item>
       </SettingsGroup>
