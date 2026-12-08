@@ -4880,7 +4880,7 @@
         "tags": [
           "agent"
         ],
-        "summary": "Create a routine: a prompt Sem runs on its own at set times or when something happens, in a new conversation, notifying the user of the result.",
+        "summary": "Create a routine: a prompt Sem runs on its own at set times or when something happens, in a new conversation; Sem notifies the user of the result unless the prompt says when to.",
         "description": "Use when the user wants Sem to do something later, regularly or whenever\nsomething happens that needs reading their data and thinking (a morning plan, a weekly review,\nexplaining each new grade, checking what new announcements change). Not for a plain reminder:\ncreate a to-do with a due time instead. Give `schedule` (wall-clock in the Program's time zone:\nonce, daily, weekly on chosen days, or monthly on a day) or `event` (only the kinds listed;\nother things cannot start a routine, never imitate them with a frequent schedule). The prompt\nruns without this conversation, so write it to stand on its own; for an event, the run's\nmessage lists what happened. `permission` is what its runs may do without the user there: give\nthe least the prompt needs (`read` to tell, `draft` to prepare imports, more only when the user\nasks for it). For a preset (agent.preset.list) pass its `preset`, title, prompt, trigger and\npermission. At most 10 routines can be on across all Programs.",
         "operationId": "agentRoutineCreate",
         "security": [
