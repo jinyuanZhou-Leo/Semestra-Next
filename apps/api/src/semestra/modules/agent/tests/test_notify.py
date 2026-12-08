@@ -8,6 +8,7 @@ import respx
 from httpx import Response
 
 from semestra.core.events import drain
+from semestra.core.jobs import run_periodic
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, say
 from semestra.modules.notifications.tests.test_notifications import Browser, received
 from semestra.testing import Clock
@@ -22,6 +23,13 @@ def push() -> Iterator[respx.MockRouter]:
     with respx.mock(assert_all_called=False, assert_all_mocked=True) as router:
         router.post(url__startswith="https://fcm.googleapis.com/").mock(Response(201))
         yield router
+
+
+async def _tick(agent: Agent, run_jobs: RunJobs) -> None:
+    await run_periodic(agent.app.state, "agent.routines.tick")
+    await run_jobs()
+    await agent.app.state.agent.drain()
+    await drain(agent.app.state)
 
 
 def _sent(model: FakeModel) -> dict[str, Any]:
@@ -42,10 +50,8 @@ async def test_a_routine_run_tells_the_user_what_it_found_at_any_permission(
               "schedule": {"kind": "daily", "time": "08:00"}, "permission": "read"},
     )  # fmt: skip
     model.then(call(SEND, NOTE), say("Lab 3 moved to Friday."))
-    await agent.call("POST", f"/agent/routines/{routine['id']}:run")
-    await run_jobs()
-    await agent.app.state.agent.drain()
-    await drain(agent.app.state)
+    clock.advance(hours=1)  # its time comes (08:00 in Toronto)
+    await _tick(agent, run_jobs)
 
     [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
     assert (run["status"], run["skipped"]) == ("done", [])  # read only, and still told
@@ -58,11 +64,8 @@ async def test_a_routine_run_tells_the_user_what_it_found_at_any_permission(
     # Its notifications follow the routines setting, not Sem's.
     await agent.call("PATCH", "/me/settings/notifications", json={"values": {"routines": False}})
     model.then(call(SEND, NOTE), say("Lab 3 moved to Friday."))
-    clock.advance(minutes=1)
-    await agent.call("POST", f"/agent/routines/{routine['id']}:run")
-    await run_jobs()
-    await agent.app.state.agent.drain()
-    await drain(agent.app.state)
+    clock.advance(days=1)
+    await _tick(agent, run_jobs)
     assert len(received(push, browser)) == 1
     assert "off" in str(_sent(model))
 
