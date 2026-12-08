@@ -823,6 +823,7 @@ class Cleared(BaseModel):
     "Refused with `agent.memory_off` when the user has turned memory off: tell them it is off. "
     "Returns the saved memory.",
     effect="write",
+    changes_data=False,
     expose=AGENT_ONLY,
     tags=TAGS,
     agent_core=True,
@@ -874,6 +875,7 @@ def _to_remember(ctx: SyncCtx, inp: RememberInput, conversation: str | None) -> 
     description="Runs without a confirmation card. Use when the user asks you to forget or stop "
     "using something you remembered, or a memory turns out wrong.",
     effect="write",
+    changes_data=False,
     expose=AGENT_ONLY,
     tags=TAGS,
     agent_core=True,

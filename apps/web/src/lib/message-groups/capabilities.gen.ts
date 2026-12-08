@@ -33,6 +33,7 @@ export const capabilityMessages = {
   capability_agent_memory_forget_title: m.capability_agent_memory_forget_title,
   capability_agent_memory_get_title: m.capability_agent_memory_get_title,
   capability_agent_memory_remember_title: m.capability_agent_memory_remember_title,
+  capability_agent_notification_send_title: m.capability_agent_notification_send_title,
   capability_agent_preset_list_title: m.capability_agent_preset_list_title,
   capability_agent_routine_create_title: m.capability_agent_routine_create_title,
   capability_agent_routine_delete_title: m.capability_agent_routine_delete_title,

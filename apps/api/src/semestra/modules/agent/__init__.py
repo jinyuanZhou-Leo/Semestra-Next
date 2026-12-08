@@ -18,6 +18,7 @@ from semestra.modules.agent import (  # noqa: F401  (registers on import)
     mcp_changes,
     memory,
     models,
+    notify,
     portability,
 )
 from semestra.modules.agent.routes import router

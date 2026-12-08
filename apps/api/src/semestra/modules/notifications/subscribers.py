@@ -80,14 +80,17 @@ def on_proposals(ctx: SyncCtx, event: Event) -> None:
 
 @events.subscribe("agent.routine.finished")
 def on_routine_finished(ctx: SyncCtx, event: Event) -> None:
-    """A routine ran on its own: its result, held through quiet hours like other news. "Run now"
-    is watched by the user."""
+    """A routine ran on its own and did not finish, or skipped what its permission does not
+    allow: told, held through quiet hours like other news. What a run found is Sem's to tell
+    (`agent.notification.send`). "Run now" is watched by the user."""
     status = event.data.get("status")
     if event.user_id is None or event.data.get("manual") or status not in ("done", "failed"):
         return
+    if status == "done" and not event.data.get("skipped"):
+        return
     session_id, program_id = event.data.get("session_id"), event.data.get("program_id")
     routine_id = event.data.get("routine_id")
-    kind = "routine_done" if status == "done" else "routine_failed"
+    kind = "routine_blocked" if status == "done" else "routine_failed"
     url = f"/p/{program_id}/assistant/{session_id}"
     if session_id is None:
         # It failed before its conversation was opened: the reason is in the routine's runs.
@@ -96,10 +99,7 @@ def on_routine_finished(ctx: SyncCtx, event: Event) -> None:
         kind = "routine_usage_limit"  # said as everywhere (M06 §7.1)
     message = Message(
         kind=kind,
-        params={
-            "title": event.data.get("title", ""),
-            "summary": texts.plain(str(event.data.get("summary") or ""), 120),
-        },
+        params={"title": event.data.get("title", "")},
         url=url,
         tag=f"routine:{routine_id}",
         held=True,

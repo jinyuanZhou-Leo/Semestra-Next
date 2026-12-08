@@ -187,7 +187,7 @@ async def test_tool_catalog_follows_installed_plugins(agent: Agent):
     assert "grading.assessment.update" in names
     # The assistant's own tools are not listed, except its memory (it changes the user's data),
     # the conversation's attachments, the other conversations, routines and their presets, and
-    # marking a routine's run as having nothing new.
+    # marking a routine's run as having nothing new, and sending the user a notification.
     assert {n for n in names if n.startswith("agent.")} == {
         "agent.memory.remember",
         "agent.memory.forget",
@@ -203,6 +203,7 @@ async def test_tool_catalog_follows_installed_plugins(agent: Agent):
         "agent.routine.delete",
         "agent.routine.quiet",
         "agent.preset.list",
+        "agent.notification.send",
     }
     by_name = {t["name"]: t for t in (await agent.call("GET", "/agent/tools"))["items"]}
     assert by_name["agent.routine.create"]["always_ask"] is True

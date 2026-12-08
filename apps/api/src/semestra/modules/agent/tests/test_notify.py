@@ -1,0 +1,87 @@
+"""Sem sends the user a notification (`agent.notification.send`)."""
+
+from collections.abc import Awaitable, Callable, Iterator
+from typing import Any
+
+import pytest
+import respx
+from httpx import Response
+
+from semestra.core.events import drain
+from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, say
+from semestra.modules.notifications.tests.test_notifications import Browser, received
+from semestra.testing import Clock
+
+RunJobs = Callable[[], Awaitable[None]]
+SEND = "agent.notification.send"
+NOTE = {"title": "Lab moved", "body": "**Lab 3** is now due Friday at 5 pm."}
+
+
+@pytest.fixture
+def push() -> Iterator[respx.MockRouter]:
+    with respx.mock(assert_all_called=False, assert_all_mocked=True) as router:
+        router.post(url__startswith="https://fcm.googleapis.com/").mock(Response(201))
+        yield router
+
+
+def _sent(model: FakeModel) -> dict[str, Any]:
+    *_, result = [r for r in model.results() if r.tool_name == SEND.replace(".", "__")]
+    return result.content  # pyright: ignore[reportReturnType]
+
+
+async def test_a_routine_run_tells_the_user_what_it_found_at_any_permission(
+    agent: Agent, model: FakeModel, run_jobs: RunJobs, push: respx.MockRouter, clock: Clock
+):
+    browser = Browser()
+    await agent.call("POST", "/me/notifications/devices", json=browser.subscription())
+    program = await agent.program()
+    routine = await agent.call(
+        "POST",
+        "/agent/routines",
+        json={"program_id": program["id"], "title": "Due check", "prompt": "Check what's due",
+              "schedule": {"kind": "daily", "time": "08:00"}, "permission": "read"},
+    )  # fmt: skip
+    model.then(call(SEND, NOTE), say("Lab 3 moved to Friday."))
+    await agent.call("POST", f"/agent/routines/{routine['id']}:run")
+    await run_jobs()
+    await agent.app.state.agent.drain()
+    await drain(agent.app.state)
+
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    assert (run["status"], run["skipped"]) == ("done", [])  # read only, and still told
+    assert "agent.notification.send" in " ".join(str(p) for p in model.prompts(0))
+    [message] = received(push, browser)
+    assert message["title"] == "Lab moved"
+    assert message["body"] == "Lab 3 is now due Friday at 5 pm."
+    assert message["url"] == f"/p/{program['id']}/assistant/{run['session_id']}"
+
+    # Its notifications follow the routines setting, not Sem's.
+    await agent.call("PATCH", "/me/settings/notifications", json={"values": {"routines": False}})
+    model.then(call(SEND, NOTE), say("Lab 3 moved to Friday."))
+    clock.advance(minutes=1)
+    await agent.call("POST", f"/agent/routines/{routine['id']}:run")
+    await run_jobs()
+    await agent.app.state.agent.drain()
+    await drain(agent.app.state)
+    assert len(received(push, browser)) == 1
+    assert "off" in str(_sent(model))
+
+
+async def test_in_a_conversation_it_sends_without_a_card_and_says_when_it_could_not(
+    agent: Agent, model: FakeModel, push: respx.MockRouter
+):
+    await agent.program()
+    session = await agent.session()
+    model.then(call(SEND, NOTE), say("I couldn't notify you: no device has notifications on."))
+    await agent.send(session["id"], "notify me")
+    assert (await agent.detail(session["id"]))["proposals"] == []
+    assert "no_device" in str(_sent(model))
+
+    browser = Browser()
+    await agent.call("POST", "/me/notifications/devices", json=browser.subscription())
+    model.then(call(SEND, NOTE), say("Sent."))
+    await agent.send(session["id"], "again")
+    await drain(agent.app.state)
+    [message] = received(push, browser)
+    assert message["title"] == "Lab moved"
+    assert "sending" in str(_sent(model))

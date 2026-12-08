@@ -757,7 +757,11 @@ def check_token_call(ctx: SyncCtx, cap: Capability) -> None:
 def _auto_approvable(name: str) -> bool:
     cap = capability(name)
     return (
-        cap is not None and "agent" in cap.expose and cap.effect == "write" and not cap.always_ask
+        cap is not None
+        and "agent" in cap.expose
+        and cap.effect == "write"
+        and cap.changes_data
+        and not cap.always_ask
     )
 
 

@@ -190,8 +190,9 @@ def run_again(ctx: SyncCtx, inp: RunRef) -> RunStarted:
     description="""Only in a routine's run, when what it was asked to look at needs nothing from
 the user (no change, nothing due, nothing new). The user is not notified and the conversation is
 archived; it is still listed in the routine's runs. Do not use it when there is anything the user
-should see or decide; answer briefly as usual after calling it.""",
+should see or decide, or after sending a notification; answer briefly as usual after calling it.""",
     effect="write",
+    changes_data=False,
     expose=("agent",),
     tags=TAGS,
     agent_core=True,

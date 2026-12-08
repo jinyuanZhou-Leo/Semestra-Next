@@ -65,8 +65,8 @@ FIRST: tuple[RunStatus, ...] = ("queued", "running", "skipped", "missed")
 OPEN: tuple[RunStatus, ...] = ("queued", "running")
 # It started: these count towards an event's routine's runs a day.
 STARTED: tuple[RunStatus, ...] = ("running", "done", "quiet", "failed")
-# Ended with something to tell: the user is notified (M18) and its conversation is unread until
-# opened. A quiet one has nothing to tell; skipped and missed ones have no conversation.
+# Ended with something to tell: its conversation is unread until opened (a failed one is also
+# notified, M18). A quiet one has nothing to tell; skipped and missed ones have no conversation.
 TOLD: tuple[RunStatus, ...] = ("done", "failed")
 
 # Marks on a running run (in `reason`): how it is to end.

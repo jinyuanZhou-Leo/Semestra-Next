@@ -13,8 +13,10 @@
   routine's permission (`rules.allows`, `loop`). Its message carries the routine and either the
   previous run's answer (so "what is new since last time" works) or, for an event's run, what
   happened.
-* Sem marks a run with nothing to tell (`agent.routine.quiet`): it is not notified, and its
-  conversation is archived (still opened from the routine's runs).
+* Sem decides whether what a run found is worth a notification (`agent.notification.send`); the
+  app itself only tells of a run that failed or skipped what it may not do. Sem marks a run with
+  nothing to tell (`agent.routine.quiet`): its conversation is archived (still opened from the
+  routine's runs).
 
 The package imports none of its files: they register on import from the module
 (`agent/__init__.py`), so the session service and the loop can use `states` and `rules` without

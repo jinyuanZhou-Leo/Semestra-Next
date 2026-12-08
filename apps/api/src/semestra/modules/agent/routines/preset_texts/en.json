@@ -1,32 +1,32 @@
 {
   "announcement_changes": {
     "title": "Date changes in announcements",
-    "description": "When a new announcement changes a deadline, class or exam, lines it up for you to review.",
-    "prompt": "Read these new announcements and find what they change about deadlines, classes and exams. Prepare those changes for me to review and give me the link to review them. If nothing changes, there is nothing to tell me."
+    "description": "When a new announcement changes a deadline, class or exam, lines it up for you to review and lets you know.",
+    "prompt": "Read these new announcements and find what they change about deadlines, classes and exams.\n\nIf something changes:\n1. Prepare the changes for me to review and give me the link to review them.\n2. List each change in your answer as \"before → now\".\n3. Send me a notification: the course and what changed as the title, the new time in one sentence.\n\nIf nothing changes, don't notify me; mark the run as nothing new."
   },
   "daily_plan": {
     "title": "Daily plan",
     "description": "Today's classes and upcoming deadlines, and what to do first.",
-    "prompt": "Look at today's classes and the to-dos and assignments due in the next 48 hours, put them in order of urgency and tell me what to do first."
+    "prompt": "Plan my day.\n\n1. Look at today's classes and the to-dos and assignments due in the next 48 hours.\n2. Put them in order of urgency, and tell me what to do first and which free slot fits it.\n\nKeep the answer short, five items at most.\n\nIf something is due or there is an exam today, send me a notification with the most important thing in one sentence; on an ordinary day, don't. If there are no classes and nothing due soon, mark the run as nothing new."
   },
   "weekly_review": {
     "title": "Weekly review",
     "description": "This week's new grades and feedback, next week's deadlines and exams.",
-    "prompt": "Review this week's new grades and teacher feedback, list next week's deadlines and exams, and point out the busiest days."
+    "prompt": "Review this week and look ahead to the next.\n\n1. This week's new grades and teacher feedback: one sentence per course on what matters.\n2. Next week's deadlines and exams by date, and the busiest days.\n\nIf anything is due or there is an exam next week, send me a notification titled \"Next week\" with the one thing to prepare early. If there are no new grades and nothing due next week, mark the run as nothing new."
   },
   "grade_insight": {
     "title": "New grade insight",
     "description": "How a new grade affects your course mark, the key feedback, and what you still need.",
-    "prompt": "Explain these new grades and feedback: how they change my course grade, the main points of the feedback, and what I still need to reach my target."
+    "prompt": "Explain these new grades and feedback.\n\n1. How they change my course grade (before → now).\n2. The main points of the feedback, three at most.\n3. What I still need to reach my target.\n\nIf a grade is well below my target, or the feedback asks me to do something, send me a notification saying so in one sentence; otherwise don't, and leave the result in the conversation."
   },
   "assignment_brief": {
     "title": "New assignment brief",
     "description": "Requirements, due date and weight; what you haven't noted is lined up for you to review.",
-    "prompt": "Summarize what these new assignments ask for, when they are due and what they are worth. Prepare any that are not in my gradebook or to-dos yet for me to review."
+    "prompt": "Summarize what these new assignments ask for, when they are due and what they are worth.\n\nPrepare any that are not in my gradebook or to-dos yet for me to review, and give me the link to review them.\n\nIf there is something to review, or something is due within a week, send me a notification naming the assignment and when it is due in one sentence; otherwise don't."
   },
   "due_check": {
     "title": "Pre-deadline check",
     "description": "Checks what's submitted and what's left, and plans when to finish.",
-    "prompt": "Check these items that are due soon: whether they are handed in on the learning platform, what is still missing, and when I can finish them given my next two days. If everything is handed in, there is nothing to tell me."
+    "prompt": "Check these items that are due soon.\n\n1. Whether they are handed in on the learning platform, and what is still missing.\n2. When I can finish them, given my classes and plans for the next two days.\n\nIf anything is not handed in, send me a notification: the assignment as the title, when it is due and what is missing in one sentence. If everything is handed in, don't notify me; mark the run as nothing new."
   }
 }
