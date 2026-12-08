@@ -157,10 +157,11 @@ async def user_request(
                 f"[This message is the user's routine {json.dumps(block.get('title', ''))} "
                 f"(id {block.get('routine_id')}), due {block.get('scheduled_for')}. {how}; "
                 "the user reads the answer later, so answer without asking questions back. "
-                f"{may} The user hears of this run only if you send a notification "
-                "(agent.notification.send): decide from what you found, and from what the message "
-                "says about notifying, whether it needs their attention soon. When there is "
-                "nothing the user needs to see, call agent.routine.quiet instead]"
+                f"{may} Your answer stays in the conversation list, unread. When you finish, "
+                "send the user a notification with the result in a sentence or two "
+                "(agent.notification.send), unless the message says when to notify: then follow "
+                "it. When there is nothing the user needs to see, call agent.routine.quiet and "
+                "send no notification]"
             )
         elif kind == "trigger":
             content.append(trigger_text(block.get("items") or []))

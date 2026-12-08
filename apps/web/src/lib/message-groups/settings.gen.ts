@@ -197,6 +197,7 @@ export const settingsMessages = {
   settings_notifications_quiet_hours_label: m.settings_notifications_quiet_hours_label,
   settings_notifications_quiet_start_label: m.settings_notifications_quiet_start_label,
   settings_notifications_routines_label: m.settings_notifications_routines_label,
+  settings_notifications_sem_messages_label: m.settings_notifications_sem_messages_label,
   settings_notifications_sign_in_label: m.settings_notifications_sign_in_label,
   settings_notifications_task_reminder_label: m.settings_notifications_task_reminder_label,
   settings_notifications_task_reminder_option_0: m.settings_notifications_task_reminder_option_0,

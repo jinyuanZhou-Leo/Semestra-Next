@@ -18,7 +18,7 @@
   "approval": { "title": "Sem 在等你确认", "body": "批准或拒绝提议的修改后才能继续。" },
   "routine_message": { "title": "$title", "body": "$body" },
   "routine_blocked": { "title": "$title 有操作未执行", "body": "这些操作超出了它的权限，打开对话查看。" },
-  "sem_message": { "title": "$title", "body": "$body" },
+  "sem_message": { "title": "Sem", "body": "$body" },
   "routine_failed": { "title": "$title 未能完成", "body": "打开对话查看原因。" },
   "routine_usage_limit": { "title": "$title 未能完成", "body": "本月 AI 用量已达上限。" },
   "routine_not_started": { "title": "$title 未能运行", "body": "打开自动任务查看原因。" },

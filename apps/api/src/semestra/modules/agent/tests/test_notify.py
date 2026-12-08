@@ -14,7 +14,7 @@ from semestra.testing import Clock
 
 RunJobs = Callable[[], Awaitable[None]]
 SEND = "agent.notification.send"
-NOTE = {"title": "Lab moved", "body": "**Lab 3** is now due Friday at 5 pm."}
+NOTE = {"text": "**Lab 3** is now due Friday at 5 pm."}
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ async def test_a_routine_run_tells_the_user_what_it_found_at_any_permission(
     assert (run["status"], run["skipped"]) == ("done", [])  # read only, and still told
     assert "agent.notification.send" in " ".join(str(p) for p in model.prompts(0))
     [message] = received(push, browser)
-    assert message["title"] == "Lab moved"
+    assert message["title"] == "Due check"  # the routine's name, not what the run wrote
     assert message["body"] == "Lab 3 is now due Friday at 5 pm."
     assert message["url"] == f"/p/{program['id']}/assistant/{run['session_id']}"
 
@@ -83,5 +83,12 @@ async def test_in_a_conversation_it_sends_without_a_card_and_says_when_it_could_
     await agent.send(session["id"], "again")
     await drain(agent.app.state)
     [message] = received(push, browser)
-    assert message["title"] == "Lab moved"
+    assert message["title"] == "Sem"
     assert "sending" in str(_sent(model))
+
+    # Its own switch: Sem's approvals keep theirs.
+    body = {"values": {"sem_messages": False}}
+    await agent.call("PATCH", "/me/settings/notifications", json=body)
+    model.then(call(SEND, NOTE), say("They're turned off."))
+    await agent.send(session["id"], "and again")
+    assert "off" in str(_sent(model))

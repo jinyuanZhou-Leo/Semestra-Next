@@ -18,7 +18,7 @@
   "approval": { "title": "Sem is waiting for you", "body": "Approve or decline the proposed changes to continue." },
   "routine_message": { "title": "$title", "body": "$body" },
   "routine_blocked": { "title": "$title skipped some actions", "body": "They were beyond its permission. Open the conversation to see them." },
-  "sem_message": { "title": "$title", "body": "$body" },
+  "sem_message": { "title": "Sem", "body": "$body" },
   "routine_failed": { "title": "$title did not finish", "body": "Open the conversation to see what went wrong." },
   "routine_usage_limit": { "title": "$title did not finish", "body": "This month's AI usage limit has been reached." },
   "routine_not_started": { "title": "$title did not run", "body": "Open the routine to see why." },
