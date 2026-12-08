@@ -105,12 +105,19 @@ def _keyword(
 ) -> list[str]:
     """Chunk ids, best match first."""
     if terms.fts:
+        # The index is searched once, before the join: joined directly, SQLite drove the query
+        # from the user's chunks and searched the whole index again for each of them (50 ms
+        # for 230 chunks and a three-word query, growing with the library), where the index
+        # alone takes under a millisecond.
         sql = """
-            SELECT c.id FROM files_chunks_fts
-            JOIN files_chunks c ON c.fts_rowid = files_chunks_fts.rowid
+            WITH hits AS MATERIALIZED (
+                SELECT rowid, bm25(files_chunks_fts) AS score FROM files_chunks_fts
+                WHERE files_chunks_fts MATCH :match
+            )
+            SELECT c.id FROM hits
+            JOIN files_chunks c ON c.fts_rowid = hits.rowid
             JOIN files_items i ON i.id = c.item_id AND i.active_document_id = c.document_id
-            WHERE files_chunks_fts MATCH :match AND c.user_id = :user_id
-              AND c.course_id IN :courses"""
+            WHERE c.user_id = :user_id AND c.course_id IN :courses"""
         params: dict[str, object] = {
             "match": _match_expression(terms.fts),
             "user_id": ctx.user_id,
@@ -122,7 +129,7 @@ def _keyword(
             sql += " AND c.item_id IN :items"
             params["items"] = list(item_ids)
             stmt_binds.append(bindparam("items", expanding=True))
-        sql += " ORDER BY bm25(files_chunks_fts) LIMIT :limit"
+        sql += " ORDER BY hits.score LIMIT :limit"
         rows = ctx.db.execute(text(sql).bindparams(*stmt_binds), params)
         found = [r[0] for r in rows.all()]
     else:
