@@ -178,13 +178,9 @@ async def _open(ctx: Ctx, payload: RunPayload) -> str:
         raise AppError("ai.not_configured", 409, purpose="chat")
     session = await ctx.run(_new_session, routine)
     refs = [MessageReference.model_validate(r) for r in routine.references]
-    try:
-        skill_blocks, reference_blocks = await service.chip_blocks(ctx, session.id, refs)
-    except AppError:
-        # A skill picked then is not available now: the text still names it.
-        skill_blocks, reference_blocks = await service.chip_blocks(
-            ctx, session.id, [r for r in refs if r.kind != "skill"]
-        )
+    # A skill picked then that is not available now fails the run (`agent.skill_unavailable`):
+    # the prompt relies on it, and the run's record tells the user to edit the routine.
+    skill_blocks, reference_blocks = await service.chip_blocks(ctx, session.id, refs)
     blocks: list[dict[str, Any]] = [
         {
             "type": "routine",

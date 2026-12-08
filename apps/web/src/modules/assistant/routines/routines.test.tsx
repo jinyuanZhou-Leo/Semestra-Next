@@ -88,6 +88,16 @@ const PRESETS: PresetOut[] = [
   },
 ]
 
+const SKILLS = [
+  {
+    name: 'use-lms',
+    title: { en: 'Use the LMS', 'zh-CN': '使用 LMS' },
+    command: '/lms',
+    description: 'Read the learning platform',
+    module: 'lms',
+  },
+]
+
 function serve(items: RoutineOut[], runs: RoutineRunOut[] = []) {
   const calls: { method: string; path: string; body: unknown }[] = []
   const record = async (request: Request) => {
@@ -98,7 +108,8 @@ function serve(items: RoutineOut[], runs: RoutineRunOut[] = []) {
   }
   server.use(
     http.get(`${API}/agent/sessions`, () => HttpResponse.json({ items: [] })),
-    http.get(`${API}/agent/skills`, () => HttpResponse.json({ items: [] })),
+    http.get(`${API}/agent/skills`, () => HttpResponse.json({ items: SKILLS })),
+    http.get(`${API}/programs/p1/file-names`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/agent/routines`, () => HttpResponse.json({ items })),
     http.get(`${API}/agent/routine-presets`, () => HttpResponse.json({ items: PRESETS })),
     http.get(`${API}/agent/routines/:id`, ({ params }) => {
@@ -393,4 +404,54 @@ test('a run on events says what it ran on, and one with nothing new can run agai
   await userEvent.click(screen.getByRole('button', { name: 'Run again' }))
   await waitFor(() => expect(navigate.session).toHaveBeenLastCalledWith('s8'))
   expect(calls).toContainEqual({ method: 'POST', path: '/agent/routine-runs/u3:again', body: null })
+})
+
+test('the prompt takes skills with / and courses with @, and the routine keeps them', async () => {
+  const calls = serve([routine()])
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New routine' })
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Announcements')
+  const prompt = within(dialog).getByRole('textbox', { name: 'Prompt' })
+  await userEvent.type(prompt, 'Check /')
+  // Placed along the input, though the dialog's input has no input group around it.
+  expect(await screen.findByRole('option', { name: /Use the LMS/ })).toBeVisible()
+  await userEvent.click(await screen.findByRole('option', { name: /Use the LMS/ }))
+  await userEvent.type(prompt, 'for @MAT')
+  await userEvent.click(await screen.findByRole('option', { name: /MAT188H1/ }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      method: 'POST',
+      path: '/agent/routines',
+      body: expect.objectContaining({
+        references: [
+          { kind: 'skill', id: 'use-lms', label: 'Use the LMS' },
+          expect.objectContaining({ kind: 'course', label: 'MAT188H1' }),
+        ],
+      }),
+    }),
+  )
+})
+
+test('a skill no longer available fails the run, and the routine is not saved with it', async () => {
+  const gone = { kind: 'skill' as const, id: 'gone', label: 'Gone' }
+  const calls = serve(
+    [routine({ prompt: '/Gone Plan my day', references: [gone] })],
+    [run({ status: 'failed', reason: 'agent.skill_unavailable', session_id: null, summary: '' })],
+  )
+  show('r1')
+  expect(
+    await screen.findByText(
+      'Did not finish: a skill in its prompt is no longer available; edit the routine to remove it',
+    ),
+  ).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Actions for Morning plan' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Edit routine' })
+  expect(
+    await within(dialog).findByText('/Gone is no longer available. Remove it from the prompt.'),
+  ).toBeInTheDocument()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  expect(calls.filter((c) => c.method === 'PATCH')).toEqual([])
 })
