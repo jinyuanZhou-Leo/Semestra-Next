@@ -32,9 +32,10 @@ const MOTIONS: readonly { value: ReduceMotion; label: () => string }[] = [
 const TINT = 'transition-colors duration-300 motion-reduce:transition-none'
 
 /**
- * A miniature app window painted with the theme's own tokens (forced with `.light` / `.dark`). The
- * inner `data-accent` element gives the preview the chosen accent in either theme: the forced theme
- * class alone would fall back to the default blue.
+ * A miniature app window painted with the theme's own tokens (forced with `.light` / `.dark`),
+ * floating over a desktop tinted with the accent. The inner `data-accent` element gives the preview
+ * the chosen accent in either theme: the forced theme class alone would fall back to the default
+ * blue. Hairline bars and a soft shadow, like a screenshot scaled down, not a drawing of one.
  */
 function MiniWindow({
   mode,
@@ -45,35 +46,44 @@ function MiniWindow({
   accent: Accent
   className?: string
 }) {
+  const line = 'h-[2px] rounded-full bg-foreground/20'
   return (
     <div className={cn(mode, 'absolute inset-0', className)} aria-hidden>
-      <div data-accent={accent} className="flex h-full bg-background">
-        <div className="flex w-[23%] flex-col gap-[5px] border-r border-sidebar-border bg-sidebar px-[5px] py-1.5">
-          <div className={cn('mb-[3px] size-[9px] rounded-[3px] bg-primary', TINT)} />
-          <div className={cn('relative h-[5px] rounded-full bg-primary/25 delay-75', TINT)}>
-            <div
-              className={cn(
-                'absolute top-[1px] left-[1.5px] size-[3px] rounded-full bg-primary',
-                TINT,
-              )}
-            />
-          </div>
-          <div className="h-[5px] rounded-full bg-muted-foreground/30" />
-          <div className="h-[5px] rounded-full bg-muted-foreground/30" />
-        </div>
-        <div className="flex flex-1 flex-col gap-1.5 px-2 py-[7px]">
-          <div className="flex items-center justify-between">
-            <div className="h-1 w-[30px] rounded-full bg-foreground/75" />
-            <div className={cn('h-[7px] w-[15px] rounded-full bg-primary/20 delay-100', TINT)} />
-          </div>
-          <div className="flex flex-col gap-[3px] rounded-[5px] border bg-card p-[5px]">
-            <div className="h-[3px] w-4/5 rounded-full bg-muted-foreground/45" />
-            <div className="h-[3px] w-[55%] rounded-full bg-muted-foreground/45" />
-            <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-muted">
-              <div className={cn('h-full w-[64%] rounded-full bg-primary delay-150', TINT)} />
+      <div data-accent={accent} className="relative h-full overflow-hidden bg-muted">
+        <div
+          className={cn(
+            'absolute inset-0 bg-linear-to-br from-primary/30 via-primary/8 to-transparent',
+            TINT,
+          )}
+        />
+        <div className="absolute top-[16%] -right-[4%] -bottom-[12%] left-[11%] flex overflow-hidden rounded-[5px] bg-background shadow-[0_1px_2px_rgb(0_0_0/0.08),0_4px_12px_rgb(0_0_0/0.12)] ring-1 ring-foreground/10">
+          <div className="flex w-[27%] flex-col gap-[5px] border-r border-sidebar-border bg-sidebar px-[5px] pt-[5px]">
+            <div className="mb-px flex gap-[2px]">
+              <span className="size-[3px] rounded-full bg-foreground/25" />
+              <span className="size-[3px] rounded-full bg-foreground/25" />
+              <span className="size-[3px] rounded-full bg-foreground/25" />
             </div>
+            <div
+              className={cn('flex h-[7px] items-center rounded-[2px] bg-primary/15 px-[2px]', TINT)}
+            >
+              <div className={cn('h-[2px] w-3/5 rounded-full bg-primary', TINT)} />
+            </div>
+            <div className={cn(line, 'mx-[2px] w-1/2')} />
+            <div className={cn(line, 'mx-[2px] w-3/5')} />
+            <div className={cn(line, 'mx-[2px] w-2/5')} />
           </div>
-          <div className={cn('h-[9px] w-6 rounded-full bg-primary delay-200', TINT)} />
+          <div className="flex flex-1 flex-col gap-[5px] p-[6px]">
+            <div className="h-[3px] w-[36%] rounded-full bg-foreground/70" />
+            <div className={cn(line, 'w-[58%]')} />
+            <div className="flex flex-col gap-[3px] rounded-[3px] border bg-card p-[4px]">
+              <div className={cn(line, 'w-4/5')} />
+              <div className={cn(line, 'w-1/2')} />
+              <div className="mt-px h-[3px] overflow-hidden rounded-full bg-muted">
+                <div className={cn('h-full w-[64%] rounded-full bg-primary', TINT)} />
+              </div>
+            </div>
+            <div className={cn('h-[6px] w-[22px] rounded-full bg-primary', TINT)} />
+          </div>
         </div>
       </div>
     </div>
@@ -143,15 +153,16 @@ function AppearanceForm({
             <FieldLabel
               key={option}
               htmlFor={`${id}-theme-${option}`}
-              className="transition-colors duration-300 motion-reduce:transition-none *:data-[slot=field]:p-3 has-data-checked:border-primary/60 has-data-checked:bg-primary/5"
+              // The preview sits 6px inside the card, so its corners are the card's minus 6px.
+              className="transition-colors duration-300 motion-reduce:transition-none *:data-[slot=field]:gap-2 *:data-[slot=field]:p-1.5 has-data-checked:border-primary has-data-checked:bg-transparent"
             >
               <Field>
                 <FieldContent className="min-w-0">
-                  <span className="relative block aspect-8/5 overflow-hidden rounded-xl border">
+                  <span className="relative block aspect-8/5 overflow-hidden rounded-[calc(var(--radius-2xl)-0.375rem)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-foreground/10 after:ring-inset">
                     <ThemePreview theme={option} accent={accent} />
                   </span>
                 </FieldContent>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 px-1.5 pb-1">
                   <FieldTitle>{label()}</FieldTitle>
                   <RadioGroupItem value={option} id={`${id}-theme-${option}`} />
                 </div>
