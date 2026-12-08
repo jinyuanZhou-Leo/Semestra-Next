@@ -151,16 +151,23 @@ async def user_request(
         elif kind == "note":
             content.append(f"[Note] {block.get('text', '')}")
         elif kind == "routine":
-            how = "The user ran it now" if block.get("manual") else "It runs on its own"
             may = ROUTINE_PERMISSION.get(block.get("permission") or "draft", "")
+            if block.get("manual"):
+                # Watched, like the app's own notices of a run (M18 skips "Run now").
+                how = "The user ran it now and is watching: send no notification"
+            else:
+                how = (
+                    "It runs on its own; your answer stays in the conversation list, unread. "
+                    "Send the user a notification (agent.notification.send) when what you found "
+                    "needs their attention soon, and only then; when the message says when to "
+                    "notify, follow it"
+                )
             content.append(
                 f"[This message is the user's routine {json.dumps(block.get('title', ''))} "
-                f"(id {block.get('routine_id')}), due {block.get('scheduled_for')}. {how}; "
-                "the user reads the answer later, so answer without asking questions back. "
-                f"{may} The user hears of this run only if you send a notification "
-                "(agent.notification.send): decide from what you found, and from what the message "
-                "says about notifying, whether it needs their attention soon. When there is "
-                "nothing the user needs to see, call agent.routine.quiet instead]"
+                f"(id {block.get('routine_id')}), due {block.get('scheduled_for')}. "
+                "Answer without asking questions back: nobody answers them during the run. "
+                f"{may} {how}. When there is nothing the user needs to see, call "
+                "agent.routine.quiet and send no notification]"
             )
         elif kind == "trigger":
             content.append(trigger_text(block.get("items") or []))

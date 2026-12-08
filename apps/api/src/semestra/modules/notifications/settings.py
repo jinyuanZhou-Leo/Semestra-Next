@@ -26,6 +26,7 @@ class NotificationsSettings(BaseModel):
     # the background.
     lms: Literal["off", "updates", "all"] = "updates"
     assistant: bool = True  # Sem waits for an approval
+    sem_messages: bool = True  # a notification Sem sends in a conversation (not a routine's)
     routines: bool = True  # a routine ran (its result) or failed
     sign_in: bool = True  # a new sign-in to this account
     # Hold back notifications between the two times (local time of the active Program).

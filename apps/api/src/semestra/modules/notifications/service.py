@@ -50,7 +50,7 @@ CATEGORY: dict[str, str] = {
     "lms_materials_one": "lms",
     "lms_materials_other": "lms",
     "approval": "assistant",
-    "sem_message": "assistant",
+    "sem_message": "sem_messages",
     "routine_message": "routines",
     "routine_blocked": "routines",
     "routine_failed": "routines",
@@ -203,11 +203,21 @@ def _wanted(cfg: NotificationsSettings, message: Message) -> bool:
     return setting is None or getattr(cfg, setting) not in (False, "off")
 
 
-def allowed(ctx: SyncCtx, message: Message, cfg: NotificationsSettings | None = None) -> bool:
-    cfg = cfg or settings_of(ctx)
+Decision = Literal["sending", "held", "off"]
+
+
+def _decide(ctx: SyncCtx, message: Message, cfg: NotificationsSettings) -> Decision:
+    """The one rule for a message now: pushed, held until the quiet hours end (news that stays
+    news), or not sent (its kind is turned off, or quiet hours drop it)."""
     if not _wanted(cfg, message):
-        return False
-    return not in_quiet_hours(cfg, ctx.now.astimezone(home_zone(ctx)))
+        return "off"
+    if in_quiet_hours(cfg, ctx.now.astimezone(home_zone(ctx))):
+        return "held" if message.held else "off"
+    return "sending"
+
+
+def allowed(ctx: SyncCtx, message: Message, cfg: NotificationsSettings | None = None) -> bool:
+    return _decide(ctx, message, cfg or settings_of(ctx)) == "sending"
 
 
 async def deliver(ctx: Ctx, message: Message, *, exclude_session: str | None = None) -> int:
@@ -251,28 +261,25 @@ Outlook = Literal["sending", "held", "off", "no_device"]
 
 
 def outlook(ctx: SyncCtx, message: Message) -> Outlook:
-    """What becomes of a message sent now: pushed (`sending`), held until the quiet hours end,
-    not sent because the user turned its kind off (quiet hours drop one that is not `held`), or
-    not sent because no device has notifications on."""
-    cfg = settings_of(ctx)
-    if not _wanted(cfg, message):
-        return "off"
-    if not has_devices(ctx):
+    """What `notify_after_commit` will do with a message sent now (`_decide`), or `no_device`
+    when no device of the user's has notifications on. A `hidden_only` message that is sent is
+    still not shown on a device where Semestra is open in front."""
+    decision = _decide(ctx, message, settings_of(ctx))
+    if decision != "off" and not has_devices(ctx):
         return "no_device"
-    if in_quiet_hours(cfg, ctx.now.astimezone(home_zone(ctx))):
-        return "held" if message.held else "off"
-    return "sending"
+    return decision
 
 
 def _route(ctx: SyncCtx, message: Message, exclude_session: str | None) -> bool:
     """Holds a message that is news through quiet hours, else says whether to push it now."""
     cfg = settings_of(ctx)
-    until = quiet_until(cfg, ctx.now.astimezone(home_zone(ctx)))
-    if message.held and until is not None and _wanted(cfg, message):
+    decision = _decide(ctx, message, cfg)
+    if decision == "held":
+        until = quiet_until(cfg, ctx.now.astimezone(home_zone(ctx)))
+        assert until is not None  # held only in quiet hours
         later = Later(message=_dump(message), exclude_session=exclude_session)
         enqueue(ctx, LATER, later, run_after=until)
-        return False
-    return allowed(ctx, message, cfg)
+    return decision == "sending"
 
 
 def notify_after_commit(
