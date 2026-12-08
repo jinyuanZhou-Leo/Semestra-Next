@@ -3,7 +3,7 @@ import {
   academicsCourseGetOptions,
   academicsTermGetOptions,
 } from '@semestra/api-client/react-query'
-import { useQuery } from '@tanstack/react-query'
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCurrentTerm } from '@/modules/academics/current-term'
 import {
   courseTermId,
@@ -51,15 +51,20 @@ export function useSettingsPath(target: SettingsTarget, base: PathIds): Settings
   const programs = usePrograms()
   const active = usePreferences().data?.active_program_id
 
+  const queryClient = useQueryClient()
+  // A course or term picked in the sidebar is already in a list the dialog read: it shows from
+  // there at once while its own request runs, so the sidebar and the pane don't empty first.
   const courseId = (level === 'course' ? scope : undefined) ?? base.courseId ?? undefined
   const course = useQuery({
     ...academicsCourseGetOptions({ path: { course_id: courseId ?? '' } }),
     enabled: courseId !== undefined,
+    placeholderData: () => listed<Course>(queryClient, 'academicsCourseList', courseId),
   })
   const urlTermId = level === 'term' ? scope : undefined
   const urlTerm = useQuery({
     ...academicsTermGetOptions({ path: { term_id: urlTermId ?? '' } }),
     enabled: urlTermId !== undefined,
+    placeholderData: () => listed<Term>(queryClient, 'academicsTermList', urlTermId),
   })
 
   // A course or term deleted while the dialog shows it answers 404; its old data must not linger.
@@ -125,6 +130,22 @@ export function useSettingsPath(target: SettingsTarget, base: PathIds): Settings
     currentTermId: current.term?.id,
     pending,
   }
+}
+
+/** The item `id` from any cached list of the operation `listId` (`{ items: [...] }`). */
+function listed<T extends { id: string }>(
+  queryClient: QueryClient,
+  listId: string,
+  id: string | undefined,
+): T | undefined {
+  if (id === undefined) return undefined
+  for (const [, list] of queryClient.getQueriesData<{ items: T[] }>({
+    queryKey: [{ _id: listId }],
+  })) {
+    const found = list?.items.find((item) => item.id === id)
+    if (found) return found
+  }
+  return undefined
 }
 
 function deepest(

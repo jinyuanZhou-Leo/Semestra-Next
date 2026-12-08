@@ -25,6 +25,7 @@ import {
 } from '@/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/ui/native-select'
+import { ScrollArea } from '@/ui/scroll-area'
 import { Sidebar, SidebarContent, SidebarHeader, SidebarProvider } from '@/ui/sidebar'
 import { Spinner } from '@/ui/spinner'
 import { type Scope, type SettingsGroup, type SettingsLevel, preload } from '../extensions'
@@ -242,76 +243,84 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
               </InputGroupAddon>
             </InputGroup>
           </SidebarHeader>
-          <SidebarContent>
-            <SettingsNav
-              path={path}
-              groups={groups}
-              active={searching || !current ? undefined : { level, group: current.id }}
-              onOpen={openGroup}
-              onPrepare={prepare}
-            />
+          {/* The list is taller than the dialog: a scroll bar and fading edges show there is more. */}
+          <SidebarContent className="overflow-hidden">
+            <ScrollArea className="scroll-area-fade min-h-0 flex-1">
+              <SettingsNav
+                path={path}
+                groups={groups}
+                active={searching || !current ? undefined : { level, group: current.id }}
+                onOpen={openGroup}
+                onPrepare={prepare}
+              />
+            </ScrollArea>
           </SidebarContent>
         </Sidebar>
         <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-          <header className="flex h-14 shrink-0 items-center gap-3 pr-14 pl-4 md:pl-6">
-            <Breadcrumb className="min-w-0 max-md:hidden">
-              <BreadcrumbList className="flex-nowrap">
-                {searching ? (
-                  <BreadcrumbItem>
-                    <BreadcrumbPage>{m.settings_search_results()}</BreadcrumbPage>
-                  </BreadcrumbItem>
-                ) : (
-                  crumbs.map((crumb, index) => (
-                    <BreadcrumbItem key={index} className="min-w-0">
-                      {index > 0 ? <BreadcrumbSeparator /> : null}
-                      {index === crumbs.length - 1 ? (
-                        <BreadcrumbPage className="truncate">{crumb}</BreadcrumbPage>
-                      ) : (
-                        <span className="truncate">{crumb}</span>
-                      )}
+          {/* Lined up with the column of sections below, clear of the close button. */}
+          <header className="flex h-14 shrink-0 items-center overflow-hidden px-4 [scrollbar-gutter:stable] md:px-6">
+            <div className="mx-auto flex w-full max-w-3xl min-w-0 items-center gap-3 pr-10">
+              <Breadcrumb className="min-w-0 max-md:hidden">
+                <BreadcrumbList className="flex-nowrap">
+                  {searching ? (
+                    <BreadcrumbItem>
+                      <BreadcrumbPage className="font-medium">
+                        {m.settings_search_results()}
+                      </BreadcrumbPage>
                     </BreadcrumbItem>
-                  ))
-                )}
-              </BreadcrumbList>
-            </Breadcrumb>
-            {/* Without the sidebar column, one select lists every group of every level. */}
-            {current ? (
-              <NativeSelect
-                aria-label={m.settings_title()}
-                className="md:hidden"
-                value={`${level}:${current.id}`}
-                onChange={(event) => {
-                  const [l, g] = event.target.value.split(':') as [SettingsLevel, SettingsGroup]
-                  openGroup(l, g, ids)
-                }}
-              >
-                {listed.flatMap((l) =>
-                  clusterNavigation(groups[l], l).map((run) => (
-                    <NativeSelectOptGroup
-                      key={`${l}:${run.cluster ?? ''}`}
-                      label={
-                        run.cluster
-                          ? CLUSTER_TITLES[run.cluster]()
-                          : l === 'term'
-                            ? m.settings_path_term()
-                            : (scopeName(l, path) ?? '')
-                      }
-                    >
-                      {run.groups.map((group) => (
-                        <NativeSelectOption key={group.id} value={`${l}:${group.id}`}>
-                          {l === 'term' ? path.term?.name : groupTitle(group.id, l)}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelectOptGroup>
-                  )),
-                )}
-              </NativeSelect>
-            ) : null}
+                  ) : (
+                    crumbs.map((crumb, index) => (
+                      <BreadcrumbItem key={index} className="min-w-0">
+                        {index > 0 ? <BreadcrumbSeparator /> : null}
+                        {index === crumbs.length - 1 ? (
+                          <BreadcrumbPage className="truncate font-medium">{crumb}</BreadcrumbPage>
+                        ) : (
+                          <span className="truncate">{crumb}</span>
+                        )}
+                      </BreadcrumbItem>
+                    ))
+                  )}
+                </BreadcrumbList>
+              </Breadcrumb>
+              {/* Without the sidebar column, one select lists every group of every level. */}
+              {current ? (
+                <NativeSelect
+                  aria-label={m.settings_title()}
+                  className="md:hidden"
+                  value={`${level}:${current.id}`}
+                  onChange={(event) => {
+                    const [l, g] = event.target.value.split(':') as [SettingsLevel, SettingsGroup]
+                    openGroup(l, g, ids)
+                  }}
+                >
+                  {listed.flatMap((l) =>
+                    clusterNavigation(groups[l], l).map((run) => (
+                      <NativeSelectOptGroup
+                        key={`${l}:${run.cluster ?? ''}`}
+                        label={
+                          run.cluster
+                            ? CLUSTER_TITLES[run.cluster]()
+                            : l === 'term'
+                              ? m.settings_path_term()
+                              : (scopeName(l, path) ?? '')
+                        }
+                      >
+                        {run.groups.map((group) => (
+                          <NativeSelectOption key={group.id} value={`${l}:${group.id}`}>
+                            {l === 'term' ? path.term?.name : groupTitle(group.id, l)}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelectOptGroup>
+                    )),
+                  )}
+                </NativeSelect>
+              ) : null}
+            </div>
           </header>
           {/* Keyed by scope and group: a new one opens at its top and its forms start fresh. */}
           <div
             key={searchWanted ? `${searchKey}:?` : (kept?.key ?? '')}
-            className="flex flex-1 flex-col overflow-y-auto px-4 pb-8 md:px-6"
+            className="scroll-fade flex flex-1 flex-col overflow-y-auto px-4 pb-8 [scrollbar-gutter:stable] md:px-6"
           >
             {searchLoading ? (
               <Empty>
