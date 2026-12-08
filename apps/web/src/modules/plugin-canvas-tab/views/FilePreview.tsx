@@ -7,13 +7,17 @@ import { toast } from 'sonner'
 import type { DialogTargetProps } from '@/lib/dialog-target'
 import { errorCode, toastError } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
+import { useUiPref } from '@/app/ui-pref'
+import { LazyPdfThumbnails } from '@/modules/files/components/LazyPdfThumbnails'
 import { LazyPdfViewer } from '@/modules/files/components/LazyPdfViewer'
+import type { PdfPages } from '@/modules/files/components/PdfViewer'
+import { NoPages, SidebarSkeleton } from '@/modules/files/components/PreviewPanels'
+import { type PageTarget, pageTarget } from '@/modules/files/page-target'
+import { PdfLoading } from '@/modules/files/components/PdfLoading'
 import { Markdown } from '@/modules/files/components/Markdown'
 import { m } from '@/paraglide/messages'
 import { PreviewShell } from '@/modules/files/components/PreviewShell'
-import { Button } from '@/ui/button'
 import { fileKindName } from '@/modules/files/kinds'
-import { Spinner } from '@/ui/spinner'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Skeleton } from '@/ui/skeleton'
 import { CanvasBoundary } from '../CanvasBoundary'
@@ -34,6 +38,7 @@ const AS_TEXT = new Set([
   'text/markdown',
 ])
 const AS_TEXT_NAME = /\.(docx|pptx|xlsx|csv|md)$/i
+const NO_MARKS = new Set<number>()
 
 function previewKind(file: { name: string; mime_type?: string | null }) {
   const mime = file.mime_type ?? ''
@@ -96,22 +101,29 @@ function TextPreview({ fileId }: { fileId: string }) {
  * the proxy is asked first whether the file opens (`check`, no content), so a locked file or an
  * unreachable Canvas shows the same message as the other reads instead of an error page.
  */
-function ContentCheck({ file, children }: { file: FileMeta; children: ReactNode }) {
-  const { courseId } = useCanvasPage()
-  const check = useQuery({
-    queryKey: ['canvas-tab', 'content-check', courseId, file.external_id],
-    queryFn: async ({ signal }) => {
+/** Whether the platform will hand over the file's content (`ContentCheck`, the sidebar). */
+function contentCheckOptions(courseId: string, fileId: string) {
+  return {
+    queryKey: ['canvas-tab', 'content-check', courseId, fileId],
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
       await lmsFileContent({
-        path: { course_id: courseId, file_id: file.external_id },
+        path: { course_id: courseId, file_id: fileId },
         query: { check: true },
         signal,
         throwOnError: true,
       })
       return true
     },
-    enabled: !file.locked,
     retry: false,
     staleTime: 5 * 60_000,
+  }
+}
+
+function ContentCheck({ file, children }: { file: FileMeta; children: ReactNode }) {
+  const { courseId } = useCanvasPage()
+  const check = useQuery({
+    ...contentCheckOptions(courseId, file.external_id),
+    enabled: !file.locked,
   })
   if (file.locked) return <LockNote title={m.canvas_tab_item_locked()} />
   return (
@@ -197,6 +209,26 @@ export function FilePreviewDialog({
   const name = meta.data?.name ?? ''
   const { saving, save } = useSaveToCourse(shown ?? '', name)
   const size = meta.data?.size_bytes
+  // A PDF's pages as thumbnails beside it, as in the course files preview.
+  const [sidebarOpen, setSidebarOpen] = useUiPref('files.preview_contents', true)
+  const [pdfPages, setPdfPages] = useState<PdfPages | null>(null)
+  const [pdfFailed, setPdfFailed] = useState(false)
+  const [nav, setNav] = useState<PageTarget>(pageTarget(1))
+  const [page, setPage] = useState(1)
+  const [opened, setOpened] = useState(shown)
+  if (shown !== opened) {
+    setOpened(shown)
+    setNav(pageTarget(1))
+    setPage(1)
+    setPdfFailed(false)
+  }
+  const isPdf = meta.data ? previewKind(meta.data) === 'pdf' : false
+  // Read by the preview too (from the same cache): a file the platform won't hand over has no pages.
+  const check = useQuery({
+    ...contentCheckOptions(courseId, meta.data?.external_id ?? ''),
+    enabled: isPdf && meta.data?.locked === false,
+  })
+  const noPages = meta.data?.locked === true || check.isError || pdfFailed
   const details = [
     meta.data ? fileKindName(meta.data) : null,
     size == null ? null : formatBytes(size),
@@ -208,50 +240,94 @@ export function FilePreviewDialog({
       {...props}
       title={name || m.common_loading()}
       meta={details}
+      sidebar={
+        isPdf ? (
+          noPages ? (
+            <NoPages />
+          ) : pdfPages ? (
+            <Suspense fallback={<SidebarSkeleton pages />}>
+              <LazyPdfThumbnails
+                pages={pdfPages}
+                page={page}
+                marks={NO_MARKS}
+                onGo={(to) => setNav(pageTarget(to))}
+              />
+            </Suspense>
+          ) : (
+            <SidebarSkeleton pages />
+          )
+        ) : null
+      }
+      sidebarOpen={sidebarOpen}
+      onSidebarOpenChange={setSidebarOpen}
       actions={
         shown ? (
           <>
-            <Button variant="outline" size="sm" disabled={!meta.data || saving} onClick={save}>
+            <IconAction
+              label={m.canvas_tab_file_save_short()}
+              disabled={!meta.data || saving}
+              onClick={save}
+            >
               <FolderInput aria-hidden />
-              {m.canvas_tab_file_save_short()}
-            </Button>
-            <Button
-              size="sm"
+            </IconAction>
+            <IconAction
+              label={m.canvas_tab_file_download_short()}
               nativeButton={false}
               render={
-                // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the children label it
+                // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- IconAction gives it its label
                 <a href={fileContentUrl(courseId, shown, true)} download={name || undefined} />
               }
             >
               <Download aria-hidden />
-              {m.canvas_tab_file_download_short()}
-            </Button>
+            </IconAction>
           </>
         ) : null
       }
     >
       {shown ? (
-        <CanvasBoundary query={meta}>{(file) => <PreviewBody file={file} />}</CanvasBoundary>
+        <CanvasBoundary query={meta}>
+          {(file) => (
+            <PreviewBody
+              file={file}
+              target={nav}
+              onPageChange={setPage}
+              onPages={setPdfPages}
+              onFail={() => setPdfFailed(true)}
+            />
+          )}
+        </CanvasBoundary>
       ) : null}
     </PreviewShell>
   )
 }
 
-function PreviewBody({ file }: { file: FileMeta }) {
+function PreviewBody({
+  file,
+  target,
+  onPageChange,
+  onPages,
+  onFail,
+}: {
+  file: FileMeta
+  target: PageTarget
+  onPageChange: (page: number) => void
+  onPages: (pages: PdfPages | null) => void
+  onFail: () => void
+}) {
   const { courseId } = useCanvasPage()
   const src = fileContentUrl(courseId, file.external_id)
   const kind = previewKind(file)
   if (kind === 'pdf') {
     return (
       <ContentCheck file={file}>
-        <Suspense
-          fallback={
-            <div className="flex h-64 items-center justify-center">
-              <Spinner />
-            </div>
-          }
-        >
-          <LazyPdfViewer url={src} />
+        <Suspense fallback={<PdfLoading />}>
+          <LazyPdfViewer
+            url={src}
+            target={target}
+            onPageChange={onPageChange}
+            onPages={onPages}
+            onFail={onFail}
+          />
         </Suspense>
       </ContentCheck>
     )

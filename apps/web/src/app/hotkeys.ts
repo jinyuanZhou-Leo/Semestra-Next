@@ -60,6 +60,7 @@ function formatOne(combo: string): string {
           if (part === 'mod') return isApple() ? '⌘' : 'Ctrl'
           if (part === 'shift') return isApple() ? '⇧' : 'Shift'
           if (part === 'alt') return isApple() ? '⌥' : 'Alt'
+          if (part === 'enter') return 'Enter'
           if (part === 'up') return '↑'
           if (part === 'down') return '↓'
           if (part === 'left') return '←'

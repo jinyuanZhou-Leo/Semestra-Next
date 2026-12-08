@@ -1,23 +1,24 @@
-import { type DocumentPage, filesDocumentRead } from '@semestra/api-client'
+import type { DocumentPage } from '@semestra/api-client'
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { CircleAlert } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Skeleton } from '@/ui/skeleton'
-import { showRanges, textRanges } from '../highlight'
+import { CHUNK, chunkOptions } from '../document-pages'
+import { revealRange, showRanges, textRanges } from '../highlight'
 import type { PageTarget } from '../page-target'
+import { PREVIEW_SCROLL, usePreviewFocus } from '../preview-focus'
 import { Markdown } from './Markdown'
 import { PageControls } from './PageControls'
 
-/** Pages read per request; the document is read in these runs as the reader reaches them. */
-const CHUNK = 30
 const HIGHLIGHT = 'files-preview-search'
 // Height of a page that has not been read yet (and so not measured), and the space around pages.
 const ESTIMATE = 360
 const GAP = 24
+// Room above the first page.
 const PADDING_START = 24
 // Room for the floating page bar under the last page.
 const PADDING_END = 96
@@ -27,22 +28,6 @@ const OVERSCAN = 2
 const chunkOf = (page: number) => Math.floor((page - 1) / CHUNK)
 /** Where a page starts while no page has been measured. */
 const offsetOf = (page: number) => PADDING_START + (page - 1) * (ESTIMATE + GAP)
-
-function chunkOptions(itemId: string, chunk: number) {
-  return {
-    queryKey: ['files', 'document-text', itemId, chunk],
-    queryFn: async ({ signal }: { signal: AbortSignal }) => {
-      const { data } = await filesDocumentRead({
-        path: { item_id: itemId },
-        query: { page_from: chunk * CHUNK + 1, page_to: (chunk + 1) * CHUNK },
-        signal,
-        throwOnError: true,
-      })
-      return data
-    },
-    staleTime: Infinity,
-  }
-}
 
 /**
  * The text the pipeline read from a file, page by page (M07 §6.1): Word, PowerPoint, Excel and
@@ -58,6 +43,7 @@ export function DocumentText({
   terms,
   onNavigate,
   onPageChange,
+  tools,
 }: {
   itemId: string
   target?: PageTarget
@@ -65,6 +51,8 @@ export function DocumentText({
   /** The page bar asks for a page; it comes back as `target`. */
   onNavigate: (page: number) => void
   onPageChange?: (page: number) => void
+  /** More controls at the end of the page bar. */
+  tools?: ReactNode
 }) {
   // The run the document opens on: it tells the page count, the rest is read as it is reached.
   const [first] = useState(() => chunkOf(target?.page ?? 1))
@@ -79,6 +67,7 @@ export function DocumentText({
           terms={terms}
           onNavigate={onNavigate}
           onPageChange={onPageChange}
+          tools={tools}
         />
       )}
     </AsyncBoundary>
@@ -92,6 +81,7 @@ function TextPages({
   terms,
   onNavigate,
   onPageChange,
+  tools,
 }: {
   itemId: string
   pageCount: number
@@ -99,8 +89,11 @@ function TextPages({
   terms: readonly string[]
   onNavigate: (page: number) => void
   onPageChange?: (page: number) => void
+  /** More controls at the end of the page bar. */
+  tools?: ReactNode
 }) {
-  const scroller = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLElement>(null)
+  usePreviewFocus(scroller)
   // The React Compiler leaves this component uncompiled: the virtualizer is one mutable object
   // that re-renders it on scroll, and cached reads from it would go stale.
   // oxlint-disable-next-line react/incompatible-library -- see above
@@ -159,7 +152,15 @@ function TextPages({
 
   return (
     <>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+      {/* A scrolling region the keyboard can reach (and scroll) is focusable. */}
+      <section
+        ref={scroller}
+        aria-label={m.files_preview_content()}
+        {...{ [PREVIEW_SCROLL]: '' }}
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- see above
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-auto outline-none"
+      >
         <div
           className="relative mx-auto w-full max-w-3xl px-6"
           style={{ height: virtualizer.getTotalSize() }}
@@ -181,14 +182,19 @@ function TextPages({
                   state={read?.isError ? 'failed' : read?.isSuccess ? 'read' : 'reading'}
                   onRetry={() => void read?.refetch()}
                   terms={terms}
+                  reveal={
+                    target?.page === item.index + 1 && target.match !== undefined ? target : null
+                  }
                 />
               </div>
             )
           })}
         </div>
-      </div>
-      {pageCount > 1 ? (
-        <PageControls page={current + 1} total={pageCount} onPage={onNavigate} />
+      </section>
+      {pageCount > 1 || tools ? (
+        <PageControls page={current + 1} total={pageCount} onPage={onNavigate}>
+          {tools}
+        </PageControls>
       ) : null}
     </>
   )
@@ -201,25 +207,30 @@ function TextPage({
   state,
   onRetry,
   terms,
+  reveal,
 }: {
   number: number
   page?: DocumentPage
   state: 'reading' | 'read' | 'failed'
   onRetry: () => void
   terms: readonly string[]
+  /** A request to go to one of the matches on this page. */
+  reveal: PageTarget | null
 }) {
-  const section = useRef<HTMLElement>(null)
+  const text = useRef<HTMLDivElement>(null)
   // Search terms are marked with the CSS Custom Highlight API (`::highlight(files-preview-search)`
-  // in theme.css), so the rendered Markdown is left as it is; a page marks only its own text.
+  // in theme.css), so the rendered Markdown is left as it is; a page marks only its own text, not
+  // its label, as the find field counts it (`renderedText`).
   useEffect(() => {
-    const element = section.current
+    const element = text.current
     if (!element || !page) return
-    return showRanges(HIGHLIGHT, textRanges(element, terms))
-  }, [terms, page])
+    const ranges = textRanges(element, terms)
+    if (reveal?.match !== undefined) revealRange(reveal, ranges, reveal.match)
+    return showRanges(HIGHLIGHT, ranges)
+  }, [terms, page, reveal])
 
   return (
     <section
-      ref={section}
       data-page={number}
       className="space-y-2 rounded-xl bg-background p-8 shadow-sm ring-1 ring-border"
       style={page || state === 'read' ? undefined : { minHeight: ESTIMATE }}
@@ -228,7 +239,9 @@ function TextPage({
         {m.files_preview_page_label({ page: number })}
       </p>
       {page ? (
-        <Markdown math={page.latex}>{page.markdown}</Markdown>
+        <div ref={text}>
+          <Markdown math={page.latex}>{page.markdown}</Markdown>
+        </div>
       ) : state === 'read' ? null : state === 'failed' ? (
         <div className="flex items-center gap-3 text-sm text-muted-foreground">
           <CircleAlert aria-hidden className="size-4" />

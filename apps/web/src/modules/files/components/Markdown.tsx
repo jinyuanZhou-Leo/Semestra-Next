@@ -85,6 +85,22 @@ function MarkdownTable({ children }: ComponentProps<'table'>) {
 const COMPONENTS: Components = { img: NoImage, a: MarkdownLink, table: MarkdownTable }
 
 /**
+ * The rendered Markdown alone, without the leave-Semestra check (its links open nothing unless a
+ * `Markdown` around it provides one): find counts matches in what it renders (`renderedText`).
+ */
+export function MarkdownContent({ children, math = false }: { children: string; math?: boolean }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={math ? MATH_REMARK_PLUGINS : REMARK_PLUGINS}
+      rehypePlugins={math ? MATH_REHYPE_PLUGINS : undefined}
+      components={COMPONENTS}
+    >
+      {children}
+    </ReactMarkdown>
+  )
+}
+
+/**
  * Markdown from a file (a .md upload, or the text the pipeline extracted). Raw HTML in it is not
  * rendered (react-markdown's default), so file content cannot inject markup. Web links open in a
  * new tab after the leaving-Semestra check; other links are shown as text. With `math` (text the
@@ -120,13 +136,7 @@ export function Markdown({
       )}
     >
       <OpenLinkContext value={link.open}>
-        <ReactMarkdown
-          remarkPlugins={math ? MATH_REMARK_PLUGINS : REMARK_PLUGINS}
-          rehypePlugins={math ? MATH_REHYPE_PLUGINS : undefined}
-          components={COMPONENTS}
-        >
-          {children}
-        </ReactMarkdown>
+        <MarkdownContent math={math}>{children}</MarkdownContent>
       </OpenLinkContext>
       {link.dialog}
     </div>

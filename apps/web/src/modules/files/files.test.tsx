@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer'
 import { delay, http, HttpResponse } from 'msw'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Scope } from '@/app/extensions'
 import { API, renderWithRouter, server } from '@/test-utils'
@@ -35,24 +35,43 @@ vi.mock('react-pdf', () => ({
     onLoadSuccess: (doc: unknown) => void
     onLoadError?: () => void
   }) => {
+    // Like react-pdf, it reports once per file, not again when the callbacks change.
+    const report = useRef({ onLoadSuccess, onLoadError })
     useEffect(() => {
       if (file.includes('/files/offline')) {
-        onLoadError?.()
+        report.current.onLoadError?.()
         return
       }
-      onLoadSuccess({
+      report.current.onLoadSuccess({
         numPages: 9,
-        getPage: async () => ({ getViewport: () => ({ width: 210, height: 297 }) }),
+        getPage: async (page: number) => ({
+          getViewport: () => ({ width: 210, height: 297 }),
+          // The midterm comes up twice on page 3 and once on page 7.
+          getTextContent: async () => ({
+            items: [
+              { str: `PDF page ${page}`, hasEOL: true },
+              ...(page === 3
+                ? [{ str: 'The midterm is worth 30%; midterm review', hasEOL: false }]
+                : []),
+              ...(page === 7 ? [{ str: 'Midterm grades', hasEOL: false }] : []),
+            ],
+          }),
+        }),
       })
-    }, [file, onLoadSuccess, onLoadError])
+    }, [file])
     return <div>{children}</div>
   },
-  Page: ({ pageNumber }: { pageNumber: number }) => (
-    <p>
-      PDF page {pageNumber}{' '}
-      <a href={`https://example.com/notes/${pageNumber}`}>notes {pageNumber}</a>
-    </p>
-  ),
+  Thumbnail: ({ pageNumber }: { pageNumber: number }) => <span>thumbnail {pageNumber}</span>,
+  Page: ({ pageNumber, onRenderSuccess }: { pageNumber: number; onRenderSuccess?: () => void }) => {
+    // Drawn as soon as it is shown.
+    useEffect(() => onRenderSuccess?.(), [onRenderSuccess])
+    return (
+      <p>
+        PDF page {pageNumber}{' '}
+        <a href={`https://example.com/notes/${pageNumber}`}>notes {pageNumber}</a>
+      </p>
+    )
+  },
 }))
 
 beforeAll(async () => {
@@ -510,6 +529,12 @@ test('a file new from the LMS is marked until opened, and shows where it is kept
     await screen.findByText("Can't read the original from Canvas right now"),
   ).toBeInTheDocument()
   expect(await screen.findByText('Read from page one')).toBeInTheDocument()
+  // The sidebar and the find field go by that text instead of waiting for the original.
+  const dialog = screen.getByRole('dialog')
+  await waitFor(() => expect(dialog.querySelector('[aria-busy="true"]')).toBeNull())
+  await user.type(within(dialog).getByRole('combobox', { name: /^Find in file/ }), 'page')
+  expect(await within(dialog).findByText('Matches: 1')).toBeInTheDocument()
+  await user.clear(within(dialog).getByRole('combobox', { name: /^Find in file/ }))
   // Where else it opens is one entry, not two look-alike icons.
   expect(screen.queryByRole('link', { name: 'Open in new tab' })).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Open in…' }))
@@ -617,22 +642,41 @@ const openPreview = async () => {
   return screen.findByRole('dialog')
 }
 
-test('the preview goes to a heading of the contents or a match of its search', async () => {
+test('an opened PDF takes the keyboard, so the arrow keys scroll it at once', async () => {
   const dialog = await openPreview()
-  await userEvent.click(await within(dialog).findByRole('button', { name: /^Schedule/ }))
-  expect(await within(dialog).findByText('PDF page 5')).toBeInTheDocument()
-
-  await userEvent.type(
-    within(dialog).getByRole('searchbox', { name: 'Search this file' }),
-    'midterm',
-  )
-  const hit = await within(dialog).findByRole('button', { name: /^Grading\s*p\. 3/ })
-  expect(searches.at(-1)).toMatchObject({ query: 'midterm', item_ids: ['i1'] })
-  await userEvent.click(hit)
-  expect(await within(dialog).findByText('PDF page 3')).toBeInTheDocument()
+  const file = await within(dialog).findByRole('region', { name: 'File content' })
+  await waitFor(() => expect(file).toHaveFocus())
 })
 
-test('Sem opens beside the file, gives way to search results, and is open for the next file', async () => {
+test('the preview goes to a page from its thumbnails, and steps through every place a word occurs', async () => {
+  const dialog = await openPreview()
+  const pages = await within(dialog).findByRole('navigation', { name: 'Pages' })
+  await userEvent.click(await within(pages).findByRole('button', { name: 'Page 5' }))
+  expect(await within(dialog).findByText('PDF page 5')).toBeInTheDocument()
+
+  const find = within(dialog).getByRole('combobox', { name: /^Find in file/ })
+  await userEvent.type(find, 'midterm')
+  // Every place in the file, like ⌘F: twice on page 3, once on page 7.
+  expect(await within(dialog).findByText('Matches: 3')).toBeInTheDocument()
+  await userEvent.keyboard('{Enter}')
+  expect(await within(dialog).findByText('1 / 3')).toBeInTheDocument()
+  // The pages with matches are marked among the thumbnails.
+  expect(
+    await within(pages).findByRole('button', { name: 'Page 3, has matches' }),
+  ).toBeInTheDocument()
+  await userEvent.keyboard('{Enter}')
+  expect(await within(dialog).findByText('2 / 3')).toBeInTheDocument()
+  await userEvent.keyboard('{Enter}')
+  expect(await within(dialog).findByText('3 / 3')).toBeInTheDocument()
+  await userEvent.keyboard('{Shift>}{Enter}{/Shift}')
+  expect(await within(dialog).findByText('2 / 3')).toBeInTheDocument()
+  // Esc clears the field (there is no list: Sem cannot be asked here).
+  await userEvent.keyboard('{Escape}')
+  expect(find).toHaveValue('')
+})
+
+test('Sem opens beside the file, takes a question from the find field, and is open for the next file', async () => {
+  const asked: string[] = []
   server.use(
     http.get(`${API}/ai/status`, () =>
       HttpResponse.json({
@@ -641,6 +685,13 @@ test('Sem opens beside the file, gives way to search results, and is open for th
     ),
     http.get(`${API}/agent/suggestions`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/agent/skills`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/agent/*`, async ({ request }) => {
+      asked.push(await request.text())
+      return HttpResponse.json(
+        { error: { code: 'common.unavailable', params: {} } },
+        { status: 503 },
+      )
+    }),
     ...academicsHandlers(defaultWorld()),
   )
   // A document read as text (the PDF stand-in of these tests redraws without end).
@@ -655,16 +706,23 @@ test('Sem opens beside the file, gives way to search results, and is open for th
   const first = await within(sem).findByRole('textbox', { name: 'Message' })
   await waitFor(() => expect(first).toHaveFocus())
 
-  // Search results take the right side while there is a search; Sem stays, only hidden.
-  const search = within(dialog).getByRole('searchbox', { name: 'Search this file' })
-  await userEvent.type(search, 'midterm')
-  expect(await within(dialog).findByRole('button', { name: /^Grading\s*p\. 3/ })).toBeVisible()
-  expect(sem).not.toBeVisible()
-  await userEvent.clear(search)
-  await waitFor(() => expect(sem).toBeVisible())
+  // Ctrl/⌘+Enter in the find field asks Sem instead of finding.
+  const find = within(dialog).getByRole('combobox', { name: 'Find in file, or ask Sem' })
+  await userEvent.type(find, 'what is graded?')
+  expect(asked).toEqual([])
+  await userEvent.keyboard('{Control>}{Enter}{/Control}')
+  await waitFor(() => expect(asked).not.toEqual([]))
+  expect(find).toHaveValue('')
+  // With its row picked in the list, Enter asks too, instead of going to the next match.
+  await userEvent.type(find, 'page')
+  expect(await within(dialog).findByText('Matches: 1')).toBeInTheDocument()
+  await userEvent.keyboard('{ArrowDown}{Enter}')
+  await waitFor(() => expect(find).toHaveValue(''))
+  expect(within(dialog).queryByText('1 / 1')).not.toBeInTheDocument()
 
-  // Like the contents, it is open the next time a file is previewed.
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  // Like the sidebar, it is open the next time a file is previewed.
+  // The dialog's own close button comes last (Sem's panel has one too).
+  await userEvent.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!)
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   await userEvent.click(screen.getByRole('button', { name: /syllabus\.docx/ }))
   const again = await screen.findByRole('dialog')
@@ -708,7 +766,8 @@ test('a PDF can be read as the text Semestra recognized in it, formulas typeset'
         pages: [
           {
             page_no: 1,
-            markdown: 'Read from page one, where $V = IR$:\n\n$$P = I^2 R$$\n\n```\n$$a$$\n```',
+            markdown:
+              'Read from page one ([fee table](https://example.com/fee)), where $V = IR$:\n\n$$P = I^2 R$$\n\n```\n$$a$$\n```',
             ocr_used: true,
             latex: true,
             citation_id: 'x',
@@ -740,6 +799,9 @@ test('a PDF can be read as the text Semestra recognized in it, formulas typeset'
   expect(
     await within(dialog).findByText('Late fee is $5 and the kit costs $10.'),
   ).toBeInTheDocument()
+  // Find counts what is shown, as it is marked: not the link's address.
+  await userEvent.type(within(dialog).getByRole('combobox', { name: /^Find in file/ }), 'fee')
+  expect(await within(dialog).findByText('Matches: 2')).toBeInTheDocument()
 })
 
 /** jsdom has no scrolling or layout; the virtualizer scrolls with `scrollTo` and measures. */

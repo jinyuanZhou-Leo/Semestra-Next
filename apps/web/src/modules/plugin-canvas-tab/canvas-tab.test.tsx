@@ -998,6 +998,30 @@ test('a PowerPoint opens as text, slide by slide', async () => {
   expect(within(dialog).getByText('Pointers')).toBeInTheDocument()
 })
 
+test('a PDF the platform will not hand over says so in the sidebar too', async () => {
+  server.use(
+    http.get(`${API}/courses/c1/lms/files/d2`, () =>
+      HttpResponse.json({ external_id: 'd2', name: 'notes.pdf', mime_type: 'application/pdf' }),
+    ),
+    http.get(`${API}/courses/c1/lms/files/d2/content`, () =>
+      HttpResponse.json({ error: { code: 'lms.forbidden', params: {} } }, { status: 403 }),
+    ),
+    http.get(`${API}/courses/c1/lms/folders`, () =>
+      HttpResponse.json({
+        folder: { external_id: 'f0', name: 'course files', path: '' },
+        trail: [],
+        folders: [],
+        files: [{ external_id: 'd2', name: 'notes.pdf' }],
+      }),
+    ),
+  )
+  renderPage('/?tab=files')
+  await userEvent.click(await screen.findByRole('button', { name: 'notes.pdf' }))
+  const dialog = await screen.findByRole('dialog')
+  expect(await within(dialog).findByText("Pages can't be shown")).toBeInTheDocument()
+  expect(dialog.querySelector('[aria-busy="true"]')).toBeNull()
+})
+
 test('the assignments view tells the age of what the sync kept, not of the course read', async () => {
   const kept = new Date(Date.now() - 3 * 3600_000).toISOString()
   server.use(

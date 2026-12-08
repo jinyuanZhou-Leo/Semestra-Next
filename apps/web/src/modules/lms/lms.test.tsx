@@ -114,6 +114,9 @@ test('adding a connection sends the form; a rejected token shows and saves nothi
     }),
     ...materialsHandlers(),
   )
+  // The form's code loads on demand; the first import of it in a cold test worker can take longer
+  // than a query waits (CI, 2026-12-07), so it is imported up front.
+  await import('./providers/CanvasForm')
   renderWithRouter(<ConnectionsSection />)
   await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
   const dialog = await screen.findByRole('dialog')

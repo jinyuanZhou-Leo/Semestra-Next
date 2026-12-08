@@ -6,19 +6,35 @@ export function searchTerms(query: string): string[] {
 }
 
 /**
- * The places in `root`'s text where a search term occurs (case-insensitive), as ranges to hand to
- * `showRanges`. With `joined`, the text nodes are searched as one string (a line break, `<br>`,
- * still ends a word), so a word the layout cut into several elements is found: the PDF text layer
- * does that. Otherwise every text node is searched on its own, so the end of one paragraph or
- * cell never joins the start of the next.
+ * Where the search terms occur in `text` (case-insensitive), as `[start, end)` offsets in reading
+ * order. The find field counts with it and the viewers mark with it, so the how-manyth match on a
+ * page is the same place for both.
  */
-export function textRanges(
+export function matchSpans(text: string, terms: readonly string[]): [number, number][] {
+  const lower = text.toLowerCase()
+  const spans: [number, number][] = []
+  for (const term of terms) {
+    const needle = term.toLowerCase()
+    if (!needle) continue
+    for (
+      let at = lower.indexOf(needle);
+      at !== -1;
+      at = lower.indexOf(needle, at + needle.length)
+    ) {
+      spans.push([at, at + needle.length])
+    }
+  }
+  return spans.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+}
+
+/**
+ * `root`'s text as a search goes through it, with where each text node starts in it: see
+ * `textRanges`. `renderedText` counts matches in the same string, so a count and the marks agree.
+ */
+export function textOf(
   root: Node,
-  terms: readonly string[],
-  { joined = false }: { joined?: boolean } = {},
-): Range[] {
-  const needles = terms.map((t) => t.toLowerCase()).filter(Boolean)
-  if (needles.length === 0) return []
+  joined = false,
+): { text: string; pieces: { node: Text; start: number }[] } {
   const pieces: { node: Text; start: number }[] = []
   let text = ''
   // KaTeX keeps a hidden MathML copy of each formula for screen readers; a match there is invisible.
@@ -38,23 +54,34 @@ export function textRanges(
     // A newline no search term contains, so a match never runs over it.
     if (!joined) text += '\n'
   }
-  const lower = text.toLowerCase()
+  return { text, pieces }
+}
+
+/**
+ * The places in `root`'s text where a search term occurs (case-insensitive), in reading order, as ranges
+ * to hand to `showRanges`. With `joined`, the text nodes are searched as one string (a line break, `<br>`,
+ * still ends a word), so a word the layout cut into several elements is found: the PDF text layer
+ * does that. Otherwise every text node is searched on its own, so the end of one paragraph or
+ * cell never joins the start of the next.
+ */
+export function textRanges(
+  root: Node,
+  terms: readonly string[],
+  { joined = false }: { joined?: boolean } = {},
+): Range[] {
+  const needles = terms.filter(Boolean)
+  if (needles.length === 0) return []
+  const { text, pieces } = textOf(root, joined)
   const pieceAt = (offset: number) => pieces.findLast((piece) => piece.start <= offset)
   const ranges: Range[] = []
-  for (const needle of needles) {
-    for (
-      let at = lower.indexOf(needle);
-      at !== -1;
-      at = lower.indexOf(needle, at + needle.length)
-    ) {
-      const first = pieceAt(at)
-      const last = pieceAt(at + needle.length - 1)
-      if (!first || !last) continue
-      const range = new Range()
-      range.setStart(first.node, at - first.start)
-      range.setEnd(last.node, at + needle.length - last.start)
-      ranges.push(range)
-    }
+  for (const [at, end] of matchSpans(text, needles)) {
+    const first = pieceAt(at)
+    const last = pieceAt(end - 1)
+    if (!first || !last) continue
+    const range = new Range()
+    range.setStart(first.node, at - first.start)
+    range.setEnd(last.node, end - last.start)
+    ranges.push(range)
   }
   return ranges
 }
@@ -81,6 +108,27 @@ export function showRanges(name: string, ranges: readonly Range[]): () => void {
     mine.delete(ranges)
     apply()
   }
+}
+
+// The requests already carried out: a page drawn again (a zoom) must not pull the view back.
+const revealed = new WeakSet<object>()
+
+/**
+ * Brings marked match `index` of `ranges` (the last one, when there are fewer) into the middle of
+ * the scrolling view it is in (`[data-preview-scroll]`), once per `request`. On the next frame,
+ * after the viewer has scrolled to the page itself.
+ */
+export function revealRange(request: object, ranges: readonly Range[], index: number) {
+  const range = ranges[Math.min(index, ranges.length - 1)]
+  if (!range || revealed.has(request)) return
+  revealed.add(request)
+  requestAnimationFrame(() => {
+    const view = range.startContainer.parentElement?.closest('[data-preview-scroll]')
+    if (!view) return
+    const box = range.getBoundingClientRect()
+    const frame = view.getBoundingClientRect()
+    view.scrollTop += box.top + box.height / 2 - (frame.top + frame.height / 2)
+  })
 }
 
 export type SnippetPart = { text: string; marked: boolean }

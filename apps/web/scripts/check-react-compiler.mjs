@@ -22,6 +22,7 @@ const allowed = [
   ['modules/files/components/VirtualBody.tsx', 'Use of incompatible library'],
   ['modules/files/components/PdfViewer.tsx', 'Use of incompatible library'],
   ['modules/files/components/DocumentText.tsx', 'Use of incompatible library'],
+  ['modules/files/components/PdfThumbnails.tsx', 'Use of incompatible library'],
 ]
 
 function* files(dir) {

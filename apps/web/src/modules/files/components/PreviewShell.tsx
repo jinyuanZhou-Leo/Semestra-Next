@@ -1,18 +1,21 @@
-import { PanelLeft, X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { PanelLeft } from 'lucide-react'
+import { type ReactNode, useRef, useState } from 'react'
+import { IconAction } from '@/components/IconAction'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Button } from '@/ui/button'
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/ui/dialog'
-import { Separator } from '@/ui/separator'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
+import { passFocusToFile, PREVIEW_BODY } from '../preview-focus'
+import { PRESSED } from '../preview-ui'
+
+// Below this width of the file's area, the sidebar steps aside (`PreviewShell`).
+const NARROW = 960
 
 /**
- * The frame every file preview shares (course files, Canvas files), M07 §6.1: a large dialog
- * whose top bar has the name and "PDF document · 2.4 MB", then the file's actions (open, download;
- * the last one primary), then the tools for reading it (view switch, search), then close. Below:
- * an optional contents panel on the left, the file, and an optional panel on the right (search
- * results, or a panel another module adds, such as Sem).
+ * The frame every file preview shares (course files, Canvas files), M07 §6.1: a large dialog with
+ * the dialog's own header. Left: the sidebar toggle (thumbnails or contents) and the file's name;
+ * middle: `find`; right: what can be done with the file (`actions`), then the dialog's close
+ * button. The page bar floats at the bottom of the file (the viewer's). The
+ * sidebar and a panel on the right (`aside`: Sem) slide open, and the file moves with them.
  */
 export function PreviewShell({
   open,
@@ -21,7 +24,7 @@ export function PreviewShell({
   title,
   meta,
   actions,
-  tools,
+  find,
   sidebar,
   sidebarOpen = false,
   onSidebarOpenChange,
@@ -35,93 +38,99 @@ export function PreviewShell({
   onOpenChangeComplete?: (open: boolean) => void
   title: string
   meta?: string | null
-  /** What can be done with the file: secondary buttons first, the main one (download) last. */
+  /** What can be done with the file: icon buttons (`IconAction`), at the right of the header. */
   actions?: ReactNode
-  /** How to read it: the view switch and the search box, next to each other. */
-  tools?: ReactNode
-  /** The left panel (contents); with it comes a button to show or hide it. */
+  /** Find in the file (and ask about it), top middle. */
+  find?: ReactNode
+  /** The left sidebar; none, no button for it. */
   sidebar?: ReactNode
   sidebarOpen?: boolean
   onSidebarOpenChange?: (open: boolean) => void
-  /** The right panel, shown while there is something in it (search results). */
+  /** The right panel, shown while there is something in it. */
   aside?: ReactNode
-  /** The right panel's width, when wider than the search results' (a conversation). */
+  /** The right panel's width, when not the default. */
   asideClassName?: string
   children: ReactNode
 }) {
-  const sidebarLabel = sidebarOpen
-    ? m.files_preview_hide_contents()
-    : m.files_preview_show_contents()
+  // The file takes the focus on opening (`usePreviewFocus`), not the first button.
+  const body = useRef<HTMLDivElement>(null)
+  // Too narrow for the sidebar and a readable page (a small window, Sem open beside the file):
+  // the sidebar steps aside. It can still be opened here; that lasts until it is wide again, and
+  // leaves the remembered choice for wide windows as it was.
+  const [narrow, setNarrow] = useState(false)
+  const [openNarrow, setOpenNarrow] = useState(false)
+  // A ref callback, not an effect: the dialog's content mounts after the shell renders.
+  const watchWidth = (element: HTMLDivElement) => {
+    body.current = element
+    const observer = new ResizeObserver(([entry]) => {
+      const now = (entry?.contentRect.width ?? Infinity) < NARROW
+      setNarrow(now)
+      if (!now) setOpenNarrow(false)
+    })
+    observer.observe(element)
+    return () => {
+      observer.disconnect()
+      body.current = null
+    }
+  }
+  const opened = narrow ? openNarrow : sidebarOpen
+  const toggleSidebar = () => {
+    if (narrow) setOpenNarrow(!openNarrow)
+    else onSidebarOpenChange?.(!sidebarOpen)
+  }
+  const showSidebar = Boolean(sidebar) && opened
   return (
     <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
       <DialogContent
-        showCloseButton={false}
+        initialFocus={body}
         className="flex h-[calc(100dvh-3rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(96rem,calc(100vw-3rem))]"
       >
-        <header className="flex h-16 shrink-0 items-center gap-2 border-b px-4">
+        <DialogHeader className="h-16 shrink-0 flex-row items-center gap-3 px-4 pe-16">
           {sidebar ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={sidebarLabel}
-                    aria-pressed={sidebarOpen}
-                    className="aria-pressed:bg-muted"
-                    onClick={() => onSidebarOpenChange?.(!sidebarOpen)}
-                  />
-                }
-              >
-                <PanelLeft aria-hidden />
-              </TooltipTrigger>
-              <TooltipContent>{sidebarLabel}</TooltipContent>
-            </Tooltip>
+            <IconAction
+              label={opened ? m.files_preview_hide_sidebar() : m.files_preview_show_sidebar()}
+              aria-pressed={opened}
+              className={PRESSED}
+              onClick={toggleSidebar}
+            >
+              <PanelLeft aria-hidden />
+            </IconAction>
           ) : null}
-          <div className="ml-1 min-w-0 flex-1">
-            <DialogTitle className="truncate text-base">{title}</DialogTitle>
-            <DialogDescription className="min-h-4 truncate text-xs">
-              {meta || ' '}
-            </DialogDescription>
+          <div className="max-w-[30%] min-w-0">
+            <DialogTitle className="truncate">{title}</DialogTitle>
+            <DialogDescription className="truncate text-xs">{meta || ' '}</DialogDescription>
           </div>
-          {actions}
-          {actions && tools ? (
-            <Separator
-              orientation="vertical"
-              className="mx-1 data-vertical:h-5 data-vertical:self-center"
-            />
-          ) : null}
-          {tools}
-          <DialogClose
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="ml-1 bg-secondary"
-                aria-label={m.common_close()}
-              />
-            }
+          <div className="flex min-w-0 flex-1 justify-center">{find}</div>
+          {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
+        </DialogHeader>
+        <div className="flex min-h-0 flex-1 border-t">
+          <div
+            ref={watchWidth}
+            tabIndex={-1}
+            {...{ [PREVIEW_BODY]: '' }}
+            onFocus={passFocusToFile}
+            className="relative flex min-w-0 flex-1 bg-muted outline-none"
           >
-            <X aria-hidden />
-          </DialogClose>
-        </header>
-        <div className="flex min-h-0 flex-1">
-          {sidebar && sidebarOpen ? (
-            <aside className="flex w-64 shrink-0 flex-col border-r animate-in duration-200 fade-in-0 slide-in-from-left-4">
-              {sidebar}
-            </aside>
-          ) : null}
-          <div className="relative flex min-w-0 flex-1 flex-col bg-muted/50">{children}</div>
-          {aside ? (
-            <aside
+            <div
+              inert={!showSidebar}
               className={cn(
-                'flex w-80 shrink-0 flex-col border-l animate-in duration-200 fade-in-0 slide-in-from-right-4',
-                asideClassName,
+                'shrink-0 overflow-hidden transition-[width] duration-200 ease-out motion-reduce:transition-none',
+                showSidebar ? 'w-56' : 'w-0',
               )}
             >
-              {aside}
-            </aside>
-          ) : null}
+              <div className="flex h-full w-56 flex-col pt-3">{sidebar}</div>
+            </div>
+            <div className="relative flex min-w-0 flex-1 flex-col">{children}</div>
+          </div>
+          <aside
+            inert={!aside}
+            className={cn(
+              'shrink-0 overflow-hidden border-l bg-background transition-[width,border-color] duration-200 ease-out motion-reduce:transition-none',
+              aside ? cn('w-80', asideClassName) : 'w-0 border-transparent',
+            )}
+          >
+            <div className="flex h-full w-full min-w-80 flex-col">{aside}</div>
+          </aside>
         </div>
       </DialogContent>
     </Dialog>
