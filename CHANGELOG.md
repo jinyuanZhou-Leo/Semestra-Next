@@ -3,6 +3,20 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.15.0 (2026-12-08)
+
+### New
+
+- **Settings:** Polished the settings window.
+
+### Improved
+
+- **Files:** Improved file preview: find in the file, page thumbnails, and zoom that follows the pointer.
+
+### Fixed
+
+- **Settings:** Fixed the settings sidebar jumping when you pick a term or course.
+
 ## 2.14.0 (2026-12-07)
 
 ### Improved

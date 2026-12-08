@@ -1,0 +1,25 @@
+{
+  "version": "2.15.0",
+  "date": "2026-12-08",
+  "level": "minor",
+  "items": [
+    {
+      "kind": "new",
+      "area": "settings",
+      "en": "Polished the settings window.",
+      "zh": "优化了设置界面。"
+    },
+    {
+      "kind": "improved",
+      "area": "files",
+      "en": "Improved file preview: find in the file, page thumbnails, and zoom that follows the pointer.",
+      "zh": "优化了文件预览：可在文件里查找，有页面缩略图，缩放跟随指针。"
+    },
+    {
+      "kind": "fixed",
+      "area": "settings",
+      "en": "Fixed the settings sidebar jumping when you pick a term or course.",
+      "zh": "修复了选择学期或课程时设置侧边栏跳动的问题。"
+    }
+  ]
+}
