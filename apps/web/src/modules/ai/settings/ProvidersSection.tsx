@@ -371,7 +371,9 @@ function StatusCell({ row }: CellProps) {
       ) : (
         <StatusBadge provider={provider} />
       )}
-      {provider.last_checked_at ? <TimeAgo value={provider.last_checked_at} /> : null}
+      {provider.last_checked_at ? (
+        <TimeAgo value={provider.last_checked_at} label={m.common_checked_ago} />
+      ) : null}
     </div>
   )
 }

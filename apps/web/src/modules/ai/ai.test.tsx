@@ -11,7 +11,7 @@ import { Toaster } from '@/ui/sonner'
 import { ModelsSection } from './settings/ModelsSection'
 import { ProvidersSection } from './settings/ProvidersSection'
 import { BudgetSection } from './settings/BudgetSection'
-import { UsageSection, buckets } from './settings/UsageSection'
+import { UsageSection, buckets, tokenTicks } from './settings/UsageSection'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => server.resetHandlers())
@@ -923,6 +923,14 @@ test('usage bars are days, or weeks over long ranges, with tokens per purpose', 
   expect(midweek[1]).toMatchObject({ start: '2025-06-08', end: '2025-06-14' })
   // Jan 14 and 15 fall in the last, partial week.
   expect(weeks.at(-1)).toMatchObject({ end: '2026-01-15', tokens: 45_000, calls: 12 })
+})
+
+test('the usage axis is evenly spaced in round steps', () => {
+  expect(tokenTicks(37_600)).toEqual([0, 10_000, 20_000, 30_000, 40_000])
+  expect(tokenTicks(45_000)).toEqual([0, 10_000, 20_000, 30_000, 40_000, 50_000])
+  expect(tokenTicks(900)).toEqual([0, 200, 400, 600, 800, 1000])
+  expect(tokenTicks(3)).toEqual([0, 1, 2, 3])
+  expect(tokenTicks(0)).toEqual([0])
 })
 
 test('usage over a long range is drawn a week per bar', async () => {

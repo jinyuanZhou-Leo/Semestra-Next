@@ -98,6 +98,19 @@ function spanDays(summary: UsageSummary): number {
   return daysBetween(summary.since.slice(0, 10), summary.until) + 1
 }
 
+/**
+ * Evenly spaced Y-axis ticks from 0 that cover `max`: at most five steps of 1, 2, 2.5 or 5 times a
+ * power of ten (whole tokens), so the labels read 0 / 10k / 20k / 30k / 40k.
+ */
+export function tokenTicks(max: number): number[] {
+  if (max <= 0) return [0]
+  const rough = max / 5
+  const power = 10 ** Math.floor(Math.log10(rough))
+  const step = Math.max(1, [1, 2, 2.5, 5, 10].map((f) => f * power).find((s) => s >= rough) ?? 1)
+  const top = Math.ceil(max / step) * step
+  return Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step)
+}
+
 export function buckets(summary: UsageSummary): Bucket[] {
   const first = summary.since.slice(0, 10)
   const until = summary.until
@@ -194,6 +207,7 @@ function UsageChart({
   onSelect: (bar: Bucket | null) => void
 }) {
   const bars = buckets(summary)
+  const ticks = tokenTicks(Math.max(0, ...bars.map((bar) => bar.tokens)))
   const used = AI_PURPOSES.filter((p) => summary.by_day.some((d) => d.purpose === p))
   const config: ChartConfig = Object.fromEntries(
     used.map((purpose) => [
@@ -230,6 +244,9 @@ function UsageChart({
         />
         <YAxis
           width={44}
+          ticks={ticks}
+          domain={[0, ticks.at(-1) ?? 0]}
+          interval={0}
           tickLine={false}
           axisLine={false}
           tickFormatter={(value: number) => formatTokens(value)}
