@@ -4,6 +4,6 @@
 
 <!-- area: settings -->
 <!-- en -->
-Fixed the settings sidebar jumping when you click an entry or pick a term or course.
+Polished the settings window and fixed the sidebar jumping when you pick a term or course.
 <!-- zh -->
-修复了设置侧边栏在点击条目、选择学期或课程时跳动的问题。
+优化了设置界面，修复了选择学期或课程时侧边栏跳动的问题。

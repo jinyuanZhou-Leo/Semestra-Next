@@ -142,7 +142,7 @@ type ActionProps = {
 function PluginAction({ entry, pending, onInstall, onUninstall }: ActionProps) {
   if (!entry.plugin.installed) {
     return (
-      <Button size="sm" disabled={pending} onClick={onInstall}>
+      <Button size="sm" variant="outline" disabled={pending} onClick={onInstall}>
         {pending ? <Spinner aria-label={m.common_loading()} /> : <Download aria-hidden />}
         {m.plugins_install()}
       </Button>

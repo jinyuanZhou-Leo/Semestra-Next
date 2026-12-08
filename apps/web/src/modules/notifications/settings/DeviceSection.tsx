@@ -57,7 +57,10 @@ export default function DeviceSection() {
   const settling = pending !== null || state === 'checking'
   return (
     <SettingsGroup>
-      <SettingRow label={deviceLabel(navigator.userAgent) ?? m.notifications_this_device()}>
+      <SettingRow
+        label={m.notifications_device_receive()}
+        description={deviceLabel(navigator.userAgent) ?? m.notifications_this_device()}
+      >
         {(labelId) => (
           <div className="flex items-center gap-3">
             {/* Always there, so turning the device on or off keeps the row's height. */}

@@ -6,13 +6,6 @@ import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { whenIdle } from '@/lib/when-settled'
 import { courseLabel } from '@/modules/academics/color'
 import { m } from '@/paraglide/messages'
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from '@/ui/breadcrumb'
 import { Button } from '@/ui/button'
 import { DialogDescription, DialogTitle } from '@/ui/dialog'
 import {
@@ -258,30 +251,19 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
         </Sidebar>
         <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
           {/* Lined up with the column of sections below, clear of the close button. */}
-          <header className="flex h-14 shrink-0 items-center px-4 md:px-6">
+          <header className="flex h-16 shrink-0 items-center px-4 md:px-6">
             <div className="mx-auto flex w-full max-w-3xl min-w-0 items-center gap-3 pr-10">
-              <Breadcrumb className="min-w-0 max-md:hidden">
-                <BreadcrumbList className="flex-nowrap">
-                  {searching ? (
-                    <BreadcrumbItem>
-                      <BreadcrumbPage className="font-medium">
-                        {m.settings_search_results()}
-                      </BreadcrumbPage>
-                    </BreadcrumbItem>
-                  ) : (
-                    crumbs.map((crumb, index) => (
-                      <BreadcrumbItem key={index} className="min-w-0">
-                        {index > 0 ? <BreadcrumbSeparator /> : null}
-                        {index === crumbs.length - 1 ? (
-                          <BreadcrumbPage className="truncate font-medium">{crumb}</BreadcrumbPage>
-                        ) : (
-                          <span className="truncate">{crumb}</span>
-                        )}
-                      </BreadcrumbItem>
-                    ))
-                  )}
-                </BreadcrumbList>
-              </Breadcrumb>
+              {/* The group as the pane's title, where it lives above it (like System Settings). */}
+              <div className="min-w-0 max-md:hidden">
+                {!searching && crumbs.length > 1 ? (
+                  <p className="truncate text-xs text-muted-foreground">
+                    {crumbs.slice(0, -1).join(' · ')}
+                  </p>
+                ) : null}
+                <h2 className="truncate font-heading text-lg font-semibold">
+                  {searching ? m.settings_search_results() : crumbs.at(-1)}
+                </h2>
+              </div>
               {/* Without the sidebar column, one select lists every group of every level. */}
               {current ? (
                 <NativeSelect

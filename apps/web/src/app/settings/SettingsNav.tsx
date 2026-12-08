@@ -5,6 +5,7 @@ import {
   Boxes,
   CalendarDays,
   CalendarRange,
+  ChevronsUpDown,
   Database,
   FolderOpen,
   GraduationCap,
@@ -28,7 +29,6 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -110,7 +110,7 @@ export function SettingsNav({ path, groups, active, onOpen, onPrepare }: Props) 
     placed.current = true
   }, [shown])
   // The entry that takes Tab: the one on screen, else the first.
-  const tabStop = active ? `${active.level}:${active.level === 'term' ? '' : active.group}` : null
+  const tabStop = active ? `${active.level}:${active.group}` : null
   const first = groups.account[0] ? `account:${groups.account[0].id}` : null
   const tabIndex = (key: string) => (key === (tabStop ?? first) ? 0 : -1)
 
@@ -148,8 +148,34 @@ export function SettingsNav({ path, groups, active, onOpen, onPrepare }: Props) 
     </SidebarGroup>
   )
 
-  const termOn = isActive('term')
-  const courseOn = active?.level === 'course'
+  const termRow = useRef<HTMLButtonElement>(null)
+  const courseRow = useRef<HTMLButtonElement>(null)
+  /** The groups of the picked term or course, indented under its row. */
+  const subGroups = (level: 'term' | 'course', list: readonly NavGroup[]) => (
+    <SidebarMenuSub>
+      {list.map((group) => {
+        const on = isActive(level, group.id)
+        const key = `${level}:${group.id}`
+        return (
+          <SidebarMenuSubItem key={key}>
+            <SidebarMenuSubButton
+              render={(props) => <button type="button" {...props} />}
+              {...{ [ITEM]: '' }}
+              tabIndex={tabIndex(key)}
+              isActive={on}
+              aria-current={on ? 'page' : undefined}
+              onKeyDown={moveFocus}
+              onPointerEnter={() => onPrepare(level, group)}
+              onFocus={() => onPrepare(level, group)}
+              onClick={() => onOpen(level, group.id, ids)}
+            >
+              <span>{groupTitle(group.id, level)}</span>
+            </SidebarMenuSubButton>
+          </SidebarMenuSubItem>
+        )
+      })}
+    </SidebarMenuSub>
+  )
   const courses = path.courses ?? []
 
   return (
@@ -184,18 +210,22 @@ export function SettingsNav({ path, groups, active, onOpen, onPrepare }: Props) 
           <SidebarGroupLabel>{m.settings_nav_terms_courses()}</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
+              {/* A row picks the term or course (like the switchers of the app's sidebar); the
+                  settings of the picked one are the entries under it. */}
               <SidebarMenuItem>
                 <SidebarMenuButton
+                  ref={termRow}
                   {...{ [ITEM]: '' }}
-                  tabIndex={tabIndex('term:')}
+                  tabIndex={tabIndex('term:pick')}
                   onKeyDown={moveFocus}
-                  isActive={termOn}
-                  aria-current={termOn ? 'page' : undefined}
+                  aria-haspopup="listbox"
+                  aria-expanded={termPickerOpen}
                   onPointerEnter={() => groups.term[0] && onPrepare('term', groups.term[0])}
-                  onClick={() => (term ? onOpen('term', undefined, ids) : setTermPickerOpen(true))}
+                  onClick={() => setTermPickerOpen(true)}
                 >
                   <CalendarRange aria-hidden />
                   <ScopeName kind={m.settings_path_term()} name={term?.name} />
+                  <ChevronsUpDown aria-hidden className="ml-auto text-muted-foreground" />
                 </SidebarMenuButton>
                 <ScopePicker
                   label={m.settings_path_pick_term()}
@@ -207,24 +237,28 @@ export function SettingsNav({ path, groups, active, onOpen, onPrepare }: Props) 
                   }))}
                   value={term?.id}
                   open={termPickerOpen}
-                  onOpenChange={setTermPickerOpen}
-                  trigger={<SidebarMenuAction className="w-6" />}
+                  onOpenChange={(next) => {
+                    setTermPickerOpen(next)
+                    if (!next) termRow.current?.focus()
+                  }}
+                  anchor={termRow}
                   onPick={(id) =>
-                    onOpen('term', undefined, { programId: program.id, termId: id, courseId: null })
+                    onOpen('term', 'general', { programId: program.id, termId: id, courseId: null })
                   }
                 />
+                {term ? subGroups('term', groups.term) : null}
               </SidebarMenuItem>
               {term ? (
                 <SidebarMenuItem>
                   <SidebarMenuButton
+                    ref={courseRow}
                     {...{ [ITEM]: '' }}
-                    tabIndex={tabIndex('course:')}
+                    tabIndex={tabIndex('course:pick')}
                     onKeyDown={moveFocus}
-                    isActive={courseOn && !course}
+                    aria-haspopup="listbox"
+                    aria-expanded={coursePickerOpen}
                     onPointerEnter={() => groups.course[0] && onPrepare('course', groups.course[0])}
-                    onClick={() =>
-                      course ? onOpen('course', 'general', ids) : setCoursePickerOpen(true)
-                    }
+                    onClick={() => setCoursePickerOpen(true)}
                   >
                     {course ? (
                       <span
@@ -239,6 +273,7 @@ export function SettingsNav({ path, groups, active, onOpen, onPrepare }: Props) 
                       kind={m.settings_path_course()}
                       name={course ? courseLabel(course) : undefined}
                     />
+                    <ChevronsUpDown aria-hidden className="ml-auto text-muted-foreground" />
                   </SidebarMenuButton>
                   <ScopePicker
                     label={m.settings_path_pick_course()}
@@ -251,8 +286,11 @@ export function SettingsNav({ path, groups, active, onOpen, onPrepare }: Props) 
                     }))}
                     value={course?.id}
                     open={coursePickerOpen}
-                    onOpenChange={setCoursePickerOpen}
-                    trigger={<SidebarMenuAction className="w-6" />}
+                    onOpenChange={(next) => {
+                      setCoursePickerOpen(next)
+                      if (!next) courseRow.current?.focus()
+                    }}
+                    anchor={courseRow}
                     onPick={(id) =>
                       onOpen('course', 'general', {
                         programId: program.id,
@@ -261,31 +299,7 @@ export function SettingsNav({ path, groups, active, onOpen, onPrepare }: Props) 
                       })
                     }
                   />
-                  {course ? (
-                    <SidebarMenuSub>
-                      {groups.course.map((group) => {
-                        const on = isActive('course', group.id)
-                        const key = `course:${group.id}`
-                        return (
-                          <SidebarMenuSubItem key={key}>
-                            <SidebarMenuSubButton
-                              render={(props) => <button type="button" {...props} />}
-                              {...{ [ITEM]: '' }}
-                              tabIndex={tabIndex(key)}
-                              isActive={on}
-                              aria-current={on ? 'page' : undefined}
-                              onKeyDown={moveFocus}
-                              onPointerEnter={() => onPrepare('course', group)}
-                              onFocus={() => onPrepare('course', group)}
-                              onClick={() => onOpen('course', group.id, ids)}
-                            >
-                              <span>{groupTitle(group.id, 'course')}</span>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        )
-                      })}
-                    </SidebarMenuSub>
-                  ) : null}
+                  {course ? subGroups('course', groups.course) : null}
                 </SidebarMenuItem>
               ) : null}
             </SidebarMenu>

@@ -8,7 +8,7 @@ import type {
 } from '../extensions'
 import { cn } from '@/lib/utils'
 import { useModules, useSettingsSections } from '../registry'
-import { groupOf, isNavigable } from './groups'
+import { groupOf, groupTitle, isNavigable } from './groups'
 import { NamespaceForm } from './NamespaceForm'
 import { SaveIndicator, type SectionStatus, SectionStatusContext } from './status'
 
@@ -28,6 +28,7 @@ export function SectionFrame({
   scope,
   searchKey,
   hidden,
+  titleHidden,
 }: {
   section: SettingsSectionContribution
   scope?: Scope
@@ -35,6 +36,8 @@ export function SectionFrame({
   searchKey?: string
   /** Kept rendered but out of sight (a section that does not match the settings search). */
   hidden?: boolean
+  /** The title repeats the pane's title (a group of one section with its name): read out only. */
+  titleHidden?: boolean
 }) {
   const [status, setStatus] = useState<SectionStatus>({ status: 'idle' })
   const headingId = `settings-${section.id}-title`
@@ -56,6 +59,7 @@ export function SectionFrame({
             className={cn(
               'font-heading text-base font-medium',
               section.danger && 'text-destructive',
+              titleHidden && 'sr-only',
             )}
           >
             {section.title()}
@@ -110,7 +114,12 @@ export function SettingsSections({
   return (
     <div className="space-y-8">
       {sections.map((section) => (
-        <SectionFrame key={section.id} section={section} scope={scope} />
+        <SectionFrame
+          key={section.id}
+          section={section}
+          scope={scope}
+          titleHidden={group !== undefined && section.title() === groupTitle(group, level)}
+        />
       ))}
     </div>
   )

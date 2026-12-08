@@ -175,7 +175,7 @@ export function ConnectionsSection() {
         query={tokens}
         isEmpty={(page) => page.items.length === 0}
         empty={
-          <Empty>
+          <Empty className="rounded-2xl border border-solid border-border p-6">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <KeyRound aria-hidden />

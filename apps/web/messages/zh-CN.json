@@ -3390,6 +3390,7 @@
   "notifications_section_reminders": "提醒",
   "notifications_section_activity": "动态",
   "notifications_section_quiet": "免打扰",
+  "notifications_device_receive": "在这台设备上接收通知",
   "notifications_this_device": "此浏览器",
   "notifications_test": "发送测试通知",
   "notifications_test_failed": "测试通知未能送达。",
