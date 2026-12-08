@@ -1,5 +1,30 @@
 # @semestra/web
 
+## 2.15.0
+
+### Minor Changes
+
+- 5e3302b: <!-- area: files -->
+  <!-- improved -->
+  <!-- en -->
+  Improved file preview: find in the file, page thumbnails, and zoom that follows the pointer.
+  <!-- zh -->
+  优化了文件预览：可在文件里查找，有页面缩略图，缩放跟随指针。
+- ca242c0: <!-- area: settings -->
+  <!-- en -->
+  Polished the settings window.
+  <!-- zh -->
+  优化了设置界面。
+
+### Patch Changes
+
+- ca242c0: <!-- area: settings -->
+  <!-- en -->
+  Fixed the settings sidebar jumping when you pick a term or course.
+  <!-- zh -->
+  修复了选择学期或课程时设置侧边栏跳动的问题。
+- @semestra/api-client@2.15.0
+
 ## 2.14.0
 
 ### Minor Changes
