@@ -50,7 +50,9 @@ CATEGORY: dict[str, str] = {
     "lms_materials_one": "lms",
     "lms_materials_other": "lms",
     "approval": "assistant",
-    "routine_done": "routines",
+    "sem_message": "assistant",
+    "routine_message": "routines",
+    "routine_blocked": "routines",
     "routine_failed": "routines",
     "routine_usage_limit": "routines",
     "routine_not_started": "routines",
@@ -243,6 +245,23 @@ async def deliver(ctx: Ctx, message: Message, *, exclude_session: str | None = N
 
 def _forget(ctx: SyncCtx, ids: list[str]) -> None:
     ctx.db.execute(delete(NotificationsDevice).where(NotificationsDevice.id.in_(ids)))
+
+
+Outlook = Literal["sending", "held", "off", "no_device"]
+
+
+def outlook(ctx: SyncCtx, message: Message) -> Outlook:
+    """What becomes of a message sent now: pushed (`sending`), held until the quiet hours end,
+    not sent because the user turned its kind off (quiet hours drop one that is not `held`), or
+    not sent because no device has notifications on."""
+    cfg = settings_of(ctx)
+    if not _wanted(cfg, message):
+        return "off"
+    if not has_devices(ctx):
+        return "no_device"
+    if in_quiet_hours(cfg, ctx.now.astimezone(home_zone(ctx))):
+        return "held" if message.held else "off"
+    return "sending"
 
 
 def _route(ctx: SyncCtx, message: Message, exclude_session: str | None) -> bool:

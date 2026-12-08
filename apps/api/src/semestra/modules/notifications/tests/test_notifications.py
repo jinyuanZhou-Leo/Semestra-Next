@@ -524,7 +524,7 @@ async def test_only_an_import_read_in_the_background_is_told(
     assert message["url"] == "/p/p1?import=s2"
 
 
-async def test_a_routine_tells_its_result_unless_run_by_hand(
+async def test_a_routine_tells_what_went_wrong_unless_run_by_hand(
     app: FastAPI, client: AsyncClient, user: UserHandle, push: respx.MockRouter
 ) -> None:
     browser = Browser()
@@ -532,27 +532,28 @@ async def test_a_routine_tells_its_result_unless_run_by_hand(
 
     async def finish(
         status: str, *, manual: bool = False, session_id: str | None = "s1",
-        reason: str | None = None,
+        reason: str | None = None, skipped: bool = False,
     ) -> None:  # fmt: skip
         data = {
             "routine_id": "r1", "title": "Morning plan", "program_id": "p1",
-            "session_id": session_id,
-            "status": status, "manual": manual, "reason": reason,
-            "summary": "**Three classes** today; see [the lab](https://x.test) " + "x" * 200,
+            "session_id": session_id, "status": status, "manual": manual, "reason": reason,
+            "skipped": skipped,
         }  # fmt: skip
         await events.dispatch(app.state, Event("agent.routine.finished", data, user.id))
         await drain(app.state)
 
-    await finish("done", manual=True)  # the user watched it run
-    assert received(push, browser) == []
+    # What a run found is Sem's to tell (agent.notification.send), not this.
     await finish("done")
+    await finish("failed", manual=True)  # the user watched it run
+    assert received(push, browser) == []
+
+    # It wanted to do what its permission does not allow.
+    await finish("done", skipped=True)
     [message] = received(push, browser)
-    assert message["title"] == "Morning plan"
-    assert message["body"].startswith("Three classes today; see the lab xx")
-    assert len(message["body"]) == 120
+    assert message["title"] == "Morning plan skipped some actions"
     assert message["url"] == "/p/p1/assistant/s1"
 
-    # Failed before its conversation was opened: told too, and taken to the routine's runs.
+    # Failed before its conversation was opened: taken to the routine's runs.
     await finish("failed", session_id=None)
     [_, message] = received(push, browser)
     assert message["title"] == "Morning plan did not run"

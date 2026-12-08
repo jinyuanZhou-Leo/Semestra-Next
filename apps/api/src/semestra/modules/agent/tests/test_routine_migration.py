@@ -14,6 +14,15 @@ from alembic.config import Config
 from semestra.modules.agent.routines.presets import BY_ID, preset_out
 from semestra.testing import API_DIR
 
+# The announcement preset's prompt as migration 0088 wrote it.
+_PROMPT_THEN = {
+    "en": "Read these new announcements and find what they change about deadlines, classes and "
+    "exams. Prepare those changes for me to review and give me the link to review them. If "
+    "nothing changes, there is nothing to tell me.",
+    "zh-CN": "读这些新公告，找出其中改动的截止时间、上课和考试安排，整理好交给我核对，并给出核对的"  # noqa: RUF001
+    "链接。没有变化就不用告诉我。",
+}
+
 
 def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path):
     path = tmp_path / "m.db"
@@ -121,7 +130,7 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
         ("zh", "p-zh", "announcement_changes"),
     ]
     assert all(json.loads(r[4])["kind"] == "announcement" and r[5] is None for r in routines)
-    # As the preset adds it today: with the LMS skill.
+    # As the preset added it then (its prompt has been rewritten since): with the LMS skill.
     for (prompt, references), locale in zip(
         db.execute(
             'SELECT prompt, "references" FROM agent_routines WHERE preset IS NOT NULL '
@@ -131,7 +140,8 @@ def test_reading_announcements_becomes_a_routine_where_it_was_on(tmp_path: Path)
         strict=True,
     ):
         preset = preset_out(BY_ID["announcement_changes"], locale)
-        assert prompt == preset.prompt
+        [skill] = preset.references
+        assert prompt == f"/{skill.label} {_PROMPT_THEN[locale]}"
         assert json.loads(references) == [r.model_dump() for r in preset.references]
     # What had failed to be read (not what the user ignored) is a failed run to run again.
     [run] = db.execute('SELECT routine_id, status, reason, "trigger" FROM agent_routine_runs')

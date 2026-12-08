@@ -28,7 +28,8 @@ from semestra.modules.agent.runtime import AgentRuntime, Claim, agent_ctx
 from semestra.modules.agent.schemas import AgentScope, MessageReference
 
 RUN_JOB = "agent.routine.run"
-# A run that ended with something to tell (M18 notifies the user).
+# A run that ended with something to tell: M18 notifies the user when it failed or skipped what
+# its permission does not allow (what it found is Sem's to tell, `agent.notification.send`).
 FINISHED = "agent.routine.finished"
 # What of the previous run's answer the next run's message carries.
 PREVIOUS_ANSWER_CHARS = 4000
@@ -109,7 +110,7 @@ def finish(ctx: SyncCtx, run: AgentRoutineRun, status: RunStatus, reason: str | 
             "status": status,
             "reason": reason,
             "manual": run.manual,
-            "summary": (views.answer_text(ctx, run.session_id))[:400] if run.session_id else "",
+            "skipped": bool(run.skipped),
         },
     )
 

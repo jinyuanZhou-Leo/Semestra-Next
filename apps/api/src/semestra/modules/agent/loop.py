@@ -217,7 +217,7 @@ def _tool(cap: Capability) -> tools.ToolFunction:
                         turn.scope,
                         cap.name,
                         args,
-                        changes=cap.name not in memory.WRITES,
+                        changes=cap.changes_data,
                     )
             finally:
                 current.conversation.reset(token)
@@ -306,7 +306,7 @@ async def _in_routine_run(
     if call.tool_name == tools.ASK_USER:
         raise _skipped(turn, call, "agent.routine_cannot_ask")
     cap = turn.caps.get(tools.capability_name(call.tool_name))
-    if cap is None or cap.effect == "read" or cap.name == QUIET_TOOL or cap.name in memory.WRITES:
+    if cap is None or cap.effect == "read" or not cap.changes_data:
         return args
     if not cap.always_ask and allows(permission, cap.effect, draft=cap.draft):
         return args
@@ -371,9 +371,7 @@ class _Hooks(AbstractCapability[Turn]):
         auto = (
             cap.effect == "write"
             and not cap.always_ask
-            and (
-                cap.name in turn.auto_approve or cap.name == QUIET_TOOL or cap.name in memory.WRITES
-            )
+            and (cap.name in turn.auto_approve or not cap.changes_data)
         )
         if auto and cap.conflicts is None:
             return args
