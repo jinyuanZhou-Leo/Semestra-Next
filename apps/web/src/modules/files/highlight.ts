@@ -99,14 +99,41 @@ export function showRanges(name: string, ranges: readonly Range[]): () => void {
   const mine = shown.get(name) ?? new Set<readonly Range[]>()
   shown.set(name, mine)
   const apply = () => {
-    if (mine.size === 0) CSS.highlights.delete(name)
-    else CSS.highlights.set(name, new Highlight(...[...mine].flat()))
+    if (mine.size === 0) {
+      CSS.highlights.delete(name)
+      return
+    }
+    const highlight = new Highlight(...[...mine].flat())
+    // The current match is drawn over the others' marks.
+    if (name.endsWith(CURRENT)) highlight.priority = 1
+    CSS.highlights.set(name, highlight)
   }
   mine.add(ranges)
   apply()
   return () => {
     mine.delete(ranges)
     apply()
+  }
+}
+
+const CURRENT = '-current'
+
+/**
+ * Marks the matches on one page under `name`, and the one the find field went to (`current`, an
+ * index among them; the last one when there are fewer) under `<name>-current`, styled apart as in
+ * a browser's find, so "3 / 12" can be seen on the page. Returns the function that takes both away.
+ */
+export function markMatches(
+  name: string,
+  ranges: readonly Range[],
+  current: number | undefined,
+): () => void {
+  const hide = showRanges(name, ranges)
+  const at = current === undefined ? undefined : ranges[Math.min(current, ranges.length - 1)]
+  const hideCurrent = at ? showRanges(name + CURRENT, [at]) : () => {}
+  return () => {
+    hide()
+    hideCurrent()
   }
 }
 

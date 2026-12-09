@@ -7,7 +7,7 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Skeleton } from '@/ui/skeleton'
 import { CHUNK, chunkOptions } from '../document-pages'
-import { revealRange, showRanges, textRanges } from '../highlight'
+import { markMatches, revealRange, textRanges } from '../highlight'
 import type { PageTarget } from '../page-target'
 import { type Unit, unitLabel } from '../viewer'
 import { PREVIEW_SCROLL, usePreviewFocus } from '../preview-focus'
@@ -51,8 +51,11 @@ export function DocumentText({
   unit = 'page',
   plain = false,
   download,
+  currentHit = null,
 }: {
   itemId: string
+  /** The find field's current match (one of the targets): marked apart from the others. */
+  currentHit?: PageTarget | null
   /** What one page is called (a PDF's page, a slide, a part). */
   unit?: Unit
   /** The pages are plain text: shown as written, not as Markdown. */
@@ -89,6 +92,7 @@ export function DocumentText({
       tools={tools}
       unit={unit}
       plain={plain}
+      currentHit={currentHit}
     />
   )
 }
@@ -103,11 +107,13 @@ function TextPages({
   tools,
   unit,
   plain,
+  currentHit,
 }: {
   itemId: string
   pageCount: number
   unit: Unit
   plain: boolean
+  currentHit: PageTarget | null
   target?: PageTarget
   terms: readonly string[]
   onNavigate: (page: number) => void
@@ -225,6 +231,7 @@ function TextPages({
                   reveal={
                     target?.page === item.index + 1 && target.match !== undefined ? target : null
                   }
+                  current={target !== undefined && target === currentHit}
                 />
               </div>
             )
@@ -255,6 +262,7 @@ function TextPage({
   plain,
   zoom,
   reveal,
+  current,
 }: {
   number: number
   zoom: number
@@ -266,6 +274,8 @@ function TextPage({
   terms: readonly string[]
   /** A request to go to one of the matches on this page. */
   reveal: PageTarget | null
+  /** `reveal` is the find field's current match: marked apart from the others. */
+  current: boolean
 }) {
   const text = useRef<HTMLDivElement>(null)
   // Search terms are marked with the CSS Custom Highlight API (`::highlight(files-preview-search)`
@@ -276,8 +286,8 @@ function TextPage({
     if (!element || !page) return
     const ranges = textRanges(element, terms)
     if (reveal?.match !== undefined) revealRange(reveal, ranges, reveal.match)
-    return showRanges(HIGHLIGHT, ranges)
-  }, [terms, page, reveal])
+    return markMatches(HIGHLIGHT, ranges, current ? reveal?.match : undefined)
+  }, [terms, page, reveal, current])
 
   return (
     <section

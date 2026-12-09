@@ -4,7 +4,7 @@ import { IconAction } from '@/components/IconAction'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
-import { passFocusToFile, PREVIEW_BODY } from '../preview-focus'
+import { escapeCloses, passFocusToFile, PREVIEW_BODY } from '../preview-focus'
 import { PRESSED } from '../preview-ui'
 
 // Below this width of the file's area, the sidebar steps aside (`PreviewShell`).
@@ -80,7 +80,21 @@ export function PreviewShell({
   }
   const showSidebar = Boolean(sidebar) && opened
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
+    <Dialog
+      open={open}
+      onOpenChange={(next, details) => {
+        if (
+          !next &&
+          details.reason === 'escape-key' &&
+          !escapeCloses(details.event, body.current)
+        ) {
+          details.cancel()
+          return
+        }
+        onOpenChange(next)
+      }}
+      onOpenChangeComplete={onOpenChangeComplete}
+    >
       <DialogContent
         initialFocus={body}
         className="flex h-[calc(100dvh-3rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(96rem,calc(100vw-3rem))]"

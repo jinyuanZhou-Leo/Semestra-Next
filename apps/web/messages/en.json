@@ -2225,7 +2225,7 @@
   "files_preview_zoom_in": "Zoom in",
   "files_preview_zoom_out": "Zoom out",
   "files_preview_zoom": "Zoom",
-  "files_preview_zoom_hint": "Type a zoom level, or hold Ctrl/⌘ and scroll",
+  "files_preview_zoom_hint": "Type a zoom level, or hold {key} and scroll",
   "files_preview_view": "View",
   "files_preview_view_original": "Original",
   "files_preview_view_text": "Recognized text",

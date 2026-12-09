@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Alert, AlertTitle } from '@/ui/alert'
 import { Progress } from '@/ui/progress'
-import { revealRange, showRanges, textRanges } from '../highlight'
+import { markMatches, revealRange, textRanges } from '../highlight'
 import type { PageTarget } from '../page-target'
 import { PREVIEW_SCROLL, usePreviewFocus } from '../preview-focus'
 import { clampZoom, PageControls, zoomStep } from './PageControls'
@@ -127,9 +127,12 @@ export function PdfViewer({
   onPages,
   tools,
   download,
+  currentHit = null,
 }: {
   url: string
   target?: PageTarget
+  /** The find field's current match (one of the targets): marked apart from the others. */
+  currentHit?: PageTarget | null
   terms?: readonly string[]
   onPageChange?: (page: number) => void
   /** The file could not be read (say its source cannot be reached). */
@@ -473,6 +476,7 @@ export function PdfViewer({
                     reveal={
                       target?.page === item.index + 1 && target.match !== undefined ? target : null
                     }
+                    current={target !== undefined && target === currentHit}
                   />
                 </div>
               ))}
@@ -510,6 +514,7 @@ function PdfPage({
   height,
   terms,
   reveal,
+  current,
 }: {
   pageNumber: number
   width: number
@@ -517,6 +522,8 @@ function PdfPage({
   terms: readonly string[]
   /** A request to go to one of the matches on this page. */
   reveal: PageTarget | null
+  /** `reveal` is the find field's current match: marked apart from the others. */
+  current: boolean
 }) {
   const page = useRef<HTMLDivElement | null>(null)
   // The width to draw at: the page's, once it has settled.
@@ -538,9 +545,9 @@ function PdfPage({
     if (!layer || texts === 0) return
     const ranges = textRanges(layer, terms, { joined: true })
     if (reveal?.match !== undefined) revealRange(reveal, ranges, reveal.match)
-    return showRanges(HIGHLIGHT, ranges)
+    return markMatches(HIGHLIGHT, ranges, current ? reveal?.match : undefined)
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a sharper drawing on show brings its own text layer
-  }, [terms, texts, drawn, reveal])
+  }, [terms, texts, drawn, reveal, current])
   return (
     <div
       ref={page}

@@ -63,6 +63,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { usePdfOccurrences, useTextOccurrences } from '../find'
 import { searchTerms } from '../highlight'
 import { fileKindName, opensInBrowser, previewKind } from '../kinds'
+import { ESC_CLOSES } from '../preview-focus'
 import { pdfOutline } from '../pdf-outline'
 import { type PageTarget, pageTarget } from '../page-target'
 import { PreviewHereContext } from '../preview-here'
@@ -176,6 +177,7 @@ function PreviewBody({
   viewer,
   attempt,
   target,
+  currentHit,
   terms,
   onNavigate,
   onPageChange,
@@ -185,6 +187,8 @@ function PreviewBody({
   onRetry,
 }: {
   item: ItemOut
+  /** The find field's current match (`target`, once stepped to): marked apart from the others. */
+  currentHit: PageTarget | null
   programId?: string
   viewer: Viewer
   /** Which attempt at reading the original this is; a new one reads it again. */
@@ -226,6 +230,7 @@ function PreviewBody({
         <DocumentText
           itemId={item.id}
           target={target}
+          currentHit={currentHit}
           terms={terms}
           onNavigate={onNavigate}
           onPageChange={onPageChange}
@@ -248,6 +253,7 @@ function PreviewBody({
           onFail={onFail}
           onRetry={onRetry}
           target={target}
+          currentHit={currentHit}
           terms={terms}
           onPageChange={onPageChange}
           tools={tools}
@@ -340,7 +346,8 @@ function FindField({
         if (option === 'ask') onAsk?.()
       }}
     >
-      <div ref={anchor} className="w-full">
+      {/* Its own Esc clears it and then closes the preview (`escapeCloses`). */}
+      <div ref={anchor} className="w-full" {...{ [ESC_CLOSES]: '' }}>
         <ComboboxInput
           ref={input}
           showTrigger={false}
@@ -482,8 +489,6 @@ export function PreviewDialog({
   // The place last gone to; null until the first Enter after typing.
   const [hitIndex, setHitIndex] = useState<number | null>(null)
   const [question, setQuestion] = useState<{ text: string; key: number } | null>(null)
-  // Words a source chip in the panel beside the file points at.
-  const [cited, setCited] = useState<readonly string[] | null>(null)
   // Opened with its button in this preview (not along with the file, because it was open
   // before): only then does it take the focus, so reading with the keyboard is not interrupted.
   const [openedHere, setOpenedHere] = useState(false)
@@ -492,12 +497,13 @@ export function PreviewDialog({
     setShown(target)
     if (target) {
       setView('original')
-      setSearch('')
+      // Words it was opened for (a search hit) are in the find field, so their marks can be
+      // counted, stepped through and cleared like any typed there.
+      setSearch(target.terms?.join(' ') ?? '')
       setNav(pageTarget(target.page ?? 1))
       setPage(target.page ?? 1)
       setHitIndex(null)
       setQuestion(null)
-      setCited(null)
       setOpenedHere(false)
       setFailed(false)
     }
@@ -552,7 +558,8 @@ export function PreviewDialog({
   )
   const hits = findTerms.length > 0 ? (pdfView ? pdfFound : textFound) : null
   const marks = new Set((hits ?? []).map((hit) => hit.page))
-  const terms = findTerms.length > 0 ? findTerms : (cited ?? target?.terms ?? [])
+  // What is marked is what the find field holds, nothing else.
+  const terms = findTerms
   const go = (to: number) => setNav(pageTarget(to))
   const goToHit = (index: number) => {
     const hit = hits?.[index]
@@ -716,7 +723,11 @@ export function PreviewDialog({
             value={{
               itemId: data.id,
               open: (to, words) => {
-                setCited(words ?? null)
+                // A source chip's words go into the find field too.
+                if (words) {
+                  setSearch(words.join(' '))
+                  setHitIndex(null)
+                }
                 go(to)
               },
             }}
@@ -746,6 +757,7 @@ export function PreviewDialog({
               item={loaded}
               programId={programId}
               target={nav}
+              currentHit={hitIndex === null ? null : nav}
               terms={terms}
               onNavigate={go}
               onPageChange={setPage}
