@@ -458,9 +458,7 @@ function TermCalendar({
                 {/* Its room is kept while the weeks load, so the toolbar does not widen and wrap. */}
                 {view !== 'month' ? (
                   <span className="ml-2 inline-block w-24 truncate align-bottom text-sm font-normal text-muted-foreground">
-                    {currentWeek
-                      ? weekLabel(currentWeek.number, currentWeek.break_info?.name)
-                      : null}
+                    {currentWeek?.number != null ? weekLabel(currentWeek.number) : null}
                   </span>
                 ) : null}
               </h2>
