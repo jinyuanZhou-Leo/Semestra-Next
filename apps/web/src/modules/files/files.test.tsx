@@ -388,6 +388,8 @@ test('a search hit opens the preview on its page', async () => {
   expect(within(hit).getByText('midterm').tagName).toBe('MARK')
   await userEvent.click(hit)
   expect(await screen.findByText('PDF page 3')).toBeInTheDocument()
+  // The word searched for is already in the find field, ready to step through.
+  expect(screen.getByRole('combobox', { name: /^Find in file/ })).toHaveValue('midterm')
 })
 
 test('a search finds folders by name and opens one', async () => {
@@ -666,6 +668,15 @@ test('the preview goes to a page from its thumbnails, and steps through every pl
   await userEvent.click(await within(pages).findByRole('button', { name: 'Page 5' }))
   expect(await within(dialog).findByText('PDF page 5')).toBeInTheDocument()
 
+  // Esc in the page box drops what was typed and leaves the box; the preview stays.
+  const box = within(dialog).getByRole('textbox', { name: 'Page' })
+  const shown = (box as HTMLInputElement).value
+  await userEvent.click(box)
+  await userEvent.keyboard('2{Escape}')
+  expect(box).toHaveValue(shown)
+  expect(box).not.toHaveFocus()
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+
   const find = within(dialog).getByRole('combobox', { name: /^Find in file/ })
   await userEvent.type(find, 'midterm')
   // Every place in the file, like ⌘F: twice on page 3, once on page 7.
@@ -717,6 +728,10 @@ test('Sem opens beside the file, takes a question from the find field, and is op
   // Opened by the user just now: the caret is in its input.
   const first = await within(sem).findByRole('textbox', { name: 'Message' })
   await waitFor(() => expect(first).toHaveFocus())
+  // Esc leaves Sem's input; only the next one would close the preview.
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(first).not.toHaveFocus())
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
 
   // Ctrl/⌘+Enter in the find field asks Sem instead of finding.
   const find = within(dialog).getByRole('combobox', { name: 'Find in file, or ask Sem' })

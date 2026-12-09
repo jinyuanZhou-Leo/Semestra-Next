@@ -752,6 +752,16 @@
   color: var(--foreground);
 }
 
+/* The match the find field went to, apart from the others as in a browser's find. */
+[data-page] ::highlight(files-preview-search-current),
+.textLayer ::highlight(files-pdf-search-current) {
+  background-color: color-mix(in oklch, var(--primary) 60%, transparent);
+}
+
+[data-page] ::highlight(files-preview-search-current) {
+  color: var(--primary-foreground);
+}
+
 /* The same edge fade as `scroll-fade`, on the viewport of a shadcn ScrollArea, so the scroll bar itself stays solid. */
 @utility scroll-area-fade {
   & > [data-slot='scroll-area-viewport'] {

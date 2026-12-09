@@ -513,6 +513,16 @@ export function PromptEditor({
     }
   }
 
+  // Esc is the editor's own: it closes the @ or / menu when one is open (the
+  // editor marks that key handled), otherwise it leaves the editor. Either way it
+  // stops here, so the dialog or preview around the editor closes only on the next
+  // Esc.
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Escape') return
+    event.stopPropagation()
+    if (!event.defaultPrevented) editor?.commands.blur()
+  }
+
   function onPasteCapture(event: ClipboardEvent<HTMLDivElement>) {
     const files = [...event.clipboardData.files]
     if (files.length > 0 && onFiles) {
@@ -588,6 +598,7 @@ export function PromptEditor({
         editor={editor}
         className={className}
         onKeyDownCapture={onKeyDownCapture}
+        onKeyDown={onKeyDown}
         onPasteCapture={onPasteCapture}
       />
     </ChipCourses>

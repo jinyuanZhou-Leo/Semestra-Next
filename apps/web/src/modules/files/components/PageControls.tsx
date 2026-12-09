@@ -1,5 +1,7 @@
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { formatHotkey } from '@/app/hotkeys'
 import { m } from '@/paraglide/messages'
 import { Separator } from '@/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
@@ -89,6 +91,7 @@ export function PageControls({
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter') submitPage()
+              if (event.key === 'Escape') cancel(event, setDraft)
             }}
             onBlur={submitPage}
           />
@@ -131,12 +134,15 @@ export function PageControls({
                   onChange={(event) => setZoomDraft(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') applyZoom()
+                    if (event.key === 'Escape') cancel(event, setZoomDraft)
                   }}
                   onBlur={applyZoom}
                 />
               }
             />
-            <TooltipContent>{m.files_preview_zoom_hint()}</TooltipContent>
+            <TooltipContent>
+              {m.files_preview_zoom_hint({ key: formatHotkey('mod') })}
+            </TooltipContent>
           </Tooltip>
           <IconAction
             className="rounded-full"
@@ -156,4 +162,16 @@ export function PageControls({
       ) : null}
     </div>
   )
+}
+
+/**
+ * Esc in a box drops what was typed and leaves the box, and goes no further: the
+ * preview closes only on an Esc pressed outside it. The box shows the current
+ * value again before it loses focus, so leaving it changes nothing.
+ */
+function cancel(event: KeyboardEvent<HTMLInputElement>, reset: (value: null) => void) {
+  event.preventDefault()
+  event.stopPropagation()
+  flushSync(() => reset(null))
+  event.currentTarget.blur()
 }
