@@ -210,6 +210,12 @@ function scheduleHandlers(log: Log) {
         weeks: [
           { start_date: '2026-01-04', end_date: '2026-01-10', number: 1, break_info: null },
           { start_date: '2026-01-11', end_date: '2026-01-17', number: 2, break_info: null },
+          {
+            start_date: '2026-01-18',
+            end_date: '2026-01-24',
+            number: null,
+            break_info: { id: 'b1', name: 'Reading week' },
+          },
         ],
         today: '2026-01-12',
         today_week: 2,
@@ -506,6 +512,8 @@ test('the week number beside the days is the term week of the first day shown, w
   try {
     await openCalendar()
     expect(calendar.props?.weekNumberHeaderContent({ date: new Date(2026, 0, 11) })).toBe('Week 2')
+    // The break band already names a break week; the week label must not repeat it.
+    expect(calendar.props?.weekNumberHeaderContent({ date: new Date(2026, 0, 18) })).toBe('')
   } finally {
     vi.unstubAllEnvs()
   }

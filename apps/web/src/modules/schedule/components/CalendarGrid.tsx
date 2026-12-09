@@ -194,9 +194,11 @@ export function CalendarGrid({
   }
   // FullCalendar gets Program wall-clock times, so its "now" (today, the now line) must be too.
   const now = () => toWall(new Date().toISOString(), timezone)
+  // Only numbered weeks get a label. A break week's name is already on the shaded break band, so
+  // naming it here too drew the same text twice.
   const weekNumberLabel = (day: string) => {
     const week = weekOf(weeks, day)
-    return week ? weekLabel(week.number, week.break_info?.name) : ''
+    return week?.number != null ? weekLabel(week.number) : ''
   }
 
   return (
