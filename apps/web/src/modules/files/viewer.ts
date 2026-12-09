@@ -22,11 +22,16 @@ export type Viewer = {
   unit: Unit
   plain: boolean
   zoom: boolean
+  /**
+   * Said above the body: the original is read from its source, which can't be reached now (the
+   * body then shows what was read from it last time, if anything).
+   */
+  notice: 'unreachable' | null
 }
 
 export type Unit = 'page' | 'slide' | 'part'
 
-type File = Pick<ItemOut, 'kind' | 'mime_type' | 'doc_status'> & {
+type File = Pick<ItemOut, 'kind' | 'mime_type' | 'doc_status' | 'source_kind' | 'stored'> & {
   page_count?: ItemOut['page_count']
 }
 
@@ -39,27 +44,22 @@ export function unitOf(file: Pick<ItemOut, 'mime_type'>): Unit {
 }
 
 /**
- * The viewer of `file` in `view` (a PDF can be shown as itself or as its read text). A PDF whose
- * original can't be shown (`failed`) falls back to its read text when there is one (`fallback`).
+ * The viewer of `file` in `view` (a PDF can be shown as itself or as its read text). `failed`: the
+ * original (a PDF shown as itself, a picture) could not be shown. Read from a source that can't
+ * be reached, it falls back to its read text, if any, under a notice; otherwise its own error
+ * state shows, with nothing (sidebar, find, zoom) waiting for it.
  */
 export function viewerOf(
   file: File,
   view: 'original' | 'text',
-  { failed = false, fallback = false }: { failed?: boolean; fallback?: boolean } = {},
+  { failed = false }: { failed?: boolean } = {},
 ): Viewer {
   const kind = previewKind(file)
   const read = file.doc_status === 'ready'
   // Read, and nothing in it: just the empty state, no contents or find field to wait on.
   const blank = read && file.page_count === 0
+  const offline = failed && file.source_kind !== null && !file.stored
   const unit = unitOf(file)
-  const pages = (plain: boolean): Viewer => ({
-    body: 'pages',
-    sidebar: 'outline',
-    find: 'pages',
-    unit,
-    plain,
-    zoom: false,
-  })
   const none: Viewer = {
     body: 'none',
     sidebar: null,
@@ -67,23 +67,32 @@ export function viewerOf(
     unit,
     plain: false,
     zoom: false,
+    notice: null,
   }
+  const pages = (plain: boolean): Viewer =>
+    blank
+      ? { ...none, body: 'pages' }
+      : { ...none, body: 'pages', sidebar: 'outline', find: 'pages', plain }
   switch (kind) {
     case 'pdf':
-      if (view === 'text' || (failed && fallback && read)) return pages(false)
-      if (failed) return none
-      return { body: 'pdf', sidebar: 'thumbnails', find: 'pdf', unit, plain: false, zoom: true }
+      if (view === 'text') return pages(false)
+      if (offline) {
+        return { ...(read ? pages(false) : none), notice: 'unreachable' }
+      }
+      // Failed for another reason: the viewer shows why.
+      if (failed) return { ...none, body: 'pdf' }
+      return { ...none, body: 'pdf', sidebar: 'thumbnails', find: 'pdf', zoom: true }
+    case 'image':
+      if (offline) return { ...none, notice: 'unreachable' }
+      return { ...none, body: 'image', zoom: !failed }
     case 'document':
-      return blank ? { ...none, body: 'pages' } : pages(false)
+      return pages(false)
     case 'text':
     case 'markdown':
       // Read by the pipeline: its pages, so it can be found in, has contents and opens at a
       // search hit like any other read file. Plain text keeps its own line breaks and signs.
-      if (blank) return { ...none, body: 'pages' }
       if (read) return pages(file.mime_type === 'text/plain')
       return { ...none, body: 'raw' }
-    case 'image':
-      return { ...none, body: 'image', zoom: true }
     default:
       return none
   }

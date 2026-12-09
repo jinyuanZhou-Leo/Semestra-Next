@@ -157,10 +157,12 @@ function TextPages({
   })
 
   // The page being read is the first one still in view (a sliver at the top doesn't count), so a
-  // short page at the top is the current one; at the end of the scroll, the last page is.
+  // short page at the top is the current one; scrolled to the end, the last page is.
   const offset = virtualizer.scrollOffset ?? 0
   const height = virtualizer.scrollRect?.height ?? 0
-  const atEnd = height > 0 && offset + height >= virtualizer.getTotalSize() - 2
+  // Only a scroll that has somewhere to go can be at its end: pages that all fit start at the first.
+  const scrolls = height > 0 && virtualizer.getTotalSize() > height + 2
+  const atEnd = scrolls && offset + height >= virtualizer.getTotalSize() - 2
   const current = atEnd
     ? pageCount - 1
     : ((items.find((item) => item.end > offset + SLIVER) ?? items.at(-1))?.index ?? 0)

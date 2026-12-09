@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useHotkey } from '@/app/hotkeys'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
@@ -60,13 +60,38 @@ export function ImageViewer({
     observer.observe(element)
     return () => observer.disconnect()
   }
-  const step = (direction: 1 | -1) => setZoom(zoomStep(zoom, direction) ?? zoom)
+  // Like the PDF's buttons, a zoom keeps what is at the top left of the view there: where that is
+  // on the picture (a share of its size) is noted before, and scrolled back to once laid out. The
+  // browser clamps a picture that fits (or a margin in view) to the start.
+  const img = useRef<HTMLImageElement>(null)
+  const spot = useRef<{ x: number; y: number } | null>(null)
+  const zoomTo = (next: number) => {
+    const element = scroller.current
+    const picture = img.current
+    if (element && picture && picture.offsetWidth > 0 && !spot.current) {
+      spot.current = {
+        x: (element.scrollLeft - picture.offsetLeft) / picture.offsetWidth,
+        y: (element.scrollTop - picture.offsetTop) / picture.offsetHeight,
+      }
+    }
+    setZoom(clampZoom(next))
+  }
+  const step = (direction: 1 | -1) => zoomTo(zoomStep(zoom, direction) ?? zoom)
   useHotkey('mod+equal, mod+shift+equal', () => step(1), { allowInInputs: true })
   useHotkey('mod+minus', () => step(-1), { allowInInputs: true })
-  useHotkey('mod+0', () => setZoom(1), { allowInInputs: true })
+  useHotkey('mod+0', () => zoomTo(1), { allowInInputs: true })
 
-  if (failed) return <PreviewError onRetry={onRetry} download={download} />
   const width = picture && view ? Math.round(fitWidth(picture, view) * zoom) : undefined
+  useLayoutEffect(() => {
+    const element = scroller.current
+    const picture = img.current
+    const at = spot.current
+    spot.current = null
+    if (!element || !picture || !at) return
+    element.scrollLeft = picture.offsetLeft + at.x * picture.offsetWidth
+    element.scrollTop = picture.offsetTop + at.y * picture.offsetHeight
+  }, [width])
+  if (failed) return <PreviewError onRetry={onRetry} download={download} />
   return (
     <>
       {/* A scrolling region the keyboard can reach (and scroll) is focusable. */}
@@ -80,6 +105,7 @@ export function ImageViewer({
       >
         <div className="flex min-h-full w-max min-w-full items-center justify-center p-6">
           <img
+            ref={img}
             src={src}
             alt={alt}
             onLoad={(event) => {
@@ -106,7 +132,7 @@ export function ImageViewer({
           </output>
         )}
       </section>
-      {picture ? <PageControls zoom={zoom} onZoom={(next) => setZoom(clampZoom(next))} /> : null}
+      {picture ? <PageControls zoom={zoom} onZoom={zoomTo} /> : null}
     </>
   )
 }

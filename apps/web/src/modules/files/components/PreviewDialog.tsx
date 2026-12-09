@@ -67,7 +67,7 @@ import { type PageTarget, pageTarget } from '../page-target'
 import { PreviewHereContext } from '../preview-here'
 import { contentUrl, useFileItem } from '../queries'
 import { FILE_PREVIEW_PANELS, type FileItemAction, type FilePreviewPanel } from '../types'
-import { viewerOf } from '../viewer'
+import { type Viewer, viewerOf } from '../viewer'
 import { DocumentText } from './DocumentText'
 import { FileIcon } from './FileIcon'
 import { ItemActionButton, useItemActions } from './ItemActions'
@@ -158,11 +158,16 @@ function NoPreview({ item, programId }: { item: ItemOut; programId?: string }) {
 
 type View = 'original' | 'text'
 
-/** The file itself: what it is decides how it is shown (`previewKind`). */
+/**
+ * The file itself, drawn as its viewer says (`viewerOf`, M07 §6.1): the dialog decides the viewer
+ * once, from the file, the view and whether the original failed, and the header, sidebar and this
+ * body all follow that one answer.
+ */
 function PreviewBody({
   item,
   programId,
-  view,
+  viewer,
+  attempt,
   target,
   terms,
   onNavigate,
@@ -174,86 +179,67 @@ function PreviewBody({
 }: {
   item: ItemOut
   programId?: string
-  view: View
+  viewer: Viewer
+  /** Which attempt at reading the original this is; a new one reads it again. */
+  attempt: number
   target: PageTarget
   terms: readonly string[]
   onNavigate: (page: number) => void
   onPageChange: (page: number) => void
   tools?: ReactNode
   onPages?: (pages: PdfPages | null) => void
-  /** The original could not be read (the sidebar and the find field stop waiting for it). */
-  onFail?: () => void
-  /** It is being read again. */
-  onRetry?: () => void
+  /** The original could not be shown. */
+  onFail: () => void
+  /** Read it again. */
+  onRetry: () => void
 }) {
   const kind = previewKind(item)
-  const viewer = viewerOf(item, view)
   const download = contentUrl(item.id, 'attachment')
-  // Which attempt at reading the original failed; "Try again" starts the next.
-  const [attempt, setAttempt] = useState(0)
-  const [failed, setFailed] = useState(-1)
-  const fail = () => {
-    setFailed(attempt)
-    onFail?.()
-  }
-  const retry = () => {
-    setAttempt(attempt + 1)
-    onRetry?.()
-  }
-  const original = (kind === 'pdf' && view === 'original') || kind === 'image'
-  if (original && failed === attempt && item.source_kind !== null && !item.stored) {
-    // Read from its source, which can't be reached: what was read from it last time, if anything.
+  const notice =
+    viewer.notice === 'unreachable' ? (
+      // Read from its source, which can't be reached: what was read from it last time, if any.
+      <Alert className="m-4 mb-0 w-auto">
+        <CloudOff aria-hidden />
+        <AlertTitle>{m.files_preview_unreachable({ source: item.source_name ?? '' })}</AlertTitle>
+        {viewer.body === 'pages' ? (
+          <AlertDescription>{m.files_preview_unreachable_description()}</AlertDescription>
+        ) : null}
+        <AlertAction>
+          <Button size="sm" variant="outline" onClick={onRetry}>
+            <RotateCw aria-hidden />
+            {m.common_retry()}
+          </Button>
+        </AlertAction>
+      </Alert>
+    ) : null
+  if (viewer.body === 'pages') {
     return (
       <>
-        <Alert className="m-4 mb-0 w-auto">
-          <CloudOff aria-hidden />
-          <AlertTitle>{m.files_preview_unreachable({ source: item.source_name ?? '' })}</AlertTitle>
-          {kind === 'pdf' ? (
-            <AlertDescription>{m.files_preview_unreachable_description()}</AlertDescription>
-          ) : null}
-          <AlertAction>
-            <Button size="sm" variant="outline" onClick={retry}>
-              <RotateCw aria-hidden />
-              {m.common_retry()}
-            </Button>
-          </AlertAction>
-        </Alert>
-        {kind === 'pdf' ? (
-          <DocumentText
-            itemId={item.id}
-            target={target}
-            terms={terms}
-            onNavigate={onNavigate}
-            onPageChange={onPageChange}
-            unit={viewer.unit}
-          />
-        ) : null}
+        {notice}
+        <DocumentText
+          itemId={item.id}
+          target={target}
+          terms={terms}
+          onNavigate={onNavigate}
+          onPageChange={onPageChange}
+          // Shown in place of an original that can't be read, it has no view to switch to.
+          tools={notice ? undefined : tools}
+          unit={viewer.unit}
+          plain={viewer.plain}
+          download={download}
+        />
       </>
     )
   }
-  if (viewer.body === 'pages') {
-    return (
-      <DocumentText
-        itemId={item.id}
-        target={target}
-        terms={terms}
-        onNavigate={onNavigate}
-        onPageChange={onPageChange}
-        tools={tools}
-        unit={viewer.unit}
-        plain={viewer.plain}
-        download={download}
-      />
-    )
-  }
+  if (notice) return notice
   if (viewer.body === 'pdf') {
     return (
       <Suspense fallback={<PdfLoading />}>
         <LazyPdfViewer
           key={attempt}
           url={contentUrl(item.id)}
-          onFail={fail}
-          onRetry={retry}
+          onFail={onFail}
+          onRetry={onRetry}
           target={target}
           terms={terms}
           onPageChange={onPageChange}
@@ -270,8 +256,8 @@ function PreviewBody({
         key={attempt}
         src={contentUrl(item.id)}
         alt={item.display_name}
-        onFail={fail}
-        onRetry={retry}
+        onFail={onFail}
+        onRetry={onRetry}
         download={download}
       />
     )
@@ -472,8 +458,10 @@ export function PreviewDialog({
   // The sidebar: the pages as thumbnails (a PDF shown as itself) or the contents.
   const [sidebarOpen, setSidebarOpen] = useUiPref('files.preview_contents', true)
   const [pdfPages, setPdfPages] = useState<PdfPages | null>(null)
-  // The original could not be read: there are no pages to wait for.
-  const [pdfFailed, setPdfFailed] = useState(false)
+  // The original (a PDF shown as itself, a picture) could not be shown, at which attempt at
+  // reading it; "Try again" starts the next. The viewer follows (`viewerOf`).
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   // The panel on the right (`files.previewPanels`).
   const [panelId, setPanelId] = useUiPref<string | null>('files.preview_panel', null)
 
@@ -502,17 +490,15 @@ export function PreviewDialog({
       setQuestion(null)
       setCited(null)
       setOpenedHere(false)
-      setPdfFailed(false)
+      setFailed(false)
     }
   }
   const query = useDebounced(search, 300).trim()
 
   const kind = data ? previewKind(data) : 'none'
   const actions = useItemActions(data)
-  // A PDF read from a source that can't be reached shows the text read from it instead.
-  const fellBack = Boolean(pdfFailed && data && data.source_kind !== null && !data.stored)
   // What this file offers (M07 §6.1): the sidebar, the find field and the page bar follow it.
-  const viewer = data ? viewerOf(data, view, { failed: pdfFailed, fallback: fellBack }) : null
+  const viewer = data ? viewerOf(data, view, { failed }) : null
   const outline = useQuery({
     ...filesDocumentOutlineOptions({ path: { item_id: data?.id ?? '' } }),
     enabled: viewer?.sidebar === 'outline',
@@ -590,7 +576,7 @@ export function PreviewDialog({
         const picked = next[0]
         if (picked === 'original' || picked === 'text') {
           setView(picked)
-          setPdfFailed(false)
+          setFailed(false)
           go(page)
         }
       }}
@@ -721,15 +707,19 @@ export function PreviewDialog({
               key={`${loaded.id}:${view}`}
               item={loaded}
               programId={programId}
-              view={view}
               target={nav}
               terms={terms}
               onNavigate={go}
               onPageChange={setPage}
               tools={viewSwitch}
               onPages={setPdfPages}
-              onFail={() => setPdfFailed(true)}
-              onRetry={() => setPdfFailed(false)}
+              viewer={viewerOf(loaded, view, { failed })}
+              attempt={attempt}
+              onFail={() => setFailed(true)}
+              onRetry={() => {
+                setFailed(false)
+                setAttempt(attempt + 1)
+              }}
             />
           )}
         </AsyncBoundary>
