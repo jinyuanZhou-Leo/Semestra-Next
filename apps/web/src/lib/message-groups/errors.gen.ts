@@ -59,6 +59,7 @@ export const errorMessages = {
   error_ai_output_invalid: m.error_ai_output_invalid,
   error_ai_output_truncated: m.error_ai_output_truncated,
   error_ai_provider_check_failed: m.error_ai_provider_check_failed,
+  error_ai_provider_error: m.error_ai_provider_error,
   error_ai_provider_unreachable: m.error_ai_provider_unreachable,
   error_ai_quota_exceeded: m.error_ai_quota_exceeded,
   error_ai_rate_limited: m.error_ai_rate_limited,

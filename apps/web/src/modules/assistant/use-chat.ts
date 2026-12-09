@@ -138,14 +138,18 @@ function compactionOf(status: CompactionStatus, until: string | null): Compactio
 // cache entry, so only one of them may apply the events.
 const streaming = new Set<string>()
 
-/** Applies a turn's events to the conversation; `restart` when following it from its start. */
+/**
+ * Applies a turn's events to the conversation; `restart` when following it from its start.
+ * `failure()` is how the turn failed when the answer does not say so itself: the server marks the
+ * answer (`interrupted`) right after an error it can store.
+ */
 function eventHandler(
   queryClient: QueryClient,
   id: string,
   restart: boolean,
-  setError: (error: ChatError) => void,
   onCompaction: (status: CompactionStatus, until: string | null) => void,
 ) {
+  let failed: ChatError | null = null
   const batch = batcher((events) =>
     queryClient.setQueryData<AgentSessionDetail>(keyOf(id), (current) =>
       current
@@ -161,9 +165,10 @@ function eventHandler(
   )
   const onEvent = (event: AgentEvent) => {
     if (event.event === 'error') {
-      setError(event.data)
+      failed = event.data
       return
     }
+    if (event.event === 'interrupted') failed = null
     if (event.event === 'compaction') {
       onCompaction(event.data.status, event.data.until ?? null)
       return
@@ -174,7 +179,7 @@ function eventHandler(
       void invalidateOperations(queryClient, MEMORY_QUERIES)
     }
   }
-  return { onEvent, flush: batch.flush }
+  return { onEvent, flush: batch.flush, failure: () => failed }
 }
 
 /** After a turn: the server copy replaces the streamed one. */
@@ -234,7 +239,7 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
     setError(null)
     const abort = new AbortController()
     controller.current = abort
-    const { onEvent, flush } = eventHandler(queryClient, id, false, setError, (status, until) => {
+    const { onEvent, flush, failure } = eventHandler(queryClient, id, false, (status, until) => {
       setCompaction(compactionOf(status, until))
       onCompaction?.(status)
     })
@@ -247,7 +252,8 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
     )
     flush()
     streaming.delete(id)
-    if (result.error) setError(result.error)
+    const failed = result.error ?? failure()
+    if (failed) setError(failed)
     controller.current = null
     // Not "someone else's turn" for the moment until the server copy is re-read.
     queryClient.setQueryData<AgentSessionDetail>(keyOf(id), (current) =>
@@ -266,16 +272,17 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
     const abort = new AbortController()
     streaming.add(sessionId)
     const follow = (attempt: number, round = 1): Promise<void> => {
-      const { onEvent, flush } = eventHandler(
+      const { onEvent, flush, failure } = eventHandler(
         queryClient,
         sessionId,
         true,
-        setError,
         (status, until) => setCompaction(compactionOf(status, until)),
       )
       return followAgent(sessionId, null, onEvent, () => {}, abort.signal).then(
         async () => {
           flush()
+          const failed = failure()
+          if (failed) setError(failed)
           setCompaction(null)
           if (abort.signal.aborted) return
           await settle(queryClient, sessionId)
@@ -425,6 +432,14 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
     return run(sessionId, `/agent/sessions/${sessionId}:continue`, {})
   }
 
+  /**
+   * Answers again after an error cut the last answer short: in its place when nothing in it
+   * changed data, otherwise on from where it stopped (what it did is kept).
+   */
+  function retry(messageId: string, regenerable: boolean) {
+    return regenerable ? regenerate(messageId) : resume()
+  }
+
   /** Replaces the text of a sent message; everything after it is dropped and answered again. */
   function edit(messageId: string, text: string, references: MessageReference[]) {
     if (!sessionId) return Promise.resolve(false)
@@ -481,6 +496,7 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
     decide,
     regenerate,
     resume,
+    retry,
     edit,
     compact,
     stop,

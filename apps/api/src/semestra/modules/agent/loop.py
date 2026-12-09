@@ -96,6 +96,8 @@ from semestra.modules.agent.store import (
     Store,
     elapsed_ms,
     event,
+    interrupted_block,
+    mark_interrupted,
     result_event,
     save_state,
     sse,
@@ -732,12 +734,22 @@ async def generate(
     state: State, user_id: str, session_id: str, cancel: asyncio.Event
 ) -> AsyncIterator[Event]:
     """Runs the model until it answers, pauses on proposals or at the limit, or is stopped. A
-    history ending in decided proposals is resumed first."""
+    history ending in decided proposals is resumed first. An answer cut short (stopped, or ended
+    by an error) is marked as such in the transcript (`interrupted`)."""
+    mark: dict[str, Any] | None = None
     try:
         async for item in _generate(state, user_id, session_id, cancel):
+            mark = interrupted_block(item) or mark
             yield item
     except AppError as exc:
-        yield event("error", code=exc.code, params=exc.params)
+        item = event("error", code=exc.code, params=exc.params)
+        mark = interrupted_block(item)
+        yield item
+    if mark is None and cancel.is_set():
+        # Stopped before Sem said anything (still thinking, or while its steps ran).
+        mark = {"type": "interrupted", "by": "stop"}
+    if mark is not None:
+        yield await asyncio.shield(mark_interrupted(state, user_id, session_id, mark))
 
 
 async def _generate(

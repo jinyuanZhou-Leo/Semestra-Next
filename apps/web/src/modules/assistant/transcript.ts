@@ -5,7 +5,14 @@ import type {
   TriggerItem,
 } from '@semestra/api-client'
 import type { MessageReference } from './prompt'
-import type { AgentEvent, Citation, PauseReason, RememberedMemory, StepDisplay } from './stream'
+import type {
+  AgentEvent,
+  Citation,
+  Interrupted,
+  PauseReason,
+  RememberedMemory,
+  StepDisplay,
+} from './stream'
 
 type Block = Record<string, unknown>
 
@@ -79,6 +86,8 @@ export type ViewItem =
       proposals: AgentProposalOut[]
       /** How long the model worked before answering; null for answers stored without it. */
       thinkingMs: number | null
+      /** Cut short and not picked up again since: stopped, or ended by an error. */
+      interrupted: Interrupted | null
     }
   | {
       /** Where the turns above were compacted: what the model sees of them is the summary. */
@@ -353,6 +362,20 @@ function assistantItem(
     asked,
     proposals: proposals.filter((p) => ids.has(p.message_id)),
     thinkingMs,
+    interrupted: interruptedOf(messages),
+  }
+}
+
+/** How the answer ended, when its last message was cut short (Continue answers on after it). */
+function interruptedOf(messages: AgentMessageOut[]): Interrupted | null {
+  const last = messages.findLast((m) => m.role === 'assistant')
+  const block = last?.content.find((b) => b.type === 'interrupted')
+  if (!block) return null
+  if (block.by === 'stop') return { by: 'stop' }
+  return {
+    by: 'error',
+    code: str(block.code),
+    params: (block.params as Record<string, unknown> | undefined) ?? {},
   }
 }
 
@@ -540,6 +563,13 @@ export function applyEvent(detail: AgentSessionDetail, event: AgentEvent): Agent
     }
     case 'title':
       return { ...detail, session: { ...detail.session, title: event.data.title } }
+    case 'interrupted': {
+      const { message_id: id, ...rest } = event.data
+      return updateMessage(detail, id, (content) => [
+        ...content.filter((b) => b.type !== 'interrupted'),
+        { type: 'interrupted', ...rest },
+      ])
+    }
     case 'paused':
       return updateMessage(detail, event.data.message_id, (content) => [
         ...content,

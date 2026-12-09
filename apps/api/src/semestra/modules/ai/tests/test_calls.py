@@ -222,6 +222,25 @@ async def test_gives_up_after_three_retries(ai: Ai, mock: respx.MockRouter):
     assert route.call_count == 4
 
 
+async def test_a_provider_that_answers_with_an_error_is_told_apart_from_one_out_of_reach(
+    ai: Ai, mock: respx.MockRouter
+):
+    import httpx
+
+    models_ok(mock)
+    await ai.provider("anthropic")
+    route = mock.post(f"{ANTHROPIC}/v1/messages")
+    for reply, code in (
+        (Response(500), "ai.provider_error"),
+        (httpx.ConnectError("refused"), "ai.provider_unreachable"),
+    ):
+        route.mock(side_effect=reply)
+        async with ai.ctx() as ctx:
+            with pytest.raises(AppError) as exc:
+                await m06.complete(ctx, "chat", [Message.user("hi")], source_module="test")
+        assert exc.value.code == code
+
+
 def test_a_job_waits_a_rate_limit_out_longer(monkeypatch: pytest.MonkeyPatch):
     from semestra.modules.ai.adapters import base
 

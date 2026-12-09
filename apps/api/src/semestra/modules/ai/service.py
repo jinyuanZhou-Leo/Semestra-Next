@@ -491,7 +491,9 @@ def _save_assignment(
 
 
 # Errors of a provider the user has to fix in its settings; any other failure may pass.
-PROVIDER_ERRORS = frozenset({"ai.invalid_key", "ai.out_of_credit", "ai.provider_unreachable"})
+PROVIDER_ERRORS = frozenset(
+    {"ai.invalid_key", "ai.out_of_credit", "ai.provider_unreachable", "ai.provider_error"}
+)
 
 
 def _limit_and_config(ctx: SyncCtx) -> tuple[UsageLimit, AiConfig]:

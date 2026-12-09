@@ -277,3 +277,45 @@ def result_event(message_id: str, part: ToolReturnPart) -> list[Event]:
     if isinstance(meta, dict):
         out += [event("citation", **c) for c in meta.get("citations", [])]
     return out
+
+
+def interrupted_block(item: Event) -> dict[str, Any] | None:
+    """The mark a turn's event leaves on its answer: stopped by the user, or ended by an error."""
+    if item["event"] == "message_end" and item["data"].get("stopped"):
+        return {"type": "interrupted", "by": "stop"}
+    if item["event"] == "error":
+        data = item["data"]
+        return {
+            "type": "interrupted",
+            "by": "error",
+            "code": data["code"],
+            "params": data["params"],
+        }
+    return None
+
+
+async def mark_interrupted(
+    state: Any, user_id: str, session_id: str, block: dict[str, Any]
+) -> Event:
+    """Ends the turn's answer with `block`, so the transcript says it is unfinished and why even
+    after a reload: on the answer's last row, else on an answer of its own (the
+    turn failed or was stopped before Sem said anything). The block is only shown, never sent
+    to the model."""
+
+    def write(ctx: SyncCtx) -> str:
+        session = service.get_session_row(ctx, session_id)
+        # The results of the steps that finished are stored after the answer's own row.
+        rows = service.messages(ctx, session_id)
+        last = next((r for r in reversed(rows) if r.role != "tool"), None)
+        if last is not None and last.role == "assistant":
+            kept = [b for b in last.content if b.get("type") != "interrupted"]
+            last.content = [*kept, block]
+            return last.id
+        return service.add_message(ctx, session, "assistant", [block], message_id=new_id()).id
+
+    async with agent_ctx(state, user_id, scope=None) as ctx:
+        message_id = await ctx.run(write)
+        await ctx.commit()
+    return event(
+        "interrupted", message_id=message_id, **{k: v for k, v in block.items() if k != "type"}
+    )

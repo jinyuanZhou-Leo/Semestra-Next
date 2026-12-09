@@ -40,7 +40,8 @@ class AgentSession(Base, OwnedMixin):
 
 class AgentMessage(Base, OwnedMixin):
     """One message of the transcript. `content` is what the UI shows, a list of blocks: text,
-    reasoning, image_ref, file_ref, skill, tool_call, tool_result, citation, note, timing, paused.
+    reasoning, image_ref, file_ref, skill, tool_call, tool_result, citation, note, timing, paused,
+    interrupted (an unfinished answer: stopped or ended by an error).
     `model_parts` is what the model sees: the Pydantic AI message of an assistant or tool row
     (`history.dump`); user rows are rendered from their blocks (`history.user_request`)."""
 
