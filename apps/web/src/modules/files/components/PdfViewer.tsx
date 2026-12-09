@@ -108,10 +108,11 @@ function spotAt(layout: Layout, element: HTMLElement, x: number, y: number): Spo
  * from its shape (height / width: the first page's at once, each page's own once read in the
  * background), so the layout is known before pdf.js draws anything.
  *
- * Zooming (Ctrl/⌘ + the wheel, a trackpad pinch, the buttons, Ctrl/⌘ + plus/minus/0) changes the
- * layout at once and keeps the point under the pointer (the middle of the view for the buttons and
- * keys) where it is while the zoom goes on; once it stops, pages no wider than the view glide back
- * to the middle and wider ones stay where they are (as in Preview). A new width (a panel opening beside the file) keeps the reader on
+ * Zooming changes the layout at once. Ctrl/⌘ + the wheel and a trackpad pinch keep the point under
+ * the pointer where it is while the zoom goes on; once it stops, pages no wider than the view glide
+ * back to the middle and wider ones stay where they are (as in Preview). The buttons and Ctrl/⌘ +
+ * plus/minus keep the line at the top of the view, and the pages stay centred (or start at the
+ * left edge once wider than the view). A new width (a panel opening beside the file) keeps the reader on
  * the same spot of the same page. A page is not redrawn at every step: it shows its last drawing
  * scaled to the new size until a sharp one, drawn once the size has settled, takes its place
  * (`PdfPage`). The page bar floats at the bottom; `target` scrolls to a page, `onPageChange`
@@ -181,12 +182,14 @@ export function PdfViewer({
   })
   // The spot at the top of the view, as of the last scroll: kept in place when the width changes.
   const anchor = useRef<Spot | null>(null)
-  // The spot a zoom keeps under the pointer, and the zoom asked for, until the new layout is in.
-  const pending = useRef<{ spot: Spot | null; zoom: number } | null>(null)
+  // The spot a zoom keeps in place (under the pointer, or at the top of the view), and the zoom
+  // asked for, until the new layout is in.
+  const pending = useRef<{ spot: Spot | null; zoom: number; pointer: boolean } | null>(null)
 
   /**
-   * Zoom to `next`, keeping the point at (x, y) of the view (default: its middle) in place;
-   * `recentre` puts the pages back in the middle (fitting them to the width).
+   * Zoom to `next`. With a pointer (x, y) the point under it stays in place; without one (the
+   * buttons, the keys) the line at the top of the view stays where it is and the pages keep their
+   * place across, as the page bar always did. `recentre` puts the pages back in the middle.
    */
   const zoomTo = (next: number, x?: number, y?: number, recentre = false) => {
     const element = scroller.current
@@ -196,16 +199,12 @@ export function PdfViewer({
       // The layout has not caught up with the last step yet: the spot found then still holds.
       pending.current.zoom = to
     } else {
-      const spot = spotAt(
-        latest.current,
-        element,
-        x ?? element.clientWidth / 2,
-        y ?? element.clientHeight / 2,
-      )
-      pending.current = { spot, zoom: to }
+      const pointer = x !== undefined && y !== undefined
+      const spot = spotAt(latest.current, element, x ?? 0, y ?? 0)
+      pending.current = { spot, zoom: to, pointer }
     }
-    const spot = pending.current.spot
-    if (recentre || !spot) setPlace(null)
+    const { spot, pointer } = pending.current
+    if (recentre || !pointer || !spot) setPlace(null)
     else {
       // Where the pages' left edge must be in the view for the spot to stay put: the pages move
       // there, and what is left of the view's edge is scrolled past (below, once laid out).
@@ -337,7 +336,7 @@ export function PdfViewer({
     const height = heightOf(spot.index)
     element.scrollTop =
       (starts[spot.index] ?? 0) + spot.down * height + spot.past - (zoomed ? spot.y : 0)
-    if (zoomed) element.scrollLeft = left + spot.across * pageWidth - spot.x
+    if (zoomed?.pointer) element.scrollLeft = left + spot.across * pageWidth - spot.x
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `starts` and `heightOf` follow these
   }, [virtualizer, pageWidth, left, shapes])
 
