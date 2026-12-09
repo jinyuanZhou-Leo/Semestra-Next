@@ -191,12 +191,19 @@ def check_choice(ctx: SyncCtx, purpose: Purpose, provider_id: str) -> None:
 
 
 def resolve_choice(ctx: SyncCtx, purpose: Purpose, provider_id: str, model: str) -> Resolved:
-    """`model` of the provider picked for one use, with the purpose's parameters; what the AI
-    settings choose when that provider is gone, turned off or no longer serves the purpose."""
+    """`model` of the provider picked for one use; what the AI settings choose when that provider
+    is gone, turned off or no longer serves the purpose. The settings' parameters go with it only
+    when it is the model the settings choose."""
     config = load_config(ctx)
     row = next((p for p in config.providers if p.id == provider_id), None)
     if row is None or not can_serve(provider_capabilities(row), purpose):
         return required(resolve(ctx.settings, config, purpose), purpose)
+    # The settings' parameters (reasoning effort, thinking budget) were set for their own model:
+    # another model, of the same provider or not, may not take them or read them differently.
     assignment = config.assignment(purpose)
-    params = ModelParams(**assignment.params) if assignment is not None else ModelParams()
+    same = assignment is not None and (assignment.provider_id, assignment.model) == (
+        provider_id,
+        model,
+    )
+    params = ModelParams(**assignment.params) if same and assignment else ModelParams()
     return Resolved(purpose, endpoint_for(ctx.settings, row), model, params, "assignment")

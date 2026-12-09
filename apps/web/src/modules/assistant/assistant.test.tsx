@@ -1030,6 +1030,7 @@ test('pasted mentions from elsewhere stay text, and a pasted /compact becomes te
 
 test('a model picked in the input answers this conversation', async () => {
   const patched: unknown[] = []
+  let listed = 0
   server.use(
     http.get(`${API}/ai/providers`, () =>
       HttpResponse.json({
@@ -1046,15 +1047,16 @@ test('a model picked in the input answers this conversation', async () => {
         ],
       }),
     ),
-    http.get(`${API}/ai/providers/pv1/models`, () =>
-      HttpResponse.json({
+    http.get(`${API}/ai/providers/pv1/models`, () => {
+      listed += 1
+      return HttpResponse.json({
         items: [
           { id: 'm', display_name: 'Sonnet' },
           { id: 'h', display_name: 'Haiku' },
         ],
         manual_entry: false,
-      }),
-    ),
+      })
+    }),
     http.patch(`${API}/agent/sessions/s1`, async ({ request }) => {
       const body = (await request.json()) as { model: AgentSessionOut['model'] }
       patched.push(body)
@@ -1063,6 +1065,10 @@ test('a model picked in the input answers this conversation', async () => {
     }),
   )
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  // The provider is asked for its models only when the picker is about to open.
+  const picker = await screen.findByRole('combobox', { name: 'Model: m' })
+  expect(listed).toBe(0)
+  await userEvent.hover(picker)
   // The default is what the AI settings choose.
   await userEvent.click(await screen.findByRole('combobox', { name: 'Model: Sonnet' }))
   await userEvent.click(await screen.findByRole('option', { name: 'Haiku' }))
@@ -1073,6 +1079,33 @@ test('a model picked in the input answers this conversation', async () => {
   await userEvent.click(await screen.findByRole('option', { name: /^Default/ }))
   await waitFor(() => expect(patched).toHaveLength(2))
   expect(patched[1]).toEqual({ model: null })
+})
+
+test('a conversation whose model is gone says it answers with the default', async () => {
+  server.use(
+    http.get(`${API}/ai/providers`, () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: 'pv1',
+            kind: 'anthropic',
+            display_name: 'Anthropic',
+            base_url: null,
+            key_hint: null,
+            capabilities: ['chat', 'tools'],
+            enabled: true,
+          },
+        ],
+      }),
+    ),
+  )
+  srv.detail.session = session({ model: { provider_id: 'removed', model: 'old-model' } })
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  expect(
+    await screen.findByRole('combobox', {
+      name: 'Model: m old-model is no longer available. This conversation now uses the default, m.',
+    }),
+  ).toBeInTheDocument()
 })
 
 test('the @ menu lists the current term and its courses first', async () => {

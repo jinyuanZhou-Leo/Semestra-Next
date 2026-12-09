@@ -4134,6 +4134,8 @@
   "assistant_file_empty_description": "Sem 会根据这份文件回答。",
   "assistant_model_default": "默认",
   "assistant_model_default_detail": "AI 设置中的 {model}",
+  "assistant_model_gone": "之前选的 {model} 已不可用，现在用默认模型 {current} 回答",
+  "assistant_model_list_failed": "无法读取模型列表",
   "assistant_model_label": "模型：{model}",
   "assistant_permissions_fixed_note": "读取数据无需批准；删除数据每次都会请求你的批准。"
 }

@@ -12,7 +12,6 @@ from semestra.core.capability import Capability, registry
 from semestra.core.context import AnyCtx, Ctx, ScopeRef, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.storage import delete_after_commit, get_storage, storage_usage_provider
-from semestra.modules import ai
 from semestra.modules.agent import history, shown, skills
 from semestra.modules.agent.models import (
     AgentAttachment,
@@ -101,12 +100,6 @@ def scope_ref(row: AgentSession) -> ScopeRef | None:
     if not row.scope:
         return None
     return ScopeRef(row.scope["program_id"], row.scope.get("term_id"))
-
-
-def check_model(ctx: SyncCtx, model: AgentModelChoice | None) -> None:
-    """A model picked for a conversation must be on one of the user's providers that can chat."""
-    if model is not None:
-        ai.check_choice(ctx, "chat", model.provider_id)
 
 
 def model_choice(row: AgentSession) -> tuple[str, str] | None:
@@ -237,7 +230,6 @@ def create_session(
     model: AgentModelChoice | None = None,
 ) -> AgentSession:
     check_scope(ctx, scope)
-    check_model(ctx, model)
     if client_key is not None and (existing := _session_by_key(ctx, client_key)):
         return existing
     row = AgentSession(
@@ -282,7 +274,6 @@ def update_session(ctx: SyncCtx, inp: AgentSessionUpdateInput) -> AgentSession:
     if "archived" in fields and inp.archived is not None:
         row.archived_at = ctx.now if inp.archived else None
     if "model" in fields:
-        check_model(ctx, inp.model)
         row.model = inp.model.model_dump() if inp.model else None
     ctx.db.flush()
     return row

@@ -4134,6 +4134,8 @@
   "assistant_file_empty_description": "Sem answers from this file.",
   "assistant_model_default": "Default",
   "assistant_model_default_detail": "{model}, from AI settings",
+  "assistant_model_gone": "{model} is no longer available. This conversation now uses the default, {current}.",
+  "assistant_model_list_failed": "Couldn’t load the models",
   "assistant_model_label": "Model: {model}",
   "assistant_permissions_fixed_note": "Reading data never needs approval. Sem asks before every deletion."
 }
