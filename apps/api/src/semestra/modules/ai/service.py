@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import anyio
@@ -34,6 +34,7 @@ from semestra.modules.ai.resolve import (
 )
 from semestra.modules.ai.runtime import runtime
 from semestra.modules.ai.schemas import (
+    PROVIDER_ERRORS,
     AiStatusGet,
     Assignment,
     AssignmentList,
@@ -51,6 +52,7 @@ from semestra.modules.ai.schemas import (
     ProviderCheck,
     ProviderCreateInput,
     ProviderDeleted,
+    ProviderError,
     ProviderUpdateInput,
     PurposeStatus,
     RecommendedModel,
@@ -490,12 +492,6 @@ def _save_assignment(
 # --- status ---------------------------------------------------------------------------------
 
 
-# Errors of a provider the user has to fix in its settings; any other failure may pass.
-PROVIDER_ERRORS = frozenset(
-    {"ai.invalid_key", "ai.out_of_credit", "ai.provider_unreachable", "ai.provider_error"}
-)
-
-
 def _limit_and_config(ctx: SyncCtx) -> tuple[UsageLimit, AiConfig]:
     return usage_limit.state(ctx), load_config(ctx)
 
@@ -548,7 +544,7 @@ async def status(ctx: Ctx) -> AiStatusGet:
                 provider_kind=ep.kind,  # pyright: ignore[reportArgumentType]
                 provider_name=ep.display_name if ep.provider_id else None,
                 model=resolved.model,
-                provider_error=error if error in PROVIDER_ERRORS else None,
+                provider_error=cast(ProviderError, error) if error in PROVIDER_ERRORS else None,
                 usage_limited=limit.reached and usage_limit.counted(ctx, resolved),
             )
         )

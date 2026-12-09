@@ -297,6 +297,12 @@ def messages(ctx: SyncCtx, session_id: str) -> list[AgentMessage]:
     return list((ctx.db.scalars(stmt)).all())
 
 
+def answer_end(rows: Sequence[AgentMessage]) -> AgentMessage | None:
+    """The row that ends the transcript, leaving out tool rows: the results of an answer's steps
+    are stored after its own row, so this is the answer when the conversation ends with one."""
+    return next((r for r in reversed(rows) if r.role != "tool"), None)
+
+
 def last_message_id(ctx: SyncCtx, session_id: str) -> str | None:
     stmt = (
         select(AgentMessage.id)

@@ -304,9 +304,7 @@ async def mark_interrupted(
 
     def write(ctx: SyncCtx) -> str:
         session = service.get_session_row(ctx, session_id)
-        # The results of the steps that finished are stored after the answer's own row.
-        rows = service.messages(ctx, session_id)
-        last = next((r for r in reversed(rows) if r.role != "tool"), None)
+        last = service.answer_end(service.messages(ctx, session_id))
         if last is not None and last.role == "assistant":
             kept = [b for b in last.content if b.get("type") != "interrupted"]
             last.content = [*kept, block]

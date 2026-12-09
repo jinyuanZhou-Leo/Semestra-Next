@@ -1525,6 +1525,46 @@ async def test_an_error_before_any_word_still_leaves_an_answer_to_retry(
     assert detail["messages"][-1]["content"][0] == {"type": "text", "text": "Hello"}
 
 
+async def test_a_write_then_an_error_is_retried_by_going_on_without_writing_again(
+    agent: Agent, model: FakeModel
+):
+    program, course, lab = await agent.course_with_lab()
+    session = await agent.session({"program_id": program["id"], "course_id": course["id"]})
+    args = {"assessment_id": lab["id"], "points_earned": 18, "points_possible": 20}
+    model.then(call("grading.assessment.update", args, text="Recording it."))
+    [proposal] = events_named(await agent.send(session["id"], "I got 18/20"), "proposal")
+    # The card runs, then the request after it fails: the step's result row ends the transcript.
+    model.then(_fails)
+    events = await agent.decide(session["id"], proposal["id"])
+    assert events_named(events, "interrupted")
+    detail = await agent.detail(session["id"])
+    assert detail["messages"][-1]["role"] == "tool"
+    assert detail["regenerable"] is None  # it changed data: Retry goes on instead
+
+    model.then(say("Saved: 18/20 on Lab 3."))
+    await agent.stream(f"/agent/sessions/{session['id']}:continue", {})
+    detail = await agent.detail(session["id"])
+    answers = [m["content"] for m in detail["messages"] if m["role"] == "assistant"]
+    assert answers[-1][0] == {"type": "text", "text": "Saved: 18/20 on Lab 3."}
+    assert [p["status"] for p in detail["proposals"]] == ["executed"]
+    calls = [b for m in detail["messages"] for b in m["content"] if b["type"] == "tool_call"]
+    assert len(calls) == 1  # not written again
+
+
+async def test_an_unexpected_failure_marks_the_answer_too(
+    app: FastAPI, agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch
+):
+    session = await agent.session()
+
+    async def broken(*args: Any) -> Any:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(loop, "_prepare", broken)
+    events = await agent.send(session["id"], "hi")
+    [mark] = events_named(events, "interrupted")
+    assert (mark["by"], mark["code"]) == ("error", "common.internal")
+
+
 async def test_an_answer_cut_by_an_error_can_be_continued(agent: Agent, model: FakeModel):
     session = await agent.session()
     model.then(_fails)

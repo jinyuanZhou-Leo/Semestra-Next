@@ -745,6 +745,12 @@ async def generate(
         item = event("error", code=exc.code, params=exc.params)
         mark = interrupted_block(item)
         yield item
+    except Exception:
+        # Anything unexpected around the run (preparing it, say) ends the answer the same way.
+        log.exception("agent_turn_failed", session_id=session_id)
+        item = event("error", code="common.internal", params={})
+        mark = interrupted_block(item)
+        yield item
     if mark is None and cancel.is_set():
         # Stopped before Sem said anything (still thinking, or while its steps ran).
         mark = {"type": "interrupted", "by": "stop"}

@@ -1048,6 +1048,7 @@
   "ai_provider_status_out_of_credit": "余额不足",
   "ai_provider_status_invalid_key": "密钥无效",
   "ai_provider_status_unreachable": "无法连接",
+  "ai_provider_status_provider_error": "返回错误",
   "ai_provider_test": "测试连接",
   "ai_provider_test_ok": "服务商工作正常。",
   "ai_provider_delete_title": "删除这个服务商？",

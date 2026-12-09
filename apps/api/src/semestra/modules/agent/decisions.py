@@ -311,8 +311,7 @@ async def continue_turn(state: State, user_id: str, session_id: str) -> None:
 
     def write(ctx: SyncCtx) -> None:
         session = service.get_session_row(ctx, session_id)
-        rows = service.messages(ctx, session.id)
-        last = rows[-1] if rows else None
+        last = service.answer_end(service.messages(ctx, session.id))
         if last is None or not any(_resumable(b) for b in last.content):
             raise AppError("agent.not_paused", 409)
         service.reset_turn(session)
