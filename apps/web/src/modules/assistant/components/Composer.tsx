@@ -1,4 +1,4 @@
-import type { AgentScope, ContextUsage } from '@semestra/api-client'
+import type { AgentModelChoice, ContextUsage } from '@semestra/api-client'
 import type { JSONContent } from '@tiptap/core'
 import { ArrowUp, FileText, Plus, Square, X } from 'lucide-react'
 import {
@@ -25,7 +25,8 @@ import { Spinner } from '@/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { EMPTY_PROMPT, type MessageReference, type PromptValue, readPrompt } from '../prompt'
 import { ContextMeter } from './ContextMeter'
-import { INPUT_FRAME } from './motion'
+import { ModelPicker } from './ModelPicker'
+import { IconSwap, INPUT_FRAME } from './motion'
 import { PROMPT_CLASS, PromptEditor, type PromptEditorHandle } from './PromptEditor'
 
 export type PendingAttachment = {
@@ -70,11 +71,16 @@ function IconButton({
   )
 }
 
+/** From this share of the context on, the input shows how full it is (and offers compacting). */
+const CONTEXT_SHOWN_FROM = 0.7
+
+/** Only the trigger of the `/` or `@` menu: nothing to send yet. */
+const TRIGGER_ONLY = /^[/、@＠]$/
+
 /**
  * Where the user writes (M12 §6.1): Enter sends and Shift+Enter breaks the line, `/` picks
- * skills, `@` refers to a course, term or course file (its term becomes where the assistant
- * works), all as chips in the text; files can be attached, pasted or dropped, and a running answer can be
- * stopped.
+ * skills, `@` refers to a course, term or course file, all as chips in the text; files can be
+ * attached, pasted or dropped, the model can be picked, and a running answer can be stopped.
  */
 export function Composer({
   ref,
@@ -86,7 +92,8 @@ export function Composer({
   onRemoveAttachment,
   onSubmit,
   onStop,
-  onScope,
+  model,
+  onModel,
   focusInput,
   initialContent = null,
   onContentChange,
@@ -105,7 +112,9 @@ export function Composer({
   /** Resolves false when the message could not be sent; the text is kept. */
   onSubmit: (input: ComposerSubmit) => Promise<boolean>
   onStop: () => void
-  onScope: (scope: AgentScope) => void
+  /** The model picked for the conversation; null answers with the AI settings' choice. */
+  model: AgentModelChoice | null
+  onModel: (next: AgentModelChoice | null) => void
   focusInput?: boolean
   /** What the input starts with (a draft carried over from the other view). */
   initialContent?: JSONContent | null
@@ -145,7 +154,9 @@ export function Composer({
     !disabled &&
     !generating &&
     !uploading &&
-    (compacting || value.text.trim() !== '' || ready.length > 0)
+    (compacting ||
+      (value.text.trim() !== '' && !TRIGGER_ONLY.test(value.text.trim())) ||
+      ready.length > 0)
 
   async function submit() {
     // `canSend` is from the last render: a second Enter before it re-renders would send twice.
@@ -217,7 +228,6 @@ export function Composer({
             }}
             onEnter={() => void submit()}
             onFiles={onFiles}
-            onScope={onScope}
           />
         ) : (
           <div aria-hidden className="w-full">
@@ -227,7 +237,7 @@ export function Composer({
           </div>
         )}
         <InputGroupAddon align="block-end" className="justify-between">
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
             <IconButton
               label={m.assistant_attach()}
               size="icon-sm"
@@ -238,7 +248,11 @@ export function Composer({
             >
               <Plus />
             </IconButton>
-            {context && context.window > 0 && onCompact ? (
+            <ModelPicker value={model} disabled={generating} onChange={onModel} />
+            {context &&
+            context.window > 0 &&
+            onCompact &&
+            context.used / context.window >= CONTEXT_SHOWN_FROM ? (
               <ContextMeter
                 used={context.used}
                 window={context.window}
@@ -263,28 +277,19 @@ export function Composer({
               event.target.value = ''
             }}
           />
-          {generating ? (
-            <IconButton
-              label={m.assistant_stop()}
-              size="icon-sm"
-              variant="secondary"
-              className="rounded-full"
-              onClick={onStop}
-            >
-              <Square className="fill-current" />
-            </IconButton>
-          ) : (
-            <IconButton
-              label={m.assistant_send()}
-              size="icon-sm"
-              variant="default"
-              className="rounded-full"
-              disabled={!canSend}
-              onClick={() => void submit()}
-            >
-              <ArrowUp />
-            </IconButton>
-          )}
+          {/* One button that turns into stop and back, so the change eases instead of jumping. */}
+          <IconButton
+            label={generating ? m.assistant_stop() : m.assistant_send()}
+            size="icon-sm"
+            variant={generating ? 'secondary' : 'default'}
+            className="rounded-full transition-[background-color,color,opacity] duration-200"
+            disabled={!generating && !canSend}
+            onClick={generating ? onStop : () => void submit()}
+          >
+            <IconSwap itemKey={generating ? 'stop' : 'send'}>
+              {generating ? <Square className="fill-current" /> : <ArrowUp />}
+            </IconSwap>
+          </IconButton>
         </InputGroupAddon>
       </InputGroup>
     </div>

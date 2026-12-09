@@ -12,6 +12,11 @@ class AgentScope(BaseModel):
     term_id: str | None = Field(default=None, description="Term it works in, if any.")
 
 
+class AgentModelChoice(BaseModel):
+    provider_id: str = Field(description="One of the user's AI providers.")
+    model: str = Field(min_length=1, max_length=200, description="The provider's model id.")
+
+
 class SessionRoutine(BaseModel):
     """The routine run a conversation is (M12 自动任务)."""
 
@@ -26,6 +31,9 @@ class AgentSessionOut(BaseModel):
     title: str | None
     program_id: str | None
     scope: AgentScope | None
+    model: AgentModelChoice | None = Field(
+        description="The model picked for this conversation; null follows the AI settings."
+    )
     pinned: bool
     temporary: bool
     created_at: datetime
@@ -156,6 +164,9 @@ class AgentSessionCreateInput(BaseModel):
     temporary: bool = Field(
         default=False, description="A temporary chat neither reads nor writes memories."
     )
+    model: AgentModelChoice | None = Field(
+        default=None, description="The model to answer with; null follows the AI settings."
+    )
 
 
 class AgentSessionUpdateInput(BaseModel):
@@ -163,8 +174,9 @@ class AgentSessionUpdateInput(BaseModel):
     title: str | None = Field(default=None, max_length=200, description="New title.")
     pinned: bool | None = Field(default=None, description="Pin to the top of the list.")
     archived: bool | None = Field(default=None, description="Archive or restore.")
-    scope: AgentScope | None = Field(
-        default=None, description="Change where the assistant works (a term or the whole Program)."
+    model: AgentModelChoice | None = Field(
+        default=None,
+        description="The model to answer with from now on; null follows the AI settings.",
     )
 
 
@@ -233,7 +245,6 @@ class MessageReference(BaseModel):
 class SendMessageBody(BaseModel):
     text: str = Field(default="", max_length=20_000)
     attachment_ids: list[str] = Field(default_factory=list, max_length=10)
-    scope: AgentScope | None = None
     references: list[MessageReference] = Field(default_factory=list, max_length=20)
 
 

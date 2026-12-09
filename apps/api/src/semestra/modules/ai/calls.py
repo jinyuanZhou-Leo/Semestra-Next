@@ -54,6 +54,7 @@ from semestra.modules.ai.resolve import (
     load_config,
     required,
     resolve,
+    resolve_choice,
     resolve_provider,
 )
 from semestra.modules.ai.runtime import runtime
@@ -685,12 +686,19 @@ async def agent_model(
     *,
     source_module: str = "agent",
     source_ref: str | None = None,
+    choice: tuple[str, str] | None = None,
 ) -> AsyncIterator[AgentModel]:
     """The model for one assistant turn; the HTTP client it sends through lives for the block.
-    `source_ref` (the conversation) goes on each request's usage row.
+    `source_ref` (the conversation) goes on each request's usage row. `choice` is a
+    (provider id, model) picked for this conversation; without it, or when that provider can no
+    longer serve the purpose, the AI settings decide.
     The monthly limit (`usage_limit`) is checked before every request, as for any other call:
     the turn ends with `ai.usage_limit_reached` once it is reached."""
-    resolved = await ctx.run(resolve_provider, purpose)
+    resolved = await (
+        ctx.run(resolve_choice, purpose, *choice)
+        if choice is not None
+        else ctx.run(resolve_provider, purpose)
+    )
     ep = resolved.endpoint
 
     def record(started: float, response: ModelResponse | None, error: AppError | None) -> None:

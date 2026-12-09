@@ -20,7 +20,7 @@ import {
   preloadExtensions,
 } from '@/app/extensions'
 import { formatHotkey } from '@/app/hotkeys'
-import { ENTRY_ACTION_ON_HOVER, GROUP_LABEL } from '@/app/host/sidebar-classes'
+import { GROUP_LABEL } from '@/app/host/sidebar-classes'
 import { StatusBar } from '@/app/host/StatusBar'
 import { useSetTheme } from '@/app/preferences'
 import { useModules } from '@/app/registry'
@@ -28,7 +28,6 @@ import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { type Theme, useTheme } from '@/app/theme'
 import { THEME_OPTIONS } from '@/app/theme-options'
 import { HistoryLink } from '@/components/HistoryLink'
-import { cn } from '@/lib/utils'
 import { SignOutDialog } from '@/modules/auth/components/SignOutDialog'
 import { useAuth } from '@/modules/auth/useAuth'
 import { UserAvatar } from '@/modules/auth/settings/UserAvatar'
@@ -221,8 +220,8 @@ function AccountMenu() {
 }
 
 /**
- * The assistant (M12): the row opens its full page at the conversation it showed last; the small button on its right, shown on hover
- * or while the panel is open, opens or closes the side panel (also `Cmd/Ctrl + J`). Past
+ * The assistant (M12): the row opens its full page at the conversation it showed last; the small
+ * button on its right, always shown, opens or closes the side panel (also `Cmd/Ctrl + J`). Past
  * conversations are listed on the page itself. The interface tour points at the row.
  */
 function AssistantNavItem({
@@ -266,10 +265,7 @@ function AssistantNavItem({
             <SidebarMenuAction
               aria-label={panelLabel}
               aria-pressed={active ? undefined : open}
-              className={cn(
-                ENTRY_ACTION_ON_HOVER,
-                'aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground',
-              )}
+              className="aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground"
               onClick={() => assistant.open(ctx)}
             />
           }

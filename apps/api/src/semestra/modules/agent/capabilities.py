@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from semestra.core.capability import Http, NoInput, capability, registry
 from semestra.core.context import Ctx, SyncCtx
+from semestra.modules import ai
 from semestra.modules.agent import service, skills, suggestions
 from semestra.modules.agent.schemas import (
     AgentPreferencesOut,
@@ -75,23 +76,37 @@ def session_get(ctx: SyncCtx, inp: SessionIdInput) -> AgentSessionDetail:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-def session_create(ctx: SyncCtx, inp: AgentSessionCreateInput) -> AgentSessionOut:
-    return service.session_out(
-        service.create_session(ctx, inp.scope, inp.client_key, temporary=inp.temporary)
-    )
+async def session_create(ctx: Ctx, inp: AgentSessionCreateInput) -> AgentSessionOut:
+    if inp.model is not None:
+        await ai.check_model_choice(ctx, "chat", inp.model.provider_id, inp.model.model)
+
+    def create(ctx: SyncCtx) -> AgentSessionOut:
+        return service.session_out(
+            service.create_session(
+                ctx, inp.scope, inp.client_key, temporary=inp.temporary, model=inp.model
+            )
+        )
+
+    return await ctx.run(create)
 
 
 @capability(
     name="agent.session.update",
-    summary="Rename, pin, archive a conversation or change where it works.",
+    summary="Rename, pin, archive a conversation or change the model it answers with.",
     description="Only the fields sent are changed.",
     effect="write",
     http=Http("PATCH", "/agent/sessions/{id}"),
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-def session_update(ctx: SyncCtx, inp: AgentSessionUpdateInput) -> AgentSessionOut:
-    return service.session_out_with_routine(ctx, service.update_session(ctx, inp))
+async def session_update(ctx: Ctx, inp: AgentSessionUpdateInput) -> AgentSessionOut:
+    if inp.model is not None:
+        await ai.check_model_choice(ctx, "chat", inp.model.provider_id, inp.model.model)
+
+    def update(ctx: SyncCtx) -> AgentSessionOut:
+        return service.session_out_with_routine(ctx, service.update_session(ctx, inp))
+
+    return await ctx.run(update)
 
 
 @capability(

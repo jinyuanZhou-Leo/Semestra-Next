@@ -17,25 +17,28 @@ import type { PromptStarter } from './SuggestionChips'
 
 const draftKey = (itemId: string) => `file:${itemId}`
 
+/**
+ * Starting points about the file. The question says "this file" and carries the file as its
+ * reference, so the file is neither written into the message a second time nor its title.
+ */
 function starters(file: MessageReference): PromptStarter[] {
-  const at = `@${file.label}`
   return [
     {
       key: 'summary',
       label: m.assistant_file_starter_summary(),
-      text: m.assistant_file_starter_summary_prompt({ file: at }),
+      text: m.assistant_file_starter_summary_prompt(),
       references: [file],
     },
     {
       key: 'concepts',
       label: m.assistant_file_starter_concepts(),
-      text: m.assistant_file_starter_concepts_prompt({ file: at }),
+      text: m.assistant_file_starter_concepts_prompt(),
       references: [file],
     },
     {
       key: 'practice',
       label: m.assistant_file_starter_practice(),
-      text: m.assistant_file_starter_practice_prompt({ file: at }),
+      text: m.assistant_file_starter_practice_prompt(),
       references: [file],
     },
   ]

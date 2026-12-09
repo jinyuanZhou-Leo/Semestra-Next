@@ -286,6 +286,7 @@ function RoutineForm({
             placeholder={m.routines_prompt_placeholder()}
             programId={programId}
             slash
+            tall
             menuSide="bottom"
             initialContent={start ? promptDoc(start.prompt, start.references) : null}
             className="w-full rounded-xl border transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
@@ -436,7 +437,7 @@ function RoutineForm({
             ]}
       </SettingsGroup>
       <SettingsGroup>
-        <SettingRow label={m.routines_permission()}>
+        <SettingRow label={m.routines_permission()} description={permissionHint(draft.permission)}>
           {(labelId) => (
             <ChoiceControl
               select

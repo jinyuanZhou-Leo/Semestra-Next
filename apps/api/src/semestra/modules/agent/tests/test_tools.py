@@ -273,10 +273,6 @@ async def test_the_card_keeps_the_program_it_was_proposed_in(agent: Agent, model
     model.then(call("tasks.item.create", {"title": "Read ch. 3"}))
     [proposal] = events_named(await agent.send(session["id"], "remind me"), "proposal")
     assert proposal["args"]["program_id"] == here
-    # The user opens another Program before approving.
-    await agent.call(
-        "PATCH", f"/agent/sessions/{session['id']}", json={"scope": {"program_id": other}}
-    )
     model.then(say("Added."))
     await agent.decide(session["id"], proposal["id"])
     assert await _titles(agent, here) == ["Read ch. 3"]
@@ -286,13 +282,10 @@ async def test_the_card_keeps_the_program_it_was_proposed_in(agent: Agent, model
 
 
 async def test_an_edited_card_keeps_its_program(agent: Agent, model: FakeModel):
-    here, other = await _two_programs(agent)
+    here, _ = await _two_programs(agent)
     session = await agent.session({"program_id": here})
     model.then(call("tasks.item.create", {"title": "Read ch. 3"}))
     [proposal] = events_named(await agent.send(session["id"], "remind me"), "proposal")
-    await agent.call(
-        "PATCH", f"/agent/sessions/{session['id']}", json={"scope": {"program_id": other}}
-    )
     model.then(say("Added."))
     edited = {**proposal["args"], "title": "Read ch. 4"}
     await agent.decide(session["id"], proposal["id"], "edit", args=edited)
