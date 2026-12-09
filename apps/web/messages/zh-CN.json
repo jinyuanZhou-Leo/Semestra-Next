@@ -2217,6 +2217,8 @@
   "files_preview_no_hits": "无匹配",
   "files_preview_show_sidebar": "显示侧边栏",
   "files_preview_hide_sidebar": "隐藏侧边栏",
+  "files_preview_sidebar_show": "侧栏显示",
+  "files_preview_tab_thumbnails": "缩略图",
   "files_preview_thumbnails": "页面",
   "files_preview_previous_page": "上一页",
   "files_preview_next_page": "下一页",

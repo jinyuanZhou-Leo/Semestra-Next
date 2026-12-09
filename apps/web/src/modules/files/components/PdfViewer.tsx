@@ -4,6 +4,7 @@ import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual'
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Document, Page, pdfjs } from 'react-pdf'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { useZoomGestures } from '../zoom-gestures'
 import { CircleAlert } from 'lucide-react'
 import { useExternalLink } from '@/components/ExternalLink'
 import { useHotkey } from '@/app/hotkeys'
@@ -222,7 +223,7 @@ export function PdfViewer({
     }
     setZoom(to)
     window.clearTimeout(settling.current)
-    settling.current = window.setTimeout(() => zoomer.current.settle(), SETTLE_DELAY)
+    settling.current = window.setTimeout(() => settler.current(), SETTLE_DELAY)
   }
   // Once a zoom has stopped, pages no wider than the view glide back to the middle, as in
   // Preview; wider ones stay where the zoom left them. The pages are laid out in the middle at
@@ -240,45 +241,17 @@ export function PdfViewer({
   const zoomBy = (factor: number, x?: number, y?: number) =>
     zoomTo((pending.current?.zoom ?? latest.current.zoom) * factor, x, y)
 
-  // Ctrl/⌘ + the wheel (Chrome, Firefox and Edge send a trackpad pinch the same way) and Safari's
-  // pinch (its own gesture events) zoom around the pointer.
-  const zoomer = useRef({ zoomBy, zoomTo, settle })
+  // The settling timer calls the latest `settle`.
+  const settler = useRef(settle)
   useLayoutEffect(() => {
-    zoomer.current = { zoomBy, zoomTo, settle }
+    settler.current = settle
   })
-  useEffect(() => {
-    const element = scroller.current
-    if (!element) return
-    const pointer = (event: { clientX: number; clientY: number }) => {
-      const box = element.getBoundingClientRect()
-      return [event.clientX - box.left, event.clientY - box.top] as const
-    }
-    const onWheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return
-      event.preventDefault()
-      // One notch of a mouse wheel (deltaY ≈ 100) is about 10%; a pinch sends small deltas.
-      const delta = Math.max(Math.min(event.deltaY, 10), -10)
-      zoomer.current.zoomBy(Math.exp(-delta * 0.01), ...pointer(event))
-    }
-    let pinchFrom = 1
-    const onGestureStart = (event: Event) => {
-      event.preventDefault()
-      pinchFrom = latest.current.zoom
-    }
-    const onGestureChange = (event: Event) => {
-      event.preventDefault()
-      const gesture = event as Event & { scale: number; clientX: number; clientY: number }
-      zoomer.current.zoomTo(pinchFrom * gesture.scale, ...pointer(gesture))
-    }
-    element.addEventListener('wheel', onWheel, { passive: false })
-    element.addEventListener('gesturestart', onGestureStart)
-    element.addEventListener('gesturechange', onGestureChange)
-    return () => {
-      element.removeEventListener('wheel', onWheel)
-      element.removeEventListener('gesturestart', onGestureStart)
-      element.removeEventListener('gesturechange', onGestureChange)
-    }
-  }, [])
+  // Ctrl/⌘ + the wheel and a pinch zoom around the pointer.
+  useZoomGestures(scroller, {
+    zoom: () => latest.current.zoom,
+    zoomBy,
+    zoomTo,
+  })
 
   // Ctrl/⌘ + plus, minus and 0 zoom the file, not the whole app.
   const step = (direction: 1 | -1) => {
