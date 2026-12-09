@@ -188,15 +188,16 @@ export function PdfViewer({
 
   /**
    * Zoom to `next`. With a pointer (x, y) the point under it stays in place; without one (the
-   * buttons, the keys) the line at the top of the view stays where it is and the pages keep their
-   * place across, as the page bar always did. `recentre` puts the pages back in the middle.
+   * buttons, the keys) what is at the top left of the view stays there, as the page bar always
+   * did. `recentre` puts the pages back in the middle.
    */
   const zoomTo = (next: number, x?: number, y?: number, recentre = false) => {
     const element = scroller.current
     if (!element) return
     const to = clampZoom(next)
     if (pending.current) {
-      // The layout has not caught up with the last step yet: the spot found then still holds.
+      // The layout has not caught up with the last step yet (same frame): the spot found then,
+      // and whether it was under a pointer, still holds.
       pending.current.zoom = to
     } else {
       const pointer = x !== undefined && y !== undefined
@@ -336,7 +337,10 @@ export function PdfViewer({
     const height = heightOf(spot.index)
     element.scrollTop =
       (starts[spot.index] ?? 0) + spot.down * height + spot.past - (zoomed ? spot.y : 0)
-    if (zoomed?.pointer) element.scrollLeft = left + spot.across * pageWidth - spot.x
+    // A zoom keeps its spot across too: the one under the pointer, or (buttons, keys) what is at the
+    // view's left edge, so a page wider than the view grows to the right from what was being read.
+    // The browser clamps a page that fits (or a left margin in view) to the start.
+    if (zoomed) element.scrollLeft = left + spot.across * pageWidth - spot.x
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `starts` and `heightOf` follow these
   }, [virtualizer, pageWidth, left, shapes])
 
