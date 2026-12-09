@@ -84,6 +84,8 @@ const VIEWS = {
     columnEventClass: `${TINTED} m-px rounded-[calc(var(--radius)-2px)]!`,
     columnEventInnerClass: 'p-0!',
     allDayDividerClass: 'border-t-0! pb-0! bg-transparent!',
+    // A break shades its days; its name is in the page header, not repeated in every column.
+    backgroundEventTitleClass: 'hidden',
   },
   // The framed views take the rounded frame of the app's other tables (SettingsTable, M11).
   dayGridMonth: {
