@@ -9,7 +9,7 @@ const pdf = {
   stored: true,
   page_count: 3,
 }
-const remote = { ...pdf, source_kind: 'lms', stored: false }
+const remote = { ...pdf, source_kind: 'lms' as const, stored: false }
 const picture = { ...pdf, mime_type: 'image/png', doc_status: 'none' as const }
 
 test('an original that fails leaves nothing waiting for it, and one offline falls back to its text', () => {
@@ -42,6 +42,8 @@ test('an original that fails leaves nothing waiting for it, and one offline fall
     zoom: false,
   })
   expect(
-    viewerOf({ ...picture, source_kind: 'lms', stored: false }, 'original', { failed: true }),
+    viewerOf({ ...picture, source_kind: 'lms' as const, stored: false }, 'original', {
+      failed: true,
+    }),
   ).toMatchObject({ body: 'none', zoom: false, notice: 'unreachable' })
 })
