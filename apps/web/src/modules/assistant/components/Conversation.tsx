@@ -920,7 +920,12 @@ export function Conversation({
         </MessageScroller>
       </MessageScrollerProvider>
       <div
-        className={cn('w-full shrink-0 space-y-2 px-3 pb-3', fresh && 'flex-1', contentClassName)}
+        className={cn(
+          // Grows to hold the input in the middle; after the first message it eases to the bottom.
+          'w-full shrink-0 space-y-2 px-3 pb-3 transition-[flex-grow] duration-500 ease-out motion-reduce:transition-none',
+          fresh ? 'grow' : 'grow-0',
+          contentClassName,
+        )}
       >
         {limited ? (
           // Raised there, the next message goes through: the refusal is not kept.

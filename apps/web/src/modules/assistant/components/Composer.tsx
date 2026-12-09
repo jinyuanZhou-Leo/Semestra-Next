@@ -26,7 +26,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { EMPTY_PROMPT, type MessageReference, type PromptValue, readPrompt } from '../prompt'
 import { ContextMeter } from './ContextMeter'
 import { ModelPicker } from './ModelPicker'
-import { INPUT_FRAME } from './motion'
+import { IconSwap, INPUT_FRAME } from './motion'
 import { PROMPT_CLASS, PromptEditor, type PromptEditorHandle } from './PromptEditor'
 
 export type PendingAttachment = {
@@ -277,28 +277,19 @@ export function Composer({
               event.target.value = ''
             }}
           />
-          {generating ? (
-            <IconButton
-              label={m.assistant_stop()}
-              size="icon-sm"
-              variant="secondary"
-              className="rounded-full"
-              onClick={onStop}
-            >
-              <Square className="fill-current" />
-            </IconButton>
-          ) : (
-            <IconButton
-              label={m.assistant_send()}
-              size="icon-sm"
-              variant="default"
-              className="rounded-full"
-              disabled={!canSend}
-              onClick={() => void submit()}
-            >
-              <ArrowUp />
-            </IconButton>
-          )}
+          {/* One button that turns into stop and back, so the change eases instead of jumping. */}
+          <IconButton
+            label={generating ? m.assistant_stop() : m.assistant_send()}
+            size="icon-sm"
+            variant={generating ? 'secondary' : 'default'}
+            className="rounded-full transition-[background-color,color,opacity] duration-200"
+            disabled={!generating && !canSend}
+            onClick={generating ? onStop : () => void submit()}
+          >
+            <IconSwap itemKey={generating ? 'stop' : 'send'}>
+              {generating ? <Square className="fill-current" /> : <ArrowUp />}
+            </IconSwap>
+          </IconButton>
         </InputGroupAddon>
       </InputGroup>
     </div>
