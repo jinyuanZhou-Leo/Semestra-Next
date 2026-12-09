@@ -1,13 +1,11 @@
 import { scheduleExceptionUpsertMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CalendarIcon, Clock2 } from 'lucide-react'
+import { Clock2 } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
-import { formatDate } from '@/lib/format'
+import { DateField } from '@/components/DateField'
 import { toastError } from '@/lib/errors'
-import { calendarLocale } from '@/lib/calendar'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
-import { Calendar } from '@/ui/calendar'
 import {
   Dialog,
   DialogClose,
@@ -20,10 +18,8 @@ import { Field, FieldError, FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { TIME_INPUT } from '@/lib/time-input'
-import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Textarea } from '@/ui/textarea'
 import { invalidateSchedule } from '../queries'
-import { dayDate, isoDay } from '@/lib/day'
 
 export type MoveTarget = {
   meetingId: string
@@ -57,8 +53,6 @@ export function MoveDialog({
   const [location, setLocation] = useState(target.location)
   const [note, setNote] = useState(target.note)
   const [touched, setTouched] = useState(false)
-  const [dateOpen, setDateOpen] = useState(false)
-  const picked = /^\d{4}-\d{2}-\d{2}$/.test(date) ? dayDate(date) : undefined
   const save = useMutation({
     ...scheduleExceptionUpsertMutation(),
     onError: toastError,
@@ -93,41 +87,23 @@ export function MoveDialog({
       onOpenChangeComplete={onOpenChangeComplete}
       onOpenChange={(next) => !save.isPending && onOpenChange(next)}
     >
-      <DialogContent>
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{m.schedule_move_title()}</DialogTitle>
         </DialogHeader>
-        <form noValidate onSubmit={submit} className="grid grid-cols-3 gap-4">
+        <form
+          noValidate
+          onSubmit={submit}
+          className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4"
+        >
           <Field>
             <FieldLabel htmlFor={`${fid}-1`}>{m.schedule_date()}</FieldLabel>
-            <Popover open={dateOpen} onOpenChange={setDateOpen}>
-              <PopoverTrigger
-                render={
-                  <Button
-                    id={`${fid}-1`}
-                    type="button"
-                    variant="outline"
-                    data-empty={!picked}
-                    className="w-full justify-start text-left font-normal data-[empty=true]:text-muted-foreground"
-                  />
-                }
-              >
-                <CalendarIcon data-icon="inline-start" />
-                {picked ? formatDate(date) : m.schedule_date_placeholder()}
-              </PopoverTrigger>
-              <PopoverContent align="start" className="w-auto p-0">
-                <Calendar
-                  {...calendarLocale()}
-                  mode="single"
-                  selected={picked}
-                  defaultMonth={picked}
-                  onSelect={(next) => {
-                    setDate(next ? isoDay(next) : '')
-                    setDateOpen(false)
-                  }}
-                />
-              </PopoverContent>
-            </Popover>
+            <DateField
+              id={`${fid}-1`}
+              value={date}
+              onChange={setDate}
+              placeholder={m.schedule_date_placeholder()}
+            />
           </Field>
           <Field>
             <FieldLabel htmlFor={`${fid}-2`}>{m.schedule_start_time()}</FieldLabel>

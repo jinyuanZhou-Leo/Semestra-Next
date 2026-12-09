@@ -14,8 +14,9 @@ const clamp = (day: string, range: { start: string; end: string }) =>
   day < range.start ? range.start : day > range.end ? range.end : day
 
 /**
- * One day, picked like shadcn's date picker: an outline button that opens a calendar and closes
- * once a day is picked. The value is `YYYY-MM-DD`, or empty when nothing is picked.
+ * One day, picked like shadcn's date picker: a button that opens a calendar and closes once a day
+ * is picked. It is drawn like the form's text inputs (filled, no outline) so it sits level with
+ * them. The value is `YYYY-MM-DD`, or empty when nothing is picked.
  */
 export function DateField({
   id,
@@ -58,7 +59,7 @@ export function DateField({
             aria-invalid={invalid || undefined}
             data-empty={!picked}
             className={cn(
-              'justify-start text-left font-normal data-[empty=true]:text-muted-foreground',
+              'w-full min-w-0 justify-start border-transparent bg-input/50 text-left font-normal hover:bg-input/70 aria-expanded:bg-input/70 data-[empty=true]:text-muted-foreground dark:bg-input/50 dark:hover:bg-input/70',
               className,
             )}
             {...aria}
