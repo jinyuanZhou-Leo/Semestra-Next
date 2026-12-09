@@ -453,7 +453,12 @@ async def test_deleting_a_list_lists_the_to_dos_that_go_with_it(agent: Agent):
     card = await _card(agent, "tasks.list.delete", args)
     assert card["changes"] == [
         {"field": "delete_tasks", "after": True},
-        {"field": "tasks", "before": ["Buy a calculator", "Print notes"], "after": None, "count": 2},
+        {
+            "field": "tasks",
+            "before": ["Buy a calculator", "Print notes"],
+            "after": None,
+            "count": 2,
+        },
     ]
     card = await _card(agent, "tasks.list.delete", {**args, "delete_tasks": False})
     assert card["changes"] == [{"field": "delete_tasks", "after": False}]
