@@ -230,11 +230,11 @@ async def test_a_provider_that_answers_with_an_error_is_told_apart_from_one_out_
     models_ok(mock)
     await ai.provider("anthropic")
     route = mock.post(f"{ANTHROPIC}/v1/messages")
-    for reply, code in (
-        (Response(500), "ai.provider_error"),
-        (httpx.ConnectError("refused"), "ai.provider_unreachable"),
-    ):
-        route.mock(side_effect=reply)
+    for code in ("ai.provider_error", "ai.provider_unreachable"):
+        if code == "ai.provider_error":
+            route.mock(return_value=Response(500))
+        else:
+            route.mock(side_effect=httpx.ConnectError("refused"))
         async with ai.ctx() as ctx:
             with pytest.raises(AppError) as exc:
                 await m06.complete(ctx, "chat", [Message.user("hi")], source_module="test")
