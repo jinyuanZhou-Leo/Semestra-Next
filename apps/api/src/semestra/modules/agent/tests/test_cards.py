@@ -88,10 +88,8 @@ async def test_a_reorder_shows_the_new_order_by_name(agent: Agent):
         "tasks.list.reorder",
         {"program_id": pid, "list_ids": [lists[1]["id"], lists[0]["id"]]},
     )
-    assert card == {
-        "target": program["name"],
-        "changes": [{"field": "order", "after": ["Reading", "Errands"]}],
-    }
+    # The Program they are in goes without saying.
+    assert card == {"changes": [{"field": "order", "after": ["Reading", "Errands"]}]}
 
 
 async def test_deleting_a_term_lists_the_courses_that_go(agent: Agent):
@@ -129,7 +127,7 @@ async def test_clearing_completed_tasks_counts_them(agent: Agent):
         if title != "Still open":
             await agent.call("POST", f"/tasks/{task['id']}:complete", json={"completed": True})
     card = await _card(agent, "tasks.item.clear_completed", {"program_id": pid})
-    assert card["target"] == program["name"]
+    assert "target" not in card  # the Program goes without saying
     [change] = card["changes"]
     assert change["field"] == "tasks"
     assert change["count"] == 2
@@ -236,7 +234,7 @@ async def test_an_update_is_about_its_own_record_not_a_parent(agent: Agent):
     card = await _card(
         agent, "grading.scale.update", {"program_id": program["id"], "hide_grades": True}
     )
-    assert card["target"] == program["name"]
+    assert "target" not in card  # the Program goes without saying
     # The Program's own fields are not read as the scale's "before".
     assert all("before" not in c for c in card["changes"])
 
@@ -337,7 +335,8 @@ async def test_new_records_name_what_differs_on_each_and_the_rest_once(agent: Ag
             {"title": "Problem set", "course": "MAT188H1"},
         ]},
     ]  # fmt: skip
-    assert tasks["target"] == "BASc"
+    # The Program they go into goes without saying.
+    assert "target" not in tasks
     term = course["term_ids"][0]
     sections = await _card(
         agent,
@@ -357,4 +356,43 @@ async def test_new_records_name_what_differs_on_each_and_the_rest_once(agent: Ag
     # A new class time is shown in the calendar anyway: the card leaves that out.
     assert sections["changes"][0]["after"][0]["meetings"] == [
         {"weekday": 2, "start_time": "17:00", "end_time": "18:00"}
+    ]
+
+
+async def test_the_program_is_named_only_by_calls_about_the_program(agent: Agent):
+    program, course, _ = await agent.course_with_lab()
+    task = await _card(
+        agent,
+        "tasks.item.create",
+        {"program_id": program["id"], "title": "Lab report", "course_id": course["id"]},
+    )
+    assert task["target"] == "APS105H1"
+    inbox = await _card(agent, "tasks.item.create", {"program_id": program["id"], "title": "Read"})
+    assert "target" not in inbox
+    renamed = await _card(
+        agent, "academics.program.update", {"program_id": program["id"], "name": "BASc 2"}
+    )
+    assert renamed["target"] == "BASc"
+
+
+async def test_a_task_to_delete_shows_what_it_is(agent: Agent):
+    program, course, _ = await agent.course_with_lab()
+    task = await agent.call(
+        "POST",
+        f"/programs/{program['id']}/tasks",
+        json={
+            "title": "Lab report",
+            "course_id": course["id"],
+            "due_date": "2026-12-12",
+            "due_time": "18:00",
+            "priority": "high",
+        },
+    )
+    card = await _card(agent, "tasks.item.delete", {"task_id": task["id"]})
+    assert card["target"] == "Lab report"
+    assert card["changes"] == [
+        {"field": "due_date", "after": "2026-12-12"},
+        {"field": "due_time", "after": "18:00"},
+        {"field": "priority", "after": "high"},
+        {"field": "course", "after": "APS105H1"},
     ]

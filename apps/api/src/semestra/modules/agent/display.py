@@ -63,9 +63,14 @@ def _id_fields(args: dict[str, Any]) -> list[tuple[str, list[str]]]:
 
 
 async def labels(ctx: Ctx, capability: str, args: dict[str, Any]) -> list[str]:
-    """The names behind the id arguments of a call, in argument order, without repeats."""
+    """The names behind the id arguments of a call, in argument order, without repeats. The
+    Program a call works in goes without saying (Sem works in the current one); it is named only
+    by the calls that are about the Program itself."""
+    own_program = capability.startswith("academics.program.")
     out: list[str] = []
     for field, ids in _id_fields(args):
+        if field == "program" and not own_program:
+            continue
         fn = lookup(capability, field)
         if fn is None or not ids:
             continue

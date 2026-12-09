@@ -699,17 +699,23 @@ test('a write waits on a card: approving sends the decision and shows the result
   expect(within(card).getByText('Score (%)')).toBeInTheDocument()
   expect(within(card).getByText('90')).toBeInTheDocument()
 
-  await userEvent.click(within(card).getByRole('checkbox', { name: "Don't ask again" }))
+  await userEvent.click(
+    within(card).getByRole('checkbox', { name: "Don't ask again for “Update an assessment”" }),
+  )
   await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
   expect(await screen.findByText('Recorded 90%.')).toBeInTheDocument()
   expect(srv.sent[1]).toMatchObject({
     path: '/agent/sessions/s1/proposals/pr1:decide',
     body: { decision: 'approve', remember: true },
   })
-  // Answered, the card becomes a step line in the folded thinking block, which opens to what
-  // changed and where.
+  // Answered, the card becomes a receipt under the answer: what changed and where to see it.
   await waitFor(() => expect(card).not.toBeInTheDocument())
-  await userEvent.click(await screen.findByRole('button', { name: /1 step/ }))
+  const receipts = await screen.findByRole('region', { name: 'Changes' })
+  expect(receipts).toHaveTextContent(
+    /^Update an assessment Lab 3 · APS105H1 Computer FundamentalsScore \(%\) 90Open$/,
+  )
+  // And a step line in the folded thinking block, which opens to what changed and where.
+  await userEvent.click(await screen.findByRole('button', { name: 'Thought process' }))
   const stepLine = await screen.findByRole('button', { name: /Update an assessment/ })
   // The line names what the step was about, without the "Ran" prefix.
   expect(stepLine).toHaveTextContent(
@@ -717,7 +723,7 @@ test('a write waits on a card: approving sends the decision and shows the result
   )
   await userEvent.click(stepLine)
   expect(screen.getByText('90')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: /Open/ })).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: /^Open/ })).toHaveLength(2)
 })
 
 test('the card takes the place of the input; typing tells Sem what to do instead', async () => {
@@ -734,8 +740,9 @@ test('the card takes the place of the input; typing tells Sem what to do instead
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   const card = await screen.findByLabelText('Delete an assessment')
   expect(screen.queryByRole('textbox', { name: 'Message' })).not.toBeInTheDocument()
-  // Deleting can never be approved for good.
+  // Deleting can never be approved for good; its button says what it does.
   expect(within(card).queryByRole('checkbox')).not.toBeInTheDocument()
+  expect(within(card).getByRole('button', { name: 'Delete' })).toBeInTheDocument()
   await userEvent.type(
     within(card).getByRole('textbox', { name: 'Or tell Sem what to do instead…' }),
     'Wrong lab{Enter}',
@@ -743,6 +750,71 @@ test('the card takes the place of the input; typing tells Sem what to do instead
   await waitFor(() =>
     expect(srv.sent[0]).toMatchObject({ body: { decision: 'reject', reason: 'Wrong lab' } }),
   )
+})
+
+function taskProposal(id: string, title: string): AgentProposalOut {
+  return proposal({
+    id,
+    call_id: id,
+    capability: 'tasks.item.create',
+    args: { program_id: 'p1', title },
+    input_schema: { properties: { title: { type: 'string', title: 'Title' } } },
+    preview: {
+      target: 'ECE110H1',
+      changes: [{ field: 'title', after: title, shown: { after: { k: 'text', v: title } } }],
+    },
+  })
+}
+
+test('changes of the same kind wait on one card, approved together', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'Add my readings' }]),
+    msg('a1', 'assistant', [
+      { type: 'tool_call', id: 'pr1', name: 'tasks__item__create', args: {} },
+      { type: 'tool_call', id: 'pr2', name: 'tasks__item__create', args: {} },
+    ]),
+  ]
+  srv.detail.proposals = [taskProposal('pr1', 'Read ch. 1'), taskProposal('pr2', 'Read ch. 2')]
+  srv.reply = () => sse([])
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  const card = await screen.findByLabelText('Add a task · 2 items')
+  expect(within(card).getByText('Read ch. 1')).toBeInTheDocument()
+  expect(within(card).getByText('Read ch. 2')).toBeInTheDocument()
+  // One card, so nothing to page through; editing is for a single change.
+  expect(within(card).queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
+  expect(within(card).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+  await userEvent.click(
+    within(card).getByRole('checkbox', { name: "Don't ask again for “Add a task”" }),
+  )
+  await userEvent.click(within(card).getByRole('button', { name: 'Approve 2' }))
+  await waitFor(() =>
+    expect(srv.sent[0]).toMatchObject({
+      path: '/agent/sessions/s1/proposals:decide',
+      body: {
+        decisions: [
+          { proposal_id: 'pr1', decision: 'approve', remember: true },
+          { proposal_id: 'pr2', decision: 'approve', remember: true },
+        ],
+      },
+    }),
+  )
+})
+
+test('a declined change says so under the answer, without a link', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'Add my reading' }]),
+    msg('a1', 'assistant', [
+      { type: 'tool_call', id: 'pr1', name: 'tasks__item__create', args: {} },
+    ]),
+    msg('a2', 'assistant', [{ type: 'text', text: 'OK, I left it out.' }]),
+  ]
+  srv.detail.proposals = [
+    { ...taskProposal('pr1', 'Read ch. 1'), status: 'rejected', decided_at: NOW },
+  ]
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  const receipts = await screen.findByRole('region', { name: 'Changes' })
+  expect(receipts).toHaveTextContent(/^Declined: Add a task Read ch\. 1You declined this change$/)
+  expect(within(receipts).queryByRole('button', { name: /Open/ })).not.toBeInTheDocument()
 })
 
 test('a commit lists what differs from what is there, and sends each choice', async () => {
@@ -1912,6 +1984,26 @@ test('the sentence the model said and its steps show in order, not folded into g
   expect(screen.getByText('Lab 3', { selector: '[data-streamdown=strong]' })).toBeVisible()
   expect(screen.getByText('Then I will check the due date.')).toBeVisible()
   expect(screen.queryByRole('button', { name: /Looking up/ })).not.toBeInTheDocument()
+})
+
+test('the thinking block says how long, and leaves out how Sem found its tools', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'When is Lab 3 due?' }]),
+    msg('a1', 'assistant', [
+      { type: 'tool_call', id: 'c1', name: 'search_tools', args: { queries: ['find'] } },
+      { type: 'tool_call', id: 'c2', name: 'grading__assessment__find', args: {} },
+      { type: 'timing', thinking_ms: 2400 },
+    ]),
+    msg('t1', 'tool', [
+      { type: 'tool_result', call_id: 'c1', name: 'x', is_error: false },
+      { type: 'tool_result', call_id: 'c2', name: 'x', is_error: false },
+    ]),
+    msg('a2', 'assistant', [{ type: 'text', text: 'Lab 3 is due Friday.' }]),
+  ]
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Thought for 2s' }))
+  expect(screen.getByText('Find an assessment')).toBeVisible()
+  expect(screen.queryByText('Look for tools')).not.toBeInTheDocument()
 })
 
 test('a round whose only call waits on a card keeps the whole sentence the model said', async () => {

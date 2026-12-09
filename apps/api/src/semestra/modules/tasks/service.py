@@ -82,8 +82,21 @@ def get_list_row(ctx: SyncCtx, list_id: str) -> TasksList:
 
 
 def preview_item_delete(ctx: SyncCtx, inp: TaskRef) -> dict[str, Any]:
+    """The task as the user knows it, so the card says which one goes: its due day and time,
+    priority, course, list and notes, the ones it has."""
     row = get_item_row(ctx, inp.task_id)
-    return {"target": row.title, "changes": []}
+    course = academics.get_course_row(ctx, row.course_id) if row.course_id else None
+    listed = get_list_row(ctx, row.list_id) if row.list_id else None
+    values: dict[str, Any] = {
+        "due_date": row.due_date.isoformat() if row.due_date else None,
+        "due_time": row.due_time.strftime("%H:%M") if row.due_time else None,
+        "priority": row.priority if row.priority != "none" else None,
+        "course": (course.code or course.title) if course else None,
+        "list": listed.name if listed else None,
+        "notes": row.notes or None,
+    }
+    changes = [{"field": k, "after": v} for k, v in values.items() if v is not None]
+    return {"target": row.title, "changes": changes}
 
 
 def preview_list_delete(ctx: SyncCtx, inp: TaskListDeleteInput) -> dict[str, Any]:

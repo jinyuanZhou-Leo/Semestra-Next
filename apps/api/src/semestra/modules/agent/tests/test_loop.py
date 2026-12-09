@@ -1982,7 +1982,7 @@ async def test_steps_and_cards_name_things_instead_of_ids(agent: Agent, model: F
     model.then(call("academics.term.list", {"program_id": program["id"]}), say("None yet."))
     events = await agent.send(session["id"], "Which terms do I have?")
     [result] = events_named(events, "tool_result")
-    assert result["display"] == {"target": [program["name"]], "count": 0}
+    assert result["display"] == {"count": 0}  # the Program goes without saying
     detail = await agent.detail(session["id"])
     [stored] = [b for m in detail["messages"] for b in m["content"] if b["type"] == "tool_result"]
     assert stored["display"] == result["display"]
@@ -1999,7 +1999,7 @@ async def test_steps_and_cards_name_things_instead_of_ids(agent: Agent, model: F
         call("academics.term.create", term),
     )
     [card] = events_named(await agent.send(session["id"], "Add the fall term"), "proposal")
-    assert card["preview"]["target"] == program["name"]
+    assert "target" not in card["preview"]
     fields = [c["field"] for c in card["preview"]["changes"]]
     assert fields == ["name", "start_date", "end_date", "breaks"]
     assert program["id"] not in str(card["preview"])

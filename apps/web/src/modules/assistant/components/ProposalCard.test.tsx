@@ -415,3 +415,39 @@ test('the edit form offers the choices the server words', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Approve with changes' }))
   expect(submitted).toEqual([{ priority: 'low' }])
 })
+
+test('the edit form lists fields as the card does, a day as a date, a time and notes as lines', async () => {
+  const submitted: Record<string, unknown>[] = []
+  render(
+    <EditForm
+      proposal={{
+        ...proposal({}),
+        args: { title: 'Read ch. 1', due_date: '2026-12-12', due_time: '18:00', notes: 'p. 1–20' },
+        input_schema: {
+          // The schema's own order differs from the call's; the form follows the call.
+          properties: {
+            notes: { type: 'string', maxLength: 20000 },
+            due_time: { anyOf: [{ type: 'string', format: 'time' }, { type: 'null' }] },
+            due_date: { anyOf: [{ type: 'string', format: 'date' }, { type: 'null' }] },
+            title: { type: 'string', maxLength: 300 },
+          },
+        },
+      }}
+      onSubmit={(args) => submitted.push(args)}
+      onCancel={() => {}}
+      disabled={false}
+    />,
+  )
+  const labels = [...document.querySelectorAll('[data-slot=field-label]')].map((l) => l.textContent)
+  expect(labels).toEqual(['Title', 'Due date', 'Due time', 'Notes'])
+  expect(screen.getByLabelText('Due date')).toHaveTextContent('Dec 12, 2026')
+  const time = screen.getByLabelText('Due time')
+  expect(time).toHaveAttribute('type', 'time')
+  expect(screen.getByLabelText('Notes').tagName).toBe('TEXTAREA')
+  await userEvent.clear(time)
+  await userEvent.type(time, '09:30')
+  await userEvent.click(screen.getByRole('button', { name: 'Approve with changes' }))
+  expect(submitted).toEqual([
+    { title: 'Read ch. 1', due_date: '2026-12-12', due_time: '09:30', notes: 'p. 1–20' },
+  ])
+})
