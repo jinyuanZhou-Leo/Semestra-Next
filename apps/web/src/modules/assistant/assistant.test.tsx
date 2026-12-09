@@ -610,7 +610,10 @@ test('the temporary chat button turns the empty state into its explanation', asy
   await messageInput()
   expect(await screen.findByText('New conversation')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Temporary chat' }))
-  expect(screen.getByRole('button', { name: 'Temporary chat' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: 'Temporary chat' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
   expect(screen.getByText(/won't read your memories/)).toBeInTheDocument()
   expect(screen.queryByText('New conversation')).not.toBeInTheDocument()
 })
@@ -2001,7 +2004,10 @@ test('a draft and its temporary choice survive a remount, and the panel takes th
   await act(() => router.navigate({ href: '/p/p1/today' }))
   await act(() => router.navigate({ href: '/p/p1/assistant' }))
   expect(await messageInput()).toHaveTextContent('half a thought')
-  expect(screen.getByRole('button', { name: 'Temporary chat' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: 'Temporary chat' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
 
   const navigate = vi.fn<(to: string) => void>()
   manifest.assistant?.open({ navigate, programId: 'p1' } as never, undefined)
