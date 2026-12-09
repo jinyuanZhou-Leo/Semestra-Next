@@ -31,17 +31,18 @@ export function zoomStep(zoom: number, direction: 1 | -1) {
  * the zoom, and what the viewer adds at the end (the original / text switch), split by thin lines.
  */
 export function PageControls({
-  page,
-  total,
+  page = 1,
+  total = 0,
   onPage,
   zoom,
   onZoom,
   children,
 }: {
-  page: number
+  page?: number
   /** 0 while the page count is not known yet. */
-  total: number
-  onPage: (page: number) => void
+  total?: number
+  /** Turning pages; without it (a picture) the bar only zooms. */
+  onPage?: (page: number) => void
   zoom?: number
   onZoom?: (zoom: number) => void
   /** More controls at the end (the original / text switch). */
@@ -60,48 +61,53 @@ export function PageControls({
   const larger = zoom === undefined ? undefined : zoomStep(zoom, 1)
   const submitPage = () => {
     const n = Number(draft)
-    if (draft !== null && Number.isInteger(n) && total > 0) onPage(Math.min(Math.max(n, 1), total))
+    if (onPage && draft !== null && Number.isInteger(n) && total > 0)
+      onPage(Math.min(Math.max(n, 1), total))
     setDraft(null)
   }
   return (
     <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full whitespace-nowrap bg-popover p-1 shadow-lg ring-1 ring-foreground/10 animate-in duration-200 fade-in-0 slide-in-from-bottom-2">
-      <IconAction
-        className="rounded-full"
-        label={m.files_preview_previous_page()}
-        disabled={page <= 1}
-        onClick={() => onPage(page - 1)}
-      >
-        <ChevronLeft aria-hidden />
-      </IconAction>
-      <input
-        aria-label={m.files_preview_page()}
-        inputMode="numeric"
-        className="h-7 w-10 rounded-md bg-muted text-center text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-        value={draft ?? String(page)}
-        onFocus={(event) => {
-          setDraft(event.target.value)
-          event.target.select()
-        }}
-        onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') submitPage()
-        }}
-        onBlur={submitPage}
-      />
-      <span className="pr-1 text-sm text-muted-foreground tabular-nums">
-        {m.files_preview_page_of({ total: total || '…' })}
-      </span>
-      <IconAction
-        className="rounded-full"
-        label={m.files_preview_next_page()}
-        disabled={total === 0 || page >= total}
-        onClick={() => onPage(page + 1)}
-      >
-        <ChevronRight aria-hidden />
-      </IconAction>
+      {onPage ? (
+        <>
+          <IconAction
+            className="rounded-full"
+            label={m.files_preview_previous_page()}
+            disabled={page <= 1}
+            onClick={() => onPage(page - 1)}
+          >
+            <ChevronLeft aria-hidden />
+          </IconAction>
+          <input
+            aria-label={m.files_preview_page()}
+            inputMode="numeric"
+            className="h-7 w-10 rounded-md bg-muted text-center text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            value={draft ?? String(page)}
+            onFocus={(event) => {
+              setDraft(event.target.value)
+              event.target.select()
+            }}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') submitPage()
+            }}
+            onBlur={submitPage}
+          />
+          <span className="pr-1 text-sm text-muted-foreground tabular-nums">
+            {m.files_preview_page_of({ total: total || '…' })}
+          </span>
+          <IconAction
+            className="rounded-full"
+            label={m.files_preview_next_page()}
+            disabled={total === 0 || page >= total}
+            onClick={() => onPage(page + 1)}
+          >
+            <ChevronRight aria-hidden />
+          </IconAction>
+        </>
+      ) : null}
       {zoom !== undefined && onZoom ? (
         <>
-          <Separator orientation="vertical" className={SEPARATOR} />
+          {onPage ? <Separator orientation="vertical" className={SEPARATOR} /> : null}
           <IconAction
             className="rounded-full"
             label={m.files_preview_zoom_out()}

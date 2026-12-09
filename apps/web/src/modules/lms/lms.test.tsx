@@ -1020,7 +1020,7 @@ test('the term announcements card says when the platform could not be read', asy
       settings={{}}
     />,
   )
-  expect(await screen.findByText("Couldn't load this.")).toBeInTheDocument()
+  expect(await screen.findByText("Couldn't load this")).toBeInTheDocument()
 })
 
 test("course links list the course's web tools on other sites, not its own pages or hidden tools", async () => {

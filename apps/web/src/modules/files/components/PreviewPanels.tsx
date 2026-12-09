@@ -1,8 +1,11 @@
 import type { OutlineEntry } from '@semestra/api-client'
+import { Suspense } from 'react'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Item, ItemContent, ItemTitle } from '@/ui/item'
 import { Skeleton } from '@/ui/skeleton'
+import { LazyPdfThumbnails } from './LazyPdfThumbnails'
+import type { PdfPages } from './PdfViewer'
 
 /** The entry the reader is in: the last one starting on or before the current page. */
 export function currentEntry(entries: readonly OutlineEntry[], page: number): number {
@@ -61,23 +64,43 @@ export function PreviewOutline({
   )
 }
 
-/** The sidebar while what it shows is being read: thumbnails' shapes or contents lines. */
+/**
+ * The sidebar while what it shows is being read: thumbnails' shapes or contents lines, as paper on
+ * the sidebar's grey (the shapes stand out the way the pages will).
+ */
 export function SidebarSkeleton({ pages }: { pages: boolean }) {
   return (
     <div aria-busy className="flex min-h-0 flex-1 flex-col items-center gap-3 overflow-hidden px-3">
       {pages
-        ? [0, 1, 2].map((n) => <Skeleton key={n} className="aspect-[210/297] w-28 rounded-sm" />)
-        : [0, 1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-5 w-full" />)}
+        ? [0, 1, 2].map((n) => (
+            <Skeleton key={n} className="aspect-[210/297] w-28 rounded-sm bg-background" />
+          ))
+        : [0, 1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-5 w-full bg-background" />)}
     </div>
+  )
+}
+
+/** A PDF's pages as thumbnails; their shapes until the document is read. */
+export function PageThumbnails({
+  pages,
+  page,
+  marks,
+  onGo,
+}: {
+  pages: PdfPages | null
+  page: number
+  marks: ReadonlySet<number>
+  onGo: (page: number) => void
+}) {
+  if (!pages) return <SidebarSkeleton pages />
+  return (
+    <Suspense fallback={<SidebarSkeleton pages />}>
+      <LazyPdfThumbnails pages={pages} page={page} marks={marks} onGo={onGo} />
+    </Suspense>
   )
 }
 
 /** The sidebar of a file without headings. */
 export function NoOutline() {
   return <p className="px-5 text-xs text-muted-foreground">{m.files_preview_no_outline()}</p>
-}
-
-/** The sidebar of a PDF that could not be read: no pages to show (the file says why). */
-export function NoPages() {
-  return <p className="px-5 text-xs text-muted-foreground">{m.files_preview_no_pages()}</p>
 }

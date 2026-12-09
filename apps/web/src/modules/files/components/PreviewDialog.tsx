@@ -15,7 +15,7 @@ import {
   FileX,
   RotateCw,
   Search,
-  Sparkles,
+  type LucideIcon,
   SquareArrowOutUpRight,
   X,
 } from 'lucide-react'
@@ -67,15 +67,17 @@ import { type PageTarget, pageTarget } from '../page-target'
 import { PreviewHereContext } from '../preview-here'
 import { contentUrl, useFileItem } from '../queries'
 import { FILE_PREVIEW_PANELS, type FileItemAction, type FilePreviewPanel } from '../types'
+import { viewerOf } from '../viewer'
 import { DocumentText } from './DocumentText'
 import { FileIcon } from './FileIcon'
 import { ItemActionButton, useItemActions } from './ItemActions'
 import { LazyPdfViewer } from './LazyPdfViewer'
 import { PdfLoading } from './PdfLoading'
 import { Markdown } from './Markdown'
-import { LazyPdfThumbnails } from './LazyPdfThumbnails'
 import type { PdfPages } from './PdfViewer'
-import { NoOutline, NoPages, PreviewOutline, SidebarSkeleton } from './PreviewPanels'
+import { ImageViewer } from './ImageViewer'
+import { NoOutline, PageThumbnails, PreviewOutline, SidebarSkeleton } from './PreviewPanels'
+import { PagesLoading, PreviewEmpty, PreviewError } from './PreviewStates'
 import { PRESSED } from '../preview-ui'
 import { PreviewShell } from './PreviewShell'
 
@@ -84,6 +86,7 @@ import { PreviewShell } from './PreviewShell'
 /** What to show: a file, optionally a page in it and words to highlight (a search hit). */
 export type PreviewTarget = { itemId: string; page?: number; terms?: readonly string[] }
 
+/** A text file the pipeline has not read: its own text, as one sheet. */
 function TextPreview({ item, markdown }: { item: ItemOut; markdown: boolean }) {
   const query = useQuery({
     ...filesContentOptions({
@@ -92,18 +95,30 @@ function TextPreview({ item, markdown }: { item: ItemOut; markdown: boolean }) {
       parseAs: 'text',
     }),
     staleTime: Infinity,
+    // Failing shows at once, with its own "Try again".
+    retry: false,
   })
+  if (query.isPending) return <PagesLoading />
+  if (query.isError) {
+    return (
+      <PreviewError
+        onRetry={() => void query.refetch()}
+        download={contentUrl(item.id, 'attachment')}
+      />
+    )
+  }
+  const text = String(query.data)
+  if (text.trim() === '') return <PreviewEmpty />
+  // One sheet, like a page of any other file.
   return (
-    <div className="min-h-0 flex-1 overflow-auto bg-background px-8 py-6">
-      <AsyncBoundary query={query}>
-        {(text) =>
-          markdown ? (
-            <Markdown className="mx-auto max-w-3xl">{String(text)}</Markdown>
-          ) : (
-            <pre className="text-sm whitespace-pre-wrap break-words">{String(text)}</pre>
-          )
-        }
-      </AsyncBoundary>
+    <div className="min-h-0 flex-1 overflow-auto px-6 py-6">
+      <div className="mx-auto max-w-3xl rounded-xl bg-background p-8 shadow-sm ring-1 ring-border">
+        {markdown ? (
+          <Markdown>{text}</Markdown>
+        ) : (
+          <pre className="font-sans text-sm whitespace-pre-wrap break-words">{text}</pre>
+        )}
+      </div>
     </div>
   )
 }
@@ -172,6 +187,8 @@ function PreviewBody({
   onRetry?: () => void
 }) {
   const kind = previewKind(item)
+  const viewer = viewerOf(item, view)
+  const download = contentUrl(item.id, 'attachment')
   // Which attempt at reading the original failed; "Try again" starts the next.
   const [attempt, setAttempt] = useState(0)
   const [failed, setFailed] = useState(-1)
@@ -208,12 +225,13 @@ function PreviewBody({
             terms={terms}
             onNavigate={onNavigate}
             onPageChange={onPageChange}
+            unit={viewer.unit}
           />
         ) : null}
       </>
     )
   }
-  if ((kind === 'pdf' && view === 'text') || kind === 'document') {
+  if (viewer.body === 'pages') {
     return (
       <DocumentText
         itemId={item.id}
@@ -222,10 +240,13 @@ function PreviewBody({
         onNavigate={onNavigate}
         onPageChange={onPageChange}
         tools={tools}
+        unit={viewer.unit}
+        plain={viewer.plain}
+        download={download}
       />
     )
   }
-  if (kind === 'pdf') {
+  if (viewer.body === 'pdf') {
     return (
       <Suspense fallback={<PdfLoading />}>
         <LazyPdfViewer
@@ -238,24 +259,24 @@ function PreviewBody({
           onPageChange={onPageChange}
           tools={tools}
           onPages={onPages}
+          download={download}
         />
       </Suspense>
     )
   }
-  if (kind === 'image') {
+  if (viewer.body === 'image') {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
-        <img
-          key={attempt}
-          src={contentUrl(item.id)}
-          alt={item.display_name}
-          onError={fail}
-          className="max-h-full max-w-full"
-        />
-      </div>
+      <ImageViewer
+        key={attempt}
+        src={contentUrl(item.id)}
+        alt={item.display_name}
+        onFail={fail}
+        onRetry={retry}
+        download={download}
+      />
     )
   }
-  if (kind === 'text' || kind === 'markdown') {
+  if (viewer.body === 'raw') {
     return <TextPreview item={item} markdown={kind === 'markdown'} />
   }
   return <NoPreview item={item} programId={programId} />
@@ -278,6 +299,7 @@ function FindField({
   index,
   onStep,
   onAsk,
+  askIcon: AskIcon,
 }: {
   value: string
   onChange: (value: string) => void
@@ -290,6 +312,8 @@ function FindField({
   onStep: (direction: 1 | -1) => void
   /** Asking Sem, when Sem can be asked about this file. */
   onAsk: (() => void) | null
+  /** Sem's icon, as on its button in the header. */
+  askIcon: LucideIcon | null
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
@@ -409,7 +433,7 @@ function FindField({
         <ComboboxList>
           {(option: string) => (
             <ComboboxItem key={option} value={option}>
-              <Sparkles aria-hidden className="text-primary" />
+              {AskIcon ? <AskIcon aria-hidden /> : null}
               <span className="min-w-0 flex-1 truncate">
                 {m.files_preview_ask({ question: value.trim() })}
               </span>
@@ -485,27 +509,30 @@ export function PreviewDialog({
 
   const kind = data ? previewKind(data) : 'none'
   const actions = useItemActions(data)
-  const readable = data?.doc_status === 'ready' && (kind === 'pdf' || kind === 'document')
+  // A PDF read from a source that can't be reached shows the text read from it instead.
+  const fellBack = Boolean(pdfFailed && data && data.source_kind !== null && !data.stored)
+  // What this file offers (M07 §6.1): the sidebar, the find field and the page bar follow it.
+  const viewer = data ? viewerOf(data, view, { failed: pdfFailed, fallback: fellBack }) : null
   const outline = useQuery({
     ...filesDocumentOutlineOptions({ path: { item_id: data?.id ?? '' } }),
-    enabled: readable,
+    enabled: viewer?.sidebar === 'outline',
     staleTime: Infinity,
   })
-  const entries = readable ? (outline.data?.entries ?? []) : []
-  const searchable = readable && Boolean(programId)
+  const entries = viewer?.sidebar === 'outline' ? (outline.data?.entries ?? []) : []
+  // A PDF the pipeline has read can also be shown as that text.
+  const switchable = kind === 'pdf' && data?.doc_status === 'ready' && Boolean(programId)
   // Finding goes through the text the view shows: what pdf.js reads from a PDF shown as itself,
   // or the text the pipeline read (M07 §6.1). It counts every place the words occur, like ⌘F
   // in a browser; finding related passages is Sem's.
-  // A PDF read from a source that can't be reached shows the text read from it instead.
-  const fellBack = Boolean(pdfFailed && data && data.source_kind !== null && !data.stored)
-  const pdfView = kind === 'pdf' && view === 'original' && !pdfFailed
-  const findable = pdfView || (readable && (kind === 'document' || view === 'text' || fellBack))
+  const pdfView = viewer?.find === 'pdf'
+  const findable = Boolean(viewer?.find)
   const findTerms = findable ? searchTerms(query) : []
   const pdfFound = usePdfOccurrences(pdfView ? (pdfPages?.doc ?? null) : null, findTerms)
   const textFound = useTextOccurrences(
-    findable && !pdfView ? data?.id : undefined,
+    viewer?.find === 'pages' ? data?.id : undefined,
     data?.page_count ?? 0,
     findTerms,
+    viewer?.plain,
   )
   const hits = findTerms.length > 0 ? (pdfView ? pdfFound : textFound) : null
   const marks = new Set((hits ?? []).map((hit) => hit.page))
@@ -555,29 +582,28 @@ export function PreviewDialog({
     }
   }, [shownPanel])
 
-  const viewSwitch =
-    searchable && kind === 'pdf' ? (
-      <ToggleGroup
-        aria-label={m.files_preview_view()}
-        value={[view]}
-        onValueChange={(next: string[]) => {
-          const picked = next[0]
-          if (picked === 'original' || picked === 'text') {
-            setView(picked)
-            setPdfFailed(false)
-            go(page)
-          }
-        }}
-        className={SEGMENTED}
-      >
-        <ToggleGroupItem value="original" className={SEGMENT}>
-          {m.files_preview_view_original()}
-        </ToggleGroupItem>
-        <ToggleGroupItem value="text" className={SEGMENT}>
-          {m.files_preview_view_text()}
-        </ToggleGroupItem>
-      </ToggleGroup>
-    ) : null
+  const viewSwitch = switchable ? (
+    <ToggleGroup
+      aria-label={m.files_preview_view()}
+      value={[view]}
+      onValueChange={(next: string[]) => {
+        const picked = next[0]
+        if (picked === 'original' || picked === 'text') {
+          setView(picked)
+          setPdfFailed(false)
+          go(page)
+        }
+      }}
+      className={SEGMENTED}
+    >
+      <ToggleGroupItem value="original" className={SEGMENT}>
+        {m.files_preview_view_original()}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="text" className={SEGMENT}>
+        {m.files_preview_view_text()}
+      </ToggleGroupItem>
+    </ToggleGroup>
+  ) : null
 
   return (
     <PreviewShell
@@ -610,6 +636,7 @@ export function PreviewDialog({
             index={hitIndex}
             onStep={step}
             onAsk={ask}
+            askIcon={sem?.icon ?? null}
           />
         ) : null
       }
@@ -645,15 +672,9 @@ export function PreviewDialog({
       // Whether there is a sidebar is known from the file itself, not from what is read later,
       // so the header and the page stay where they are while the file loads.
       sidebar={
-        pdfView ? (
-          pdfPages ? (
-            <Suspense fallback={<SidebarSkeleton pages />}>
-              <LazyPdfThumbnails pages={pdfPages} page={page} marks={marks} onGo={go} />
-            </Suspense>
-          ) : (
-            <SidebarSkeleton pages />
-          )
-        ) : findable ? (
+        viewer?.sidebar === 'thumbnails' ? (
+          <PageThumbnails pages={pdfPages} page={page} marks={marks} onGo={go} />
+        ) : viewer?.sidebar === 'outline' ? (
           outline.isPending ? (
             <SidebarSkeleton pages={false} />
           ) : entries.length > 0 ? (
@@ -661,8 +682,6 @@ export function PreviewDialog({
           ) : (
             <NoOutline />
           )
-        ) : kind === 'pdf' && view === 'original' ? (
-          <NoPages />
         ) : null
       }
       sidebarOpen={sidebarOpen}

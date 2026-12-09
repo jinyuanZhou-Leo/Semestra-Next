@@ -113,6 +113,7 @@ export default function FilePanel({
           draftKey={draftKey(item.id)}
           initialDoc={initialDoc}
           starters={starters(file)}
+          emptyDescription={m.assistant_file_empty_description()}
           onCreated={setStored}
           focusInput={focusInput}
           question={question}

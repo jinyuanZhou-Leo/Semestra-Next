@@ -489,6 +489,7 @@ export function Conversation({
   draftKey: newDraftKey,
   initialDoc,
   starters,
+  emptyDescription,
   className,
   contentClassName,
 }: {
@@ -504,6 +505,8 @@ export function Conversation({
   initialDoc?: JSONContent
   /** Starting points in place of the suggestions from what is due (`SuggestionChips`). */
   starters?: readonly PromptStarter[]
+  /** What an empty conversation says Sem is for, when not everything (one about a file). */
+  emptyDescription?: string
   /** Sent once as soon as the conversation shows (the palette's "Ask AI"). */
   question?: { text: string; key: number } | null
   onQuestionTaken?: () => void
@@ -774,7 +777,7 @@ export function Conversation({
                     <EmptyDescription>
                       {temporary
                         ? m.assistant_temporary_empty_description()
-                        : m.assistant_empty_description()}
+                        : (emptyDescription ?? m.assistant_empty_description())}
                     </EmptyDescription>
                   </EmptyHeader>
                 </Empty>

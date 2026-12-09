@@ -83,6 +83,8 @@ export function useTextOccurrences(
   itemId: string | undefined,
   pageCount: number,
   terms: readonly string[],
+  /** The pages are plain text (shown as written). */
+  plain = false,
 ): Occurrence[] | null {
   const key = terms.join('\n')
   const finding = Boolean(itemId) && key !== ''
@@ -102,7 +104,7 @@ export function useTextOccurrences(
         // Rendering pages takes a moment: let the reader keep typing in between.
         if (index % 8 === 0) await new Promise((resolve) => setTimeout(resolve))
         if (!live) return
-        const text = renderedText(page.markdown, page.latex)
+        const text = renderedText(page.markdown, page.latex, plain)
         counts.push({ page: page.page_no, count: matchSpans(text, words).length })
       }
       setFound({ pages, key, list: occurrences(counts) })
@@ -110,6 +112,6 @@ export function useTextOccurrences(
     return () => {
       live = false
     }
-  }, [pages, key])
+  }, [pages, key, plain])
   return finding && found && found.pages === pages && found.key === key ? found.list : null
 }
