@@ -1,5 +1,7 @@
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { formatHotkey } from '@/app/hotkeys'
 import { m } from '@/paraglide/messages'
 import { Separator } from '@/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
@@ -89,6 +91,7 @@ export function PageControls({
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter') submitPage()
+              if (event.key === 'Escape') cancel(setDraft)
             }}
             onBlur={submitPage}
           />
@@ -131,12 +134,15 @@ export function PageControls({
                   onChange={(event) => setZoomDraft(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') applyZoom()
+                    if (event.key === 'Escape') cancel(setZoomDraft)
                   }}
                   onBlur={applyZoom}
                 />
               }
             />
-            <TooltipContent>{m.files_preview_zoom_hint()}</TooltipContent>
+            <TooltipContent>
+              {m.files_preview_zoom_hint({ key: formatHotkey('mod') })}
+            </TooltipContent>
           </Tooltip>
           <IconAction
             className="rounded-full"
@@ -156,4 +162,12 @@ export function PageControls({
       ) : null}
     </div>
   )
+}
+
+/**
+ * Esc in a box drops what was typed. The box shows the current value again at once, so when the
+ * preview then moves the focus out of the box (`PreviewShell`), leaving it changes nothing.
+ */
+function cancel(reset: (value: null) => void) {
+  flushSync(() => reset(null))
 }
