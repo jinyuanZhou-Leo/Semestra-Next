@@ -22,6 +22,9 @@ class AgentSession(Base, OwnedMixin):
     title: Mapped[str | None] = mapped_column(String, default=None)
     # The page scope the session was started from: {program_id, term_id?}.
     scope: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    # The model picked for this conversation in the input box: {provider_id, model}; None
+    # follows the AI settings' choice for Sem (M12 §6.1).
+    model: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     pinned: Mapped[bool] = mapped_column(default=False)
     # A temporary chat neither reads nor writes memories (M12 记忆).
     temporary: Mapped[bool] = mapped_column(default=False)

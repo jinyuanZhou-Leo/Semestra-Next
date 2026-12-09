@@ -46,7 +46,12 @@ from semestra.modules.ai.llm import (
     Text,
     Usage,
 )
-from semestra.modules.ai.resolve import load_config, resolve, resolve_provider
+from semestra.modules.ai.resolve import (
+    check_choice,
+    load_config,
+    resolve,
+    resolve_provider,
+)
 from semestra.modules.ai.runtime import AiRuntime
 
 __all__ = [
@@ -68,6 +73,7 @@ __all__ = [
     "Usage",
     "agent_model",
     "available",
+    "check_choice",
     "complete",
     "complete_with",
     "embed",

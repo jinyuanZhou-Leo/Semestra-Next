@@ -77,13 +77,15 @@ def session_get(ctx: SyncCtx, inp: SessionIdInput) -> AgentSessionDetail:
 )
 def session_create(ctx: SyncCtx, inp: AgentSessionCreateInput) -> AgentSessionOut:
     return service.session_out(
-        service.create_session(ctx, inp.scope, inp.client_key, temporary=inp.temporary)
+        service.create_session(
+            ctx, inp.scope, inp.client_key, temporary=inp.temporary, model=inp.model
+        )
     )
 
 
 @capability(
     name="agent.session.update",
-    summary="Rename, pin, archive a conversation or change where it works.",
+    summary="Rename, pin, archive a conversation or change the model it answers with.",
     description="Only the fields sent are changed.",
     effect="write",
     http=Http("PATCH", "/agent/sessions/{id}"),

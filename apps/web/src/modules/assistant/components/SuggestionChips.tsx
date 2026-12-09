@@ -6,26 +6,36 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import type { MessageReference } from '../prompt'
 
-/** The question in the small model's words, or the template for its fact. */
-function wording(s: Suggestion): string {
+/**
+ * The question in the small model's words, or the template for its fact. Deadlines name their
+ * course rather than the item's own title, so the question reads in the interface language.
+ */
+function wording(s: Suggestion, course: Course | undefined): string {
   if (s.text) return s.text
-  const title = s.params?.title ?? ''
-  const course = s.params?.course ?? ''
+  const label = course ? courseLabel(course) : ''
   switch (s.code) {
     case 'overdue':
-      return m.assistant_suggestion_overdue({ title })
+      return label
+        ? m.assistant_suggestion_overdue_course({ course: label })
+        : m.assistant_suggestion_overdue()
     case 'due_today':
-      return m.assistant_suggestion_due_today({ title })
+      return label
+        ? m.assistant_suggestion_due_today_course({ course: label })
+        : m.assistant_suggestion_due_today()
     case 'due_tomorrow':
-      return m.assistant_suggestion_due_tomorrow({ title })
+      return label
+        ? m.assistant_suggestion_due_tomorrow_course({ course: label })
+        : m.assistant_suggestion_due_tomorrow()
     case 'due_soon':
-      return m.assistant_suggestion_due_soon({ title })
+      return label
+        ? m.assistant_suggestion_due_soon_course({ course: label })
+        : m.assistant_suggestion_due_soon()
     case 'classes_today':
       return m.assistant_suggestion_classes_today()
     case 'import_syllabus':
-      return m.assistant_suggestion_import_syllabus({ course })
+      return m.assistant_suggestion_import_syllabus({ course: s.params?.course ?? '' })
     case 'grade_target':
-      return m.assistant_suggestion_grade_target({ course })
+      return m.assistant_suggestion_grade_target({ course: s.params?.course ?? '' })
     case 'term_gpa':
       return m.assistant_suggest_term_gpa()
     case 'gpa':
@@ -76,16 +86,18 @@ export function SuggestionChips({
   if (!data) return <div className="h-8" aria-hidden />
   return (
     <PromptStarters
-      starters={data.items.map((s) => {
-        const text = wording(s)
-        return {
-          key: s.key,
-          label: text,
-          ...asPrompt(
-            text,
-            courses.find((c) => c.id === s.course_id),
-          ),
-        }
+      starters={data.items.flatMap((s, i, all) => {
+        const course = courses.find((c) => c.id === s.course_id)
+        const text = wording(s, course)
+        // Two deadlines of one course on the same day read the same: one button.
+        const earlier = all.slice(0, i).some(
+          (o) =>
+            wording(
+              o,
+              courses.find((c) => c.id === o.course_id),
+            ) === text,
+        )
+        return earlier ? [] : [{ key: s.key, label: text, ...asPrompt(text, course) }]
       })}
       disabled={disabled}
       onPick={onPick}

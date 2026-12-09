@@ -2174,7 +2174,7 @@ export const agentSessionGet = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
- * Rename, pin, archive a conversation or change where it works.
+ * Rename, pin, archive a conversation or change the model it answers with.
  *
  * Only the fields sent are changed.
  */

@@ -38,8 +38,6 @@ async def test_session_crud(agent: Agent):
     archived = await agent.call("GET", "/agent/sessions", params={"archived": True})
     assert [s["id"] for s in archived["items"]] == [b["id"]]
 
-    await agent.call("PATCH", f"/agent/sessions/{a['id']}", json={"scope": None})
-    assert (await agent.detail(a["id"]))["session"]["scope"] is None
     await agent.call("DELETE", f"/agent/sessions/{a['id']}")
     await agent.call("GET", f"/agent/sessions/{a['id']}", 404)
 

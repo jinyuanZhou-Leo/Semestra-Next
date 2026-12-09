@@ -1,4 +1,4 @@
-import type { AgentScope, AgentSkillInfo, Course, FileMatch, Term } from '@semestra/api-client'
+import type { AgentSkillInfo, Course, FileMatch, Term } from '@semestra/api-client'
 import { agentSkillListOptions, filesItemSearchOptions } from '@semestra/api-client/react-query'
 import { Popover } from '@base-ui/react/popover'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
@@ -19,7 +19,7 @@ import {
   ReactNodeViewRenderer,
   useEditor,
 } from '@tiptap/react'
-import { BookOpen, CalendarRange, Minimize2, Sparkles } from 'lucide-react'
+import { BookOpen, CalendarRange, Minimize2 } from 'lucide-react'
 import { createElement } from 'react'
 import {
   type ClipboardEvent,
@@ -33,19 +33,24 @@ import {
 } from 'react'
 import { rank } from '@/app/commands/rank'
 import { useDebounced } from '@/hooks/use-debounced'
+import { cn } from '@/lib/utils'
 import { courseLabel } from '@/modules/academics/color'
 import { courseTermId } from '@/modules/academics/queries'
 import { fileIcon } from '@/modules/files/kinds'
 import { m } from '@/paraglide/messages'
 import { Command, CommandGroup, CommandItem, CommandList, CommandShortcut } from '@/ui/command'
 import { skillTitle } from '../labels'
+import { skillIcon } from '../skill-icons'
 import { type Chip, chipNode, chipOf, type PromptValue, readPrompt } from '../prompt'
-import { termScope, useProgramEntities } from '../scope'
+import { termsCurrentFirst, useProgramEntities } from '../scope'
 import { ChipCourses, RefChip } from './RefChip'
 
 /** The editable area's look, shared with the composer's stand-in while the editor is created. */
 export const PROMPT_CLASS =
   'max-h-48 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 min-h-12 w-full overflow-y-auto px-3 py-2.5 text-base leading-6 wrap-break-word whitespace-pre-wrap outline-none md:text-sm [&_.is-editor-empty:first-child]:before:pointer-events-none [&_.is-editor-empty:first-child]:before:float-left [&_.is-editor-empty:first-child]:before:h-0 [&_.is-editor-empty:first-child]:before:text-muted-foreground [&_.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]'
+
+/** Taller than the chat input (merged over its heights). */
+const TALL_CLASS = 'min-h-36 max-h-96'
 
 /** `/compact`: what the `/` menu offers besides skills. */
 const COMPACT = '/compact'
@@ -94,9 +99,9 @@ function OptionLabel({ option }: { option: Option }) {
       ? [<Minimize2 key="i" aria-hidden />, m.assistant_compact(), COMPACT]
       : option.kind === 'skill'
         ? [
-            <Sparkles key="i" aria-hidden />,
+            createElement(skillIcon(option.skill.name), { key: 'i', 'aria-hidden': true }),
             skillTitle(option.skill.title, option.skill.name),
-            option.skill.command,
+            null,
           ]
         : option.kind === 'course'
           ? [<BookOpen key="i" aria-hidden />, courseLabel(option.course), option.course.title]
@@ -241,12 +246,12 @@ export function PromptEditor({
   focusOnMount = false,
   initialContent,
   menuSide = 'top',
+  tall = false,
   className,
   onChange,
   onEnter,
   onEscape,
   onFiles,
-  onScope,
 }: {
   ref?: Ref<PromptEditorHandle>
   label: string
@@ -262,13 +267,14 @@ export function PromptEditor({
   initialContent?: JSONContent | null
   /** Where the menu opens when there is room: above the input, or below it. */
   menuSide?: 'top' | 'bottom'
+  /** Room for a longer text from the start (a routine's prompt), not one line. */
+  tall?: boolean
   className?: string
   onChange: (value: PromptValue, doc: JSONContent) => void
   /** Enter without Shift; leave it out for an input where Enter starts a new line. */
   onEnter?: () => void
   onEscape?: () => void
   onFiles?: (files: File[]) => void
-  onScope?: (scope: AgentScope) => void
 }) {
   const id = useId()
   const [menu, setMenu] = useState<OpenMenu | null>(null)
@@ -352,7 +358,7 @@ export function PromptEditor({
         'aria-autocomplete': 'list',
         'aria-label': label,
         'data-slot': 'input-group-control',
-        class: PROMPT_CLASS,
+        class: cn(PROMPT_CLASS, tall && TALL_CLASS),
       },
     },
     onUpdate: ({ editor: e }) => {
@@ -390,7 +396,11 @@ export function PromptEditor({
       })
     }
   } else if (menu) {
-    for (const course of courses) {
+    // The current term's courses and the current term come first; the rest keep their order.
+    const currentTerms = new Set(terms.filter((t) => t.is_current).map((t) => t.id))
+    const inCurrent = (course: Course) => currentTerms.has(courseTermId(course, terms, undefined))
+    const ordered = [...courses.filter(inCurrent), ...courses.filter((c) => !inCurrent(c))]
+    for (const course of ordered) {
       const option: Option = { id: `course-${course.id}`, kind: 'course', course }
       references.push({
         key: option.id,
@@ -399,7 +409,7 @@ export function PromptEditor({
         option,
       })
     }
-    for (const term of terms) {
+    for (const term of termsCurrentFirst(terms)) {
       const option: Option = { id: `term-${term.id}`, kind: 'term', term }
       references.push({ key: option.id, title: term.name, keywords: [], option })
     }
@@ -472,14 +482,6 @@ export function PromptEditor({
       .focus()
       .insertContentAt(menu.range, [chipNode(chipOfOption(option)), { type: 'text', text: ' ' }])
       .run()
-    if (programId && option.kind === 'course') {
-      // The assistant works in a term at most: a course brings its term.
-      onScope?.(termScope(programId, courseTermId(option.course, terms, undefined)))
-    } else if (programId && option.kind === 'term') {
-      onScope?.(termScope(programId, option.term.id))
-    } else if (programId && option.kind === 'file' && option.course) {
-      onScope?.(termScope(programId, courseTermId(option.course, terms, undefined)))
-    }
   }
 
   function onKeyDownCapture(event: KeyboardEvent<HTMLDivElement>) {

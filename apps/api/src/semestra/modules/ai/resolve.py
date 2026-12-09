@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from semestra.core.config import Settings
 from semestra.core.context import SyncCtx
-from semestra.core.errors import AppError
+from semestra.core.errors import AppError, not_found
 from semestra.core.security import decrypt
 from semestra.modules.ai import catalog
 from semestra.modules.ai.adapters.base import Endpoint, ModelParams
@@ -179,3 +179,24 @@ def resolve_provider(ctx: SyncCtx, purpose: Purpose) -> Resolved:
     """What serves `purpose`, for a module making one call (`ai.not_configured` when nothing
     does). Code that asks about several purposes loads the config once and calls `resolve`."""
     return required(resolve(ctx.settings, load_config(ctx), purpose), purpose)
+
+
+def check_choice(ctx: SyncCtx, purpose: Purpose, provider_id: str) -> None:
+    """A model picked for one use (Sem's model for a conversation) must be on one of the user's
+    enabled providers that can serve the purpose."""
+    config = load_config(ctx)
+    row = next((p for p in config.providers if p.id == provider_id), None)
+    if row is None or not can_serve(provider_capabilities(row), purpose):
+        raise not_found("provider", provider_id)
+
+
+def resolve_choice(ctx: SyncCtx, purpose: Purpose, provider_id: str, model: str) -> Resolved:
+    """`model` of the provider picked for one use, with the purpose's parameters; what the AI
+    settings choose when that provider is gone, turned off or no longer serves the purpose."""
+    config = load_config(ctx)
+    row = next((p for p in config.providers if p.id == provider_id), None)
+    if row is None or not can_serve(provider_capabilities(row), purpose):
+        return required(resolve(ctx.settings, config, purpose), purpose)
+    assignment = config.assignment(purpose)
+    params = ModelParams(**assignment.params) if assignment is not None else ModelParams()
+    return Resolved(purpose, endpoint_for(ctx.settings, row), model, params, "assignment")

@@ -750,7 +750,9 @@ async def _generate(
             # answer is; the title reaches the list as an event whenever it is ready.
             state.agent.background(_title(state, user_id, session_id), key=f"title:{session_id}")
         ctx.scope = service.scope_ref(session)
-        async with state.agent.chat_model(ctx, session_id) as model:
+        async with state.agent.chat_model(
+            ctx, session_id, service.model_choice(session)
+        ) as model:
             prepared = await _prepare(ctx, session, model, cancel)
             await ctx.commit()
             async for item in _run(prepared):
@@ -766,7 +768,9 @@ async def compact_session(
     async with agent_ctx(state, user_id, scope=None) as ctx:
         session = await ctx.run(service.get_session_row, session_id)
         ctx.scope = service.scope_ref(session)
-        async with state.agent.chat_model(ctx, session_id) as model:
+        async with state.agent.chat_model(
+            ctx, session_id, service.model_choice(session)
+        ) as model:
             rows, _, work, atts = await ctx.run(_history_rows, session, proposals=False)
             marks = Rows()
             messages = await _messages(ctx, atts, rows, model, work, marks)

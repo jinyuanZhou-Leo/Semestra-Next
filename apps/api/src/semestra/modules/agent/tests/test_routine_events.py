@@ -217,6 +217,15 @@ async def test_presets_are_added_as_the_users_own_routines(agent: Agent):
     }
     routine = await agent.call("POST", "/agent/routines", json=body)
     assert (routine["preset"], routine["event"]) == ("weekly_review", None)
+    renamed = await agent.call(
+        "POST", "/agent/routines", json=body | {"title": "Sunday look back"}
+    )
+    # A preset's name follows the interface language; a name the user chose stays theirs.
+    await agent.call("PATCH", "/me/preferences", json={"locale": "zh-CN"})
+    names = {r["id"]: r["title"] for r in await _routines(agent, program["id"])}
+    zh_weekly = next(p for p in zh if p["id"] == "weekly_review")["title"]
+    assert (names[routine["id"]], names[renamed["id"]]) == (zh_weekly, "Sunday look back")
+    await agent.call("PATCH", "/me/preferences", json={"locale": None})
     # Exactly one of a schedule or an event.
     body["event"] = {"kind": "grade"}
     await agent.call("POST", "/agent/routines", status=422, json=body)

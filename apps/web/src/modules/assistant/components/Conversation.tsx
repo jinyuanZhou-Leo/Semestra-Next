@@ -1,5 +1,6 @@
 import {
   type AgentAttachmentOut,
+  type AgentModelChoice,
   type AgentScope,
   type AgentSessionDetail,
   agentAttachmentDelete,
@@ -30,13 +31,12 @@ import {
   Zap,
 } from 'lucide-react'
 import { Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
-import { invalidateOperations } from '@/app/api'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { USAGE_LIMIT_CODE, UsageLimitNotice } from '@/components/AiRequired'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
 import { useAiStatus } from '@/hooks/use-ai-status'
 import { useCopy } from '@/hooks/use-copy'
-import { errorMessage } from '@/lib/errors'
+import { errorMessage, toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { useProgram } from '@/modules/academics/queries'
 import { whenSettled } from '@/lib/when-settled'
@@ -109,7 +109,6 @@ import { AskedBlock } from './Asked'
 import { Reveal, SmoothHeight, Swap } from './motion'
 import { PendingDock } from './PendingDock'
 import { Remembered } from './Remembered'
-import { ScopeChip } from './ScopeChip'
 import { type PromptStarter, PromptStarters, SuggestionChips } from './SuggestionChips'
 import { Thinking } from './Steps'
 import { IconAction } from '@/components/IconAction'
@@ -123,10 +122,14 @@ function samePrompt(a: PromptValue, b: PromptValue): boolean {
 }
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
-function CopyAction({ text }: { text: string }) {
+function CopyAction({ text, size }: { text: string; size?: 'icon-xs' }) {
   const { copied, copy } = useCopy()
   return (
-    <IconAction label={copied ? m.common_copied() : m.common_copy()} onClick={() => copy(text)}>
+    <IconAction
+      label={copied ? m.common_copied() : m.common_copy()}
+      size={size}
+      onClick={() => copy(text)}
+    >
       {copied ? <Check /> : <Copy />}
     </IconAction>
   )
@@ -143,7 +146,6 @@ function UserMessage({
   savedFiles,
   canEdit,
   onEdit,
-  onScope,
 }: {
   item: Extract<ViewItem, { kind: 'user' }>
   programId: string | undefined
@@ -154,8 +156,6 @@ function UserMessage({
   canEdit: boolean
   /** Resolves false when the edit could not be sent; the editor stays open. */
   onEdit: (text: string, references: MessageReference[]) => Promise<boolean>
-  /** Picking a course or term with `@` moves the conversation there, as in the input below. */
-  onScope: (scope: AgentScope) => void
 }) {
   // What the editor starts with while editing; the editor reports `draft` as it changes.
   const [opened, setOpened] = useState<JSONContent | null>(null)
@@ -249,7 +249,6 @@ function UserMessage({
                 onChange={(value) => setDraft(value)}
                 onEnter={() => void save()}
                 onEscape={() => setOpened(null)}
-                onScope={onScope}
               />
               <InputGroupAddon align="block-end" className="justify-end gap-1.5">
                 <InputGroupButton variant="ghost" size="sm" onClick={() => setOpened(null)}>
@@ -292,9 +291,15 @@ function UserMessage({
           </Link>
         ) : null}
         {editing ? null : (
-          <div className={cn('flex justify-end gap-0.5', hoverActions)}>
-            {item.text ? <CopyAction text={item.text} /> : null}
-            <IconAction label={m.assistant_edit()} disabled={!canEdit} onClick={open}>
+          // In the gap below the message, so showing them on hover takes no room of its own.
+          <div className={cn('absolute top-full right-0 flex gap-0.5', hoverActions)}>
+            {item.text ? <CopyAction text={item.text} size="icon-xs" /> : null}
+            <IconAction
+              label={m.assistant_edit()}
+              size="icon-xs"
+              disabled={!canEdit}
+              onClick={open}
+            >
               <Pencil />
             </IconAction>
           </div>
@@ -532,9 +537,9 @@ export function Conversation({
   // Counts the messages sent from here, so the transcript can follow each one.
   const [sent, setSent] = useState(0)
   const [decided, setDecided] = useState<ReadonlySet<string>>(() => new Set())
-  // A new conversation works where the page is until the user picks another place.
-  const [chosenScope, setChosenScope] = useState<AgentScope | null>(draft.scope ?? null)
-  const newScope = chosenScope ?? pageScope
+  // A new conversation works where the page is: the current term, or the term of the course.
+  const newScope = pageScope
+  const [newModel, setNewModel] = useState<AgentModelChoice | null>(draft.model ?? null)
   const [temporaryChoice, setTemporaryChoice] = useState(draft.temporary ?? false)
   const composer = useRef<ComposerHandle>(null)
   const [attachments, setAttachments] = useState<readonly PendingAttachment[]>(
@@ -551,6 +556,7 @@ export function Conversation({
   const detail = chat.detail
   const scope = sessionId ? (detail?.session.scope ?? null) : newScope
   const temporary = sessionId ? (detail?.session.temporary ?? false) : temporaryChoice
+  const model = sessionId ? (detail?.session.model ?? null) : newModel
   const programId = scope?.program_id ?? pageScope?.program_id
   const { courses } = useProgramEntities(programId)
   // A new (not temporary) conversation greets on holidays (M02 §5.8).
@@ -571,7 +577,10 @@ export function Conversation({
   const savedFiles = new Map(
     (detail?.attachments ?? []).flatMap((a) => (a.file_item_id ? [[a.id, a.file_item_id]] : [])),
   )
-  const regenerateId = detail && !chat.generating ? (detail.regenerable ?? null) : null
+  const hasWaiting = (detail?.proposals ?? []).some((p) => p.status === 'pending')
+  // Not while cards wait for an answer: they belong to the answer it would replace.
+  const regenerateId =
+    detail && !chat.generating && !hasWaiting ? (detail.regenerable ?? null) : null
   const paused = detail && !chat.generating ? pausedReason(detail) : null
   const canCompact = detail?.compactable ?? false
 
@@ -586,22 +595,30 @@ export function Conversation({
   useEffect(() => {
     if (!question || !canSend) return
     onQuestionTaken?.()
-    void chat.send({ text: question.text, scope: sessionId ? null : newScope, temporary })
+    void chat.send({ text: question.text, scope: newScope, temporary, model })
     // Only a new question is sent; the rest of the state is read as it is now.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [questionKey, canSend])
 
-  async function changeScope(next: AgentScope) {
+  async function changeModel(next: AgentModelChoice | null) {
     if (!sessionId) {
-      setChosenScope(next)
-      conversationDrafts.update(newKey, { scope: next })
+      setNewModel(next)
+      conversationDrafts.update(newKey, { model: next })
       return
     }
-    await agentSessionUpdate({ path: { id: sessionId }, body: { scope: next } })
-    await queryClient.invalidateQueries({
-      queryKey: agentSessionGetQueryKey({ path: { id: sessionId } }),
-    })
-    await invalidateOperations(queryClient, ['agentSessionList'])
+    try {
+      const { data } = await agentSessionUpdate({
+        path: { id: sessionId },
+        body: { model: next },
+        throwOnError: true,
+      })
+      queryClient.setQueryData<AgentSessionDetail>(
+        agentSessionGetQueryKey({ path: { id: sessionId } }),
+        (current) => (current ? { ...current, session: data } : current),
+      )
+    } catch (err) {
+      toastError(err)
+    }
   }
 
   async function addFiles(files: File[]) {
@@ -619,7 +636,7 @@ export function Conversation({
     setAttachments((current) => [...current, ...pending])
     let id: string
     try {
-      id = await chat.ensureSession(newScope, temporary)
+      id = await chat.ensureSession(newScope, temporary, model)
     } catch (err) {
       const message = errorMessage(err)
       setAttachments((current) =>
@@ -687,8 +704,9 @@ export function Conversation({
       text: input.text,
       references: input.references,
       attachmentIds: ready.map((a) => a.id as string),
-      scope: sessionId ? null : newScope,
+      scope: newScope,
       temporary,
+      model,
     })
     if (ok) {
       for (const a of attachments) if (a.preview) URL.revokeObjectURL(a.preview)
@@ -754,7 +772,8 @@ export function Conversation({
               {chat.loading ? (
                 <ConversationSkeleton />
               ) : items.length === 0 ? (
-                <Empty className="my-auto border-0">
+                // Above the input, where the eye already is.
+                <Empty className="mt-auto flex-none border-0 pb-2">
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
                       {greeting ? (
@@ -807,7 +826,6 @@ export function Conversation({
                               setSent((n) => n + 1)
                               return chat.edit(item.id, text, references)
                             }}
-                            onScope={(next) => void changeScope(next)}
                           />
                         ) : (
                           <AssistantMessage
@@ -894,7 +912,7 @@ export function Conversation({
                 composer.current?.clear()
               }
               setSent((n) => n + 1)
-              void chat.send({ ...prompt, scope: sessionId ? null : newScope, temporary })
+              void chat.send({ ...prompt, scope: newScope, temporary, model })
             }}
           />
         ) : !chat.loading && items.length === 0 && scope ? (
@@ -904,17 +922,12 @@ export function Conversation({
             disabled={chat.generating || !canSend}
             onPick={(prompt) => {
               setSent((n) => n + 1)
-              void chat.send({ ...prompt, scope: sessionId ? null : newScope, temporary })
+              void chat.send({ ...prompt, scope: newScope, temporary, model })
             }}
           />
         ) : null}
-        <div className="flex items-center justify-between gap-2">
-          <ScopeChip
-            scope={scope}
-            programId={pageScope?.program_id}
-            onChange={(next) => void changeScope(next)}
-          />
-          {!sessionId || temporary ? (
+        {!sessionId || temporary ? (
+          <div className="flex items-center justify-end">
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -938,8 +951,8 @@ export function Conversation({
               </TooltipTrigger>
               <TooltipContent>{m.assistant_temporary_chat_hint()}</TooltipContent>
             </Tooltip>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
         {/* The input and the waiting panel share one spot; the area eases to the new height. */}
         <SmoothHeight animateKey={waiting.length > 0 ? 'pending' : 'input'}>
           <Swap itemKey={waiting.length > 0 ? 'pending' : null}>
@@ -969,7 +982,8 @@ export function Conversation({
               onRemoveAttachment={removeAttachment}
               onSubmit={submit}
               onStop={() => void chat.stop()}
-              onScope={(next) => void changeScope(next)}
+              model={model}
+              onModel={(next) => void changeModel(next)}
               focusInput={focusInput}
               initialContent={draft.doc ?? (sessionId ? null : (initialDoc ?? null))}
               onContentChange={(doc) => conversationDrafts.update(draftKey, { doc })}

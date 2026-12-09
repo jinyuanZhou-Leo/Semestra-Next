@@ -21,7 +21,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
-import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
+import { academicsHandlers, course, defaultWorld } from '@/modules/academics/test-data'
 import { API, newQueryClient, renderWithRouter, server } from '@/test-utils'
 import { SidebarProvider } from '@/ui/sidebar'
 import { AssistantPage } from './components/AssistantPage'
@@ -55,6 +55,7 @@ function session(overrides: Partial<AgentSessionOut> = {}): AgentSessionOut {
     title: null,
     program_id: 'p1',
     scope: { program_id: 'p1', term_id: null },
+    model: null,
     pinned: false,
     temporary: false,
     created_at: NOW,
@@ -211,6 +212,7 @@ beforeEach(() => {
       srv.sent.push({ path, body })
       return srv.reply(path, body)
     }),
+    http.get(`${API}/ai/providers`, () => HttpResponse.json({ items: [] })),
     ...academicsHandlers(world),
   )
 })
@@ -858,7 +860,6 @@ test('/ picks skills and @ refers to a course or file, which works in its term',
   expect(await screen.findByRole('group', { name: 'Files' })).toBeInTheDocument()
   await userEvent.keyboard('{Enter}')
   expect(input).toHaveTextContent(/^Record grades from Syllabus.pdf$/)
-  expect(await screen.findByRole('button', { name: 'Working in: Winter 2026' })).toBeInTheDocument()
 
   // Another skill, anywhere; the one already picked is not offered again.
   await userEvent.type(input, 'then /')
@@ -877,7 +878,6 @@ test('/ picks skills and @ refers to a course or file, which works in its term',
       { kind: 'skill', id: 'grade-planning', label: 'Plan grades' },
       { kind: 'course', id: 'c2', label: 'MAT188H1' },
     ],
-    scope: { program_id: 'p1', term_id: 't2' },
   })
 })
 
@@ -904,6 +904,13 @@ function rememberUiState() {
 const filePanel = () => <FilePanel item={syllabus} programId="p1" focusInput onClose={() => {}} />
 
 test('asked about a file, the input starts with it and its question works in its term', async () => {
+  let created: unknown = null
+  server.use(
+    http.post(`${API}/agent/sessions`, async ({ request }) => {
+      created = await request.json()
+      return HttpResponse.json(srv.detail.session)
+    }),
+  )
   renderWithRouter(filePanel())
   const input = await messageInput()
   expect(input).toHaveTextContent(/^Syllabus.pdf\s*$/)
@@ -912,8 +919,8 @@ test('asked about a file, the input starts with it and its question works in its
   expect(srv.sent[0]?.body).toMatchObject({
     text: '@Syllabus.pdf What is due?',
     references: [{ kind: 'file', id: 'f1', label: 'Syllabus.pdf' }],
-    scope: { program_id: 'p1', term_id: 't2' },
   })
+  expect(created).toMatchObject({ scope: { program_id: 'p1', term_id: 't2' } })
 })
 
 test('a starting point asks about the file and empties the input only if nothing was added', async () => {
@@ -923,7 +930,7 @@ test('a starting point asks about the file and empties the input only if nothing
   await userEvent.click(screen.getByRole('button', { name: 'Summarize' }))
   await waitFor(() => expect(srv.sent).toHaveLength(1))
   expect(srv.sent[0]?.body).toMatchObject({
-    text: 'Summarize the key points of @Syllabus.pdf.',
+    text: 'Summarize the key points of this file.',
     references: [{ kind: 'file', id: 'f1', label: 'Syllabus.pdf' }],
   })
   await waitFor(async () => expect((await messageInput()).textContent).toBe(''))
@@ -1018,23 +1025,70 @@ test('pasted mentions from elsewhere stay text, and a pasted /compact becomes te
   ).toEqual(['course'])
 })
 
-test('the scope menu offers the whole program and the terms, the current one first', async () => {
-  srv.reply = () => sse([])
-  renderConversation({ program_id: 'p1', term_id: null })
-  await userEvent.click(await screen.findByRole('button', { name: /^Working in: / }))
-  const items = await screen.findAllByRole('menuitemradio')
-  expect(items.map((item) => item.textContent)).toEqual([
-    'Whole program',
-    'Winter 2026Current',
-    'Fall 2025',
-  ])
-  expect(items[0]).toHaveAttribute('aria-checked', 'true')
-  await userEvent.click(items[2] as HTMLElement)
-  expect(await screen.findByRole('button', { name: 'Working in: Fall 2025' })).toBeInTheDocument()
+test('a model picked in the input answers this conversation', async () => {
+  const patched: unknown[] = []
+  server.use(
+    http.get(`${API}/ai/providers`, () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: 'pv1',
+            kind: 'anthropic',
+            display_name: 'Anthropic',
+            base_url: null,
+            key_hint: null,
+            capabilities: ['chat', 'tools'],
+            enabled: true,
+          },
+        ],
+      }),
+    ),
+    http.get(`${API}/ai/providers/pv1/models`, () =>
+      HttpResponse.json({
+        items: [
+          { id: 'm', display_name: 'Sonnet' },
+          { id: 'h', display_name: 'Haiku' },
+        ],
+        manual_entry: false,
+      }),
+    ),
+    http.patch(`${API}/agent/sessions/s1`, async ({ request }) => {
+      const body = (await request.json()) as { model: AgentSessionOut['model'] }
+      patched.push(body)
+      srv.detail.session = session({ model: body.model })
+      return HttpResponse.json(srv.detail.session)
+    }),
+  )
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  // The default is what the AI settings choose.
+  await userEvent.click(await screen.findByRole('combobox', { name: 'Model: Sonnet' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Haiku' }))
+  await waitFor(() => expect(patched).toEqual([{ model: { provider_id: 'pv1', model: 'h' } }]))
+  expect(await screen.findByRole('combobox', { name: 'Model: Haiku' })).toBeInTheDocument()
 
-  await userEvent.type(await messageInput(), 'hi{Enter}')
-  await waitFor(() => expect(srv.sent).toHaveLength(1))
-  expect(srv.sent[0]?.body.scope).toEqual({ program_id: 'p1', term_id: 't1' })
+  await userEvent.click(screen.getByRole('combobox', { name: 'Model: Haiku' }))
+  await userEvent.click(await screen.findByRole('option', { name: /^Default/ }))
+  await waitFor(() => expect(patched).toHaveLength(2))
+  expect(patched[1]).toEqual({ model: null })
+})
+
+test('the @ menu lists the current term and its courses first', async () => {
+  const { courses } = defaultWorld()
+  const lastTerm = course({ id: 'c0', code: 'AER101H1', title: 'Last term', term_ids: ['t1'] })
+  server.use(
+    http.get(`${API}/programs/p1/courses`, () =>
+      HttpResponse.json({ items: [lastTerm, ...courses] }),
+    ),
+  )
+  renderConversation({ program_id: 'p1', term_id: null })
+  await userEvent.type(await messageInput(), '@')
+  const listed = (await screen.findAllByRole('option')).map((o) => o.textContent)
+  expect(listed.slice(0, 4)).toEqual([
+    'APS105H1Computer Fundamentals',
+    'MAT188H1Linear Algebra',
+    'ESC180Y1Year-long design',
+    'AER101H1Last term',
+  ])
 })
 
 test('on a course page the assistant works in the course’s term', async () => {
@@ -1325,20 +1379,6 @@ test('an edit replaces the skills and keeps attachments, and forgets later propo
     { type: 'image_ref', attachment_id: 'f1', name: 'a.png' },
   ])
   expect(edited.proposals).toEqual([])
-})
-
-test('a suggestion in an empty existing conversation keeps its scope', async () => {
-  srv.detail.session = session({ scope: { program_id: 'p1', term_id: 't1' } })
-  renderWithRouter(
-    <Conversation
-      sessionId="s1"
-      pageScope={{ program_id: 'p1', term_id: 't2' }}
-      onCreated={() => {}}
-    />,
-  )
-  await userEvent.click(await screen.findByRole('button', { name: 'Explain recursion again' }))
-  await waitFor(() => expect(srv.sent).toHaveLength(1))
-  expect(srv.sent[0]?.body.scope ?? null).toBeNull()
 })
 
 test('a suggestion about a course sends the course as a reference', async () => {
