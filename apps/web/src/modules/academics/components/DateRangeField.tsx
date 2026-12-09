@@ -5,6 +5,7 @@ import type { DateRange } from 'react-day-picker'
 import { calendarLocale } from '@/lib/calendar'
 import { isoDay, parseDay } from '@/lib/day'
 import { formatDate } from '@/lib/format'
+import { PICKER_TRIGGER } from '@/lib/picker-trigger'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -20,8 +21,8 @@ export function rangeWeeks(start: string, end: string): number | null {
 }
 
 /**
- * A range of days (a term, a break), picked like shadcn's date-picker-range: an outline button
- * that opens a two-month calendar over the page, so the layout stays the same open or closed.
+ * A range of days (a term, a break), picked like shadcn's date-picker-range: a button drawn like the
+ * text inputs that opens a two-month calendar over the page, so the layout stays the same open or closed.
  * `short` leaves out the year, for breaks inside a term already shown with its year.
  */
 export function DateRangeField({
@@ -99,7 +100,7 @@ export function DateRangeField({
             aria-labelledby={labelledBy ? `${labelledBy} ${buttonId}` : undefined}
             aria-invalid={invalid || undefined}
             aria-describedby={describedBy}
-            className={cn('justify-start px-2.5 font-normal', className)}
+            className={cn(PICKER_TRIGGER, 'justify-start px-2.5 font-normal', className)}
           />
         }
       >
