@@ -5,14 +5,8 @@ import { Button } from '@/ui/button'
 import { usePreviewHere } from '../preview-here'
 import { useFileItem } from '../queries'
 import { type Unit, unitOf, unitRange } from '../viewer'
+import { parseCitation } from './citation-id'
 import { PreviewDialog } from './PreviewDialog'
-
-/** `"<item_id>:p3-4"` → the file and its page range; null for anything else. */
-export function parseCitation(id: string): { itemId: string; from: number; to: number } | null {
-  const match = /^(.+):p(\d+)-(\d+)$/.exec(id)
-  if (!match?.[1]) return null
-  return { itemId: match[1], from: Number(match[2]), to: Number(match[3]) }
-}
 
 /** "p. 3", or the file's own unit ("slide 3", "part 3") once the file is known. */
 export function pageRangeLabel(from: number, to: number, unit: Unit = 'page') {

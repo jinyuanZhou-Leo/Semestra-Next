@@ -1,6 +1,10 @@
+import { cjk } from '@streamdown/cjk'
+import { code } from '@streamdown/code'
+import { createMathPlugin } from '@streamdown/math'
+import { mermaid } from '@streamdown/mermaid'
 import { useRouter } from '@tanstack/react-router'
 import 'katex/dist/katex.min.css'
-import { type ComponentProps, createContext, type ReactNode, useContext } from 'react'
+import { type ComponentProps, createContext, type ReactNode, Suspense, useContext } from 'react'
 import {
   type Components,
   defaultRehypePlugins,
@@ -8,49 +12,105 @@ import {
   type StreamdownTranslations,
 } from 'streamdown'
 import { MessageResponse } from '@/components/ai-elements/message'
+import { preload, preloadableNamed } from '@/app/extensions'
+import { useDialogTarget } from '@/lib/dialog-target'
 import { cn } from '@/lib/utils'
+import { parseCitation } from '@/modules/files/components/citation-id'
+import { usePreviewHere } from '@/modules/files/preview-here'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/ui/hover-card'
 import type { Citation } from '../stream'
+import { escapeCurrency } from './math-dollars'
 import { CITE_HREF, linkCitations, type MarkdownProps } from './Markdown'
 
 function citationTitle(citation: Citation): string {
   return citation.title ?? citation.name ?? m.assistant_citation_untitled()
 }
 
-/** A quoted file in the sentence (AI Elements "Inline Citation"): its title and words on hover. */
+// Opening a source's file is a click away from the sentence: the preview loads on the first hover
+// or click and mounts once it is needed.
+const PreviewDialog = preloadableNamed(
+  () => import('@/modules/files/components/PreviewDialog'),
+  'PreviewDialog',
+)
+
+/**
+ * A quoted source in the sentence (AI Elements "Inline Citation"): its title and words on hover.
+ * A file's badge opens the file at the cited page, as the files module's `Citation` does (in the
+ * preview of that same file, it turns to the page there); a conversation's goes to the app.
+ */
 function CitationBadge({ citation, children }: { citation: Citation; children: ReactNode }) {
   const snippet = citation.snippet ?? citation.text
+  const file = parseCitation(citation.id)
+  const here = usePreviewHere()
+  const preview = useDialogTarget<{ itemId: string; page: number }>()
+  const inPlace = file !== null && here?.itemId === file.itemId
+  const open = file
+    ? () =>
+        inPlace ? here.open(file.from) : preview.show({ itemId: file.itemId, page: file.from })
+    : undefined
   return (
-    <HoverCard>
-      <HoverCardTrigger
-        delay={10}
-        closeDelay={100}
-        render={
-          <Button
-            variant="secondary"
-            size="xs"
-            className="mx-0.5 h-4 min-w-4 px-1 align-text-top text-[10px] tabular-nums"
-            aria-label={citationTitle(citation)}
-          />
-        }
-      >
-        {children}
-      </HoverCardTrigger>
-      <HoverCardContent className="flex w-64 flex-col gap-1">
-        <div className="font-medium">{citationTitle(citation)}</div>
-        {snippet ? <p className="line-clamp-4 text-muted-foreground">{snippet}</p> : null}
-        {citation.url ? (
-          <AppLink
-            href={citation.url}
-            className="text-xs text-muted-foreground underline-offset-4 hover:underline"
-          >
-            {m.assistant_citation_open()}
-          </AppLink>
-        ) : null}
-      </HoverCardContent>
-    </HoverCard>
+    <>
+      <HoverCard>
+        <HoverCardTrigger
+          delay={10}
+          closeDelay={100}
+          onMouseEnter={() => preload(PreviewDialog)}
+          render={
+            <Button
+              variant="secondary"
+              size="xs"
+              className="mx-0.5 h-4 min-w-4 px-1 align-text-top text-[10px] tabular-nums"
+              aria-label={citationTitle(citation)}
+              onClick={open}
+            />
+          }
+        >
+          {children}
+        </HoverCardTrigger>
+        <HoverCardContent className="flex w-72 flex-col gap-1">
+          <div className="font-medium">{citationTitle(citation)}</div>
+          {snippet ? <Snippet text={snippet} /> : null}
+          {citation.url ? (
+            <AppLink
+              href={citation.url}
+              className="text-xs text-muted-foreground underline-offset-4 hover:underline"
+            >
+              {m.assistant_citation_open()}
+            </AppLink>
+          ) : open ? (
+            <button
+              type="button"
+              onClick={open}
+              className="w-fit cursor-pointer text-xs text-muted-foreground underline-offset-4 hover:underline"
+            >
+              {m.assistant_citation_open()}
+            </button>
+          ) : null}
+        </HoverCardContent>
+      </HoverCard>
+      {preview.target ? (
+        <Suspense fallback={null}>
+          <PreviewDialog target={preview.target} {...preview.props} />
+        </Suspense>
+      ) : null}
+    </>
+  )
+}
+
+/** The quoted words as the file wrote them: formulas and emphasis drawn, not shown as source. */
+function Snippet({ text }: { text: string }) {
+  return (
+    <MessageResponse
+      className="line-clamp-4 text-xs leading-normal text-muted-foreground [&_.katex-display]:my-1 [&_.katex-display]:overflow-hidden"
+      plugins={PLUGINS}
+      controls={false}
+      linkSafety={LINK_SAFETY}
+      components={SNIPPET_COMPONENTS}
+    >
+      {escapeCurrency(text)}
+    </MessageResponse>
   )
 }
 
@@ -118,6 +178,12 @@ function Image({ src, alt }: ComponentProps<'img'>) {
   )
 }
 
+// Quoted words are plain text in the card: a link inside one is not followed from there.
+const SNIPPET_COMPONENTS = {
+  a: ({ children }: ComponentProps<'a'>) => <>{children}</>,
+} as Components
+// Single `$…$` is a formula too: answers write inline math that way.
+const PLUGINS = { cjk, code, math: createMathPlugin({ singleDollarTextMath: true }), mermaid }
 // `Components`' string index signature rejects any typed override; `a` gets real anchor props.
 const COMPONENTS = { a: Link, img: Image } as Components
 // HTML in an answer shows as text, as quoted pages and files may carry it (no `raw`); links and
@@ -135,6 +201,23 @@ const CONTROLS = {
   mermaid: { copy: true, download: false, fullscreen: false, panZoom: false },
   image: false,
 }
+// Headings stay at the answer's size and differ by weight and spacing, as in other assistants.
+// Code blocks and tables draw one frame each (Streamdown nests a second one inside), and a table
+// keeps each cell on its words, scrolling sideways in a narrow panel instead of breaking "2 小时".
+const ANSWER = [
+  'space-y-2 text-sm leading-relaxed wrap-break-word [&_li]:py-0.5',
+  '[&_h1]:mt-5 [&_h1]:mb-1.5 [&_h1]:text-base [&_h1]:font-semibold',
+  '[&_h2]:mt-4 [&_h2]:mb-1 [&_h2]:text-[0.9375rem] [&_h2]:font-semibold',
+  '[&_h3]:mt-3 [&_h3]:mb-1 [&_h3]:text-sm [&_h3]:font-semibold',
+  '[&_h4]:mt-3 [&_h4]:mb-0.5 [&_h4]:text-sm [&_h4]:font-semibold [&_h4]:text-muted-foreground',
+  '[&_h5]:mt-2 [&_h5]:text-sm [&_h5]:font-semibold [&_h5]:text-muted-foreground [&_h6]:mt-2 [&_h6]:text-sm [&_h6]:font-semibold [&_h6]:text-muted-foreground',
+  '[&_[data-streamdown=code-block]]:my-3 [&_[data-streamdown=code-block]]:gap-0 [&_[data-streamdown=code-block]]:overflow-hidden [&_[data-streamdown=code-block]]:p-0',
+  '[&_[data-streamdown=code-block-header]]:px-3 [&_[data-streamdown=code-block-header]]:pt-2',
+  '[&_[data-streamdown=code-block-body]]:rounded-none [&_[data-streamdown=code-block-body]]:border-0 [&_[data-streamdown=code-block-body]]:bg-transparent [&_[data-streamdown=code-block-body]]:px-3 [&_[data-streamdown=code-block-body]]:py-2',
+  '[&_[data-streamdown=table-wrapper]]:my-3 [&_[data-streamdown=table-wrapper]]:gap-0 [&_[data-streamdown=table-wrapper]]:border-0 [&_[data-streamdown=table-wrapper]]:bg-transparent [&_[data-streamdown=table-wrapper]]:p-0',
+  '[&_table]:w-max [&_table]:min-w-full [&_td]:px-3 [&_td]:py-1.5 [&_td]:[word-break:keep-all] [&_th]:px-3 [&_th]:py-1.5 [&_th]:[word-break:keep-all]',
+].join(' ')
+
 // Links are handled by `Link` (in the app, citations, or a new tab), without a warning dialog.
 const LINK_SAFETY = { enabled: false }
 
@@ -182,12 +265,9 @@ export default function Response({ text, citations, streaming, className }: Mark
   return (
     <Citations value={citations}>
       <MessageResponse
-        // Headings stay at the answer's size, as they did before Streamdown.
-        className={cn(
-          'space-y-2 text-sm leading-relaxed wrap-break-word [&_h1]:mt-3 [&_h1]:mb-1 [&_h1]:text-base [&_h2]:mt-3 [&_h2]:mb-1 [&_h2]:text-sm [&_h3]:mt-2 [&_h3]:mb-1 [&_h3]:text-sm [&_h3]:font-medium [&_li]:py-0.5',
-          className,
-        )}
+        className={cn(ANSWER, className)}
         components={COMPONENTS}
+        plugins={PLUGINS}
         rehypePlugins={REHYPE_PLUGINS}
         controls={CONTROLS}
         lineNumbers={false}
@@ -195,7 +275,7 @@ export default function Response({ text, citations, streaming, className }: Mark
         translations={translations()}
         isAnimating={streaming}
       >
-        {linkCitations(text, citations)}
+        {linkCitations(escapeCurrency(text), citations)}
       </MessageResponse>
     </Citations>
   )

@@ -1,7 +1,8 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Suspense } from 'react'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
+import { PreviewHereContext } from '@/modules/files/preview-here'
 import { renderWithRouter } from '@/test-utils'
 import type { Citation } from '../stream'
 import { Markdown } from './Markdown'
@@ -67,4 +68,29 @@ test('only images from the app load; others become a link named by their descrip
     'href',
     'https://evil.example/p.png',
   )
+})
+
+test('a formula between single dollar signs is drawn', async () => {
+  const { answer } = await show('The total is $T = \\sum_i h_i$ hours.')
+  expect(answer.querySelector('.katex')).not.toBeNull()
+})
+
+test('prices with a dollar sign stay text', async () => {
+  const { answer } = await show('The book costs $5 and the course pack $10.')
+  expect(answer.querySelector('.katex')).toBeNull()
+  expect(answer).toHaveTextContent('costs $5 and the course pack $10.')
+})
+
+test('the badge of a file in the open preview turns that preview to the cited page', async () => {
+  const open = vi.fn<(page: number) => void>()
+  const citations = new Map([['f1:p3-4', { id: 'f1:p3-4', title: 'Notes.pdf' }]])
+  renderWithRouter(
+    <PreviewHereContext value={{ itemId: 'f1', open }}>
+      <Suspense fallback={<p>loading</p>}>
+        <Markdown text="Quoted [[cite:f1:p3-4]]." citations={citations} />
+      </Suspense>
+    </PreviewHereContext>,
+  )
+  await userEvent.click(await screen.findByRole('button', { name: 'Notes.pdf' }))
+  expect(open).toHaveBeenCalledWith(3)
 })
