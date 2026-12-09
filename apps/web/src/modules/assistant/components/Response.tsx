@@ -13,10 +13,10 @@ import {
 } from 'streamdown'
 import { MessageResponse } from '@/components/ai-elements/message'
 import { preload, preloadableNamed } from '@/app/extensions'
-import { useDialogTarget } from '@/lib/dialog-target'
 import { cn } from '@/lib/utils'
-import { parseCitation } from '@/modules/files/components/citation-id'
-import { usePreviewHere } from '@/modules/files/preview-here'
+import { useCitationOpen } from '@/modules/files/citation-open'
+import { useFileItem } from '@/modules/files/queries'
+import { unitOf, unitRange } from '@/modules/files/viewer'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/ui/hover-card'
@@ -37,33 +37,28 @@ const PreviewDialog = preloadableNamed(
 
 /**
  * A quoted source in the sentence (AI Elements "Inline Citation"): its title and words on hover.
- * A file's badge opens the file at the cited page, as the files module's `Citation` does (in the
- * preview of that same file, it turns to the page there); a conversation's goes to the app.
+ * A file's badge opens the file at the cited page, as the files module's `Citation` does; a
+ * conversation's goes to the app.
  */
 function CitationBadge({ citation, children }: { citation: Citation; children: ReactNode }) {
   const snippet = citation.snippet ?? citation.text
-  const file = parseCitation(citation.id)
-  const here = usePreviewHere()
-  const preview = useDialogTarget<{ itemId: string; page: number }>()
-  const inPlace = file !== null && here?.itemId === file.itemId
-  const open = file
-    ? () =>
-        inPlace ? here.open(file.from) : preview.show({ itemId: file.itemId, page: file.from })
-    : undefined
+  const { parsed, open, inPlace, preview } = useCitationOpen(citation.id)
+  const prepare = () => preload(PreviewDialog)
   return (
     <>
       <HoverCard>
         <HoverCardTrigger
           delay={10}
           closeDelay={100}
-          onMouseEnter={() => preload(PreviewDialog)}
+          onMouseEnter={prepare}
+          onFocus={prepare}
           render={
             <Button
               variant="secondary"
               size="xs"
               className="mx-0.5 h-4 min-w-4 px-1 align-text-top text-[10px] tabular-nums"
               aria-label={citationTitle(citation)}
-              onClick={open}
+              onClick={open ?? undefined}
             />
           }
         >
@@ -71,6 +66,7 @@ function CitationBadge({ citation, children }: { citation: Citation; children: R
         </HoverCardTrigger>
         <HoverCardContent className="flex w-72 flex-col gap-1">
           <div className="font-medium">{citationTitle(citation)}</div>
+          {parsed ? <CitedPages itemId={parsed.itemId} from={parsed.from} to={parsed.to} /> : null}
           {snippet ? <Snippet text={snippet} /> : null}
           {citation.url ? (
             <AppLink
@@ -85,12 +81,12 @@ function CitationBadge({ citation, children }: { citation: Citation; children: R
               onClick={open}
               className="w-fit cursor-pointer text-xs text-muted-foreground underline-offset-4 hover:underline"
             >
-              {m.assistant_citation_open()}
+              {m.assistant_citation_open_file()}
             </button>
           ) : null}
         </HoverCardContent>
       </HoverCard>
-      {preview.target ? (
+      {inPlace ? null : preview.target ? (
         <Suspense fallback={null}>
           <PreviewDialog target={preview.target} {...preview.props} />
         </Suspense>
@@ -99,15 +95,31 @@ function CitationBadge({ citation, children }: { citation: Citation; children: R
   )
 }
 
-/** The quoted words as the file wrote them: formulas and emphasis drawn, not shown as source. */
+/** "Page 3", or the file's own unit ("slide 3") once the file is known. */
+function CitedPages({ itemId, from, to }: { itemId: string; from: number; to: number }) {
+  const item = useFileItem(itemId)
+  return (
+    <div className="text-xs text-muted-foreground tabular-nums">
+      {unitRange(item.data ? unitOf(item.data) : 'page', from, to)}
+    </div>
+  )
+}
+
+/**
+ * The quoted words as the file wrote them: formulas and emphasis drawn, not shown as source, in
+ * one run of text (headings, tables, lists and code a file's words may hold read as plain text),
+ * so the card keeps its width and four lines hold.
+ */
 function Snippet({ text }: { text: string }) {
   return (
     <MessageResponse
-      className="line-clamp-4 text-xs leading-normal text-muted-foreground [&_.katex-display]:my-1 [&_.katex-display]:overflow-hidden"
-      plugins={PLUGINS}
+      className="line-clamp-4 text-xs leading-normal text-muted-foreground [&_.katex-display]:inline [&_.katex-display]:m-0"
+      plugins={SNIPPET_PLUGINS}
       controls={false}
       linkSafety={LINK_SAFETY}
       components={SNIPPET_COMPONENTS}
+      disallowedElements={SNIPPET_UNWRAPPED}
+      unwrapDisallowed
     >
       {escapeCurrency(text)}
     </MessageResponse>
@@ -181,9 +193,33 @@ function Image({ src, alt }: ComponentProps<'img'>) {
 // Quoted words are plain text in the card: a link inside one is not followed from there.
 const SNIPPET_COMPONENTS = {
   a: ({ children }: ComponentProps<'a'>) => <>{children}</>,
+  p: ({ children }: ComponentProps<'p'>) => <span>{children} </span>,
 } as Components
+const SNIPPET_UNWRAPPED = [
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'ul',
+  'ol',
+  'li',
+  'img',
+  'hr',
+  'table',
+  'thead',
+  'tbody',
+  'tr',
+  'th',
+  'td',
+]
 // Single `$…$` is a formula too: answers write inline math that way.
-const PLUGINS = { cjk, code, math: createMathPlugin({ singleDollarTextMath: true }), mermaid }
+const MATH = createMathPlugin({ singleDollarTextMath: true })
+const PLUGINS = { cjk, code, math: MATH, mermaid }
+// Quoted words need no code highlighting or diagrams.
+const SNIPPET_PLUGINS = { cjk, math: MATH }
 // `Components`' string index signature rejects any typed override; `a` gets real anchor props.
 const COMPONENTS = { a: Link, img: Image } as Components
 // HTML in an answer shows as text, as quoted pages and files may carry it (no `raw`); links and
@@ -204,6 +240,8 @@ const CONTROLS = {
 // Headings stay at the answer's size and differ by weight and spacing, as in other assistants.
 // Code blocks and tables draw one frame each (Streamdown nests a second one inside), and a table
 // keeps each cell on its words, scrolling sideways in a narrow panel instead of breaking "2 小时".
+// These rules reach Streamdown's own markup by its `data-streamdown` names (code-block,
+// code-block-header, code-block-body, table-wrapper); `Markdown.test.tsx` checks they still exist.
 const ANSWER = [
   'space-y-2 text-sm leading-relaxed wrap-break-word [&_li]:py-0.5',
   '[&_h1]:mt-5 [&_h1]:mb-1.5 [&_h1]:text-base [&_h1]:font-semibold',

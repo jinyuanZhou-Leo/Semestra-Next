@@ -1,11 +1,9 @@
 import { FileText } from 'lucide-react'
-import { useState } from 'react'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
-import { usePreviewHere } from '../preview-here'
+import { useCitationOpen } from '../citation-open'
 import { useFileItem } from '../queries'
 import { type Unit, unitOf, unitRange } from '../viewer'
-import { parseCitation } from './citation-id'
 import { PreviewDialog } from './PreviewDialog'
 
 /** "p. 3", or the file's own unit ("slide 3", "part 3") once the file is known. */
@@ -19,12 +17,9 @@ export function pageRangeLabel(from: number, to: number, unit: Unit = 'page') {
  * of the same file (Sem beside it), it turns to that page there.
  */
 export function Citation({ id, terms }: { id: string; terms?: readonly string[] }) {
-  const parsed = parseCitation(id)
+  const { parsed, open, inPlace, preview } = useCitationOpen(id, terms)
   const item = useFileItem(parsed?.itemId)
-  const [open, setOpen] = useState(false)
-  const here = usePreviewHere()
-  if (!parsed) return null
-  const inPlace = here?.itemId === parsed.itemId
+  if (!parsed || !open) return null
   const name = item.data?.display_name ?? (item.isError ? m.files_citation_missing() : '…')
   return (
     <>
@@ -33,7 +28,7 @@ export function Citation({ id, terms }: { id: string; terms?: readonly string[] 
         size="xs"
         className="max-w-64 align-baseline"
         disabled={item.isError}
-        onClick={() => (inPlace ? here.open(parsed.from, terms) : setOpen(true))}
+        onClick={open}
       >
         <FileText aria-hidden />
         <span className="truncate">{name}</span>
@@ -41,13 +36,7 @@ export function Citation({ id, terms }: { id: string; terms?: readonly string[] 
           {pageRangeLabel(parsed.from, parsed.to, item.data ? unitOf(item.data) : 'page')}
         </span>
       </Button>
-      {inPlace ? null : (
-        <PreviewDialog
-          target={{ itemId: parsed.itemId, page: parsed.from, terms }}
-          open={open}
-          onOpenChange={setOpen}
-        />
-      )}
+      {inPlace ? null : <PreviewDialog target={preview.target} {...preview.props} />}
     </>
   )
 }
