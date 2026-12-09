@@ -85,23 +85,29 @@ export function PreviewShell({
         initialFocus={body}
         className="flex h-[calc(100dvh-3rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(96rem,calc(100vw-3rem))]"
       >
-        <DialogHeader className="h-16 shrink-0 flex-row items-center gap-3 px-4 pe-16">
-          {sidebar ? (
-            <IconAction
-              label={opened ? m.files_preview_hide_sidebar() : m.files_preview_show_sidebar()}
-              aria-pressed={opened}
-              className={PRESSED}
-              onClick={toggleSidebar}
-            >
-              <PanelLeft aria-hidden />
-            </IconAction>
-          ) : null}
-          <div className="max-w-[30%] min-w-0">
-            <DialogTitle className="truncate">{title}</DialogTitle>
-            <DialogDescription className="truncate text-xs">{meta || ' '}</DialogDescription>
+        {/* The outer two grow from nothing by the same share, so the find field sits in the
+            middle of the dialog; in a narrow one the buttons keep their room and the title its
+            first letters, and the find field narrows (then moves) instead of being covered. */}
+        <DialogHeader className="h-16 shrink-0 flex-row items-center gap-3 px-4">
+          <div className="flex min-w-28 flex-1 basis-0 items-center gap-3">
+            {sidebar ? (
+              <IconAction
+                label={opened ? m.files_preview_hide_sidebar() : m.files_preview_show_sidebar()}
+                aria-pressed={opened}
+                className={PRESSED}
+                onClick={toggleSidebar}
+              >
+                <PanelLeft aria-hidden />
+              </IconAction>
+            ) : null}
+            <div className="min-w-0">
+              <DialogTitle className="truncate">{title}</DialogTitle>
+              <DialogDescription className="truncate text-xs">{meta || ' '}</DialogDescription>
+            </div>
           </div>
-          <div className="flex min-w-0 flex-1 justify-center">{find}</div>
-          {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
+          <div className="w-[30rem] min-w-0">{find}</div>
+          {/* pe-12 keeps clear of the dialog's own close button, inside the share so both sides match. */}
+          <div className="flex flex-1 basis-0 items-center justify-end gap-1 pe-12">{actions}</div>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 border-t">
           <div

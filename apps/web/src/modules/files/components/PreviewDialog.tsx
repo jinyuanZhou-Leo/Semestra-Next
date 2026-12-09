@@ -76,7 +76,7 @@ import { Markdown } from './Markdown'
 import { LazyPdfThumbnails } from './LazyPdfThumbnails'
 import type { PdfPages } from './PdfViewer'
 import { NoOutline, NoPages, PreviewOutline, SidebarSkeleton } from './PreviewPanels'
-import { FLOATING_GROUP, PRESSED } from '../preview-ui'
+import { PRESSED } from '../preview-ui'
 import { PreviewShell } from './PreviewShell'
 
 // pdf.js is large; load it only when a PDF is opened.
@@ -323,7 +323,7 @@ function FindField({
         if (option === 'ask') onAsk?.()
       }}
     >
-      <div ref={anchor} className="w-[min(30rem,100%)]">
+      <div ref={anchor} className="w-full">
         <ComboboxInput
           ref={input}
           showTrigger={false}
@@ -568,7 +568,7 @@ export function PreviewDialog({
             go(page)
           }
         }}
-        className={cn(SEGMENTED, 'h-9 p-1', FLOATING_GROUP)}
+        className={SEGMENTED}
       >
         <ToggleGroupItem value="original" className={SEGMENT}>
           {m.files_preview_view_original()}
