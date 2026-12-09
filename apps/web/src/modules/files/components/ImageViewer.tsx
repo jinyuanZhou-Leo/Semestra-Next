@@ -66,6 +66,9 @@ export function ImageViewer({
   const img = useRef<HTMLImageElement>(null)
   const spot = useRef<{ x: number; y: number } | null>(null)
   const zoomTo = (next: number) => {
+    const to = clampZoom(next)
+    // At either end nothing changes size, so nothing would scroll back to the spot.
+    if (to === zoom) return
     const element = scroller.current
     const picture = img.current
     if (element && picture && picture.offsetWidth > 0 && !spot.current) {
@@ -74,7 +77,7 @@ export function ImageViewer({
         y: (element.scrollTop - picture.offsetTop) / picture.offsetHeight,
       }
     }
-    setZoom(clampZoom(next))
+    setZoom(to)
   }
   const step = (direction: 1 | -1) => zoomTo(zoomStep(zoom, direction) ?? zoom)
   useHotkey('mod+equal, mod+shift+equal', () => step(1), { allowInInputs: true })
