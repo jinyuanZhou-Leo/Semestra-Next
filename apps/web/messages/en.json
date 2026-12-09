@@ -2217,6 +2217,8 @@
   "files_preview_no_hits": "No matches",
   "files_preview_show_sidebar": "Show sidebar",
   "files_preview_hide_sidebar": "Hide sidebar",
+  "files_preview_sidebar_show": "Show in the sidebar",
+  "files_preview_tab_thumbnails": "Thumbnails",
   "files_preview_thumbnails": "Pages",
   "files_preview_previous_page": "Previous page",
   "files_preview_next_page": "Next page",

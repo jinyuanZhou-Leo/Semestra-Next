@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Separator } from '@/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
@@ -30,6 +31,11 @@ export function zoomStep(zoom: number, direction: 1 | -1) {
  * The floating bar at the bottom of a preview: one pill with previous / page box / next, for PDFs
  * the zoom, and what the viewer adds at the end (the original / text switch), split by thin lines.
  */
+// In a narrow file area (a small window with Sem open) the zoom buttons step aside so the bar
+// never runs under the panel; the keys still zoom. The file area is the `file` container
+// (`PreviewShell`).
+const NARROW_HIDES = '@max-[32rem]/file:hidden'
+
 export function PageControls({
   page = 1,
   total = 0,
@@ -106,7 +112,7 @@ export function PageControls({
         </>
       ) : null}
       {zoom !== undefined && onZoom ? (
-        <>
+        <span className={cn('flex items-center gap-1', onPage && NARROW_HIDES)}>
           {onPage ? <Separator orientation="vertical" className={SEPARATOR} /> : null}
           <IconAction
             className="rounded-full"
@@ -146,7 +152,7 @@ export function PageControls({
           >
             <Plus aria-hidden />
           </IconAction>
-        </>
+        </span>
       ) : null}
       {children ? (
         <>

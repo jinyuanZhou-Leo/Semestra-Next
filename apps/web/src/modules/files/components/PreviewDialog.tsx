@@ -63,6 +63,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { usePdfOccurrences, useTextOccurrences } from '../find'
 import { searchTerms } from '../highlight'
 import { fileKindName, opensInBrowser, previewKind } from '../kinds'
+import { pdfOutline } from '../pdf-outline'
 import { type PageTarget, pageTarget } from '../page-target'
 import { PreviewHereContext } from '../preview-here'
 import { contentUrl, useFileItem } from '../queries'
@@ -76,7 +77,13 @@ import { PdfLoading } from './PdfLoading'
 import { Markdown } from './Markdown'
 import type { PdfPages } from './PdfViewer'
 import { ImageViewer } from './ImageViewer'
-import { NoOutline, PageThumbnails, PreviewOutline, SidebarSkeleton } from './PreviewPanels'
+import {
+  NoOutline,
+  PdfSidebar,
+  PreviewOutline,
+  SidebarSkeleton,
+  type SidebarTab,
+} from './PreviewPanels'
 import { PagesLoading, PreviewEmpty, PreviewError } from './PreviewStates'
 import { PRESSED } from '../preview-ui'
 import { PreviewShell } from './PreviewShell'
@@ -458,6 +465,8 @@ export function PreviewDialog({
   // The sidebar: the pages as thumbnails (a PDF shown as itself) or the contents.
   const [sidebarOpen, setSidebarOpen] = useUiPref('files.preview_contents', true)
   const [pdfPages, setPdfPages] = useState<PdfPages | null>(null)
+  // What a PDF's sidebar shows: its pages or its contents (remembered across files).
+  const [sidebarTab, setSidebarTab] = useUiPref<SidebarTab>('files.preview_sidebar', 'thumbnails')
   // The original (a PDF shown as itself, a picture) could not be shown, at which attempt at
   // reading it; "Try again" starts the next. The viewer follows (`viewerOf`).
   const [failed, setFailed] = useState(false)
@@ -499,12 +508,33 @@ export function PreviewDialog({
   const actions = useItemActions(data)
   // What this file offers (M07 §6.1): the sidebar, the find field and the page bar follow it.
   const viewer = data ? viewerOf(data, view, { failed }) : null
+  // A PDF shown as itself lists its own bookmarks; without any, and in the text view, the
+  // headings read from the file.
+  const pdfContents = viewer?.sidebar === 'thumbnails' && sidebarTab === 'contents'
+  const bookmarks = useQuery({
+    queryKey: ['files', 'pdf-outline', data?.id, attempt],
+    queryFn: () => pdfOutline(pdfPages!.doc),
+    enabled: pdfContents && pdfPages !== null,
+    staleTime: Infinity,
+  })
+  const readHeadings =
+    viewer?.sidebar === 'outline' ||
+    (pdfContents && bookmarks.data?.length === 0 && data?.doc_status === 'ready')
   const outline = useQuery({
     ...filesDocumentOutlineOptions({ path: { item_id: data?.id ?? '' } }),
-    enabled: viewer?.sidebar === 'outline',
+    enabled: readHeadings,
     staleTime: Infinity,
   })
   const entries = viewer?.sidebar === 'outline' ? (outline.data?.entries ?? []) : []
+  const contents = !pdfContents
+    ? null
+    : bookmarks.data === undefined
+      ? null
+      : bookmarks.data.length > 0
+        ? bookmarks.data
+        : !readHeadings
+          ? []
+          : (outline.data?.entries ?? null)
   // A PDF the pipeline has read can also be shown as that text.
   const switchable = kind === 'pdf' && data?.doc_status === 'ready' && Boolean(programId)
   // Finding goes through the text the view shows: what pdf.js reads from a PDF shown as itself,
@@ -659,7 +689,15 @@ export function PreviewDialog({
       // so the header and the page stay where they are while the file loads.
       sidebar={
         viewer?.sidebar === 'thumbnails' ? (
-          <PageThumbnails pages={pdfPages} page={page} marks={marks} onGo={go} />
+          <PdfSidebar
+            tab={sidebarTab}
+            onTab={setSidebarTab}
+            pages={pdfPages}
+            page={page}
+            marks={marks}
+            onGo={go}
+            contents={contents}
+          />
         ) : viewer?.sidebar === 'outline' ? (
           outline.isPending ? (
             <SidebarSkeleton pages={false} />

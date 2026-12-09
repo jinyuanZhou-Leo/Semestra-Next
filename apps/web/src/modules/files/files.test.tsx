@@ -54,8 +54,22 @@ vi.mock('react-pdf', () => ({
         setFailed(true)
         return
       }
+      // Bookmarks: a chapter on page 1 with a section on page 3 (by name), unless the id says
+      // "nobookmarks".
+      const bookmarks = file.includes('/files/nobookmarks')
+        ? null
+        : [
+            {
+              title: 'Week 1',
+              dest: [{ num: 1, gen: 0 }],
+              items: [{ title: 'Signals', dest: 'signals', items: [] }],
+            },
+          ]
       report.current.onLoadSuccess({
         numPages: 9,
+        getOutline: async () => bookmarks,
+        getDestination: async () => [{ num: 3, gen: 0 }],
+        getPageIndex: async (ref: { num: number }) => ref.num - 1,
         getPage: async (page: number) => ({
           getViewport: () => ({ width: 210, height: 297 }),
           // The midterm comes up twice on page 3 and once on page 7.
@@ -685,6 +699,33 @@ test('the preview goes to a page from its thumbnails, and steps through every pl
   // Esc clears the field (there is no list: Sem cannot be asked here).
   await userEvent.keyboard('{Escape}')
   expect(find).toHaveValue('')
+})
+
+test("a PDF's sidebar shows its pages or its own bookmarks, and goes to one", async () => {
+  const dialog = await openPreview()
+  const sidebar = within(dialog).getByRole('group', { name: 'Show in the sidebar' })
+  await userEvent.click(within(sidebar).getByRole('button', { name: 'Contents' }))
+  const contents = await within(dialog).findByRole('navigation', { name: 'Contents' })
+  expect(within(contents).getByRole('button', { name: /Week 1/ })).toBeInTheDocument()
+  await userEvent.click(within(contents).getByRole('button', { name: /Signals/ }))
+  expect(await within(dialog).findByText('PDF page 3')).toBeInTheDocument()
+  // The pages again, from the same switch.
+  await userEvent.click(within(sidebar).getByRole('button', { name: 'Thumbnails' }))
+  expect(await within(dialog).findByRole('navigation', { name: 'Pages' })).toBeInTheDocument()
+})
+
+test('a PDF without bookmarks lists the headings read from it', async () => {
+  items = [item({ id: 'nobookmarks' })]
+  renderWithRouter(<Citation id="nobookmarks:p1-1" />, undefined, {
+    path: '/p/$programId',
+    at: '/p/p1',
+  })
+  await userEvent.click(await screen.findByRole('button', { name: /syllabus\.pdf/ }))
+  const dialog = await screen.findByRole('dialog')
+  const sidebar = within(dialog).getByRole('group', { name: 'Show in the sidebar' })
+  await userEvent.click(within(sidebar).getByRole('button', { name: 'Contents' }))
+  const contents = await within(dialog).findByRole('navigation', { name: 'Contents' })
+  expect(await within(contents).findByRole('button', { name: /Welcome/ })).toBeInTheDocument()
 })
 
 test('Sem opens beside the file, takes a question from the find field, and is open for the next file', async () => {
@@ -1500,6 +1541,9 @@ test('a text file Semestra has read opens at a cited part, is shown as written, 
   expect(within(dialog).getByText('Part 2')).toBeInTheDocument()
   // Like any other file it has its contents beside it and the find field.
   expect(within(dialog).getByRole('button', { name: 'Hide sidebar' })).toBeInTheDocument()
+  // Its text zooms from the page bar, the way a PDF does.
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Zoom in' }))
+  expect(within(dialog).getByRole('textbox', { name: 'Zoom' })).toHaveValue('125%')
   await userEvent.type(within(dialog).getByRole('combobox', { name: /^Find in file/ }), 'lab')
   expect(await within(dialog).findByText('Matches: 2')).toBeInTheDocument()
 })

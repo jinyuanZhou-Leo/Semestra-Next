@@ -12,7 +12,8 @@ import type { PageTarget } from '../page-target'
 import { type Unit, unitLabel } from '../viewer'
 import { PREVIEW_SCROLL, usePreviewFocus } from '../preview-focus'
 import { Markdown } from './Markdown'
-import { PageControls } from './PageControls'
+import { PageControls, clampZoom, zoomStep } from './PageControls'
+import { useHotkey } from '@/app/hotkeys'
 import { PagesLoading, PreviewEmpty, PreviewError } from './PreviewStates'
 
 const HIGHLIGHT = 'files-preview-search'
@@ -116,6 +117,13 @@ function TextPages({
 }) {
   const scroller = useRef<HTMLElement>(null)
   usePreviewFocus(scroller)
+  // The text's size, like a reader's Aa: the page bar zooms it the way it zooms a PDF, so the
+  // bar keeps its controls (and the view switch its place) between the two views.
+  const [zoom, setZoom] = useState(1)
+  const step = (direction: 1 | -1) => setZoom(zoomStep(zoom, direction) ?? zoom)
+  useHotkey('mod+equal, mod+shift+equal', () => step(1), { allowInInputs: true })
+  useHotkey('mod+minus', () => step(-1), { allowInInputs: true })
+  useHotkey('mod+0', () => setZoom(1), { allowInInputs: true })
   // The React Compiler leaves this component uncompiled: the virtualizer is one mutable object
   // that re-renders it on scroll, and cached reads from it would go stale.
   // oxlint-disable-next-line react/incompatible-library -- see above
@@ -213,6 +221,7 @@ function TextPages({
                   terms={terms}
                   unit={unit}
                   plain={plain}
+                  zoom={zoom}
                   reveal={
                     target?.page === item.index + 1 && target.match !== undefined ? target : null
                   }
@@ -222,11 +231,15 @@ function TextPages({
           })}
         </div>
       </section>
-      {pageCount > 1 || tools ? (
-        <PageControls page={current + 1} total={pageCount} onPage={onNavigate}>
-          {tools}
-        </PageControls>
-      ) : null}
+      <PageControls
+        page={current + 1}
+        total={pageCount}
+        onPage={onNavigate}
+        zoom={zoom}
+        onZoom={(next) => setZoom(clampZoom(next))}
+      >
+        {tools}
+      </PageControls>
     </>
   )
 }
@@ -240,9 +253,11 @@ function TextPage({
   terms,
   unit,
   plain,
+  zoom,
   reveal,
 }: {
   number: number
+  zoom: number
   unit: Unit
   plain: boolean
   page?: DocumentPage
@@ -272,7 +287,7 @@ function TextPage({
     >
       <p className="text-xs text-muted-foreground">{unitLabel(unit, number)}</p>
       {page ? (
-        <div ref={text}>
+        <div ref={text} style={zoom === 1 ? undefined : { zoom }}>
           {plain ? (
             <pre className="font-sans text-sm whitespace-pre-wrap break-words">{page.markdown}</pre>
           ) : (

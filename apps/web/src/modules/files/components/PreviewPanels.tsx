@@ -1,9 +1,11 @@
 import type { OutlineEntry } from '@semestra/api-client'
 import { Suspense } from 'react'
+import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Item, ItemContent, ItemTitle } from '@/ui/item'
 import { Skeleton } from '@/ui/skeleton'
+import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { LazyPdfThumbnails } from './LazyPdfThumbnails'
 import type { PdfPages } from './PdfViewer'
 
@@ -103,4 +105,61 @@ export function PageThumbnails({
 /** The sidebar of a file without headings. */
 export function NoOutline() {
   return <p className="px-5 text-xs text-muted-foreground">{m.files_preview_no_outline()}</p>
+}
+
+export type SidebarTab = 'thumbnails' | 'contents'
+
+/**
+ * The sidebar of a PDF shown as itself: its pages as thumbnails, or its contents (the PDF's own
+ * bookmarks, else the headings read from it), picked at the top like Preview or Acrobat.
+ */
+export function PdfSidebar({
+  tab,
+  onTab,
+  pages,
+  page,
+  marks,
+  onGo,
+  contents,
+}: {
+  tab: SidebarTab
+  onTab: (tab: SidebarTab) => void
+  pages: PdfPages | null
+  page: number
+  marks: ReadonlySet<number>
+  onGo: (page: number) => void
+  /** The entries; null while they are being read. */
+  contents: readonly OutlineEntry[] | null
+}) {
+  return (
+    <>
+      <div className="flex justify-center px-3 pb-3">
+        <ToggleGroup
+          aria-label={m.files_preview_sidebar_show()}
+          value={[tab]}
+          onValueChange={(next: string[]) => {
+            const picked = next[0]
+            if (picked === 'thumbnails' || picked === 'contents') onTab(picked)
+          }}
+          className={cn(SEGMENTED, 'w-full bg-foreground/[0.06] *:flex-1')}
+        >
+          <ToggleGroupItem value="thumbnails" className={SEGMENT}>
+            {m.files_preview_tab_thumbnails()}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="contents" className={SEGMENT}>
+            {m.files_preview_contents()}
+          </ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+      {tab === 'thumbnails' ? (
+        <PageThumbnails pages={pages} page={page} marks={marks} onGo={onGo} />
+      ) : contents === null ? (
+        <SidebarSkeleton pages={false} />
+      ) : contents.length > 0 ? (
+        <PreviewOutline entries={contents} page={page} onOpen={onGo} />
+      ) : (
+        <NoOutline />
+      )}
+    </>
+  )
 }

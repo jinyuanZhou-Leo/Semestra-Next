@@ -126,7 +126,7 @@ export function PreviewShell({
             >
               <div className="flex h-full w-56 flex-col pt-3">{sidebar}</div>
             </div>
-            <div className="relative flex min-w-0 flex-1 flex-col">{children}</div>
+            <div className="@container/file relative flex min-w-0 flex-1 flex-col">{children}</div>
           </div>
           <aside
             inert={!aside}

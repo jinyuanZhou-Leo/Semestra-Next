@@ -13,7 +13,7 @@ import { previewKind } from './kinds'
  * - `unit`: what one of its pages is called: a page of a PDF, a slide, or a part of anything
  *   the pipeline cut into pieces of about the same length (Word, Excel, text, web pages).
  * - `plain`: its read pages are plain text (shown as written, not as Markdown).
- * - `zoom`: the page bar zooms it.
+ * - `zoom`: the page bar zooms it (the text's size, for text read from the file).
  */
 export type Viewer = {
   body: 'pdf' | 'pages' | 'image' | 'raw' | 'none'
@@ -72,7 +72,7 @@ export function viewerOf(
   const pages = (plain: boolean): Viewer =>
     blank
       ? { ...none, body: 'pages' }
-      : { ...none, body: 'pages', sidebar: 'outline', find: 'pages', plain }
+      : { ...none, body: 'pages', sidebar: 'outline', find: 'pages', plain, zoom: true }
   switch (kind) {
     case 'pdf':
       if (view === 'text') return pages(false)
