@@ -63,6 +63,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { usePdfOccurrences, useTextOccurrences } from '../find'
 import { searchTerms } from '../highlight'
 import { fileKindName, opensInBrowser, previewKind } from '../kinds'
+import { ESC_CLOSES } from '../preview-focus'
 import { type PageTarget, pageTarget } from '../page-target'
 import { PreviewHereContext } from '../preview-here'
 import { contentUrl, useFileItem } from '../queries'
@@ -338,7 +339,8 @@ function FindField({
         if (option === 'ask') onAsk?.()
       }}
     >
-      <div ref={anchor} className="w-full">
+      {/* Its own Esc clears it and then closes the preview (`escapeCloses`). */}
+      <div ref={anchor} className="w-full" {...{ [ESC_CLOSES]: '' }}>
         <ComboboxInput
           ref={input}
           showTrigger={false}

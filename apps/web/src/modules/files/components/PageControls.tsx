@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { formatHotkey } from '@/app/hotkeys'
 import { m } from '@/paraglide/messages'
@@ -91,7 +91,7 @@ export function PageControls({
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter') submitPage()
-              if (event.key === 'Escape') cancel(event, setDraft)
+              if (event.key === 'Escape') cancel(setDraft)
             }}
             onBlur={submitPage}
           />
@@ -134,7 +134,7 @@ export function PageControls({
                   onChange={(event) => setZoomDraft(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') applyZoom()
-                    if (event.key === 'Escape') cancel(event, setZoomDraft)
+                    if (event.key === 'Escape') cancel(setZoomDraft)
                   }}
                   onBlur={applyZoom}
                 />
@@ -165,13 +165,9 @@ export function PageControls({
 }
 
 /**
- * Esc in a box drops what was typed and leaves the box, and goes no further: the
- * preview closes only on an Esc pressed outside it. The box shows the current
- * value again before it loses focus, so leaving it changes nothing.
+ * Esc in a box drops what was typed. The box shows the current value again at once, so when the
+ * preview then moves the focus out of the box (`PreviewShell`), leaving it changes nothing.
  */
-function cancel(event: KeyboardEvent<HTMLInputElement>, reset: (value: null) => void) {
-  event.preventDefault()
-  event.stopPropagation()
+function cancel(reset: (value: null) => void) {
   flushSync(() => reset(null))
-  event.currentTarget.blur()
 }

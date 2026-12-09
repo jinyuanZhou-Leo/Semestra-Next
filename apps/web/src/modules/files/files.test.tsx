@@ -675,7 +675,7 @@ test('the preview goes to a page from its thumbnails, and steps through every pl
   await userEvent.keyboard('2{Escape}')
   expect(box).toHaveValue(shown)
   expect(box).not.toHaveFocus()
-  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
 
   const find = within(dialog).getByRole('combobox', { name: /^Find in file/ })
   await userEvent.type(find, 'midterm')
@@ -728,10 +728,11 @@ test('Sem opens beside the file, takes a question from the find field, and is op
   // Opened by the user just now: the caret is in its input.
   const first = await within(sem).findByRole('textbox', { name: 'Message' })
   await waitFor(() => expect(first).toHaveFocus())
-  // Esc leaves Sem's input; only the next one would close the preview.
+  // Esc leaves Sem's input for the file; only the next one would close the preview.
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(first).not.toHaveFocus())
-  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  // The focus goes back to the file, not out of the dialog.
+  expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
 
   // Ctrl/⌘+Enter in the find field asks Sem instead of finding.
   const find = within(dialog).getByRole('combobox', { name: 'Find in file, or ask Sem' })
