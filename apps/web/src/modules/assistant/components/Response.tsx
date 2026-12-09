@@ -98,9 +98,11 @@ function CitationBadge({ citation, children }: { citation: Citation; children: R
 /** "Page 3", or the file's own unit ("slide 3") once the file is known. */
 function CitedPages({ itemId, from, to }: { itemId: string; from: number; to: number }) {
   const item = useFileItem(itemId)
+  // Once the file is known, so the label does not change from "page" to "slide" under the reader.
+  if (!item.data) return null
   return (
     <div className="text-xs text-muted-foreground tabular-nums">
-      {unitRange(item.data ? unitOf(item.data) : 'page', from, to)}
+      {unitRange(unitOf(item.data), from, to)}
     </div>
   )
 }
