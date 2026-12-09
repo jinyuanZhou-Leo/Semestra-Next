@@ -8,10 +8,10 @@ import type { DialogTargetProps } from '@/lib/dialog-target'
 import { errorCode, toastError } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
 import { useUiPref } from '@/app/ui-pref'
-import { LazyPdfThumbnails } from '@/modules/files/components/LazyPdfThumbnails'
 import { LazyPdfViewer } from '@/modules/files/components/LazyPdfViewer'
 import type { PdfPages } from '@/modules/files/components/PdfViewer'
-import { NoPages, SidebarSkeleton } from '@/modules/files/components/PreviewPanels'
+import { ImageViewer } from '@/modules/files/components/ImageViewer'
+import { PageThumbnails } from '@/modules/files/components/PreviewPanels'
 import { type PageTarget, pageTarget } from '@/modules/files/page-target'
 import { PdfLoading } from '@/modules/files/components/PdfLoading'
 import { Markdown } from '@/modules/files/components/Markdown'
@@ -241,21 +241,14 @@ export function FilePreviewDialog({
       title={name || m.common_loading()}
       meta={details}
       sidebar={
-        isPdf ? (
-          noPages ? (
-            <NoPages />
-          ) : pdfPages ? (
-            <Suspense fallback={<SidebarSkeleton pages />}>
-              <LazyPdfThumbnails
-                pages={pdfPages}
-                page={page}
-                marks={NO_MARKS}
-                onGo={(to) => setNav(pageTarget(to))}
-              />
-            </Suspense>
-          ) : (
-            <SidebarSkeleton pages />
-          )
+        // The same sidebar as the course files preview; none once there are no pages to show.
+        isPdf && !noPages ? (
+          <PageThumbnails
+            pages={pdfPages}
+            page={page}
+            marks={NO_MARKS}
+            onGo={(to) => setNav(pageTarget(to))}
+          />
         ) : null
       }
       sidebarOpen={sidebarOpen}
@@ -327,6 +320,7 @@ function PreviewBody({
             onPageChange={onPageChange}
             onPages={onPages}
             onFail={onFail}
+            download={fileContentUrl(courseId, file.external_id, true)}
           />
         </Suspense>
       </ContentCheck>
@@ -335,9 +329,11 @@ function PreviewBody({
   if (kind === 'image') {
     return (
       <ContentCheck file={file}>
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
-          <img src={src} alt={file.name} className="max-h-full max-w-full" />
-        </div>
+        <ImageViewer
+          src={src}
+          alt={file.name}
+          download={fileContentUrl(courseId, file.external_id, true)}
+        />
       </ContentCheck>
     )
   }

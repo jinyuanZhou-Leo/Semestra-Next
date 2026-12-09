@@ -4,6 +4,7 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { usePreviewHere } from '../preview-here'
 import { useFileItem } from '../queries'
+import { type Unit, unitOf, unitRange } from '../viewer'
 import { PreviewDialog } from './PreviewDialog'
 
 /** `"<item_id>:p3-4"` → the file and its page range; null for anything else. */
@@ -13,8 +14,9 @@ export function parseCitation(id: string): { itemId: string; from: number; to: n
   return { itemId: match[1], from: Number(match[2]), to: Number(match[3]) }
 }
 
-export function pageRangeLabel(from: number, to: number) {
-  return from === to ? m.files_page_single({ page: from }) : m.files_page_range({ from, to })
+/** "p. 3", or the file's own unit ("slide 3", "part 3") once the file is known. */
+export function pageRangeLabel(from: number, to: number, unit: Unit = 'page') {
+  return unitRange(unit, from, to)
 }
 
 /**
@@ -42,7 +44,7 @@ export function Citation({ id, terms }: { id: string; terms?: readonly string[] 
         <FileText aria-hidden />
         <span className="truncate">{name}</span>
         <span className="text-muted-foreground tabular-nums">
-          {pageRangeLabel(parsed.from, parsed.to)}
+          {pageRangeLabel(parsed.from, parsed.to, item.data ? unitOf(item.data) : 'page')}
         </span>
       </Button>
       {inPlace ? null : (

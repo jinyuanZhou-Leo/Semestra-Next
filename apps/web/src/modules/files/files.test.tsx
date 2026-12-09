@@ -29,17 +29,29 @@ vi.mock('react-pdf', () => ({
     file,
     onLoadSuccess,
     onLoadError,
+    error,
   }: {
     children: ReactNode
+    error?: ReactNode
     file: string
     onLoadSuccess: (doc: unknown) => void
-    onLoadError?: () => void
+    onLoadError?: (error?: Error) => void
   }) => {
     // Like react-pdf, it reports once per file, not again when the callbacks change.
     const report = useRef({ onLoadSuccess, onLoadError })
+    // Like react-pdf, a file that fails shows `error` in place of the pages.
+    const [failed, setFailed] = useState(false)
     useEffect(() => {
       if (file.includes('/files/offline')) {
         report.current.onLoadError?.()
+        return
+      }
+      // A file whose id starts with "broken" was read but is not a PDF pdf.js can open.
+      if (file.includes('/files/broken')) {
+        report.current.onLoadError?.(
+          Object.assign(new Error('bad'), { name: 'InvalidPDFException' }),
+        )
+        setFailed(true)
         return
       }
       report.current.onLoadSuccess({
@@ -59,7 +71,7 @@ vi.mock('react-pdf', () => ({
         }),
       })
     }, [file])
-    return <div>{children}</div>
+    return <div>{failed ? error : children}</div>
   },
   Thumbnail: ({ pageNumber }: { pageNumber: number }) => <span>thumbnail {pageNumber}</span>,
   Page: ({ pageNumber, onRenderSuccess }: { pageNumber: number; onRenderSuccess?: () => void }) => {
@@ -1446,4 +1458,111 @@ test('on a phone a new file is marked in its folder and is not new once opened',
   file.addEventListener('click', (event) => event.preventDefault())
   await user.click(file)
   await waitFor(() => expect(seen).toHaveBeenCalledWith('n1'))
+})
+
+/** Opens the preview of `id` from a citation of its first page (or part, or slide). */
+const openFile = async (id: string, name: string, at = 1) => {
+  renderWithRouter(<Citation id={`${id}:p${at}-${at}`} />, undefined, {
+    path: '/p/$programId',
+    at: '/p/p1',
+  })
+  await userEvent.click(await screen.findByRole('button', { name: new RegExp(name) }))
+  return screen.findByRole('dialog')
+}
+
+test('a text file Semestra has read opens at a cited part, is shown as written, and can be found in', async () => {
+  items = [item({ display_name: 'notes.txt', original_name: 'notes.txt', mime_type: 'text/plain' })]
+  server.use(
+    http.get(`${API}/files/:id/document`, () =>
+      HttpResponse.json({
+        item_id: 'i1',
+        display_name: 'notes.txt',
+        page_count: 2,
+        pages: [1, 2].map((n) => ({
+          page_no: n,
+          markdown: n === 2 ? 'Lab *two* is due Friday' : 'Lab one',
+          ocr_used: false,
+          latex: false,
+          citation_id: 'x',
+        })),
+        next_page: null,
+        citations: [],
+      }),
+    ),
+  )
+  renderWithRouter(<Citation id="i1:p2-2" />, undefined, { path: '/p/$programId', at: '/p/p1' })
+  // A text file has parts, not pages.
+  const chip = await screen.findByRole('button', { name: /notes\.txt\s*Part 2/ })
+  await userEvent.click(chip)
+  const dialog = await screen.findByRole('dialog')
+  // Its signs stay as written, not read as Markdown.
+  expect(await within(dialog).findByText('Lab *two* is due Friday')).toBeInTheDocument()
+  expect(within(dialog).getByText('Part 2')).toBeInTheDocument()
+  // Like any other file it has its contents beside it and the find field.
+  expect(within(dialog).getByRole('button', { name: 'Hide sidebar' })).toBeInTheDocument()
+  await userEvent.type(within(dialog).getByRole('combobox', { name: /^Find in file/ }), 'lab')
+  expect(await within(dialog).findByText('Matches: 2')).toBeInTheDocument()
+})
+
+test('the pages of slides are slides', async () => {
+  items = [
+    item({
+      display_name: 'week1.pptx',
+      original_name: 'week1.pptx',
+      mime_type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    }),
+  ]
+  const dialog = await openFile('i1', 'week1\\.pptx')
+  expect(await within(dialog).findByText('Slide 1')).toBeInTheDocument()
+})
+
+test('an empty file says so', async () => {
+  items = [
+    item({
+      display_name: 'empty.txt',
+      original_name: 'empty.txt',
+      mime_type: 'text/plain',
+      doc_status: 'failed',
+      page_count: null,
+    }),
+  ]
+  server.use(http.get(`${API}/files/:id/content`, () => new HttpResponse('')))
+  const dialog = await openFile('i1', 'empty\\.txt')
+  expect(await within(dialog).findByText('This file is empty')).toBeInTheDocument()
+})
+
+test('a damaged PDF offers to download it, not to try again', async () => {
+  items = [item({ id: 'broken1', display_name: 'broken.pdf', original_name: 'broken.pdf' })]
+  const dialog = await openFile('broken1', 'broken\\.pdf')
+  expect(await within(dialog).findByText(/It may be damaged/)).toBeInTheDocument()
+  expect(within(dialog).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  // The header's download, and the one the error offers.
+  expect(within(dialog).getAllByRole('button', { name: 'Download' })).toHaveLength(2)
+})
+
+test('a picture shows a spinner until it arrives, zooms from the page bar, and says when it fails', async () => {
+  items = [
+    item({
+      display_name: 'board.jpg',
+      original_name: 'board.jpg',
+      mime_type: 'image/jpeg',
+      doc_status: 'none',
+      page_count: null,
+    }),
+  ]
+  const dialog = await openFile('i1', 'board\\.jpg')
+  expect(within(dialog).getByRole('status', { name: 'Loading file' })).toBeInTheDocument()
+  const picture = within(dialog).getByRole('img', { name: 'board.jpg' })
+  fireEvent.load(picture)
+  expect(within(dialog).queryByRole('status', { name: 'Loading file' })).not.toBeInTheDocument()
+  const zoom = within(dialog).getByRole('textbox', { name: 'Zoom' })
+  expect(zoom).toHaveValue('100%')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Zoom in' }))
+  expect(zoom).toHaveValue('125%')
+  // No pages to turn.
+  expect(within(dialog).queryByRole('textbox', { name: 'Page' })).not.toBeInTheDocument()
+
+  fireEvent.error(picture)
+  expect(await within(dialog).findByText("The file couldn't be shown")).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
 })

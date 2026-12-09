@@ -15,7 +15,7 @@ import {
   FileX,
   RotateCw,
   Search,
-  Sparkles,
+  type LucideIcon,
   SquareArrowOutUpRight,
   X,
 } from 'lucide-react'
@@ -67,15 +67,17 @@ import { type PageTarget, pageTarget } from '../page-target'
 import { PreviewHereContext } from '../preview-here'
 import { contentUrl, useFileItem } from '../queries'
 import { FILE_PREVIEW_PANELS, type FileItemAction, type FilePreviewPanel } from '../types'
+import { type Viewer, viewerOf } from '../viewer'
 import { DocumentText } from './DocumentText'
 import { FileIcon } from './FileIcon'
 import { ItemActionButton, useItemActions } from './ItemActions'
 import { LazyPdfViewer } from './LazyPdfViewer'
 import { PdfLoading } from './PdfLoading'
 import { Markdown } from './Markdown'
-import { LazyPdfThumbnails } from './LazyPdfThumbnails'
 import type { PdfPages } from './PdfViewer'
-import { NoOutline, NoPages, PreviewOutline, SidebarSkeleton } from './PreviewPanels'
+import { ImageViewer } from './ImageViewer'
+import { NoOutline, PageThumbnails, PreviewOutline, SidebarSkeleton } from './PreviewPanels'
+import { PagesLoading, PreviewEmpty, PreviewError } from './PreviewStates'
 import { PRESSED } from '../preview-ui'
 import { PreviewShell } from './PreviewShell'
 
@@ -84,6 +86,7 @@ import { PreviewShell } from './PreviewShell'
 /** What to show: a file, optionally a page in it and words to highlight (a search hit). */
 export type PreviewTarget = { itemId: string; page?: number; terms?: readonly string[] }
 
+/** A text file the pipeline has not read: its own text, as one sheet. */
 function TextPreview({ item, markdown }: { item: ItemOut; markdown: boolean }) {
   const query = useQuery({
     ...filesContentOptions({
@@ -92,18 +95,30 @@ function TextPreview({ item, markdown }: { item: ItemOut; markdown: boolean }) {
       parseAs: 'text',
     }),
     staleTime: Infinity,
+    // Failing shows at once, with its own "Try again".
+    retry: false,
   })
+  if (query.isPending) return <PagesLoading />
+  if (query.isError) {
+    return (
+      <PreviewError
+        onRetry={() => void query.refetch()}
+        download={contentUrl(item.id, 'attachment')}
+      />
+    )
+  }
+  const text = String(query.data)
+  if (text.trim() === '') return <PreviewEmpty />
+  // One sheet, like a page of any other file.
   return (
-    <div className="min-h-0 flex-1 overflow-auto bg-background px-8 py-6">
-      <AsyncBoundary query={query}>
-        {(text) =>
-          markdown ? (
-            <Markdown className="mx-auto max-w-3xl">{String(text)}</Markdown>
-          ) : (
-            <pre className="text-sm whitespace-pre-wrap break-words">{String(text)}</pre>
-          )
-        }
-      </AsyncBoundary>
+    <div className="min-h-0 flex-1 overflow-auto px-6 py-6">
+      <div className="mx-auto max-w-3xl rounded-xl bg-background p-8 shadow-sm ring-1 ring-border">
+        {markdown ? (
+          <Markdown>{text}</Markdown>
+        ) : (
+          <pre className="font-sans text-sm whitespace-pre-wrap break-words">{text}</pre>
+        )}
+      </div>
     </div>
   )
 }
@@ -143,11 +158,16 @@ function NoPreview({ item, programId }: { item: ItemOut; programId?: string }) {
 
 type View = 'original' | 'text'
 
-/** The file itself: what it is decides how it is shown (`previewKind`). */
+/**
+ * The file itself, drawn as its viewer says (`viewerOf`, M07 §6.1): the dialog decides the viewer
+ * once, from the file, the view and whether the original failed, and the header, sidebar and this
+ * body all follow that one answer.
+ */
 function PreviewBody({
   item,
   programId,
-  view,
+  viewer,
+  attempt,
   target,
   terms,
   onNavigate,
@@ -159,103 +179,90 @@ function PreviewBody({
 }: {
   item: ItemOut
   programId?: string
-  view: View
+  viewer: Viewer
+  /** Which attempt at reading the original this is; a new one reads it again. */
+  attempt: number
   target: PageTarget
   terms: readonly string[]
   onNavigate: (page: number) => void
   onPageChange: (page: number) => void
   tools?: ReactNode
   onPages?: (pages: PdfPages | null) => void
-  /** The original could not be read (the sidebar and the find field stop waiting for it). */
-  onFail?: () => void
-  /** It is being read again. */
-  onRetry?: () => void
+  /** The original could not be shown. */
+  onFail: () => void
+  /** Read it again. */
+  onRetry: () => void
 }) {
   const kind = previewKind(item)
-  // Which attempt at reading the original failed; "Try again" starts the next.
-  const [attempt, setAttempt] = useState(0)
-  const [failed, setFailed] = useState(-1)
-  const fail = () => {
-    setFailed(attempt)
-    onFail?.()
-  }
-  const retry = () => {
-    setAttempt(attempt + 1)
-    onRetry?.()
-  }
-  const original = (kind === 'pdf' && view === 'original') || kind === 'image'
-  if (original && failed === attempt && item.source_kind !== null && !item.stored) {
-    // Read from its source, which can't be reached: what was read from it last time, if anything.
+  const download = contentUrl(item.id, 'attachment')
+  const notice =
+    viewer.notice === 'unreachable' ? (
+      // Read from its source, which can't be reached: what was read from it last time, if any.
+      <Alert className="m-4 mb-0 w-auto">
+        <CloudOff aria-hidden />
+        <AlertTitle>{m.files_preview_unreachable({ source: item.source_name ?? '' })}</AlertTitle>
+        {viewer.body === 'pages' ? (
+          <AlertDescription>{m.files_preview_unreachable_description()}</AlertDescription>
+        ) : null}
+        <AlertAction>
+          <Button size="sm" variant="outline" onClick={onRetry}>
+            <RotateCw aria-hidden />
+            {m.common_retry()}
+          </Button>
+        </AlertAction>
+      </Alert>
+    ) : null
+  if (viewer.body === 'pages') {
     return (
       <>
-        <Alert className="m-4 mb-0 w-auto">
-          <CloudOff aria-hidden />
-          <AlertTitle>{m.files_preview_unreachable({ source: item.source_name ?? '' })}</AlertTitle>
-          {kind === 'pdf' ? (
-            <AlertDescription>{m.files_preview_unreachable_description()}</AlertDescription>
-          ) : null}
-          <AlertAction>
-            <Button size="sm" variant="outline" onClick={retry}>
-              <RotateCw aria-hidden />
-              {m.common_retry()}
-            </Button>
-          </AlertAction>
-        </Alert>
-        {kind === 'pdf' ? (
-          <DocumentText
-            itemId={item.id}
-            target={target}
-            terms={terms}
-            onNavigate={onNavigate}
-            onPageChange={onPageChange}
-          />
-        ) : null}
+        {notice}
+        <DocumentText
+          itemId={item.id}
+          target={target}
+          terms={terms}
+          onNavigate={onNavigate}
+          onPageChange={onPageChange}
+          // Shown in place of an original that can't be read, it has no view to switch to.
+          tools={notice ? undefined : tools}
+          unit={viewer.unit}
+          plain={viewer.plain}
+          download={download}
+        />
       </>
     )
   }
-  if ((kind === 'pdf' && view === 'text') || kind === 'document') {
-    return (
-      <DocumentText
-        itemId={item.id}
-        target={target}
-        terms={terms}
-        onNavigate={onNavigate}
-        onPageChange={onPageChange}
-        tools={tools}
-      />
-    )
-  }
-  if (kind === 'pdf') {
+  if (notice) return notice
+  if (viewer.body === 'pdf') {
     return (
       <Suspense fallback={<PdfLoading />}>
         <LazyPdfViewer
           key={attempt}
           url={contentUrl(item.id)}
-          onFail={fail}
-          onRetry={retry}
+          onFail={onFail}
+          onRetry={onRetry}
           target={target}
           terms={terms}
           onPageChange={onPageChange}
           tools={tools}
           onPages={onPages}
+          download={download}
         />
       </Suspense>
     )
   }
-  if (kind === 'image') {
+  if (viewer.body === 'image') {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
-        <img
-          key={attempt}
-          src={contentUrl(item.id)}
-          alt={item.display_name}
-          onError={fail}
-          className="max-h-full max-w-full"
-        />
-      </div>
+      <ImageViewer
+        key={attempt}
+        src={contentUrl(item.id)}
+        alt={item.display_name}
+        onFail={onFail}
+        onRetry={onRetry}
+        download={download}
+      />
     )
   }
-  if (kind === 'text' || kind === 'markdown') {
+  if (viewer.body === 'raw') {
     return <TextPreview item={item} markdown={kind === 'markdown'} />
   }
   return <NoPreview item={item} programId={programId} />
@@ -278,6 +285,7 @@ function FindField({
   index,
   onStep,
   onAsk,
+  askIcon: AskIcon,
 }: {
   value: string
   onChange: (value: string) => void
@@ -290,6 +298,8 @@ function FindField({
   onStep: (direction: 1 | -1) => void
   /** Asking Sem, when Sem can be asked about this file. */
   onAsk: (() => void) | null
+  /** Sem's icon, as on its button in the header. */
+  askIcon: LucideIcon | null
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
@@ -409,7 +419,7 @@ function FindField({
         <ComboboxList>
           {(option: string) => (
             <ComboboxItem key={option} value={option}>
-              <Sparkles aria-hidden className="text-primary" />
+              {AskIcon ? <AskIcon aria-hidden /> : null}
               <span className="min-w-0 flex-1 truncate">
                 {m.files_preview_ask({ question: value.trim() })}
               </span>
@@ -448,8 +458,10 @@ export function PreviewDialog({
   // The sidebar: the pages as thumbnails (a PDF shown as itself) or the contents.
   const [sidebarOpen, setSidebarOpen] = useUiPref('files.preview_contents', true)
   const [pdfPages, setPdfPages] = useState<PdfPages | null>(null)
-  // The original could not be read: there are no pages to wait for.
-  const [pdfFailed, setPdfFailed] = useState(false)
+  // The original (a PDF shown as itself, a picture) could not be shown, at which attempt at
+  // reading it; "Try again" starts the next. The viewer follows (`viewerOf`).
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   // The panel on the right (`files.previewPanels`).
   const [panelId, setPanelId] = useUiPref<string | null>('files.preview_panel', null)
 
@@ -478,34 +490,35 @@ export function PreviewDialog({
       setQuestion(null)
       setCited(null)
       setOpenedHere(false)
-      setPdfFailed(false)
+      setFailed(false)
     }
   }
   const query = useDebounced(search, 300).trim()
 
   const kind = data ? previewKind(data) : 'none'
   const actions = useItemActions(data)
-  const readable = data?.doc_status === 'ready' && (kind === 'pdf' || kind === 'document')
+  // What this file offers (M07 §6.1): the sidebar, the find field and the page bar follow it.
+  const viewer = data ? viewerOf(data, view, { failed }) : null
   const outline = useQuery({
     ...filesDocumentOutlineOptions({ path: { item_id: data?.id ?? '' } }),
-    enabled: readable,
+    enabled: viewer?.sidebar === 'outline',
     staleTime: Infinity,
   })
-  const entries = readable ? (outline.data?.entries ?? []) : []
-  const searchable = readable && Boolean(programId)
+  const entries = viewer?.sidebar === 'outline' ? (outline.data?.entries ?? []) : []
+  // A PDF the pipeline has read can also be shown as that text.
+  const switchable = kind === 'pdf' && data?.doc_status === 'ready' && Boolean(programId)
   // Finding goes through the text the view shows: what pdf.js reads from a PDF shown as itself,
   // or the text the pipeline read (M07 §6.1). It counts every place the words occur, like ⌘F
   // in a browser; finding related passages is Sem's.
-  // A PDF read from a source that can't be reached shows the text read from it instead.
-  const fellBack = Boolean(pdfFailed && data && data.source_kind !== null && !data.stored)
-  const pdfView = kind === 'pdf' && view === 'original' && !pdfFailed
-  const findable = pdfView || (readable && (kind === 'document' || view === 'text' || fellBack))
+  const pdfView = viewer?.find === 'pdf'
+  const findable = Boolean(viewer?.find)
   const findTerms = findable ? searchTerms(query) : []
   const pdfFound = usePdfOccurrences(pdfView ? (pdfPages?.doc ?? null) : null, findTerms)
   const textFound = useTextOccurrences(
-    findable && !pdfView ? data?.id : undefined,
+    viewer?.find === 'pages' ? data?.id : undefined,
     data?.page_count ?? 0,
     findTerms,
+    viewer?.plain,
   )
   const hits = findTerms.length > 0 ? (pdfView ? pdfFound : textFound) : null
   const marks = new Set((hits ?? []).map((hit) => hit.page))
@@ -555,29 +568,28 @@ export function PreviewDialog({
     }
   }, [shownPanel])
 
-  const viewSwitch =
-    searchable && kind === 'pdf' ? (
-      <ToggleGroup
-        aria-label={m.files_preview_view()}
-        value={[view]}
-        onValueChange={(next: string[]) => {
-          const picked = next[0]
-          if (picked === 'original' || picked === 'text') {
-            setView(picked)
-            setPdfFailed(false)
-            go(page)
-          }
-        }}
-        className={SEGMENTED}
-      >
-        <ToggleGroupItem value="original" className={SEGMENT}>
-          {m.files_preview_view_original()}
-        </ToggleGroupItem>
-        <ToggleGroupItem value="text" className={SEGMENT}>
-          {m.files_preview_view_text()}
-        </ToggleGroupItem>
-      </ToggleGroup>
-    ) : null
+  const viewSwitch = switchable ? (
+    <ToggleGroup
+      aria-label={m.files_preview_view()}
+      value={[view]}
+      onValueChange={(next: string[]) => {
+        const picked = next[0]
+        if (picked === 'original' || picked === 'text') {
+          setView(picked)
+          setFailed(false)
+          go(page)
+        }
+      }}
+      className={SEGMENTED}
+    >
+      <ToggleGroupItem value="original" className={SEGMENT}>
+        {m.files_preview_view_original()}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="text" className={SEGMENT}>
+        {m.files_preview_view_text()}
+      </ToggleGroupItem>
+    </ToggleGroup>
+  ) : null
 
   return (
     <PreviewShell
@@ -610,6 +622,7 @@ export function PreviewDialog({
             index={hitIndex}
             onStep={step}
             onAsk={ask}
+            askIcon={sem?.icon ?? null}
           />
         ) : null
       }
@@ -645,15 +658,9 @@ export function PreviewDialog({
       // Whether there is a sidebar is known from the file itself, not from what is read later,
       // so the header and the page stay where they are while the file loads.
       sidebar={
-        pdfView ? (
-          pdfPages ? (
-            <Suspense fallback={<SidebarSkeleton pages />}>
-              <LazyPdfThumbnails pages={pdfPages} page={page} marks={marks} onGo={go} />
-            </Suspense>
-          ) : (
-            <SidebarSkeleton pages />
-          )
-        ) : findable ? (
+        viewer?.sidebar === 'thumbnails' ? (
+          <PageThumbnails pages={pdfPages} page={page} marks={marks} onGo={go} />
+        ) : viewer?.sidebar === 'outline' ? (
           outline.isPending ? (
             <SidebarSkeleton pages={false} />
           ) : entries.length > 0 ? (
@@ -661,8 +668,6 @@ export function PreviewDialog({
           ) : (
             <NoOutline />
           )
-        ) : kind === 'pdf' && view === 'original' ? (
-          <NoPages />
         ) : null
       }
       sidebarOpen={sidebarOpen}
@@ -702,15 +707,19 @@ export function PreviewDialog({
               key={`${loaded.id}:${view}`}
               item={loaded}
               programId={programId}
-              view={view}
               target={nav}
               terms={terms}
               onNavigate={go}
               onPageChange={setPage}
               tools={viewSwitch}
               onPages={setPdfPages}
-              onFail={() => setPdfFailed(true)}
-              onRetry={() => setPdfFailed(false)}
+              viewer={viewerOf(loaded, view, { failed })}
+              attempt={attempt}
+              onFail={() => setFailed(true)}
+              onRetry={() => {
+                setFailed(false)
+                setAttempt(attempt + 1)
+              }}
             />
           )}
         </AsyncBoundary>

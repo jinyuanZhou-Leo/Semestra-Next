@@ -4,20 +4,20 @@ import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual'
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Document, Page, pdfjs } from 'react-pdf'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { CircleAlert, RotateCw } from 'lucide-react'
+import { CircleAlert } from 'lucide-react'
 import { useExternalLink } from '@/components/ExternalLink'
 import { useHotkey } from '@/app/hotkeys'
 import { useDebounced } from '@/hooks/use-debounced'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Alert, AlertAction, AlertTitle } from '@/ui/alert'
-import { Button } from '@/ui/button'
+import { Alert, AlertTitle } from '@/ui/alert'
 import { Progress } from '@/ui/progress'
 import { revealRange, showRanges, textRanges } from '../highlight'
 import type { PageTarget } from '../page-target'
 import { PREVIEW_SCROLL, usePreviewFocus } from '../preview-focus'
 import { clampZoom, PageControls, zoomStep } from './PageControls'
 import { PdfLoading } from './PdfLoading'
+import { PreviewError } from './PreviewStates'
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -111,9 +111,8 @@ function spotAt(layout: Layout, element: HTMLElement, x: number, y: number): Spo
  * Zooming changes the layout at once. Ctrl/⌘ + the wheel and a trackpad pinch keep the point under
  * the pointer where it is while the zoom goes on; once it stops, pages no wider than the view glide
  * back to the middle and wider ones stay where they are (as in Preview). The buttons and Ctrl/⌘ +
- * plus/minus keep the line at the top of the view, and the pages stay centred (or start at the
- * left edge once wider than the view). A new width (a panel opening beside the file) keeps the reader on
- * the same spot of the same page. A page is not redrawn at every step: it shows its last drawing
+ * plus/minus keep what is at the top left of the view there. A new width (a panel opening beside
+ * the file) keeps the reader on the same spot of the same page. A page is not redrawn at every step: it shows its last drawing
  * scaled to the new size until a sharp one, drawn once the size has settled, takes its place
  * (`PdfPage`). The page bar floats at the bottom; `target` scrolls to a page, `onPageChange`
  * reports the page being read.
@@ -127,6 +126,7 @@ export function PdfViewer({
   onRetry,
   onPages,
   tools,
+  download,
 }: {
   url: string
   target?: PageTarget
@@ -140,7 +140,11 @@ export function PdfViewer({
   onPages?: (pages: PdfPages | null) => void
   /** More controls at the end of the page bar. */
   tools?: ReactNode
+  /** Where the file downloads from, offered when it can't be shown. */
+  download?: string
 }) {
+  // The file was read but is not a PDF pdf.js can open: trying again would fail the same way.
+  const [broken, setBroken] = useState(false)
   // Each page's height / width.
   const [shapes, setShapes] = useState<readonly number[]>([])
   const pageCount = shapes.length
@@ -368,7 +372,7 @@ export function PdfViewer({
         {...{ [PREVIEW_SCROLL]: '' }}
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- see above
         tabIndex={0}
-        className="flex min-h-0 flex-1 flex-col overflow-auto outline-none"
+        className="relative flex min-h-0 flex-1 flex-col overflow-auto outline-none"
         onClick={(event) => {
           if (event.defaultPrevented || event.button !== 0) return
           const clicked = (event.target as Element).closest('a[href]')
@@ -383,7 +387,10 @@ export function PdfViewer({
       >
         <Document
           file={url}
-          onLoadError={onFail}
+          onLoadError={(error) => {
+            setBroken(error?.name === 'InvalidPDFException')
+            onFail?.()
+          }}
           onLoadProgress={({ loaded, total }) => {
             if (total > 0) setProgress(Math.min(loaded / total, 1))
           }}
@@ -427,18 +434,10 @@ export function PdfViewer({
             </PdfLoading>
           }
           error={
-            <Alert variant="destructive" className="m-4 w-auto">
-              <CircleAlert aria-hidden />
-              <AlertTitle>{m.files_preview_failed()}</AlertTitle>
-              {onRetry ? (
-                <AlertAction>
-                  <Button size="sm" variant="outline" onClick={onRetry}>
-                    <RotateCw aria-hidden />
-                    {m.common_retry()}
-                  </Button>
-                </AlertAction>
-              ) : null}
-            </Alert>
+            // Over the whole view (react-pdf wraps it in a box of its own), like other files'.
+            <div className="absolute inset-0 flex flex-col">
+              <PreviewError broken={broken} onRetry={onRetry} download={download} />
+            </div>
           }
         >
           {pageCount === 0 ? (

@@ -80,6 +80,7 @@ export function fileKindName(file: { name: string; mime_type?: string | null }):
   if (mime.startsWith('audio/')) return m.files_kind_audio()
   if (/zip|compressed|x-tar|gzip/.test(mime) || ['zip', 'gz', 'tar', '7z', 'rar'].includes(ext))
     return m.files_kind_archive()
+  if (mime === 'text/markdown' || ext === 'md' || ext === 'markdown') return m.files_kind_markdown()
   if (mime === 'text/plain' || ext === 'txt') return m.files_kind_text()
   if (mime === 'text/html' || ext === 'html' || ext === 'htm') return m.files_kind_web()
   return ext ? m.files_kind_other({ ext: ext.toUpperCase() }) : null
