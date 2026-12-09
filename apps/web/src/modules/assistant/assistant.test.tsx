@@ -2153,3 +2153,43 @@ test('earlier items are reused while the last answer streams', () => {
   expect(after[3]).not.toBe(before[3])
   expect(after[3]).toMatchObject({ answer: 'Sure' })
 })
+
+test('approving everything keeps a row left out of a group card', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'Add my readings' }]),
+    msg('a1', 'assistant', [
+      { type: 'tool_call', id: 'pr1', name: 'tasks__item__create', args: {} },
+      { type: 'tool_call', id: 'pr2', name: 'tasks__item__create', args: {} },
+      { type: 'tool_call', id: 'pr3', name: 'tasks__list__create', args: {} },
+    ]),
+  ]
+  srv.detail.proposals = [
+    taskProposal('pr1', 'Read ch. 1'),
+    taskProposal('pr2', 'Read ch. 2'),
+    proposal({
+      id: 'pr3',
+      call_id: 'pr3',
+      capability: 'tasks.list.create',
+      args: { program_id: 'p1', name: 'Readings' },
+      preview: { target: 'Readings', changes: [] },
+    }),
+  ]
+  srv.reply = () => sse([])
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  const card = await screen.findByLabelText('Add a task · 2 items')
+  await userEvent.click(
+    within(card).getAllByRole('button', { name: 'Leave this one out' })[1] as HTMLElement,
+  )
+  await userEvent.click(within(card).getByRole('button', { name: 'Approve all (2)' }))
+  await waitFor(() =>
+    expect(srv.sent[0]).toMatchObject({
+      body: {
+        decisions: [
+          { proposal_id: 'pr1', decision: 'approve' },
+          { proposal_id: 'pr2', decision: 'reject' },
+          { proposal_id: 'pr3', decision: 'approve' },
+        ],
+      },
+    }),
+  )
+})

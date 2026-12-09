@@ -405,7 +405,8 @@ function ConfirmPanel({
   /** Changes waiting besides these, which "approve all" also approves. */
   others: number
   onDecide: (decisions: Decision[]) => void
-  onDecideAll: () => void
+  /** Approves the other changes along with this card's decisions, rows left out included. */
+  onDecideAll: (decisions: Decision[]) => void
 }) {
   const [editing, setEditing] = useState<string | null>(null)
   const [remember, setRemember] = useState(false)
@@ -423,16 +424,15 @@ function ConfirmPanel({
   const edited = proposals.find((p) => p.id === editing)
   const rejectAll = (reason?: string) =>
     onDecide(proposals.map((p) => ({ proposalId: p.id, decision: 'reject', reason })))
-  const approve = () =>
-    onDecide(
-      proposals.map((p): Decision => {
-        if (choices.left.has(p.id)) return { proposalId: p.id, decision: 'reject' }
-        const args = choices.edits[p.id]
-        return args
-          ? { proposalId: p.id, decision: 'edit', args, remember, keep }
-          : { proposalId: p.id, decision: 'approve', remember, keep }
-      }),
-    )
+  const decisions = () =>
+    proposals.map((p): Decision => {
+      if (choices.left.has(p.id)) return { proposalId: p.id, decision: 'reject' }
+      const args = choices.edits[p.id]
+      return args
+        ? { proposalId: p.id, decision: 'edit', args, remember, keep }
+        : { proposalId: p.id, decision: 'approve', remember, keep }
+    })
+  const approve = () => onDecide(decisions())
   const toggle = (id: string) =>
     setChoices((current) => {
       const left = new Set(current.left)
@@ -529,8 +529,13 @@ function ConfirmPanel({
             )}
             <div className="flex items-center gap-2">
               {others > 0 ? (
-                <Button variant="ghost" size="sm" disabled={disabled} onClick={onDecideAll}>
-                  {m.assistant_proposal_approve_all({ count: others + proposals.length })}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => onDecideAll(decisions())}
+                >
+                  {m.assistant_proposal_approve_all({ count: others + kept })}
                 </Button>
               ) : null}
               <Button variant="outline" size="sm" disabled={disabled} onClick={() => rejectAll()}>
@@ -635,9 +640,15 @@ export function PendingDock({
             pager={pager}
             others={changes.length - current.length}
             onDecide={onDecide}
-            onDecideAll={() =>
-              onDecide(changes.map((p) => ({ proposalId: p.id, decision: 'approve' as const })))
-            }
+            onDecideAll={(mine) => {
+              const own = new Set(current.map((p) => p.id))
+              onDecide([
+                ...mine,
+                ...changes
+                  .filter((p) => !own.has(p.id))
+                  .map((p) => ({ proposalId: p.id, decision: 'approve' as const })),
+              ])
+            }}
           />
         )}
       </Swap>
