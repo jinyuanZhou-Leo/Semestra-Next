@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { calendarLocale } from '@/lib/calendar'
 import { dayDate, isoDay } from '@/lib/day'
 import { formatDate } from '@/lib/format'
+import { PICKER_TRIGGER } from '@/lib/picker-trigger'
 import { cn } from '@/lib/utils'
 import { Button } from '@/ui/button'
 import { Calendar } from '@/ui/calendar'
@@ -59,7 +60,8 @@ export function DateField({
             aria-invalid={invalid || undefined}
             data-empty={!picked}
             className={cn(
-              'w-full min-w-0 justify-start border-transparent bg-input/50 text-left font-normal hover:bg-input/70 aria-expanded:bg-input/70 data-[empty=true]:text-muted-foreground dark:bg-input/50 dark:hover:bg-input/70',
+              PICKER_TRIGGER,
+              'w-full min-w-0 justify-start text-left font-normal data-[empty=true]:text-muted-foreground',
               className,
             )}
             {...aria}
