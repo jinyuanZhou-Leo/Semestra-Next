@@ -1053,6 +1053,7 @@ test('a model picked in the input answers this conversation', async () => {
         items: [
           { id: 'm', display_name: 'Sonnet' },
           { id: 'h', display_name: 'Haiku' },
+          { id: 'e', display_name: 'Embedder', kind: 'embedding' },
         ],
         manual_entry: false,
       })
@@ -1071,7 +1072,10 @@ test('a model picked in the input answers this conversation', async () => {
   await userEvent.hover(picker)
   // The default is what the AI settings choose.
   await userEvent.click(await screen.findByRole('combobox', { name: 'Model: Sonnet' }))
-  await userEvent.click(await screen.findByRole('option', { name: 'Haiku' }))
+  const haiku = await screen.findByRole('option', { name: 'Haiku' })
+  // Only models that answer: an embedding model is not offered.
+  expect(screen.queryByRole('option', { name: 'Embedder' })).not.toBeInTheDocument()
+  await userEvent.click(haiku)
   await waitFor(() => expect(patched).toEqual([{ model: { provider_id: 'pv1', model: 'h' } }]))
   expect(await screen.findByRole('combobox', { name: 'Model: Haiku' })).toBeInTheDocument()
 

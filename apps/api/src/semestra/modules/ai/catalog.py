@@ -13,6 +13,7 @@ from genai_prices import Usage, calc_price
 from genai_prices.data_snapshot import get_snapshot
 from genai_prices.types import PriceCalculation
 
+from semestra.modules.ai.adapters.base import ModelKind
 from semestra.modules.ai.llm import ProviderCapability, Purpose
 
 ProviderKind = Literal[
@@ -152,6 +153,46 @@ def _known_window(model: str, kind: str | None, base_url: str | None) -> int | N
         if info.context_window:
             return info.context_window
     return None
+
+
+def model_kind(
+    model: str, kind: str | None = None, base_url: str | None = None
+) -> ModelKind | None:
+    """What a model produces when its provider does not say, from genai-prices' prices: a price
+    for text output means it answers; input alone means embeddings; neither means speech, images
+    or moderation. Models this catalog lists as embedding models count too. None when unknown."""
+    snapshot = get_snapshot()
+    lookups: list[tuple[str | None, str | None]] = []
+    if base_url:
+        lookups.append((None, base_url))
+    if kind and (provider_id := _PRICE_PROVIDERS.get(kind)):
+        lookups.append((provider_id, None))
+    for provider_id, url in lookups:
+        try:
+            _, info = snapshot.find_provider_model(model, None, provider_id, url)
+        except LookupError:
+            continue
+        prices = info.prices
+        # Several prices over time: the latest says what the model is.
+        price = prices[-1].prices if isinstance(prices, list) else prices
+        if price.output_mtok is not None:
+            return "text"
+        if price.input_mtok is not None and not _other_prices(price):
+            return "embedding"
+        return "other"
+    table: dict[str, Any] = _load("defaults.toml").get("embedding_profiles", {})
+    if _longest_prefix(table, model.lower().rpartition("/")[2].partition(":")[0]) is not None:
+        return "embedding"
+    return None
+
+
+def _other_prices(price: Any) -> bool:
+    """Prices for anything but text input (characters for speech, audio hours)."""
+    return any(
+        value is not None
+        for name, value in vars(price).items()
+        if name not in ("input_mtok", "cache_read_mtok", "cache_write_mtok")
+    )
 
 
 # genai-prices provider ids for the first-party kinds; other kinds are matched by their base URL.
