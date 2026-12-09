@@ -30,7 +30,7 @@ import {
   RotateCcw,
   Zap,
 } from 'lucide-react'
-import { Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { Suspense, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { USAGE_LIMIT_CODE, UsageLimitNotice } from '@/components/AiRequired'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
@@ -74,12 +74,11 @@ import {
   MessageScrollerViewport,
   useMessageScroller,
 } from '@/ui/message-scroller'
-import { Label } from '@/ui/label'
 import { Separator } from '@/ui/separator'
 import { Skeleton } from '@/ui/skeleton'
 import { Spinner } from '@/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { Switch } from '@/ui/switch'
+import { Toggle } from '@/ui/toggle'
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/ui/trace'
 import { conversationDrafts, newConversationKey } from '../drafts'
 import { type MessageReference, type PromptValue, promptDoc, readPrompt, segments } from '../prompt'
@@ -525,7 +524,6 @@ export function Conversation({
   contentClassName?: string
 }) {
   const queryClient = useQueryClient()
-  const temporaryId = useId()
   const ai = useAiStatus('chat')
   // What was prepared here before (another page, a closed panel, the other view): drafts belong
   // to the conversation, not to this component. A new one is the Program's it opened in.
@@ -754,6 +752,8 @@ export function Conversation({
     detail && chat.compacting
       ? compactingItems(detail, items, chat.compactingUntil)
       : new Set<string>()
+  // Before the first message the input waits in the middle, with the suggestions under it.
+  const fresh = !chat.loading && items.length === 0
   const lastCompacted = items.findLast((item) => compacted.has(item.id))?.id
 
   return (
@@ -767,15 +767,45 @@ export function Conversation({
       {dropzone.isDragActive ? (
         <FileDropOverlay label={m.assistant_drop_files()} className="inset-2 z-30 rounded-2xl" />
       ) : null}
+      {sessionId ? null : (
+        // Top right, like the incognito switch of other assistants; only before the first message.
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Toggle
+                size="sm"
+                aria-label={m.assistant_temporary_chat()}
+                pressed={temporary}
+                onPressedChange={(pressed) => {
+                  setTemporaryChoice(pressed)
+                  conversationDrafts.update(newKey, { temporary: pressed })
+                }}
+                className="absolute top-2 right-3 z-20 px-2"
+              />
+            }
+          >
+            <MessageCircleDashed aria-hidden />
+          </TooltipTrigger>
+          <TooltipContent>
+            {temporary ? m.assistant_temporary_chat_off() : m.assistant_temporary_chat_on()}
+          </TooltipContent>
+        </Tooltip>
+      )}
       <MessageScrollerProvider autoScroll defaultScrollPosition="end">
         <ScrollToEndOnSend sent={sent} />
         <MessageScroller className="min-h-0 flex-1">
           <MessageScrollerViewport aria-label={m.assistant_messages_label()}>
             <MessageScrollerContent className={cn('gap-6 px-4 py-4', contentClassName)}>
+              {sessionId && temporary && !chat.loading ? (
+                <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+                  <MessageCircleDashed aria-hidden className="size-3.5" />
+                  {m.assistant_temporary_chat()} · {m.assistant_temporary_chat_hint()}
+                </p>
+              ) : null}
               {chat.loading ? (
                 <ConversationSkeleton />
               ) : items.length === 0 ? (
-                // Above the input, where the eye already is.
+                // Right above the input, which sits in the middle until the first message.
                 <Empty className="mt-auto flex-none border-0 pb-2">
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
@@ -889,7 +919,9 @@ export function Conversation({
           <MessageScrollerButton />
         </MessageScroller>
       </MessageScrollerProvider>
-      <div className={cn('w-full shrink-0 space-y-2 px-3 pb-3', contentClassName)}>
+      <div
+        className={cn('w-full shrink-0 space-y-2 px-3 pb-3', fresh && 'flex-1', contentClassName)}
+      >
         {limited ? (
           // Raised there, the next message goes through: the refusal is not kept.
           <UsageLimitNotice onFix={chat.clearError} />
@@ -902,59 +934,6 @@ export function Conversation({
               </Button>
             </AlertAction>
           </Alert>
-        ) : null}
-        {limited ? null : !chat.loading && items.length === 0 && starters ? (
-          <PromptStarters
-            starters={starters}
-            disabled={chat.generating || !canSend}
-            onPick={(prompt) => {
-              // The input still holds only what it started with (the file): the starting point
-              // asks about it already, so the input empties rather than repeating it.
-              const written = composer.current?.read()
-              if (initialDoc && written && samePrompt(written, readPrompt(initialDoc))) {
-                composer.current?.clear()
-              }
-              setSent((n) => n + 1)
-              void chat.send({ ...prompt, scope: newScope, temporary, model })
-            }}
-          />
-        ) : !chat.loading && items.length === 0 && scope ? (
-          <SuggestionChips
-            scope={scope}
-            courses={courses}
-            disabled={chat.generating || !canSend}
-            onPick={(prompt) => {
-              setSent((n) => n + 1)
-              void chat.send({ ...prompt, scope: newScope, temporary, model })
-            }}
-          />
-        ) : null}
-        {!sessionId || temporary ? (
-          <div className="flex items-center justify-end">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Label
-                    htmlFor={temporaryId}
-                    className="shrink-0 gap-2 text-xs font-normal text-muted-foreground"
-                  />
-                }
-              >
-                {m.assistant_temporary_chat()}
-                <Switch
-                  id={temporaryId}
-                  size="sm"
-                  checked={temporary}
-                  disabled={sessionId !== null}
-                  onCheckedChange={(checked) => {
-                    setTemporaryChoice(checked)
-                    conversationDrafts.update(newKey, { temporary: checked })
-                  }}
-                />
-              </TooltipTrigger>
-              <TooltipContent>{m.assistant_temporary_chat_hint()}</TooltipContent>
-            </Tooltip>
-          </div>
         ) : null}
         {/* The input and the waiting panel share one spot; the area eases to the new height. */}
         <SmoothHeight animateKey={waiting.length > 0 ? 'pending' : 'input'}>
@@ -997,6 +976,32 @@ export function Conversation({
             />
           </Reveal>
         </SmoothHeight>
+        {limited ? null : !chat.loading && items.length === 0 && starters ? (
+          <PromptStarters
+            starters={starters}
+            disabled={chat.generating || !canSend}
+            onPick={(prompt) => {
+              // The input still holds only what it started with (the file): the starting point
+              // asks about it already, so the input empties rather than repeating it.
+              const written = composer.current?.read()
+              if (initialDoc && written && samePrompt(written, readPrompt(initialDoc))) {
+                composer.current?.clear()
+              }
+              setSent((n) => n + 1)
+              void chat.send({ ...prompt, scope: newScope, temporary, model })
+            }}
+          />
+        ) : !chat.loading && items.length === 0 && scope ? (
+          <SuggestionChips
+            scope={scope}
+            courses={courses}
+            disabled={chat.generating || !canSend}
+            onPick={(prompt) => {
+              setSent((n) => n + 1)
+              void chat.send({ ...prompt, scope: newScope, temporary, model })
+            }}
+          />
+        ) : null}
       </div>
     </section>
   )

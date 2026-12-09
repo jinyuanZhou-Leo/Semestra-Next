@@ -3197,6 +3197,8 @@
   "assistant_memory_forgot": "Forgot: {content}",
   "assistant_memory_updated": "Updated memory: {content}",
   "assistant_temporary_chat": "Temporary chat",
+  "assistant_temporary_chat_on": "Turn on temporary chat",
+  "assistant_temporary_chat_off": "Turn off temporary chat",
   "assistant_temporary_chat_hint": "Not saved to memory and not read from it",
   "assistant_temporary_empty_title": "Temporary chat",
   "assistant_temporary_empty_description": "Sem won't read your memories or other conversations. Nothing from this conversation is saved to memory, and other conversations can't find it.",

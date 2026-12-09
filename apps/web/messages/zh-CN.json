@@ -3197,6 +3197,8 @@
   "assistant_memory_forgot": "已忘记：{content}",
   "assistant_memory_updated": "已更新记忆：{content}",
   "assistant_temporary_chat": "临时对话",
+  "assistant_temporary_chat_on": "开启临时对话",
+  "assistant_temporary_chat_off": "关闭临时对话",
   "assistant_temporary_chat_hint": "不读取也不写入记忆",
   "assistant_temporary_empty_title": "临时对话",
   "assistant_temporary_empty_description": "Sem 不会读取你的记忆和其他对话；这场对话不会写入记忆，其他对话也找不到它。",

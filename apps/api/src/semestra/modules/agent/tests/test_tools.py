@@ -282,7 +282,7 @@ async def test_the_card_keeps_the_program_it_was_proposed_in(agent: Agent, model
 
 
 async def test_an_edited_card_keeps_its_program(agent: Agent, model: FakeModel):
-    here, other = await _two_programs(agent)
+    here, _ = await _two_programs(agent)
     session = await agent.session({"program_id": here})
     model.then(call("tasks.item.create", {"title": "Read ch. 3"}))
     [proposal] = events_named(await agent.send(session["id"], "remind me"), "proposal")

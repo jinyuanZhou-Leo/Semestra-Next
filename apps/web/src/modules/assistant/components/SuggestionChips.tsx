@@ -1,6 +1,7 @@
 import type { AgentScope, Course, Suggestion } from '@semestra/api-client'
 import { agentSuggestionListOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
+import { MessageCircleQuestion } from 'lucide-react'
 import { courseLabel } from '@/modules/academics/color'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -113,7 +114,7 @@ export type PromptStarter = {
   references: MessageReference[]
 }
 
-/** One row of starting points above the input of a new conversation, scrolled sideways. */
+/** Starting points listed under the input of a new conversation, one question a row. */
 export function PromptStarters({
   starters,
   disabled,
@@ -124,19 +125,20 @@ export function PromptStarters({
   onPick: (prompt: { text: string; references: MessageReference[] }) => void
 }) {
   return (
-    <div className="flex scroll-fade-x scrollbar-none gap-2 overflow-x-auto overscroll-x-contain">
+    <ul className="flex flex-col divide-y divide-border/60 px-1">
       {starters.map((s) => (
-        <Button
-          key={s.key}
-          variant="outline"
-          size="sm"
-          className="shrink-0"
-          disabled={disabled}
-          onClick={() => onPick({ text: s.text, references: s.references })}
-        >
-          {s.label}
-        </Button>
+        <li key={s.key}>
+          <Button
+            variant="ghost"
+            className="h-auto w-full justify-start gap-2.5 px-2.5 py-2.5 text-left font-normal whitespace-normal text-muted-foreground hover:text-foreground"
+            disabled={disabled}
+            onClick={() => onPick({ text: s.text, references: s.references })}
+          >
+            <MessageCircleQuestion aria-hidden className="text-muted-foreground" />
+            {s.label}
+          </Button>
+        </li>
       ))}
-    </div>
+    </ul>
   )
 }

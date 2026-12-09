@@ -605,12 +605,12 @@ test('a question streams in as Markdown', async () => {
   expect(input.textContent).toBe('')
 })
 
-test('the temporary chat switch turns the empty state into its explanation', async () => {
+test('the temporary chat button turns the empty state into its explanation', async () => {
   renderConversation()
   await messageInput()
   expect(await screen.findByText('New conversation')).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('switch', { name: 'Temporary chat' }))
-  expect(screen.getByRole('switch', { name: 'Temporary chat' })).toBeChecked()
+  await userEvent.click(screen.getByRole('button', { name: 'Temporary chat' }))
+  expect(screen.getByRole('button', { name: 'Temporary chat' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByText(/won't read your memories/)).toBeInTheDocument()
   expect(screen.queryByText('New conversation')).not.toBeInTheDocument()
 })
@@ -1991,7 +1991,7 @@ test('a draft and its temporary choice survive a remount, and the panel takes th
       </SidebarProvider>
     </QueryClientProvider>,
   )
-  await userEvent.click(await screen.findByRole('switch', { name: 'Temporary chat' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Temporary chat' }))
   await userEvent.type(await messageInput(), 'half a thought')
   // The settings dialog (a new history entry) keeps the conversation and what is written.
   const input = await messageInput()
@@ -2001,7 +2001,7 @@ test('a draft and its temporary choice survive a remount, and the panel takes th
   await act(() => router.navigate({ href: '/p/p1/today' }))
   await act(() => router.navigate({ href: '/p/p1/assistant' }))
   expect(await messageInput()).toHaveTextContent('half a thought')
-  expect(screen.getByRole('switch', { name: 'Temporary chat' })).toBeChecked()
+  expect(screen.getByRole('button', { name: 'Temporary chat' })).toHaveAttribute('aria-pressed', 'true')
 
   const navigate = vi.fn<(to: string) => void>()
   manifest.assistant?.open({ navigate, programId: 'p1' } as never, undefined)

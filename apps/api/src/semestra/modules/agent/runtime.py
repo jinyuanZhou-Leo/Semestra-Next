@@ -72,9 +72,7 @@ def _chat_model(
 ) -> AbstractAsyncContextManager[ChatLike]:
     """The conversation's id goes on its usage rows: hit rate and cost per conversation.
     `choice` is the model picked for the conversation (`service.model_choice`)."""
-    return ai.agent_model(
-        ctx, "chat", source_module="agent", source_ref=session_id, choice=choice
-    )
+    return ai.agent_model(ctx, "chat", source_module="agent", source_ref=session_id, choice=choice)
 
 
 async def _chat_available(ctx: Ctx) -> bool:
