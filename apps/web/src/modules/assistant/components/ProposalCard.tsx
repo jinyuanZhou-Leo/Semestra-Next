@@ -98,18 +98,24 @@ export function editableFields(proposal: AgentProposalOut): Editable[] {
 
 export function EditForm({
   proposal,
+  initial,
+  submitLabel,
   onSubmit,
   onCancel,
   disabled,
 }: {
   proposal: AgentProposalOut
+  /** The values to start from, when not the call's own (an edit made before). */
+  initial?: Record<string, unknown>
+  /** What submitting does; approving the change by default. */
+  submitLabel?: string
   onSubmit: (args: Record<string, unknown>) => void
   onCancel: () => void
   disabled: boolean
 }) {
   const id = useId()
   const fields = editableFields(proposal)
-  const [values, setValues] = useState<Record<string, unknown>>(proposal.args)
+  const [values, setValues] = useState<Record<string, unknown>>(initial ?? proposal.args)
   const set = (key: string, value: unknown) =>
     setValues((current) => ({ ...current, [key]: value }))
   return (
@@ -201,7 +207,7 @@ export function EditForm({
           {m.common_cancel()}
         </Button>
         <Button type="submit" size="sm" disabled={disabled}>
-          {m.assistant_proposal_save_approve()}
+          {submitLabel ?? m.assistant_proposal_save_approve()}
         </Button>
       </div>
     </form>
@@ -265,18 +271,19 @@ function Parts({ parts }: { parts: readonly string[] }) {
   )
 }
 
+/** A framed list that scrolls within a fixed height: the viewport fills the frame and shrinks
+ * with it, as in the LMS sync panel. */
+export const FRAMED_LIST = cn(
+  'flex max-h-72 flex-col rounded-xl border [&>[data-slot=scroll-area-viewport]]:h-auto [&>[data-slot=scroll-area-viewport]]:min-h-0 [&>[data-slot=scroll-area-viewport]]:flex-1',
+  FRAMED_SCROLLBAR,
+)
+
 /** New records (sections, tasks): a row each, its name first (two lines at most), then what it
  * says; its own lists of records (a section's times) a line each. The list scrolls within a
  * fixed height. */
 function RecordRows({ records }: { records: readonly ShownRecord[] }) {
   return (
-    // The viewport fills the frame and shrinks with it, as in the LMS sync panel.
-    <ScrollArea
-      className={cn(
-        'flex max-h-72 flex-col rounded-xl border [&>[data-slot=scroll-area-viewport]]:h-auto [&>[data-slot=scroll-area-viewport]]:min-h-0 [&>[data-slot=scroll-area-viewport]]:flex-1',
-        FRAMED_SCROLLBAR,
-      )}
-    >
+    <ScrollArea className={FRAMED_LIST}>
       <ul className="divide-y">
         {records.map((record, i) => {
           const details = recordParts(record)
@@ -329,7 +336,9 @@ export function ChangeList({
   const rows = changes.filter((change) => !lists.includes(change))
   const arrows = rows.some((change) => 'before' in change)
   // A routine given full access may delete without asking: said as plainly as in its dialog.
-  const fullAccess = changes.some((c) => c.field === 'permission' && c.after === 'all')
+  // A routine being deleted gives nothing.
+  const fullAccess =
+    !destructive && changes.some((c) => c.field === 'permission' && c.after === 'all')
   return (
     <div className="space-y-3 text-sm">
       {rows.length > 0 ? (
@@ -378,7 +387,7 @@ export function ChangeList({
                       className={cn(
                         'line-clamp-3 font-medium wrap-anywhere',
                         arrows && before === null && 'col-span-3',
-                        ((change.field === 'permission' && change.after === 'all') ||
+                        ((fullAccess && change.field === 'permission' && change.after === 'all') ||
                           change.field === 'term_usage') &&
                           'text-destructive',
                       )}

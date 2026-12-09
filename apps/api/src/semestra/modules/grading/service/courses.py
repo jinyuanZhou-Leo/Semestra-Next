@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import delete
+from sqlalchemy import delete, func, select
 
 from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
@@ -77,6 +77,19 @@ def ensure_course_setup(
     row = ctx.db.get(models.GradingCourseResult, course_id)
     assert row is not None
     return row
+
+
+def course_usage(ctx: SyncCtx, course_ids: list[str]) -> dict[str, int]:
+    """What `delete_course_data` deletes that a person counts: the courses' assessments."""
+    count = ctx.db.scalar(
+        select(func.count())
+        .select_from(models.GradingAssessment)
+        .where(
+            models.GradingAssessment.user_id == ctx.user_id,
+            models.GradingAssessment.course_id.in_(course_ids),
+        )
+    )
+    return {"assessments": count or 0}
 
 
 def delete_course_data(ctx: SyncCtx, course_ids: Sequence[str]) -> None:

@@ -712,7 +712,7 @@ test('a write waits on a card: approving sends the decision and shows the result
   await waitFor(() => expect(card).not.toBeInTheDocument())
   const receipts = await screen.findByRole('region', { name: 'Changes' })
   expect(receipts).toHaveTextContent(
-    /^Update an assessment Lab 3 · APS105H1 Computer FundamentalsScore \(%\) 90Open$/,
+    /^Done: Lab 3 · APS105H1 Computer FundamentalsUpdate an assessment · Score \(%\) 90Open$/,
   )
   // And a step line in the folded thinking block, which opens to what changed and where.
   await userEvent.click(await screen.findByRole('button', { name: 'Thought process' }))
@@ -800,6 +800,71 @@ test('changes of the same kind wait on one card, approved together', async () =>
   )
 })
 
+test('in a group, one change can be edited and another left out before approving the rest', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'Add my readings' }]),
+    msg('a1', 'assistant', [
+      { type: 'tool_call', id: 'pr1', name: 'tasks__item__create', args: {} },
+      { type: 'tool_call', id: 'pr2', name: 'tasks__item__create', args: {} },
+    ]),
+  ]
+  srv.detail.proposals = [taskProposal('pr1', 'Read ch. 1'), taskProposal('pr2', 'Read ch. 2')]
+  srv.reply = () => sse([])
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  const card = await screen.findByLabelText('Add a task · 2 items')
+  await userEvent.click(
+    within(card).getAllByRole('button', { name: 'Edit this one' })[0] as HTMLElement,
+  )
+  const title = within(card).getByRole('textbox', { name: 'Title' })
+  await userEvent.clear(title)
+  await userEvent.type(title, 'Read ch. 1 again')
+  await userEvent.click(within(card).getByRole('button', { name: 'Save' }))
+  expect(within(card).getByText('Edited')).toBeInTheDocument()
+  await userEvent.click(
+    within(card).getAllByRole('button', { name: 'Leave this one out' })[1] as HTMLElement,
+  )
+  expect(within(card).getByText('Left out')).toBeInTheDocument()
+  await userEvent.click(within(card).getByRole('button', { name: 'Approve 1' }))
+  await waitFor(() =>
+    expect(srv.sent[0]).toMatchObject({
+      body: {
+        decisions: [
+          {
+            proposal_id: 'pr1',
+            decision: 'edit',
+            args: { program_id: 'p1', title: 'Read ch. 1 again' },
+          },
+          { proposal_id: 'pr2', decision: 'reject' },
+        ],
+      },
+    }),
+  )
+})
+
+test('a change that ran without a card and failed says so under the answer', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'Rename my reading' }]),
+    msg('a1', 'assistant', [
+      { type: 'tool_call', id: 'c1', name: 'tasks__item__update', args: {} },
+    ]),
+    msg('t1', 'tool', [
+      {
+        type: 'tool_result',
+        call_id: 'c1',
+        name: 'tasks__item__update',
+        is_error: true,
+        error_code: 'common.not_found',
+        changed: false,
+        write: true,
+      },
+    ]),
+    msg('a2', 'assistant', [{ type: 'text', text: 'I could not find it.' }]),
+  ]
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  const receipts = await screen.findByRole('region', { name: 'Changes' })
+  expect(receipts).toHaveTextContent(/^Didn't go through: Update a task/)
+})
+
 test('a declined change says so under the answer, without a link', async () => {
   srv.detail.messages = [
     msg('u1', 'user', [{ type: 'text', text: 'Add my reading' }]),
@@ -813,7 +878,9 @@ test('a declined change says so under the answer, without a link', async () => {
   ]
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   const receipts = await screen.findByRole('region', { name: 'Changes' })
-  expect(receipts).toHaveTextContent(/^Declined: Add a task Read ch\. 1You declined this change$/)
+  expect(receipts).toHaveTextContent(
+    /^You declined this change: Read ch\. 1Add a task · You declined this change$/,
+  )
   expect(within(receipts).queryByRole('button', { name: /Open/ })).not.toBeInTheDocument()
 })
 
@@ -1872,6 +1939,7 @@ test('what Sem remembered shows under the answer and can be undone', async () =>
     memory,
     display: null,
     changed: true,
+    write: false,
   })
   const previous = { name: 'm4', type: 'user' as const, description: 'Goes by Leo', body: '' }
   render(

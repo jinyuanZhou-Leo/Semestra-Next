@@ -6,6 +6,7 @@ import {
   MessageCircleQuestion,
   PencilLine,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useState } from 'react'
@@ -18,7 +19,6 @@ import { Item, ItemContent, ItemDescription, ItemTitle } from '@/ui/item'
 import { Kbd } from '@/ui/kbd'
 import { Label } from '@/ui/label'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
 import { cn } from '@/lib/utils'
 import { ScrollArea } from '@/ui/scroll-area'
 import { capabilityTitle } from '../labels'
@@ -29,6 +29,7 @@ import {
   type Conflict,
   ConflictList,
   EditForm,
+  FRAMED_LIST,
   ProposalChanges,
   editableFields,
   proposalChanges,
@@ -265,43 +266,129 @@ function QuestionPanel({
   )
 }
 
-/** Several changes of the same kind waiting together (three new to-dos): what each one is,
- * a row each, approved or rejected together. */
-function GroupRows({ proposals }: { proposals: readonly AgentProposalOut[] }) {
+type Choices = {
+  /** Changes of the group the user took out: rejected when the rest are approved. */
+  left: ReadonlySet<string>
+  /** Changes edited before approving, by id: their new arguments. */
+  edits: Readonly<Record<string, Record<string, unknown>>>
+}
+
+/** Several changes of the same kind waiting together (three new to-dos): a row each, which can
+ * be edited or left out before approving the rest together. */
+function GroupRows({
+  proposals,
+  choices,
+  disabled,
+  onEdit,
+  onToggle,
+}: {
+  proposals: readonly AgentProposalOut[]
+  choices: Choices
+  disabled: boolean
+  onEdit: (id: string) => void
+  onToggle: (id: string) => void
+}) {
   const cardTitles = useCardTitles()
-  const rows = proposals.flatMap((proposal) =>
-    summarize(
-      proposalChanges(proposal),
-      (proposal.preview as { target?: string } | null)?.target ?? '',
-      proposal.effect === 'destructive',
-      cardTitles,
-    ).map((summary) => ({ ...summary, key: `${proposal.id}:${summary.key}` })),
-  )
   return (
-    <ScrollArea
-      className={cn(
-        'flex max-h-72 flex-col rounded-xl border text-sm [&>[data-slot=scroll-area-viewport]]:h-auto [&>[data-slot=scroll-area-viewport]]:min-h-0 [&>[data-slot=scroll-area-viewport]]:flex-1',
-        FRAMED_SCROLLBAR,
-      )}
-    >
+    <ScrollArea className={cn(FRAMED_LIST, 'text-sm')}>
       <ul className="divide-y">
-        {rows.map((row) => (
-          <li key={row.key} className="space-y-0.5 px-3 py-2">
-            <p className="line-clamp-2 font-medium wrap-anywhere">{row.heading}</p>
-            {row.details.length > 0 ? (
-              <p className="text-muted-foreground wrap-anywhere">{row.details.join(' · ')}</p>
-            ) : null}
-          </li>
-        ))}
+        {proposals.map((proposal) => {
+          const left = choices.left.has(proposal.id)
+          const edited = proposal.id in choices.edits
+          const rows = summarize(
+            proposalChanges(proposal),
+            (proposal.preview as { target?: string } | null)?.target ?? '',
+            proposal.effect === 'destructive',
+            cardTitles,
+          )
+          return (
+            <li key={proposal.id} className="flex items-start gap-2 px-3 py-2">
+              <div className={cn('min-w-0 flex-1 space-y-1', left && 'text-muted-foreground')}>
+                {rows.map((row) => (
+                  <div key={row.key} className="space-y-0.5">
+                    <p
+                      className={cn(
+                        'line-clamp-2 font-medium wrap-anywhere',
+                        left && 'line-through',
+                      )}
+                    >
+                      {row.heading}
+                    </p>
+                    {row.details.length > 0 ? (
+                      <p className="text-muted-foreground wrap-anywhere">
+                        {row.details.join(' · ')}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+                {left || edited ? (
+                  <p className="text-xs text-muted-foreground">
+                    {left ? m.assistant_proposal_left_out() : m.assistant_proposal_edited()}
+                  </p>
+                ) : null}
+              </div>
+              <div className="-my-1 flex shrink-0 items-center">
+                {!left && editableFields(proposal).length > 0 ? (
+                  <RowAction
+                    label={m.assistant_proposal_edit_one()}
+                    disabled={disabled}
+                    onClick={() => onEdit(proposal.id)}
+                  >
+                    <PencilLine />
+                  </RowAction>
+                ) : null}
+                <RowAction
+                  label={left ? m.assistant_proposal_put_back() : m.assistant_proposal_leave_out()}
+                  disabled={disabled}
+                  onClick={() => onToggle(proposal.id)}
+                >
+                  {left ? <Undo2 /> : <X />}
+                </RowAction>
+              </div>
+            </li>
+          )
+        })}
       </ul>
     </ScrollArea>
   )
 }
 
+function RowAction({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string
+  disabled: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={label}
+            disabled={disabled}
+            onClick={onClick}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 /**
  * A change Sem wants to make, or several of the same kind together: what it changes, and
- * approve (named for what it does: "Delete" for a delete), edit (one change only), reject; typing
- * rejects it with what to do instead. "Don't ask again" names the kind of change it covers.
+ * approve (named for what it does: "Delete" for a delete), edit, reject; typing rejects it with
+ * what to do instead. In a group each row can be edited or left out, and approving sends the
+ * rest. "Don't ask again" names the kind of change it covers.
  */
 function ConfirmPanel({
   proposals,
@@ -320,27 +407,45 @@ function ConfirmPanel({
   onDecide: (decisions: Decision[]) => void
   onDecideAll: () => void
 }) {
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
   const [remember, setRemember] = useState(false)
   const [text, setText] = useState('')
   const [keep, setKeep] = useState<Record<string, boolean>>({})
+  const [choices, setChoices] = useState<Choices>({ left: new Set(), edits: {} })
   const proposal = proposals[0] as AgentProposalOut
-  const count = proposals.length
-  const single = count === 1
+  const single = proposals.length === 1
+  const kept = proposals.filter((p) => !choices.left.has(p.id)).length
   const conflicts = (proposal.preview as { conflicts?: Conflict[] } | null)?.conflicts ?? []
   const destructive = proposal.effect === 'destructive'
   const name = capabilityTitle(proposal.capability)
-  const title = single ? name : m.assistant_proposal_group_title({ name, count })
+  const title = single ? name : m.assistant_proposal_group_title({ name, count: proposals.length })
   const target = single ? (proposal.preview as { target?: string } | null)?.target : undefined
-  const decideAll = (decision: Omit<Decision, 'proposalId'>) =>
-    onDecide(proposals.map((p) => ({ ...decision, proposalId: p.id })))
+  const edited = proposals.find((p) => p.id === editing)
+  const rejectAll = (reason?: string) =>
+    onDecide(proposals.map((p) => ({ proposalId: p.id, decision: 'reject', reason })))
+  const approve = () =>
+    onDecide(
+      proposals.map((p): Decision => {
+        if (choices.left.has(p.id)) return { proposalId: p.id, decision: 'reject' }
+        const args = choices.edits[p.id]
+        return args
+          ? { proposalId: p.id, decision: 'edit', args, remember, keep }
+          : { proposalId: p.id, decision: 'approve', remember, keep }
+      }),
+    )
+  const toggle = (id: string) =>
+    setChoices((current) => {
+      const left = new Set(current.left)
+      if (!left.delete(id)) left.add(id)
+      return { ...current, left }
+    })
   let approveLabel = m.assistant_proposal_approve()
   if (destructive) {
     approveLabel = single
       ? m.assistant_proposal_delete()
-      : m.assistant_proposal_delete_count({ count })
+      : m.assistant_proposal_delete_count({ count: kept })
   } else if (!single) {
-    approveLabel = m.assistant_proposal_approve_count({ count })
+    approveLabel = m.assistant_proposal_approve_count({ count: kept })
   }
 
   return (
@@ -355,32 +460,53 @@ function ConfirmPanel({
       }
       pager={pager}
       reply={
-        editing
+        edited
           ? null
           : {
               value: text,
               onChange: setText,
               placeholder: m.assistant_proposal_instruct_placeholder(),
-              onSend: () => decideAll({ decision: 'reject', reason: text.trim() }),
+              onSend: () => rejectAll(text.trim()),
               disabled,
             }
       }
     >
-      {editing ? (
+      {edited ? (
         <div className="px-4 pt-2 pb-3">
           <EditForm
-            proposal={proposal}
+            key={edited.id}
+            proposal={edited}
+            initial={choices.edits[edited.id]}
+            submitLabel={single ? undefined : m.common_save()}
             disabled={disabled}
-            onCancel={() => setEditing(false)}
-            onSubmit={(args) =>
-              onDecide([{ proposalId: proposal.id, decision: 'edit', args, remember, keep }])
-            }
+            onCancel={() => setEditing(null)}
+            onSubmit={(args) => {
+              if (single) {
+                onDecide([{ proposalId: edited.id, decision: 'edit', args, remember, keep }])
+                return
+              }
+              setChoices((current) => ({
+                ...current,
+                edits: { ...current.edits, [edited.id]: args },
+              }))
+              setEditing(null)
+            }}
           />
         </div>
       ) : (
         <>
           <div className="px-4 pt-1 pb-3 pl-10">
-            {single ? <ProposalChanges proposal={proposal} /> : <GroupRows proposals={proposals} />}
+            {single ? (
+              <ProposalChanges proposal={proposal} />
+            ) : (
+              <GroupRows
+                proposals={proposals}
+                choices={choices}
+                disabled={disabled}
+                onEdit={setEditing}
+                onToggle={toggle}
+              />
+            )}
           </div>
           {conflicts.length > 0 ? (
             <div className="px-4 pb-3 pl-10">
@@ -404,15 +530,10 @@ function ConfirmPanel({
             <div className="flex items-center gap-2">
               {others > 0 ? (
                 <Button variant="ghost" size="sm" disabled={disabled} onClick={onDecideAll}>
-                  {m.assistant_proposal_approve_all({ count: others + count })}
+                  {m.assistant_proposal_approve_all({ count: others + proposals.length })}
                 </Button>
               ) : null}
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={disabled}
-                onClick={() => decideAll({ decision: 'reject' })}
-              >
+              <Button variant="outline" size="sm" disabled={disabled} onClick={() => rejectAll()}>
                 {m.assistant_proposal_reject()}
               </Button>
               {single && editableFields(proposal).length > 0 ? (
@@ -420,7 +541,7 @@ function ConfirmPanel({
                   variant="outline"
                   size="sm"
                   disabled={disabled}
-                  onClick={() => setEditing(true)}
+                  onClick={() => setEditing(proposal.id)}
                 >
                   {m.assistant_proposal_edit()}
                 </Button>
@@ -428,8 +549,8 @@ function ConfirmPanel({
               <Button
                 size="sm"
                 variant={destructive ? 'destructive' : 'default'}
-                disabled={disabled}
-                onClick={() => decideAll({ decision: 'approve', remember, keep })}
+                disabled={disabled || kept === 0}
+                onClick={approve}
               >
                 {approveLabel}
               </Button>

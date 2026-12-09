@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 
 from semestra.core.capability import registry
+from semestra.modules.academics.service import register_course_usage
 from semestra.modules.grading import (  # noqa: F401  (registers on import)
     capabilities,
     labels,
@@ -11,9 +12,11 @@ from semestra.modules.grading import (  # noqa: F401  (registers on import)
     settings,
     subscribers,
 )
+from semestra.modules.grading.service import courses as course_data
 from semestra.modules.settings import register_settings
 
 register_settings(namespace="grading", schema=settings.GradingSettings, levels=("program",))
+register_course_usage("grading", ("assessments",), course_data.course_usage)
 
 
 def register(app: FastAPI) -> None:

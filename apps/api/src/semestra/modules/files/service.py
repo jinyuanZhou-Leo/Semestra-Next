@@ -8,7 +8,7 @@ import re
 from collections.abc import Sequence
 from typing import Any, Literal
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError, not_found
@@ -16,6 +16,7 @@ from semestra.core.events import events
 from semestra.core.jobs import CoreJob, enqueue_many, withdraw
 from semestra.core.storage import delete_after_commit
 from semestra.modules import ai
+from semestra.modules.academics import service as academics
 from semestra.modules.files import content, indexing
 from semestra.modules.files.models import (
     FilesChunk,
@@ -80,8 +81,17 @@ def find_items(ctx: SyncCtx, item_ids: Sequence[str]) -> list[FilesItem]:
 
 
 def preview_item_delete(ctx: SyncCtx, inp: ItemRef) -> dict[str, Any]:
+    """The file by its name and where it is: its course and folder (a link, its address)."""
     row = get_item(ctx, inp.item_id)
-    return {"target": row.display_name, "changes": []}
+    course = academics.get_course_row(ctx, row.course_id)
+    folder = get_folder(ctx, row.folder_id).name if row.folder_id else None
+    changes: list[dict[str, Any]] = [
+        {"field": "course", "after": course.code or course.title},
+        {"field": "folder", "after": folder},
+    ]
+    if row.kind == "link" and row.url:
+        changes.append({"field": "url", "after": row.url})
+    return {"target": row.display_name, "changes": changes}
 
 
 _OFFICE_MIMES = frozenset({DOCX, PPTX, XLSX, "application/x-ole-storage"})
@@ -435,6 +445,16 @@ def purge_items(ctx: SyncCtx, rows: Sequence[FilesItem]) -> None:
         "files.item.deleted",
         {"item_ids": ids, "course_ids": sorted({r.course_id for r in rows})},
     )
+
+
+def course_usage(ctx: SyncCtx, course_ids: list[str]) -> dict[str, int]:
+    """What `purge_courses` deletes that a person counts: the courses' files."""
+    count = ctx.db.scalar(
+        select(func.count())
+        .select_from(FilesItem)
+        .where(FilesItem.user_id == ctx.user_id, FilesItem.course_id.in_(course_ids))
+    )
+    return {"items": count or 0}
 
 
 def purge_courses(ctx: SyncCtx, course_ids: Sequence[str]) -> None:

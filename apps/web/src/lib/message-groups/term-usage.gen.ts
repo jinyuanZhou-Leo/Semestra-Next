@@ -5,6 +5,12 @@ type MessageFn = (params?: Record<string, unknown>) => string
 
 /** Messages whose key starts with `term_usage_`, for lookups by a computed key. */
 export const termUsageMessages = {
+  term_usage_files_items: m.term_usage_files_items,
+  term_usage_files_items_one: m.term_usage_files_items_one,
+  term_usage_grading_assessments: m.term_usage_grading_assessments,
+  term_usage_grading_assessments_one: m.term_usage_grading_assessments_one,
+  term_usage_schedule_events: m.term_usage_schedule_events,
+  term_usage_schedule_events_one: m.term_usage_schedule_events_one,
   term_usage_schedule_exceptions: m.term_usage_schedule_exceptions,
   term_usage_schedule_exceptions_one: m.term_usage_schedule_exceptions_one,
   term_usage_schedule_meetings: m.term_usage_schedule_meetings,

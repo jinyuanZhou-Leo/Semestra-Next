@@ -264,8 +264,43 @@ def register_term_usage(name: str, kinds: tuple[str, ...], count: TermUsageCount
     _term_usage[name] = (kinds, count)
 
 
+# What of a course goes when the course itself is deleted (its sections, assessments, files),
+# counted by the same rule their `academics.course.deleting` subscriber deletes by; worded by the
+# same texts as term usage (`term_usage_<name>_<kind>`). Confirmation cards list it, so that a
+# delete says what it takes with it.
+CourseUsageCount = Callable[[SyncCtx, list[str]], dict[str, int]]
+
+_course_usage: dict[str, tuple[tuple[str, ...], CourseUsageCount]] = {}
+
+
+def register_course_usage(name: str, kinds: tuple[str, ...], count: CourseUsageCount) -> None:
+    """`count(ctx, course_ids)` returns how many of each of `kinds` the courses have
+    (synchronous)."""
+    if is_async(count):
+        raise TypeError(f"{count!r}: a course usage count is synchronous (def taking SyncCtx)")
+    _course_usage[name] = (kinds, count)
+
+
+def course_usage(ctx: SyncCtx, course_ids: list[str]) -> list[TermUsage]:
+    """What goes with these courses when they are deleted, summed over them."""
+    out: list[TermUsage] = []
+    if not course_ids:
+        return out
+    for name, (kinds, count) in sorted(_course_usage.items()):
+        counts = count(ctx, course_ids)
+        out += [TermUsage(kind=f"{name}.{k}", count=counts[k]) for k in kinds if counts.get(k)]
+    return out
+
+
 def term_usage_kinds() -> list[str]:
-    return [f"{name}.{kind}" for name, (kinds, _) in sorted(_term_usage.items()) for kind in kinds]
+    """Every kind a term or course usage can name (each has its texts)."""
+    found = {
+        f"{name}.{kind}"
+        for registry in (_term_usage, _course_usage)
+        for name, (kinds, _) in registry.items()
+        for kind in kinds
+    }
+    return sorted(found)
 
 
 def term_usage(ctx: SyncCtx, course_id: str, kept_term_ids: list[str]) -> list[TermUsage]:

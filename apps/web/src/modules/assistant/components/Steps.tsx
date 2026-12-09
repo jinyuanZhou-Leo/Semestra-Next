@@ -45,7 +45,7 @@ const TITLE: Partial<Record<Shown, (inputs: { name: string }) => string>> = {
  * only a failed change shows as an error; the answer's receipts say so too. */
 function traceStatus(step: Step, status: Shown): 'running' | 'error' | undefined {
   if (status === 'running') return 'running'
-  if (status === 'error' && (step.proposal || step.changed)) return 'error'
+  if (status === 'error' && step.write) return 'error'
   return undefined
 }
 

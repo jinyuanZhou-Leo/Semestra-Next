@@ -111,6 +111,8 @@ async def test_deleting_a_term_lists_the_courses_that_go(agent: Agent):
     assert card["changes"] == [
         {"field": "courses", "before": ["APS105H1"], "after": None, "count": 1},
         {"field": "kept_courses", "after": ["MAT157Y1"], "count": 1},
+        # What the course that goes takes with it.
+        {"field": "term_usage", "after": [{"kind": "grading.assessments", "count": 1}]},
     ]
     moved = await _card(agent, "academics.course.set_terms", {"course_id": course["id"],
                                                                "term_ids": [winter]})  # fmt: skip
@@ -396,3 +398,62 @@ async def test_a_task_to_delete_shows_what_it_is(agent: Agent):
         {"field": "priority", "after": "high"},
         {"field": "course", "after": "APS105H1"},
     ]
+
+
+def test_every_delete_card_has_its_own_preview():
+    """A delete's card says what it removes and what goes with it, which only the capability
+    knows: every destructive capability Sem can call has its own preview."""
+    missing = [
+        name
+        for name in sorted(registry.names())
+        if (cap := registry.get(name)).effect == "destructive"
+        and "agent" in cap.expose
+        and cap.preview is None
+    ]
+    assert missing == []
+
+
+async def test_a_course_to_delete_lists_its_terms_and_what_goes_with_it(agent: Agent):
+    _, course, _ = await agent.course_with_lab()
+    term = course["term_ids"][0]
+    await agent.call(
+        "POST",
+        f"/courses/{course['id']}/sections:batch",
+        json={"sections": [{"term_id": term, "type_code": "LEC", "section_code": "LEC0101",
+                            "meetings": [{"weekday": 2, "start_time": "17:00",
+                                          "end_time": "18:00", "location": "SF 1101"}]}]},
+    )  # fmt: skip
+    card = await _card(agent, "academics.course.delete", {"course_id": course["id"]})
+    assert card["changes"] == [
+        {"field": "terms", "before": ["Fall 2026"], "after": None},
+        {"field": "term_usage", "after": [
+            {"kind": "grading.assessments", "count": 1},
+            {"kind": "schedule.sections", "count": 1},
+            {"kind": "schedule.meetings", "count": 1},
+        ]},
+    ]  # fmt: skip
+    [section] = (await agent.call("GET", f"/courses/{course['id']}/sections"))["items"]
+    card = await _card(agent, "schedule.section.delete", {"section_id": section["id"]})
+    assert card["changes"] == [
+        {"field": "meetings", "after": [
+            {"weekday": 2, "start_time": "17:00", "end_time": "18:00", "location": "SF 1101"}
+        ]},
+    ]  # fmt: skip
+
+
+async def test_deleting_a_list_lists_the_to_dos_that_go_with_it(agent: Agent):
+    program = await agent.program()
+    pid = program["id"]
+    errands = await agent.call("POST", f"/programs/{pid}/task-lists", json={"name": "Errands"})
+    for title in ("Buy a calculator", "Print notes"):
+        await agent.call(
+            "POST", f"/programs/{pid}/tasks", json={"title": title, "list_id": errands["id"]}
+        )
+    args = {"list_id": errands["id"], "delete_tasks": True}
+    card = await _card(agent, "tasks.list.delete", args)
+    assert card["changes"] == [
+        {"field": "delete_tasks", "after": True},
+        {"field": "tasks", "before": ["Buy a calculator", "Print notes"], "after": None, "count": 2},
+    ]
+    card = await _card(agent, "tasks.list.delete", {**args, "delete_tasks": False})
+    assert card["changes"] == [{"field": "delete_tasks", "after": False}]

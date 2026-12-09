@@ -100,8 +100,30 @@ def preview_item_delete(ctx: SyncCtx, inp: TaskRef) -> dict[str, Any]:
 
 
 def preview_list_delete(ctx: SyncCtx, inp: TaskListDeleteInput) -> dict[str, Any]:
+    """The list, and the to-dos deleted with it (otherwise they move to the inbox)."""
     row = get_list_row(ctx, inp.list_id)
-    return {"target": row.name, "changes": [{"field": "delete_tasks", "after": inp.delete_tasks}]}
+    titles = list(
+        ctx.db.scalars(
+            select(TasksItem.title)
+            .where(
+                TasksItem.user_id == ctx.user_id,
+                TasksItem.list_id == row.id,
+                # An assessment's task goes only with its assessment (`delete_list`).
+                TasksItem.assessment_id.is_(None),
+            )
+            .order_by(TasksItem.position)
+        )
+    )
+    changes: list[dict[str, Any]] = [{"field": "delete_tasks", "after": inp.delete_tasks}]
+    if titles and inp.delete_tasks:
+        changes.append(
+            {"field": "tasks", "before": titles[:_SHOWN], "after": None, "count": len(titles)}
+        )
+    return {"target": row.name, "changes": changes}
+
+
+# Lists on a card show this many names; `count` says how many there are in all.
+_SHOWN = 10
 
 
 def program_settings(ctx: SyncCtx, program_id: str) -> TasksSettings:

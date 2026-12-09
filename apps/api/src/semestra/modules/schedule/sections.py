@@ -21,6 +21,7 @@ from semestra.modules.schedule.meetings import (
     delete_meetings,
     delete_sections,
     drop_stale_exceptions,
+    going_meetings,
     meetings_of,
     new_meeting_row,
     section_label,
@@ -388,8 +389,10 @@ def delete_section(ctx: SyncCtx, section_id: str) -> None:
 
 
 def preview_section_delete(ctx: SyncCtx, inp: SectionRef) -> dict[str, Any]:
+    """The section's class times, which go with it."""
     row = section_row(ctx, inp.section_id)
-    return {"target": section_label(ctx, row), "changes": []}
+    meetings = meetings_of(ctx, [row.id]).get(row.id, [])
+    return {"target": section_label(ctx, row), "changes": going_meetings(ctx, meetings)}
 
 
 def save_section(ctx: SyncCtx, inp: SectionSaveInput) -> Section:
