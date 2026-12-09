@@ -761,7 +761,7 @@ export function Conversation({
       aria-label={m.assistant_conversation_label()}
       {...dropzone.getRootProps({
         role: 'region',
-        className: cn('relative flex min-h-0 flex-1 flex-col outline-none', className),
+        className: cn('relative flex min-h-0 min-w-0 flex-1 flex-col outline-none', className),
       })}
     >
       {dropzone.isDragActive ? (

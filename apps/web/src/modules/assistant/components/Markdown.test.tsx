@@ -1,7 +1,8 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Suspense } from 'react'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
+import { PreviewHereContext } from '@/modules/files/preview-here'
 import { renderWithRouter } from '@/test-utils'
 import type { Citation } from '../stream'
 import { Markdown } from './Markdown'
@@ -67,4 +68,55 @@ test('only images from the app load; others become a link named by their descrip
     'href',
     'https://evil.example/p.png',
   )
+})
+
+test('a formula between single dollar signs is drawn', async () => {
+  const { answer } = await show('The total is $T = \\sum_i h_i$ hours.')
+  expect(answer.querySelector('.katex')).not.toBeNull()
+})
+
+test('prices with a dollar sign stay text', async () => {
+  const { answer } = await show('The book costs $5 and the course pack $10.')
+  expect(answer.querySelector('.katex')).toBeNull()
+  expect(answer).toHaveTextContent('costs $5 and the course pack $10.')
+})
+
+test('the badge of a file in the open preview turns that preview to the cited page', async () => {
+  const open = vi.fn<(page: number) => void>()
+  const citations = new Map([['f1:p3-4', { id: 'f1:p3-4', title: 'Notes.pdf' }]])
+  renderWithRouter(
+    <PreviewHereContext value={{ itemId: 'f1', open }}>
+      <Suspense fallback={<p>loading</p>}>
+        <Markdown text="Quoted [[cite:f1:p3-4]]." citations={citations} />
+      </Suspense>
+    </PreviewHereContext>,
+  )
+  await userEvent.click(await screen.findByRole('button', { name: 'Notes.pdf' }))
+  expect(open.mock.calls[0]?.[0]).toBe(3)
+})
+
+test('code blocks and tables carry the markup the answer styles reach for', async () => {
+  const { answer } = await show('```js\nlet a = 1\n```\n\n| a | b |\n| - | - |\n| 1 | 2 |')
+  const names = ['code-block', 'code-block-header', 'code-block-body', 'table-wrapper']
+  const missing = names.filter((name) => !answer.querySelector(`[data-streamdown="${name}"]`))
+  expect(missing).toEqual([])
+})
+
+test('quoted words in the source card are one run of text with their formulas drawn', async () => {
+  const citations = new Map([
+    [
+      'f1',
+      {
+        id: 'f1',
+        title: 'Notes.pdf',
+        snippet: '# Residues\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nWe have $x^2$.',
+      },
+    ],
+  ])
+  await show('Quoted [[cite:f1]].', citations)
+  await userEvent.hover(await screen.findByRole('button', { name: 'Notes.pdf' }))
+  const card = (await screen.findByText('Notes.pdf', { selector: 'div' })).parentElement!
+  expect(card.querySelector('h1, table')).toBeNull()
+  expect(card.querySelector('.katex')).not.toBeNull()
+  expect(card).toHaveTextContent('Residues')
 })
