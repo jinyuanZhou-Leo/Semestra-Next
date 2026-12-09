@@ -189,6 +189,15 @@ function UserMessage({
     }
   }
 
+  const actions = (
+    <div className={cn('flex shrink-0 gap-0.5', hoverActions)}>
+      {item.text ? <CopyAction text={item.text} size="icon-xs" /> : null}
+      <IconAction label={m.assistant_edit()} size="icon-xs" disabled={!canEdit} onClick={open}>
+        <Pencil />
+      </IconAction>
+    </div>
+  )
+
   return (
     <Message align="end">
       <MessageContent>
@@ -266,21 +275,29 @@ function UserMessage({
             </InputGroup>
           </>
         ) : item.text ? (
-          <Bubble align="end" variant="muted">
-            <BubbleContent className="leading-6 whitespace-pre-wrap">
-              {segments(item.text, item.references).map((part, i) =>
-                typeof part === 'string' ? (
-                  part
-                ) : part.kind === 'file' ? (
-                  <FileRefChip key={i} chip={part} />
-                ) : (
-                  <RefChip key={i} chip={part} />
-                ),
-              )}
-              {item.trigger?.length ? <TriggerChips items={item.trigger} className="mt-2" /> : null}
-            </BubbleContent>
-          </Bubble>
-        ) : null}
+          // The actions sit beside the bubble's last line, so showing them on hover takes no room.
+          <div className="flex items-end justify-end gap-1">
+            {actions}
+            <Bubble align="end" variant="muted">
+              <BubbleContent className="leading-6 whitespace-pre-wrap">
+                {segments(item.text, item.references).map((part, i) =>
+                  typeof part === 'string' ? (
+                    part
+                  ) : part.kind === 'file' ? (
+                    <FileRefChip key={i} chip={part} />
+                  ) : (
+                    <RefChip key={i} chip={part} />
+                  ),
+                )}
+                {item.trigger?.length ? (
+                  <TriggerChips items={item.trigger} className="mt-2" />
+                ) : null}
+              </BubbleContent>
+            </Bubble>
+          </div>
+        ) : editing ? null : (
+          actions
+        )}
         {item.previous && programId && !editing ? (
           <Link
             to="/p/$programId/assistant/{-$sessionId}"
@@ -290,20 +307,6 @@ function UserMessage({
             {m.routines_previous({ when: wallDay(item.previous.scheduledFor, timezone) })}
           </Link>
         ) : null}
-        {editing ? null : (
-          // In the gap below the message, so showing them on hover takes no room of its own.
-          <div className={cn('absolute top-full right-0 flex gap-0.5', hoverActions)}>
-            {item.text ? <CopyAction text={item.text} size="icon-xs" /> : null}
-            <IconAction
-              label={m.assistant_edit()}
-              size="icon-xs"
-              disabled={!canEdit}
-              onClick={open}
-            >
-              <Pencil />
-            </IconAction>
-          </div>
-        )}
       </MessageContent>
     </Message>
   )

@@ -4,7 +4,7 @@ import {
   aiProviderListOptions,
 } from '@semestra/api-client/react-query'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { ChevronDown, Waypoints } from 'lucide-react'
+import { Waypoints } from 'lucide-react'
 import { useState } from 'react'
 import { BrandLogo } from '@/components/BrandLogo'
 import { useAiStatus } from '@/hooks/use-ai-status'
@@ -155,7 +155,6 @@ export function ModelPicker({
       >
         {shownProvider ? <Mark logo={providerLogo(shownProvider)} /> : null}
         <span className="truncate">{shown}</span>
-        <ChevronDown aria-hidden />
       </ComboboxTrigger>
       <ComboboxContent side="top" align="start" className="w-72">
         <ComboboxInput showTrigger={false} placeholder={m.ai_models_search()} />
