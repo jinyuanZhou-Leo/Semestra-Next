@@ -1,7 +1,7 @@
 import type { EventInput } from '@fullcalendar/react'
 import type { Occurrence, Term } from '@semestra/api-client'
 import type { CalendarSourceContribution } from '@/app/extensions'
-import { plusDays } from '@/lib/day'
+import { dayDate, plusDays } from '@/lib/day'
 import { type HiddenNow, passesFilters } from './filters'
 import { isMeeting, isOneOff, occurrenceColor } from './occurrence'
 import type { CalendarView } from './queries'
@@ -15,6 +15,9 @@ export type EventsInput = {
   timezone: string
   timeFormat: Intl.DateTimeFormat
   breaks: Term['breaks']
+  /** First day of the week as FullCalendar numbers it (0 = Sunday). */
+  weekStart: number
+  showWeekends: boolean
   sources: CalendarSourceContribution[]
 }
 
@@ -25,7 +28,18 @@ export type EventsInput = {
  */
 export function toCalendarEvents(
   occurrences: readonly Occurrence[],
-  { show, hidden, showCancelled, view, timezone, timeFormat, breaks, sources }: EventsInput,
+  {
+    show,
+    hidden,
+    showCancelled,
+    view,
+    timezone,
+    timeFormat,
+    breaks,
+    weekStart,
+    showWeekends,
+    sources,
+  }: EventsInput,
 ): EventInput[] {
   const items = show
     ? occurrences.filter(
@@ -71,13 +85,36 @@ export function toCalendarEvents(
         },
       }
     }),
-    ...breaks.map((b): EventInput => ({
-      id: `break:${b.id}`,
+    ...breaks.flatMap((b) => breakDays(b, weekStart, showWeekends)),
+  ]
+}
+
+/**
+ * A break as one background event per day, because FullCalendar draws a break column by column and
+ * cannot tell which column is the first: the event of the first day each week shows (the break's
+ * first day, or a week's first shown day) carries `named`, and only that one prints the name.
+ */
+function breakDays(
+  b: Term['breaks'][number],
+  weekStart: number,
+  showWeekends: boolean,
+): EventInput[] {
+  const firstShown = showWeekends
+    ? 0
+    : [0, 1, 2, 3, 4, 5, 6].find((i) => ![0, 6].includes((weekStart + i) % 7))
+  const days: EventInput[] = []
+  for (let day = b.start_date; day <= b.end_date; day = plusDays(day, 1)) {
+    days.push({
+      id: `break:${b.id}:${day}`,
       title: b.name,
-      start: b.start_date,
-      end: plusDays(b.end_date, 1),
+      start: day,
+      end: plusDays(day, 1),
       allDay: true,
       display: 'background',
-    })),
-  ]
+      extendedProps: {
+        named: day === b.start_date || (dayDate(day).getDay() - weekStart + 7) % 7 === firstShown,
+      },
+    })
+  }
+  return days
 }

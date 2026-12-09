@@ -185,6 +185,8 @@ export function CalendarGrid({
     timezone,
     timeFormat: intl(Intl.DateTimeFormat, timeFormat),
     breaks,
+    weekStart: firstDayOfWeek() % 7,
+    showWeekends,
     sources,
   })
   const actions = {
@@ -194,9 +196,11 @@ export function CalendarGrid({
   }
   // FullCalendar gets Program wall-clock times, so its "now" (today, the now line) must be too.
   const now = () => toWall(new Date().toISOString(), timezone)
+  // Only numbered weeks get a label. A break week's name is already on the shaded break band, so
+  // naming it here too drew the same text twice.
   const weekNumberLabel = (day: string) => {
     const week = weekOf(weeks, day)
-    return week ? weekLabel(week.number, week.break_info?.name) : ''
+    return week?.number != null ? weekLabel(week.number) : ''
   }
 
   return (
@@ -259,6 +263,7 @@ export function CalendarGrid({
         eventDrop={change}
         eventResize={change}
         eventContent={renderEventContent}
+        backgroundEventContent={renderBreakName}
         datesSet={(arg) => {
           const type = arg.view.type
           page.current.onDatesSet(
@@ -279,7 +284,20 @@ type CalendarActions = {
 /** What an item's content needs from the page; kept out of the events so they stay unchanged. */
 const CalendarActionsContext = createContext<CalendarActions | null>(null)
 
+const renderBreakName = (arg: EventDisplayInfo) => <BreakName arg={arg} />
 const renderEventContent = (arg: EventDisplayInfo) => <EventContent arg={arg} />
+
+/**
+ * A break's name. FullCalendar draws a break once per day, so only the day that `named` marks
+ * prints it (see `toCalendarEvents`). The week view draws each day twice, in the all-day row and in
+ * the time grid; the all-day copy of a one-day event starts and ends in it, the time grid's does
+ * not, and only the time grid's carries the name (the all-day row's would sit behind its items).
+ */
+function BreakName({ arg }: { arg: EventDisplayInfo }) {
+  if (!arg.event.extendedProps.named) return null
+  if (arg.view.type === 'timeGridWeek' && arg.isStart) return null
+  return <div className={cn(arg.titleClass, 'truncate')}>{arg.event.title}</div>
+}
 
 /** A week view's day header as in the timetable (WeekGrid): the weekday, the date under it. */
 function WeekDayHeader({ arg }: { arg: DayHeaderInfo }) {
