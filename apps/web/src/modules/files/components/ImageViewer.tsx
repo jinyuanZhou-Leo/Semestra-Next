@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useHotkey } from '@/app/hotkeys'
+import { useZoomGestures } from '../zoom-gestures'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Spinner } from '@/ui/spinner'
@@ -83,6 +84,12 @@ export function ImageViewer({
   useHotkey('mod+equal, mod+shift+equal', () => step(1), { allowInInputs: true })
   useHotkey('mod+minus', () => step(-1), { allowInInputs: true })
   useHotkey('mod+0', () => zoomTo(1), { allowInInputs: true })
+  // Ctrl/⌘ + the wheel and a pinch zoom the picture, as they do a PDF.
+  useZoomGestures(scroller, {
+    zoom: () => zoom,
+    zoomBy: (factor) => zoomTo(zoom * factor),
+    zoomTo: (next) => zoomTo(next),
+  })
 
   const width = picture && view ? Math.round(fitWidth(picture, view) * zoom) : undefined
   useLayoutEffect(() => {

@@ -67,7 +67,11 @@ vi.mock('react-pdf', () => ({
           ]
       report.current.onLoadSuccess({
         numPages: 9,
-        getOutline: async () => bookmarks,
+        // "badbookmarks": the bookmarks can't be read at all.
+        getOutline: async () => {
+          if (file.includes('/files/badbookmarks')) throw new Error('bad outline')
+          return bookmarks
+        },
         getDestination: async () => [{ num: 3, gen: 0 }],
         getPageIndex: async (ref: { num: number }) => ref.num - 1,
         getPage: async (page: number) => ({
@@ -725,19 +729,22 @@ test("a PDF's sidebar shows its pages or its own bookmarks, and goes to one", as
   expect(await within(dialog).findByRole('navigation', { name: 'Pages' })).toBeInTheDocument()
 })
 
-test('a PDF without bookmarks lists the headings read from it', async () => {
-  items = [item({ id: 'nobookmarks' })]
-  renderWithRouter(<Citation id="nobookmarks:p1-1" />, undefined, {
-    path: '/p/$programId',
-    at: '/p/p1',
-  })
-  await userEvent.click(await screen.findByRole('button', { name: /syllabus\.pdf/ }))
-  const dialog = await screen.findByRole('dialog')
-  const sidebar = within(dialog).getByRole('group', { name: 'Show in the sidebar' })
-  await userEvent.click(within(sidebar).getByRole('button', { name: 'Contents' }))
-  const contents = await within(dialog).findByRole('navigation', { name: 'Contents' })
-  expect(await within(contents).findByRole('button', { name: /Welcome/ })).toBeInTheDocument()
-})
+test.each(['nobookmarks', 'badbookmarks'])(
+  'a PDF with %s lists the headings read from it',
+  async (id) => {
+    items = [item({ id })]
+    renderWithRouter(<Citation id={`${id}:p1-1`} />, undefined, {
+      path: '/p/$programId',
+      at: '/p/p1',
+    })
+    await userEvent.click(await screen.findByRole('button', { name: /syllabus\.pdf/ }))
+    const dialog = await screen.findByRole('dialog')
+    const sidebar = within(dialog).getByRole('group', { name: 'Show in the sidebar' })
+    await userEvent.click(within(sidebar).getByRole('button', { name: 'Contents' }))
+    const contents = await within(dialog).findByRole('navigation', { name: 'Contents' })
+    expect(await within(contents).findByRole('button', { name: /Welcome/ })).toBeInTheDocument()
+  },
+)
 
 test('Sem opens beside the file, takes a question from the find field, and is open for the next file', async () => {
   const asked: string[] = []

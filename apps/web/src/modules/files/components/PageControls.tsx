@@ -29,15 +29,15 @@ export function zoomStep(zoom: number, direction: 1 | -1) {
     : ZOOM_STEPS.findLast((z) => z < zoom - eps)
 }
 
-/**
- * The floating bar at the bottom of a preview: one pill with previous / page box / next, for PDFs
- * the zoom, and what the viewer adds at the end (the original / text switch), split by thin lines.
- */
 // In a narrow file area (a small window with Sem open) the zoom buttons step aside so the bar
 // never runs under the panel; the keys still zoom. The file area is the `file` container
 // (`PreviewShell`).
 const NARROW_HIDES = '@max-[32rem]/file:hidden'
 
+/**
+ * The floating bar at the bottom of a preview: one pill with previous / page box / next, for PDFs
+ * the zoom, and what the viewer adds at the end (the original / text switch), split by thin lines.
+ */
 export function PageControls({
   page = 1,
   total = 0,

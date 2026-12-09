@@ -521,6 +521,8 @@ export function PreviewDialog({
     queryKey: ['files', 'pdf-outline', data?.id, attempt],
     queryFn: () => pdfOutline(pdfPages!.doc),
     enabled: pdfContents && pdfPages !== null,
+    // Never fails: unreadable bookmarks count as none.
+    retry: false,
     staleTime: Infinity,
   })
   const readHeadings =

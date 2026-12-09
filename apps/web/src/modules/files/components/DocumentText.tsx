@@ -14,6 +14,7 @@ import { PREVIEW_SCROLL, usePreviewFocus } from '../preview-focus'
 import { Markdown } from './Markdown'
 import { PageControls, clampZoom, zoomStep } from './PageControls'
 import { useHotkey } from '@/app/hotkeys'
+import { useZoomGestures } from '../zoom-gestures'
 import { PagesLoading, PreviewEmpty, PreviewError } from './PreviewStates'
 
 const HIGHLIGHT = 'files-preview-search'
@@ -122,6 +123,12 @@ function TextPages({
   tools?: ReactNode
 }) {
   const scroller = useRef<HTMLElement>(null)
+  // Ctrl/⌘ + the wheel and a pinch change the text's size, as they zoom a PDF.
+  useZoomGestures(scroller, {
+    zoom: () => zoom,
+    zoomBy: (factor) => setZoom((z) => clampZoom(z * factor)),
+    zoomTo: (next) => setZoom(clampZoom(next)),
+  })
   usePreviewFocus(scroller)
   // The text's size, like a reader's Aa: the page bar zooms it the way it zooms a PDF, so the
   // bar keeps its controls (and the view switch its place) between the two views.

@@ -6,7 +6,7 @@ type Node = Awaited<ReturnType<PDFDocumentProxy['getOutline']>>[number]
 /**
  * A PDF's own bookmarks as contents entries (level from 1, page from 1), in reading order. Entries
  * that lead nowhere (a link out, a broken destination) are left out; an empty list means the PDF
- * has none.
+ * has none, or none that can be read.
  */
 export async function pdfOutline(doc: PDFDocumentProxy): Promise<OutlineEntry[]> {
   const entries: OutlineEntry[] = []
@@ -18,7 +18,9 @@ export async function pdfOutline(doc: PDFDocumentProxy): Promise<OutlineEntry[]>
       if (node.items.length > 0) await walk(node.items, level + 1)
     }
   }
-  await walk((await doc.getOutline()) ?? [], 1)
+  // A PDF whose bookmarks can't be read is treated as having none.
+  const nodes = await doc.getOutline().catch(() => null)
+  await walk(nodes ?? [], 1)
   return entries
 }
 
