@@ -45,12 +45,13 @@ CANDIDATE_FACTOR = 3  # fused candidates kept per requested result, before adjac
 # every chunk of a small file, so merging all neighbours would turn each file into one hit.
 MERGE_SCORE_RATIO = 0.6
 KEYWORD_LIMIT = 100
-# Share of a query's words (`keywords.counted_terms`) a passage needs to count as a keyword match,
+# Share of a query's words (`keywords.counted_terms`) a passage must exceed to be a keyword match,
 # for queries of two words or more. Words are OR-ed for ranking, so without it a question matched
 # any passage with one of its words, and a question nothing answers still listed 100. A third: on
 # the owner's library (2026-12-10, 73 questions) a half or two thirds lost paraphrased questions
 # that share a few words with the answer, while a third kept them (hybrid scores unchanged or
-# better) and cut unanswerable questions' keyword results from 735 to 323.
+# better) and cut unanswerable questions' keyword results from 735 to 323. More than a third, so
+# one word of three is not enough.
 MIN_COVERAGE = 1 / 3
 SNIPPET_CHARS = 240
 
@@ -105,7 +106,7 @@ def _keyword(
         ).all()
         for (rowid,) in found:
             covered[rowid] += weight
-    return [r[0] for r in rows if covered[r[1]] >= MIN_COVERAGE * total]
+    return [r[0] for r in rows if covered[r[1]] > MIN_COVERAGE * total]
 
 
 def _rebuild_if_stale(ctx: SyncCtx, space: str) -> None:

@@ -771,8 +771,8 @@ async def test_keyword_search_finds_codes_and_chinese(fx: Fx):
     chinese = (await fx.search("考试时间"))["results"]
     assert chinese[0]["page_from"] == 3
     assert "<mark>考试时间</mark>" in chinese[0]["snippet"]
-    # Words of any length are in the index, Chinese ones too. A passage needs a third of the
-    # query's words: one word of four is not a match, or every question would list everything.
+    # Words of any length are in the index, Chinese ones too. A passage needs more than a third
+    # of the query's words: one of four is not a match, or every question would list everything.
     assert (await fx.search("地点"))["results"][0]["page_from"] == 3
     assert (await fx.search("地点 无关"))["results"][0]["page_from"] == 3
     assert (await fx.search("midterm parking permit refund"))["results"] == []
