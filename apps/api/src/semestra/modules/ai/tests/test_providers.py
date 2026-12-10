@@ -1,5 +1,7 @@
 """Providers, keys, model choices and status over HTTP (M06 §6, §9)."""
 
+from typing import Any
+
 import respx
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
@@ -297,7 +299,7 @@ async def test_test_and_models_endpoints(ai: Ai, mock: respx.MockRouter):
     created = await ai.provider("anthropic")
     models = await ai.call("GET", f"/ai/providers/{created['id']}/models")
     assert models == {
-        "items": [{"id": "claude-sonnet-5-5", "display_name": "S"}],
+        "items": [{"id": "claude-sonnet-5-5", "display_name": "S", "kind": "text"}],
         "manual_entry": False,
     }
     route = mock.get(f"{ANTHROPIC}/v1/models")
@@ -310,6 +312,57 @@ async def test_test_and_models_endpoints(ai: Ai, mock: respx.MockRouter):
     assert (check["ok"], check["error_code"]) == (False, "ai.invalid_key")
     listed = (await ai.call("GET", "/ai/providers"))["items"][0]
     assert listed["last_error_code"] == "ai.invalid_key"
+
+
+async def test_listed_models_say_what_they_produce(ai: Ai, mock: respx.MockRouter):
+    """From the provider when it says (a gateway's output modalities), else from the price data;
+    unknown models are left open."""
+    models_ok(mock)
+    mock.get(f"{OPENAI}/models").mock(
+        return_value=Response(
+            200,
+            json={
+                "data": [
+                    {"id": "gpt-5"},
+                    {"id": "text-embedding-3-small"},
+                    {"id": "tts-1"},
+                    {"id": "in-house-model"},
+                    # Known limit: billed per text token, so they read as text though they
+                    # generate images or transcribe.
+                    {"id": "gpt-image-1"},
+                    {"id": "gpt-4o-transcribe"},
+                ]
+            },
+        )
+    )
+    mock.get(f"{COMPAT}/models").mock(
+        return_value=Response(
+            200,
+            json={
+                "data": [
+                    {"id": "a", "architecture": {"output_modalities": ["text"]}},
+                    {"id": "b", "architecture": {"output_modalities": ["embeddings"]}},
+                    {"id": "c", "architecture": {"output_modalities": ["image"]}},
+                ]
+            },
+        )
+    )
+    openai = await ai.provider("openai")
+    compatible = await ai.provider("openai_compatible", capabilities=["chat", "embedding"])
+
+    async def kinds(provider: dict[str, Any]) -> dict[str, str | None]:
+        listed = await ai.call("GET", f"/ai/providers/{provider['id']}/models")
+        return {item["id"]: item["kind"] for item in listed["items"]}
+
+    assert await kinds(openai) == {
+        "gpt-5": "text",
+        "text-embedding-3-small": "embedding",
+        "tts-1": "other",
+        "in-house-model": None,
+        "gpt-image-1": "text",
+        "gpt-4o-transcribe": "text",
+    }
+    assert await kinds(compatible) == {"a": "text", "b": "embedding", "c": "other"}
 
 
 async def test_models_a_provider_cannot_list_are_typed_and_not_asked_for_again(
@@ -331,7 +384,7 @@ async def test_models_a_provider_cannot_list_are_typed_and_not_asked_for_again(
     clock.advance(minutes=6)
     route.mock(return_value=Response(200, json={"data": [{"id": "claude-x", "display_name": "X"}]}))
     models = await ai.call("GET", f"/ai/providers/{created['id']}/models")
-    assert models["items"] == [{"id": "claude-x", "display_name": "X"}]
+    assert models["items"] == [{"id": "claude-x", "display_name": "X", "kind": "text"}]
     await ai.drain()
     listed = (await ai.call("GET", "/ai/providers"))["items"][0]
     assert listed["last_error_code"] is None

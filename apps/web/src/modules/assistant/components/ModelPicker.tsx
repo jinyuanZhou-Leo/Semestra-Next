@@ -1,4 +1,4 @@
-import type { AgentModelChoice, Provider } from '@semestra/api-client'
+import type { AgentModelChoice, ModelOption, Provider } from '@semestra/api-client'
 import {
   aiProviderListModelsOptions,
   aiProviderListOptions,
@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { BrandLogo } from '@/components/BrandLogo'
 import { useAiStatus } from '@/hooks/use-ai-status'
 import { cn } from '@/lib/utils'
-import { canServe } from '@/modules/ai/labels'
+import { canServe, fitsPurpose } from '@/modules/ai/labels'
 import { providerLogo } from '@/modules/ai/presets'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -43,6 +43,8 @@ type Option = {
 type Group = { id: string; label: string; logo: string | null; items: Option[] }
 
 const DEFAULT_KEY = 'default'
+
+const fitsChat = (item: ModelOption) => fitsPurpose(item, 'chat')
 
 function Mark({ logo, className }: { logo: string | null; className?: string }) {
   return logo ? (
@@ -91,7 +93,8 @@ export function ModelPicker({
 
   const groups: Group[] = providers.map((provider: Provider, index) => {
     const list = lists[index]
-    const items: Option[] = (list?.data?.items ?? []).map((item) => ({
+    // Only models that answer: embedding, speech and image models are left out.
+    const items: Option[] = (list?.data?.items ?? []).filter(fitsChat).map((item) => ({
       key: `${provider.id}/${item.id}`,
       choice: { provider_id: provider.id, model: item.id },
       label: item.display_name || item.id,

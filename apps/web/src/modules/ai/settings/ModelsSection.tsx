@@ -58,6 +58,7 @@ import {
   PURPOSE_HINTS,
   PURPOSE_TITLES,
   canServe,
+  fitsPurpose,
 } from '../labels'
 import { providerLogo } from '../presets'
 import { invalidateAi } from '../queries'
@@ -303,9 +304,9 @@ function PurposeRow({
     .filter((p) => canServe(p, purpose))
     .map((provider) => {
       const list = lists.get(provider.id)
-      const items = (list?.data?.items ?? []).map((item) =>
-        modelOption(provider, item.id, item.display_name),
-      )
+      const items = (list?.data?.items ?? [])
+        .filter((item) => fitsPurpose(item, purpose))
+        .map((item) => modelOption(provider, item.id, item.display_name))
       // Keep a saved model the provider no longer lists, so the box can still show it.
       if (
         assignment.provider_id === provider.id &&

@@ -1,4 +1,4 @@
-import type { Provider, PurposeStatus } from '@semestra/api-client'
+import type { ModelOption, Provider, PurposeStatus } from '@semestra/api-client'
 import type { Message } from '@/app/extensions'
 import type { AiPurpose } from '@/hooks/use-ai-status'
 import { m } from '@/paraglide/messages'
@@ -159,6 +159,15 @@ export const PURPOSE_NEEDS: Record<AiPurpose, Capability> = {
   ocr: 'vision',
   embedding: 'embedding',
   title: 'chat',
+}
+
+/**
+ * Whether a listed model can serve a purpose by what it produces: text for every purpose but
+ * embedding. A model nothing is known about stays (a self-hosted endpoint, a new model).
+ */
+export function fitsPurpose(item: ModelOption, purpose: AiPurpose): boolean {
+  const wanted = purpose === 'embedding' ? 'embedding' : 'text'
+  return item.kind == null || item.kind === wanted
 }
 
 export function canServe(provider: Provider, purpose: AiPurpose): boolean {

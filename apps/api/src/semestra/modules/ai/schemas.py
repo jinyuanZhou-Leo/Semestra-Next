@@ -106,6 +106,13 @@ class ProviderCheck(BaseModel):
 class ModelOption(BaseModel):
     id: str
     display_name: str | None = None
+    kind: Literal["text", "embedding", "other"] | None = Field(
+        default=None,
+        description=(
+            "What the model produces: text (it can answer), embeddings, or something else"
+            " (speech, images); null when neither the provider nor the price data says."
+        ),
+    )
 
 
 class ModelList(BaseModel):

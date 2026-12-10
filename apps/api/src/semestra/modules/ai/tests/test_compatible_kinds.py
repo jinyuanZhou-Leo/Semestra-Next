@@ -188,7 +188,7 @@ async def test_anthropic_compatible_key_and_structured_output(ai: Ai, mock: resp
         capabilities=["chat", "tools", "structured"],
     )
     models = await ai.call("GET", f"/ai/providers/{provider['id']}/models")
-    assert models["items"] == [{"id": "kimi-k2", "display_name": "Kimi K2"}]
+    assert models["items"] == [{"id": "kimi-k2", "display_name": "Kimi K2", "kind": "text"}]
     await ai.call(
         "PUT",
         "/ai/assignments",
