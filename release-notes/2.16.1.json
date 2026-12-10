@@ -1,0 +1,19 @@
+{
+  "version": "2.16.1",
+  "date": "2026-12-10",
+  "level": "patch",
+  "items": [
+    {
+      "kind": "fixed",
+      "area": "sem",
+      "en": "Copy and retry buttons under Sem's answers now match in size and alignment.",
+      "zh": "Sem 回答下方的复制和重试按钮大小、对齐保持一致。"
+    },
+    {
+      "kind": "fixed",
+      "area": "files",
+      "en": "More accurate file search.",
+      "zh": "优化了文件搜索的准确度。"
+    }
+  ]
+}

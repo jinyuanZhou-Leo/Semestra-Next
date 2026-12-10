@@ -1,5 +1,16 @@
 # @semestra/web
 
+## 2.16.1
+
+### Patch Changes
+
+- ac7e09f: <!-- area: sem -->
+  <!-- en -->
+  Copy and retry buttons under Sem's answers now match in size and alignment.
+  <!-- zh -->
+  Sem 回答下方的复制和重试按钮大小、对齐保持一致。
+- @semestra/api-client@2.16.1
+
 ## 2.16.0
 
 ### Minor Changes

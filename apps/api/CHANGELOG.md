@@ -1,5 +1,15 @@
 # @semestra/api
 
+## 2.16.1
+
+### Patch Changes
+
+- ece54da: <!-- area: files -->
+  <!-- en -->
+  More accurate file search.
+  <!-- zh -->
+  优化了文件搜索的准确度。
+
 ## 2.16.0
 
 ### Minor Changes
