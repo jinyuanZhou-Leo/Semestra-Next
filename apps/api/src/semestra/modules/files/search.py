@@ -69,44 +69,49 @@ def _keyword(
     # from the user's chunks and searched the whole index again for each of them (50 ms
     # for 230 chunks and a three-word query, growing with the library), where the index
     # alone takes under a millisecond.
-    sql = """
-        WITH hits AS MATERIALIZED (
+    ctes = [
+        """hits AS MATERIALIZED (
             SELECT rowid, bm25(files_chunks_fts) AS score FROM files_chunks_fts
             WHERE files_chunks_fts MATCH :match
-        )
-        SELECT c.id, c.fts_rowid FROM hits
-        JOIN files_chunks c ON c.fts_rowid = hits.rowid
-        JOIN files_items i ON i.id = c.item_id AND i.active_document_id = c.document_id
-        WHERE c.user_id = :user_id AND c.course_id IN :courses"""
+        )"""
+    ]
     params: dict[str, object] = {
         "match": match,
         "user_id": ctx.user_id,
         "courses": list(course_ids),
         "limit": KEYWORD_LIMIT,
     }
+    where = "c.user_id = :user_id AND c.course_id IN :courses"
     stmt_binds = [bindparam("courses", expanding=True)]
     if item_ids is not None:
-        sql += " AND c.item_id IN :items"
+        where += " AND c.item_id IN :items"
         params["items"] = list(item_ids)
         stmt_binds.append(bindparam("items", expanding=True))
-    sql += " ORDER BY hits.score LIMIT :limit"
-    rows = ctx.db.execute(text(sql).bindparams(*stmt_binds), params).all()
     counted = keywords.counted_terms(weighted)
     total = sum(weight for _, weight in counted)
-    if total < 2 or not rows or MIN_COVERAGE <= 0:
-        return [r[0] for r in rows]
-    covered = dict.fromkeys((r[1] for r in rows), 0.0)
-    each = text(
-        "SELECT rowid FROM files_chunks_fts WHERE files_chunks_fts MATCH :match "
-        "AND rowid IN :rowids"
-    ).bindparams(bindparam("rowids", expanding=True))
-    for term, weight in counted:
-        found = ctx.db.execute(
-            each, {"match": keywords.match_expression([term]), "rowids": list(covered)}
-        ).all()
-        for (rowid,) in found:
-            covered[rowid] += weight
-    return [r[0] for r in rows if covered[r[1]] > MIN_COVERAGE * total]
+    if total >= 2 and MIN_COVERAGE > 0:
+        # Only numbered names are formatted into the SQL; every value is a parameter.
+        # Counted before the best are kept: a passage with one word many times outranks one
+        # with every word under bm25, and would push it out of the limit if counted after.
+        shares = []
+        for n, (term, weight) in enumerate(counted):
+            ctes.append(
+                f"t{n} AS MATERIALIZED (SELECT rowid FROM files_chunks_fts "  # noqa: S608
+                f"WHERE files_chunks_fts MATCH :t{n})"
+            )
+            params[f"t{n}"] = keywords.match_expression([term])
+            params[f"w{n}"] = weight
+            shares.append(f"(CASE WHEN hits.rowid IN t{n} THEN :w{n} ELSE 0 END)")
+        where += f" AND {' + '.join(shares)} > :needed"
+        params["needed"] = MIN_COVERAGE * total
+    sql = f"""
+        WITH {", ".join(ctes)}
+        SELECT c.id FROM hits
+        JOIN files_chunks c ON c.fts_rowid = hits.rowid
+        JOIN files_items i ON i.id = c.item_id AND i.active_document_id = c.document_id
+        WHERE {where}
+        ORDER BY hits.score LIMIT :limit"""  # noqa: S608
+    return list(ctx.db.scalars(text(sql).bindparams(*stmt_binds), params))
 
 
 def _rebuild_if_stale(ctx: SyncCtx, space: str) -> None:

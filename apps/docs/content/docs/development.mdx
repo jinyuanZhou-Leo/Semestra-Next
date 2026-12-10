@@ -99,7 +99,7 @@ meaning from that file; without it, keyword only. So a change to the keyword rul
 measured without embedding again. It prints hit@1, hit@5 and MRR@8 per kind of question, how many
 unrelated questions still get results, and the range of the top result's distance per kind (to see
 whether a distance cut could drop unrelated results; a model that has a cut in
-`ai/defaults.toml` (`max_distance`) is scored with it, as search does). The result is also saved to `score.json` (not
+`ai/defaults.toml` (`[embedding_max_distance]`) is scored with it, as search does). The result is also saved to `score.json` (not
 committed). It isn't part of CI, and pytest doesn't collect it.
 
 To measure on a real library instead, pass a copy of a Semestra database with `--db` (take the

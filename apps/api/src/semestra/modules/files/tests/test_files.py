@@ -14,6 +14,7 @@ from semestra.modules.files.parse import ParsedPage
 from semestra.modules.files.parse.render import OcrLine
 from semestra.modules.files.tests.conftest import (
     DIM,
+    FILLER,
     SYLLABUS,
     FakeAi,
     Fx,
@@ -938,6 +939,20 @@ async def test_semantic_and_hybrid_search_with_embeddings(fx: Fx, fake_ai: FakeA
     fake_ai.enabled.clear()
     fallback = await fx.search("midterm exam", mode="hybrid")
     assert fallback["mode_used"] == "keyword"
+
+
+async def test_keyword_matches_are_counted_before_the_best_are_kept(
+    fx: Fx, monkeypatch: pytest.MonkeyPatch
+):
+    """Passages with one word of the query, however often, don't crowd out the one passage that
+    has them all."""
+    monkeypatch.setattr("semestra.modules.files.search.KEYWORD_LIMIT", 3)
+    for n, word in enumerate(["Fourier", "Transform", "Series"] * 3):
+        await fx.upload_ready(f"drill{n}.pdf", make_pdf([f"{word}, {word.lower()} and more."]))
+    page = FILLER + "\nThe Fourier transform of a periodic series.\n" + FILLER
+    await fx.upload_ready("signals.pdf", make_pdf([page]))
+    found = (await fx.search("fourier transform series", mode="keyword"))["results"]
+    assert [hit["display_name"] for hit in found] == ["signals.pdf"]
 
 
 async def test_unrelated_texts_are_left_out_for_a_model_that_can_tell(fx: Fx, fake_ai: FakeAi):

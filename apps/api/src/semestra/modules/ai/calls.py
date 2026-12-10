@@ -504,9 +504,8 @@ def embedding_model(ctx: SyncCtx) -> tuple[str, str]:
 
 def embedding_max_distance(model: str) -> float | None:
     """The cosine distance past which a query's nearest texts are unrelated to it, for a model
-    as `embedding_model` names it; None when the model's distances can't tell."""
-    name = model.removeprefix("local:").partition("@")[0]
-    return catalog.embedding_profile(name).max_distance
+    as `embedding_model` names it; None when its distances weren't measured to tell."""
+    return catalog.embedding_max_distance(model)
 
 
 def _space_model(model: str) -> str:

@@ -857,6 +857,22 @@ async def test_gemini_and_ollama_completions(ai: Ai, app: FastAPI, mock: respx.M
     assert len(await usage_rows(app)) == 2
 
 
+@pytest.mark.parametrize(
+    ("model", "cut"),
+    [
+        ("qwen3-embedding:0.6b+prefixed", 0.5),  # Ollama, as measured
+        ("Qwen/Qwen3-Embedding-0.6B+prefixed", 0.5),
+        ("local:qwen3-embedding-0.6b@model_fp16", 0.5),  # the same weights, run here
+        ("qwen3-embedding:8b+prefixed", None),  # other sizes and quantizations weren't measured
+        ("qwen/qwen3-embedding-8b+prefixed", None),
+        ("qwen3-embedding:0.6b-q4_K_M+prefixed", None),
+        ("local:multilingual-e5-small@model", None),
+    ],
+)
+def test_a_distance_cut_only_for_the_model_it_was_measured_on(model: str, cut: float | None):
+    assert m06.embedding_max_distance(model) == cut
+
+
 async def test_ollama_and_gemini_embeddings(ai: Ai, mock: respx.MockRouter):
     models_ok(mock)
     await ai.provider("ollama")
