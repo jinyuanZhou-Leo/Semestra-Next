@@ -1,6 +1,7 @@
 """Provider management, model choices, status and usage (M06 §6). Model calls are in `calls.py`."""
 
 from collections import defaultdict
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -324,6 +325,11 @@ async def provider_models(ctx: Ctx, provider_id: str) -> ModelList:
         error_code: str | None = None
         try:
             models = await _fetch_models(ctx, endpoint_for(ctx.settings, row))
+            # What each model produces is worked out once and cached with the list.
+            models = [
+                replace(m, kind=m.kind or catalog.model_kind(m.id, row.kind, row.base_url))
+                for m in models
+            ]
         except AppError as exc:
             # Not an error of this request: the model is typed by name, and the provider is not
             # asked again for a few minutes, so opening the models page never waits on it. Why
@@ -335,7 +341,9 @@ async def provider_models(ctx: Ctx, provider_id: str) -> ModelList:
             ctx.state, row.id, user_id=ctx.user_id, error_code=error_code, checked_at=ctx.now
         )
     return ModelList(
-        items=[ModelOption(id=m.id, display_name=m.display_name) for m in models or []],
+        items=[
+            ModelOption(id=m.id, display_name=m.display_name, kind=m.kind) for m in models or []
+        ],
         manual_entry=not models and (models is None or row.kind in catalog.COMPATIBLE_KINDS),
     )
 

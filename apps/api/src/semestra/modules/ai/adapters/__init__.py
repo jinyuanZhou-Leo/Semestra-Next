@@ -7,13 +7,21 @@ the caller passes in (`bridge.py`).
 """
 
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 import httpx
 
 from semestra.core.errors import AppError
 from semestra.modules.ai import catalog
 from semestra.modules.ai.adapters import convert
-from semestra.modules.ai.adapters.base import Adapter, Endpoint, ModelInfo, ModelParams, map_error
+from semestra.modules.ai.adapters.base import (
+    Adapter,
+    Endpoint,
+    ModelInfo,
+    ModelKind,
+    ModelParams,
+    map_error,
+)
 from semestra.modules.ai.adapters.limits import Gate, no_gate
 from semestra.modules.ai.adapters.model import Record, SemestraModel, retrying
 from semestra.modules.ai.adapters.sdk import (
@@ -130,16 +138,42 @@ class ProviderAdapter:
     async def _list(self, client: httpx.AsyncClient, ep: Endpoint) -> list[ModelInfo]:
         if self.kind in ANTHROPIC_KINDS:
             page = await anthropic_client(client, ep).models.list(limit=1000)
-            return [ModelInfo(m.id, m.display_name) for m in page.data]
+            # Anthropic offers only models that answer.
+            return [ModelInfo(m.id, m.display_name, "text") for m in page.data]
         if self.kind == "gemini":
             pager = await google_client(client, ep).aio.models.list(config={"page_size": 1000})
             return [
-                ModelInfo(m.name.removeprefix("models/"), m.display_name)
+                ModelInfo(
+                    m.name.removeprefix("models/"),
+                    m.display_name,
+                    _gemini_kind(m.supported_actions),
+                )
                 async for m in pager
                 if m.name
             ]
         page = await openai_client(client, ep).models.list()
-        return [ModelInfo(m.id) for m in page.data if m.id]
+        return [ModelInfo(m.id, kind=_listed_kind(m.model_extra)) for m in page.data if m.id]
+
+
+def _gemini_kind(actions: list[str] | None) -> ModelKind | None:
+    """Gemini says what each model does: `generateContent` answers, `embedContent` embeds."""
+    if not actions:
+        return None
+    if "generateContent" in actions:
+        return "text"
+    return "embedding" if "embedContent" in actions else "other"
+
+
+def _listed_kind(extra: dict[str, Any] | None) -> ModelKind | None:
+    """What an OpenAI-style listing says of a model, where it says anything: gateways such as
+    OpenRouter give `architecture.output_modalities`."""
+    architecture = (extra or {}).get("architecture")
+    outputs = architecture.get("output_modalities") if isinstance(architecture, dict) else None
+    if not isinstance(outputs, list) or not outputs:
+        return None
+    if "text" in outputs:
+        return "text"
+    return "embedding" if "embeddings" in outputs else "other"
 
 
 KINDS = (

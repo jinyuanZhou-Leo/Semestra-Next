@@ -8346,6 +8346,12 @@ export type ModelOption = {
      * Display Name
      */
     display_name?: string | null;
+    /**
+     * Kind
+     *
+     * What the model produces: text (it can answer), embeddings, or something else (speech, images); null when neither the provider nor the price data says.
+     */
+    kind?: 'text' | 'embedding' | 'other' | null;
 };
 
 /**

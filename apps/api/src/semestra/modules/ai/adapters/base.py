@@ -5,7 +5,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import httpx
 import structlog
@@ -67,10 +67,16 @@ class ModelParams:
     reasoning_effort: str | None = None
 
 
+# What a listed model produces: text (it can chat), embeddings, or something else (speech,
+# images, moderation). None when neither the provider nor the price data says.
+ModelKind = Literal["text", "embedding", "other"]
+
+
 @dataclass(frozen=True)
 class ModelInfo:
     id: str
     display_name: str | None = None
+    kind: ModelKind | None = None
 
 
 class Adapter(Protocol):
