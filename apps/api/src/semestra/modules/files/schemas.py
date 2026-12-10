@@ -394,11 +394,6 @@ class SearchHit(BaseModel):
         description="Pages of the hit with handwriting, a large figure or a scan: their text may "
         "not have all of it",
     )
-    by_meaning: bool = Field(
-        default=False,
-        description="Found by meaning only: none of the query's words are in it, so the snippet "
-        "has no marks",
-    )
 
 
 class PendingItem(BaseModel):

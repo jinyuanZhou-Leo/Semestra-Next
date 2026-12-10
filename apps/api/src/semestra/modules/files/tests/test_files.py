@@ -928,11 +928,6 @@ async def test_semantic_and_hybrid_search_with_embeddings(fx: Fx, fake_ai: FakeA
     hybrid = await fx.search("midterm exam", mode="hybrid")
     assert hybrid["mode_used"] == "hybrid"
     assert hybrid["results"][0]["page_from"] == 2
-    assert not hybrid["results"][0]["by_meaning"]
-    # Passages without the words are found by meaning only, and say so.
-    by_meaning = [h for h in hybrid["results"] if h["by_meaning"]]
-    assert by_meaning
-    assert all("<mark>" not in h["snippet"] for h in by_meaning)
 
     fake_ai.enabled.clear()
     fallback = await fx.search("midterm exam", mode="hybrid")
