@@ -1,5 +1,9 @@
 # @semestra/site
 
+## 2.16.1
+
+No changes in this release.
+
 ## 2.16.0
 
 No changes in this release.

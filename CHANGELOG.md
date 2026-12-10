@@ -3,6 +3,13 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.16.1 (2026-12-10)
+
+### Fixed
+
+- **Sem:** Copy and retry buttons under Sem's answers now match in size and alignment.
+- **Files:** More accurate file search.
+
 ## 2.16.0 (2026-12-09)
 
 ### New
