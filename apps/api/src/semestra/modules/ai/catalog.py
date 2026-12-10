@@ -160,7 +160,11 @@ def model_kind(
 ) -> ModelKind | None:
     """What a model produces when its provider does not say, from genai-prices' prices: a price
     for text output means it answers; input alone means embeddings; neither means speech, images
-    or moderation. Models this catalog lists as embedding models count too. None when unknown."""
+    or moderation. Models this catalog lists as embedding models count too. None when unknown.
+
+    A best effort: models billed per text token that do something else (image generation,
+    transcription, realtime audio) still read as text. Only the other direction hides a model,
+    and a model with no price for text output cannot answer a chat."""
     snapshot = get_snapshot()
     lookups: list[tuple[str | None, str | None]] = []
     if base_url:

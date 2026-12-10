@@ -327,25 +327,6 @@ async def test_a_model_the_provider_does_not_list_cannot_be_picked(agent: Agent)
         await agent.call("PATCH", f"/agent/sessions/{session['id']}", 422, json={"model": picked})
 
 
-async def test_a_model_that_cannot_chat_cannot_be_picked(agent: Agent):
-    with respx.mock(assert_all_called=False, assert_all_mocked=True) as mock:
-        models_ok(mock)  # pyright: ignore[reportArgumentType]
-        mock.get(f"{OPENAI}/models").mock(
-            return_value=Response(
-                200, json={"data": [{"id": "gpt-5"}, {"id": "text-embedding-3-small"}]}
-            )
-        )
-        provider = await agent.call(
-            "POST",
-            "/ai/providers",
-            json={"kind": "openai", "display_name": "OpenAI", "api_key": OPENAI_KEY},
-        )
-        embedder = {"provider_id": provider["id"], "model": "text-embedding-3-small"}
-        await agent.call("POST", "/agent/sessions", 422, json={"model": embedder})
-        chat = {"provider_id": provider["id"], "model": "gpt-5"}
-        assert (await agent.call("POST", "/agent/sessions", json={"model": chat}))["model"] == chat
-
-
 async def test_only_the_users_own_providers_can_be_picked(agent: Agent):
     picked = {"provider_id": "not-a-provider", "model": "x"}
     await agent.call("POST", "/agent/sessions", 404, json={"model": picked})

@@ -1,6 +1,7 @@
 """Provider management, model choices, status and usage (M06 §6). Model calls are in `calls.py`."""
 
 from collections import defaultdict
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -324,6 +325,11 @@ async def provider_models(ctx: Ctx, provider_id: str) -> ModelList:
         error_code: str | None = None
         try:
             models = await _fetch_models(ctx, endpoint_for(ctx.settings, row))
+            # What each model produces is worked out once and cached with the list.
+            models = [
+                replace(m, kind=m.kind or catalog.model_kind(m.id, row.kind, row.base_url))
+                for m in models
+            ]
         except AppError as exc:
             # Not an error of this request: the model is typed by name, and the provider is not
             # asked again for a few minutes, so opening the models page never waits on it. Why
@@ -336,12 +342,7 @@ async def provider_models(ctx: Ctx, provider_id: str) -> ModelList:
         )
     return ModelList(
         items=[
-            ModelOption(
-                id=m.id,
-                display_name=m.display_name,
-                kind=m.kind or catalog.model_kind(m.id, row.kind, row.base_url),
-            )
-            for m in models or []
+            ModelOption(id=m.id, display_name=m.display_name, kind=m.kind) for m in models or []
         ],
         manual_entry=not models and (models is None or row.kind in catalog.COMPATIBLE_KINDS),
     )
@@ -353,13 +354,8 @@ async def check_model_choice(ctx: Ctx, purpose: Purpose, provider_id: str, model
     (a provider that cannot list them takes any name, as in the AI settings)."""
     await ctx.run(check_choice, purpose, provider_id)
     listed = await provider_models(ctx, provider_id)
-    item = next((item for item in listed.items if item.id == model), None)
-    if listed.items and item is None:
+    if listed.items and model not in {item.id for item in listed.items}:
         raise _invalid("model", "unknown")
-    # A model known to produce something else (embeddings for a chat, speech) cannot serve it.
-    wanted = "embedding" if purpose == "embedding" else "text"
-    if item is not None and item.kind not in (None, wanted):
-        raise _invalid("model", "unsuitable")
 
 
 # --- assignments ----------------------------------------------------------------------------

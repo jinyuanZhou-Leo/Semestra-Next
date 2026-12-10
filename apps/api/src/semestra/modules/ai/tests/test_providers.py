@@ -327,6 +327,10 @@ async def test_listed_models_say_what_they_produce(ai: Ai, mock: respx.MockRoute
                     {"id": "text-embedding-3-small"},
                     {"id": "tts-1"},
                     {"id": "in-house-model"},
+                    # Known limit: billed per text token, so they read as text though they
+                    # generate images or transcribe.
+                    {"id": "gpt-image-1"},
+                    {"id": "gpt-4o-transcribe"},
                 ]
             },
         )
@@ -355,6 +359,8 @@ async def test_listed_models_say_what_they_produce(ai: Ai, mock: respx.MockRoute
         "text-embedding-3-small": "embedding",
         "tts-1": "other",
         "in-house-model": None,
+        "gpt-image-1": "text",
+        "gpt-4o-transcribe": "text",
     }
     assert await kinds(compatible) == {"a": "text", "b": "embedding", "c": "other"}
 
