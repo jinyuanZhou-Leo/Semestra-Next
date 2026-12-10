@@ -357,7 +357,7 @@ def limit(agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch) -> li
     monkeypatch.setattr(usage_limit, "paused", paused)
 
     @asynccontextmanager
-    async def checked(ctx: Ctx, session_id: str) -> AsyncIterator[FakeModel]:
+    async def checked(ctx: Ctx, session_id: str, choice: object = None) -> AsyncIterator[FakeModel]:
         await ctx.run(usage_limit.check, object())  # pyright: ignore[reportArgumentType]
         yield model
 
@@ -2080,7 +2080,7 @@ async def test_steps_and_cards_name_things_instead_of_ids(agent: Agent, model: F
     model.then(call("academics.term.list", {"program_id": program["id"]}), say("None yet."))
     events = await agent.send(session["id"], "Which terms do I have?")
     [result] = events_named(events, "tool_result")
-    assert result["display"] == {"target": [program["name"]], "count": 0}
+    assert result["display"] == {"count": 0}  # the Program goes without saying
     detail = await agent.detail(session["id"])
     [stored] = [b for m in detail["messages"] for b in m["content"] if b["type"] == "tool_result"]
     assert stored["display"] == result["display"]
@@ -2097,7 +2097,7 @@ async def test_steps_and_cards_name_things_instead_of_ids(agent: Agent, model: F
         call("academics.term.create", term),
     )
     [card] = events_named(await agent.send(session["id"], "Add the fall term"), "proposal")
-    assert card["preview"]["target"] == program["name"]
+    assert "target" not in card["preview"]
     fields = [c["field"] for c in card["preview"]["changes"]]
     assert fields == ["name", "start_date", "end_date", "breaks"]
     assert program["id"] not in str(card["preview"])
@@ -2161,3 +2161,30 @@ async def test_an_unexpected_error_before_the_run_reaches_the_chat(
     assert names == ["start", "error"]
     assert '"common.internal"' in gen.items[-1]["data"]
     assert rt.generation(session["id"]) is gen  # kept for a client that reconnects
+
+
+async def test_a_failed_write_says_it_was_one(agent: Agent, model: FakeModel):
+    # A write that ran without a card and failed, and a read that failed: only the first is a
+    # change the answer has to own up to.
+    program = await agent.program()
+    await _auto_approve(agent, "tasks.item.update")
+    session = await agent.session()
+    missing = "00000000-0000-0000-0000-000000000000"
+    model.then(
+        calls(
+            [
+                ("tasks.item.update", {"task_id": missing, "title": "x"}),
+                ("tasks.item.get", {"task_id": missing}),
+            ]
+        ),
+        say("Neither task exists."),
+    )
+    events = await agent.send(session["id"], f"rename the task in {program['name']}")
+    results = events_named(events, "tool_result")
+    assert [(r["name"], r["ok"], r["write"], r["changed"]) for r in results] == [
+        ("tasks.item.update", False, True, False),
+        ("tasks.item.get", False, False, False),
+    ]
+    detail = await agent.detail(session["id"])
+    stored = [b for m in detail["messages"] for b in m["content"] if b["type"] == "tool_result"]
+    assert [b["write"] for b in stored] == [True, False]

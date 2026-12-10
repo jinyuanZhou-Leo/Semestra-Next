@@ -294,6 +294,18 @@ def list_sessions(
     )
 
 
+def preview_discard(ctx: SyncCtx, session_id: str) -> dict[str, Any]:
+    """What goes with an import: the items read from it and the files uploaded for it."""
+    row = get_session_row(ctx, session_id)
+    files = sorted((u.filename for u in session_uploads(ctx, row.id)), key=str.lower)
+    changes: list[dict[str, Any]] = []
+    if items := len(session_items(ctx, row.id)):
+        changes.append({"field": "import_items", "after": items})
+    if files:
+        changes.append({"field": "files", "before": files[:10], "after": None, "count": len(files)})
+    return {"changes": changes}
+
+
 def discard(ctx: SyncCtx, session_id: str) -> ImportSession:
     row = get_session_row(ctx, session_id)
     if row.status == "discarded":

@@ -269,6 +269,7 @@ def result_event(message_id: str, part: ToolReturnPart) -> list[Event]:
             ok=not block["is_error"],
             error_code=block["error_code"],
             changed=block["changed"],
+            write=block["write"],
             **({"memory": block["memory"]} if "memory" in block else {}),
             **({"display": block["display"]} if "display" in block else {}),
         )

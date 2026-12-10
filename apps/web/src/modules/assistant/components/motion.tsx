@@ -142,3 +142,27 @@ export function Reveal({ shown, children }: { shown: boolean; children: ReactNod
     </MotionConfig>
   )
 }
+
+/**
+ * An icon that cross-fades with a slight zoom when `itemKey` changes, as the send button turning into
+ * stop and back. Follows the reduce-motion setting.
+ */
+export function IconSwap({ itemKey, children }: { itemKey: string; children: ReactNode }) {
+  const motionPreference = useMotionPreference()
+  return (
+    <MotionConfig reducedMotion={motionPreference}>
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={itemKey}
+          className="flex items-center justify-center"
+          initial={{ opacity: 0, scale: 0.4, filter: 'blur(2px)' }}
+          animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+          exit={{ opacity: 0, scale: 0.4, filter: 'blur(2px)' }}
+          transition={{ type: 'spring', duration: 0.3, bounce: 0 }}
+        >
+          {children}
+        </motion.span>
+      </AnimatePresence>
+    </MotionConfig>
+  )
+}

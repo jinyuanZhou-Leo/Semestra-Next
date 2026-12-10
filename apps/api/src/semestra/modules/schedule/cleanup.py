@@ -122,6 +122,28 @@ def unlink_course_terms(
 
 
 TERM_USAGE_KINDS = ("sections", "meetings", "exceptions")
+COURSE_USAGE_KINDS = ("sections", "meetings", "exceptions", "events")
+
+
+def _count(ctx: SyncCtx, query: Select[str]) -> int:
+    return ctx.db.scalar(select(func.count()).select_from(query.subquery())) or 0
+
+
+def course_usage(ctx: SyncCtx, course_ids: list[str]) -> dict[str, int]:
+    """What `delete_for_courses` deletes: the courses' sections with their class times and
+    changes, and their one-off events."""
+    sections = select(ScheduleSection.id).where(
+        ScheduleSection.user_id == ctx.user_id, ScheduleSection.course_id.in_(course_ids)
+    )
+    meetings = select(ScheduleMeeting.id).where(ScheduleMeeting.section_id.in_(sections))
+    exceptions = select(ScheduleMeetingException.id).where(
+        ScheduleMeetingException.meeting_id.in_(meetings)
+    )
+    one_off = select(ScheduleEvent.id).where(
+        ScheduleEvent.user_id == ctx.user_id, ScheduleEvent.course_id.in_(course_ids)
+    )
+    counts = [_count(ctx, q) for q in (sections, meetings, exceptions, one_off)]
+    return dict(zip(COURSE_USAGE_KINDS, counts, strict=True))
 
 
 def term_usage(ctx: SyncCtx, course_id: str, kept_term_ids: list[str]) -> dict[str, int]:

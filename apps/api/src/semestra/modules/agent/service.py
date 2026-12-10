@@ -27,6 +27,7 @@ from semestra.modules.agent.routines import states as routine_states
 from semestra.modules.agent.schemas import (
     AgentAttachmentOut,
     AgentMessageOut,
+    AgentModelChoice,
     AgentPreferencesOut,
     AgentPreferenceUpdateInput,
     AgentProposalOut,
@@ -53,6 +54,7 @@ def session_out(row: AgentSession, routine: SessionRoutine | None = None) -> Age
         title=row.title,
         program_id=row.program_id,
         scope=AgentScope.model_validate(row.scope) if row.scope else None,
+        model=AgentModelChoice.model_validate(row.model) if row.model else None,
         pinned=row.pinned,
         temporary=row.temporary,
         created_at=row.created_at,
@@ -98,6 +100,13 @@ def scope_ref(row: AgentSession) -> ScopeRef | None:
     if not row.scope:
         return None
     return ScopeRef(row.scope["program_id"], row.scope.get("term_id"))
+
+
+def model_choice(row: AgentSession) -> tuple[str, str] | None:
+    """The (provider id, model) picked for the conversation, if any."""
+    if not row.model:
+        return None
+    return row.model["provider_id"], row.model["model"]
 
 
 def check_scope(ctx: SyncCtx, scope: AgentScope | None) -> None:
@@ -218,6 +227,7 @@ def create_session(
     client_key: str | None = None,
     *,
     temporary: bool = False,
+    model: AgentModelChoice | None = None,
 ) -> AgentSession:
     check_scope(ctx, scope)
     if client_key is not None and (existing := _session_by_key(ctx, client_key)):
@@ -227,6 +237,7 @@ def create_session(
         temporary=temporary,
         program_id=scope.program_id if scope else None,
         scope=scope.model_dump() if scope else None,
+        model=model.model_dump() if model else None,
         state={},
         client_key=client_key,
         created_at=ctx.now,
@@ -262,10 +273,8 @@ def update_session(ctx: SyncCtx, inp: AgentSessionUpdateInput) -> AgentSession:
         row.pinned = inp.pinned
     if "archived" in fields and inp.archived is not None:
         row.archived_at = ctx.now if inp.archived else None
-    if "scope" in fields:
-        check_scope(ctx, inp.scope)
-        row.scope = inp.scope.model_dump() if inp.scope else None
-        row.program_id = inp.scope.program_id if inp.scope else None
+    if "model" in fields:
+        row.model = inp.model.model_dump() if inp.model else None
     ctx.db.flush()
     return row
 

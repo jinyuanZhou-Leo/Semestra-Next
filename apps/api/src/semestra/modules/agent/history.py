@@ -346,6 +346,8 @@ def result_block(part: ToolReturnPart) -> dict[str, Any]:
         "error_code": meta.get("error_code"),
         # Something changed in the user's data: the turn can no longer be regenerated.
         "changed": bool(meta.get("changed")),
+        # A change to the user's data, whether or not it went through.
+        "write": bool(meta.get("write")),
     }
     if meta.get("full"):
         block["full"] = meta["full"]

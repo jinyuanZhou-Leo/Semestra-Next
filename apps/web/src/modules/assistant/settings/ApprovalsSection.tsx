@@ -213,12 +213,6 @@ export function ApprovalsSection() {
             <div className="space-y-3">
               <SettingsGroup>
                 <SettingRow
-                  label={m.assistant_permissions_read()}
-                  description={m.assistant_permissions_read_description()}
-                >
-                  {null}
-                </SettingRow>
-                <SettingRow
                   label={m.assistant_permissions_write()}
                   description={m.assistant_permissions_write_description()}
                 >
@@ -236,13 +230,9 @@ export function ApprovalsSection() {
                     />
                   )}
                 </SettingRow>
-                <SettingRow
-                  label={m.assistant_permissions_destructive()}
-                  description={m.assistant_permissions_destructive_description()}
-                >
-                  {null}
-                </SettingRow>
               </SettingsGroup>
+              {/* Not settings: reading never asks and deleting always does. */}
+              <SettingsNote>{m.assistant_permissions_fixed_note()}</SettingsNote>
               {mode === 'module' ? (
                 <ModuleContext value={actions}>
                   <SettingsTable

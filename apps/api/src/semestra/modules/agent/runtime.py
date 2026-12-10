@@ -67,9 +67,12 @@ class ChatLike(Protocol):
     def cache_hour(self) -> bool: ...
 
 
-def _chat_model(ctx: Ctx, session_id: str) -> AbstractAsyncContextManager[ChatLike]:
-    """The conversation's id goes on its usage rows: hit rate and cost per conversation."""
-    return ai.agent_model(ctx, "chat", source_module="agent", source_ref=session_id)
+def _chat_model(
+    ctx: Ctx, session_id: str, choice: tuple[str, str] | None = None
+) -> AbstractAsyncContextManager[ChatLike]:
+    """The conversation's id goes on its usage rows: hit rate and cost per conversation.
+    `choice` is the model picked for the conversation (`service.model_choice`)."""
+    return ai.agent_model(ctx, "chat", source_module="agent", source_ref=session_id, choice=choice)
 
 
 async def _chat_available(ctx: Ctx) -> bool:
@@ -157,7 +160,9 @@ class Generation:
 
 class AgentRuntime:
     def __init__(self) -> None:
-        self.chat_model: Callable[[Ctx, str], AbstractAsyncContextManager[ChatLike]] = _chat_model
+        self.chat_model: Callable[
+            [Ctx, str, tuple[str, str] | None], AbstractAsyncContextManager[ChatLike]
+        ] = _chat_model
         self.chat_available: Callable[[Ctx], Awaitable[bool]] = _chat_available
         self.small_complete: Callable[[Ctx, list[Message]], Awaitable[str]] = _small_complete
         self.summarize: Callable[[Ctx, list[Message]], Awaitable[str]] = _summarize

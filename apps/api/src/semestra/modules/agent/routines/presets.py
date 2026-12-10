@@ -92,6 +92,16 @@ class PresetOut(BaseModel):
     permission: Permission = Field(description="What a routine added from it may do")
 
 
+def shown_title(preset: str | None, title: str, locale: str) -> str:
+    """A routine's name as shown: one still named as its preset was (in any language) follows
+    the interface language; a name the user changed is theirs and shown as written."""
+    if preset is None or preset not in BY_ID:
+        return title
+    if title not in {texts(loc)[preset]["title"] for loc in SUPPORTED_LOCALES}:
+        return title
+    return texts(locale)[preset]["title"]
+
+
 def _skill_title(name: str, locale: str) -> str:
     skill = next(s for s in skills.all_skills() if s.name == name)
     return skill.title.get(locale) or skill.title.get(DEFAULT_LOCALE) or name

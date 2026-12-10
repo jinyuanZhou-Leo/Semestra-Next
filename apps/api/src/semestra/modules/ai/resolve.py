@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from semestra.core.config import Settings
 from semestra.core.context import SyncCtx
-from semestra.core.errors import AppError
+from semestra.core.errors import AppError, not_found
 from semestra.core.security import decrypt
 from semestra.modules.ai import catalog
 from semestra.modules.ai.adapters.base import Endpoint, ModelParams
@@ -179,3 +179,31 @@ def resolve_provider(ctx: SyncCtx, purpose: Purpose) -> Resolved:
     """What serves `purpose`, for a module making one call (`ai.not_configured` when nothing
     does). Code that asks about several purposes loads the config once and calls `resolve`."""
     return required(resolve(ctx.settings, load_config(ctx), purpose), purpose)
+
+
+def check_choice(ctx: SyncCtx, purpose: Purpose, provider_id: str) -> None:
+    """A model picked for one use (Sem's model for a conversation) must be on one of the user's
+    enabled providers that can serve the purpose."""
+    config = load_config(ctx)
+    row = next((p for p in config.providers if p.id == provider_id), None)
+    if row is None or not can_serve(provider_capabilities(row), purpose):
+        raise not_found("provider", provider_id)
+
+
+def resolve_choice(ctx: SyncCtx, purpose: Purpose, provider_id: str, model: str) -> Resolved:
+    """`model` of the provider picked for one use; what the AI settings choose when that provider
+    is gone, turned off or no longer serves the purpose. The settings' parameters go with it only
+    when it is the model the settings choose."""
+    config = load_config(ctx)
+    row = next((p for p in config.providers if p.id == provider_id), None)
+    if row is None or not can_serve(provider_capabilities(row), purpose):
+        return required(resolve(ctx.settings, config, purpose), purpose)
+    # The settings' parameters (reasoning effort, thinking budget) were set for their own model:
+    # another model, of the same provider or not, may not take them or read them differently.
+    assignment = config.assignment(purpose)
+    same = assignment is not None and (assignment.provider_id, assignment.model) == (
+        provider_id,
+        model,
+    )
+    params = ModelParams(**assignment.params) if same and assignment else ModelParams()
+    return Resolved(purpose, endpoint_for(ctx.settings, row), model, params, "assignment")

@@ -41,6 +41,9 @@ export type Step = {
   display: StepDisplay | null
   /** It changed the user's data. */
   changed: boolean
+  /** It is a change to the user's data (asked on a card or not), whether or not it went
+   * through; memory calls are not. */
+  write: boolean
 }
 
 export type AttachmentRef = { id: string; name: string; kind: 'image' | 'file' }
@@ -189,6 +192,10 @@ export function buildItems(detail: AgentSessionDetail, generating = false): View
         (proposal?.display as StepDisplay | null | undefined) ??
         null,
       changed: result ? result.changed === true : proposal?.status === 'executed',
+      // Results stored before the server said so: a card, or a change that went through.
+      write:
+        proposal !== undefined ||
+        (result ? result.write === true || result.changed === true : false),
     }
   }
 
@@ -543,6 +550,7 @@ export function applyEvent(detail: AgentSessionDetail, event: AgentEvent): Agent
               is_error: !event.data.ok,
               error_code: event.data.error_code,
               changed: event.data.changed ?? false,
+              write: event.data.write ?? false,
               ...(event.data.memory ? { memory: event.data.memory } : {}),
               ...(event.data.display ? { display: event.data.display } : {}),
             },

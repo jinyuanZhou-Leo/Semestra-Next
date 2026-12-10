@@ -40,8 +40,27 @@ def _event_row(ctx: SyncCtx, event_id: str) -> ScheduleEvent:
 
 
 def preview_event_delete(ctx: SyncCtx, inp: EventRef) -> dict[str, Any]:
+    """The event as the calendar shows it: when (in the Program's time), where, which course."""
     row = _event_row(ctx, inp.event_id)
-    return {"target": row.title, "changes": []}
+    zone = program_tz(academics.get_program_row(ctx, row.program_id))
+
+    def local(moment: datetime | None) -> str | None:
+        return moment.astimezone(zone).strftime("%Y-%m-%dT%H:%M") if moment else None
+
+    course = academics.get_course_row(ctx, row.course_id) if row.course_id else None
+    values: dict[str, Any] = {
+        "start_date": row.start_date.isoformat() if row.all_day and row.start_date else None,
+        "end_date": row.end_date.isoformat()
+        if row.all_day and row.end_date and row.end_date != row.start_date
+        else None,
+        "start_at": None if row.all_day else local(row.start_at),
+        "end_at": None if row.all_day else local(row.end_at),
+        "location": row.location,
+        "course": (course.code or course.title) if course else None,
+        "note": row.note,
+    }
+    changes = [{"field": k, "after": v} for k, v in values.items() if v]
+    return {"target": row.title, "changes": changes}
 
 
 def _aware(value: datetime, tz: ZoneInfo) -> datetime:

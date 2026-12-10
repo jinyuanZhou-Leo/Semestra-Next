@@ -260,12 +260,17 @@ def session_retry(ctx: SyncCtx, inp: SessionRef) -> ImportSessionDetail:
     return service.retry(ctx, inp.session_id)
 
 
+def _discard_preview(ctx: SyncCtx, inp: SessionRef) -> dict[str, Any]:
+    return service.preview_discard(ctx, inp.session_id)
+
+
 @capability(
     name="imports.session.discard",
     summary="Drop an import that has not been committed, with its uploaded files.",
     description="Use when the user does not want the import. Its uploaded files are deleted too.",
     effect="destructive",
     http=Http("POST", "/imports/{session_id}:discard"),
+    preview=_discard_preview,
     tags=TAGS,
     agent_output_fields=("id", "status"),
 )

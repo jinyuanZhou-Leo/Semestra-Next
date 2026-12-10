@@ -41,10 +41,19 @@ const TITLE: Partial<Record<Shown, (inputs: { name: string }) => string>> = {
   expired: m.assistant_step_line_expired,
 }
 
-function traceStatus(status: Shown): 'running' | 'error' | undefined {
+/** A failed read is the model's to recover from (it tries again or says so in the answer), so
+ * only a failed change shows as an error; the answer's receipts say so too. */
+function traceStatus(step: Step, status: Shown): 'running' | 'error' | undefined {
   if (status === 'running') return 'running'
-  if (status === 'error') return 'error'
+  if (status === 'error' && step.write) return 'error'
   return undefined
+}
+
+/** How Sem finds and loads its tools: not something the user asked for. Loading a skill is
+ * shown: it says how Sem goes about the task. */
+function internal(step: Step, skillTitles: ReadonlyMap<string, string>): boolean {
+  if (step.name === 'search_tools' || step.name === 'read_tool_result') return true
+  return step.name === 'load_capability' && !skillTitles.has(String(step.args.id))
 }
 
 /**
@@ -65,7 +74,7 @@ function StepRow({
   const said = stepLine(step, skillTitles)
   const label = TITLE[status]?.({ name: title }) ?? title
   const line = (
-    <TraceLine status={traceStatus(status)}>
+    <TraceLine status={traceStatus(step, status)}>
       <TraceIcon>{ICON[status]}</TraceIcon>
       <TraceTitle>
         {label}
@@ -141,24 +150,9 @@ function Entry({
   return <Markdown text={entry.text} citations={NO_CITATIONS} className="text-muted-foreground" />
 }
 
-function summary(thinkingMs: number | null, steps: number, changes: number): string {
-  const parts: string[] = []
-  if (thinkingMs !== null) {
-    parts.push(m.assistant_thought_for({ seconds: Math.max(1, Math.round(thinkingMs / 1000)) }))
-  }
-  if (steps > 0) {
-    parts.push(
-      steps === 1 ? m.assistant_thought_one_step() : m.assistant_thought_steps({ count: steps }),
-    )
-  }
-  if (changes > 0) {
-    parts.push(
-      changes === 1
-        ? m.assistant_thought_one_change()
-        : m.assistant_thought_changes({ count: changes }),
-    )
-  }
-  return parts.length > 0 ? parts.join(' · ') : m.assistant_thought()
+function summary(thinkingMs: number | null): string {
+  if (thinkingMs === null) return m.assistant_thought()
+  return m.assistant_thought_for({ seconds: Math.max(1, Math.round(thinkingMs / 1000)) })
 }
 
 /**
@@ -184,16 +178,14 @@ export function Thinking({
   const entries = item.process.filter((entry) =>
     entry.kind === 'reasoning'
       ? showReasoning
-      : entry.kind !== 'step' || entry.step.status !== 'waiting',
+      : entry.kind !== 'step' ||
+        (entry.step.status !== 'waiting' && !internal(entry.step, skillTitles)),
   )
   const thinking = active && !item.answer
   const reasoned = item.process.some((entry) => entry.kind === 'reasoning')
   if (!thinking && entries.length === 0 && !(reasoned && item.thinkingMs !== null)) return null
 
-  const shownSteps = item.steps.filter((step) => step.status !== 'waiting')
-  const steps = shownSteps.length
-  const changes = shownSteps.filter((step) => step.changed).length
-  let title = summary(item.thinkingMs, steps, changes)
+  let title = summary(item.thinkingMs)
   if (thinking) title = m.assistant_thinking()
   const line = (
     <TraceLine status={thinking ? 'running' : undefined}>

@@ -148,11 +148,6 @@ async def send_message(
 
 async def _store_message(ctx: Ctx, session: AgentSession, body: SendMessageBody) -> None:
     text = body.text.strip()
-    if body.scope is not None and body.scope.model_dump() != session.scope:
-        await ctx.run(service.check_scope, body.scope)
-        session.scope = body.scope.model_dump()
-        session.program_id = body.scope.program_id
-
     skill_blocks, reference_blocks = await service.chip_blocks(ctx, session.id, body.references)
     blocks = [*skill_blocks, *([{"type": "text", "text": text}] if text else []), *reference_blocks]
     await ctx.run(_add_message, session, body, blocks)

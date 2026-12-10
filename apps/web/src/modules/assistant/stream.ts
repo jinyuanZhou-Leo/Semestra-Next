@@ -93,6 +93,8 @@ export type AgentEvent =
         ok: boolean
         error_code: string | null
         changed?: boolean
+        /** A change to the user's data, whether or not it went through. */
+        write?: boolean
         /** What a memory call saved, updated or forgot: the chat offers to undo it. */
         memory?: RememberedMemory
         /** Names and counts for the step's line (`agent/display.py`). */

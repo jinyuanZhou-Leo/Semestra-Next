@@ -26,6 +26,7 @@ from semestra.modules.ai.models import AiModelAssignment, AiProvider, AiUsageEve
 from semestra.modules.ai.resolve import (
     AiConfig,
     can_serve,
+    check_choice,
     endpoint_for,
     instance_endpoint,
     load_config,
@@ -339,6 +340,16 @@ async def provider_models(ctx: Ctx, provider_id: str) -> ModelList:
         items=[ModelOption(id=m.id, display_name=m.display_name) for m in models or []],
         manual_entry=not models and (models is None or row.kind in catalog.COMPATIBLE_KINDS),
     )
+
+
+async def check_model_choice(ctx: Ctx, purpose: Purpose, provider_id: str, model: str) -> None:
+    """A model picked for one use (Sem's model for a conversation): on one of the user's enabled
+    providers that can serve the purpose, and among its models when the provider lists them
+    (a provider that cannot list them takes any name, as in the AI settings)."""
+    await ctx.run(check_choice, purpose, provider_id)
+    listed = await provider_models(ctx, provider_id)
+    if listed.items and model not in {item.id for item in listed.items}:
+        raise _invalid("model", "unknown")
 
 
 # --- assignments ----------------------------------------------------------------------------

@@ -1,15 +1,19 @@
 import type { AgentProposalOut, EventTrigger, Schedule } from '@semestra/api-client'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, Clock2 } from 'lucide-react'
 import { Fragment, useId, useState } from 'react'
 import { useAllModules } from '@/app/registry'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Field, FieldGroup, FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { NativeSelect, NativeSelectOption } from '@/ui/native-select'
 import { Switch } from '@/ui/switch'
+import { Textarea } from '@/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
+import { DateField } from '@/components/DateField'
 import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
+import { TIME_INPUT } from '@/lib/time-input'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
 import { ScrollArea } from '@/ui/scroll-area'
@@ -24,6 +28,8 @@ type Option = { v: string; shown: Shown }
 
 type Schema = {
   type?: string
+  format?: string
+  maxLength?: number
   title?: string
   enum?: unknown[]
   'x-options'?: Option[]
@@ -57,47 +63,59 @@ function resolve(schema: Schema | undefined, root: Schema): Schema | undefined {
 type Editable = {
   key: string
   schema: Schema
-  kind: 'text' | 'number' | 'boolean' | 'enum'
+  kind: 'text' | 'long' | 'date' | 'time' | 'number' | 'boolean' | 'enum'
   options: Option[]
 }
 
-/** The arguments a person can change: plain values, not ids. */
+/** Text that may run to paragraphs (a task's notes) gets a box of several lines. */
+const LONG_TEXT = 500
+
+function kindOf(schema: Schema): Editable['kind'] | null {
+  if (schema.enum) return 'enum'
+  if (schema.type === 'boolean') return 'boolean'
+  if (schema.type === 'number' || schema.type === 'integer') return 'number'
+  if (schema.type !== 'string') return null
+  if (schema.format === 'date') return 'date'
+  if (schema.format === 'time') return 'time'
+  return (schema.maxLength ?? 0) > LONG_TEXT ? 'long' : 'text'
+}
+
+/** The arguments a person can change: plain values, not ids, in the order the card lists them
+ * (the order of the call's arguments). */
 export function editableFields(proposal: AgentProposalOut): Editable[] {
   const root = (proposal.input_schema ?? {}) as Schema
+  const properties = root.properties ?? {}
   const out: Editable[] = []
-  for (const [key, raw] of Object.entries(root.properties ?? {})) {
-    if (key === 'id' || key.endsWith('_id') || key.endsWith('_ids')) continue
+  for (const key of Object.keys(proposal.args)) {
+    const raw = properties[key]
+    if (!raw || key === 'id' || key.endsWith('_id') || key.endsWith('_ids')) continue
     const schema = resolve(raw, root)
-    if (!schema) continue
-    const kind = schema.enum
-      ? 'enum'
-      : schema.type === 'boolean'
-        ? 'boolean'
-        : schema.type === 'number' || schema.type === 'integer'
-          ? 'number'
-          : schema.type === 'string'
-            ? 'text'
-            : null
-    if (kind && key in proposal.args)
-      out.push({ key, schema, kind, options: raw['x-options'] ?? [] })
+    const kind = schema ? kindOf(schema) : null
+    if (schema && kind) out.push({ key, schema, kind, options: raw['x-options'] ?? [] })
   }
   return out
 }
 
 export function EditForm({
   proposal,
+  initial,
+  submitLabel,
   onSubmit,
   onCancel,
   disabled,
 }: {
   proposal: AgentProposalOut
+  /** The values to start from, when not the call's own (an edit made before). */
+  initial?: Record<string, unknown>
+  /** What submitting does; approving the change by default. */
+  submitLabel?: string
   onSubmit: (args: Record<string, unknown>) => void
   onCancel: () => void
   disabled: boolean
 }) {
   const id = useId()
   const fields = editableFields(proposal)
-  const [values, setValues] = useState<Record<string, unknown>>(proposal.args)
+  const [values, setValues] = useState<Record<string, unknown>>(initial ?? proposal.args)
   const set = (key: string, value: unknown) =>
     setValues((current) => ({ ...current, [key]: value }))
   return (
@@ -140,6 +158,33 @@ export function EditForm({
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>
+              ) : kind === 'date' ? (
+                <DateField
+                  id={inputId}
+                  value={typeof value === 'string' ? value : ''}
+                  placeholder={m.assistant_edit_no_date()}
+                  onChange={(day) => set(key, day || null)}
+                />
+              ) : kind === 'time' ? (
+                <InputGroup>
+                  <InputGroupInput
+                    id={inputId}
+                    type="time"
+                    className={TIME_INPUT}
+                    value={typeof value === 'string' ? value.slice(0, 5) : ''}
+                    onChange={(event) => set(key, event.target.value || null)}
+                  />
+                  <InputGroupAddon>
+                    <Clock2 aria-hidden />
+                  </InputGroupAddon>
+                </InputGroup>
+              ) : kind === 'long' ? (
+                <Textarea
+                  id={inputId}
+                  rows={3}
+                  value={value === null || value === undefined ? '' : String(value)}
+                  onChange={(event) => set(key, event.target.value)}
+                />
               ) : (
                 <Input
                   id={inputId}
@@ -162,7 +207,7 @@ export function EditForm({
           {m.common_cancel()}
         </Button>
         <Button type="submit" size="sm" disabled={disabled}>
-          {m.assistant_proposal_save_approve()}
+          {submitLabel ?? m.assistant_proposal_save_approve()}
         </Button>
       </div>
     </form>
@@ -173,7 +218,7 @@ export function EditForm({
  * title, a routine's schedule, trigger and permission); the server's tokens word the rest. */
 const PHRASED = new Set(['card', 'schedule', 'permission', 'event'])
 
-function changeText(
+export function changeText(
   change: Change,
   side: 'before' | 'after',
   cardTitles: ReadonlyMap<string, string>,
@@ -226,18 +271,19 @@ function Parts({ parts }: { parts: readonly string[] }) {
   )
 }
 
+/** A framed list that scrolls within a fixed height: the viewport fills the frame and shrinks
+ * with it, as in the LMS sync panel. */
+export const FRAMED_LIST = cn(
+  'flex max-h-72 flex-col rounded-xl border [&>[data-slot=scroll-area-viewport]]:h-auto [&>[data-slot=scroll-area-viewport]]:min-h-0 [&>[data-slot=scroll-area-viewport]]:flex-1',
+  FRAMED_SCROLLBAR,
+)
+
 /** New records (sections, tasks): a row each, its name first (two lines at most), then what it
  * says; its own lists of records (a section's times) a line each. The list scrolls within a
  * fixed height. */
 function RecordRows({ records }: { records: readonly ShownRecord[] }) {
   return (
-    // The viewport fills the frame and shrinks with it, as in the LMS sync panel.
-    <ScrollArea
-      className={cn(
-        'flex max-h-72 flex-col rounded-xl border [&>[data-slot=scroll-area-viewport]]:h-auto [&>[data-slot=scroll-area-viewport]]:min-h-0 [&>[data-slot=scroll-area-viewport]]:flex-1',
-        FRAMED_SCROLLBAR,
-      )}
-    >
+    <ScrollArea className={FRAMED_LIST}>
       <ul className="divide-y">
         {records.map((record, i) => {
           const details = recordParts(record)
@@ -290,7 +336,9 @@ export function ChangeList({
   const rows = changes.filter((change) => !lists.includes(change))
   const arrows = rows.some((change) => 'before' in change)
   // A routine given full access may delete without asking: said as plainly as in its dialog.
-  const fullAccess = changes.some((c) => c.field === 'permission' && c.after === 'all')
+  // A routine being deleted gives nothing.
+  const fullAccess =
+    !destructive && changes.some((c) => c.field === 'permission' && c.after === 'all')
   return (
     <div className="space-y-3 text-sm">
       {rows.length > 0 ? (
@@ -339,7 +387,7 @@ export function ChangeList({
                       className={cn(
                         'line-clamp-3 font-medium wrap-anywhere',
                         arrows && before === null && 'col-span-3',
-                        ((change.field === 'permission' && change.after === 'all') ||
+                        ((fullAccess && change.field === 'permission' && change.after === 'all') ||
                           change.field === 'term_usage') &&
                           'text-destructive',
                       )}

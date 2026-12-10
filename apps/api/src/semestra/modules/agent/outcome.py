@@ -62,11 +62,14 @@ def error(code: str, *, ran: bool = True, **params: Any) -> Outcome:
 
 
 def result_meta(cap: Capability | None, outcome: Outcome) -> dict[str, Any]:
-    """What the chat keeps with a tool result (the model never sees it): whether it worked and
-    whether it changed the user's data (then the answer can no longer be regenerated)."""
+    """What the chat keeps with a tool result (the model never sees it): whether it worked,
+    whether it is a change to the user's data (`write`, so that a failed one says so in the
+    answer, not only a successful one) and whether it changed it (then the answer can no longer
+    be regenerated)."""
     return {
         "ok": outcome.ok,
         "error_code": outcome.error_code,
+        "write": bool(cap is not None and cap.effect != "read" and cap.changes_data),
         "changed": bool(outcome.ok and outcome.ran and cap is not None and cap.effect != "read"),
         "citations": outcome.citations,
         "display": outcome.display,

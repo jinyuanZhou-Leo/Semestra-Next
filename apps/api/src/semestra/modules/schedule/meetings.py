@@ -475,8 +475,40 @@ def meeting_label(ctx: SyncCtx, meeting_id: str) -> str:
     return section_label(ctx, section)
 
 
+def _meeting_record(meeting: ScheduleMeeting) -> dict[str, Any]:
+    return {
+        "weekday": meeting.weekday,
+        "start_time": meeting.start_time.strftime("%H:%M"),
+        "end_time": meeting.end_time.strftime("%H:%M"),
+        "location": meeting.location,
+    }
+
+
+def going_meetings(ctx: SyncCtx, meetings: Sequence[ScheduleMeeting]) -> list[dict[str, Any]]:
+    """The class times a delete removes, one row each, and the class changes that go with
+    them (worded like a course leaving a term: `term_usage`)."""
+    if not meetings:
+        return []
+    changes: list[dict[str, Any]] = [
+        {"field": "meetings", "after": [_meeting_record(m) for m in meetings]}
+    ]
+    changed = len(
+        ctx.db.scalars(
+            select(ScheduleMeetingException.id).where(
+                ScheduleMeetingException.user_id == ctx.user_id,
+                ScheduleMeetingException.meeting_id.in_([m.id for m in meetings]),
+            )
+        ).all()
+    )
+    if changed:
+        usage = [{"kind": "schedule.exceptions", "count": changed}]
+        changes.append({"field": "term_usage", "after": usage})
+    return changes
+
+
 def preview_meeting_delete(ctx: SyncCtx, inp: MeetingRef) -> dict[str, Any]:
-    return {"target": meeting_label(ctx, inp.meeting_id), "changes": []}
+    meeting, _ = meeting_row(ctx, inp.meeting_id)
+    return {"target": meeting_label(ctx, inp.meeting_id), "changes": going_meetings(ctx, [meeting])}
 
 
 def _exception_row(

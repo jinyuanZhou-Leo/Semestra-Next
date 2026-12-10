@@ -21,7 +21,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
-import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
+import { academicsHandlers, course, defaultWorld } from '@/modules/academics/test-data'
 import { API, newQueryClient, renderWithRouter, server } from '@/test-utils'
 import { SidebarProvider } from '@/ui/sidebar'
 import { AssistantPage } from './components/AssistantPage'
@@ -55,6 +55,7 @@ function session(overrides: Partial<AgentSessionOut> = {}): AgentSessionOut {
     title: null,
     program_id: 'p1',
     scope: { program_id: 'p1', term_id: null },
+    model: null,
     pinned: false,
     temporary: false,
     created_at: NOW,
@@ -211,6 +212,7 @@ beforeEach(() => {
       srv.sent.push({ path, body })
       return srv.reply(path, body)
     }),
+    http.get(`${API}/ai/providers`, () => HttpResponse.json({ items: [] })),
     ...academicsHandlers(world),
   )
 })
@@ -603,12 +605,15 @@ test('a question streams in as Markdown', async () => {
   expect(input.textContent).toBe('')
 })
 
-test('the temporary chat switch turns the empty state into its explanation', async () => {
+test('the temporary chat button turns the empty state into its explanation', async () => {
   renderConversation()
   await messageInput()
   expect(await screen.findByText('New conversation')).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('switch', { name: 'Temporary chat' }))
-  expect(screen.getByRole('switch', { name: 'Temporary chat' })).toBeChecked()
+  await userEvent.click(screen.getByRole('button', { name: 'Temporary chat' }))
+  expect(screen.getByRole('button', { name: 'Temporary chat' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
   expect(screen.getByText(/won't read your memories/)).toBeInTheDocument()
   expect(screen.queryByText('New conversation')).not.toBeInTheDocument()
 })
@@ -699,17 +704,23 @@ test('a write waits on a card: approving sends the decision and shows the result
   expect(within(card).getByText('Score (%)')).toBeInTheDocument()
   expect(within(card).getByText('90')).toBeInTheDocument()
 
-  await userEvent.click(within(card).getByRole('checkbox', { name: "Don't ask again" }))
+  await userEvent.click(
+    within(card).getByRole('checkbox', { name: "Don't ask again for “Update an assessment”" }),
+  )
   await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
   expect(await screen.findByText('Recorded 90%.')).toBeInTheDocument()
   expect(srv.sent[1]).toMatchObject({
     path: '/agent/sessions/s1/proposals/pr1:decide',
     body: { decision: 'approve', remember: true },
   })
-  // Answered, the card becomes a step line in the folded thinking block, which opens to what
-  // changed and where.
+  // Answered, the card becomes a receipt under the answer: what changed and where to see it.
   await waitFor(() => expect(card).not.toBeInTheDocument())
-  await userEvent.click(await screen.findByRole('button', { name: /1 step/ }))
+  const receipts = await screen.findByRole('region', { name: 'Changes' })
+  expect(receipts).toHaveTextContent(
+    /^Done: Lab 3 · APS105H1 Computer FundamentalsUpdate an assessment · Score \(%\) 90Open$/,
+  )
+  // And a step line in the folded thinking block, which opens to what changed and where.
+  await userEvent.click(await screen.findByRole('button', { name: 'Thought process' }))
   const stepLine = await screen.findByRole('button', { name: /Update an assessment/ })
   // The line names what the step was about, without the "Ran" prefix.
   expect(stepLine).toHaveTextContent(
@@ -717,7 +728,7 @@ test('a write waits on a card: approving sends the decision and shows the result
   )
   await userEvent.click(stepLine)
   expect(screen.getByText('90')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: /Open/ })).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: /^Open/ })).toHaveLength(2)
 })
 
 test('the card takes the place of the input; typing tells Sem what to do instead', async () => {
@@ -734,8 +745,9 @@ test('the card takes the place of the input; typing tells Sem what to do instead
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   const card = await screen.findByLabelText('Delete an assessment')
   expect(screen.queryByRole('textbox', { name: 'Message' })).not.toBeInTheDocument()
-  // Deleting can never be approved for good.
+  // Deleting can never be approved for good; its button says what it does.
   expect(within(card).queryByRole('checkbox')).not.toBeInTheDocument()
+  expect(within(card).getByRole('button', { name: 'Delete' })).toBeInTheDocument()
   await userEvent.type(
     within(card).getByRole('textbox', { name: 'Or tell Sem what to do instead…' }),
     'Wrong lab{Enter}',
@@ -743,6 +755,138 @@ test('the card takes the place of the input; typing tells Sem what to do instead
   await waitFor(() =>
     expect(srv.sent[0]).toMatchObject({ body: { decision: 'reject', reason: 'Wrong lab' } }),
   )
+})
+
+function taskProposal(id: string, title: string): AgentProposalOut {
+  return proposal({
+    id,
+    call_id: id,
+    capability: 'tasks.item.create',
+    args: { program_id: 'p1', title },
+    input_schema: { properties: { title: { type: 'string', title: 'Title' } } },
+    preview: {
+      target: 'ECE110H1',
+      changes: [{ field: 'title', after: title, shown: { after: { k: 'text', v: title } } }],
+    },
+  })
+}
+
+test('changes of the same kind wait on one card, approved together', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'Add my readings' }]),
+    msg('a1', 'assistant', [
+      { type: 'tool_call', id: 'pr1', name: 'tasks__item__create', args: {} },
+      { type: 'tool_call', id: 'pr2', name: 'tasks__item__create', args: {} },
+    ]),
+  ]
+  srv.detail.proposals = [taskProposal('pr1', 'Read ch. 1'), taskProposal('pr2', 'Read ch. 2')]
+  srv.reply = () => sse([])
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  const card = await screen.findByLabelText('Add a task · 2 items')
+  expect(within(card).getByText('Read ch. 1')).toBeInTheDocument()
+  expect(within(card).getByText('Read ch. 2')).toBeInTheDocument()
+  // One card, so nothing to page through; editing is for a single change.
+  expect(within(card).queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
+  expect(within(card).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+  await userEvent.click(
+    within(card).getByRole('checkbox', { name: "Don't ask again for “Add a task”" }),
+  )
+  await userEvent.click(within(card).getByRole('button', { name: 'Approve 2' }))
+  await waitFor(() =>
+    expect(srv.sent[0]).toMatchObject({
+      path: '/agent/sessions/s1/proposals:decide',
+      body: {
+        decisions: [
+          { proposal_id: 'pr1', decision: 'approve', remember: true },
+          { proposal_id: 'pr2', decision: 'approve', remember: true },
+        ],
+      },
+    }),
+  )
+})
+
+test('in a group, one change can be edited and another left out before approving the rest', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'Add my readings' }]),
+    msg('a1', 'assistant', [
+      { type: 'tool_call', id: 'pr1', name: 'tasks__item__create', args: {} },
+      { type: 'tool_call', id: 'pr2', name: 'tasks__item__create', args: {} },
+    ]),
+  ]
+  srv.detail.proposals = [taskProposal('pr1', 'Read ch. 1'), taskProposal('pr2', 'Read ch. 2')]
+  srv.reply = () => sse([])
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  const card = await screen.findByLabelText('Add a task · 2 items')
+  await userEvent.click(
+    within(card).getAllByRole('button', { name: 'Edit this one' })[0] as HTMLElement,
+  )
+  const title = within(card).getByRole('textbox', { name: 'Title' })
+  await userEvent.clear(title)
+  await userEvent.type(title, 'Read ch. 1 again')
+  await userEvent.click(within(card).getByRole('button', { name: 'Save' }))
+  expect(within(card).getByText('Edited')).toBeInTheDocument()
+  await userEvent.click(
+    within(card).getAllByRole('button', { name: 'Leave this one out' })[1] as HTMLElement,
+  )
+  expect(within(card).getByText('Left out')).toBeInTheDocument()
+  await userEvent.click(within(card).getByRole('button', { name: 'Approve 1' }))
+  await waitFor(() =>
+    expect(srv.sent[0]).toMatchObject({
+      body: {
+        decisions: [
+          {
+            proposal_id: 'pr1',
+            decision: 'edit',
+            args: { program_id: 'p1', title: 'Read ch. 1 again' },
+          },
+          { proposal_id: 'pr2', decision: 'reject' },
+        ],
+      },
+    }),
+  )
+})
+
+test('a change that ran without a card and failed says so under the answer', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'Rename my reading' }]),
+    msg('a1', 'assistant', [
+      { type: 'tool_call', id: 'c1', name: 'tasks__item__update', args: {} },
+    ]),
+    msg('t1', 'tool', [
+      {
+        type: 'tool_result',
+        call_id: 'c1',
+        name: 'tasks__item__update',
+        is_error: true,
+        error_code: 'common.not_found',
+        changed: false,
+        write: true,
+      },
+    ]),
+    msg('a2', 'assistant', [{ type: 'text', text: 'I could not find it.' }]),
+  ]
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  const receipts = await screen.findByRole('region', { name: 'Changes' })
+  expect(receipts).toHaveTextContent(/^Didn't go through: Update a task/)
+})
+
+test('a declined change says so under the answer, without a link', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'Add my reading' }]),
+    msg('a1', 'assistant', [
+      { type: 'tool_call', id: 'pr1', name: 'tasks__item__create', args: {} },
+    ]),
+    msg('a2', 'assistant', [{ type: 'text', text: 'OK, I left it out.' }]),
+  ]
+  srv.detail.proposals = [
+    { ...taskProposal('pr1', 'Read ch. 1'), status: 'rejected', decided_at: NOW },
+  ]
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  const receipts = await screen.findByRole('region', { name: 'Changes' })
+  expect(receipts).toHaveTextContent(
+    /^You declined this change: Read ch\. 1Add a task · You declined this change$/,
+  )
+  expect(within(receipts).queryByRole('button', { name: /Open/ })).not.toBeInTheDocument()
 })
 
 test('a commit lists what differs from what is there, and sends each choice', async () => {
@@ -858,7 +1002,6 @@ test('/ picks skills and @ refers to a course or file, which works in its term',
   expect(await screen.findByRole('group', { name: 'Files' })).toBeInTheDocument()
   await userEvent.keyboard('{Enter}')
   expect(input).toHaveTextContent(/^Record grades from Syllabus.pdf$/)
-  expect(await screen.findByRole('button', { name: 'Working in: Winter 2026' })).toBeInTheDocument()
 
   // Another skill, anywhere; the one already picked is not offered again.
   await userEvent.type(input, 'then /')
@@ -877,7 +1020,6 @@ test('/ picks skills and @ refers to a course or file, which works in its term',
       { kind: 'skill', id: 'grade-planning', label: 'Plan grades' },
       { kind: 'course', id: 'c2', label: 'MAT188H1' },
     ],
-    scope: { program_id: 'p1', term_id: 't2' },
   })
 })
 
@@ -904,6 +1046,13 @@ function rememberUiState() {
 const filePanel = () => <FilePanel item={syllabus} programId="p1" focusInput onClose={() => {}} />
 
 test('asked about a file, the input starts with it and its question works in its term', async () => {
+  let created: unknown = null
+  server.use(
+    http.post(`${API}/agent/sessions`, async ({ request }) => {
+      created = await request.json()
+      return HttpResponse.json(srv.detail.session)
+    }),
+  )
   renderWithRouter(filePanel())
   const input = await messageInput()
   expect(input).toHaveTextContent(/^Syllabus.pdf\s*$/)
@@ -912,8 +1061,8 @@ test('asked about a file, the input starts with it and its question works in its
   expect(srv.sent[0]?.body).toMatchObject({
     text: '@Syllabus.pdf What is due?',
     references: [{ kind: 'file', id: 'f1', label: 'Syllabus.pdf' }],
-    scope: { program_id: 'p1', term_id: 't2' },
   })
+  expect(created).toMatchObject({ scope: { program_id: 'p1', term_id: 't2' } })
 })
 
 test('a starting point asks about the file and empties the input only if nothing was added', async () => {
@@ -923,7 +1072,7 @@ test('a starting point asks about the file and empties the input only if nothing
   await userEvent.click(screen.getByRole('button', { name: 'Summarize' }))
   await waitFor(() => expect(srv.sent).toHaveLength(1))
   expect(srv.sent[0]?.body).toMatchObject({
-    text: 'Summarize the key points of @Syllabus.pdf.',
+    text: 'Summarize the key points of this file.',
     references: [{ kind: 'file', id: 'f1', label: 'Syllabus.pdf' }],
   })
   await waitFor(async () => expect((await messageInput()).textContent).toBe(''))
@@ -1018,23 +1167,103 @@ test('pasted mentions from elsewhere stay text, and a pasted /compact becomes te
   ).toEqual(['course'])
 })
 
-test('the scope menu offers the whole program and the terms, the current one first', async () => {
-  srv.reply = () => sse([])
-  renderConversation({ program_id: 'p1', term_id: null })
-  await userEvent.click(await screen.findByRole('button', { name: /^Working in: / }))
-  const items = await screen.findAllByRole('menuitemradio')
-  expect(items.map((item) => item.textContent)).toEqual([
-    'Whole program',
-    'Winter 2026Current',
-    'Fall 2025',
-  ])
-  expect(items[0]).toHaveAttribute('aria-checked', 'true')
-  await userEvent.click(items[2] as HTMLElement)
-  expect(await screen.findByRole('button', { name: 'Working in: Fall 2025' })).toBeInTheDocument()
+test('a model picked in the input answers this conversation', async () => {
+  const patched: unknown[] = []
+  let listed = 0
+  server.use(
+    http.get(`${API}/ai/providers`, () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: 'pv1',
+            kind: 'anthropic',
+            display_name: 'Anthropic',
+            base_url: null,
+            key_hint: null,
+            capabilities: ['chat', 'tools'],
+            enabled: true,
+          },
+        ],
+      }),
+    ),
+    http.get(`${API}/ai/providers/pv1/models`, () => {
+      listed += 1
+      return HttpResponse.json({
+        items: [
+          { id: 'm', display_name: 'Sonnet' },
+          { id: 'h', display_name: 'Haiku' },
+        ],
+        manual_entry: false,
+      })
+    }),
+    http.patch(`${API}/agent/sessions/s1`, async ({ request }) => {
+      const body = (await request.json()) as { model: AgentSessionOut['model'] }
+      patched.push(body)
+      srv.detail.session = session({ model: body.model })
+      return HttpResponse.json(srv.detail.session)
+    }),
+  )
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  // The provider is asked for its models only when the picker is about to open.
+  const picker = await screen.findByRole('combobox', { name: 'Model: m' })
+  expect(listed).toBe(0)
+  await userEvent.hover(picker)
+  // The default is what the AI settings choose.
+  await userEvent.click(await screen.findByRole('combobox', { name: 'Model: Sonnet' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Haiku' }))
+  await waitFor(() => expect(patched).toEqual([{ model: { provider_id: 'pv1', model: 'h' } }]))
+  expect(await screen.findByRole('combobox', { name: 'Model: Haiku' })).toBeInTheDocument()
 
-  await userEvent.type(await messageInput(), 'hi{Enter}')
-  await waitFor(() => expect(srv.sent).toHaveLength(1))
-  expect(srv.sent[0]?.body.scope).toEqual({ program_id: 'p1', term_id: 't1' })
+  await userEvent.click(screen.getByRole('combobox', { name: 'Model: Haiku' }))
+  await userEvent.click(await screen.findByRole('option', { name: /^Default/ }))
+  await waitFor(() => expect(patched).toHaveLength(2))
+  expect(patched[1]).toEqual({ model: null })
+})
+
+test('a conversation whose model is gone says it answers with the default', async () => {
+  server.use(
+    http.get(`${API}/ai/providers`, () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: 'pv1',
+            kind: 'anthropic',
+            display_name: 'Anthropic',
+            base_url: null,
+            key_hint: null,
+            capabilities: ['chat', 'tools'],
+            enabled: true,
+          },
+        ],
+      }),
+    ),
+  )
+  srv.detail.session = session({ model: { provider_id: 'removed', model: 'old-model' } })
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  expect(
+    await screen.findByRole('combobox', {
+      name: 'Model: m old-model is no longer available. This conversation now uses the default, m.',
+    }),
+  ).toBeInTheDocument()
+})
+
+test('the @ menu lists the current term and its courses first', async () => {
+  const { courses } = defaultWorld()
+  const lastTerm = course({ id: 'c0', code: 'AER101H1', title: 'Last term', term_ids: ['t1'] })
+  server.use(
+    http.get(`${API}/programs/p1/courses`, () =>
+      HttpResponse.json({ items: [lastTerm, ...courses] }),
+    ),
+  )
+  renderConversation({ program_id: 'p1', term_id: null })
+  await userEvent.type(await messageInput(), '@')
+  const listed = (await screen.findAllByRole('option')).map((o) => o.textContent)
+  expect(listed.slice(0, 4)).toEqual([
+    'APS105H1Computer Fundamentals',
+    'MAT188H1Linear Algebra',
+    'ESC180Y1Year-long design',
+    'AER101H1Last term',
+  ])
 })
 
 test('on a course page the assistant works in the course’s term', async () => {
@@ -1407,20 +1636,6 @@ test('an edit replaces the skills and keeps attachments, and forgets later propo
     { type: 'image_ref', attachment_id: 'f1', name: 'a.png' },
   ])
   expect(edited.proposals).toEqual([])
-})
-
-test('a suggestion in an empty existing conversation keeps its scope', async () => {
-  srv.detail.session = session({ scope: { program_id: 'p1', term_id: 't1' } })
-  renderWithRouter(
-    <Conversation
-      sessionId="s1"
-      pageScope={{ program_id: 'p1', term_id: 't2' }}
-      onCreated={() => {}}
-    />,
-  )
-  await userEvent.click(await screen.findByRole('button', { name: 'Explain recursion again' }))
-  await waitFor(() => expect(srv.sent).toHaveLength(1))
-  expect(srv.sent[0]?.body.scope ?? null).toBeNull()
 })
 
 test('a suggestion about a course sends the course as a reference', async () => {
@@ -1882,6 +2097,7 @@ test('what Sem remembered shows under the answer and can be undone', async () =>
     memory,
     display: null,
     changed: true,
+    write: false,
   })
   const previous = { name: 'm4', type: 'user' as const, description: 'Goes by Leo', body: '' }
   render(
@@ -1996,6 +2212,26 @@ test('the sentence the model said and its steps show in order, not folded into g
   expect(screen.queryByRole('button', { name: /Looking up/ })).not.toBeInTheDocument()
 })
 
+test('the thinking block says how long, and leaves out how Sem found its tools', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'When is Lab 3 due?' }]),
+    msg('a1', 'assistant', [
+      { type: 'tool_call', id: 'c1', name: 'search_tools', args: { queries: ['find'] } },
+      { type: 'tool_call', id: 'c2', name: 'grading__assessment__find', args: {} },
+      { type: 'timing', thinking_ms: 2400 },
+    ]),
+    msg('t1', 'tool', [
+      { type: 'tool_result', call_id: 'c1', name: 'x', is_error: false },
+      { type: 'tool_result', call_id: 'c2', name: 'x', is_error: false },
+    ]),
+    msg('a2', 'assistant', [{ type: 'text', text: 'Lab 3 is due Friday.' }]),
+  ]
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Thought for 2s' }))
+  expect(screen.getByText('Find an assessment')).toBeVisible()
+  expect(screen.queryByText('Look for tools')).not.toBeInTheDocument()
+})
+
 test('a round whose only call waits on a card keeps the whole sentence the model said', async () => {
   srv.detail.messages = [
     msg('u1', 'user', [{ type: 'text', text: 'I got 18/20 on Lab 3' }]),
@@ -2033,7 +2269,7 @@ test('a draft and its temporary choice survive a remount, and the panel takes th
       </SidebarProvider>
     </QueryClientProvider>,
   )
-  await userEvent.click(await screen.findByRole('switch', { name: 'Temporary chat' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Temporary chat' }))
   await userEvent.type(await messageInput(), 'half a thought')
   // The settings dialog (a new history entry) keeps the conversation and what is written.
   const input = await messageInput()
@@ -2043,7 +2279,10 @@ test('a draft and its temporary choice survive a remount, and the panel takes th
   await act(() => router.navigate({ href: '/p/p1/today' }))
   await act(() => router.navigate({ href: '/p/p1/assistant' }))
   expect(await messageInput()).toHaveTextContent('half a thought')
-  expect(screen.getByRole('switch', { name: 'Temporary chat' })).toBeChecked()
+  expect(screen.getByRole('button', { name: 'Temporary chat' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
 
   const navigate = vi.fn<(to: string) => void>()
   manifest.assistant?.open({ navigate, programId: 'p1' } as never, undefined)
@@ -2074,4 +2313,44 @@ test('earlier items are reused while the last answer streams', () => {
   after.slice(0, 3).forEach((item, i) => expect(item).toBe(before[i]))
   expect(after[3]).not.toBe(before[3])
   expect(after[3]).toMatchObject({ answer: 'Sure' })
+})
+
+test('approving everything keeps a row left out of a group card', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'Add my readings' }]),
+    msg('a1', 'assistant', [
+      { type: 'tool_call', id: 'pr1', name: 'tasks__item__create', args: {} },
+      { type: 'tool_call', id: 'pr2', name: 'tasks__item__create', args: {} },
+      { type: 'tool_call', id: 'pr3', name: 'tasks__list__create', args: {} },
+    ]),
+  ]
+  srv.detail.proposals = [
+    taskProposal('pr1', 'Read ch. 1'),
+    taskProposal('pr2', 'Read ch. 2'),
+    proposal({
+      id: 'pr3',
+      call_id: 'pr3',
+      capability: 'tasks.list.create',
+      args: { program_id: 'p1', name: 'Readings' },
+      preview: { target: 'Readings', changes: [] },
+    }),
+  ]
+  srv.reply = () => sse([])
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  const card = await screen.findByLabelText('Add a task · 2 items')
+  await userEvent.click(
+    within(card).getAllByRole('button', { name: 'Leave this one out' })[1] as HTMLElement,
+  )
+  await userEvent.click(within(card).getByRole('button', { name: 'Approve all (2)' }))
+  await waitFor(() =>
+    expect(srv.sent[0]).toMatchObject({
+      body: {
+        decisions: [
+          { proposal_id: 'pr1', decision: 'approve' },
+          { proposal_id: 'pr2', decision: 'reject' },
+          { proposal_id: 'pr3', decision: 'approve' },
+        ],
+      },
+    }),
+  )
 })

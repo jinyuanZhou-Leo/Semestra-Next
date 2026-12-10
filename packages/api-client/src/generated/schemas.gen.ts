@@ -158,6 +158,29 @@ export const AgentMessageOutSchema = {
     title: 'AgentMessageOut'
 } as const;
 
+export const AgentModelChoiceSchema = {
+    properties: {
+        provider_id: {
+            type: 'string',
+            title: 'Provider Id',
+            description: 'One of the user\'s AI providers.'
+        },
+        model: {
+            type: 'string',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Model',
+            description: 'The provider\'s model id.'
+        }
+    },
+    type: 'object',
+    required: [
+        'provider_id',
+        'model'
+    ],
+    title: 'AgentModelChoice'
+} as const;
+
 export const AgentPreferenceUpdateInputBodySchema = {
     properties: {
         auto_approve: {
@@ -426,6 +449,17 @@ export const AgentSessionCreateInputBodySchema = {
             title: 'Temporary',
             description: 'A temporary chat neither reads nor writes memories.',
             default: false
+        },
+        model: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/AgentModelChoice'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The model to answer with; null follows the AI settings.'
         }
     },
     type: 'object',
@@ -570,6 +604,17 @@ export const AgentSessionOutSchema = {
                 }
             ]
         },
+        model: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/AgentModelChoice'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The model picked for this conversation; null follows the AI settings.'
+        },
         pinned: {
             type: 'boolean',
             title: 'Pinned'
@@ -617,6 +662,7 @@ export const AgentSessionOutSchema = {
         'title',
         'program_id',
         'scope',
+        'model',
         'pinned',
         'temporary',
         'created_at',
@@ -665,16 +711,16 @@ export const AgentSessionUpdateInputBodySchema = {
             title: 'Archived',
             description: 'Archive or restore.'
         },
-        scope: {
+        model: {
             anyOf: [
                 {
-                    $ref: '#/components/schemas/AgentScope'
+                    $ref: '#/components/schemas/AgentModelChoice'
                 },
                 {
                     type: 'null'
                 }
             ],
-            description: 'Change where the assistant works (a term or the whole Program).'
+            description: 'The model to answer with from now on; null follows the AI settings.'
         }
     },
     type: 'object',

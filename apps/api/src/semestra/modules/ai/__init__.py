@@ -46,8 +46,13 @@ from semestra.modules.ai.llm import (
     Text,
     Usage,
 )
-from semestra.modules.ai.resolve import load_config, resolve, resolve_provider
+from semestra.modules.ai.resolve import (
+    load_config,
+    resolve,
+    resolve_provider,
+)
 from semestra.modules.ai.runtime import AiRuntime
+from semestra.modules.ai.service import check_model_choice
 
 __all__ = [
     "UNTRUSTED_NOTICE",
@@ -68,6 +73,7 @@ __all__ = [
     "Usage",
     "agent_model",
     "available",
+    "check_model_choice",
     "complete",
     "complete_with",
     "embed",

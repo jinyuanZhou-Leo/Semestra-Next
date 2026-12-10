@@ -158,6 +158,10 @@ def _scope_line(
             parts.append(f"term {_quoted(term.name)} (term_id {term.id}, {about})")
         except AppError:
             pass
+    elif current is not None:
+        # Conversations started on a Program-level page work in its current term, whichever
+        # term that is when the step starts.
+        parts.append("its current term (below)")
     if scope is None:
         parts.append("(their only Program)")
     return ", ".join(parts) + "."
