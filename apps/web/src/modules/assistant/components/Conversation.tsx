@@ -33,7 +33,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { Suspense, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { type ComponentProps, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { USAGE_LIMIT_CODE, UsageLimitNotice } from '@/components/AiRequired'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
@@ -125,16 +125,28 @@ function samePrompt(a: PromptValue, b: PromptValue): boolean {
 }
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
-function CopyAction({ text, size }: { text: string; size?: 'icon-xs' }) {
-  const { copied, copy } = useCopy()
+/**
+ * One look for every action under a message, the user's and Sem's: the same button size, the same
+ * icon size and weight, so a copy icon and a retry icon sit as a matching pair.
+ */
+function MessageAction(props: ComponentProps<typeof IconAction>) {
   return (
     <IconAction
-      label={copied ? m.common_copied() : m.common_copy()}
-      size={size}
-      onClick={() => copy(text)}
-    >
-      {copied ? <Check /> : <Copy />}
-    </IconAction>
+      {...props}
+      className={cn('text-muted-foreground [&_svg:not([class*="size-"])]:size-4', props.className)}
+    />
+  )
+}
+
+function CopyAction({ text }: { text: string }) {
+  const { copied, copy } = useCopy()
+  return (
+    <MessageAction label={copied ? m.common_copied() : m.common_copy()} onClick={() => copy(text)}>
+      {/* lucide's Copy fills more of its box than the other icons; 15px makes the pair look even.
+          Check takes the same size so the icon does not jump when copying succeeds. Revisit when
+          the icon or lucide changes. */}
+      {copied ? <Check className="size-[15px]" /> : <Copy className="size-[15px]" />}
+    </MessageAction>
   )
 }
 
@@ -197,10 +209,10 @@ function UserMessage({
 
   const actions = (
     <div className={cn('flex shrink-0 gap-0.5', hoverActions)}>
-      {item.text ? <CopyAction text={item.text} size="icon-xs" /> : null}
-      <IconAction label={m.assistant_edit()} size="icon-xs" disabled={!canEdit} onClick={open}>
+      {item.text ? <CopyAction text={item.text} /> : null}
+      <MessageAction label={m.assistant_edit()} disabled={!canEdit} onClick={open}>
         <Pencil />
-      </IconAction>
+      </MessageAction>
     </div>
   )
 
@@ -964,12 +976,12 @@ export function Conversation({
                                   {item.answer ? <CopyAction text={item.answer} /> : null}
                                   {regenerateId === item.id &&
                                   !(retryLast && item === lastAssistant) ? (
-                                    <IconAction
+                                    <MessageAction
                                       label={m.assistant_regenerate()}
                                       onClick={() => void chat.regenerate(item.id)}
                                     >
                                       <RotateCcw />
-                                    </IconAction>
+                                    </MessageAction>
                                   ) : null}
                                   {paused && item === lastAssistant ? (
                                     <PausedNotice
