@@ -110,6 +110,12 @@ questions in `local/queries.json` as a list of `{"query", "kind", "targets": [{"
 `embed --db …` and `score --db …` as above. A library and questions about it are personal: they
 stay under `apps/api/data/`, which isn't committed.
 
+`score --coverage 0 --coverage 0.34 …` scores several values of the keyword threshold (the share of
+a query's words a passage needs) in one run. With `--db`, `--chunk-tokens N` cuts the stored pages
+again to chunks of about N tokens, and `--per-page` cuts one page at a time and leaves out a page
+whose text is all in the next one (a slide exported once per animation step); `embed` and `score`
+then write to `local/chunks-<variant>/`, so chunk sizes can be compared on the same questions.
+
 ## Checks before you push
 
 ```bash

@@ -136,6 +136,12 @@ def main() -> None:
     evaluate.add_argument(
         "--coverage", type=float, action="append", help="score: try these MIN_COVERAGE values"
     )
+    evaluate.add_argument(
+        "--chunk-tokens", type=int, help="--db: cut the stored pages again to this chunk size"
+    )
+    evaluate.add_argument(
+        "--per-page", action="store_true", help="--db: cut one page at a time, build-up steps out"
+    )
     evaluate.add_argument("-n", type=int, default=80, help="sample: how many passages")
     evaluate.add_argument(
         "--model", action="append", help="embed: a local model preset (default: e5-small, bge-m3)"

@@ -90,6 +90,8 @@ uv run python -m devtools search-eval score
 
 要在真实的资料库上衡量，用 `--db` 传入一份 Semestra 数据库的副本（用 `sqlite3 semestra.db ".backup copy.db"` 复制，评测只读它）。这时语料是段落最多的那个用户处理好的文件（`--user` 可指定别的用户）。`sample` 随机取一些段落存到 `apps/api/data/search-eval/local/sample.json`，照着它出题；问题写进 `local/queries.json`，是 `{"query", "kind", "targets": [{"item_id", "page"}]}` 的列表（`page` 可省，`kind` 取 `para-en`、`para-zh`、`exact`、`none`），再照上面跑 `embed --db …` 和 `score --db …`。资料库和据此写的问题是个人数据，只放在不提交的 `apps/api/data/` 下。
 
+`score --coverage 0 --coverage 0.34 …` 一次给关键词门槛（一段至少要含有问题里多少比例的词）的几个取值分别打分。用 `--db` 时，`--chunk-tokens N` 把存着的各页重新切成约 N 个词元一块，`--per-page` 按页切，并去掉文字全部包含在下一页里的页（逐步出现的动画导出成的多张幻灯片）；这时 `embed` 和 `score` 写到 `local/chunks-<方式>/`，可以用同一套问题比较不同的切法。
+
 ## 推送前检查
 
 ```bash

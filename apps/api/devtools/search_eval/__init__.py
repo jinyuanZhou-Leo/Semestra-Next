@@ -37,7 +37,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -165,7 +165,82 @@ def _read_items(db_path: Path, user: str | None) -> list[Item]:
     return list(items.values())
 
 
-def local_eval(db_path: Path, user: str | None, queries_path: Path | None) -> Eval:
+def _rechunk(db_path: Path, user: str | None, tokens: int | None, per_page: bool) -> list[Item]:
+    """The user's processed files cut again from their stored pages: `tokens` as the chunk size
+    (the overlap and the smallest section scale with it), or `per_page`: one page at a time,
+    without a page whose text is all in the next one (a slide exported once per animation step).
+    """
+    from semestra.modules.files import chunking
+
+    db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    if user is None:
+        (user,) = db.execute(
+            "SELECT user_id FROM files_chunks GROUP BY user_id ORDER BY count(*) DESC LIMIT 1"
+        ).fetchone()
+    elif "@" in user:
+        (user,) = db.execute("SELECT id FROM auth_users WHERE email = ?", (user,)).fetchone()
+    rows = db.execute(
+        "SELECT i.id, i.course_id, i.display_name, p.page_no, p.markdown FROM files_items i "
+        "JOIN files_document_pages p ON p.document_id = i.active_document_id "
+        "WHERE i.user_id = ? AND i.doc_status = 'ready' ORDER BY i.id, p.page_no",
+        (user,),
+    ).fetchall()
+    db.close()
+    files: dict[str, tuple[str, str, list[tuple[int, str]]]] = {}
+    for item_id, course_id, name, page_no, markdown in rows:
+        files.setdefault(item_id, (course_id, name, []))[2].append((page_no, markdown or ""))
+
+    saved = (
+        chunking.TARGET_TOKENS,
+        chunking.OVERLAP_TOKENS,
+        chunking.MIN_SECTION_TOKENS,
+        chunking.split_block.__defaults__,
+    )
+    if tokens:
+        chunking.TARGET_TOKENS = tokens
+        chunking.OVERLAP_TOKENS = round(tokens * saved[1] / saved[0])
+        chunking.MIN_SECTION_TOKENS = min(saved[2], tokens // 2)
+        chunking.split_block.__defaults__ = (tokens,)
+    variant = f"{tokens or 'default'}{'-page' if per_page else ''}"
+    items: list[Item] = []
+    try:
+        for item_id, (course_id, name, pages) in files.items():
+            if per_page:
+                flat = [" ".join(text.split()) for _, text in pages]
+                kept = [
+                    page
+                    for n, page in enumerate(pages)
+                    if not (n + 1 < len(pages) and flat[n] and flat[n] in flat[n + 1])
+                ]
+                cut = [c for page in kept for c in chunking.chunk_pages([page])]
+            else:
+                cut = chunking.chunk_pages(pages)
+            chunks = [
+                (str(uuid.uuid5(NS, f"{item_id}#{variant}#{n}")), replace(c, chunk_no=n))
+                for n, c in enumerate(cut)
+            ]
+            if chunks:
+                items.append(Item(item_id, course_id, name, chunks))
+    finally:
+        (
+            chunking.TARGET_TOKENS,
+            chunking.OVERLAP_TOKENS,
+            chunking.MIN_SECTION_TOKENS,
+            chunking.split_block.__defaults__,
+        ) = saved
+    chunk_count = sum(len(item.chunks) for item in items)
+    tokens_total = sum(c.token_count for item in items for _, c in item.chunks)
+    print(f"cut again ({variant}): {chunk_count} chunks, {tokens_total} tokens", flush=True)
+    return items
+
+
+def local_eval(
+    db_path: Path,
+    user: str | None,
+    queries_path: Path | None,
+    chunk_tokens: int | None = None,
+    per_page: bool = False,
+) -> Eval:
     out = OUT_DIR / "local"
     path = queries_path or out / "queries.json"
     queries = [
@@ -180,7 +255,12 @@ def local_eval(db_path: Path, user: str | None, queries_path: Path | None) -> Ev
             for t in want
         )
 
-    return Eval(_read_items(db_path, user), queries, relevant, out)
+    if chunk_tokens or per_page:
+        items = _rechunk(db_path, user, chunk_tokens, per_page)
+        out /= f"chunks-{chunk_tokens or 'default'}{'-page' if per_page else ''}"
+    else:
+        items = _read_items(db_path, user)
+    return Eval(items, queries, relevant, out)
 
 
 def sample(ev: Eval, n: int) -> None:
@@ -415,7 +495,8 @@ def print_report(report: dict[str, Any]) -> None:
 
 def run(args: Any) -> None:
     if args.db:
-        ev = local_eval(Path(args.db), args.user, Path(args.queries) if args.queries else None)
+        queries = Path(args.queries) if args.queries else None
+        ev = local_eval(Path(args.db), args.user, queries, args.chunk_tokens, args.per_page)
     else:
         ev = docs_eval()
     if args.step == "sample":
