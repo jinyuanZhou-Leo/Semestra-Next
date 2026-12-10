@@ -88,10 +88,8 @@ async def test_a_reorder_shows_the_new_order_by_name(agent: Agent):
         "tasks.list.reorder",
         {"program_id": pid, "list_ids": [lists[1]["id"], lists[0]["id"]]},
     )
-    assert card == {
-        "target": program["name"],
-        "changes": [{"field": "order", "after": ["Reading", "Errands"]}],
-    }
+    # The Program they are in goes without saying.
+    assert card == {"changes": [{"field": "order", "after": ["Reading", "Errands"]}]}
 
 
 async def test_deleting_a_term_lists_the_courses_that_go(agent: Agent):
@@ -113,6 +111,8 @@ async def test_deleting_a_term_lists_the_courses_that_go(agent: Agent):
     assert card["changes"] == [
         {"field": "courses", "before": ["APS105H1"], "after": None, "count": 1},
         {"field": "kept_courses", "after": ["MAT157Y1"], "count": 1},
+        # What the course that goes takes with it.
+        {"field": "term_usage", "after": [{"kind": "grading.assessments", "count": 1}]},
     ]
     moved = await _card(agent, "academics.course.set_terms", {"course_id": course["id"],
                                                                "term_ids": [winter]})  # fmt: skip
@@ -129,7 +129,7 @@ async def test_clearing_completed_tasks_counts_them(agent: Agent):
         if title != "Still open":
             await agent.call("POST", f"/tasks/{task['id']}:complete", json={"completed": True})
     card = await _card(agent, "tasks.item.clear_completed", {"program_id": pid})
-    assert card["target"] == program["name"]
+    assert "target" not in card  # the Program goes without saying
     [change] = card["changes"]
     assert change["field"] == "tasks"
     assert change["count"] == 2
@@ -236,7 +236,7 @@ async def test_an_update_is_about_its_own_record_not_a_parent(agent: Agent):
     card = await _card(
         agent, "grading.scale.update", {"program_id": program["id"], "hide_grades": True}
     )
-    assert card["target"] == program["name"]
+    assert "target" not in card  # the Program goes without saying
     # The Program's own fields are not read as the scale's "before".
     assert all("before" not in c for c in card["changes"])
 
@@ -337,7 +337,8 @@ async def test_new_records_name_what_differs_on_each_and_the_rest_once(agent: Ag
             {"title": "Problem set", "course": "MAT188H1"},
         ]},
     ]  # fmt: skip
-    assert tasks["target"] == "BASc"
+    # The Program they go into goes without saying.
+    assert "target" not in tasks
     term = course["term_ids"][0]
     sections = await _card(
         agent,
@@ -358,3 +359,106 @@ async def test_new_records_name_what_differs_on_each_and_the_rest_once(agent: Ag
     assert sections["changes"][0]["after"][0]["meetings"] == [
         {"weekday": 2, "start_time": "17:00", "end_time": "18:00"}
     ]
+
+
+async def test_the_program_is_named_only_by_calls_about_the_program(agent: Agent):
+    program, course, _ = await agent.course_with_lab()
+    task = await _card(
+        agent,
+        "tasks.item.create",
+        {"program_id": program["id"], "title": "Lab report", "course_id": course["id"]},
+    )
+    assert task["target"] == "APS105H1"
+    inbox = await _card(agent, "tasks.item.create", {"program_id": program["id"], "title": "Read"})
+    assert "target" not in inbox
+    renamed = await _card(
+        agent, "academics.program.update", {"program_id": program["id"], "name": "BASc 2"}
+    )
+    assert renamed["target"] == "BASc"
+
+
+async def test_a_task_to_delete_shows_what_it_is(agent: Agent):
+    program, course, _ = await agent.course_with_lab()
+    task = await agent.call(
+        "POST",
+        f"/programs/{program['id']}/tasks",
+        json={
+            "title": "Lab report",
+            "course_id": course["id"],
+            "due_date": "2026-12-12",
+            "due_time": "18:00",
+            "priority": "high",
+        },
+    )
+    card = await _card(agent, "tasks.item.delete", {"task_id": task["id"]})
+    assert card["target"] == "Lab report"
+    assert card["changes"] == [
+        {"field": "due_date", "after": "2026-12-12"},
+        {"field": "due_time", "after": "18:00"},
+        {"field": "priority", "after": "high"},
+        {"field": "course", "after": "APS105H1"},
+    ]
+
+
+def test_every_delete_card_has_its_own_preview():
+    """A delete's card says what it removes and what goes with it, which only the capability
+    knows: every destructive capability Sem can call has its own preview."""
+    missing = [
+        name
+        for name in sorted(registry.names())
+        if (cap := registry.get(name)).effect == "destructive"
+        and "agent" in cap.expose
+        and cap.preview is None
+    ]
+    assert missing == []
+
+
+async def test_a_course_to_delete_lists_its_terms_and_what_goes_with_it(agent: Agent):
+    _, course, _ = await agent.course_with_lab()
+    term = course["term_ids"][0]
+    await agent.call(
+        "POST",
+        f"/courses/{course['id']}/sections:batch",
+        json={"sections": [{"term_id": term, "type_code": "LEC", "section_code": "LEC0101",
+                            "meetings": [{"weekday": 2, "start_time": "17:00",
+                                          "end_time": "18:00", "location": "SF 1101"}]}]},
+    )  # fmt: skip
+    card = await _card(agent, "academics.course.delete", {"course_id": course["id"]})
+    assert card["changes"] == [
+        {"field": "terms", "before": ["Fall 2026"], "after": None},
+        {"field": "term_usage", "after": [
+            {"kind": "grading.assessments", "count": 1},
+            {"kind": "schedule.sections", "count": 1},
+            {"kind": "schedule.meetings", "count": 1},
+        ]},
+    ]  # fmt: skip
+    [section] = (await agent.call("GET", f"/courses/{course['id']}/sections"))["items"]
+    card = await _card(agent, "schedule.section.delete", {"section_id": section["id"]})
+    assert card["changes"] == [
+        {"field": "meetings", "after": [
+            {"weekday": 2, "start_time": "17:00", "end_time": "18:00", "location": "SF 1101"}
+        ]},
+    ]  # fmt: skip
+
+
+async def test_deleting_a_list_lists_the_to_dos_that_go_with_it(agent: Agent):
+    program = await agent.program()
+    pid = program["id"]
+    errands = await agent.call("POST", f"/programs/{pid}/task-lists", json={"name": "Errands"})
+    for title in ("Buy a calculator", "Print notes"):
+        await agent.call(
+            "POST", f"/programs/{pid}/tasks", json={"title": title, "list_id": errands["id"]}
+        )
+    args = {"list_id": errands["id"], "delete_tasks": True}
+    card = await _card(agent, "tasks.list.delete", args)
+    assert card["changes"] == [
+        {"field": "delete_tasks", "after": True},
+        {
+            "field": "tasks",
+            "before": ["Buy a calculator", "Print notes"],
+            "after": None,
+            "count": 2,
+        },
+    ]
+    card = await _card(agent, "tasks.list.delete", {**args, "delete_tasks": False})
+    assert card["changes"] == [{"field": "delete_tasks", "after": False}]

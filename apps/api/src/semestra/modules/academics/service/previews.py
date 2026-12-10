@@ -17,6 +17,7 @@ from semestra.modules.academics.schemas import (
     CourseTermsPreview,
     ProgramRef,
     TermRef,
+    TermUsage,
 )
 from semestra.modules.academics.service.common import (
     course_links,
@@ -26,11 +27,22 @@ from semestra.modules.academics.service.common import (
     get_term_row,
     program_terms,
 )
-from semestra.modules.academics.service.courses import term_usage
+from semestra.modules.academics.service.courses import course_usage, term_usage
 from semestra.modules.academics.service.terms import kept_courses_usage, term_course_split
 
 # Lists on a card show this many names; `count` says how many there are in all.
 _SHOWN = 10
+
+
+def _usage_change(*parts: list[TermUsage]) -> list[dict[str, Any]]:
+    """What goes along with a delete (`term_usage`: "3 sections, 12 files"), summed by kind; no
+    row when nothing does."""
+    totals: dict[str, int] = {}
+    for usage in (u for part in parts for u in part):
+        totals[usage.kind] = totals.get(usage.kind, 0) + usage.count
+    if not totals:
+        return []
+    return [{"field": "term_usage", "after": [{"kind": k, "count": n} for k, n in totals.items()]}]
 
 
 def _course_names(rows: Sequence[AcademicsCourse]) -> list[str]:
@@ -40,21 +52,21 @@ def _course_names(rows: Sequence[AcademicsCourse]) -> list[str]:
 def preview_program_delete(ctx: SyncCtx, inp: ProgramRef) -> dict[str, Any]:
     program = get_program_row(ctx, inp.program_id)
     terms = [t.name for t in program_terms(ctx, program.id)]
-    courses = _course_names(
-        list(
-            ctx.db.scalars(
-                select(AcademicsCourse).where(
-                    AcademicsCourse.user_id == ctx.user_id,
-                    AcademicsCourse.program_id == program.id,
-                )
+    rows = list(
+        ctx.db.scalars(
+            select(AcademicsCourse).where(
+                AcademicsCourse.user_id == ctx.user_id,
+                AcademicsCourse.program_id == program.id,
             )
         )
     )
+    courses = _course_names(rows)
     changes = [
         {"field": field, "before": names[:_SHOWN], "after": None, "count": len(names)}
         for field, names in (("terms", terms), ("courses", courses))
         if names
     ]
+    changes += _usage_change(course_usage(ctx, [c.id for c in rows]))
     return {"target": program.name, "changes": changes}
 
 
@@ -62,7 +74,6 @@ def preview_term_delete(ctx: SyncCtx, inp: TermRef) -> dict[str, Any]:
     """Which courses go with the term, which stay because they have other terms (the same split
     as `academics.term.preview_delete` and the delete itself), and what those lose with it."""
     term = get_term_row(ctx, inp.term_id)
-    program = get_program_row(ctx, term.program_id)
     only, kept = term_course_split(ctx, term)
     changes: list[dict[str, Any]] = []
     if deleted := _course_names(courses_by_id(ctx, only)):
@@ -71,9 +82,9 @@ def preview_term_delete(ctx: SyncCtx, inp: TermRef) -> dict[str, Any]:
         )
     if staying := _course_names(courses_by_id(ctx, kept)):
         changes.append({"field": "kept_courses", "after": staying[:_SHOWN], "count": len(staying)})
-    if usage := kept_courses_usage(ctx, term, kept):
-        changes.append({"field": "term_usage", "after": [u.model_dump() for u in usage]})
-    return {"target": f"{term.name} · {program.name}", "changes": changes}
+    # What the deleted courses take with them, and what the kept ones lose in this term.
+    changes += _usage_change(course_usage(ctx, only), kept_courses_usage(ctx, term, kept))
+    return {"target": term.name, "changes": changes}
 
 
 def preview_course_set_terms(ctx: SyncCtx, inp: CourseSetTermsInput) -> dict[str, Any]:
@@ -122,8 +133,16 @@ def preview_course_add_terms(ctx: SyncCtx, inp: CourseAddTermsInput) -> dict[str
 
 
 def preview_course_delete(ctx: SyncCtx, inp: CourseRef) -> dict[str, Any]:
+    """The course's terms, and what goes with it (its sections, assessments, files)."""
     course = get_course_row(ctx, inp.course_id)
+    order = program_terms(ctx, course.program_id)
+    linked = course_links(ctx, [course.id]).get(course.id, set())
+    terms = [t.name for t in order if t.id in linked]
+    changes: list[dict[str, Any]] = []
+    if terms:
+        changes.append({"field": "terms", "before": terms, "after": None})
+    changes += _usage_change(course_usage(ctx, [course.id]))
     return {
         "target": f"{course.code} {course.title}" if course.code else course.title,
-        "changes": [],
+        "changes": changes,
     }

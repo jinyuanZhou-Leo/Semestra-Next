@@ -60,8 +60,8 @@ for (const [key, text] of Object.entries(zh)) {
     console.error(`zh-CN.json ${key}: write "LMS", not "平台"`)
   }
   // Placeholders filled with Chinese words join them without a space: a repeat and its weekday
-  // names ("每 2 周的周一、周三").
-  const spaced = text.replace(/\{(?:weekdays|repeat)\}/g, 'X')
+  // names ("每 2 周的周一、周三"), and what a change does ("已添加待办").
+  const spaced = text.replace(/\{(?:weekdays|repeat|action)\}/g, 'X')
   if (/[\u4e00-\u9fff]\{|\}[\u4e00-\u9fff]/.test(spaced)) {
     bad = true
     console.error(`zh-CN.json ${key}: add a space between Chinese characters and {placeholder}`)

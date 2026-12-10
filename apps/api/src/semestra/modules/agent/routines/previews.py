@@ -90,5 +90,10 @@ def preview_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> dict[str, Any]:
 
 
 def preview_delete(ctx: SyncCtx, inp: RoutineRef) -> dict[str, Any]:
+    """The routine as its page shows it: when it runs and what it may do."""
     row = views.get_row(ctx, inp.id)
-    return {"target": row.title, "changes": [], "link": _link(row.program_id)}
+    changes = [
+        _trigger_change(ctx, views.schedule_of(row), views.event_of(row)),
+        {"field": "permission", "after": row.permission},
+    ]
+    return {"target": row.title, "changes": changes, "link": _link(row.program_id)}

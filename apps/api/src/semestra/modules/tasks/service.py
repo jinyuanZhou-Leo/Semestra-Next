@@ -82,13 +82,48 @@ def get_list_row(ctx: SyncCtx, list_id: str) -> TasksList:
 
 
 def preview_item_delete(ctx: SyncCtx, inp: TaskRef) -> dict[str, Any]:
+    """The task as the user knows it, so the card says which one goes: its due day and time,
+    priority, course, list and notes, the ones it has."""
     row = get_item_row(ctx, inp.task_id)
-    return {"target": row.title, "changes": []}
+    course = academics.get_course_row(ctx, row.course_id) if row.course_id else None
+    listed = get_list_row(ctx, row.list_id) if row.list_id else None
+    values: dict[str, Any] = {
+        "due_date": row.due_date.isoformat() if row.due_date else None,
+        "due_time": row.due_time.strftime("%H:%M") if row.due_time else None,
+        "priority": row.priority if row.priority != "none" else None,
+        "course": (course.code or course.title) if course else None,
+        "list": listed.name if listed else None,
+        "notes": row.notes or None,
+    }
+    changes = [{"field": k, "after": v} for k, v in values.items() if v is not None]
+    return {"target": row.title, "changes": changes}
 
 
 def preview_list_delete(ctx: SyncCtx, inp: TaskListDeleteInput) -> dict[str, Any]:
+    """The list, and the to-dos deleted with it (otherwise they move to the inbox)."""
     row = get_list_row(ctx, inp.list_id)
-    return {"target": row.name, "changes": [{"field": "delete_tasks", "after": inp.delete_tasks}]}
+    titles = list(
+        ctx.db.scalars(
+            select(TasksItem.title)
+            .where(
+                TasksItem.user_id == ctx.user_id,
+                TasksItem.list_id == row.id,
+                # An assessment's task goes only with its assessment (`delete_list`).
+                TasksItem.assessment_id.is_(None),
+            )
+            .order_by(TasksItem.position)
+        )
+    )
+    changes: list[dict[str, Any]] = [{"field": "delete_tasks", "after": inp.delete_tasks}]
+    if titles and inp.delete_tasks:
+        changes.append(
+            {"field": "tasks", "before": titles[:_SHOWN], "after": None, "count": len(titles)}
+        )
+    return {"target": row.name, "changes": changes}
+
+
+# Lists on a card show this many names; `count` says how many there are in all.
+_SHOWN = 10
 
 
 def program_settings(ctx: SyncCtx, program_id: str) -> TasksSettings:

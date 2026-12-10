@@ -109,6 +109,7 @@ import { Reveal, SmoothHeight, Swap } from './motion'
 import { PendingDock } from './PendingDock'
 import { Remembered } from './Remembered'
 import { type PromptStarter, PromptStarters, SuggestionChips } from './SuggestionChips'
+import { Receipts } from './Receipts'
 import { Thinking } from './Steps'
 import { IconAction } from '@/components/IconAction'
 
@@ -342,6 +343,7 @@ function AssistantMessage({
         {item.answer ? (
           <Markdown text={item.answer} citations={citations} streaming={active} />
         ) : null}
+        <Receipts steps={item.steps} />
         <Remembered steps={item.steps} />
         {footer ? (
           <MessageFooter className={cn('-mt-1 gap-0.5 px-0', latest ? null : hoverActions)}>
