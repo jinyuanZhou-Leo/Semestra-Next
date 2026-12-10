@@ -18,7 +18,7 @@ from semestra.modules import ai as m06
 from semestra.modules.ai.adapters import model as adapter_model
 from semestra.modules.ai.llm import Message
 from semestra.modules.ai.models import AiProvider
-from semestra.modules.ai.tests.conftest import ANTHROPIC, Ai, models_ok
+from semestra.modules.ai.tests.conftest import ANTHROPIC, Ai, models_ok, responses_events
 from semestra.modules.ai.tests.test_calls import usage_rows
 from semestra.modules.ai.tests.test_compatible_kinds import RESPONSES, responses_provider
 from semestra.testing import direct_session
@@ -169,68 +169,6 @@ async def test_an_error_in_the_callers_code_is_not_the_providers(
         row = db.get(AiProvider, provider["id"])
         assert row is not None
         assert row.last_error_code is None
-
-
-def responses_events(text: str) -> list[dict[str, Any]]:
-    response = {
-        "id": "resp_1",
-        "object": "response",
-        "created_at": 1,
-        "model": "gpt-5",
-        "status": "in_progress",
-        "output": [],
-        "parallel_tool_calls": True,
-        "tool_choice": "auto",
-        "tools": [],
-    }
-    item = {
-        "type": "message",
-        "id": "msg_1",
-        "role": "assistant",
-        "status": "in_progress",
-        "content": [],
-    }
-    done_item = {
-        **item,
-        "status": "completed",
-        "content": [{"type": "output_text", "text": text, "annotations": []}],
-    }
-    usage = {
-        "input_tokens": 20,
-        "input_tokens_details": {"cached_tokens": 0},
-        "output_tokens": 4,
-        "output_tokens_details": {"reasoning_tokens": 0},
-        "total_tokens": 24,
-    }
-    return [
-        {"type": "response.created", "sequence_number": 0, "response": response},
-        {
-            "type": "response.output_item.added",
-            "sequence_number": 1,
-            "output_index": 0,
-            "item": item,
-        },
-        {
-            "type": "response.output_text.delta",
-            "sequence_number": 2,
-            "item_id": "msg_1",
-            "output_index": 0,
-            "content_index": 0,
-            "delta": text,
-            "logprobs": [],
-        },
-        {
-            "type": "response.output_item.done",
-            "sequence_number": 3,
-            "output_index": 0,
-            "item": done_item,
-        },
-        {
-            "type": "response.completed",
-            "sequence_number": 4,
-            "response": {**response, "status": "completed", "output": [done_item], "usage": usage},
-        },
-    ]
 
 
 async def test_a_stream_drops_the_refused_reasoning_summary(

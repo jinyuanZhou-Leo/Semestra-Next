@@ -10,7 +10,7 @@ import { Paragraph } from '@tiptap/extension-paragraph'
 import { Text } from '@tiptap/extension-text'
 import { Placeholder, UndoRedo } from '@tiptap/extensions'
 import { Fragment, type Node as PmNode, type Schema, Slice } from '@tiptap/pm/model'
-import { type EditorState, Plugin } from '@tiptap/pm/state'
+import { type EditorState, Plugin, Selection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import {
   EditorContent,
@@ -347,7 +347,9 @@ export function PromptEditor({
     ],
     content: initialContent ?? undefined,
     // Starts with the caret after the text.
-    autofocus: focusOnMount ? 'end' : false,
+    // Focused by the layout effect below: Tiptap's own `autofocus` focuses a tick and a frame
+    // later, taking the focus back from wherever the user has moved it since (Esc to the file).
+    autofocus: false,
     editable: !disabled,
     editorProps: {
       transformPasted: (slice, view) =>
@@ -435,10 +437,13 @@ export function PromptEditor({
     else editor.view.dom.removeAttribute('aria-disabled')
   }, [editor, disabled])
 
-  // Tiptap focuses a new editor a frame later; the input takes the focus as it appears, so the
-  // first keystroke already lands in it.
+  // The input takes the focus as it appears, caret at the end, so the first keystroke already
+  // lands in it.
   useLayoutEffect(() => {
-    if (focusOnMount) editor?.view.focus()
+    if (!focusOnMount || !editor) return
+    const { state, view } = editor
+    view.dispatch(state.tr.setSelection(Selection.atEnd(state.doc)))
+    view.focus()
   }, [editor, focusOnMount])
 
   // The menu and its highlighted choice are announced from the input while it is open.

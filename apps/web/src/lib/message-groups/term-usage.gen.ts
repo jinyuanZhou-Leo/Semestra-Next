@@ -5,6 +5,8 @@ type MessageFn = (params?: Record<string, unknown>) => string
 
 /** Messages whose key starts with `term_usage_`, for lookups by a computed key. */
 export const termUsageMessages = {
+  term_usage_agent_routines: m.term_usage_agent_routines,
+  term_usage_agent_routines_one: m.term_usage_agent_routines_one,
   term_usage_files_items: m.term_usage_files_items,
   term_usage_files_items_one: m.term_usage_files_items_one,
   term_usage_grading_assessments: m.term_usage_grading_assessments,
@@ -17,4 +19,8 @@ export const termUsageMessages = {
   term_usage_schedule_meetings_one: m.term_usage_schedule_meetings_one,
   term_usage_schedule_sections: m.term_usage_schedule_sections,
   term_usage_schedule_sections_one: m.term_usage_schedule_sections_one,
+  term_usage_tasks_items: m.term_usage_tasks_items,
+  term_usage_tasks_items_one: m.term_usage_tasks_items_one,
+  term_usage_tasks_lists: m.term_usage_tasks_lists,
+  term_usage_tasks_lists_one: m.term_usage_tasks_lists_one,
 } as unknown as Readonly<Record<string, MessageFn | undefined>>

@@ -1,10 +1,11 @@
 ---
 "@semestra/web": minor
+"@semestra/api": minor
 ---
 
 <!-- area: sem -->
 <!-- improved -->
 <!-- en -->
-Sem's answers now show inline formulas, clearer headings and tidier tables and code, and a source's number opens the file at the cited page.
+Better Sem answers: clearer formulas, headings, tables and sources, and Retry when an answer stops or fails.
 <!-- zh -->
-优化了 Sem 回答的显示：行内公式正常显示，标题层级更清晰，表格和代码更整洁，点击引用角标可打开文件并定位到引用的页。
+优化了 Sem 回答的显示：公式、标题、表格和引用更清楚，回答中断或出错时可直接重试。

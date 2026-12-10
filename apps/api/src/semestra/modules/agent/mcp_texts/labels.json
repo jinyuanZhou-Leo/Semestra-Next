@@ -440,6 +440,8 @@
     "tasks_repeat_weekly_on": "Every {weekdays}",
     "tasks_repeat_yearly": "Yearly",
     "tasks_view_inbox": "Unsorted",
+    "term_usage_agent_routines": "{count} routines",
+    "term_usage_agent_routines_one": "1 routine",
     "term_usage_files_items": "{count} files",
     "term_usage_files_items_one": "1 file",
     "term_usage_grading_assessments": "{count} assessments",
@@ -451,7 +453,11 @@
     "term_usage_schedule_meetings": "{count} class times",
     "term_usage_schedule_meetings_one": "1 class time",
     "term_usage_schedule_sections": "{count} sections",
-    "term_usage_schedule_sections_one": "1 section"
+    "term_usage_schedule_sections_one": "1 section",
+    "term_usage_tasks_items": "{count} tasks",
+    "term_usage_tasks_items_one": "1 task",
+    "term_usage_tasks_lists": "{count} task lists",
+    "term_usage_tasks_lists_one": "1 task list"
   },
   "zh-CN": {
     "assistant_field_alias": "简称",
@@ -894,6 +900,8 @@
     "tasks_repeat_weekly_on": "每{weekdays}",
     "tasks_repeat_yearly": "每年",
     "tasks_view_inbox": "未归类",
+    "term_usage_agent_routines": "{count} 个自动任务",
+    "term_usage_agent_routines_one": "1 个自动任务",
     "term_usage_files_items": "{count} 个文件",
     "term_usage_files_items_one": "1 个文件",
     "term_usage_grading_assessments": "{count} 项考核",
@@ -905,6 +913,10 @@
     "term_usage_schedule_meetings": "{count} 个上课时间",
     "term_usage_schedule_meetings_one": "1 个上课时间",
     "term_usage_schedule_sections": "{count} 个 Section",
-    "term_usage_schedule_sections_one": "1 个 Section"
+    "term_usage_schedule_sections_one": "1 个 Section",
+    "term_usage_tasks_items": "{count} 个待办",
+    "term_usage_tasks_items_one": "1 个待办",
+    "term_usage_tasks_lists": "{count} 个待办列表",
+    "term_usage_tasks_lists_one": "1 个待办列表"
   }
 }

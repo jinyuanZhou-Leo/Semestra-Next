@@ -19,8 +19,10 @@ Math in an answer is typeset, and code blocks have a copy button. When an answer
 Sem always knows today's date and the current term's dates and breaks, and takes them into account
 when it answers questions about dates or plans your work.
 
-Sem answers about the current term by default; opened from a course page, about that course's
-term. It still looks up other terms when you ask about them.
+A conversation is about the term of the page you start it from: started from a term's or a
+course's pages, it is about that term (past or future ones too); started anywhere else, about the
+current term. It stays that way; to work in another term, start a new conversation from that
+term's pages. Sem still looks up other terms when you ask about them.
 
 To answer with a different model in one conversation, pick it at the bottom left of the message
 box. By default Sem uses the model chosen for it in Settings → **AI → Models**. When a
@@ -189,7 +191,8 @@ When a run finishes, Sem decides whether its result is worth a notification: onl
 something you should know or act on soon does it send a short one, which opens the run's conversation. Other results wait in the conversation list.
 To decide yourself, say in the prompt when to notify you and what to say, such as "notify me
 every time" or "only notify me about assignments I haven't handed in, with their due time"; Sem
-follows it. The presets all include this. A run with nothing new, or one you start with **Run now**, doesn't notify you.
+follows it. The presets include this; routines added before version 2.16 keep their old prompts, so Sem
+decides for them. A run with nothing new, or one you start with **Run now**, doesn't notify you.
 
 When a run doesn't finish, or skips something its permission doesn't allow, Semestra notifies you
 itself; your prompt doesn't need to ask for it. You can turn all of these off under **Routines**

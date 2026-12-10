@@ -1,5 +1,6 @@
 """Fakes for the provider APIs (respx) and helpers to call M06 as a signed-in user."""
 
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -110,3 +111,107 @@ async def ai(app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: L
     user = await make_user()
     await login_as(client, user)
     return Ai(app, client, user)
+
+
+# --- the Responses API (OpenAI's own provider and `openai_responses`) -------------------
+
+
+def responses_reply(output: list[dict[str, Any]], status: str = "completed") -> Response:
+    return Response(
+        200,
+        json={
+            "id": "resp_1",
+            "object": "response",
+            "created_at": 1,
+            "model": "gpt-5",
+            "status": status,
+            "output": output,
+            "parallel_tool_calls": True,
+            "tool_choice": "auto",
+            "tools": [],
+            "usage": {
+                "input_tokens": 20,
+                "input_tokens_details": {"cached_tokens": 5},
+                "output_tokens": 4,
+                "output_tokens_details": {"reasoning_tokens": 0},
+                "total_tokens": 24,
+            },
+        },
+    )
+
+
+def message_item(text: str) -> dict[str, Any]:
+    return {
+        "type": "message",
+        "id": "msg_1",
+        "role": "assistant",
+        "status": "completed",
+        "content": [{"type": "output_text", "text": text, "annotations": []}],
+    }
+
+
+def responses_events(text: str) -> list[dict[str, Any]]:
+    response = {
+        "id": "resp_1",
+        "object": "response",
+        "created_at": 1,
+        "model": "gpt-5",
+        "status": "in_progress",
+        "output": [],
+        "parallel_tool_calls": True,
+        "tool_choice": "auto",
+        "tools": [],
+    }
+    item = {
+        "type": "message",
+        "id": "msg_1",
+        "role": "assistant",
+        "status": "in_progress",
+        "content": [],
+    }
+    done_item = {
+        **item,
+        "status": "completed",
+        "content": [{"type": "output_text", "text": text, "annotations": []}],
+    }
+    usage = {
+        "input_tokens": 20,
+        "input_tokens_details": {"cached_tokens": 0},
+        "output_tokens": 4,
+        "output_tokens_details": {"reasoning_tokens": 0},
+        "total_tokens": 24,
+    }
+    return [
+        {"type": "response.created", "sequence_number": 0, "response": response},
+        {
+            "type": "response.output_item.added",
+            "sequence_number": 1,
+            "output_index": 0,
+            "item": item,
+        },
+        {
+            "type": "response.output_text.delta",
+            "sequence_number": 2,
+            "item_id": "msg_1",
+            "output_index": 0,
+            "content_index": 0,
+            "delta": text,
+            "logprobs": [],
+        },
+        {
+            "type": "response.output_item.done",
+            "sequence_number": 3,
+            "output_index": 0,
+            "item": done_item,
+        },
+        {
+            "type": "response.completed",
+            "sequence_number": 4,
+            "response": {**response, "status": "completed", "output": [done_item], "usage": usage},
+        },
+    ]
+
+
+def responses_stream(events: list[dict[str, Any]]) -> Response:
+    body = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+    return Response(200, text=body, headers={"content-type": "text/event-stream"})

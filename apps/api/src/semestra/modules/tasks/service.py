@@ -1311,6 +1311,21 @@ def remove_terms(ctx: SyncCtx, term_ids: Sequence[str]) -> None:
     ctx.db.flush()
 
 
+PROGRAM_USAGE_KINDS = ("items", "lists")
+
+
+def program_usage(ctx: SyncCtx, program_id: str) -> dict[str, int]:
+    """What `remove_program` deletes: every todo and list of the Program."""
+    counts = [
+        ctx.db.scalar(
+            select(func.count()).where(model.user_id == ctx.user_id, model.program_id == program_id)
+        )
+        or 0
+        for model in (TasksItem, TasksList)
+    ]
+    return dict(zip(PROGRAM_USAGE_KINDS, counts, strict=True))
+
+
 def remove_program(ctx: SyncCtx, program_id: str) -> None:
     ctx.db.execute(
         delete(TasksItem).where(

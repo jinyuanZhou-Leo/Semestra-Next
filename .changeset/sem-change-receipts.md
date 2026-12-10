@@ -6,6 +6,6 @@
 <!-- area: sem -->
 <!-- improved -->
 <!-- en -->
-Sem lists the changes it made under its answer. Approvals are clearer: same-kind changes come together and can be edited one by one, and deletes show everything they remove.
+Better Sem approvals: its changes are listed under the answer, and deletes say what goes with them.
 <!-- zh -->
-Sem 的回答下方会列出它做了哪些修改；审批更清楚：同类修改合并批准、可逐项修改，删除会列出所有要删除的内容。
+优化了 Sem 的审批：回答下方列出所做的修改，删除时写明一并删除的内容。

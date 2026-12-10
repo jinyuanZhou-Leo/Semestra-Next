@@ -18,7 +18,7 @@ SEMESTRA_INSTANCE_AI_EMBEDDING_MODEL=nomic-embed-text
 | Variable                               | Meaning                                                                                       |
 | -------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `SEMESTRA_INSTANCE_AI_KIND`            | `anthropic`, `anthropic_compatible`, `openai`, `openai_compatible`, `openai_responses`, `gemini` or `ollama` |
-| `SEMESTRA_INSTANCE_AI_BASE_URL`        | Required for the compatible types, `openai_responses` and `ollama`                            |
+| `SEMESTRA_INSTANCE_AI_BASE_URL`        | Required for the compatible types, `openai_responses` and `ollama`. With `openai`, leave it empty for OpenAI's own API; another address (a gateway) is sent Chat Completions requests, and a gateway that serves the Responses API uses `openai_responses` |
 | `SEMESTRA_INSTANCE_AI_CHAT_MODEL`      | Serves Sem, document reading and titles                                                       |
 | `SEMESTRA_INSTANCE_AI_EMBEDDING_MODEL` | Serves file search; leave empty for none                                                      |
 | `SEMESTRA_INSTANCE_AI_API_KEY`         | The key, when the provider needs one                                                          |

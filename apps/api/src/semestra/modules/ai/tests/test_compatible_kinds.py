@@ -14,7 +14,7 @@ from semestra.modules import ai as m06
 from semestra.modules.ai.adapters import convert
 from semestra.modules.ai.adapters.base import ModelParams
 from semestra.modules.ai.llm import Image, Message
-from semestra.modules.ai.tests.conftest import Ai
+from semestra.modules.ai.tests.conftest import Ai, message_item, responses_reply
 from semestra.modules.ai.tests.test_calls import anthropic_reply, usage_rows
 
 RESPONSES = "https://gateway.example.com/v1"
@@ -25,40 +25,6 @@ KEY = "gw-SECRETSECRETSECRET-1234"
 class Course(BaseModel):
     code: str
     credits: float
-
-
-def responses_reply(output: list[dict[str, Any]], status: str = "completed") -> Response:
-    return Response(
-        200,
-        json={
-            "id": "resp_1",
-            "object": "response",
-            "created_at": 1,
-            "model": "gpt-5",
-            "status": status,
-            "output": output,
-            "parallel_tool_calls": True,
-            "tool_choice": "auto",
-            "tools": [],
-            "usage": {
-                "input_tokens": 20,
-                "input_tokens_details": {"cached_tokens": 5},
-                "output_tokens": 4,
-                "output_tokens_details": {"reasoning_tokens": 0},
-                "total_tokens": 24,
-            },
-        },
-    )
-
-
-def message_item(text: str) -> dict[str, Any]:
-    return {
-        "type": "message",
-        "id": "msg_1",
-        "role": "assistant",
-        "status": "completed",
-        "content": [{"type": "output_text", "text": text, "annotations": []}],
-    }
 
 
 async def responses_provider(ai: Ai, mock: respx.MockRouter, **body: Any) -> dict[str, Any]:
@@ -291,7 +257,12 @@ def test_responses_ask_for_a_reasoning_summary_when_reasoning():
     thinking = ModelParams(reasoning_effort="low")
     summary = convert.settings_for("openai_responses", thinking).get("openai_reasoning_summary")
     assert summary == "auto"
-    assert "openai_reasoning_summary" not in convert.settings_for("openai", thinking)
+    assert convert.settings_for("openai", thinking).get("openai_reasoning_summary") == "auto"
+    assert "openai_reasoning_summary" not in convert.settings_for("openai_compatible", thinking)
+    # `openai` at a gateway of its own keeps Chat Completions, which every gateway speaks.
+    gateway = convert.settings_for("openai", thinking, base_url="https://gateway.example/v1")
+    assert "openai_reasoning_summary" not in gateway
+    assert "openai_store" not in gateway
     plain = ModelParams()
     assert "openai_reasoning_summary" not in convert.settings_for("openai_responses", plain)
 

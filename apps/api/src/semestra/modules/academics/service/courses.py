@@ -292,11 +292,36 @@ def course_usage(ctx: SyncCtx, course_ids: list[str]) -> list[TermUsage]:
     return out
 
 
+# What of a Program goes with it besides its courses (M05: its todos and lists, M12: its
+# routines, M04: its events without a course), counted by the same rule their
+# `academics.program.deleting` subscriber (or foreign key) deletes by; worded by the same texts.
+ProgramUsageCount = Callable[[SyncCtx, str], dict[str, int]]
+
+_program_usage: dict[str, tuple[tuple[str, ...], ProgramUsageCount]] = {}
+
+
+def register_program_usage(name: str, kinds: tuple[str, ...], count: ProgramUsageCount) -> None:
+    """`count(ctx, program_id)` returns how many of each of `kinds` the Program has, not counting
+    what its courses hold (`register_course_usage`) (synchronous)."""
+    if is_async(count):
+        raise TypeError(f"{count!r}: a Program usage count is synchronous (def taking SyncCtx)")
+    _program_usage[name] = (kinds, count)
+
+
+def program_usage(ctx: SyncCtx, program_id: str) -> list[TermUsage]:
+    """What goes with the Program when it is deleted, besides its courses and what they hold."""
+    out: list[TermUsage] = []
+    for name, (kinds, count) in sorted(_program_usage.items()):
+        counts = count(ctx, program_id)
+        out += [TermUsage(kind=f"{name}.{k}", count=counts[k]) for k in kinds if counts.get(k)]
+    return out
+
+
 def term_usage_kinds() -> list[str]:
-    """Every kind a term or course usage can name (each has its texts)."""
+    """Every kind a term, course or Program usage can name (each has its texts)."""
     found = {
         f"{name}.{kind}"
-        for registry in (_term_usage, _course_usage)
+        for registry in (_term_usage, _course_usage, _program_usage)
         for name, (kinds, _) in registry.items()
         for kind in kinds
     }

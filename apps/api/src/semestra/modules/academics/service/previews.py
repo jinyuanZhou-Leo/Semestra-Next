@@ -27,7 +27,7 @@ from semestra.modules.academics.service.common import (
     get_term_row,
     program_terms,
 )
-from semestra.modules.academics.service.courses import course_usage, term_usage
+from semestra.modules.academics.service.courses import course_usage, program_usage, term_usage
 from semestra.modules.academics.service.terms import kept_courses_usage, term_course_split
 
 # Lists on a card show this many names; `count` says how many there are in all.
@@ -66,7 +66,9 @@ def preview_program_delete(ctx: SyncCtx, inp: ProgramRef) -> dict[str, Any]:
         for field, names in (("terms", terms), ("courses", courses))
         if names
     ]
-    changes += _usage_change(course_usage(ctx, [c.id for c in rows]))
+    changes += _usage_change(
+        course_usage(ctx, [c.id for c in rows]), program_usage(ctx, program.id)
+    )
     return {"target": program.name, "changes": changes}
 
 

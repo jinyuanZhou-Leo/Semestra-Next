@@ -3,7 +3,11 @@
 from fastapi import FastAPI
 
 from semestra.core.capability import registry
-from semestra.modules.academics.service import register_course_usage, register_term_usage
+from semestra.modules.academics.service import (
+    register_course_usage,
+    register_program_usage,
+    register_term_usage,
+)
 from semestra.modules.schedule import (  # noqa: F401  (registers on import)
     capabilities,
     cleanup,
@@ -18,6 +22,7 @@ from semestra.modules.settings import register_settings
 
 register_term_usage("schedule", cleanup.TERM_USAGE_KINDS, cleanup.term_usage)
 register_course_usage("schedule", cleanup.COURSE_USAGE_KINDS, cleanup.course_usage)
+register_program_usage("schedule", cleanup.PROGRAM_USAGE_KINDS, cleanup.program_usage)
 register_settings(namespace="calendar", schema=CalendarSettings, levels=("account",))
 
 

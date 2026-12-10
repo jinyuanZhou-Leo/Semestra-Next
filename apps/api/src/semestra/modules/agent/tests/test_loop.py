@@ -128,6 +128,8 @@ async def test_system_prompt_has_the_scope_and_not_the_day(agent: Agent, model: 
     work = instructions[len(STATIC_PROMPT) :]
     assert f"term_id {term_id}" in work
     assert "Fall 2026" in work
+    # Sem can say why it works in this term when asked.
+    assert "opened from that term's pages" in work
     # The day is on each message's note (prompt caching: no date in the instructions).
     assert "Today:" not in work
     assert "2026-01-15" not in work
