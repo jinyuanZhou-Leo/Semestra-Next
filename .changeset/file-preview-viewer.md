@@ -5,6 +5,6 @@
 <!-- area: files -->
 <!-- improved -->
 <!-- en -->
-Better file previews: pictures zoom, text and Markdown files can be searched and have contents, and loading and errors look the same for every file.
+Better file previews: zoom pictures, find in text files, PDF bookmarks and clearer find.
 <!-- zh -->
-优化了文件预览：图片可以缩放，文本和 Markdown 文件可以查找、看目录，各类文件的加载和出错状态一致。
+优化了文件预览：图片可缩放，文本文件可查找，PDF 可看书签，查找结果更醒目。
