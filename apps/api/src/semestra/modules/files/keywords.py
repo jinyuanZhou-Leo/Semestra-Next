@@ -26,6 +26,17 @@ _SEPARATOR = "​"  # zero width space: a separator for unicode61, invisible if 
 _CJK = re.compile(r"[぀-ヿ㐀-鿿가-힯豈-﫿]")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _OPEN, _CLOSE = "\x01", "\x02"
+# English function words: Lucene's English stop set plus the pronouns and question words students'
+# questions are full of. Nearly every passage has them, so they would match and be marked
+# everywhere ("the", "I" in "I/O"). Kept when a query has nothing else.
+STOPWORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "if", "in", "into", "is", "it",
+    "no", "not", "of", "on", "or", "such", "that", "the", "their", "then", "there", "these",
+    "they", "this", "to", "was", "will", "with", "i", "me", "my", "we", "our", "you", "your",
+    "he", "she", "his", "her", "its", "them", "what", "when", "where", "which", "who", "whom",
+    "why", "how", "do", "does", "did", "can", "could", "should", "would", "am", "been", "has",
+    "have", "had", "about", "from",
+})  # fmt: skip
 
 
 def _is_cjk(ch: str) -> bool:
@@ -57,7 +68,8 @@ def index_text(text: str) -> str:
 
 def query_terms(query: str) -> list[str]:
     """The query's words, folded like the index: each Latin word on its own, CJK runs as
-    overlapping pairs (a single character alone). Duplicates dropped, at most `MAX_TERMS`."""
+    overlapping pairs (a single character alone). `STOPWORDS` dropped unless that leaves nothing,
+    duplicates dropped, at most `MAX_TERMS`."""
     folded = unicodedata.normalize("NFKC", _CONTROL.sub(" ", query))
     terms: list[str] = []
     for word in re.findall(r"[^\W_]+", folded):
@@ -77,7 +89,8 @@ def query_terms(query: str) -> list[str]:
                 latin += ch
         if latin:
             terms.append(latin)
-    return list(dict.fromkeys(terms))[:MAX_TERMS]
+    content = [t for t in terms if t.casefold() not in STOPWORDS]
+    return list(dict.fromkeys(content or terms))[:MAX_TERMS]
 
 
 def match_expression(terms: Sequence[str]) -> str | None:

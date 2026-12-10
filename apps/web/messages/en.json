@@ -2250,6 +2250,7 @@
   "files_settings_title": "File search",
   "files_search": "Search files",
   "files_search_clear": "Clear search",
+  "files_search_by_meaning": "Found by meaning: this passage doesn’t contain your words but says something similar",
   "files_search_contents": "In file contents",
   "files_search_folders": "Folders",
   "files_search_names": "Files",

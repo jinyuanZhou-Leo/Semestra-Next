@@ -2250,6 +2250,7 @@
   "files_settings_title": "文件搜索",
   "files_search": "搜索文件",
   "files_search_clear": "清除搜索",
+  "files_search_by_meaning": "按含义找到：这段不含你搜的词，但意思相近",
   "files_search_contents": "文件内容",
   "files_search_folders": "文件夹",
   "files_search_names": "文件",

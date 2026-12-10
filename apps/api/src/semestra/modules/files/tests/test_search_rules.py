@@ -9,11 +9,14 @@ from semestra.modules.files.search import make_snippet, reciprocal_rank_fusion
 
 def test_query_terms_are_words_and_cjk_pairs():
     assert query_terms("APS105 midterm 期中考试 of 课") == [
-        "APS105", "midterm", "期中", "中考", "考试", "of", "课",
+        "APS105", "midterm", "期中", "中考", "考试", "课",
     ]  # fmt: skip
+    # Function words match nearly every passage; they count only when there is nothing else.
+    assert query_terms("When can I ask the professor?") == ["ask", "professor"]
+    assert query_terms("The Who") == ["The", "Who"]
     assert query_terms("“exam?”") == ["exam"]
     # Control characters would end the FTS5 string early.
-    assert query_terms("a\x00bcd mid\nterm") == ["a", "bcd", "mid", "term"]
+    assert query_terms("x\x00bcd mid\nterm") == ["x", "bcd", "mid", "term"]
     # Folded like the index: a ligature and full-width letters are plain letters.
     assert query_terms("ﬁnal \uff21\uff30\uff33105期中") == ["final", "APS105", "期中"]
 

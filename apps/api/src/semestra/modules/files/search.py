@@ -1,7 +1,7 @@
 """`files.document.search` (M07 §3.2): keywords (FTS5), meaning (vectors) or both, with RRF."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 import structlog
@@ -422,8 +422,10 @@ def _finish(
     if semantic is not None:
         rankings.append(semantic)
         mode_used = mode
+    worded: list[str] = []
     if mode_used != "semantic":
-        rankings.append(_keyword(ctx, inp.query, course_ids, item_ids))
+        worded = _keyword(ctx, inp.query, course_ids, item_ids)
+        rankings.append(worded)
     scores = reciprocal_rank_fusion(rankings)
     top = sorted(scores, key=lambda c: -scores[c])[: inp.top_k * CANDIDATE_FACTOR]
     if not top:
@@ -444,7 +446,9 @@ def _finish(
             .where(FilesChunk.id.in_(top), FilesChunk.user_id == ctx.user_id)
         )
     ).all()
-    hits = merge_adjacent([(chunk, name, scores[chunk.id]) for chunk, name in rows], inp.query)
+    found_rows = [(chunk, name, scores[chunk.id]) for chunk, name in rows]
+    worded_ids = set(worded) if semantic is not None else None
+    hits = merge_adjacent(found_rows, inp.query, worded_ids)
     hits.sort(key=lambda h: -h.score)
     hits = hits[: inp.top_k]
     _mark_visual(ctx, hits)
@@ -502,8 +506,16 @@ def _mark_visual(ctx: SyncCtx, hits: list[SearchHit]) -> None:
         ]
 
 
-def merge_adjacent(found: Sequence[tuple[FilesChunk, str, float]], query: str) -> list[SearchHit]:
-    """Chunks that follow each other in one file become a single result."""
+def merge_adjacent(
+    found: Sequence[tuple[FilesChunk, str, float]],
+    query: str,
+    worded: Collection[str] | None = None,
+) -> list[SearchHit]:
+    """Chunks that follow each other in one file become a single result.
+
+    `worded` are the chunks the keyword search found, when meaning was searched too: a result with
+    none of them was found by meaning only (`by_meaning`).
+    """
     by_item: dict[str, list[tuple[FilesChunk, str, float]]] = {}
     for entry in found:
         by_item.setdefault(entry[0].item_id, []).append(entry)
@@ -542,6 +554,7 @@ def merge_adjacent(found: Sequence[tuple[FilesChunk, str, float]], query: str) -
                 snippet=snippet,
                 score=round(max(e[2] for e in run), 6),
                 citation_id=f"{best_chunk.item_id}:p{page_from}-{page_to}",
+                by_meaning=worded is not None and not any(e[0].id in worded for e in run),
             )
         )
     return hits

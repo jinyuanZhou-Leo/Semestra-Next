@@ -2,7 +2,7 @@ import { UsageLimitNotice } from '@/components/AiRequired'
 import type { FolderOut, ItemOut, SearchHit } from '@semestra/api-client'
 import { filesDocumentSearch } from '@semestra/api-client'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Folder, SearchX } from 'lucide-react'
+import { Folder, SearchX, Sparkles } from 'lucide-react'
 import { formatTimeAgo } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -17,6 +17,7 @@ import {
   ItemTitle,
 } from '@/ui/item'
 import { Skeleton } from '@/ui/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { matchParts, type SnippetPart, snippetParts } from '../highlight'
 import type { NameMatch } from '../search-names'
 import { pageRangeLabel } from './Citation'
@@ -94,6 +95,21 @@ export function Snippet({ text }: { text: string }) {
 function Marked({ text, needle }: { text: string; needle: string }) {
   // Truncated here: the title is a flex row, where only an element of its own can show an ellipsis.
   return <MarkedParts parts={matchParts(text, needle)} className="truncate" />
+}
+
+/** Marks a passage found by meaning only: it has none of the words, so nothing is highlighted. */
+function ByMeaning() {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<span className="ml-auto flex shrink-0 items-center text-muted-foreground" />}
+      >
+        <Sparkles aria-hidden className="size-3.5" />
+        <span className="sr-only">{m.files_search_by_meaning()}</span>
+      </TooltipTrigger>
+      <TooltipContent>{m.files_search_by_meaning()}</TooltipContent>
+    </Tooltip>
+  )
 }
 
 function Heading({ children, count }: { children: string; count: number }) {
@@ -264,6 +280,7 @@ export function SearchResults({
                       <span className="shrink-0 font-normal text-muted-foreground tabular-nums">
                         {pageRangeLabel(hit.page_from, hit.page_to)}
                       </span>
+                      {hit.by_meaning ? <ByMeaning /> : null}
                     </ItemTitle>
                     <ItemDescription className="line-clamp-2">
                       {[courseName?.(hit.course_id), hit.heading_path.join(' › ')]
