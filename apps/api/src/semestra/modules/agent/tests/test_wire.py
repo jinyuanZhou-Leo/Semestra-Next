@@ -21,6 +21,8 @@ from semestra.modules.ai.tests.conftest import (
     OPENAI,
     OPENAI_KEY,
     models_ok,
+    responses_events,
+    responses_stream,
 )
 from semestra.testing import direct_session
 
@@ -169,20 +171,6 @@ async def test_usage_rows_name_the_conversation_and_the_cache_writes(
     )
 
 
-def _openai_sse(text: str) -> Response:
-    head = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "gpt-5"}
-    chunks = [
-        {**head, "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}}]},
-        {
-            **head,
-            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
-        },
-    ]
-    body = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
-    return Response(200, text=body, headers={"content-type": "text/event-stream"})
-
-
 async def test_the_chat_cache_lasts_as_long_as_the_provider_is_set_to(
     agent: Agent, app: FastAPI, monkeypatch: Any
 ):
@@ -230,8 +218,8 @@ async def test_a_users_conversations_share_one_openai_cache_key(
             "/ai/providers",
             json={"kind": "openai", "display_name": "OpenAI", "api_key": OPENAI_KEY},
         )
-        route = mock.post(f"{OPENAI}/chat/completions").mock(
-            side_effect=lambda _: _openai_sse("Hi.")
+        route = mock.post(f"{OPENAI}/responses").mock(
+            side_effect=lambda _: responses_stream(responses_events("Hi."))
         )
         for _ in range(2):
             session = await agent.session()

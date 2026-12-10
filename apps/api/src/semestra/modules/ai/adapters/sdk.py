@@ -4,7 +4,7 @@
 |------------------------|------------------------|-------------------------------------------|
 | `anthropic`            | `AnthropicModel`       | Messages API                              |
 | `anthropic_compatible` | `AnthropicModel`       | Messages API at the user's base URL       |
-| `openai`               | `OpenAIChatModel`      | Chat Completions                          |
+| `openai`               | `OpenAIResponsesModel` | Responses API                             |
 | `openai_compatible`    | `OpenAIChatModel`      | Chat Completions at the user's base URL   |
 | `openai_responses`     | `OpenAIResponsesModel` | Responses API at the user's base URL      |
 | `gemini`               | `GoogleModel`          | Gemini API                                |
@@ -38,6 +38,9 @@ if TYPE_CHECKING:
 ANTHROPIC_KINDS = frozenset(("anthropic", "anthropic_compatible"))
 # Only OpenAI's own API takes `reasoning_effort` (a compatible endpoint may reject it).
 REASONING_KINDS = frozenset(("openai", "openai_responses"))
+# Sent through the Responses API. OpenAI's own models from GPT-5.4 on reject tools while they
+# reason over Chat Completions (and the GPT-6 ones always reason), so Sem could not use them there.
+RESPONSES_KINDS = frozenset(("openai", "openai_responses"))
 # What `chat_model()` imports across every kind (each SDK comes with its Pydantic AI model).
 _SDK_MODULES = (
     "pydantic_ai.models.anthropic",
@@ -143,7 +146,7 @@ def chat_model(client: httpx.AsyncClient, ep: Endpoint, model: str) -> Model:
     from pydantic_ai.providers.openai import OpenAIProvider
 
     oai = openai_client(client, ep)
-    if ep.kind == "openai_responses":
+    if ep.kind in RESPONSES_KINDS:
         return OpenAIResponsesModel(model, provider=OpenAIProvider(openai_client=oai))
     profile: OpenAIModelProfile | None = None
     if ep.kind in ("openai_compatible", "ollama"):

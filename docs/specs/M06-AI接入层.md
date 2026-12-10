@@ -16,7 +16,7 @@
 |---|---|---|
 | `anthropic` | Anthropic API | chat、tools、vision（含 PDF）、structured |
 | `anthropic_compatible` | 任意 Anthropic Messages 兼容端点（DeepSeek、Kimi、智谱、自建网关等），需 base_url | 按用户勾选的能力 |
-| `openai` | OpenAI API（Chat Completions） | chat、tools、vision、structured（json_schema）、embedding |
+| `openai` | OpenAI API（Responses API：GPT-5.4 起的 OpenAI 模型在 Chat Completions 上思考时不能调用工具，2026-12 从 Chat Completions 改过来） | chat、tools、vision、structured（json_schema）、embedding |
 | `openai_compatible` | 任意 Chat Completions 兼容端点（DeepSeek、通义、OpenRouter、vLLM 等），需 base_url | 按用户勾选的能力 |
 | `openai_responses` | OpenAI Responses API 或兼容它的端点（OpenAI 官方地址 `https://api.openai.com/v1`），需 base_url | 按用户勾选的能力 |
 | `gemini` | Google Gemini API | chat、tools、vision、structured、embedding |

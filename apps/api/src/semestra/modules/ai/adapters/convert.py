@@ -18,7 +18,7 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RequestUsage, RunUsage
 
 from semestra.modules.ai.adapters.base import ModelParams
-from semestra.modules.ai.adapters.sdk import REASONING_KINDS
+from semestra.modules.ai.adapters.sdk import REASONING_KINDS, RESPONSES_KINDS
 from semestra.modules.ai.llm import Document, Image, Message, Text, Usage
 
 
@@ -72,10 +72,10 @@ def settings_for(kind: str, params: ModelParams, summary: bool = True) -> ModelS
         out["temperature"] = params.temperature
     if params.reasoning_effort is not None and kind in REASONING_KINDS:
         out["openai_reasoning_effort"] = params.reasoning_effort
-        if kind == "openai_responses" and summary:
+        if kind in RESPONSES_KINDS and summary:
             # Without it the Responses API keeps the reasoning to itself (M12 shows a summary).
             out["openai_reasoning_summary"] = "auto"
-    if kind == "openai_responses":
+    if kind in RESPONSES_KINDS:
         out["openai_store"] = False  # the whole conversation is sent every time
     return cast(ModelSettings, out)
 

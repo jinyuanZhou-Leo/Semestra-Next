@@ -30,7 +30,11 @@ from semestra.modules.ai.tests.conftest import (
     OLLAMA,
     OPENAI,
     Ai,
+    message_item,
     models_ok,
+    responses_events,
+    responses_reply,
+    responses_stream,
 )
 from semestra.testing import collect_events, direct_session
 
@@ -427,7 +431,9 @@ async def test_context_too_long_is_recognised(ai: Ai, mock: respx.MockRouter):
 async def test_openai_images_and_pdf(ai: Ai, mock: respx.MockRouter):
     models_ok(mock)
     await ai.provider("openai")
-    route = mock.post(f"{OPENAI}/chat/completions").mock(return_value=openai_reply("Seen"))
+    route = mock.post(f"{OPENAI}/responses").mock(
+        return_value=responses_reply([message_item("Seen")])
+    )
     messages = [
         Message.system("sys"),
         Message.user("look", Image(PNG, "image/jpeg"), Document(PDF)),
@@ -436,46 +442,55 @@ async def test_openai_images_and_pdf(ai: Ai, mock: respx.MockRouter):
         result = await m06.complete(ctx, "chat", messages, source_module="t")
     assert result.text == "Seen"
     body = json.loads(route.calls.last.request.content)
-    assert body["messages"][0] == {"role": "system", "content": "sys"}
-    user = body["messages"][1]["content"]
-    assert user[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
-    assert user[2]["type"] == "file"
-    assert user[2]["file"]["file_data"].startswith("data:application/pdf;base64,")
+    # The Responses API (`adapters/sdk.py`): nothing kept on OpenAI's side.
+    assert body["store"] is False
+    assert body["input"][0] == {"role": "system", "content": "sys"}
+    user = body["input"][1]["content"]
+    assert user[1]["type"] == "input_image"
+    assert user[1]["image_url"].startswith("data:image/jpeg;base64,")
+    assert user[2]["type"] == "input_file"
+    assert user[2]["file_data"].startswith("data:application/pdf;base64,")
     assert route.calls.last.request.headers["authorization"].startswith("Bearer sk-proj-")
 
 
 async def test_openai_stream_with_usage(ai: Ai, app: FastAPI, mock: respx.MockRouter):
     models_ok(mock)
     await ai.provider("openai")
-    chunks = [
-        {"model": "gpt-5", "choices": [{"delta": {"content": "A"}}]},
+    events = responses_events("A")
+    call = {"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "f"}
+    # The text, then a tool call whose arguments arrive in two pieces, then the end.
+    tool = [
         {
-            "choices": [
-                {
-                    "delta": {
-                        "tool_calls": [
-                            {"index": 0, "id": "c1", "function": {"name": "f", "arguments": '{"a"'}}
-                        ]
-                    }
-                }
-            ]
+            "type": "response.output_item.added",
+            "sequence_number": 10,
+            "output_index": 1,
+            "item": {**call, "arguments": "", "status": "in_progress"},
         },
+        *(
+            {
+                "type": "response.function_call_arguments.delta",
+                "sequence_number": 11 + i,
+                "item_id": "fc_1",
+                "output_index": 1,
+                "delta": piece,
+            }
+            for i, piece in enumerate(('{"a"', ": 2}"))
+        ),
         {
-            "choices": [
-                {
-                    "delta": {"tool_calls": [{"index": 0, "function": {"arguments": ": 2}"}}]},
-                    "finish_reason": "tool_calls",
-                }
-            ]
+            "type": "response.output_item.done",
+            "sequence_number": 13,
+            "output_index": 1,
+            "item": {**call, "arguments": '{"a": 2}', "status": "completed"},
         },
-        {"choices": [], "usage": {"prompt_tokens": 7, "completion_tokens": 2}},
     ]
-    sse = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
-    route = mock.post(f"{OPENAI}/chat/completions").mock(
-        return_value=Response(200, text=sse, headers={"content-type": "text/event-stream"})
-    )
+    events = [*events[:-1], *tool, events[-1]]
+    route = mock.post(f"{OPENAI}/responses").mock(return_value=responses_stream(events))
     async with ai.ctx() as ctx, m06.agent_model(ctx) as model:
-        assert (model.provider_kind, model.name, model.supports_tools) == ("openai", "gpt-5", True)
+        assert (model.provider_kind, model.name, model.supports_tools) == (
+            "openai",
+            "gpt-6.2-sol",
+            True,
+        )
         params = ModelRequestParameters(
             function_tools=[ToolDefinition(name="f", parameters_json_schema={"type": "object"})]
         )
@@ -485,12 +500,14 @@ async def test_openai_stream_with_usage(ai: Ai, app: FastAPI, mock: respx.MockRo
             async for _ in stream:
                 pass
             response = stream.get()
-    assert json.loads(route.calls.last.request.content)["stream_options"] == {"include_usage": True}
+    body = json.loads(route.calls.last.request.content)
+    # Tools while it reasons: what Chat Completions refuses for GPT-5.4 and later.
+    assert (body["stream"], body["tools"][0]["name"]) == (True, "f")
     assert response.text == "A"
     [tool_call] = response.tool_calls
     assert (tool_call.tool_call_id, tool_call.args_as_dict()) == ("c1", {"a": 2})
     [row] = await usage_rows(app)
-    assert (row.input_tokens, row.output_tokens, row.source_module) == (7, 2, "agent")
+    assert (row.input_tokens, row.output_tokens, row.source_module) == (20, 4, "agent")
 
 
 async def test_openai_embeddings_in_batches(ai: Ai, app: FastAPI, mock: respx.MockRouter):
@@ -661,7 +678,9 @@ async def test_structured_gives_up_with_output_invalid(
 ):
     models_ok(mock)
     await ai.provider("openai")
-    route = mock.post(f"{OPENAI}/chat/completions").mock(return_value=openai_reply("not json"))
+    route = mock.post(f"{OPENAI}/responses").mock(
+        return_value=responses_reply([message_item("not json")])
+    )
     async with ai.ctx() as ctx:
         with pytest.raises(AppError) as exc:
             await m06.structured(
@@ -670,8 +689,8 @@ async def test_structured_gives_up_with_output_invalid(
     assert exc.value.code == "ai.output_invalid"
     assert route.call_count == 2
     body = json.loads(route.calls[0].request.content)
-    assert body["response_format"]["type"] == "json_schema"
-    assert body["model"] == "gpt-5-mini"
+    assert body["text"]["format"]["type"] == "json_schema"
+    assert body["model"] == "gpt-6.1-terra"
     # The retried call counts as a normal one; the final unusable reply is the error.
     assert [(r.status, r.error_code) for r in await usage_rows(app)] == [
         ("ok", None),
@@ -799,7 +818,7 @@ async def test_gemini_and_ollama_completions(ai: Ai, app: FastAPI, mock: respx.M
         "/ai/assignments",
         json={"purpose": "title", "provider_id": ollama["id"], "model": "qwen3:8b"},
     )
-    mock.post(f"{GEMINI}/models/gemini-2.5-pro:generateContent").mock(
+    mock.post(f"{GEMINI}/models/gemini-3.8-flash:generateContent").mock(
         return_value=Response(
             200,
             json={
