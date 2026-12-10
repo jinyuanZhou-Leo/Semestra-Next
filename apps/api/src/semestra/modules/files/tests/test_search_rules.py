@@ -1,6 +1,9 @@
 """Pure parts of `files.document.search`: query terms, fusion, snippets."""
 
-from semestra.modules.files.keywords import query_terms
+import importlib.util
+from pathlib import Path
+
+from semestra.modules.files.keywords import index_text, query_terms
 from semestra.modules.files.search import make_snippet, reciprocal_rank_fusion
 
 
@@ -13,6 +16,19 @@ def test_query_terms_are_words_and_cjk_pairs():
     assert query_terms("a\x00bcd mid\nterm") == ["a", "bcd", "mid", "term"]
     # Folded like the index: a ligature and full-width letters are plain letters.
     assert query_terms("ﬁnal ＡＰＳ105期中") == ["final", "APS105", "期中"]
+
+
+def test_the_migration_indexes_existing_chunks_like_new_ones():
+    # 0112 rebuilt the index with its own copy of `index_text`; if the two differ, chunks stored
+    # before it match differently from chunks stored after it. Changing `index_text` needs a new
+    # migration that rebuilds the index again.
+    path = Path(__file__).parents[5] / "migrations/versions/0112_files_fts_whole_words.py"
+    spec = importlib.util.spec_from_file_location("m0112", path)
+    assert spec and spec.loader
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    sample = "Midterm ﬁnal ＡＰＳ105 期中考试，カタカナ 한국어 Café"
+    assert migration._index_text(sample) == index_text(sample)
 
 
 def test_rrf_rewards_items_found_by_both_rankings():
