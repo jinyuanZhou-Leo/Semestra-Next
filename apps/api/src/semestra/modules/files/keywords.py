@@ -106,6 +106,14 @@ def query_terms(query: str) -> list[str]:
     return [term for term, _ in weighted_terms(query)]
 
 
+def counted_terms(terms: Sequence[tuple[str, float]]) -> list[tuple[str, float]]:
+    """The terms whose share a passage must have (`search.MIN_COVERAGE`): the Latin words when
+    the query has any, else all. A question written in Chinese around English terms ("MOSFET
+    饱和区的例题") is mostly asked about English material, where its Chinese never matches."""
+    latin = [(term, weight) for term, weight in terms if not _is_cjk(term[0])]
+    return latin or list(terms)
+
+
 def match_expression(terms: Sequence[str]) -> str | None:
     """An FTS5 query that matches any of `terms` (a CJK pair as a phrase); None without terms."""
     if not terms:

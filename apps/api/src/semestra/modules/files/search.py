@@ -45,10 +45,13 @@ CANDIDATE_FACTOR = 3  # fused candidates kept per requested result, before adjac
 # every chunk of a small file, so merging all neighbours would turn each file into one hit.
 MERGE_SCORE_RATIO = 0.6
 KEYWORD_LIMIT = 100
-# Share of a query's words (`keywords.weighted_terms`) a passage needs to count as a keyword
-# match, for queries of two words or more. Words are OR-ed for ranking, so without it a question
-# matched any passage with one of its words, and a question nothing answers still listed 100.
-MIN_COVERAGE = 0.5
+# Share of a query's words (`keywords.counted_terms`) a passage needs to count as a keyword match,
+# for queries of two words or more. Words are OR-ed for ranking, so without it a question matched
+# any passage with one of its words, and a question nothing answers still listed 100. A third: on
+# the owner's library (2026-12-10, 73 questions) a half or two thirds lost paraphrased questions
+# that share a few words with the answer, while a third kept them and cut unanswerable
+# questions' keyword results from 735 to about 200.
+MIN_COVERAGE = 1 / 3
 SNIPPET_CHARS = 240
 
 
@@ -87,7 +90,8 @@ def _keyword(
         stmt_binds.append(bindparam("items", expanding=True))
     sql += " ORDER BY hits.score LIMIT :limit"
     rows = ctx.db.execute(text(sql).bindparams(*stmt_binds), params).all()
-    total = sum(weight for _, weight in weighted)
+    counted = keywords.counted_terms(weighted)
+    total = sum(weight for _, weight in counted)
     if total < 2 or not rows or MIN_COVERAGE <= 0:
         return [r[0] for r in rows]
     covered = dict.fromkeys((r[1] for r in rows), 0.0)
@@ -95,7 +99,7 @@ def _keyword(
         "SELECT rowid FROM files_chunks_fts WHERE files_chunks_fts MATCH :match "
         "AND rowid IN :rowids"
     ).bindparams(bindparam("rowids", expanding=True))
-    for term, weight in weighted:
+    for term, weight in counted:
         found = ctx.db.execute(
             each, {"match": keywords.match_expression([term]), "rowids": list(covered)}
         ).all()
