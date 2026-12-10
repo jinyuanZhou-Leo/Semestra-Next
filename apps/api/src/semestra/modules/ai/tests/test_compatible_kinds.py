@@ -259,6 +259,10 @@ def test_responses_ask_for_a_reasoning_summary_when_reasoning():
     assert summary == "auto"
     assert convert.settings_for("openai", thinking).get("openai_reasoning_summary") == "auto"
     assert "openai_reasoning_summary" not in convert.settings_for("openai_compatible", thinking)
+    # `openai` at a gateway of its own keeps Chat Completions, which every gateway speaks.
+    gateway = convert.settings_for("openai", thinking, base_url="https://gateway.example/v1")
+    assert "openai_reasoning_summary" not in gateway
+    assert "openai_store" not in gateway
     plain = ModelParams()
     assert "openai_reasoning_summary" not in convert.settings_for("openai_responses", plain)
 

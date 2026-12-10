@@ -63,7 +63,7 @@ def semestra_model(
     return SemestraModel(
         chat_model(client, ep, model),
         ep,
-        defaults=convert.settings_for(ep.kind, params),
+        defaults=convert.settings_for(ep.kind, params, base_url=ep.base_url),
         record=record,
         gate=gate,
     )

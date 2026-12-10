@@ -146,6 +146,22 @@ async def test_instance_provider_only_when_the_user_has_none(
     assert status["embedding"]["source"] == "instance"  # Anthropic cannot embed
 
 
+async def test_openai_at_a_gateway_of_its_own_keeps_chat_completions(
+    ai: Ai, app: FastAPI, mock: respx.MockRouter
+):
+    # A self-hosted instance pointing the `openai` kind at a gateway: OpenAI's own address goes
+    # through the Responses API, every other address keeps Chat Completions as before.
+    settings = app.state.settings
+    settings.instance_ai_kind = "openai"
+    settings.instance_ai_base_url = COMPAT
+    settings.instance_ai_chat_model = "gpt-6.2-sol"
+    route = mock.post(f"{COMPAT}/chat/completions").mock(return_value=openai_reply("ok"))
+    async with ai.ctx() as ctx:
+        result = await m06.complete(ctx, "chat", [Message.user("hi")], source_module="test")
+    assert result.text == "ok"
+    assert route.called
+
+
 # --- anthropic ------------------------------------------------------------------------------
 
 
@@ -591,7 +607,7 @@ async def test_gemini_conversion_and_structured(ai: Ai, mock: respx.MockRouter):
     class Title(BaseModel):
         title: str
 
-    route = mock.post(f"{GEMINI}/models/gemini-2.5-flash-lite:generateContent").mock(
+    route = mock.post(f"{GEMINI}/models/gemini-3.5-flash-lite:generateContent").mock(
         return_value=Response(
             200,
             json={

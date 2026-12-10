@@ -4,7 +4,8 @@
 |------------------------|------------------------|-------------------------------------------|
 | `anthropic`            | `AnthropicModel`       | Messages API                              |
 | `anthropic_compatible` | `AnthropicModel`       | Messages API at the user's base URL       |
-| `openai`               | `OpenAIResponsesModel` | Responses API                             |
+| `openai`               | `OpenAIResponsesModel` | Responses API (`OpenAIChatModel`, Chat    |
+|                        |                        | Completions, at a base URL of its own)    |
 | `openai_compatible`    | `OpenAIChatModel`      | Chat Completions at the user's base URL   |
 | `openai_responses`     | `OpenAIResponsesModel` | Responses API at the user's base URL      |
 | `gemini`               | `GoogleModel`          | Gemini API                                |
@@ -21,6 +22,7 @@ request usually finds them loaded.
 import functools
 import importlib
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic_ai.models import Model
@@ -38,9 +40,21 @@ if TYPE_CHECKING:
 ANTHROPIC_KINDS = frozenset(("anthropic", "anthropic_compatible"))
 # Only OpenAI's own API takes `reasoning_effort` (a compatible endpoint may reject it).
 REASONING_KINDS = frozenset(("openai", "openai_responses"))
-# Sent through the Responses API. OpenAI's own models from GPT-5.4 on reject tools while they
-# reason over Chat Completions (and the GPT-6 ones always reason), so Sem could not use them there.
-RESPONSES_KINDS = frozenset(("openai", "openai_responses"))
+# OpenAI's own address: the `openai` kind talks to it through the Responses API. OpenAI's models
+# from GPT-5.4 on reject tools while they reason over Chat Completions (and the GPT-6 ones always
+# reason), so Sem could not use them there. At a base URL of its own (a gateway, the instance's
+# `SEMESTRA_INSTANCE_AI_BASE_URL`) the `openai` kind keeps Chat Completions, which every
+# OpenAI-style gateway speaks; the `openai_responses` kind is the Responses API at any address.
+OPENAI_HOST = "api.openai.com"
+
+
+def uses_responses(kind: str, base_url: str | None) -> bool:
+    """Whether requests go through the Responses API (`base_url` None: the kind's own address)."""
+    if kind == "openai_responses":
+        return True
+    return kind == "openai" and (base_url is None or urlsplit(base_url).hostname == OPENAI_HOST)
+
+
 # What `chat_model()` imports across every kind (each SDK comes with its Pydantic AI model).
 _SDK_MODULES = (
     "pydantic_ai.models.anthropic",
@@ -146,7 +160,7 @@ def chat_model(client: httpx.AsyncClient, ep: Endpoint, model: str) -> Model:
     from pydantic_ai.providers.openai import OpenAIProvider
 
     oai = openai_client(client, ep)
-    if ep.kind in RESPONSES_KINDS:
+    if uses_responses(ep.kind, ep.base_url):
         return OpenAIResponsesModel(model, provider=OpenAIProvider(openai_client=oai))
     profile: OpenAIModelProfile | None = None
     if ep.kind in ("openai_compatible", "ollama"):

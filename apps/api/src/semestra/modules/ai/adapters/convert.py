@@ -18,7 +18,7 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RequestUsage, RunUsage
 
 from semestra.modules.ai.adapters.base import ModelParams
-from semestra.modules.ai.adapters.sdk import REASONING_KINDS, RESPONSES_KINDS
+from semestra.modules.ai.adapters.sdk import REASONING_KINDS, uses_responses
 from semestra.modules.ai.llm import Document, Image, Message, Text, Usage
 
 
@@ -58,9 +58,12 @@ def to_messages(messages: Sequence[Message]) -> list[ModelMessage]:
     return out
 
 
-def settings_for(kind: str, params: ModelParams, summary: bool = True) -> ModelSettings:
+def settings_for(
+    kind: str, params: ModelParams, summary: bool = True, base_url: str | None = None
+) -> ModelSettings:
     """The request options for a model's purpose (`SemestraModel` drops the Responses reasoning
-    summary for endpoints that refused it)."""
+    summary for endpoints that refused it). `base_url` None: the kind's own address."""
+    responses = uses_responses(kind, base_url)
     out: dict[str, Any] = {}
     # Without a cap from the user the provider's own applies: Pydantic AI sends the model's
     # maximum output where the Messages API needs one (16384 for models it does not know; 4096
@@ -72,10 +75,10 @@ def settings_for(kind: str, params: ModelParams, summary: bool = True) -> ModelS
         out["temperature"] = params.temperature
     if params.reasoning_effort is not None and kind in REASONING_KINDS:
         out["openai_reasoning_effort"] = params.reasoning_effort
-        if kind in RESPONSES_KINDS and summary:
+        if responses and summary:
             # Without it the Responses API keeps the reasoning to itself (M12 shows a summary).
             out["openai_reasoning_summary"] = "auto"
-    if kind in RESPONSES_KINDS:
+    if responses:
         out["openai_store"] = False  # the whole conversation is sent every time
     return cast(ModelSettings, out)
 
