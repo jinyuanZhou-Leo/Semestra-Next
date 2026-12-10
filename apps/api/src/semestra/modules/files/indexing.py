@@ -2,7 +2,7 @@
 
 `files_chunks_fts` is a contentless FTS5 table (the text lives only in `files_chunks.text`) with
 its own rowids; `files_chunks.fts_rowid` points at the row, so removing a document's text from
-the index is an indexed lookup instead of a scan.
+the index is an indexed lookup instead of a scan. What it indexes is `keywords.index_text`.
 """
 
 from collections.abc import Sequence
@@ -11,6 +11,7 @@ from sqlalchemy import bindparam, delete, select, text
 from sqlalchemy.orm import Session
 
 from semestra.core.db import new_id
+from semestra.modules.files import keywords
 from semestra.modules.files.chunking import Chunk
 from semestra.modules.files.models import (
     FilesChunk,
@@ -40,7 +41,10 @@ def insert_chunks(
     for chunk in chunks:
         result = db.execute(
             text("INSERT INTO files_chunks_fts(text, heading_path) VALUES (:text, :heading)"),
-            {"text": chunk.text, "heading": heading_text(chunk.heading_path)},
+            {
+                "text": keywords.index_text(chunk.text),
+                "heading": keywords.index_text(heading_text(chunk.heading_path)),
+            },
         )
         row = FilesChunk(
             id=new_id(),

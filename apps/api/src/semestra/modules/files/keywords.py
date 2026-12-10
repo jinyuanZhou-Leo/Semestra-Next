@@ -1,0 +1,119 @@
+"""What a keyword is in file search (M07 §3.2): one rule for the index, the query and the marks.
+
+Text is matched by whole words, the way people read it: `exam` finds "exam" and "exams" but not
+"example", `lab` does not find "available". Words are compared after Unicode compatibility
+folding (PDF ligatures such as "ﬁ", full-width letters), without case or accents, and English
+words by their stem (the FTS5 `porter` tokenizer). Chinese, Japanese and Korean characters are
+words of one character each: a query's run of them matches as overlapping pairs, so 期中 finds
+"期中考试" and a question finds the passages that share most of its pairs.
+
+The index is the FTS5 table `files_chunks_fts` (`TOKENIZER`). It is contentless, so what it
+indexes can differ from the stored text: `index_text` puts an invisible separator between
+adjacent CJK characters, which the tokenizer treats like a space. Marks in snippets come from
+the same tokenizer (FTS5 `highlight` over a temporary table), so a marked word is exactly a word
+the search matched.
+"""
+
+import re
+import sqlite3
+import unicodedata
+from collections.abc import Sequence
+
+TOKENIZER = "porter unicode61 remove_diacritics 2"
+MAX_TERMS = 40
+
+_SEPARATOR = "​"  # zero width space: a separator for unicode61, invisible if ever shown
+_CJK = re.compile(r"[぀-ヿ㐀-鿿가-힯豈-﫿]")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_OPEN, _CLOSE = "\x01", "\x02"
+
+
+def _is_cjk(ch: str) -> bool:
+    return bool(_CJK.match(ch))
+
+
+def _prepare(text: str) -> tuple[str, list[int]]:
+    """`text` as the index sees it, and for each of its characters the position in `text` it
+    came from. Folded one character at a time, so positions map back."""
+    out: list[str] = []
+    origin: list[int] = []
+    previous_cjk = False
+    for index, ch in enumerate(text):
+        folded = unicodedata.normalize("NFKC", ch)
+        cjk = _is_cjk(ch)
+        if cjk and previous_cjk:
+            out.append(_SEPARATOR)
+            origin.append(index)
+        previous_cjk = cjk
+        out.append(folded)
+        origin += [index] * len(folded)
+    return "".join(out), origin
+
+
+def index_text(text: str) -> str:
+    """What `files_chunks_fts` indexes for `text`."""
+    return _prepare(text)[0]
+
+
+def query_terms(query: str) -> list[str]:
+    """The query's words, folded like the index: each Latin word on its own, CJK runs as
+    overlapping pairs (a single character alone). Duplicates dropped, at most `MAX_TERMS`."""
+    folded = unicodedata.normalize("NFKC", _CONTROL.sub(" ", query))
+    terms: list[str] = []
+    for word in re.findall(r"[^\W_]+", folded):
+        run = ""
+        latin = ""
+        for ch in word + " ":
+            if ch != " " and _is_cjk(ch):
+                if latin:
+                    terms.append(latin)
+                    latin = ""
+                run += ch
+                continue
+            if run:
+                terms += [run] if len(run) == 1 else [run[i : i + 2] for i in range(len(run) - 1)]
+                run = ""
+            if ch != " ":
+                latin += ch
+        if latin:
+            terms.append(latin)
+    return list(dict.fromkeys(terms))[:MAX_TERMS]
+
+
+def match_expression(terms: Sequence[str]) -> str | None:
+    """An FTS5 query that matches any of `terms` (a CJK pair as a phrase); None without terms."""
+    if not terms:
+        return None
+    return " OR ".join('"' + index_text(t).replace('"', '""') + '"' for t in terms)
+
+
+def marks(texts: Sequence[str], match: str | None) -> list[list[tuple[int, int]]]:
+    """For each text, the `[start, end)` spans the search matched in it, in order."""
+    spans: list[list[tuple[int, int]]] = [[] for _ in texts]
+    if match is None or not texts:
+        return spans
+    prepared = [_prepare(_CONTROL.sub(" ", t)) for t in texts]
+    db = sqlite3.connect(":memory:")
+    try:
+        db.execute(f"CREATE VIRTUAL TABLE t USING fts5(body, tokenize='{TOKENIZER}')")
+        db.executemany(
+            "INSERT INTO t(rowid, body) VALUES (?, ?)",
+            [(n, indexed) for n, (indexed, _) in enumerate(prepared)],
+        )
+        rows = db.execute(
+            "SELECT rowid, highlight(t, 0, ?, ?) FROM t WHERE t MATCH ?", (_OPEN, _CLOSE, match)
+        ).fetchall()
+    finally:
+        db.close()
+    for row, marked in rows:
+        origin = prepared[row][1]
+        position, start = 0, 0
+        for ch in marked:
+            if ch == _OPEN:
+                start = position
+            elif ch == _CLOSE:
+                if position > start:
+                    spans[row].append((origin[start], origin[position - 1] + 1))
+            else:
+                position += 1
+    return spans

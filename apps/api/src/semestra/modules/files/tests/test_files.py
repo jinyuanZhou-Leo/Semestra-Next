@@ -771,11 +771,15 @@ async def test_keyword_search_finds_codes_and_chinese(fx: Fx):
     chinese = (await fx.search("考试时间"))["results"]
     assert chinese[0]["page_from"] == 3
     assert "<mark>考试时间</mark>" in chinese[0]["snippet"]
-    # Two characters is below the trigram size and falls back to a substring scan.
+    # Words of any length are in the index, Chinese ones too; any of the words matches.
     assert (await fx.search("地点"))["results"][0]["page_from"] == 3
-    # Like the index's terms, short ones match on any of them: a chunk with both comes first.
     assert (await fx.search("地点 无关"))["results"][0]["page_from"] == 3
     assert (await fx.search("nothing-like-this"))["results"] == []
+    # Whole words, compared by their stem: "exams" finds "exam", "fund" is not "Fundamentals".
+    exams = (await fx.search("exams"))["results"]
+    assert exams[0]["page_from"] == 2
+    assert "<mark>exam</mark>" in exams[0]["snippet"]
+    assert (await fx.search("fund"))["results"] == []
 
 
 async def test_search_scope_and_pending(fx: Fx):
