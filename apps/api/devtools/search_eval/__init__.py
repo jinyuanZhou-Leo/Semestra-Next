@@ -232,6 +232,34 @@ def zscores(dists: list[float]) -> list[float]:
     return [(mean - d) / sd for d in dists]
 
 
+def coverage(session, query: str, chunk_ids: list[str]) -> dict[str, float]:
+    """For each chunk, the share of the query's word weight (BM25 idf) it contains."""
+    from sqlalchemy import bindparam, text
+
+    from semestra.modules.files import keywords
+
+    terms = keywords.query_terms(query)
+    if not terms or not chunk_ids:
+        return {c: 0.0 for c in chunk_ids}
+    rows = dict(session.execute(
+        text("SELECT id, fts_rowid FROM files_chunks WHERE id IN :ids").bindparams(bindparam("ids", expanding=True)),
+        {"ids": chunk_ids},
+    ).all())
+    total = session.execute(text("SELECT count(*) FROM files_chunks")).scalar() or 1
+    weight: dict[str, float] = {}
+    present: dict[str, set[int]] = {}
+    for t in terms:
+        m = keywords.match_expression([t])
+        df = session.execute(text("SELECT count(*) FROM files_chunks_fts WHERE files_chunks_fts MATCH :m"), {"m": m}).scalar() or 0
+        weight[t] = math.log((total - df + 0.5) / (df + 0.5) + 1)
+        present[t] = set(session.execute(
+            text("SELECT rowid FROM files_chunks_fts WHERE files_chunks_fts MATCH :m AND rowid IN :r").bindparams(bindparam("r", expanding=True)),
+            {"m": m, "r": list(rows.values())},
+        ).scalars().all())
+    mass = sum(weight.values()) or 1.0
+    return {c: sum(weight[t] for t in terms if rows[c] in present[t]) / mass for c in chunk_ids}
+
+
 def main(repo: Path, work: Path, semantic_path: Path) -> None:
     from types import SimpleNamespace
 
@@ -282,6 +310,7 @@ def main(repo: Path, work: Path, semantic_path: Path) -> None:
         return scores
 
     keyword = {q: search._keyword(ctx, q, [COURSE], None) for q, _, _ in QUERIES}
+    covered = {q: coverage(session, q, keyword[q]) for q, _, _ in QUERIES}
     report: dict = {"chunks": semantic.get("chunks")}
     for model, data in semantic.items():
         if not isinstance(data, dict):
@@ -307,6 +336,16 @@ def main(repo: Path, work: Path, semantic_path: Path) -> None:
         for wk in (0.5, 0.3):
             run(f"hybrid kw×{wk}", lambda q, wk=wk: rrf([sem[q], keyword[q]], [1, wk]))
         run("hybrid k=10", lambda q: rrf([sem[q], keyword[q]], [1, 1], k=10))
+        for need in (0.4, 0.6):
+            strong = {q: [c for c in keyword[q] if covered[q][c] >= need] for q, _, _ in QUERIES}
+            run(f"keyword cov>={need}", lambda q, strong=strong: rrf([strong[q]], [1]))
+            run(f"hybrid kw cov>={need}", lambda q, strong=strong: rrf([sem[q], strong[q]], [1, 1]))
+            for tau in (2.5, 3.0):
+                def both(q, tau=tau, strong=strong):
+                    d = nearest[q][: TOP_K * 8]
+                    z = zscores([x[1] for x in d])
+                    return rrf([[x[0] for x, zi in zip(d, z) if zi >= tau], strong[q]], [1, 1])
+                run(f"hybrid kw cov>={need}, meaning z>={tau}", both)
         for tau in (2.0, 2.5, 3.0):
             def gated(q, tau=tau):
                 d = nearest[q][: TOP_K * 8]
