@@ -37,11 +37,16 @@ _queries = TTLCache[_Key, tuple[str, list[float]], float](maxsize=512, ttl=600)
 _pending: dict[_Key, asyncio.Task[tuple[str, list[float]]]] = {}
 
 
-async def embed_query(ctx: Ctx, query: str) -> tuple[str, list[float]]:
-    """`(space, vector)` of a search query. Raises `ai.*` errors."""
+async def embed_query(ctx: Ctx, query: str) -> tuple[str, list[float], float | None]:
+    """`(space, vector, max distance)` of a search query: texts farther than the distance (when
+    the model has one) are unrelated to it. Raises `ai.*` errors."""
     assert ctx.user_id is not None
     kind, model = await ctx.run(ai.embedding_model)
-    key = (ctx.user_id, kind, model, query)
+    space, vector = await _vector(ctx, (ctx.user_id, kind, model, query))
+    return space, vector, ai.embedding_max_distance(model)
+
+
+async def _vector(ctx: Ctx, key: _Key) -> tuple[str, list[float]]:
     if (cached := _queries.get(key)) is not None:
         return cached
     task = _pending.get(key)

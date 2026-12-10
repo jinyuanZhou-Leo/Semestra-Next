@@ -81,3 +81,8 @@ document_prefix = "passage: "
 
 [embedding_profiles."qwen3-embedding"]
 query_prefix = "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
+# Measured on a real course library (2026-12-10, 73 questions): no answer in the top 5 is
+# farther than 0.5, and 3 of 10 unrelated questions have nothing nearer. A different query
+# prefix moves these distances: measure again. e5-small has none (its distances for answered
+# and unrelated questions overlap).
+max_distance = 0.5

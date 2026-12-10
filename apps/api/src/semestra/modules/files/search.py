@@ -170,19 +170,20 @@ async def _semantic(
     try:
         if not await ctx.run(_semantic_ready):
             return None
-        space, vector = await embed_query(ctx, query)
+        space, vector, max_distance = await embed_query(ctx, query)
     except AppError as exc:
         if exc.code == "ai.usage_limit_reached":
             raise  # said in the result (`usage_limited`)
         log.info("files_semantic_unavailable", code=exc.code)
         return None
-    return await ctx.run(_nearest, space, vector, course_ids, item_ids, top_k)
+    return await ctx.run(_nearest, space, vector, max_distance, course_ids, item_ids, top_k)
 
 
 def _nearest(
     ctx: SyncCtx,
     space: str,
     vector: list[float],
+    max_distance: float | None,
     course_ids: Sequence[str],
     item_ids: Sequence[str] | None,
     top_k: int,
@@ -216,10 +217,11 @@ def _nearest(
         hits = store.knn(
             ctx.db, space, user_id=ctx.user_id, vector=vector, k=k, course_ids=course_ids
         )
-    ordered = [chunk_id for chunk_id, _ in hits]
-    if not ordered:
+    if not hits:
         _rebuild_if_stale(ctx, space)
         return []
+    # Past the model's distance a text is unrelated, however near it is among the rest.
+    ordered = [c for c, d in hits if max_distance is None or d <= max_distance]
     stmt = (
         select(FilesChunk.id)
         .join(

@@ -86,7 +86,7 @@ uv run python -m devtools search-eval score
 
 用文档站（中英文，每个二级标题一页）加上 `docs/` 里的模块规格作为语料，按真实的切块方式切好，衡量文件内容搜索把正确段落排到第几位。问题在 `apps/api/devtools/search_eval/queries.py`：换了说法的英文和中文问题、文档里的原词，以及与文档无关的问题（理想情况下什么都不该出现）；结果的页码范围覆盖了回答它的那一节就算找对。
 
-`embed` 用本机 embedding 模型（默认 multilingual-e5-small 和 bge-m3，`--model` 可改）给语料和问题算向量，把每个问题最近的 300 段存到 `apps/api/data/search-eval/semantic.json`。`score` 在迁移到最新版本的临时数据库里用当前代码的关键词规则建好索引，用真实的排序代码（关键词检索、RRF 融合、相邻段合并）给关键词、按含义和混合三种搜索打分，按含义的部分读上面那个文件，没有它就只算关键词。所以改关键词规则或融合方式后不用重新算向量。它按问题类别输出 hit@1、hit@5 和 MRR@8，无关问题里有多少仍有结果，以及各类问题第一条结果的距离范围（用来判断能不能按距离去掉无关结果）。结果也存到 `score.json`（不提交）。它不进 CI，pytest 也不收集它。
+`embed` 用本机 embedding 模型（默认 multilingual-e5-small 和 bge-m3，`--model` 可改）给语料和问题算向量，把每个问题最近的 300 段存到 `apps/api/data/search-eval/semantic.json`。`score` 在迁移到最新版本的临时数据库里用当前代码的关键词规则建好索引，用真实的排序代码（关键词检索、RRF 融合、相邻段合并）给关键词、按含义和混合三种搜索打分，按含义的部分读上面那个文件，没有它就只算关键词。所以改关键词规则或融合方式后不用重新算向量。它按问题类别输出 hit@1、hit@5 和 MRR@8，无关问题里有多少仍有结果，以及各类问题第一条结果的距离范围（用来判断能不能按距离去掉无关结果；`ai/defaults.toml` 里给了门槛（`max_distance`）的模型按门槛打分，和搜索一致）。结果也存到 `score.json`（不提交）。它不进 CI，pytest 也不收集它。
 
 要在真实的资料库上衡量，用 `--db` 传入一份 Semestra 数据库的副本（用 `sqlite3 semestra.db ".backup copy.db"` 复制，评测只读它）。这时语料是段落最多的那个用户处理好的文件（`--user` 可指定别的用户）。`sample` 随机取一些段落存到 `apps/api/data/search-eval/local/sample.json`，照着它出题；问题写进 `local/queries.json`，是 `{"query", "kind", "targets": [{"item_id", "page"}]}` 的列表（`page` 可省，`kind` 取 `para-en`、`para-zh`、`exact`、`none`），再照上面跑 `embed --db …` 和 `score --db …`。资料库和据此写的问题是个人数据，只放在不提交的 `apps/api/data/` 下。
 

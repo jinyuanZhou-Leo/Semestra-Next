@@ -321,6 +321,7 @@ def score(
 
     from semestra.core.config import Settings
     from semestra.core.db import make_engine, make_sessionmaker
+    from semestra.modules.ai import embedding_max_distance
     from semestra.modules.files import search
     from semestra.modules.files.models import FilesChunk, FilesItem
 
@@ -370,8 +371,14 @@ def score(
                 "keyword": table(lambda q: [keyword[q]]),
             }
             for model, data in semantic.items():
+                cut = embedding_max_distance(model)  # as search leaves out unrelated texts
                 meaning = {
-                    q: [cid for cid, _ in data["nearest"][q][: TOP_K * 8]] for q, _, _ in ev.queries
+                    q: [
+                        cid
+                        for cid, distance in data["nearest"][q][: TOP_K * 8]
+                        if cut is None or distance <= cut
+                    ]
+                    for q, _, _ in ev.queries
                 }
                 report[model] = {
                     "embed_seconds": data["embed_seconds"],

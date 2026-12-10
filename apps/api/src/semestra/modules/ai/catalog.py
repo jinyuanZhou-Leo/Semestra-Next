@@ -110,6 +110,9 @@ class EmbeddingProfile:
     query_prefix: str = ""
     document_prefix: str = ""
     dimensions: int | None = None
+    # The cosine distance past which a search result is unrelated to the query (`None`: the
+    # model's distances don't separate them). Not part of `tag`: it doesn't change the vectors.
+    max_distance: float | None = None
 
     @property
     def tag(self) -> str:

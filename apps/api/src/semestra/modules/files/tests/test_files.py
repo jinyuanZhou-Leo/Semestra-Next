@@ -940,6 +940,23 @@ async def test_semantic_and_hybrid_search_with_embeddings(fx: Fx, fake_ai: FakeA
     assert fallback["mode_used"] == "keyword"
 
 
+async def test_unrelated_texts_are_left_out_for_a_model_that_can_tell(fx: Fx, fake_ai: FakeAi):
+    from semestra.core.events import Event, events
+
+    fake_ai.enabled.add("embedding")
+    await fx.upload_ready("notes.pdf", make_pdf(["Photosynthesis chlorophyll"]))
+    # No word in common with the notes (and none in the fake vectors' buckets either).
+    assert (await fx.search("parking refund", mode="semantic"))["results"]  # nearest, however far
+
+    fake_ai.model = "qwen3-embedding:0.6b"  # its distances say what is unrelated
+    await events.dispatch(
+        fx.app.state, Event("ai.assignment.updated", {"purpose": "embedding"}, fx.user.id)
+    )
+    await fx.run_jobs()
+    assert (await fx.search("parking refund", mode="semantic"))["results"] == []
+    assert (await fx.search("chlorophyll", mode="semantic"))["results"]
+
+
 async def test_reading_a_file_again_reuses_vectors_of_unchanged_chunks(fx: Fx, fake_ai: FakeAi):
     from semestra.core.context import system_ctx
     from semestra.modules.files import service
