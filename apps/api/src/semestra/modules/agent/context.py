@@ -167,6 +167,24 @@ def _scope_line(
     return ", ".join(parts) + "."
 
 
+def _scope_why(program: AcademicsProgram | None, scope: ScopeRef | None) -> list[str]:
+    """Why the conversation works where it does, so that Sem can say so when asked (owner
+    2026-12-10: a conversation is about the term of the page it was opened from)."""
+    if program is None or scope is None:
+        return []
+    if scope.term_id:
+        return [
+            "- Why there: the conversation was opened from that term's pages (a term's or one of "
+            "its courses'), so it is about that term, past or future ones too. To work in another "
+            "term, the user opens Sem from that term's pages; you can still read other terms when "
+            "asked."
+        ]
+    return [
+        "- Why there: the conversation was opened from a Program page, so it follows the current "
+        "term. Opened from a term's or course's pages, a conversation is about that term instead."
+    ]
+
+
 def _current_term(ctx: SyncCtx, program: AcademicsProgram | None) -> AcademicsTerm | None:
     if program is None:
         return None
@@ -207,6 +225,7 @@ def work_context(ctx: SyncCtx, scope: ScopeRef | None) -> WorkContext:
             "# Context (read when this step started)",
             *([f"- The user's name: {_quoted(name)}."] if name else []),
             f"- You work in: {_scope_line(ctx, program, scope, current)}",
+            *_scope_why(program, scope),
             f"- Time zone: {tz}. Today's date and teaching week are on the latest note.",
             f"- {_term_line(program, current)}",
             f"- Answer in the user's interface language: {_LANGUAGES.get(ctx.locale, 'English')}.",
