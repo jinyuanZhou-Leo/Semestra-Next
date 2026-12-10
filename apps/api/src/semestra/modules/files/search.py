@@ -36,7 +36,10 @@ from semestra.modules.files.vectors import MAX_K, get_vector_store
 
 log = structlog.get_logger()
 
-RRF_K = 60
+# Smaller than the usual 60 so the top of each ranking counts for more: on the docs eval
+# (`devtools/search_eval`, 2026-12-10) k=10 beat 60 for both e5-small and bge-m3 on paraphrased
+# English and Chinese questions and on exact terms.
+RRF_K = 10
 CANDIDATE_FACTOR = 3  # fused candidates kept per requested result, before adjacent ones merge
 # A neighbouring chunk joins a result only when it scores nearly as well. A k-NN query returns
 # every chunk of a small file, so merging all neighbours would turn each file into one hit.
