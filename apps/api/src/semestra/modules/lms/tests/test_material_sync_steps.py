@@ -7,7 +7,8 @@ area, only in a module, or only linked from a page (read on its own). At every s
 - the sync never deletes a file whose copy is kept in Semestra (the user's only copy), and lets
   a copy go only while the platform gives the file;
 - a file on the platform is never judged gone, and one the user deleted is not brought back;
-- a sync the platform did not answer, or throttled, changes nothing;
+- a sync the platform did not answer, or throttled, changes nothing (a local copy the platform
+  throttles afterwards, in a job of its own, is not the sync's read: the sync's answers stand);
 - a second sync with nothing changed on the platform writes nothing;
 
 and at the end, once the platform answers and a day has passed, a file deleted on the platform
@@ -231,6 +232,14 @@ class Writes:
     store="online",
     steps=[("hide_files", True), ("user_delete", "f3"), ("refuse", "f3", True)],
 )
+# The platform throttles file reads, the course switches to local copies, a file is deleted: the
+# copies of the others are throttled in jobs of their own, while the sync's listing was answered
+# and shows the file gone (table 3c).
+@example(
+    where={"f1": "files", "f2": "files", "f3": "files"},
+    store="online",
+    steps=[("throttle", "file"), ("store", "local"), ("delete", "f1")],
+)
 @given(
     where=st.fixed_dictionaries({f: st.sampled_from(["files", "module", "page"]) for f in FILES}),
     store=st.sampled_from(["local", "online"]),
@@ -252,6 +261,25 @@ async def test_material_sync_steps(
     from semestra.modules.lms import sync
 
     monkeypatch.setattr(sync, "COOLDOWN", timedelta(0))
+    hits = {"sync": 0, "in_sync": False}
+    sync_course, throttle = sync.sync_course, fake._throttle
+
+    async def counted_sync(*args: Any, **kwargs: Any) -> Any:
+        hits["in_sync"] = True
+        try:
+            return await sync_course(*args, **kwargs)
+        finally:
+            hits["in_sync"] = False
+
+    def counted_throttle(read: str) -> None:
+        try:
+            throttle(read)
+        except Exception:
+            hits["sync"] += hits["in_sync"]
+            raise
+
+    monkeypatch.setattr(sync, "sync_course", counted_sync)
+    monkeypatch.setattr(fake, "_throttle", counted_throttle)
     user = await make_user(email=f"steps{next(_users)}@example.com")
     client.cookies.clear()  # each example signs in as a user of its own
     await login_as(client, user)
@@ -272,7 +300,7 @@ async def test_material_sync_steps(
             dismissed.add(f)
         await run_jobs()  # what the user's step did by itself (a copy stored at once)
         before = await _snapshot(app, user.id)
-        fake.throttle_hits = 0
+        hits["sync"] = 0
         await api.sync(program_id)
         after = await _snapshot(app, user.id)
         kept = {i for i, key, _ in after[1]}
@@ -289,7 +317,7 @@ async def test_material_sync_steps(
                 raise AssertionError(f"{step}: {f} is on the platform, judged gone")
             if f in dismissed and state == "synced":
                 raise AssertionError(f"{step}: {f} the user deleted was brought back")
-        if fake.materials_down or fake.throttle_hits:
+        if fake.materials_down or hits["sync"]:
             assert after == before, f"{step}: a sync the platform did not answer changed things"
         with Writes(app) as writes:
             await api.sync(program_id)
