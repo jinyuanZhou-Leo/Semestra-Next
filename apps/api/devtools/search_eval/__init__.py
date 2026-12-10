@@ -227,6 +227,14 @@ async def _embed(models: list[str], ev: Eval) -> dict[str, Any]:
             for n in range(0, len(texts), 32):
                 batch = texts[n : n + 32]
                 vectors += await local_embedding_runtime.embed(folder, settings, batch, "passage")
+                done = len(vectors)
+                if done == len(texts) or done // 32 % 20 == 0:
+                    rate = done / (time.monotonic() - start)
+                    left = (len(texts) - done) / rate
+                    print(
+                        f"{model}: {done}/{len(texts)}, {rate:.1f}/s, ~{left:.0f} s left",
+                        flush=True,
+                    )
             seconds = time.monotonic() - start
             matrix = np.array(vectors, dtype=np.float32)
             matrix /= np.linalg.norm(matrix, axis=1, keepdims=True)
