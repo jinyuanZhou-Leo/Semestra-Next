@@ -3,6 +3,26 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.16.0 (2026-12-09)
+
+### New
+
+- **Sem:** Pick the model for each Sem conversation.
+- **Sem:** Sem can send you notifications; routines notify you only when something needs you.
+
+### Improved
+
+- **Sem:** Better Sem answers: clearer formulas, headings, tables and sources, and Retry when an answer stops or fails.
+- **Sem:** Better Sem approvals: its changes are listed under the answer, and deletes say what goes with them.
+- **Files:** Better file previews: zoom pictures, find in text files, PDF bookmarks and clearer find.
+
+### Fixed
+
+- **Sem:** Fixed Sem's page running off narrow windows and the / and @ menus missing in routine prompts.
+- **Calendar:** Fixed break names showing twice and the date box being cut off in the adjust-class dialog.
+- **Files:** Faster file content search.
+- **AI:** Updated the recommended OpenAI and Gemini models; model lists show only models that fit each use.
+
 ## 2.15.0 (2026-12-08)
 
 ### New

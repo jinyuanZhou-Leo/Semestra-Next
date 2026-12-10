@@ -1,5 +1,23 @@
 # @semestra/api-client
 
+## 2.16.0
+
+### Minor Changes
+
+- b28d47a: <!-- area: sem -->
+  <!-- en -->
+  Pick the model for each Sem conversation.
+  <!-- zh -->
+  Sem 的每个对话可以选择模型。
+
+### Patch Changes
+
+- 5bdd1b0: <!-- area: ai -->
+  <!-- en -->
+  Updated the recommended OpenAI and Gemini models; model lists show only models that fit each use.
+  <!-- zh -->
+  更新了 OpenAI 和 Gemini 的推荐模型，模型列表只显示适合当前用途的模型。
+
 ## 2.15.0
 
 No changes in this release.

@@ -1,5 +1,59 @@
 # @semestra/web
 
+## 2.16.0
+
+### Minor Changes
+
+- 2e3a264: <!-- area: files -->
+  <!-- improved -->
+  <!-- en -->
+  Better file previews: zoom pictures, find in text files, PDF bookmarks and clearer find.
+  <!-- zh -->
+  优化了文件预览：图片可缩放，文本文件可查找，PDF 可看书签，查找结果更醒目。
+- 507be7c: <!-- area: sem -->
+  <!-- improved -->
+  <!-- en -->
+  Better Sem answers: clearer formulas, headings, tables and sources, and Retry when an answer stops or fails.
+  <!-- zh -->
+  优化了 Sem 回答的显示：公式、标题、表格和引用更清楚，回答中断或出错时可直接重试。
+- 735e522: <!-- area: sem -->
+  <!-- improved -->
+  <!-- en -->
+  Better Sem approvals: its changes are listed under the answer, and deletes say what goes with them.
+  <!-- zh -->
+  优化了 Sem 的审批：回答下方列出所做的修改，删除时写明一并删除的内容。
+- b28d47a: <!-- area: sem -->
+  <!-- en -->
+  Pick the model for each Sem conversation.
+  <!-- zh -->
+  Sem 的每个对话可以选择模型。
+- 23fe50d: <!-- area: sem -->
+  <!-- en -->
+  Sem can send you notifications; routines notify you only when something needs you.
+  <!-- zh -->
+  Sem 可以给你发通知，自动任务只在需要时通知你。
+
+### Patch Changes
+
+- 5bdd1b0: <!-- area: ai -->
+  <!-- en -->
+  Updated the recommended OpenAI and Gemini models; model lists show only models that fit each use.
+  <!-- zh -->
+  更新了 OpenAI 和 Gemini 的推荐模型，模型列表只显示适合当前用途的模型。
+- 5bdd1b0: <!-- area: calendar -->
+  <!-- en -->
+  Fixed break names showing twice and the date box being cut off in the adjust-class dialog.
+  <!-- zh -->
+  修复了日历中假期名称重复显示、调课对话框日期框被截断的问题。
+- 5bdd1b0: <!-- area: sem -->
+  <!-- en -->
+  Fixed Sem's page running off narrow windows and the / and @ menus missing in routine prompts.
+  <!-- zh -->
+  修复了窗口较窄时 Sem 页面超出屏幕、自动任务指令里 / 和 @ 菜单不显示的问题。
+- Updated dependencies [5bdd1b0]
+- Updated dependencies [b28d47a]
+  - @semestra/api-client@2.16.0
+
 ## 2.15.0
 
 ### Minor Changes
