@@ -101,6 +101,15 @@ unrelated questions still get results, and the range of the top result's distanc
 whether a distance cut could drop unrelated results). The result is also saved to `score.json` (not
 committed). It isn't part of CI, and pytest doesn't collect it.
 
+To measure on a real library instead, pass a copy of a Semestra database with `--db` (take the
+copy with `sqlite3 semestra.db ".backup copy.db"`; the eval only reads it). The corpus is then the
+processed files of the user with the most passages (`--user` picks another). `sample` writes
+random passages to `apps/api/data/search-eval/local/sample.json` to write questions from; put the
+questions in `local/queries.json` as a list of `{"query", "kind", "targets": [{"item_id",
+"page"}]}` (`page` optional, `kind` one of `para-en`, `para-zh`, `exact`, `none`), then run
+`embed --db …` and `score --db …` as above. A library and questions about it are personal: they
+stay under `apps/api/data/`, which isn't committed.
+
 ## Checks before you push
 
 ```bash
