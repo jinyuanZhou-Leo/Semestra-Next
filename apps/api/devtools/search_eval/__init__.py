@@ -313,7 +313,10 @@ def _metrics(ranks: list[int | None]) -> str:
     return f"{hit1:.2f}/{hit5:.2f}/{mrr:.2f}"
 
 
-def score(ev: Eval, semantic_path: Path | None) -> dict[str, Any]:
+def score(
+    ev: Eval, semantic_path: Path | None, coverages: list[float] | None = None
+) -> dict[str, Any]:
+    """The report, or with `coverages` one report per value of `search.MIN_COVERAGE`."""
     from sqlalchemy import select
 
     from semestra.core.config import Settings
@@ -348,38 +351,48 @@ def score(ev: Eval, semantic_path: Path | None) -> dict[str, Any]:
                     return rank
             return 0  # results, none relevant
 
-        keyword = {q: search._keyword(ctx, q, courses, None) for q, _, _ in ev.queries}  # pyright: ignore[reportPrivateUsage, reportArgumentType]
+        def report_for(coverage: float) -> dict[str, Any]:
+            search.MIN_COVERAGE = coverage
+            keyword = {q: search._keyword(ctx, q, courses, None) for q, _, _ in ev.queries}  # pyright: ignore[reportPrivateUsage, reportArgumentType]
 
-        def table(rankings: Callable[[str], list[list[str]]]) -> dict[str, str]:
-            ranks: dict[str, list[int | None]] = {kind: [] for kind in (*KINDS, "none")}
-            for query, kind, want in ev.queries:
-                ranks[kind].append(first_relevant(rankings(query), query, want))
-            row = {k: _metrics([r or None for r in ranks[k]]) for k in KINDS}
-            row["unrelated with results"] = (
-                f"{sum(r == 0 for r in ranks['none'])}/{len(ranks['none'])}"
-            )
-            return row
+            def table(rankings: Callable[[str], list[list[str]]]) -> dict[str, str]:
+                ranks: dict[str, list[int | None]] = {kind: [] for kind in (*KINDS, "none")}
+                for query, kind, want in ev.queries:
+                    ranks[kind].append(first_relevant(rankings(query), query, want))
+                row = {k: _metrics([r or None for r in ranks[k]]) for k in KINDS}
+                row["unrelated with results"] = (
+                    f"{sum(r == 0 for r in ranks['none'])}/{len(ranks['none'])}"
+                )
+                return row
 
-        report: dict[str, Any] = {
-            "questions": {k: sum(q[1] == k for q in ev.queries) for k in (*KINDS, "none")},
-            "keyword": table(lambda q: [keyword[q]]),
-        }
-        for model, data in semantic.items():
-            meaning = {
-                q: [cid for cid, _ in data["nearest"][q][: TOP_K * 8]] for q, _, _ in ev.queries
+            report: dict[str, Any] = {
+                "questions": {k: sum(q[1] == k for q in ev.queries) for k in (*KINDS, "none")},
+                "keyword": table(lambda q: [keyword[q]]),
             }
-            report[model] = {
-                "embed_seconds": data["embed_seconds"],
-                "meaning": table(lambda q, meaning=meaning: [meaning[q]]),
-                "hybrid": table(lambda q, meaning=meaning: [meaning[q], keyword[q]]),
-                "top distance": {
-                    kind: [data["nearest"][q][0][1] for q, k, _ in ev.queries if k == kind]
-                    for kind in (*KINDS, "none")
-                },
-            }
+            for model, data in semantic.items():
+                meaning = {
+                    q: [cid for cid, _ in data["nearest"][q][: TOP_K * 8]] for q, _, _ in ev.queries
+                }
+                report[model] = {
+                    "embed_seconds": data["embed_seconds"],
+                    "meaning": table(lambda q, meaning=meaning: [meaning[q]]),
+                    "hybrid": table(lambda q, meaning=meaning: [meaning[q], keyword[q]]),
+                    "top distance": {
+                        kind: [data["nearest"][q][0][1] for q, k, _ in ev.queries if k == kind]
+                        for kind in (*KINDS, "none")
+                    },
+                }
+            return report
+
+        default = search.MIN_COVERAGE
+        if coverages is None:
+            result = report_for(default)
+        else:
+            result = {f"coverage {c}": report_for(c) for c in coverages}
+        search.MIN_COVERAGE = default
         session.close()
         engine.dispose()
-    return report
+    return result
 
 
 def print_report(report: dict[str, Any]) -> None:
@@ -417,7 +430,12 @@ def run(args: Any) -> None:
         embed(args.model or list(MODELS), ev, out)
         return
     semantic = Path(args.semantic) if args.semantic else (out if out.exists() else None)
-    report = score(ev, semantic)
-    print_report(report)
+    report = score(ev, semantic, args.coverage)
+    if args.coverage:
+        for name, each in report.items():
+            print(f"\n== {name}")
+            print_report(each)
+    else:
+        print_report(report)
     ev.out.mkdir(parents=True, exist_ok=True)
     (ev.out / "score.json").write_text(json.dumps(report, ensure_ascii=False, indent=1))

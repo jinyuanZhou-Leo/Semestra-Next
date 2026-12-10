@@ -771,9 +771,11 @@ async def test_keyword_search_finds_codes_and_chinese(fx: Fx):
     chinese = (await fx.search("考试时间"))["results"]
     assert chinese[0]["page_from"] == 3
     assert "<mark>考试时间</mark>" in chinese[0]["snippet"]
-    # Words of any length are in the index, Chinese ones too; any of the words matches.
+    # Words of any length are in the index, Chinese ones too. A passage needs half of the
+    # query's words: one word of four is not a match, or every question would list everything.
     assert (await fx.search("地点"))["results"][0]["page_from"] == 3
     assert (await fx.search("地点 无关"))["results"][0]["page_from"] == 3
+    assert (await fx.search("midterm parking permit refund"))["results"] == []
     assert (await fx.search("nothing-like-this"))["results"] == []
     # Whole words, compared by their stem: "exams" finds "exam", "fund" is not "Fundamentals".
     exams = (await fx.search("exams"))["results"]
@@ -1425,7 +1427,7 @@ async def test_search_queries_with_control_characters(fx: Fx):
     await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
     for query in ["a\x00bcd", 'mid"term', "NEAR(midterm", "midterm*", "-midterm", "\x7f"]:
         await fx.search(query)
-    assert (await fx.search("mid\x00term exam"))["results"]
+    assert (await fx.search("midterm\x00exam"))["results"]
 
 
 async def test_short_terms_count_next_to_long_ones(fx: Fx):

@@ -66,31 +66,44 @@ def index_text(text: str) -> str:
     return _prepare(text)[0]
 
 
-def query_terms(query: str) -> list[str]:
+def weighted_terms(query: str) -> list[tuple[str, float]]:
     """The query's words, folded like the index: each Latin word on its own, CJK runs as
     overlapping pairs (a single character alone). `STOPWORDS` dropped unless that leaves nothing,
-    duplicates dropped, at most `MAX_TERMS`."""
+    duplicates dropped, at most `MAX_TERMS`.
+
+    Each term comes with its share of the query: a word counts 1, and a run of CJK characters
+    counts 1 in all, shared by its pairs (a question in Chinese is one long run, so counting each
+    pair as a word would make it look like many words, few of which any passage has).
+    """
     folded = unicodedata.normalize("NFKC", _CONTROL.sub(" ", query))
-    terms: list[str] = []
+    terms: list[tuple[str, float]] = []
     for word in re.findall(r"[^\W_]+", folded):
         run = ""
         latin = ""
         for ch in word + " ":
             if ch != " " and _is_cjk(ch):
                 if latin:
-                    terms.append(latin)
+                    terms.append((latin, 1.0))
                     latin = ""
                 run += ch
                 continue
             if run:
-                terms += [run] if len(run) == 1 else [run[i : i + 2] for i in range(len(run) - 1)]
+                pairs = [run] if len(run) == 1 else [run[i : i + 2] for i in range(len(run) - 1)]
+                terms += [(pair, 1 / len(pairs)) for pair in pairs]
                 run = ""
             if ch != " ":
                 latin += ch
         if latin:
-            terms.append(latin)
-    content = [t for t in terms if t.casefold() not in STOPWORDS]
-    return list(dict.fromkeys(content or terms))[:MAX_TERMS]
+            terms.append((latin, 1.0))
+    content = [t for t in terms if t[0].casefold() not in STOPWORDS]
+    kept: dict[str, float] = {}
+    for term, weight in content or terms:
+        kept.setdefault(term, weight)
+    return list(kept.items())[:MAX_TERMS]
+
+
+def query_terms(query: str) -> list[str]:
+    return [term for term, _ in weighted_terms(query)]
 
 
 def match_expression(terms: Sequence[str]) -> str | None:

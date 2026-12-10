@@ -133,6 +133,9 @@ def main() -> None:
     evaluate.add_argument("--db", help="a copy of a Semestra database to use as the corpus")
     evaluate.add_argument("--user", help="--db: the user (id or email; default: most chunks)")
     evaluate.add_argument("--queries", help="--db: questions (default: local/queries.json)")
+    evaluate.add_argument(
+        "--coverage", type=float, action="append", help="score: try these MIN_COVERAGE values"
+    )
     evaluate.add_argument("-n", type=int, default=80, help="sample: how many passages")
     evaluate.add_argument(
         "--model", action="append", help="embed: a local model preset (default: e5-small, bge-m3)"

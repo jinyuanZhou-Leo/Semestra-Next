@@ -45,14 +45,20 @@ CANDIDATE_FACTOR = 3  # fused candidates kept per requested result, before adjac
 # every chunk of a small file, so merging all neighbours would turn each file into one hit.
 MERGE_SCORE_RATIO = 0.6
 KEYWORD_LIMIT = 100
+# Share of a query's words (`keywords.weighted_terms`) a passage needs to count as a keyword
+# match, for queries of two words or more. Words are OR-ed for ranking, so without it a question
+# matched any passage with one of its words, and a question nothing answers still listed 100.
+MIN_COVERAGE = 0.5
 SNIPPET_CHARS = 240
 
 
 def _keyword(
     ctx: SyncCtx, query: str, course_ids: Sequence[str], item_ids: Sequence[str] | None
 ) -> list[str]:
-    """Chunk ids whose text has the query's words (`keywords`), best match first."""
-    match = keywords.match_expression(keywords.query_terms(query))
+    """Chunk ids whose text has the query's words (`keywords`), best match first. A passage that
+    has only a small part of a longer query's words is not a match (`MIN_COVERAGE`)."""
+    weighted = keywords.weighted_terms(query)
+    match = keywords.match_expression([term for term, _ in weighted])
     if match is None:
         return []
     # The index is searched once, before the join: joined directly, SQLite drove the query
@@ -64,7 +70,7 @@ def _keyword(
             SELECT rowid, bm25(files_chunks_fts) AS score FROM files_chunks_fts
             WHERE files_chunks_fts MATCH :match
         )
-        SELECT c.id FROM hits
+        SELECT c.id, c.fts_rowid FROM hits
         JOIN files_chunks c ON c.fts_rowid = hits.rowid
         JOIN files_items i ON i.id = c.item_id AND i.active_document_id = c.document_id
         WHERE c.user_id = :user_id AND c.course_id IN :courses"""
@@ -80,8 +86,22 @@ def _keyword(
         params["items"] = list(item_ids)
         stmt_binds.append(bindparam("items", expanding=True))
     sql += " ORDER BY hits.score LIMIT :limit"
-    rows = ctx.db.execute(text(sql).bindparams(*stmt_binds), params)
-    return [r[0] for r in rows.all()]
+    rows = ctx.db.execute(text(sql).bindparams(*stmt_binds), params).all()
+    total = sum(weight for _, weight in weighted)
+    if total < 2 or not rows or MIN_COVERAGE <= 0:
+        return [r[0] for r in rows]
+    covered = dict.fromkeys((r[1] for r in rows), 0.0)
+    each = text(
+        "SELECT rowid FROM files_chunks_fts WHERE files_chunks_fts MATCH :match "
+        "AND rowid IN :rowids"
+    ).bindparams(bindparam("rowids", expanding=True))
+    for term, weight in weighted:
+        found = ctx.db.execute(
+            each, {"match": keywords.match_expression([term]), "rowids": list(covered)}
+        ).all()
+        for (rowid,) in found:
+            covered[rowid] += weight
+    return [r[0] for r in rows if covered[r[1]] >= MIN_COVERAGE * total]
 
 
 def _rebuild_if_stale(ctx: SyncCtx, space: str) -> None:
