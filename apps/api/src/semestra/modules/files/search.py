@@ -50,7 +50,7 @@ KEYWORD_LIMIT = 100
 # any passage with one of its words, and a question nothing answers still listed 100. A third: on
 # the owner's library (2026-12-10, 73 questions) a half or two thirds lost paraphrased questions
 # that share a few words with the answer, while a third kept them (hybrid scores unchanged or
-# better) and cut unanswerable questions' keyword results from 735 to 323. More than a third, so
+# better) and cut unanswerable questions' keyword results from 735 to 399. More than a third, so
 # one word of three is not enough.
 MIN_COVERAGE = 1 / 3
 SNIPPET_CHARS = 240
