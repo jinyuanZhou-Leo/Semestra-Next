@@ -10576,7 +10576,7 @@ export type PurposeStatus = {
     /**
      * Provider Error
      */
-    provider_error?: string | null;
+    provider_error?: 'ai.invalid_key' | 'ai.out_of_credit' | 'ai.provider_unreachable' | 'ai.provider_error' | null;
     /**
      * Usage Limited
      */

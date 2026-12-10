@@ -304,8 +304,8 @@ async def continue_turn(
     request: Request,
     ctx: Annotated[Ctx, Depends(get_ctx)],
 ) -> Response:
-    """Goes on after the turn paused on a loop (the answer ends with a `paused`
-    block): the counts start afresh."""
+    """Goes on after the turn paused on a loop (the answer ends with a `paused` block) or was
+    cut short by an error (an `interrupted` one): the counts start afresh."""
     rt = _runtime(request)
     session = await ctx.run(service.get_session_row, session_id)
     await _check_ai(ctx, rt)

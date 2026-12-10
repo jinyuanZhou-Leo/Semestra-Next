@@ -18,6 +18,8 @@ import {
   CalendarClock,
   Check,
   ChevronDown,
+  CircleAlert,
+  CircleStop,
   Copy,
   FileText,
   ImageIcon,
@@ -28,6 +30,7 @@ import {
   Pencil,
   Play,
   RotateCcw,
+  X,
   Zap,
 } from 'lucide-react'
 import { Suspense, useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -44,7 +47,6 @@ import { HOLIDAY_DISPLAY } from '@/modules/academics/holidays/display'
 import { HolidayGlyph } from '@/modules/academics/holidays/HolidayGlyph'
 import { useHoliday } from '@/modules/academics/holidays/use-holiday'
 import { m } from '@/paraglide/messages'
-import { Alert, AlertAction, AlertDescription } from '@/ui/alert'
 import {
   Attachment,
   AttachmentContent,
@@ -93,7 +95,8 @@ import {
   pausedReason,
   type ViewItem,
 } from '../transcript'
-import { useChat } from '../use-chat'
+import type { Interrupted } from '../stream'
+import { type ChatError, useChat } from '../use-chat'
 import { AttachmentSaveMenu } from './AttachmentSaveMenu'
 import {
   Composer,
@@ -145,6 +148,7 @@ function UserMessage({
   scope,
   savedFiles,
   canEdit,
+  replacesLater,
   onEdit,
 }: {
   item: Extract<ViewItem, { kind: 'user' }>
@@ -154,6 +158,8 @@ function UserMessage({
   /** Course file each attachment was saved as, by attachment id. */
   savedFiles: ReadonlyMap<string, string>
   canEdit: boolean
+  /** Messages follow it: sending the edit replaces them, which the editor says. */
+  replacesLater: boolean
   /** Resolves false when the edit could not be sent; the editor stays open. */
   onEdit: (text: string, references: MessageReference[]) => Promise<boolean>
 }) {
@@ -259,8 +265,18 @@ function UserMessage({
                 onEnter={() => void save()}
                 onEscape={() => setOpened(null)}
               />
-              <InputGroupAddon align="block-end" className="justify-end gap-1.5">
-                <InputGroupButton variant="ghost" size="sm" onClick={() => setOpened(null)}>
+              <InputGroupAddon align="block-end" className="gap-1.5">
+                {replacesLater ? (
+                  <span className="mr-auto pl-1 text-xs text-muted-foreground">
+                    {m.assistant_edit_replaces()}
+                  </span>
+                ) : null}
+                <InputGroupButton
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto"
+                  onClick={() => setOpened(null)}
+                >
                   {m.common_cancel()}
                 </InputGroupButton>
                 <InputGroupButton
@@ -322,6 +338,7 @@ function AssistantMessage({
   showReasoning,
   footer,
   latest,
+  onRetry,
 }: {
   item: Extract<ViewItem, { kind: 'assistant' }>
   citations: ReturnType<typeof citationsOf>
@@ -332,6 +349,8 @@ function AssistantMessage({
   footer: React.ReactNode
   /** The latest answer shows its actions without hovering. */
   latest: boolean
+  /** Answers again after an error cut this answer short; null when that is not possible. */
+  onRetry: (() => void) | null
 }) {
   return (
     <Message>
@@ -345,6 +364,9 @@ function AssistantMessage({
         ) : null}
         <Receipts steps={item.steps} />
         <Remembered steps={item.steps} />
+        {item.interrupted && !active ? (
+          <InterruptedNote interrupted={item.interrupted} onRetry={onRetry} />
+        ) : null}
         {footer ? (
           <MessageFooter className={cn('-mt-1 gap-0.5 px-0', latest ? null : hoverActions)}>
             {footer}
@@ -352,6 +374,52 @@ function AssistantMessage({
         ) : null}
       </MessageContent>
     </Message>
+  )
+}
+
+/**
+ * At the end of an answer that was cut short, so it does not read as complete: stopped by the
+ * user, or the error that ended it, with a way to answer again.
+ */
+function InterruptedNote({
+  interrupted,
+  onRetry,
+}: {
+  interrupted: Interrupted
+  onRetry: (() => void) | null
+}) {
+  if (interrupted.by === 'stop') {
+    return (
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <CircleStop aria-hidden className="size-3.5" />
+        {m.assistant_stopped()}
+      </p>
+    )
+  }
+  return (
+    <ErrorNote error={interrupted} action={onRetry ? <RetryButton onClick={onRetry} /> : null} />
+  )
+}
+
+function RetryButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button variant="outline" size="xs" onClick={onClick}>
+      <RotateCcw data-icon="inline-start" />
+      {m.common_retry()}
+    </Button>
+  )
+}
+
+/** Why something failed, in the conversation where it happened. */
+function ErrorNote({ error, action }: { error: ChatError; action: React.ReactNode }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="flex items-center gap-1.5 text-xs text-destructive">
+        <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+        {errorMessage({ error })}
+      </span>
+      {action}
+    </div>
   )
 }
 
@@ -744,6 +812,17 @@ export function Conversation({
   }
 
   const lastAssistant = items.findLast((item) => item.kind === 'assistant')
+  // An error cut the last answer short: answering again is offered where it says so.
+  const retryLast =
+    lastAssistant?.kind === 'assistant' &&
+    lastAssistant.interrupted?.by === 'error' &&
+    items.at(-1) === lastAssistant &&
+    !chat.generating
+      ? () => {
+          setSent((n) => n + 1)
+          void chat.retry(lastAssistant.id, regenerateId === lastAssistant.id)
+        }
+      : null
   // What Sem waits on takes the input's place until it is answered; a card leaves as soon as it
   // is decided, and comes back if sending the decision fails.
   const waiting = (detail?.proposals ?? [])
@@ -857,6 +936,7 @@ export function Conversation({
                             scope={scope}
                             savedFiles={savedFiles}
                             canEdit={!chat.generating && !item.id.startsWith('pending-')}
+                            replacesLater={item !== items.at(-1)}
                             onEdit={(text, references) => {
                               setSent((n) => n + 1)
                               return chat.edit(item.id, text, references)
@@ -869,6 +949,7 @@ export function Conversation({
                             active={item === lastAssistant && chat.generating}
                             showReasoning={showReasoning}
                             latest={item === lastAssistant}
+                            onRetry={retryLast && item === lastAssistant ? retryLast : null}
                             footer={
                               item.answer ||
                               regenerateId === item.id ||
@@ -881,7 +962,8 @@ export function Conversation({
                                   )}
                                 >
                                   {item.answer ? <CopyAction text={item.answer} /> : null}
-                                  {regenerateId === item.id ? (
+                                  {regenerateId === item.id &&
+                                  !(retryLast && item === lastAssistant) ? (
                                     <IconAction
                                       label={m.assistant_regenerate()}
                                       onClick={() => void chat.regenerate(item.id)}
@@ -916,6 +998,17 @@ export function Conversation({
                 </Suspense>
               )}
               {chat.generating && items.at(-1)?.kind === 'user' ? <ThinkingPlaceholder /> : null}
+              {chat.error && !limited ? (
+                // What failed before or around a turn (the answer itself says why it stopped).
+                <ErrorNote
+                  error={chat.error}
+                  action={
+                    <IconAction label={m.common_close()} onClick={chat.clearError}>
+                      <X />
+                    </IconAction>
+                  }
+                />
+              ) : null}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageScrollerButton />
@@ -932,15 +1025,6 @@ export function Conversation({
         {limited ? (
           // Raised there, the next message goes through: the refusal is not kept.
           <UsageLimitNotice onFix={chat.clearError} />
-        ) : chat.error ? (
-          <Alert variant="destructive">
-            <AlertDescription>{errorMessage({ error: chat.error })}</AlertDescription>
-            <AlertAction>
-              <Button variant="ghost" size="xs" onClick={chat.clearError}>
-                {m.common_close()}
-              </Button>
-            </AlertAction>
-          </Alert>
         ) : null}
         {/* The input and the waiting panel share one spot; the area eases to the new height. */}
         <SmoothHeight animateKey={waiting.length > 0 ? 'pending' : 'input'}>

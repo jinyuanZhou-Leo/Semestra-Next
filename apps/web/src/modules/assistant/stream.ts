@@ -48,6 +48,11 @@ export type Citation = {
   [key: string]: unknown
 }
 
+/** How an unfinished answer ended (its `interrupted` block). */
+export type Interrupted =
+  | { by: 'stop' }
+  | { by: 'error'; code: string; params: Record<string, unknown> }
+
 /** Why a turn paused: the same call over and over. */
 export type PauseReason = 'loop'
 
@@ -106,6 +111,8 @@ export type AgentEvent =
     }
   /** The turn stopped at a limit (M12 §3.2); `continue` picks it up again. */
   | { event: 'paused'; data: { message_id: string; reason: PauseReason } }
+  /** The answer was cut short: stopped by the user, or ended by an error (stored on it). */
+  | { event: 'interrupted'; data: { message_id: string } & Interrupted }
   | { event: 'error'; data: { code: string; params: Record<string, unknown> } }
 
 /** Reads an SSE response until it ends, calling `onEvent` for each event; returns the id of the

@@ -1,4 +1,4 @@
-import type { ModelOption, Provider } from '@semestra/api-client'
+import type { ModelOption, Provider, PurposeStatus } from '@semestra/api-client'
 import type { Message } from '@/app/extensions'
 import type { AiPurpose } from '@/hooks/use-ai-status'
 import { m } from '@/paraglide/messages'
@@ -88,12 +88,19 @@ export const KIND_INFO: Record<ProviderKind, KindInfo> = {
   },
 }
 
-/** Short badge words for the errors that say something about the provider itself (M06 §8). */
-export const PROVIDER_ERROR_LABEL: Record<string, Message> = {
+type ProviderError = NonNullable<PurposeStatus['provider_error']>
+
+/**
+ * Short badge words for the errors that say something about the provider itself (M06 §8): one
+ * for each the server records on a provider (its `ProviderError`, so a new one fails to compile
+ * until it has a word here). Looked up by any stored error code.
+ */
+export const PROVIDER_ERROR_LABEL: Partial<Record<string, Message>> = {
   'ai.invalid_key': m.ai_provider_status_invalid_key,
   'ai.out_of_credit': m.ai_provider_status_out_of_credit,
   'ai.provider_unreachable': m.ai_provider_status_unreachable,
-}
+  'ai.provider_error': m.ai_provider_status_provider_error,
+} satisfies Record<ProviderError, Message>
 
 export const PURPOSE_TITLES: Record<AiPurpose, Message> = {
   chat: m.ai_purpose_chat,

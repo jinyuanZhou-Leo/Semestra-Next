@@ -1,10 +1,18 @@
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from semestra.modules.ai.catalog import ProviderKind
 from semestra.modules.ai.llm import ProviderCapability, Purpose
+
+# Errors that say something about the provider itself: recorded on it (its card's status) and,
+# for the provider serving a purpose, given as that purpose's `provider_error`. The interface
+# has a word for each (`PROVIDER_ERROR_LABEL`), which the generated type keeps in step.
+ProviderError = Literal[
+    "ai.invalid_key", "ai.out_of_credit", "ai.provider_unreachable", "ai.provider_error"
+]
+PROVIDER_ERRORS: frozenset[str] = frozenset(get_args(ProviderError))
 
 # --- providers ------------------------------------------------------------------------------
 
@@ -185,7 +193,7 @@ class PurposeStatus(BaseModel):
     reason: Literal["no_provider", "unsupported"] | None = None
     # The last call to the serving provider failed for a reason only the user can fix there
     # (`PROVIDER_ERRORS`): the purpose is configured, but will fail until they do.
-    provider_error: str | None = None
+    provider_error: ProviderError | None = None
     # This month's cost reached the user's limit and the serving model is not free: calls for
     # this purpose stop with `ai.usage_limit_reached` until the limit is raised or the month ends.
     usage_limited: bool = False

@@ -189,7 +189,7 @@ def error_for(response: HttpResponse, model: str | None = None) -> AppError:
             **({"retry_after": round(retry_after)} if retry_after is not None else {}),
         )
     if status >= 500:
-        return AppError("ai.provider_unreachable", 502, http_status=status)
+        return AppError("ai.provider_error", 502, http_status=status)
     if status == 413 or any(hint in body for hint in _CONTEXT_HINTS):
         return AppError("ai.context_too_long", 400)
     if status == 404 and model:
@@ -236,13 +236,11 @@ def map_error(exc: BaseException, model: str | None = None) -> AppError:
 
 def retryable(error: AppError, exc: BaseException) -> bool:
     """429, 5xx and failed connections; not timeouts, and not a request the SDK refused to send."""
-    if error.code == "ai.rate_limited":
+    if error.code in ("ai.rate_limited", "ai.provider_error"):
         return True
     if error.code != "ai.provider_unreachable":
         return False
-    return "http_status" in error.params or any(
-        "connect" in type(e).__name__.lower() for e in _chain(exc)
-    )
+    return any("connect" in type(e).__name__.lower() for e in _chain(exc))
 
 
 def retry_delay(attempt: int, error: AppError, waited: float) -> float | None:

@@ -18712,7 +18712,13 @@ export const PurposeStatusSchema = {
         provider_error: {
             anyOf: [
                 {
-                    type: 'string'
+                    type: 'string',
+                    enum: [
+                        'ai.invalid_key',
+                        'ai.out_of_credit',
+                        'ai.provider_unreachable',
+                        'ai.provider_error'
+                    ]
                 },
                 {
                     type: 'null'

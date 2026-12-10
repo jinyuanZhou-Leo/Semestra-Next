@@ -1389,6 +1389,88 @@ test('an answer that paused after a loop can be continued', async () => {
   expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
 })
 
+test('an answer cut short by an error says why under it, and Retry answers in its place', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'What is due?' }]),
+    msg('a1', 'assistant', [
+      { type: 'text', text: 'Three things are due by Friday,' },
+      { type: 'interrupted', by: 'error', code: 'ai.provider_error', params: {} },
+    ]),
+  ]
+  srv.detail.regenerable = 'a1'
+  srv.reply = () => {
+    srv.detail.messages = [
+      msg('u1', 'user', [{ type: 'text', text: 'What is due?' }]),
+      msg('a2', 'assistant', [{ type: 'text', text: 'Lab 3 and two quizzes.' }]),
+    ]
+    return sse([
+      ['message_start', { message_id: 'a2' }],
+      ['text_delta', { message_id: 'a2', text: 'Lab 3 and two quizzes.' }],
+      ['message_end', { message_id: 'a2' }],
+    ])
+  }
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  expect(await screen.findByText('The AI provider returned an error.')).toBeInTheDocument()
+  // One way to answer again: Retry, not Regenerate beside it.
+  expect(screen.queryByRole('button', { name: 'Regenerate' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('Lab 3 and two quizzes.')).toBeInTheDocument()
+  expect(srv.sent.map((s) => s.path)).toEqual(['/agent/sessions/s1/messages/a1:regenerate'])
+  expect(screen.queryByText('The AI provider returned an error.')).not.toBeInTheDocument()
+})
+
+test('an answer that changed data and then failed is retried by going on from there', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'Add Lab 3' }]),
+    msg('a1', 'assistant', [
+      { type: 'interrupted', by: 'error', code: 'ai.provider_unreachable', params: {} },
+    ]),
+  ]
+  srv.detail.regenerable = null
+  let continued = false
+  server.use(
+    http.post(`${API}/agent/sessions/s1\\:continue`, () => {
+      continued = true
+      return sse([])
+    }),
+  )
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  expect(await screen.findByText("Couldn't connect to the AI provider.")).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(continued).toBe(true))
+  expect(srv.sent).toEqual([])
+})
+
+test('a stopped answer ends with a mark that it was stopped', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'Plan my week' }]),
+    msg('a1', 'assistant', [
+      { type: 'text', text: '| Day | Course |' },
+      { type: 'interrupted', by: 'stop' },
+    ]),
+  ]
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  expect(await screen.findByText('Stopped')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+})
+
+test('editing an earlier message says the replies after it will be replaced', async () => {
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'What is due?' }]),
+    msg('a1', 'assistant', [{ type: 'text', text: 'Lab 3.' }]),
+    msg('u2', 'user', [{ type: 'text', text: 'Thanks' }]),
+  ]
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  await screen.findByText('Lab 3.')
+  const [first, last] = screen.getAllByRole('button', { name: 'Edit' })
+  await userEvent.click(first as HTMLElement)
+  const note = 'Sending replaces everything after this message.'
+  expect(screen.getByText(note)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(last as HTMLElement)
+  expect(screen.queryByText(note)).not.toBeInTheDocument()
+})
+
 function compactable() {
   srv.detail.messages = [
     msg('u1', 'user', [{ type: 'text', text: 'Plan my MAT137 review' }]),

@@ -1365,12 +1365,17 @@ async def test_stop_keeps_the_partial_answer(app: FastAPI, agent: Agent, model: 
     start: Any = events[0]["data"]
     # A first message still gets its title: it is made alongside the answer.
     events = [e for e in events if e["event"] != "title"]
-    assert events[-1] == {
-        "event": "message_end",
-        "data": {"message_id": start["message_id"], "stopped": True},
-    }
+    assert events[-2:] == [
+        {"event": "message_end", "data": {"message_id": start["message_id"], "stopped": True}},
+        {"event": "interrupted", "data": {"message_id": start["message_id"], "by": "stop"}},
+    ]
     detail = await agent.detail(session["id"])
-    assert detail["messages"][-1]["content"][0] == {"type": "text", "text": "A long answer"}
+    content = detail["messages"][-1]["content"]
+    # Marked as unfinished, so it does not read as a whole answer after a reload either.
+    assert (content[0], content[-1]) == (
+        {"type": "text", "text": "A long answer"},
+        {"type": "interrupted", "by": "stop"},
+    )
     # What was said goes back to the model.
     model.then(say("Go on?"))
     await agent.send(session["id"], "go on")
@@ -1403,7 +1408,7 @@ async def test_stop_while_the_model_is_silent(app: FastAPI, agent: Agent, model:
 
     await asyncio.wait_for(run(), timeout=5)
     events = [e for e in events if e["event"] != "title"]
-    assert events[-1]["data"]["stopped"] is True
+    assert events[-2]["data"]["stopped"] is True
     assert closed.is_set()
     detail = await agent.detail(session["id"])
     assert detail["messages"][-1]["content"][0] == {"type": "text", "text": "Thinking"}
@@ -1478,7 +1483,99 @@ async def test_model_errors_end_the_turn_with_an_error_event(agent: Agent, model
     events = await agent.send(session["id"], "hi")
     assert events_named(events, "error")[0]["code"] == "ai.rate_limited"
     detail = await agent.detail(session["id"])
-    assert detail["messages"][-1]["content"][0] == {"type": "text", "text": "Partly"}
+    content = detail["messages"][-1]["content"]
+    assert (content[0], content[-1]) == (
+        {"type": "text", "text": "Partly"},
+        {"type": "interrupted", "by": "error", "code": "ai.rate_limited", "params": {}},
+    )
+
+
+def _fails(messages: list[ModelMessage]) -> Reply:
+    raise AppError("ai.provider_error", 502, http_status=500)
+
+
+async def test_an_error_before_any_word_still_leaves_an_answer_to_retry(
+    agent: Agent, model: FakeModel
+):
+    session = await agent.session()
+    model.then(_fails)
+    events = await agent.send(session["id"], "hi")
+    [mark] = events_named(events, "interrupted")
+    detail = await agent.detail(session["id"])
+    last = detail["messages"][-1]
+    assert (last["id"], last["role"], last["content"]) == (
+        mark["message_id"],
+        "assistant",
+        [
+            {
+                "type": "interrupted",
+                "by": "error",
+                "code": "ai.provider_error",
+                "params": mark["params"],
+            }
+        ],
+    )
+    # Retrying answers again in its place; the mark is never sent to the model.
+    assert detail["regenerable"] == last["id"]
+    model.then(say("Hello"))
+    await agent.stream(f"/agent/sessions/{session['id']}/messages/{last['id']}:regenerate", {})
+    assert "interrupted" not in model.last_text()
+    detail = await agent.detail(session["id"])
+    assert [m["role"] for m in detail["messages"]] == ["user", "assistant"]
+    assert detail["messages"][-1]["content"][0] == {"type": "text", "text": "Hello"}
+
+
+async def test_a_write_then_an_error_is_retried_by_going_on_without_writing_again(
+    agent: Agent, model: FakeModel
+):
+    program, course, lab = await agent.course_with_lab()
+    session = await agent.session({"program_id": program["id"], "course_id": course["id"]})
+    args = {"assessment_id": lab["id"], "points_earned": 18, "points_possible": 20}
+    model.then(call("grading.assessment.update", args, text="Recording it."))
+    [proposal] = events_named(await agent.send(session["id"], "I got 18/20"), "proposal")
+    # The card runs, then the request after it fails: the step's result row ends the transcript.
+    model.then(_fails)
+    events = await agent.decide(session["id"], proposal["id"])
+    assert events_named(events, "interrupted")
+    detail = await agent.detail(session["id"])
+    assert detail["messages"][-1]["role"] == "tool"
+    assert detail["regenerable"] is None  # it changed data: Retry goes on instead
+
+    model.then(say("Saved: 18/20 on Lab 3."))
+    await agent.stream(f"/agent/sessions/{session['id']}:continue", {})
+    detail = await agent.detail(session["id"])
+    answers = [m["content"] for m in detail["messages"] if m["role"] == "assistant"]
+    assert answers[-1][0] == {"type": "text", "text": "Saved: 18/20 on Lab 3."}
+    assert [p["status"] for p in detail["proposals"]] == ["executed"]
+    calls = [b for m in detail["messages"] for b in m["content"] if b["type"] == "tool_call"]
+    assert len(calls) == 1  # not written again
+
+
+async def test_an_unexpected_failure_marks_the_answer_too(
+    app: FastAPI, agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch
+):
+    session = await agent.session()
+
+    async def broken(*args: Any) -> Any:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(loop, "_prepare", broken)
+    events = await agent.send(session["id"], "hi")
+    [mark] = events_named(events, "interrupted")
+    assert (mark["by"], mark["code"]) == ("error", "common.internal")
+
+
+async def test_an_answer_cut_by_an_error_can_be_continued(agent: Agent, model: FakeModel):
+    session = await agent.session()
+    model.then(_fails)
+    await agent.send(session["id"], "hi")
+    # Only an error makes Continue possible; a stopped or finished answer does not.
+    model.then(say("the rest"))
+    await agent.stream(f"/agent/sessions/{session['id']}:continue", {})
+    await agent.stream(f"/agent/sessions/{session['id']}:continue", {}, status=409)
+    detail = await agent.detail(session["id"])
+    answers = [m["content"] for m in detail["messages"] if m["role"] == "assistant"]
+    assert answers[-1][0] == {"type": "text", "text": "the rest"}
 
 
 # --- compaction -----------------------------------------------------------------------------
@@ -1761,7 +1858,8 @@ async def test_stop_while_compacting(app: FastAPI, agent: Agent, model: FakeMode
     detail = await agent.detail(session["id"])
     assert detail["compaction"] is None
     assert detail["generating"] is False
-    assert detail["messages"][-1]["role"] == "user"
+    # Nothing was said: the answer is only the mark that it was stopped.
+    assert detail["messages"][-1]["content"] == [{"type": "interrupted", "by": "stop"}]
 
 
 async def test_stop_while_compacting_on_demand(app: FastAPI, agent: Agent, model: FakeModel):

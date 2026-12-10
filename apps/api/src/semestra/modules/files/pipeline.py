@@ -60,7 +60,11 @@ LOCAL_OCR_LOAD_SECONDS = 120
 OCR_CONCURRENCY = 4
 # Errors that would be the same for every page or document: OCR stops and the rest are
 # skipped, a reindex stops. `ai.rate_limited` only comes after the request has waited the limit
-# out for minutes (M06 `adapters.limits`): a daily quota, not a per-minute one.
+# out for minutes (M06 `adapters.limits`): a daily quota, not a per-minute one. A provider that
+# answered with an error (`ai.provider_error`, 5xx after its retries) fails only that page: such
+# errors often come from the page itself (an image the model chokes on), and the provider was
+# reached, so the next page may well go through. One that cannot be reached at all would fail
+# every page alike.
 OCR_STOP_CODES = frozenset({
     "ai.invalid_key", "ai.model_not_found", "ai.not_configured", "ai.capability_unsupported",
     "ai.provider_unreachable", "ai.rate_limited", "ai.cancelled", "ai.usage_limit_reached",

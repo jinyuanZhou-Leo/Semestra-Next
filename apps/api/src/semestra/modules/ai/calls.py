@@ -58,12 +58,11 @@ from semestra.modules.ai.resolve import (
     resolve_provider,
 )
 from semestra.modules.ai.runtime import runtime
+from semestra.modules.ai.schemas import PROVIDER_ERRORS
 
 log = structlog.get_logger()
 
 EMBED_BATCH = 96
-# Errors that say something about the provider itself (shown on its card).
-_PROVIDER_ERRORS = {"ai.invalid_key", "ai.out_of_credit", "ai.provider_unreachable"}
 
 # --- untrusted content ------------------------------------------------------------------------
 
@@ -177,7 +176,7 @@ def _finish(
             created_at=now,
         ),
     )
-    if ep.provider_id is not None and (error is None or error_code in _PROVIDER_ERRORS):
+    if ep.provider_id is not None and (error is None or error_code in PROVIDER_ERRORS):
         rt.mark_provider(
             ctx.state,
             ep.provider_id,

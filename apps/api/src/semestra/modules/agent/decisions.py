@@ -299,14 +299,20 @@ async def _record(
         await ctx.commit()
 
 
+def _resumable(block: dict[str, Any]) -> bool:
+    return block.get("type") == "paused" or (
+        block.get("type") == "interrupted" and block.get("by") == "error"
+    )
+
+
 async def continue_turn(state: State, user_id: str, session_id: str) -> None:
-    """Continue after a pause: the counts start afresh and the model is told to go on."""
+    """Continue after a pause, or after an error cut the answer short: the counts start afresh
+    and the model is told to go on."""
 
     def write(ctx: SyncCtx) -> None:
         session = service.get_session_row(ctx, session_id)
-        rows = service.messages(ctx, session.id)
-        last = rows[-1] if rows else None
-        if last is None or not any(b.get("type") == "paused" for b in last.content):
+        last = service.answer_end(service.messages(ctx, session.id))
+        if last is None or not any(_resumable(b) for b in last.content):
             raise AppError("agent.not_paused", 409)
         service.reset_turn(session)
         service.add_message(ctx, session, "user", [{"type": "note", "text": CONTINUE_NOTE}])
