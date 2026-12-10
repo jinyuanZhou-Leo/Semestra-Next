@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 
 from semestra.core.capability import registry
+from semestra.modules.academics.service import register_program_usage
 from semestra.modules.settings import register_settings
 from semestra.modules.tasks import (  # noqa: F401  (registers)
     calendar,
@@ -10,10 +11,12 @@ from semestra.modules.tasks import (  # noqa: F401  (registers)
     labels,
     models,
     portability,
+    service,
     subscribers,
 )
 from semestra.modules.tasks.settings import TasksSettings
 
+register_program_usage("tasks", service.PROGRAM_USAGE_KINDS, service.program_usage)
 register_settings(namespace="tasks", schema=TasksSettings, levels=("program",))
 
 

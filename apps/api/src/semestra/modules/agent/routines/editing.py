@@ -3,11 +3,12 @@
 
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import Event, events
+from semestra.modules.academics.service import register_program_usage
 from semestra.modules.agent.models import AgentRoutine
 from semestra.modules.agent.routines import states, views
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, next_run
@@ -16,6 +17,19 @@ from semestra.modules.agent.routines.schemas import RoutineCreateInput, RoutineU
 # At most this many routines are on across the account (owner 2026-11-30: what bounds the worst
 # cost).
 MAX_ENABLED = 10
+
+
+def program_usage(ctx: SyncCtx, program_id: str) -> dict[str, int]:
+    """The Program's routines, which go with it (the foreign key cascades)."""
+    count = ctx.db.scalar(
+        select(func.count()).where(
+            AgentRoutine.user_id == ctx.user_id, AgentRoutine.program_id == program_id
+        )
+    )
+    return {"routines": count or 0}
+
+
+register_program_usage("agent", ("routines",), program_usage)
 
 
 def check_limit(ctx: SyncCtx, program_id: str, *, besides: str | None = None) -> None:

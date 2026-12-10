@@ -462,3 +462,32 @@ async def test_deleting_a_list_lists_the_to_dos_that_go_with_it(agent: Agent):
     ]
     card = await _card(agent, "tasks.list.delete", {**args, "delete_tasks": False})
     assert card["changes"] == [{"field": "delete_tasks", "after": False}]
+
+
+async def test_deleting_a_program_counts_what_goes_with_it(agent: Agent):
+    program, _, _ = await agent.course_with_lab()
+    pid = program["id"]
+    errands = await agent.call("POST", f"/programs/{pid}/task-lists", json={"name": "Errands"})
+    await agent.call("POST", f"/programs/{pid}/tasks", json={"title": "Buy a calculator",
+                                                             "list_id": errands["id"]})  # fmt: skip
+    await agent.call(
+        "POST",
+        f"/programs/{pid}/events",
+        json={"title": "Career fair", "start_at": "2026-10-20T18:00:00Z",
+              "end_at": "2026-10-20T20:00:00Z"},
+    )  # fmt: skip
+    await agent.call(
+        "POST",
+        "/agent/routines",
+        json={"program_id": pid, "title": "Morning plan", "prompt": "Plan my day",
+              "schedule": {"kind": "daily", "time": "08:00"}},
+    )  # fmt: skip
+    card = await _card(agent, "academics.program.delete", {"program_id": pid})
+    [usage] = [c["after"] for c in card["changes"] if c["field"] == "term_usage"]
+    assert usage == [
+        {"kind": "grading.assessments", "count": 1},
+        {"kind": "agent.routines", "count": 1},
+        {"kind": "schedule.events", "count": 1},
+        {"kind": "tasks.items", "count": 1},
+        {"kind": "tasks.lists", "count": 1},
+    ]

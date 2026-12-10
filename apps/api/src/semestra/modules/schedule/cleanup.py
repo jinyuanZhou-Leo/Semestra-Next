@@ -146,6 +146,20 @@ def course_usage(ctx: SyncCtx, course_ids: list[str]) -> dict[str, int]:
     return dict(zip(COURSE_USAGE_KINDS, counts, strict=True))
 
 
+PROGRAM_USAGE_KINDS = ("events",)
+
+
+def program_usage(ctx: SyncCtx, program_id: str) -> dict[str, int]:
+    """The Program's events without a course, which `delete_for_program` deletes too (the
+    courses' events are counted by `course_usage`)."""
+    events = select(ScheduleEvent.id).where(
+        ScheduleEvent.user_id == ctx.user_id,
+        ScheduleEvent.program_id == program_id,
+        ScheduleEvent.course_id.is_(None),
+    )
+    return {"events": _count(ctx, events)}
+
+
 def term_usage(ctx: SyncCtx, course_id: str, kept_term_ids: list[str]) -> dict[str, int]:
     """What `unlink_course_terms` deletes when the course keeps only these terms. Events are
     kept (they stay on the course), so they are not counted."""
