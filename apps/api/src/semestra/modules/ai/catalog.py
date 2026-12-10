@@ -124,6 +124,18 @@ def embedding_profile(model: str) -> EmbeddingProfile:
     return EmbeddingProfile(**found) if found else EmbeddingProfile()
 
 
+def embedding_max_distance(model: str) -> float | None:
+    """`defaults.toml` `[embedding_max_distance]`: the cosine distance past which a text is
+    unrelated to a query, for the exact model it was measured on. The name is taken without a
+    `vendor/` or `local:` prefix, a `+prefixed` mark or a local file suffix, and `:` (an Ollama
+    tag) reads as `-`, so `qwen3-embedding:0.6b` and `Qwen/Qwen3-Embedding-0.6B` are one name,
+    and another size or quantization is not."""
+    name = model.lower().removeprefix("local:").partition("@")[0].partition("+")[0]
+    name = name.rpartition("/")[2].replace(":", "-")
+    table: dict[str, float] = _load("defaults.toml").get("embedding_max_distance", {})
+    return table.get(name)
+
+
 def context_window(model: str, kind: str | None = None, base_url: str | None = None) -> int:
     """How many tokens the model takes: genai-prices' model data first (it knows gateways such
     as OpenRouter by their URL, and `vendor/model` names), then `defaults.toml`'s prefixes,

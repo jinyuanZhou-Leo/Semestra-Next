@@ -1,21 +1,18 @@
 """`files.document.search` (M07 §3.2): keywords (FTS5), meaning (vectors) or both, with RRF."""
 
-import heapq
 import re
-import string
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 import structlog
-from sqlalchemy import ColumnElement, and_, bindparam, or_, select, text
-from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy import and_, bindparam, select, text
 
 from semestra.core.context import AnyCtx, Ctx, SyncCtx, run_as_system
 from semestra.core.errors import AppError
 from semestra.core.jobs import enqueue
 from semestra.modules import ai
 from semestra.modules.academics import service as academics
-from semestra.modules.files import service
+from semestra.modules.files import keywords, service
 from semestra.modules.files.chunking import plain_text
 from semestra.modules.files.embeddings import embed_query
 from semestra.modules.files.folders import descendants
@@ -39,150 +36,82 @@ from semestra.modules.files.vectors import MAX_K, get_vector_store
 
 log = structlog.get_logger()
 
-RRF_K = 60
+# Smaller than the usual 60 so the top of each ranking counts for more: on the docs eval
+# (`devtools/search_eval`, 2026-12-10) k=10 beat 60 for both e5-small and bge-m3 on paraphrased
+# English and Chinese questions and on exact terms.
+RRF_K = 10
 CANDIDATE_FACTOR = 3  # fused candidates kept per requested result, before adjacent ones merge
 # A neighbouring chunk joins a result only when it scores nearly as well. A k-NN query returns
 # every chunk of a small file, so merging all neighbours would turn each file into one hit.
 MERGE_SCORE_RATIO = 0.6
 KEYWORD_LIMIT = 100
-LIKE_LIMIT = 200
-STREAM_ROWS = 500
+# Share of a query's words (`keywords.counted_terms`) a passage must exceed to be a keyword match,
+# for queries of two words or more. Words are OR-ed for ranking, so without it a question matched
+# any passage with one of its words, and a question nothing answers still listed 100. A third: on
+# the owner's library (2026-12-10, 73 questions) a half or two thirds lost paraphrased questions
+# that share a few words with the answer, while a third kept them (hybrid scores unchanged or
+# better) and cut unanswerable questions' keyword results from 735 to 399. More than a third, so
+# one word of three is not enough.
+MIN_COVERAGE = 1 / 3
 SNIPPET_CHARS = 240
-MAX_FTS_TERMS = 40
-
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-_CJK = re.compile(r"[぀-ヿ㐀-鿿가-힯]")
-_PUNCT = string.punctuation + "，。！？、；：“”‘’（）《》【】…—·"  # noqa: RUF001
-
-
-@dataclass(frozen=True)
-class Terms:
-    fts: list[str]  # three or more characters: matched by the trigram index
-    short: list[str]  # one or two characters: only a substring scan can find them
-
-    @property
-    def needles(self) -> list[str]:
-        return [*self.fts, *self.short]
-
-
-def query_terms(query: str) -> Terms:
-    """Splits a query into what the trigram index can match and what needs a substring scan.
-
-    Chinese has no spaces, so a long run is turned into overlapping three-character pieces that
-    are matched with OR and ranked by how many of them a chunk contains.
-    """
-    fts: list[str] = []
-    short: list[str] = []
-    for raw in _CONTROL.sub(" ", query).split():
-        token = raw.strip(_PUNCT)
-        if not token:
-            continue
-        if len(token) < 3:
-            short.append(token)
-        elif _CJK.search(token) and len(token) > 3:
-            fts += [token[i : i + 3] for i in range(len(token) - 2)]
-        else:
-            fts.append(token)
-    return Terms(list(dict.fromkeys(fts))[:MAX_FTS_TERMS], list(dict.fromkeys(short)))
-
-
-def _match_expression(terms: Sequence[str]) -> str:
-    return " OR ".join('"' + t.replace('"', '""') + '"' for t in terms)
-
-
-def _like_escape(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
-def _contains(
-    column: ColumnElement[str] | InstrumentedAttribute[str], term: str
-) -> ColumnElement[bool]:
-    return column.like(f"%{_like_escape(term)}%", escape="\\")
 
 
 def _keyword(
-    ctx: SyncCtx, terms: Terms, course_ids: Sequence[str], item_ids: Sequence[str] | None
+    ctx: SyncCtx, query: str, course_ids: Sequence[str], item_ids: Sequence[str] | None
 ) -> list[str]:
-    """Chunk ids, best match first."""
-    if terms.fts:
-        # The index is searched once, before the join: joined directly, SQLite drove the query
-        # from the user's chunks and searched the whole index again for each of them (50 ms
-        # for 230 chunks and a three-word query, growing with the library), where the index
-        # alone takes under a millisecond.
-        sql = """
-            WITH hits AS MATERIALIZED (
-                SELECT rowid, bm25(files_chunks_fts) AS score FROM files_chunks_fts
-                WHERE files_chunks_fts MATCH :match
-            )
-            SELECT c.id FROM hits
-            JOIN files_chunks c ON c.fts_rowid = hits.rowid
-            JOIN files_items i ON i.id = c.item_id AND i.active_document_id = c.document_id
-            WHERE c.user_id = :user_id AND c.course_id IN :courses"""
-        params: dict[str, object] = {
-            "match": _match_expression(terms.fts),
-            "user_id": ctx.user_id,
-            "courses": list(course_ids),
-            "limit": KEYWORD_LIMIT,
-        }
-        stmt_binds = [bindparam("courses", expanding=True)]
-        if item_ids is not None:
-            sql += " AND c.item_id IN :items"
-            params["items"] = list(item_ids)
-            stmt_binds.append(bindparam("items", expanding=True))
-        sql += " ORDER BY hits.score LIMIT :limit"
-        rows = ctx.db.execute(text(sql).bindparams(*stmt_binds), params)
-        found = [r[0] for r in rows.all()]
-    else:
-        found = []
-    # One- and two-character terms are too short for the trigram index: a substring scan of
-    # the scope finds them, ranked after the index's matches.
-    if terms.short:
-        seen = set(found)
-        found += [c for c in _substring(ctx, terms.short, course_ids, item_ids) if c not in seen]
-    return found
-
-
-def _substring(
-    ctx: SyncCtx, terms: Sequence[str], course_ids: Sequence[str], item_ids: Sequence[str] | None
-) -> list[str]:
-    """Chunk ids containing any of `terms` (like the index's OR), those with the most of the
-    terms first, then the most occurrences; the best `LIKE_LIMIT`.
-
-    SQLite finds the chunks; they are ranked here, as they stream in, keeping only the best so
-    far. Counting in SQL (`lower`, `replace` and `length` over each matching chunk, per term)
-    took longer than finding them: a common one- or two-character word is in most chunks."""
-    stmt = (
-        select(FilesChunk.id, FilesChunk.text)
-        .join(
-            FilesItem,
-            and_(
-                FilesItem.id == FilesChunk.item_id,
-                FilesItem.active_document_id == FilesChunk.document_id,
-            ),
-        )
-        .where(
-            FilesChunk.user_id == ctx.user_id,
-            FilesChunk.course_id.in_(course_ids),
-            or_(*(_contains(FilesChunk.text, t) for t in terms)),
-        )
-    )
+    """Chunk ids whose text has the query's words (`keywords`), best match first. A passage that
+    has only a small part of a longer query's words is not a match (`MIN_COVERAGE`)."""
+    weighted = keywords.weighted_terms(query)
+    match = keywords.match_expression([term for term, _ in weighted])
+    if match is None:
+        return []
+    # The index is searched once, before the join: joined directly, SQLite drove the query
+    # from the user's chunks and searched the whole index again for each of them (50 ms
+    # for 230 chunks and a three-word query, growing with the library), where the index
+    # alone takes under a millisecond.
+    ctes = [
+        """hits AS MATERIALIZED (
+            SELECT rowid, bm25(files_chunks_fts) AS score FROM files_chunks_fts
+            WHERE files_chunks_fts MATCH :match
+        )"""
+    ]
+    params: dict[str, object] = {
+        "match": match,
+        "user_id": ctx.user_id,
+        "courses": list(course_ids),
+        "limit": KEYWORD_LIMIT,
+    }
+    where = "c.user_id = :user_id AND c.course_id IN :courses"
+    stmt_binds = [bindparam("courses", expanding=True)]
     if item_ids is not None:
-        stmt = stmt.where(FilesChunk.item_id.in_(item_ids))
-    # Like SQLite's LIKE, a term matches regardless of case; a term without letters that have a
-    # case (Chinese, digits) is counted in the text as it is, without a lowered copy of it.
-    cased = [t.lower() != t.upper() for t in terms]
-    lowered = [t.lower() for t in terms]
-
-    def rank(chunk_id: str, body: str) -> tuple[int, int, str]:
-        low = body.lower() if any(cased) else body
-        counts = [(low if c else body).count(t) for t, c in zip(lowered, cased, strict=True)]
-        return -sum(1 for n in counts if n), -sum(counts), chunk_id
-
-    best: list[tuple[int, int, str]] = []
-    result = ctx.db.execute(stmt, execution_options={"stream_results": True})
-    for rows in result.partitions(STREAM_ROWS):
-        best = heapq.nsmallest(LIKE_LIMIT, [*best, *(rank(i, b) for i, b in rows)])
-    return [chunk_id for _, _, chunk_id in best]
+        where += " AND c.item_id IN :items"
+        params["items"] = list(item_ids)
+        stmt_binds.append(bindparam("items", expanding=True))
+    counted = keywords.counted_terms(weighted)
+    total = sum(weight for _, weight in counted)
+    if total >= 2 and MIN_COVERAGE > 0:
+        # Only numbered names are formatted into the SQL; every value is a parameter.
+        # Counted before the best are kept: a passage with one word many times outranks one
+        # with every word under bm25, and would push it out of the limit if counted after.
+        shares = []
+        for n, (term, weight) in enumerate(counted):
+            ctes.append(
+                f"t{n} AS MATERIALIZED (SELECT rowid FROM files_chunks_fts "  # noqa: S608
+                f"WHERE files_chunks_fts MATCH :t{n})"
+            )
+            params[f"t{n}"] = keywords.match_expression([term])
+            params[f"w{n}"] = weight
+            shares.append(f"(CASE WHEN hits.rowid IN t{n} THEN :w{n} ELSE 0 END)")
+        where += f" AND {' + '.join(shares)} > :needed"
+        params["needed"] = MIN_COVERAGE * total
+    sql = f"""
+        WITH {", ".join(ctes)}
+        SELECT c.id FROM hits
+        JOIN files_chunks c ON c.fts_rowid = hits.rowid
+        JOIN files_items i ON i.id = c.item_id AND i.active_document_id = c.document_id
+        WHERE {where}
+        ORDER BY hits.score LIMIT :limit"""  # noqa: S608
+    return list(ctx.db.scalars(text(sql).bindparams(*stmt_binds), params))
 
 
 def _rebuild_if_stale(ctx: SyncCtx, space: str) -> None:
@@ -246,19 +175,20 @@ async def _semantic(
     try:
         if not await ctx.run(_semantic_ready):
             return None
-        space, vector = await embed_query(ctx, query)
+        space, vector, max_distance = await embed_query(ctx, query)
     except AppError as exc:
         if exc.code == "ai.usage_limit_reached":
             raise  # said in the result (`usage_limited`)
         log.info("files_semantic_unavailable", code=exc.code)
         return None
-    return await ctx.run(_nearest, space, vector, course_ids, item_ids, top_k)
+    return await ctx.run(_nearest, space, vector, max_distance, course_ids, item_ids, top_k)
 
 
 def _nearest(
     ctx: SyncCtx,
     space: str,
     vector: list[float],
+    max_distance: float | None,
     course_ids: Sequence[str],
     item_ids: Sequence[str] | None,
     top_k: int,
@@ -292,10 +222,11 @@ def _nearest(
         hits = store.knn(
             ctx.db, space, user_id=ctx.user_id, vector=vector, k=k, course_ids=course_ids
         )
-    ordered = [chunk_id for chunk_id, _ in hits]
-    if not ordered:
+    if not hits:
         _rebuild_if_stale(ctx, space)
         return []
+    # Past the model's distance a text is unrelated, however near it is among the rest.
+    ordered = [c for c, d in hits if max_distance is None or d <= max_distance]
     stmt = (
         select(FilesChunk.id)
         .join(
@@ -321,36 +252,50 @@ def reciprocal_rank_fusion(rankings: Sequence[Sequence[str]]) -> dict[str, float
     return scores
 
 
-def _mark(text: str, needles: Sequence[str]) -> str:
-    """Wrap every (possibly overlapping) match in one <mark> span."""
-    lowered = text.lower()
-    covered = [False] * len(text)
-    for needle in {n.lower() for n in needles if n}:
-        start = lowered.find(needle)
-        while start != -1:
-            covered[start : start + len(needle)] = [True] * len(needle)
-            start = lowered.find(needle, start + 1)
+def _marked(text: str, spans: Sequence[tuple[int, int]]) -> str:
+    """`text` with each span wrapped in <mark></mark>; touching or overlapping spans join (the
+    overlapping character pairs of a Chinese word make one mark)."""
     out: list[str] = []
-    for i, ch in enumerate(text):
-        if covered[i] and (i == 0 or not covered[i - 1]):
-            out.append("<mark>")
-        out.append(ch)
-        if covered[i] and (i == len(text) - 1 or not covered[i + 1]):
-            out.append("</mark>")
+    at = 0
+    for start, end in _joined(spans):
+        out += [text[at:start], "<mark>", text[start:end], "</mark>"]
+        at = end
+    out.append(text[at:])
     return "".join(out)
 
 
-def make_snippet(chunk_text: str, needles: Sequence[str]) -> str:
-    """About `SNIPPET_CHARS` characters around the first match, matches in <mark></mark>."""
-    plain = re.sub(r"</?mark>", "", plain_text(chunk_text))
-    plain = re.sub(r"\s+", " ", plain).strip()
-    lowered = plain.lower()
-    hits = [i for i in (lowered.find(n.lower()) for n in needles if n) if i != -1]
-    start = max(0, (min(hits) if hits else 0) - SNIPPET_CHARS // 3)
-    piece = plain[start : start + SNIPPET_CHARS]
-    prefix = "…" if start > 0 else ""
-    suffix = "…" if start + SNIPPET_CHARS < len(plain) else ""
-    return f"{prefix}{_mark(piece, needles)}{suffix}"
+def _joined(spans: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
+    joined: list[tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if joined and start <= joined[-1][1]:
+            joined[-1] = (joined[-1][0], max(joined[-1][1], end))
+        else:
+            joined.append((start, end))
+    return joined
+
+
+def make_snippets(chunk_texts: Sequence[str], query: str) -> list[str]:
+    """For each chunk, about `SNIPPET_CHARS` characters of plain text around its first match,
+    the words the search matched (`keywords`) in <mark></mark>."""
+    plains = [
+        re.sub(r"\s+", " ", re.sub(r"</?mark>", "", plain_text(t))).strip() for t in chunk_texts
+    ]
+    found = keywords.marks(plains, keywords.match_expression(keywords.query_terms(query)))
+    snippets: list[str] = []
+    for plain, spans in zip(plains, found, strict=True):
+        start = max(0, (spans[0][0] if spans else 0) - SNIPPET_CHARS // 3)
+        end = start + SNIPPET_CHARS
+        inside = [
+            (max(a, start) - start, min(b, end) - start) for a, b in spans if a < end and b > start
+        ]
+        prefix = "…" if start > 0 else ""
+        suffix = "…" if end < len(plain) else ""
+        snippets.append(f"{prefix}{_marked(plain[start:end], inside)}{suffix}")
+    return snippets
+
+
+def make_snippet(chunk_text: str, query: str) -> str:
+    return make_snippets([chunk_text], query)[0]
 
 
 def _pending(
@@ -471,7 +416,7 @@ class _Scope:
 
     course_ids: list[str]
     item_ids: list[str] | None
-    terms: Terms
+    query: str
     pending: list[PendingItem]
     unindexed: list[PendingItem]
     unreadable: list[UnreadableItem]
@@ -493,25 +438,24 @@ def _begin(ctx: SyncCtx, inp: SearchInput) -> _Scope | SearchResult:
             mode_used=mode,
             citations=[],
         )
-    terms = query_terms(inp.query)
     pending = _pending(ctx, course_ids, item_ids)
     unindexed = _pending(ctx, course_ids, item_ids, ("none",))
     unreadable = _unreadable(ctx, course_ids, item_ids)
-    return _Scope(course_ids, item_ids, terms, pending, unindexed, unreadable)
+    return _Scope(course_ids, item_ids, inp.query, pending, unindexed, unreadable)
 
 
 def _finish(
     ctx: SyncCtx, inp: SearchInput, found: _Scope, semantic: list[str] | None, limited: bool
 ) -> SearchResult:
     mode: SearchMode = inp.mode
-    course_ids, item_ids, terms = found.course_ids, found.item_ids, found.terms
+    course_ids, item_ids = found.course_ids, found.item_ids
     rankings: list[list[str]] = []
     mode_used: SearchMode = "keyword"
     if semantic is not None:
         rankings.append(semantic)
         mode_used = mode
     if mode_used != "semantic":
-        rankings.append(_keyword(ctx, terms, course_ids, item_ids))
+        rankings.append(_keyword(ctx, inp.query, course_ids, item_ids))
     scores = reciprocal_rank_fusion(rankings)
     top = sorted(scores, key=lambda c: -scores[c])[: inp.top_k * CANDIDATE_FACTOR]
     if not top:
@@ -532,7 +476,7 @@ def _finish(
             .where(FilesChunk.id.in_(top), FilesChunk.user_id == ctx.user_id)
         )
     ).all()
-    hits = merge_adjacent([(chunk, name, scores[chunk.id]) for chunk, name in rows], terms.needles)
+    hits = merge_adjacent([(chunk, name, scores[chunk.id]) for chunk, name in rows], inp.query)
     hits.sort(key=lambda h: -h.score)
     hits = hits[: inp.top_k]
     _mark_visual(ctx, hits)
@@ -590,14 +534,12 @@ def _mark_visual(ctx: SyncCtx, hits: list[SearchHit]) -> None:
         ]
 
 
-def merge_adjacent(
-    found: Sequence[tuple[FilesChunk, str, float]], needles: Sequence[str]
-) -> list[SearchHit]:
+def merge_adjacent(found: Sequence[tuple[FilesChunk, str, float]], query: str) -> list[SearchHit]:
     """Chunks that follow each other in one file become a single result."""
     by_item: dict[str, list[tuple[FilesChunk, str, float]]] = {}
     for entry in found:
         by_item.setdefault(entry[0].item_id, []).append(entry)
-    hits: list[SearchHit] = []
+    runs_found: list[list[tuple[FilesChunk, str, float]]] = []
     for entries in by_item.values():
         entries.sort(key=lambda e: e[0].chunk_no)
         runs: list[list[tuple[FilesChunk, str, float]]] = []
@@ -614,21 +556,24 @@ def merge_adjacent(
                 runs[-1].append(entry)
             else:
                 runs.append([entry])
-        for run in runs:
-            best_chunk, name, _ = max(run, key=lambda e: e[2])
-            page_from = min(e[0].page_from for e in run)
-            page_to = max(e[0].page_to for e in run)
-            hits.append(
-                SearchHit(
-                    item_id=best_chunk.item_id,
-                    display_name=name,
-                    course_id=best_chunk.course_id,
-                    page_from=page_from,
-                    page_to=page_to,
-                    heading_path=[str(h) for h in best_chunk.heading_path],
-                    snippet=make_snippet(best_chunk.text, needles),
-                    score=round(max(e[2] for e in run), 6),
-                    citation_id=f"{best_chunk.item_id}:p{page_from}-{page_to}",
-                )
+        runs_found += runs
+    best_of = [max(run, key=lambda e: e[2]) for run in runs_found]
+    snippets = make_snippets([chunk.text for chunk, _, _ in best_of], query)
+    hits: list[SearchHit] = []
+    for run, (best_chunk, name, _), snippet in zip(runs_found, best_of, snippets, strict=True):
+        page_from = min(e[0].page_from for e in run)
+        page_to = max(e[0].page_to for e in run)
+        hits.append(
+            SearchHit(
+                item_id=best_chunk.item_id,
+                display_name=name,
+                course_id=best_chunk.course_id,
+                page_from=page_from,
+                page_to=page_to,
+                heading_path=[str(h) for h in best_chunk.heading_path],
+                snippet=snippet,
+                score=round(max(e[2] for e in run), 6),
+                citation_id=f"{best_chunk.item_id}:p{page_from}-{page_to}",
             )
+        )
     return hits

@@ -76,6 +76,41 @@ It builds the same demo account as `pnpm dev:demo` in a temporary data directory
 
 `--only cache` runs none of these but measures Sem's prompt-cache hit rate: scripted conversations (one turn; five turns 2 minutes apart; three turns 10, 30 and 90 minutes apart; a turn that finds a tool with `search_tools`) go through the real agent turn against the fake model's prefix cache, with both clocks moved between turns. Every scenario runs twice, with the cache keeping entries 5 minutes and 1 hour (Anthropic's two tiers), and it prints the hit rate per scenario and what the input would cost at Anthropic's rates, in fresh-input tokens (a read 0.1, a write 1.25 or 2). Compare runs before and after a change. `--only pages,writes,background` runs some of the groups, `--keep` keeps the data directory. The result is JSON, saved to `apps/api/data/bench/` by default (not committed: the repository is public). A PR that speeds up the backend saves a result before the change and runs `--compare` after it, and shows the before → after table with the speed-ups; run both on the same machine and scenario, with nothing heavy running meanwhile. It isn't part of CI, and pytest doesn't collect it.
 
+## File search eval
+
+```bash
+cd apps/api
+uv run python -m devtools search-eval embed    # needs the embedding extra and Hugging Face
+uv run python -m devtools search-eval score
+```
+
+It measures where file content search ranks the right passage, on the docs site (English and
+Chinese, one page per H2 section) with the module specs in `docs/` as distractors, cut by the real
+chunker. The questions are in `apps/api/devtools/search_eval/queries.py`: paraphrased English and
+Chinese questions, terms the docs use, and questions unrelated to the docs (ideally nothing comes
+up). A result is right when its page range covers the section that answers the question.
+
+`embed` embeds the corpus and the questions with local embedding models (multilingual-e5-small and
+bge-m3 by default, `--model` to choose) and saves each question's 300 nearest chunks to
+`apps/api/data/search-eval/semantic.json`. `score` indexes the corpus with this checkout's keyword
+rule in a temporary database at the migration head and scores keyword, meaning and hybrid search
+with the real ranking code (keyword search, RRF fusion, merging neighbouring chunks), reading
+meaning from that file; without it, keyword only. So a change to the keyword rule or the fusion is
+measured without embedding again. It prints hit@1, hit@5 and MRR@8 per kind of question, how many
+unrelated questions still get results, and the range of the top result's distance per kind (to see
+whether a distance cut could drop unrelated results; a model that has a cut in
+`ai/defaults.toml` (`[embedding_max_distance]`) is scored with it, as search does). The result is also saved to `score.json` (not
+committed). It isn't part of CI, and pytest doesn't collect it.
+
+To measure on a real library instead, pass a copy of a Semestra database with `--db` (take the
+copy with `sqlite3 semestra.db ".backup copy.db"`; the eval only reads it). The corpus is then the
+processed files of the user with the most passages (`--user` picks another). `sample` writes
+random passages to `apps/api/data/search-eval/local/sample.json` to write questions from; put the
+questions in `local/queries.json` as a list of `{"query", "kind", "targets": [{"item_id",
+"page"}]}` (`page` optional, `kind` one of `para-en`, `para-zh`, `exact`, `none`), then run
+`embed --db …` and `score --db …` as above. A library and questions about it are personal: they
+stay under `apps/api/data/`, which isn't committed.
+
 ## Checks before you push
 
 ```bash

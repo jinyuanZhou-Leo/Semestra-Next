@@ -7,6 +7,7 @@
     uv run python -m devtools demo [--scenario large] [--no-canvas] [--no-ai] [--no-web]
     CANVAS_TOKEN=... uv run python -m devtools record-canvas --base-url URL --course ID [--item ...]
     uv run python -m devtools bench [--scenario large] [--compare OLD.json]   backend benchmark
+    uv run python -m devtools search-eval sample|embed|score   file-search quality (docs or --db)
 
 `pnpm dev:demo` at the repository root runs `demo`, `pnpm bench:api` runs `bench`.
 """
@@ -123,6 +124,24 @@ def main() -> None:
     bench.add_argument("--out", help="where to write the JSON result")
     bench.add_argument("--compare", help="an earlier result to compare with")
     bench.add_argument("--keep", action="store_true", help="keep the temporary data directory")
+    evaluate = sub.add_parser(
+        "search-eval",
+        help="score file search on the docs site or a copy of a database",
+        description="See devtools/search_eval/__init__.py. Output: apps/api/data/search-eval/.",
+    )
+    evaluate.add_argument("step", choices=("sample", "embed", "score"))
+    evaluate.add_argument("--db", help="a copy of a Semestra database to use as the corpus")
+    evaluate.add_argument("--user", help="--db: the user (id or email; default: most chunks)")
+    evaluate.add_argument("--queries", help="--db: questions (default: local/queries.json)")
+    evaluate.add_argument(
+        "--coverage", type=float, action="append", help="score: try these MIN_COVERAGE values"
+    )
+    evaluate.add_argument("-n", type=int, default=80, help="sample: how many passages")
+    evaluate.add_argument(
+        "--model", action="append", help="embed: a local model preset (default: e5-small, bge-m3)"
+    )
+    evaluate.add_argument("--semantic", help="score: nearest chunks from `embed`")
+    evaluate.add_argument("--out", help="embed: where to write them")
     args = parser.parse_args()
 
     match args.command:
@@ -155,6 +174,10 @@ def main() -> None:
             from devtools.bench import run as run_bench
 
             run_bench(args)
+        case "search-eval":
+            from devtools.search_eval import run as run_eval
+
+            run_eval(args)
         case "demo":
             from devtools.demo import run
 

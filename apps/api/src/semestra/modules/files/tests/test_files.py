@@ -14,6 +14,7 @@ from semestra.modules.files.parse import ParsedPage
 from semestra.modules.files.parse.render import OcrLine
 from semestra.modules.files.tests.conftest import (
     DIM,
+    FILLER,
     SYLLABUS,
     FakeAi,
     Fx,
@@ -771,11 +772,21 @@ async def test_keyword_search_finds_codes_and_chinese(fx: Fx):
     chinese = (await fx.search("考试时间"))["results"]
     assert chinese[0]["page_from"] == 3
     assert "<mark>考试时间</mark>" in chinese[0]["snippet"]
-    # Two characters is below the trigram size and falls back to a substring scan.
+    # Words of any length are in the index, Chinese ones too. A passage needs more than a third
+    # of the query's words: one of four is not a match, or every question would list everything.
     assert (await fx.search("地点"))["results"][0]["page_from"] == 3
-    # Like the index's terms, short ones match on any of them: a chunk with both comes first.
     assert (await fx.search("地点 无关"))["results"][0]["page_from"] == 3
+    assert (await fx.search("midterm parking permit refund"))["results"] == []
+    # Only the English words count when there are some: Chinese around an English term is a
+    # question about English material, where the Chinese never matches.
+    mixed = (await fx.search("midterm 占多少分 什么时候考 在哪里"))["results"]
+    assert mixed[0]["page_from"] == 2
     assert (await fx.search("nothing-like-this"))["results"] == []
+    # Whole words, compared by their stem: "exams" finds "exam", "fund" is not "Fundamentals".
+    exams = (await fx.search("exams"))["results"]
+    assert exams[0]["page_from"] == 2
+    assert "<mark>exam</mark>" in exams[0]["snippet"]
+    assert (await fx.search("fund"))["results"] == []
 
 
 async def test_search_scope_and_pending(fx: Fx):
@@ -928,6 +939,37 @@ async def test_semantic_and_hybrid_search_with_embeddings(fx: Fx, fake_ai: FakeA
     fake_ai.enabled.clear()
     fallback = await fx.search("midterm exam", mode="hybrid")
     assert fallback["mode_used"] == "keyword"
+
+
+async def test_keyword_matches_are_counted_before_the_best_are_kept(
+    fx: Fx, monkeypatch: pytest.MonkeyPatch
+):
+    """Passages with one word of the query, however often, don't crowd out the one passage that
+    has them all."""
+    monkeypatch.setattr("semestra.modules.files.search.KEYWORD_LIMIT", 3)
+    for n, word in enumerate(["Fourier", "Transform", "Series"] * 3):
+        await fx.upload_ready(f"drill{n}.pdf", make_pdf([f"{word}, {word.lower()} and more."]))
+    page = FILLER + "\nThe Fourier transform of a periodic series.\n" + FILLER
+    await fx.upload_ready("signals.pdf", make_pdf([page]))
+    found = (await fx.search("fourier transform series", mode="keyword"))["results"]
+    assert [hit["display_name"] for hit in found] == ["signals.pdf"]
+
+
+async def test_unrelated_texts_are_left_out_for_a_model_that_can_tell(fx: Fx, fake_ai: FakeAi):
+    from semestra.core.events import Event, events
+
+    fake_ai.enabled.add("embedding")
+    await fx.upload_ready("notes.pdf", make_pdf(["Photosynthesis chlorophyll"]))
+    # No word in common with the notes (and none in the fake vectors' buckets either).
+    assert (await fx.search("parking refund", mode="semantic"))["results"]  # nearest, however far
+
+    fake_ai.model = "qwen3-embedding:0.6b"  # its distances say what is unrelated
+    await events.dispatch(
+        fx.app.state, Event("ai.assignment.updated", {"purpose": "embedding"}, fx.user.id)
+    )
+    await fx.run_jobs()
+    assert (await fx.search("parking refund", mode="semantic"))["results"] == []
+    assert (await fx.search("chlorophyll", mode="semantic"))["results"]
 
 
 async def test_reading_a_file_again_reuses_vectors_of_unchanged_chunks(fx: Fx, fake_ai: FakeAi):
@@ -1421,7 +1463,7 @@ async def test_search_queries_with_control_characters(fx: Fx):
     await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
     for query in ["a\x00bcd", 'mid"term', "NEAR(midterm", "midterm*", "-midterm", "\x7f"]:
         await fx.search(query)
-    assert (await fx.search("mid\x00term exam"))["results"]
+    assert (await fx.search("midterm\x00exam"))["results"]
 
 
 async def test_short_terms_count_next_to_long_ones(fx: Fx):

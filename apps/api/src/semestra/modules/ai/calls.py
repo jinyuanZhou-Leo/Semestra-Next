@@ -502,6 +502,12 @@ def embedding_model(ctx: SyncCtx) -> tuple[str, str]:
     return resolved.endpoint.kind, _space_model(resolved.model)
 
 
+def embedding_max_distance(model: str) -> float | None:
+    """The cosine distance past which a query's nearest texts are unrelated to it, for a model
+    as `embedding_model` names it; None when its distances weren't measured to tell."""
+    return catalog.embedding_max_distance(model)
+
+
 def _space_model(model: str) -> str:
     """The model's name in the vector space: with a mark when its texts get prefixes, so turning
     those on rebuilds the vectors embedded without them."""
