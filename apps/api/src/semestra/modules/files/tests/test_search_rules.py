@@ -15,7 +15,7 @@ def test_query_terms_are_words_and_cjk_pairs():
     # Control characters would end the FTS5 string early.
     assert query_terms("a\x00bcd mid\nterm") == ["a", "bcd", "mid", "term"]
     # Folded like the index: a ligature and full-width letters are plain letters.
-    assert query_terms("ﬁnal ＡＰＳ105期中") == ["final", "APS105", "期中"]
+    assert query_terms("ﬁnal \uff21\uff30\uff33105期中") == ["final", "APS105", "期中"]
 
 
 def test_the_migration_indexes_existing_chunks_like_new_ones():
@@ -24,10 +24,11 @@ def test_the_migration_indexes_existing_chunks_like_new_ones():
     # migration that rebuilds the index again.
     path = Path(__file__).parents[5] / "migrations/versions/0112_files_fts_whole_words.py"
     spec = importlib.util.spec_from_file_location("m0112", path)
-    assert spec and spec.loader
+    assert spec
+    assert spec.loader
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
-    sample = "Midterm ﬁnal ＡＰＳ105 期中考试，カタカナ 한국어 Café"
+    sample = "Midterm ﬁnal \uff21\uff30\uff33105 期中考试\uff0cカタカナ 한국어 Café"
     assert migration._index_text(sample) == index_text(sample)
 
 
