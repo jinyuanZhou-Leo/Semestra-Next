@@ -99,6 +99,24 @@ export type AgentMessageOut = {
 };
 
 /**
+ * AgentModelChoice
+ */
+export type AgentModelChoice = {
+    /**
+     * Provider Id
+     *
+     * One of the user's AI providers.
+     */
+    provider_id: string;
+    /**
+     * Model
+     *
+     * The provider's model id.
+     */
+    model: string;
+};
+
+/**
  * AgentPreferenceUpdateInputBody
  */
 export type AgentPreferenceUpdateInputBody = {
@@ -254,6 +272,10 @@ export type AgentSessionCreateInputBody = {
      * A temporary chat neither reads nor writes memories.
      */
     temporary?: boolean;
+    /**
+     * The model to answer with; null follows the AI settings.
+     */
+    model?: AgentModelChoice | null;
 };
 
 /**
@@ -329,6 +351,10 @@ export type AgentSessionOut = {
     program_id: string | null;
     scope: AgentScope | null;
     /**
+     * The model picked for this conversation; null follows the AI settings.
+     */
+    model: AgentModelChoice | null;
+    /**
      * Pinned
      */
     pinned: boolean;
@@ -374,9 +400,9 @@ export type AgentSessionUpdateInputBody = {
      */
     archived?: boolean | null;
     /**
-     * Change where the assistant works (a term or the whole Program).
+     * The model to answer with from now on; null follows the AI settings.
      */
-    scope?: AgentScope | null;
+    model?: AgentModelChoice | null;
 };
 
 /**

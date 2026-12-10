@@ -240,3 +240,95 @@ async def test_a_users_conversations_share_one_openai_cache_key(
     keys = {json.loads(c.request.content)["prompt_cache_key"] for c in route.calls}
     assert len(route.calls) == 2
     assert len(keys) == 1
+
+
+async def test_a_conversation_answers_with_the_model_picked_for_it(
+    agent: Agent, app: FastAPI, monkeypatch: Any
+):
+    """The model picked in the input box is used for that conversation only; going back to the
+    default follows the AI settings again."""
+    monkeypatch.setattr(base, "RETRY_BASE_SECONDS", 0)
+    app.state.agent.chat_model = runtime._chat_model  # pyright: ignore[reportPrivateUsage]
+    with respx.mock(assert_all_called=False, assert_all_mocked=True) as mock:
+        provider = await _anthropic_listing(agent, mock, "claude-sonnet-5-5", "claude-haiku-5-5")
+        route = mock.post(f"{ANTHROPIC}/v1/messages").mock(
+            side_effect=lambda _: _sse({"type": "text", "text": "Hi."}, stop="end_turn")
+        )
+        picked = {"provider_id": provider["id"], "model": "claude-haiku-5-5"}
+        session = await agent.call("POST", "/agent/sessions", json={"model": picked})
+        assert session["model"] == picked
+        other = await agent.session()
+        await agent.send(session["id"], "hello")
+        await agent.send(other["id"], "hello")
+        await agent.call("PATCH", f"/agent/sessions/{session['id']}", json={"model": None})
+        await agent.send(session["id"], "again")
+
+    sent = [json.loads(c.request.content)["model"] for c in route.calls]
+    default = catalog.default_model("anthropic", "chat")
+    assert sent == ["claude-haiku-5-5", default, default]
+
+
+async def _anthropic_listing(agent: Agent, mock: respx.MockRouter, *models: str) -> dict[str, Any]:
+    """An Anthropic provider whose model list is `models`."""
+    models_ok(mock)  # pyright: ignore[reportArgumentType]
+    mock.get(f"{ANTHROPIC}/v1/models").mock(
+        return_value=Response(200, json={"data": [{"id": m} for m in models]})
+    )
+    return await agent.call(
+        "POST",
+        "/ai/providers",
+        json={"kind": "anthropic", "display_name": "Anthropic", "api_key": ANTHROPIC_KEY},
+    )
+
+
+async def test_a_picked_model_does_not_take_the_settings_parameters(
+    agent: Agent, app: FastAPI, monkeypatch: Any
+):
+    """The AI settings' parameters were set for their own model: another model answers with its
+    provider's defaults, and the settings' model picked by name keeps them."""
+    monkeypatch.setattr(base, "RETRY_BASE_SECONDS", 0)
+    app.state.agent.chat_model = runtime._chat_model  # pyright: ignore[reportPrivateUsage]
+    with respx.mock(assert_all_called=False, assert_all_mocked=True) as mock:
+        provider = await _anthropic_listing(agent, mock, "claude-sonnet-5-5", "claude-haiku-5-5")
+        await agent.call(
+            "PUT",
+            "/ai/assignments",
+            json={
+                "purpose": "chat",
+                "provider_id": provider["id"],
+                "model": "claude-sonnet-5-5",
+                "params": {"max_tokens": 1000},
+            },
+        )
+        route = mock.post(f"{ANTHROPIC}/v1/messages").mock(
+            side_effect=lambda _: _sse({"type": "text", "text": "Hi."}, stop="end_turn")
+        )
+        for model in ("claude-sonnet-5-5", "claude-haiku-5-5"):
+            session = await agent.call(
+                "POST",
+                "/agent/sessions",
+                json={"model": {"provider_id": provider["id"], "model": model}},
+            )
+            await agent.send(session["id"], "hello")
+
+    bodies = [json.loads(c.request.content) for c in route.calls]
+    assert [(b["model"], b["max_tokens"] == 1000) for b in bodies] == [
+        ("claude-sonnet-5-5", True),
+        ("claude-haiku-5-5", False),
+    ]
+
+
+async def test_a_model_the_provider_does_not_list_cannot_be_picked(agent: Agent):
+    with respx.mock(assert_all_called=False, assert_all_mocked=True) as mock:
+        provider = await _anthropic_listing(agent, mock, "claude-sonnet-5-5")
+        picked = {"provider_id": provider["id"], "model": "claude-imaginary"}
+        await agent.call("POST", "/agent/sessions", 422, json={"model": picked})
+        session = await agent.session()
+        await agent.call("PATCH", f"/agent/sessions/{session['id']}", 422, json={"model": picked})
+
+
+async def test_only_the_users_own_providers_can_be_picked(agent: Agent):
+    picked = {"provider_id": "not-a-provider", "model": "x"}
+    await agent.call("POST", "/agent/sessions", 404, json={"model": picked})
+    session = await agent.session()
+    await agent.call("PATCH", f"/agent/sessions/{session['id']}", 404, json={"model": picked})

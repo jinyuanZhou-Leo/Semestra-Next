@@ -1,12 +1,13 @@
 import type { Course } from '@semestra/api-client'
-import { BookOpen, CalendarRange, FileText, Minimize2, Sparkles } from 'lucide-react'
-import { createContext, use } from 'react'
+import { BookOpen, CalendarRange, FileText, Minimize2 } from 'lucide-react'
+import { createContext, createElement, use } from 'react'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { inkColor } from '@/lib/subject-color'
 import { courseColor } from '@/modules/academics/color'
 import { cn } from '@/lib/utils'
 import { PreviewDialog } from '@/modules/files/components/PreviewDialog'
 import type { Chip } from '../prompt'
+import { skillIcon } from '../skill-icons'
 
 /** The Program's courses, for the colour of course chips. */
 export const ChipCourses = createContext<readonly Course[]>([])
@@ -30,7 +31,7 @@ export function RefChip({ chip, selected = false }: { chip: Chip; selected?: boo
       )}
     >
       {chip.kind === 'skill' ? (
-        <Sparkles aria-hidden />
+        createElement(skillIcon(chip.id), { 'aria-hidden': true })
       ) : chip.kind === 'command' ? (
         <Minimize2 aria-hidden />
       ) : chip.kind === 'term' ? (

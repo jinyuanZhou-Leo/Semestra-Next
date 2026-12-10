@@ -357,7 +357,7 @@ def limit(agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch) -> li
     monkeypatch.setattr(usage_limit, "paused", paused)
 
     @asynccontextmanager
-    async def checked(ctx: Ctx, session_id: str) -> AsyncIterator[FakeModel]:
+    async def checked(ctx: Ctx, session_id: str, choice: object = None) -> AsyncIterator[FakeModel]:
         await ctx.run(usage_limit.check, object())  # pyright: ignore[reportArgumentType]
         yield model
 

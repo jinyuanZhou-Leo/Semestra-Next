@@ -754,6 +754,7 @@ test('Sem opens beside the file, takes a question from the find field, and is op
         items: [{ purpose: 'chat', available: true, source: 'default', model: 'm' }],
       }),
     ),
+    http.get(`${API}/ai/providers`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/agent/suggestions`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/agent/skills`, () => HttpResponse.json({ items: [] })),
     http.post(`${API}/agent/*`, async ({ request }) => {

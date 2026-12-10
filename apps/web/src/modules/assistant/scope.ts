@@ -2,7 +2,6 @@ import type { AgentScope, Term } from '@semestra/api-client'
 import type { Scope } from '@/app/extensions'
 import {
   academicsCourseListOptions,
-  academicsProgramGetOptions,
   academicsTermListOptions,
 } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
@@ -19,8 +18,9 @@ export const termScope = (programId: string, termId: string): AgentScope => ({
 })
 
 /**
- * Where the assistant works when opened on this page: the Program or a term. A course page
- * gives the course's term (the scope stops at the term); while the course loads, the Program.
+ * Where a new conversation works when started on this page (M12 §6.1): a term page gives that
+ * term, a course page the course's term; elsewhere (and while the course loads) the Program,
+ * which Sem works in as its current term.
  */
 export function usePageScope(scope: Scope | undefined): AgentScope | null {
   const { terms, courses } = useProgramEntities(
@@ -35,19 +35,12 @@ export function usePageScope(scope: Scope | undefined): AgentScope | null {
   return programScope(scope.programId)
 }
 
-/** The Program's terms for the scope menu: the current one first, then the latest first. */
-export function termsForScope(terms: readonly Term[]): Term[] {
+/** The Program's terms for the `@` menu: the current one first, then the latest first. */
+export function termsCurrentFirst(terms: readonly Term[]): Term[] {
   return terms.toSorted(
     (a, b) =>
       Number(b.is_current) - Number(a.is_current) || b.start_date.localeCompare(a.start_date),
   )
-}
-
-function useProgramData(programId: string | undefined) {
-  return useQuery({
-    ...academicsProgramGetOptions({ path: { program_id: programId ?? '' } }),
-    enabled: Boolean(programId),
-  }).data
 }
 
 /** The terms and courses of a Program, for labels and `@` references. */
@@ -64,13 +57,4 @@ export function useProgramEntities(programId: string | undefined) {
     enabled: Boolean(programId),
   })
   return { terms: terms.data?.items ?? [], courses: courses.data?.items ?? [] }
-}
-
-/** The term's name ("Fall 2026"), or the Program's for a Program-wide scope. */
-export function useScopeLabel(scope: AgentScope | null): string | null {
-  const program = useProgramData(scope?.program_id)
-  const { terms } = useProgramEntities(scope?.program_id)
-  if (!scope) return null
-  if (scope.term_id) return terms.find((t) => t.id === scope.term_id)?.name ?? null
-  return program?.name ?? null
 }

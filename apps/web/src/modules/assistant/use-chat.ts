@@ -1,4 +1,5 @@
 import {
+  type AgentModelChoice,
   type AgentScope,
   type AgentSessionDetail,
   agentSessionCreate,
@@ -29,9 +30,12 @@ export type SendInput = {
   attachmentIds?: string[]
   /** Skills, courses, terms and files picked with `/` and `@`, written in the text. */
   references?: MessageReference[]
+  /** Where a new conversation works. */
   scope?: AgentScope | null
   /** A new conversation that neither reads nor writes memories. */
   temporary?: boolean
+  /** The model a new conversation answers with; null follows the AI settings. */
+  model?: AgentModelChoice | null
 }
 
 export type Decision = {
@@ -313,12 +317,14 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
   async function createSession(
     scope: AgentScope | null | undefined,
     temporary: boolean,
+    model: AgentModelChoice | null | undefined,
   ): Promise<string> {
     const { data } = await agentSessionCreate({
       body: {
         ...(scope ? { scope } : {}),
         client_key: clientKey,
         ...(temporary ? { temporary } : {}),
+        ...(model ? { model } : {}),
       },
       throwOnError: true,
     })
@@ -327,10 +333,14 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
     return data.id
   }
 
-  function ensureSession(scope: AgentScope | null | undefined, temporary = false): Promise<string> {
+  function ensureSession(
+    scope: AgentScope | null | undefined,
+    temporary = false,
+    model: AgentModelChoice | null = null,
+  ): Promise<string> {
     if (sessionId) return Promise.resolve(sessionId)
     if (!creating.current) {
-      creating.current = createSession(scope, temporary).catch((err: unknown) => {
+      creating.current = createSession(scope, temporary, model).catch((err: unknown) => {
         creating.current = null
         throw err
       })
@@ -352,11 +362,13 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
 
   async function sendOnce(input: SendInput): Promise<boolean> {
     setBusy(true)
-    const id = await ensureSession(input.scope, input.temporary).catch((err: unknown) => {
-      const apiError = toApiError(err)
-      setError({ code: apiError.code, params: apiError.params })
-      return null
-    })
+    const id = await ensureSession(input.scope, input.temporary, input.model).catch(
+      (err: unknown) => {
+        const apiError = toApiError(err)
+        setError({ code: apiError.code, params: apiError.params })
+        return null
+      },
+    )
     if (id === null) {
       setBusy(false)
       return false
@@ -377,7 +389,6 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
     return run(id, `/agent/sessions/${id}/messages`, {
       text: input.text,
       attachment_ids: input.attachmentIds ?? [],
-      scope: input.scope ?? null,
       references: input.references ?? [],
     })
   }

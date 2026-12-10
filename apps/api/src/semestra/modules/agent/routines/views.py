@@ -7,7 +7,7 @@ from sqlalchemy import and_, func, select, update
 from semestra.core.context import SyncCtx
 from semestra.core.errors import not_found
 from semestra.modules.agent.models import AgentMessage, AgentRoutine, AgentRoutineRun
-from semestra.modules.agent.routines import states
+from semestra.modules.agent.routines import presets, states
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule
 from semestra.modules.agent.routines.schemas import RoutineOut, RoutineRunOut, TriggerItem
 from semestra.modules.agent.schemas import MessageReference
@@ -77,6 +77,8 @@ def runs_out(ctx: SyncCtx, rows: list[AgentRoutineRun]) -> list[RoutineRunOut]:
 
 
 def routines_out(ctx: SyncCtx, rows: list[AgentRoutine]) -> list[RoutineOut]:
+    # As the presets are listed (`capabilities.preset_list`).
+    locale = (ctx.user.locale if ctx.user else None) or ctx.locale
     ids = [r.id for r in rows]
     unread: dict[str, int] = {}
     last: dict[str, AgentRoutineRun] = {}
@@ -113,7 +115,7 @@ def routines_out(ctx: SyncCtx, rows: list[AgentRoutine]) -> list[RoutineOut]:
         RoutineOut(
             id=r.id,
             program_id=r.program_id,
-            title=r.title,
+            title=presets.shown_title(r.preset, r.title, locale),
             prompt=r.prompt,
             references=[MessageReference.model_validate(x) for x in r.references],
             schedule=schedule_of(r),
