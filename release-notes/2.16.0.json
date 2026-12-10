@@ -1,0 +1,61 @@
+{
+  "version": "2.16.0",
+  "date": "2026-12-09",
+  "level": "minor",
+  "items": [
+    {
+      "kind": "new",
+      "area": "sem",
+      "en": "Pick the model for each Sem conversation.",
+      "zh": "Sem 的每个对话可以选择模型。"
+    },
+    {
+      "kind": "new",
+      "area": "sem",
+      "en": "Sem can send you notifications; routines notify you only when something needs you.",
+      "zh": "Sem 可以给你发通知，自动任务只在需要时通知你。"
+    },
+    {
+      "kind": "improved",
+      "area": "sem",
+      "en": "Better Sem answers: clearer formulas, headings, tables and sources, and Retry when an answer stops or fails.",
+      "zh": "优化了 Sem 回答的显示：公式、标题、表格和引用更清楚，回答中断或出错时可直接重试。"
+    },
+    {
+      "kind": "improved",
+      "area": "sem",
+      "en": "Better Sem approvals: its changes are listed under the answer, and deletes say what goes with them.",
+      "zh": "优化了 Sem 的审批：回答下方列出所做的修改，删除时写明一并删除的内容。"
+    },
+    {
+      "kind": "improved",
+      "area": "files",
+      "en": "Better file previews: zoom pictures, find in text files, PDF bookmarks and clearer find.",
+      "zh": "优化了文件预览：图片可缩放，文本文件可查找，PDF 可看书签，查找结果更醒目。"
+    },
+    {
+      "kind": "fixed",
+      "area": "sem",
+      "en": "Fixed Sem's page running off narrow windows and the / and @ menus missing in routine prompts.",
+      "zh": "修复了窗口较窄时 Sem 页面超出屏幕、自动任务指令里 / 和 @ 菜单不显示的问题。"
+    },
+    {
+      "kind": "fixed",
+      "area": "calendar",
+      "en": "Fixed break names showing twice and the date box being cut off in the adjust-class dialog.",
+      "zh": "修复了日历中假期名称重复显示、调课对话框日期框被截断的问题。"
+    },
+    {
+      "kind": "fixed",
+      "area": "files",
+      "en": "Faster file content search.",
+      "zh": "优化了文件内容搜索速度。"
+    },
+    {
+      "kind": "fixed",
+      "area": "ai",
+      "en": "Updated the recommended OpenAI and Gemini models; model lists show only models that fit each use.",
+      "zh": "更新了 OpenAI 和 Gemini 的推荐模型，模型列表只显示适合当前用途的模型。"
+    }
+  ]
+}
