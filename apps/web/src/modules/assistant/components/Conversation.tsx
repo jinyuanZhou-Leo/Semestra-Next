@@ -132,7 +132,6 @@ const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 function MessageAction(props: ComponentProps<typeof IconAction>) {
   return (
     <IconAction
-      size="icon-sm"
       {...props}
       className={cn('text-muted-foreground [&_svg:not([class*="size-"])]:size-4', props.className)}
     />
@@ -143,7 +142,10 @@ function CopyAction({ text }: { text: string }) {
   const { copied, copy } = useCopy()
   return (
     <MessageAction label={copied ? m.common_copied() : m.common_copy()} onClick={() => copy(text)}>
-      {copied ? <Check /> : <Copy className="size-[15px]" />}
+      {/* lucide's Copy fills more of its box than the other icons; 15px makes the pair look even.
+          Check takes the same size so the icon does not jump when copying succeeds. Revisit when
+          the icon or lucide changes. */}
+      {copied ? <Check className="size-[15px]" /> : <Copy className="size-[15px]" />}
     </MessageAction>
   )
 }
