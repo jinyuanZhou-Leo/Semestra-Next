@@ -113,10 +113,35 @@ function echoSetup() {
   ctx.queryClient.setQueryData(storage, 1)
   const stale = () =>
     [jobs, storage].map((key) => ctx.queryClient.getQueryState(key)?.isInvalidated ?? false)
-  /** A fetch of `key` starting now, as a mutation's own refetch would. */
-  const fetch = (key: unknown[]) =>
-    void ctx.queryClient.fetchQuery({ queryKey: key, queryFn: () => 2, staleTime: 0 })
-  return { ...ctx, jobs, storage, stale, fetch }
+  /** A fetch of `key` starting now, as a mutation's own refetch would; settled by the test. */
+  const fetch = (key: unknown[]) => {
+    let settle!: { ok: () => void; fail: () => void }
+    const done = ctx.queryClient
+      .fetchQuery({
+        queryKey: key,
+        queryFn: () =>
+          new Promise<number>((resolve, reject) => {
+            settle = { ok: () => resolve(2), fail: () => reject(new Error('500')) }
+          }),
+        retry: false,
+        staleTime: 0,
+      })
+      .catch(() => {})
+    return { ...settle, done }
+  }
+  /** A fetch of `key` that succeeds now. */
+  const fetched = async (key: unknown[]) => {
+    const f = fetch(key)
+    f.ok()
+    await f.done
+  }
+  /** An event of `x.changed`, with time for it to be applied. */
+  const emit = async (origin?: string) => {
+    source.emit({ type: 'x.changed', data: {}, origin })
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
+  }
+  const { source } = ctx
+  return { ...ctx, jobs, storage, stale, fetch, fetched, emit }
 }
 
 let requests = 0
@@ -128,61 +153,99 @@ function send(): string {
   return id
 }
 
-test("this tab's change refetches only what was not fetched again since its answer", () => {
-  const { source, jobs, stale, fetch } = echoSetup()
+test("this tab's change refetches only what was not fetched again since its answer", async () => {
+  const { jobs, stale, fetched, emit } = echoSetup()
   const id = send()
   requestAnswered(id)
   // The mutation refetched the jobs on success, not the storage.
-  fetch(jobs)
-  source.emit({ type: 'x.changed', data: {}, origin: id })
-  vi.advanceTimersByTime(COALESCE_MS)
+  await fetched(jobs)
+  await emit(id)
   expect(stale()).toEqual([false, true])
 })
 
-test('an event that comes before the answer to its request waits for it', () => {
-  const { source, jobs, stale, fetch } = echoSetup()
+test('an event that comes before the answer to its request waits for it', async () => {
+  const { jobs, stale, fetched, emit } = echoSetup()
   const id = send()
-  source.emit({ type: 'x.changed', data: {}, origin: id })
-  vi.advanceTimersByTime(COALESCE_MS)
+  await emit(id)
   expect(stale()).toEqual([false, false])
   requestAnswered(id)
-  fetch(jobs)
-  vi.advanceTimersByTime(COALESCE_MS)
+  await fetched(jobs)
+  await vi.advanceTimersByTimeAsync(COALESCE_MS)
   expect(stale()).toEqual([false, true])
 })
 
-test('a fetch that started before the answer may not have the change: it is refetched', () => {
-  const { source, jobs, stale, fetch } = echoSetup()
+test('a fetch that started before the answer may not have the change: it is refetched', async () => {
+  const { jobs, stale, fetch, emit } = echoSetup()
   const id = send()
-  fetch(jobs)
+  const early = fetch(jobs)
   requestAnswered(id)
-  source.emit({ type: 'x.changed', data: {}, origin: id })
-  vi.advanceTimersByTime(COALESCE_MS)
+  early.ok()
+  await early.done
+  await emit(id)
   expect(stale()).toEqual([true, true])
 })
 
-test('an answer written into the cache counts as fetched once it is marked up to date', () => {
-  const { queryClient, source, stale } = echoSetup()
+// Review of #678: a fetch counted when it started, so one that failed or was cancelled after
+// the answer hid the change until the data went stale.
+test('a fetch after the answer that fails or is cancelled does not count as read', async () => {
+  const { queryClient, jobs, storage, stale, fetch, emit } = echoSetup()
   const id = send()
   requestAnswered(id)
-  markUpToDate(queryClient, { queryKey: [{ _id: 'coreStorageGet' }] })
-  source.emit({ type: 'x.changed', data: {}, origin: id })
-  vi.advanceTimersByTime(COALESCE_MS)
+  const failed = fetch(jobs)
+  failed.fail()
+  await failed.done
+  void fetch(storage)
+  await queryClient.cancelQueries({ queryKey: storage })
+  await emit(id)
+  expect(stale()).toEqual([true, true])
+})
+
+test('a fetch after the answer still on its way is waited for: refetched only if it fails', async () => {
+  const { jobs, storage, stale, fetch, emit } = echoSetup()
+  const id = send()
+  requestAnswered(id)
+  const ok = fetch(jobs)
+  const failing = fetch(storage)
+  await emit(id)
+  expect(stale()).toEqual([false, false])
+  ok.ok()
+  failing.fail()
+  await Promise.all([ok.done, failing.done])
+  await vi.advanceTimersByTimeAsync(0)
+  expect(stale()).toEqual([false, true])
+})
+
+test('an answer written into the cache counts only for the request it answered', async () => {
+  const { queryClient, stale, emit } = echoSetup()
+  const id = send()
+  requestAnswered(id)
+  markUpToDate(queryClient, id, { queryKey: [{ _id: 'coreStorageGet' }] })
+  await emit(id)
   expect(stale()).toEqual([true, false])
 })
 
-test("another tab's, Sem's or a forgotten request's change refetches everything it names", () => {
-  const { source, jobs, storage, stale, fetch } = echoSetup()
+// Review of #678: one save marking every board up to date hid another request's change whose
+// event came later (a card moved, then a card's settings saved).
+test("marking one request's answer does not hide an earlier request's change", async () => {
+  const { queryClient, stale, emit } = echoSetup()
+  const moved = send()
+  requestAnswered(moved)
+  const saved = send()
+  requestAnswered(saved)
+  markUpToDate(queryClient, saved, { queryKey: [{ _id: 'coreStorageGet' }] })
+  await emit(moved)
+  expect(stale()).toEqual([true, true])
+})
+
+test("another tab's, Sem's or a forgotten request's change refetches everything it names", async () => {
+  const { jobs, storage, stale, fetched, emit } = echoSetup()
   const id = send()
   requestAnswered(id)
-  fetch(jobs)
-  fetch(storage)
   for (const origin of ['req-of-another-tab', undefined]) {
-    source.emit({ type: 'x.changed', data: {}, origin })
-    vi.advanceTimersByTime(COALESCE_MS)
+    await fetched(jobs)
+    await fetched(storage)
+    await emit(origin)
     expect(stale()).toEqual([true, true])
-    fetch(jobs)
-    fetch(storage)
   }
 })
 

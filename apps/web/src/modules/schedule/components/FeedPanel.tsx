@@ -10,7 +10,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CalendarPlus, Check, Copy, RefreshCw, Unlink } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { markUpToDate } from '@/app/own-requests'
+import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 import { ActionRow, SettingRow, SettingsBlock, SettingsGroup } from '@/app/settings'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { copyText } from '@/lib/clipboard'
@@ -55,36 +55,36 @@ export function FeedPanel({ programId }: { programId: string }) {
   const query = useFeed(programId)
   const key = scheduleFeedGetQueryKey({ path: { program_id: programId } })
   // The answer is the feed: its own events have nothing more to fetch.
-  const store = (feed: Feed | null) => {
+  const store = (feed: Feed | null, variables: object) => {
     queryClient.setQueryData(key, { feed })
-    markUpToDate(queryClient, { queryKey: key, exact: true })
+    markUpToDate(queryClient, requestIdOf(variables), { queryKey: key, exact: true })
   }
   const [confirm, setConfirm] = useState<'reset' | 'revoke' | null>(null)
   const [copied, setCopied] = useState(false)
   const create = useMutation({
-    ...scheduleFeedCreateMutation(),
+    ...withRequestId(scheduleFeedCreateMutation()),
     onError: toastError,
     onSuccess: store,
   })
   const update = useMutation({
-    ...scheduleFeedUpdateMutation(),
+    ...withRequestId(scheduleFeedUpdateMutation()),
     onError: toastError,
     onSuccess: store,
   })
   const reset = useMutation({
-    ...scheduleFeedResetMutation(),
+    ...withRequestId(scheduleFeedResetMutation()),
     onError: toastError,
-    onSuccess: (feed) => {
-      store(feed)
+    onSuccess: (feed, variables) => {
+      store(feed, variables)
       setCopied(false)
       setConfirm(null)
     },
   })
   const revoke = useMutation({
-    ...scheduleFeedRevokeMutation(),
+    ...withRequestId(scheduleFeedRevokeMutation()),
     onError: toastError,
-    onSuccess: () => {
-      store(null)
+    onSuccess: (_data, variables) => {
+      store(null, variables)
       setConfirm(null)
     },
   })

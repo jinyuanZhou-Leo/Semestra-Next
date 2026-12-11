@@ -56,18 +56,13 @@ const NOT_EVENT_DRIVEN: Record<string, string> = {
   // Searches typed by the user: each query string is a new read.
   gradingAssessmentFind: 'a search, run as the user types',
   tasksItemFind: 'a search, run as the user types',
-  // Changed only by the user's own action in the same view, which refetches it.
-  accountProfileGet: 'changed by the account sections, which write their answer into it',
-  accountReauthStatus: 'changed by the re-authentication dialog, which writes its answer',
-  accountPasskeyList: 'changed by the passkeys section, which refetches it',
-  accountTokenList: 'changed by the connections section, which refetches it',
-  agentMcpChangeList: "an MCP connection's recent changes, read when its dialog opens",
-  agentPreferenceGet: "changed by Sem's settings sections, which write their answer",
-  agentMemoryList:
-    'changed by Sem in a conversation (which refetches it when it ends) or the memory section',
-  portabilityExportList: 'changed by the export section, which refetches it while an export runs',
-  portabilityImportGet: 'one uploaded backup, changed by the restore section that shows it',
-  pomodoroSessionSummarize: 'sessions are recorded by the timer, which refetches it',
+  // Read when a dialog or section opens; a change made elsewhere shows the next time it opens.
+  accountReauthStatus: 'read when a sensitive action asks to confirm the password again',
+  accountTokenList: 'read when the connections section opens; its own changes refetch it',
+  agentMcpChangeList: "read when a connection's recent changes dialog opens",
+  portabilityExportList: 'read when the export section opens; polled while an export runs',
+  portabilityImportGet: 'one uploaded backup, read while the restore section shows it',
+  pomodoroSessionSummarize: 'read when the card mounts; its own timer refetches it',
   // Changes with every call, upload or tick: read when shown, or polled.
   aiUsageSummarize: 'grows with every model call; read when the usage section opens',
   filesOutdatedCount: 'polled while files are being re-embedded',

@@ -21,6 +21,7 @@ from semestra.modules.agent import (  # noqa: F401  (registers on import)
     models,
     notify,
     portability,
+    service,
 )
 from semestra.modules.agent.routes import router
 from semestra.modules.agent.routines import (  # noqa: F401  (registers on import)
@@ -71,7 +72,10 @@ events.declare(
     "agent.routine.updated",
     "agent.session.updated",
     "agent.suggestions.updated",
+    memory.MEMORY_CHANGED,
+    service.PREFERENCES_UPDATED,
 )
+events.coalesce(memory.MEMORY_CHANGED)
 
 
 def register(app: FastAPI) -> None:

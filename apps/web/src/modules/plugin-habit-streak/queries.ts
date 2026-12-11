@@ -6,7 +6,7 @@ import {
   habitStreakGetOptions,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { markUpToDate } from '@/app/own-requests'
+import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 import { toastError } from '@/lib/errors'
 import type { HabitSettings } from './schema'
 
@@ -53,9 +53,9 @@ export function useToggleCheckin(
 ) {
   const queryClient = useQueryClient()
   return useMutation({
-    ...habitCheckinToggleMutation(),
+    ...withRequestId(habitCheckinToggleMutation()),
     onError: toastError,
-    onSuccess: (result) => {
+    onSuccess: (result, variables) => {
       // Query keys are `[{ _id, path, ... }]` and match by subset, so these hit every range/goal.
       for (const id of ['habitStreakGet', 'habitCheckinList']) {
         void queryClient.invalidateQueries({
@@ -73,7 +73,7 @@ export function useToggleCheckin(
           : list,
       )
       // That list already shows this check-in, so the change's own event does not refetch it.
-      markUpToDate(queryClient, { queryKey: [{ _id: 'habitHabitList' }] })
+      markUpToDate(queryClient, requestIdOf(variables), { queryKey: [{ _id: 'habitHabitList' }] })
       onToggled?.(result.stats, result.checked)
     },
   })

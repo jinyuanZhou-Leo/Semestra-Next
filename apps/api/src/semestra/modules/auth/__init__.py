@@ -10,7 +10,7 @@ from semestra.modules.auth.mailer import build_mailer
 from semestra.modules.auth.routes import account_router, router
 from semestra.modules.auth.service import AuthRuntime
 
-events.declare("auth.session.created")
+events.declare("auth.session.created", capabilities.ACCOUNT_UPDATED)
 
 
 def register(app: FastAPI) -> None:

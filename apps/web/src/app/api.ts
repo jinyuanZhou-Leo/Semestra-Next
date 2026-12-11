@@ -65,7 +65,8 @@ const backups = new WeakMap<Request, Request>()
  * `origin`, so the tab tells its own changes from anyone else's (`app/own-requests.ts`).
  */
 client.interceptors.request.use((request) => {
-  const id = randomId()
+  // A mutation that marks what its answer updated (`ownRequest`) names its id itself.
+  const id = request.headers.get('X-Request-ID') ?? randomId()
   request.headers.set('X-Request-ID', id)
   requestSent(id)
   backups.set(request, request.clone())

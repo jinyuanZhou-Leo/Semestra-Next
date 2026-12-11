@@ -7,7 +7,7 @@ import { lmsAnnouncementMarkRead } from '@semestra/api-client'
 import { lmsAnnouncementListQueryKey } from '@semestra/api-client/react-query'
 import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { markUpToDate } from '@/app/own-requests'
+import { markUpToDate, ownRequest } from '@/app/own-requests'
 
 /**
  * Changes one announcement in the course's and the terms' lists the pages, cards and the Canvas
@@ -31,12 +31,16 @@ export function patchAnnouncement(
   )
 }
 
-/** After the answer: the lists already show what the request changed (`patchAnnouncement`). */
-export function markAnnouncementsUpToDate(queryClient: QueryClient, courseId: string) {
-  markUpToDate(queryClient, {
+/** After request `id`'s answer: the lists already show what it changed (`patchAnnouncement`). */
+export function markAnnouncementsUpToDate(
+  queryClient: QueryClient,
+  id: string | undefined,
+  courseId: string,
+) {
+  markUpToDate(queryClient, id, {
     queryKey: lmsAnnouncementListQueryKey({ path: { course_id: courseId } }),
   })
-  markUpToDate(queryClient, { queryKey: [{ _id: 'lmsTermAnnouncementList' }] })
+  markUpToDate(queryClient, id, { queryKey: [{ _id: 'lmsTermAnnouncementList' }] })
 }
 
 /**
@@ -49,9 +53,13 @@ export function useMarkRead(courseId: string | undefined, id: string | undefined
   useEffect(() => {
     if (!courseId || !id || !unread) return
     patchAnnouncement(queryClient, courseId, id, { unread: false })
-    lmsAnnouncementMarkRead({ path: { course_id: courseId, announcement_id: id } }).then(
+    const request = ownRequest()
+    lmsAnnouncementMarkRead({
+      path: { course_id: courseId, announcement_id: id },
+      headers: request.headers,
+    }).then(
       () => {
-        markAnnouncementsUpToDate(queryClient, courseId)
+        markAnnouncementsUpToDate(queryClient, request.id, courseId)
         return queryClient.invalidateQueries({ queryKey: [{ _id: 'lmsAnnouncementUnread' }] })
       },
       // Best effort: the announcement is open either way; the next refetch shows it unread.

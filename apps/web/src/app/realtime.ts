@@ -18,7 +18,7 @@ import type {
 } from './extensions'
 import { HOST_REALTIME } from './host/realtime'
 import { dropKeptQueries } from './kept-queries'
-import { answeredAt, fetchedAfter, trackFetches, whenAnswered } from './own-requests'
+import { answeredAt, readSince, shows, trackFetches, whenAnswered } from './own-requests'
 import { keptQueries, useModules } from './registry'
 
 /**
@@ -44,10 +44,10 @@ function operationId(queryKey: readonly unknown[]): unknown {
 export const COALESCE_MS = 50
 
 /**
- * One event's targets; `after` is the stamp of the answer to this tab's request that caused it:
- * a query fetched since then already has the change.
+ * One event's targets; `origin` is this tab's request that caused it, and `after` the stamp of
+ * its answer: a query fetched since then already has the change.
  */
-type Entry = { targets: (QueryKeyPrefix | QueryMatch)[]; after?: number }
+type Entry = { targets: (QueryKeyPrefix | QueryMatch)[]; after?: number; origin?: string }
 
 type Pending = { all: boolean; entries: Entry[] }
 
@@ -72,18 +72,35 @@ function matches(query: Query, target: QueryKeyPrefix | QueryMatch): boolean {
 /** Queries that were fetching when an event changed their data, to refetch once that is done. */
 const behind = new WeakSet<Query>()
 
+/**
+ * What one event does to a query it names: refetch it; nothing, as it already shows the change
+ * (fetched after the answer to this tab's request that caused it, or written with that answer);
+ * or, while a fetch started after that answer is on its way, refetch only if that fetch fails.
+ */
+function need(query: Query, { after, origin }: Entry): 'refetch' | 'none' | 'unless-fetched' {
+  if (after === undefined || origin === undefined) return 'refetch'
+  if (shows(query, origin)) return 'none'
+  const read = readSince(query, after)
+  return read === 'fetched' ? 'none' : read === 'fetching' ? 'unless-fetched' : 'refetch'
+}
+
 function invalidate(queryClient: QueryClient, pending: Pending) {
   if (!pending.all && !pending.entries.length) return
+  const needs = (query: Query) =>
+    pending.entries
+      .filter(({ targets }) => targets.some((target) => matches(query, target)))
+      .map((entry) => need(query, entry))
   const filters = pending.all
     ? undefined
-    : {
-        predicate: (query: Query) =>
-          pending.entries.some(
-            ({ targets, after }) =>
-              (after === undefined || !fetchedAfter(query, after)) &&
-              targets.some((target) => matches(query, target)),
-          ),
-      }
+    : { predicate: (query: Query) => needs(query).includes('refetch') }
+  if (!pending.all)
+    for (const fetching of queryClient.getQueryCache().findAll({
+      predicate: (query) => {
+        const all = needs(query)
+        return all.includes('unless-fetched') && !all.includes('refetch')
+      },
+    }))
+      refetchIfFails(queryClient, fetching)
   // A request already on its way (a mutation's own refetch, say) is kept instead of being
   // cancelled and sent again (`cancelRefetch: false`). But it may have read the data before the
   // change, and its answer clears the invalidation: such a query is refetched once more when it
@@ -91,6 +108,16 @@ function invalidate(queryClient: QueryClient, pending: Pending) {
   for (const query of queryClient.getQueryCache().findAll(filters))
     refetchWhenDone(queryClient, query)
   void queryClient.invalidateQueries(filters, { cancelRefetch: false })
+}
+
+/** A query fetching now that already reads the change: fetched again only if that fails. */
+function refetchIfFails(queryClient: QueryClient, query: Query) {
+  void query.promise?.catch(() =>
+    queryClient.invalidateQueries(
+      { queryKey: query.queryKey, exact: true },
+      { cancelRefetch: false },
+    ),
+  )
 }
 
 /** A query fetching now: once that request is done, it is fetched once more. */
@@ -214,8 +241,8 @@ export function connectRealtime(
     // This tab's request, still waiting for its answer (the event came first): what it refetches
     // is known once the answer is in.
     if (origin !== undefined && answered === 'waiting')
-      whenAnswered(origin, () => add({ targets, after: answeredAt(origin) as number }))
-    else add({ targets, after: answered === 'waiting' ? undefined : answered })
+      whenAnswered(origin, () => add({ targets, origin, after: answeredAt(origin) as number }))
+    else add({ targets, origin, after: answered === 'waiting' ? undefined : answered })
   }
   return () => {
     if (timer !== undefined) clearTimeout(timer)

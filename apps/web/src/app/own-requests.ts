@@ -1,11 +1,13 @@
 import type { Query, QueryClient, QueryFilters } from '@tanstack/react-query'
+import { randomId } from '@/lib/random-id'
 
 /**
  * This tab's requests to the API, so that an SSE event it caused is told from anyone else's
  * (M00 §4.7). Each request carries its own id (`X-Request-ID`); the events a capability request
  * causes carry that id back as `origin`. `app/realtime.ts` then skips refetching a query this tab
- * fetched again after the request was answered: that answer came after the change was committed,
- * so the data already has it.
+ * fetched successfully after the request was answered (that answer came after the change was
+ * committed, so the data already has it), and a query the mutation said shows that very
+ * request's change (`markUpToDate`).
  *
  * "After" is a count, not a clock: every answer and every fetch that starts takes the next number
  * (`stamp`), so two of them always compare, and a test needs no timers.
@@ -53,28 +55,90 @@ export function whenAnswered(id: string, run: () => void) {
   waiting.get(id)?.push(run)
 }
 
-/** When each query last started a fetch, or took an answer written into it (`markUpToDate`). */
-const started = new WeakMap<Query, number>()
+/** When each query's last successful fetch started, and when its last fetch started. */
+const fetched = new WeakMap<Query, number>()
+const fetching = new WeakMap<Query, number>()
 
-/** Stamps every fetch the cache starts; returns the unsubscribe. */
+/**
+ * Stamps every fetch the cache starts, and counts it once it succeeds: a fetch that fails or is
+ * cancelled leaves the data as it was. Returns the unsubscribe.
+ */
 export function trackFetches(queryClient: QueryClient): () => void {
   return queryClient.getQueryCache().subscribe((event) => {
-    if (event.type === 'updated' && event.action.type === 'fetch') started.set(event.query, stamp())
+    if (event.type !== 'updated') return
+    const { query, action } = event
+    if (action.type === 'fetch') fetching.set(query, stamp())
+    else if (action.type === 'success' && !action.manual) {
+      const started = fetching.get(query)
+      if (started !== undefined) fetched.set(query, started)
+    }
   })
 }
 
-/**
- * Says, once a request of this tab is answered, that these queries already show everything it
- * changed: a mutation that writes its answer into the cache (`setQueryData`), or wrote the change
- * before sending it (optimistic), calls this on success instead of refetching, so the request's
- * own events fetch nothing more. Events of anyone else's change still refetch them.
- */
-export function markUpToDate(queryClient: QueryClient, filters: QueryFilters) {
-  const at = stamp()
-  for (const query of queryClient.getQueryCache().findAll(filters)) started.set(query, at)
+/** What a query read since the stamp `after`: all of it, a fetch still on its way, or nothing. */
+export function readSince(query: Query, after: number): 'fetched' | 'fetching' | 'stale' {
+  if ((fetched.get(query) ?? 0) > after) return 'fetched'
+  if ((fetching.get(query) ?? 0) > after && query.state.fetchStatus === 'fetching')
+    return 'fetching'
+  return 'stale'
 }
 
-/** Whether `query` was fetched (or written with an answer) after the stamp `after`. */
-export function fetchedAfter(query: Query, after: number): boolean {
-  return (started.get(query) ?? 0) > after
+/** Queries that already show what a request of this tab changed: its id, per query. */
+const covered = new WeakMap<Query, Set<string>>()
+
+/** The request id each mutation call was sent with, by its variables (`withRequestId`). */
+const sentWith = new WeakMap<object, string>()
+
+type AnyMutationFn = (variables: never, context: never) => Promise<unknown>
+type Call = (variables: { headers?: object }, context: unknown) => Promise<unknown>
+
+/**
+ * Wraps a generated mutation (`xMutation()`) so each call is sent with an id of its own, read on
+ * success with `requestIdOf(variables)`: for a mutation that writes its answer into the cache
+ * (`setQueryData`), or changed it before sending (optimistic), and then says so with
+ * `markUpToDate`.
+ */
+export function withRequestId<O extends { mutationFn?: AnyMutationFn }>(options: O): O {
+  const run = options.mutationFn as Call | undefined
+  if (!run) return options
+  const mutationFn: Call = (variables, context) => {
+    const id = randomId()
+    sentWith.set(variables, id)
+    return run({ ...variables, headers: { ...variables.headers, 'X-Request-ID': id } }, context)
+  }
+  return { ...options, mutationFn }
+}
+
+/** An id for a call made straight through the SDK: send `headers` with it (as `withRequestId`). */
+export function ownRequest(): { id: string; headers: { 'X-Request-ID': string } } {
+  const id = randomId()
+  return { id, headers: { 'X-Request-ID': id } }
+}
+
+/** The id a call of a `withRequestId` mutation was sent with. */
+export function requestIdOf(variables: object): string | undefined {
+  return sentWith.get(variables)
+}
+
+/**
+ * Says that these queries already show everything request `id` changed, so its own events fetch
+ * nothing more for them. Only that request's: another one's events still refetch them.
+ */
+export function markUpToDate(
+  queryClient: QueryClient,
+  id: string | undefined,
+  filters: QueryFilters,
+) {
+  if (id === undefined) return
+  for (const query of queryClient.getQueryCache().findAll(filters)) {
+    const ids = covered.get(query) ?? new Set<string>()
+    ids.add(id)
+    if (ids.size > 50) ids.delete(ids.values().next().value as string)
+    covered.set(query, ids)
+  }
+}
+
+/** Whether `query` was said to show what request `id` changed. */
+export function shows(query: Query, id: string): boolean {
+  return covered.get(query)?.has(id) ?? false
 }

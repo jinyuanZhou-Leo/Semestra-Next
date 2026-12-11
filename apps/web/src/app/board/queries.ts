@@ -6,7 +6,7 @@ import {
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { BoardKind, Scope } from '../extensions'
-import { markUpToDate } from '../own-requests'
+import { markUpToDate, requestIdOf, withRequestId } from '../own-requests'
 
 export type BoardRef = { scope_type: BoardKind; scope_id: string }
 
@@ -64,7 +64,7 @@ export function useCardSettings<T extends object>(instanceId: string) {
   // One scope per card: TanStack Query runs its saves one after another, in the order made.
   const mutationKey = ['layouts.card_settings', instanceId]
   const update = useMutation({
-    ...layoutsCardUpdateSettingsMutation(),
+    ...withRequestId(layoutsCardUpdateSettingsMutation()),
     mutationKey,
     scope: { id: `layouts.card_settings.${instanceId}` },
   })
@@ -78,12 +78,13 @@ export function useCardSettings<T extends object>(instanceId: string) {
     })
     setStatus('saving')
     try {
-      await update.mutateAsync({
+      const variables = {
         path: { instance_id: instanceId },
         body: { settings: next as Record<string, never> },
-      })
-      // The boards already show what was saved: its event fetches nothing.
-      markUpToDate(queryClient, { queryKey: BOARD_QUERIES })
+      }
+      await update.mutateAsync(variables)
+      // The boards already show what this save wrote: its own event fetches nothing.
+      markUpToDate(queryClient, requestIdOf(variables), { queryKey: BOARD_QUERIES })
       if (!isLatest()) return
       setStatus('idle')
       setError(null)
