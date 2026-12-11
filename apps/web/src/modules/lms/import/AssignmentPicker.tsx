@@ -28,8 +28,8 @@ import { useProviderName } from '../providers'
 
 /**
  * "Import assignments from LMS" (M09 §7.2): tick assignments and import them, the ones worth
- * points into the gradebook (with their to-dos), the others as to-dos; one already a to-do and
- * worth points can be added to the gradebook (`lms.assignment.add_to_gradebook`, in the same
+ * points into the gradebook (with their to-dos), the others as to-dos; one already a to-do can be
+ * added to the gradebook (`lms.assignment.add_to_gradebook`, in the same
  * review). Saved at once unless
  * something needs a decision; then the dialog shows the review.
  */
@@ -92,7 +92,7 @@ function AssignmentList({
     // Ones already to-dos go into the gradebook; the rest are imported.
     const asTasks = new Set(
       (assignments.data?.items ?? [])
-        .filter((a) => a.imported_as?.kind === 'task')
+        .filter((a) => a.import_action === 'add_to_gradebook')
         .map((a) => a.external_id),
     )
     startAssignmentImport(
@@ -128,9 +128,8 @@ function AssignmentList({
             <ul>
               {data.items.map((a) => {
                 const box = `${id}-${a.external_id}`
-                // A to-do worth points can still go into the gradebook (it keeps the to-do).
-                const asTask = a.imported_as?.kind === 'task'
-                const imported = a.imported_as != null && !(asTask && (a.points ?? 0) > 0)
+                // A to-do can still go into the gradebook (it keeps the to-do).
+                const imported = a.import_action == null
                 const detail = [
                   a.group_name,
                   a.due_at ? formatDateTime(a.due_at) : m.lms_no_due_date(),
@@ -163,7 +162,7 @@ function AssignmentList({
                             {detail.join(' · ')}
                           </span>
                         </span>
-                        {imported || asTask ? (
+                        {a.import_action !== 'import' ? (
                           <span className="shrink-0 text-xs text-muted-foreground">
                             {imported ? m.lms_imported() : m.lms_in_tasks()}
                           </span>
