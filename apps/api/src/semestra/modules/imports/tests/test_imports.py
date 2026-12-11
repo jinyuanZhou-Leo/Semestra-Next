@@ -2,7 +2,8 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, get_args
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import FastAPI
@@ -15,10 +16,19 @@ from semestra.core.errors import AppError
 from semestra.modules import ai
 from semestra.modules.files.tests.conftest import make_png
 from semestra.modules.imports import extraction, service
-from semestra.modules.imports.service import committing
+from semestra.modules.imports.models import ImportsItem
+from semestra.modules.imports.schemas import (
+    DATA_MODELS,
+    AssessmentPatchField,
+    EventPatchField,
+    NewItem,
+    PatchField,
+    TaskPatchField,
+)
+from semestra.modules.imports.service import committing, patches
 from semestra.modules.imports.service import rows as session_rows
 from semestra.modules.imports.tests.test_imports_rules import ACORN, ics, vevent
-from semestra.testing import MakeUser, UserHandle, collect_events
+from semestra.testing import MakeUser, UserHandle, collect_events, direct_session
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 
@@ -2063,3 +2073,432 @@ async def test_the_add_card_refuses_what_adding_refuses(app: FastAPI, api: Api):
             with pytest.raises(AppError) as err:
                 await make_preview(ctx, registry.get("imports.item.add_many"), args)
             assert err.value.code == "import.course_ref_missing"
+
+
+async def agent_import(
+    app: FastAPI,
+    api: Api,
+    program_id: str,
+    target: dict[str, Any],
+    drafts: list[dict[str, Any]],
+    *,
+    agent: bool = True,
+) -> str:
+    """A session filled with `drafts`, by the agent (`imports.item.add_many`), or else as a
+    module adds the items only it reads (updates, class changes: `service.add_items`); its id."""
+    me = await api.call("GET", "/account/me")
+    async with system_ctx(app.state, me["id"]) as ctx:
+        ctx.actor = "agent"
+        created = await registry.invoke(
+            ctx,
+            "imports.session.create",
+            {"program_id": program_id, "source_kind": "agent", "target": target},
+            "agent",
+        )
+        assert isinstance(created, dict)
+        if agent:
+            args = {"session_id": created["id"], "items": drafts}
+            await registry.invoke(ctx, "imports.item.add_many", args, "agent")
+        else:
+            new = [NewItem.model_validate(d) for d in drafts]
+            await ctx.run(
+                lambda c: service.add_items(c, service.get_session_row(c, created["id"]), new)
+            )
+        await ctx.commit()
+    return created["id"]
+
+
+async def committed(api: Api, session_id: str, drafts: list[dict[str, Any]]) -> dict[str, str]:
+    """Commits the session; what each draft (by its `key`) wrote: the id it created or
+    updated. Every item must be written."""
+    done = await api.commit(session_id)
+    items = (await api.call("GET", f"/imports/{session_id}"))["items"]
+    assert done["failed"] == 0, items
+    return {
+        d["key"]: i["result"].get("created_id") or i["result"].get("updated_id")
+        for d, i in zip(drafts, items, strict=True)
+    }
+
+
+async def test_every_draft_field_reaches_what_the_commit_writes(app: FastAPI, api: Api):
+    """Each field of a new item's draft is written to its target, or the commit names it as one
+    only the review reads (`committing._REVIEW`): a field added to a draft that the commit does
+    not write (a to-do's place was once missed by the re-read) fails here."""
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    existing = await api.course(program_id, term_id, code="ECE110H1", title="Electricity")
+    made = await api.call(
+        "POST", f"/courses/{existing['id']}/assessments", json={"title": "Quiz 1", "weight": 5}
+    )
+    drafts: list[dict[str, Any]] = [
+        {"key": "c", "type": "course", "data": {
+            "code": "MAT188H1", "title": "Linear Algebra", "alias": "LinAlg", "credits": 0.5,
+            "instructors": [
+                {"name": "Ada Lovelace", "email": "ada@example.edu", "role": "Lecturer"}],
+            "description": "Vectors.", "website_url": "https://example.edu/mat188",
+            "planned_terms": 1, "term_ids": [term_id], "existing_course_id": existing["id"]}},
+        {"key": "cat", "type": "category", "data": {
+            "course_ref": "item:c", "name": "Labs", "key": "labs", "weight_total": 30}},
+        {"key": "a", "type": "assessment", "data": {
+            "course_ref": "item:c", "title": "Lab 1", "category_ref": "item:cat", "weight": 30,
+            "due_date": "2026-02-06", "due_time": "23:59:00", "due_text": "Week 5, Friday",
+            "note": "Bring a kit.", "source_ref": "lab-1", "points_earned": 8,
+            "points_possible": 10, "dropped": True, "held": {"notes": "x"}}},
+        {"key": "bound", "type": "assessment", "data": {
+            "course_ref": f"course:{existing['id']}", "title": "Quiz 1", "weight": 5,
+            "source_ref": "quiz-1", "existing_assessment_id": made["id"]}},
+        {"key": "m", "type": "meeting", "data": {
+            "course_ref": "item:c", "term_ref": f"term:{term_id}", "section_code": "LEC0101",
+            "type_code": "TUT", "weekday": 2, "start_time": "09:00:00", "end_time": "10:00:00",
+            "recurrence": "biweekly", "start_week": 3, "end_week": 9, "weeks_text": "Weeks 3-9",
+            "location": "BA 1130", "instructor": "Ada Lovelace", "source_ref": "lec-tue",
+            "exceptions": ["2026-01-20"]}},
+        {"key": "m2", "type": "meeting", "data": {
+            "course_ref": "item:c", "section_code": "LEC0201", "weekday": 4,
+            "start_time": "11:00:00", "end_time": "12:00:00", "first_date": "2026-01-15",
+            "last_date": "2026-03-05", "source_ref": "lec-thu"}},
+        {"key": "e", "type": "event", "data": {
+            "course_ref": "item:c", "title": "Midterm", "date": "2026-02-26",
+            "start_time": "18:00:00", "end_time": "20:00:00", "end_date": "2026-02-26",
+            "type_code": "LEC", "kind": "exam", "date_text": "Week 8", "location": "EX100",
+            "source_ref": "midterm"}},
+        {"key": "e2", "type": "event", "data": {
+            "term_ref": f"term:{term_id}", "title": "Study days", "date": "2026-04-10",
+            "end_date": "2026-04-12", "all_day": True, "source_ref": "study"}},
+        {"key": "t", "type": "task", "data": {
+            "course_ref": "item:c", "title": "Read chapter 1", "due_date": "2026-01-16",
+            "due_time": "17:00:00", "due_text": "Friday", "priority": "high",
+            "notes": "Pages 1-30.", "location": "Library", "source_ref": "read-1",
+            "held": {"weight": 1}}},
+    ]  # fmt: skip
+    session_id = await agent_import(
+        app, api, program_id, {"kind": "term", "term_id": term_id}, drafts
+    )
+    written = await committed(api, session_id, drafts)
+    course_id = written["c"]
+
+    course = await api.call("GET", f"/courses/{course_id}")
+    book = await api.call("GET", f"/courses/{course_id}/gradebook")
+    [labs] = [c for c in book["categories"] if c["id"] == written["cat"]]
+    [lab] = [a for a in book["assessments"] if a["id"] == written["a"]]
+    other_book = await api.call("GET", f"/courses/{existing['id']}/gradebook")
+    [bound] = [a for a in other_book["assessments"] if a["id"] == written["bound"]]
+    meetings = {m["id"]: m for m in await times(api, course_id)}
+    tue, thu = meetings[written["m"]], meetings[written["m2"]]
+    events = (await api.call("GET", f"/programs/{program_id}/events"))["items"]
+    midterm = next(e for e in events if e["id"] == written["e"])
+    study = next(e for e in events if e["id"] == written["e2"])
+    task = await api.call("GET", f"/tasks/{written['t']}")
+
+    # Draft field → (what the commit wrote, what the draft said), per type.
+    seen: dict[str, dict[str, tuple[Any, Any]]] = {
+        "course": {
+            "code": (course["code"], "MAT188H1"),
+            "title": (course["title"], "Linear Algebra"),
+            "alias": (course["alias"], "LinAlg"),
+            "credits": (course["credits"], 0.5),
+            "instructors": (course["instructors"][0]["role"], "Lecturer"),
+            "description": (course["description"], "Vectors."),
+            "website_url": (course["website_url"], "https://example.edu/mat188"),
+            "planned_terms": (course["planned_terms"], 1),
+            "term_ids": (course["term_ids"], [term_id]),
+        },
+        "category": {
+            "course_ref": (labs["course_id"], course_id),
+            "name": (labs["name"], "Labs"),
+            "key": (labs["key"], "labs"),
+        },
+        "assessment": {
+            "course_ref": (lab["course_id"], course_id),
+            "title": (lab["title"], "Lab 1"),
+            "category_ref": (lab["category_id"], written["cat"]),
+            "weight": (lab["weight"], 30),
+            "due_date": (lab["due_date"], "2026-02-06"),
+            "due_time": (lab["due_time"], "23:59:00"),
+            "note": (lab["note"], "Bring a kit."),
+            "source_ref": (lab["source_ref"], "lab-1"),
+            "points_earned": (lab["points_earned"], 8),
+            "points_possible": (lab["points_possible"], 10),
+            "dropped": (lab["dropped"], True),
+            "existing_assessment_id": ((bound["id"], bound["source_ref"]), (made["id"], "quiz-1")),
+        },
+        "meeting": {
+            "course_ref": (tue["course_id"], course_id),
+            "term_ref": (tue["term_id"], term_id),
+            "section_code": (tue["section_code"], "LEC0101"),
+            "type_code": (tue["type_code"], "TUT"),
+            "weekday": (tue["weekday"], 2),
+            "start_time": (tue["start_time"], "09:00:00"),
+            "end_time": (tue["end_time"], "10:00:00"),
+            "recurrence": (tue["recurrence"], "biweekly"),
+            "start_week": (tue["start_week"], 3),
+            "end_week": (tue["end_week"], 9),
+            "location": (tue["location"], "BA 1130"),
+            "instructor": (tue["instructor"], "Ada Lovelace"),
+            "source_ref": (tue["source_ref"], "lec-tue"),
+            "exceptions": ([x["original_date"] for x in tue["exceptions"]], ["2026-01-20"]),
+            # Weeks 2 to 8 of the term, from the first and last class (reading week has none).
+            "first_date": (thu["start_week"], 2),
+            "last_date": (thu["end_week"], 8),
+        },
+        "event": {
+            "course_ref": (midterm["course_id"], course_id),
+            "title": (midterm["title"], "Midterm"),
+            "date": (midterm["start_at"][:10], "2026-02-26"),
+            "start_time": (midterm["start_at"][11:16], "23:00"),  # 18:00 in Toronto
+            "end_time": (midterm["end_at"][11:16], "01:00"),
+            "end_date": ((study["start_date"], study["end_date"]), ("2026-04-10", "2026-04-12")),
+            "all_day": (study["all_day"], True),
+            "term_ref": (study["term_id"], term_id),
+            "type_code": (midterm["type_code"], "LEC"),
+            "location": (midterm["location"], "EX100"),
+            "source_ref": (midterm["source_ref"], "midterm"),
+        },
+        "task": {
+            "course_ref": (task["course_id"], course_id),
+            "title": (task["title"], "Read chapter 1"),
+            "due_date": (task["due_date"], "2026-01-16"),
+            "due_time": (task["due_time"], "17:00:00"),
+            "priority": (task["priority"], "high"),
+            "notes": (task["notes"], "Pages 1-30."),
+            "location": (task["location"], "Library"),
+            "source_ref": (task["source_ref"], "read-1"),
+        },
+    }
+
+    # Updates of what that import wrote: each changes every field its type can change (the
+    # schema's lists; a field added there without a value here fails at `NEW[...]`).
+    tz = ZoneInfo((await api.call("GET", f"/programs/{program_id}"))["timezone"])
+    new: dict[str, dict[str, Any]] = {
+        "course_patch": {
+            "code": "MAT189H1", "title": "Linear Algebra II", "credits": 1.0,
+            "instructors": [{"name": "Grace Hopper"}], "description": "Matrices.",
+            "website_url": "https://example.edu/mat189", "planned_terms": 2},
+        "task_patch": {"title": "Read chapter 2", "due_date": "2026-01-23",
+                       "due_time": "16:00:00", "location": "Lab"},
+        "event_patch": {"title": "Midterm 1", "date": "2026-02-27", "start_time": "19:00:00",
+                        "end_time": "21:00:00", "location": "EX200"},
+        "assessment_patch": {"due_date": "2026-02-13", "due_time": "22:00:00"},
+    }  # fmt: skip
+    fields_of = {
+        "course_patch": PatchField, "task_patch": TaskPatchField,
+        "event_patch": EventPatchField, "assessment_patch": AssessmentPatchField,
+    }  # fmt: skip
+    now = {
+        "course_patch": course, "task_patch": task, "assessment_patch": lab,
+        "event_patch": patches.event_fields(midterm, tz),
+    }  # fmt: skip
+
+    def changes(type_: str) -> dict[str, dict[str, Any]]:
+        return {f: {"old": now[type_][f], "new": new[type_][f]} for f in get_args(fields_of[type_])}
+
+    updates: list[dict[str, Any]] = [
+        {"key": "cp", "type": "course_patch", "data": {
+            "course_id": course_id, "changes": changes("course_patch")}},
+        {"key": "tp", "type": "task_patch", "data": {
+            "task_id": written["t"], "label": "Read chapter 1", "changes": changes("task_patch")}},
+        {"key": "ep", "type": "event_patch", "data": {
+            "event_id": written["e"], "label": "Midterm", "changes": changes("event_patch")}},
+        {"key": "ap", "type": "assessment_patch", "data": {
+            "assessment_id": written["a"], "label": "Lab 1",
+            "changes": changes("assessment_patch")}},
+        # One class of the Tuesday time cancelled, and the one already cancelled moved instead.
+        {"key": "cc", "type": "class_change", "data": {
+            "meeting_id": written["m"], "label": "LEC0101 · Tue", "original_date": "2026-02-03",
+            "cancelled": True}},
+        {"key": "cc2", "type": "class_change", "data": {
+            "meeting_id": written["m"], "label": "LEC0101 · Tue", "original_date": "2026-01-20",
+            "new_date": "2026-01-21", "start_time": "13:00:00", "end_time": "14:00:00",
+            "location": "MY150", "before": {"day": {"kind": "cancelled"}}}},
+    ]  # fmt: skip
+    session_id = await agent_import(
+        app, api, program_id, {"kind": "course", "course_id": course_id}, updates, agent=False
+    )
+    updated = await committed(api, session_id, updates)
+    course = await api.call("GET", f"/courses/{course_id}")
+    course["instructors"] = [{"name": i["name"]} for i in course["instructors"]]
+    task = await api.call("GET", f"/tasks/{written['t']}")
+    [lab] = [
+        a
+        for a in (await api.call("GET", f"/courses/{course_id}/gradebook"))["assessments"]
+        if a["id"] == written["a"]
+    ]
+    events = (await api.call("GET", f"/programs/{program_id}/events"))["items"]
+    midterm = patches.event_fields(next(e for e in events if e["id"] == written["e"]), tz)
+    after = {"course_patch": course, "task_patch": task, "assessment_patch": lab,
+             "event_patch": midterm}  # fmt: skip
+    for type_, values in new.items():
+        id_field = {"course_patch": "course_id"}.get(type_, type_.replace("_patch", "_id"))
+        update = next(u for u in updates if u["type"] == type_)
+        seen[type_] = {
+            id_field: (updated[update["key"]], update["data"][id_field]),
+            "changes": ({f: after[type_][f] for f in values}, values),
+        }
+    [tue] = [m for m in await times(api, course_id) if m["id"] == written["m"]]
+    days = {x["original_date"]: x for x in tue["exceptions"]}
+    moved = days["2026-01-20"]
+    seen["class_change"] = {
+        "meeting_id": ((updated["cc"], updated["cc2"]), (tue["id"], tue["id"])),
+        "original_date": (sorted(days), ["2026-01-20", "2026-02-03"]),
+        "cancelled": (days["2026-02-03"]["kind"], "cancelled"),
+        "new_date": (moved["new_date"], "2026-01-21"),
+        "start_time": (moved["new_start_time"], "13:00:00"),
+        "end_time": (moved["new_end_time"], "14:00:00"),
+        "location": (moved["new_location"], "MY150"),
+        # Written over the day as it was read (cancelled): a different reading fails the item.
+        "before": (moved["kind"], "moved"),
+    }  # fmt: skip
+
+    assert set(seen) == set(DATA_MODELS)
+    for type_, fields in seen.items():
+        for name, (got, want) in fields.items():
+            assert got == want, (type_, name)
+        model = DATA_MODELS[type_]
+        assert set(fields) | committing._REVIEW[type_] == set(model.model_fields), type_
+
+
+async def test_reading_a_to_do_again_proposes_every_field_its_update_has(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """Every field a `task_patch` has (the schema's list) is read again and written: a field
+    added to to-dos and missed by the re-read (once its place) fails here. The reading names a
+    to-do by its title, so a new title is a new to-do."""
+    program_id = await api.program()
+    course = await api.course(program_id, await api.term(program_id))
+
+    async def read(date: str, at: str, room: str) -> dict[str, Any]:
+        fake_ai.append({"important_dates": [
+            {"title": ev("Lab report"), "kind": ev("deadline"), "date": ev(date),
+             "start_time": ev(at), "location": ev(room)},
+        ]})  # fmt: skip
+        session = await api.create(
+            program_id, source_kind="text",
+            target={"kind": "course", "course_id": course["id"]},
+            text="...", source_meta={"only": "dates"},
+        )  # fmt: skip
+        await run_jobs()
+        return await api.call("GET", f"/imports/{session['id']}")
+
+    await api.commit((await read("2026-02-06", "17:00", "BA 1130"))["id"])
+    again = await read("2026-02-13", "18:00", "EX 100")
+    (patch,) = by_type(again, "task_patch")
+    assert set(patch["data"]["changes"]) == set(get_args(TaskPatchField)) - {"title"}
+    await api.commit(again["id"])
+    [task] = (await api.call("GET", f"/programs/{program_id}/tasks"))["items"]
+    assert (task["due_date"], task["due_time"], task["location"]) == (
+        "2026-02-13",
+        "18:00:00",
+        "EX 100",
+    )
+
+
+async def test_reading_an_event_again_proposes_every_field_its_update_has(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """Every field an `event_patch` has (the schema's list) is read again and written: reading it
+    a third time the same way changes nothing. The reading names an event by its title, so a
+    new title is a new event."""
+    program_id = await api.program()
+    course = await api.course(program_id, await api.term(program_id))
+
+    async def read(date: str, start: str, end: str, room: str) -> dict[str, Any]:
+        fake_ai.append({"important_dates": [
+            {"title": ev("Midterm"), "kind": ev("exam"), "date": ev(date),
+             "start_time": ev(start), "end_time": ev(end), "location": ev(room)},
+        ]})  # fmt: skip
+        session = await api.create(
+            program_id, source_kind="text",
+            target={"kind": "course", "course_id": course["id"]},
+            text="...", source_meta={"only": "dates"},
+        )  # fmt: skip
+        await run_jobs()
+        return await api.call("GET", f"/imports/{session['id']}")
+
+    await api.commit((await read("2026-02-26", "18:00", "20:00", "EX 100"))["id"])
+    again = await read("2026-02-27", "19:00", "21:00", "EX 200")
+    (patch,) = by_type(again, "event_patch")
+    assert set(patch["data"]["changes"]) == set(get_args(EventPatchField)) - {"title"}
+    assert (await api.commit(again["id"]))["failed"] == 0
+    third = await read("2026-02-27", "19:00", "21:00", "EX 200")
+    assert by_type(third, "event_patch") == by_type(third, "event") == []
+
+
+async def test_a_syllabus_saying_how_long_the_course_runs_proposes_it(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """A syllabus that says how many terms the course runs proposes it for the course; one that
+    says nothing leaves the course's own length (the code alone never changes it), and a course
+    already in more terms than the syllabus says keeps them."""
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    fall = await api.call("POST", f"/programs/{program_id}/terms", json={
+        "name": "Fall 2026", "start_date": "2026-09-08", "end_date": "2026-12-18"})  # fmt: skip
+    course = await api.course(program_id, term_id)
+    both = await api.course(
+        program_id, term_id, code="APS106H1", term_ids=[term_id, fall["term"]["id"]]
+    )
+
+    async def length(course_id: str, duration: str | None) -> Any:
+        """What the syllabus would change the course's terms to: absent, or `{old, new}`."""
+        said = {**SYLLABUS["course"], "duration": ev(duration)}
+        fake_ai.append({**SYLLABUS, "course": said})
+        session = await api.create(
+            program_id, source_kind="text", target={"kind": "course", "course_id": course_id},
+            text="APS105 ...", source_meta={"only": "course_info"},
+        )  # fmt: skip
+        await run_jobs()
+        session = await api.call("GET", f"/imports/{session['id']}")
+        patches = by_type(session, "course_patch")
+        change = next((p["data"]["changes"].get("planned_terms") for p in patches), None)
+        if change is not None:
+            assert (await api.commit(session["id"]))["failed"] == 0
+            return {"old": change["old"], "new": change["new"]}
+        await api.call("POST", f"/imports/{session['id']}:discard")
+        return None
+
+    assert await length(course["id"], "two_terms") == {"old": 1, "new": 2}
+    assert (await api.call("GET", f"/courses/{course['id']}"))["planned_terms"] == 2
+    assert await length(course["id"], None) is None
+    assert await length(course["id"], "one_term") == {"old": 2, "new": 1}
+    assert await length(both["id"], "one_term") is None
+
+
+async def test_items_saved_before_their_draft_had_a_model_still_read(app: FastAPI, api: Api):
+    """A stored draft is read with its type's model now (M08 §10): one saved in an older shape
+    (a class change's old values as a loose object, with keys the model no longer has and no
+    `day`) still shows and commits."""
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    course = await api.course(program_id, term_id)
+    meeting: list[dict[str, Any]] = [
+        {"key": "m", "type": "meeting", "data": {
+            "course_ref": f"course:{course['id']}", "section_code": "LEC0101", "weekday": 2,
+            "start_time": "09:00:00", "end_time": "10:00:00", "source_ref": "lec"}},
+    ]  # fmt: skip
+    target = {"kind": "course", "course_id": course["id"]}
+    meeting_id = (await committed(api, await agent_import(app, api, program_id, target, meeting),
+                                  meeting))["m"]  # fmt: skip
+    change: list[dict[str, Any]] = [
+        {"key": "cc", "type": "class_change", "data": {
+            "meeting_id": meeting_id, "label": "LEC0101 · Tue", "original_date": "2026-01-13",
+            "cancelled": True}},
+    ]  # fmt: skip
+    session_id = await agent_import(app, api, program_id, target, change, agent=False)
+    old_shape = {
+        "meeting_id": meeting_id, "label": "LEC0101 · Tue", "original_date": "2026-01-13",
+        "cancelled": True,
+        "before": {"start_time": "09:00", "end_time": "10:00", "location": None, "weekday": 2},
+    }  # fmt: skip
+    with direct_session(app) as db:
+        [row] = db.query(ImportsItem).filter_by(session_id=session_id).all()
+        row.data = old_shape
+        db.commit()
+    (item,) = (await api.call("GET", f"/imports/{session_id}"))["items"]
+    assert item["data"]["before"] == {
+        "start_time": "09:00:00", "end_time": "10:00:00", "location": None, "day": None
+    }  # fmt: skip
+    assert (await api.commit(session_id))["failed"] == 0
+    [held] = [m for m in await times(api, course["id"]) if m["id"] == meeting_id]
+    assert [(x["original_date"], x["kind"]) for x in held["exceptions"]] == [
+        ("2026-01-13", "cancelled")
+    ]

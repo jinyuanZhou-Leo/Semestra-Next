@@ -1789,6 +1789,183 @@ export const AssessmentCreateManyResultSchema = {
     title: 'AssessmentCreateManyResult'
 } as const;
 
+export const AssessmentDataSchema = {
+    properties: {
+        course_ref: {
+            type: 'string',
+            pattern: '^(item|course):[A-Za-z0-9-]{1,64}$',
+            title: 'Course Ref',
+            description: '`item:<key>` for a course item of this import, or `course:<id>` for an existing course'
+        },
+        title: {
+            type: 'string',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Title',
+            description: 'Assessment name'
+        },
+        category_ref: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^(item:[A-Za-z0-9-]{1,64}|key:[a-z0-9_-]{1,32})$'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Category Ref',
+            description: '`item:<key>` for a category item, or `key:<key>`'
+        },
+        weight: {
+            anyOf: [
+                {
+                    type: 'number',
+                    maximum: 100,
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Weight',
+            description: 'Weight in percent of the course grade; empty when unknown'
+        },
+        due_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Date',
+            description: 'Local due date'
+        },
+        due_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Time',
+            description: 'Local due time'
+        },
+        due_text: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Text',
+            description: 'The due date as the source wrote it, when it is unresolved'
+        },
+        note: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 2000
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Note',
+            description: 'Note'
+        },
+        source_ref: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Source Ref',
+            description: 'Where the item came from (a UID, URL or page); repeats with the same value are merged'
+        },
+        points_earned: {
+            anyOf: [
+                {
+                    type: 'number',
+                    maximum: 100000,
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Points Earned',
+            description: 'Points earned, when the source already has a grade'
+        },
+        points_possible: {
+            anyOf: [
+                {
+                    type: 'number',
+                    maximum: 100000,
+                    exclusiveMinimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Points Possible',
+            description: 'Points possible, with points_earned'
+        },
+        dropped: {
+            type: 'boolean',
+            title: 'Dropped',
+            description: 'Not counted in the grade (the source excused it)',
+            default: false
+        },
+        existing_assessment_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Existing Assessment Id',
+            description: 'An assessment of the course made by hand that this item is bound to instead of being created (an item with a source_ref whose title matches it). Only its source is set; differing values come later as reviewed updates'
+        },
+        held: {
+            anyOf: [
+                {
+                    additionalProperties: true,
+                    type: 'object'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Held',
+            description: 'Set by the app while the user switches the item\'s kind; leave it out'
+        }
+    },
+    type: 'object',
+    required: [
+        'course_ref',
+        'title'
+    ],
+    title: 'AssessmentData'
+} as const;
+
 export const AssessmentDeleteManyInputBodySchema = {
     properties: {
         assessment_ids: {
@@ -1970,6 +2147,98 @@ export const AssessmentFieldsSchema = {
     description: 'Fields shared by the creation inputs.'
 } as const;
 
+export const AssessmentItemSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        evidence: {
+            additionalProperties: {
+                $ref: '#/components/schemas/Evidence'
+            },
+            type: 'object',
+            title: 'Evidence'
+        },
+        confidence: {
+            additionalProperties: {
+                type: 'string',
+                enum: [
+                    'high',
+                    'medium',
+                    'low'
+                ]
+            },
+            type: 'object',
+            title: 'Confidence'
+        },
+        decision: {
+            type: 'string',
+            enum: [
+                'accept',
+                'reject',
+                'pending'
+            ],
+            title: 'Decision'
+        },
+        issues: {
+            items: {
+                $ref: '#/components/schemas/Issue'
+            },
+            type: 'array',
+            title: 'Issues'
+        },
+        depends_on: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Depends On'
+        },
+        result: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ItemResult'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        position: {
+            type: 'integer',
+            title: 'Position'
+        },
+        type: {
+            type: 'string',
+            const: 'assessment',
+            title: 'Type'
+        },
+        data: {
+            $ref: '#/components/schemas/AssessmentData'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'session_id',
+        'evidence',
+        'confidence',
+        'decision',
+        'issues',
+        'depends_on',
+        'result',
+        'position',
+        'type',
+        'data'
+    ],
+    title: 'AssessmentItem'
+} as const;
+
 export const AssessmentPageSchema = {
     properties: {
         items: {
@@ -1997,6 +2266,138 @@ export const AssessmentPageSchema = {
         'next_cursor'
     ],
     title: 'AssessmentPage'
+} as const;
+
+export const AssessmentPatchDataSchema = {
+    properties: {
+        assessment_id: {
+            type: 'string',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Assessment Id',
+            description: 'The existing assessment'
+        },
+        label: {
+            type: 'string',
+            maxLength: 200,
+            title: 'Label',
+            description: 'Its name as it is now'
+        },
+        changes: {
+            additionalProperties: {
+                $ref: '#/components/schemas/FieldChange'
+            },
+            propertyNames: {
+                enum: [
+                    'due_date',
+                    'due_time'
+                ]
+            },
+            type: 'object',
+            title: 'Changes',
+            description: 'Changed fields by name'
+        }
+    },
+    type: 'object',
+    required: [
+        'assessment_id',
+        'label',
+        'changes'
+    ],
+    title: 'AssessmentPatchData',
+    description: 'A new deadline for an assessment of the course, read from an announcement (M09 §4.3).'
+} as const;
+
+export const AssessmentPatchItemSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        evidence: {
+            additionalProperties: {
+                $ref: '#/components/schemas/Evidence'
+            },
+            type: 'object',
+            title: 'Evidence'
+        },
+        confidence: {
+            additionalProperties: {
+                type: 'string',
+                enum: [
+                    'high',
+                    'medium',
+                    'low'
+                ]
+            },
+            type: 'object',
+            title: 'Confidence'
+        },
+        decision: {
+            type: 'string',
+            enum: [
+                'accept',
+                'reject',
+                'pending'
+            ],
+            title: 'Decision'
+        },
+        issues: {
+            items: {
+                $ref: '#/components/schemas/Issue'
+            },
+            type: 'array',
+            title: 'Issues'
+        },
+        depends_on: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Depends On'
+        },
+        result: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ItemResult'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        position: {
+            type: 'integer',
+            title: 'Position'
+        },
+        type: {
+            type: 'string',
+            const: 'assessment_patch',
+            title: 'Type'
+        },
+        data: {
+            $ref: '#/components/schemas/AssessmentPatchData'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'session_id',
+        'evidence',
+        'confidence',
+        'decision',
+        'issues',
+        'depends_on',
+        'result',
+        'position',
+        'type',
+        'data'
+    ],
+    title: 'AssessmentPatchItem'
 } as const;
 
 export const AssessmentUpdateInputBodySchema = {
@@ -4717,6 +5118,149 @@ export const CategoryCreateInputBodySchema = {
     title: 'CategoryCreateInputBody'
 } as const;
 
+export const CategoryDataSchema = {
+    properties: {
+        course_ref: {
+            type: 'string',
+            pattern: '^(item|course):[A-Za-z0-9-]{1,64}$',
+            title: 'Course Ref',
+            description: '`item:<key>` for a course item of this import, or `course:<id>` for an existing course'
+        },
+        name: {
+            type: 'string',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Name',
+            description: 'Category name, e.g. Quizzes'
+        },
+        key: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^[a-z0-9][a-z0-9_-]{0,31}$'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Key',
+            description: 'Short key assessments refer to as `key:<key>`'
+        },
+        weight_total: {
+            anyOf: [
+                {
+                    type: 'number',
+                    maximum: 100,
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Weight Total',
+            description: 'Weight of the whole category in percent, per the syllabus'
+        }
+    },
+    type: 'object',
+    required: [
+        'course_ref',
+        'name'
+    ],
+    title: 'CategoryData'
+} as const;
+
+export const CategoryItemSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        evidence: {
+            additionalProperties: {
+                $ref: '#/components/schemas/Evidence'
+            },
+            type: 'object',
+            title: 'Evidence'
+        },
+        confidence: {
+            additionalProperties: {
+                type: 'string',
+                enum: [
+                    'high',
+                    'medium',
+                    'low'
+                ]
+            },
+            type: 'object',
+            title: 'Confidence'
+        },
+        decision: {
+            type: 'string',
+            enum: [
+                'accept',
+                'reject',
+                'pending'
+            ],
+            title: 'Decision'
+        },
+        issues: {
+            items: {
+                $ref: '#/components/schemas/Issue'
+            },
+            type: 'array',
+            title: 'Issues'
+        },
+        depends_on: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Depends On'
+        },
+        result: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ItemResult'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        position: {
+            type: 'integer',
+            title: 'Position'
+        },
+        type: {
+            type: 'string',
+            const: 'category',
+            title: 'Type'
+        },
+        data: {
+            $ref: '#/components/schemas/CategoryData'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'session_id',
+        'evidence',
+        'confidence',
+        'decision',
+        'issues',
+        'depends_on',
+        'result',
+        'position',
+        'type',
+        'data'
+    ],
+    title: 'CategoryItem'
+} as const;
+
 export const CategoryListSchema = {
     properties: {
         items: {
@@ -5021,6 +5565,322 @@ export const CitationSchema = {
     ],
     title: 'Citation',
     description: 'What the assistant\'s `[[cite:<id>]]` markers point at (M12 §6.1).'
+} as const;
+
+export const ClassBeforeSchema = {
+    properties: {
+        start_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Start Time',
+            description: 'The class\'s start time'
+        },
+        end_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'End Time',
+            description: 'The class\'s end time'
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'The class\'s room or place'
+        },
+        day: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ClassDay'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'That day\'s change when read (null: held as usual)'
+        }
+    },
+    type: 'object',
+    title: 'ClassBefore',
+    description: 'A class change\'s old values: the class\'s times and place, and what the day already said\nwhen it was read.'
+} as const;
+
+export const ClassChangeDataSchema = {
+    properties: {
+        meeting_id: {
+            type: 'string',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Meeting Id',
+            description: 'The weekly class time'
+        },
+        label: {
+            type: 'string',
+            maxLength: 200,
+            title: 'Label',
+            description: 'The class, as the review shows it (\'LEC0101 · Thu\')'
+        },
+        original_date: {
+            type: 'string',
+            format: 'date',
+            title: 'Original Date',
+            description: 'The class day that changes'
+        },
+        cancelled: {
+            type: 'boolean',
+            title: 'Cancelled',
+            description: 'No class that day',
+            default: false
+        },
+        new_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'New Date',
+            description: 'Moved to this day'
+        },
+        start_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Start Time',
+            description: 'New start time'
+        },
+        end_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'End Time',
+            description: 'New end time'
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'New room or place'
+        },
+        before: {
+            $ref: '#/components/schemas/ClassBefore',
+            description: 'The old values, as they were read'
+        }
+    },
+    type: 'object',
+    required: [
+        'meeting_id',
+        'label',
+        'original_date'
+    ],
+    title: 'ClassChangeData',
+    description: 'One class of a weekly class time cancelled or moved, read from an announcement\n(M09 §4.3); written as a change of that day (M04).'
+} as const;
+
+export const ClassChangeItemSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        evidence: {
+            additionalProperties: {
+                $ref: '#/components/schemas/Evidence'
+            },
+            type: 'object',
+            title: 'Evidence'
+        },
+        confidence: {
+            additionalProperties: {
+                type: 'string',
+                enum: [
+                    'high',
+                    'medium',
+                    'low'
+                ]
+            },
+            type: 'object',
+            title: 'Confidence'
+        },
+        decision: {
+            type: 'string',
+            enum: [
+                'accept',
+                'reject',
+                'pending'
+            ],
+            title: 'Decision'
+        },
+        issues: {
+            items: {
+                $ref: '#/components/schemas/Issue'
+            },
+            type: 'array',
+            title: 'Issues'
+        },
+        depends_on: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Depends On'
+        },
+        result: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ItemResult'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        position: {
+            type: 'integer',
+            title: 'Position'
+        },
+        type: {
+            type: 'string',
+            const: 'class_change',
+            title: 'Type'
+        },
+        data: {
+            $ref: '#/components/schemas/ClassChangeData'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'session_id',
+        'evidence',
+        'confidence',
+        'decision',
+        'issues',
+        'depends_on',
+        'result',
+        'position',
+        'type',
+        'data'
+    ],
+    title: 'ClassChangeItem'
+} as const;
+
+export const ClassDaySchema = {
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'cancelled',
+                'moved'
+            ],
+            title: 'Kind',
+            description: 'Cancelled, or moved'
+        },
+        new_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'New Date',
+            description: 'Moved to this day'
+        },
+        new_start_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'New Start Time',
+            description: 'Its start then'
+        },
+        new_end_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'New End Time',
+            description: 'Its end then'
+        },
+        new_location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'New Location',
+            description: 'Its room or place then'
+        }
+    },
+    type: 'object',
+    required: [
+        'kind'
+    ],
+    title: 'ClassDay',
+    description: 'What one day of a weekly class already says (M04): cancelled, or moved where.'
 } as const;
 
 export const ClearedSchema = {
@@ -6387,6 +7247,137 @@ export const CourseCreateManyInputBodySchema = {
     title: 'CourseCreateManyInputBody'
 } as const;
 
+export const CourseDataSchema = {
+    properties: {
+        code: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 32
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Code',
+            description: 'Course code as the school writes it, e.g. CSC108H1'
+        },
+        title: {
+            type: 'string',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Title',
+            description: 'Course name'
+        },
+        alias: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 40
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Alias',
+            description: 'Short name the user calls it'
+        },
+        credits: {
+            anyOf: [
+                {
+                    type: 'number',
+                    maximum: 100,
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Credits',
+            description: 'Credits or units'
+        },
+        instructors: {
+            items: {
+                $ref: '#/components/schemas/Instructor'
+            },
+            type: 'array',
+            maxItems: 20,
+            title: 'Instructors',
+            description: 'Instructors'
+        },
+        description: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 5000
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Description',
+            description: 'Course description'
+        },
+        website_url: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 500
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Website Url',
+            description: 'Course website'
+        },
+        planned_terms: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 6,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Planned Terms',
+            description: 'How many terms the course runs (2 for a full-year course). Left out: 2 for a full-year course code such as MAT137Y1, else 1; never fewer than its term_ids'
+        },
+        term_ids: {
+            items: {
+                type: 'string',
+                maxLength: 64,
+                minLength: 1
+            },
+            type: 'array',
+            maxItems: 6,
+            title: 'Term Ids',
+            description: 'Existing terms to link it to; empty means the import\'s term'
+        },
+        existing_course_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Existing Course Id',
+            description: 'An existing course with the same code, if any'
+        }
+    },
+    type: 'object',
+    required: [
+        'title'
+    ],
+    title: 'CourseData'
+} as const;
+
 export const CourseFieldsSchema = {
     properties: {
         code: {
@@ -6738,6 +7729,98 @@ export const CourseGradesSchema = {
     title: 'CourseGrades'
 } as const;
 
+export const CourseItemSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        evidence: {
+            additionalProperties: {
+                $ref: '#/components/schemas/Evidence'
+            },
+            type: 'object',
+            title: 'Evidence'
+        },
+        confidence: {
+            additionalProperties: {
+                type: 'string',
+                enum: [
+                    'high',
+                    'medium',
+                    'low'
+                ]
+            },
+            type: 'object',
+            title: 'Confidence'
+        },
+        decision: {
+            type: 'string',
+            enum: [
+                'accept',
+                'reject',
+                'pending'
+            ],
+            title: 'Decision'
+        },
+        issues: {
+            items: {
+                $ref: '#/components/schemas/Issue'
+            },
+            type: 'array',
+            title: 'Issues'
+        },
+        depends_on: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Depends On'
+        },
+        result: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ItemResult'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        position: {
+            type: 'integer',
+            title: 'Position'
+        },
+        type: {
+            type: 'string',
+            const: 'course',
+            title: 'Type'
+        },
+        data: {
+            $ref: '#/components/schemas/CourseData'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'session_id',
+        'evidence',
+        'confidence',
+        'decision',
+        'issues',
+        'depends_on',
+        'result',
+        'position',
+        'type',
+        'data'
+    ],
+    title: 'CourseItem'
+} as const;
+
 export const CourseLinkSchema = {
     properties: {
         id: {
@@ -7087,6 +8170,135 @@ export const CoursePageSchema = {
         'next_cursor'
     ],
     title: 'CoursePage'
+} as const;
+
+export const CoursePatchDataSchema = {
+    properties: {
+        course_id: {
+            type: 'string',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Course Id',
+            description: 'The existing course'
+        },
+        changes: {
+            additionalProperties: {
+                $ref: '#/components/schemas/FieldChange'
+            },
+            propertyNames: {
+                enum: [
+                    'code',
+                    'title',
+                    'credits',
+                    'instructors',
+                    'description',
+                    'website_url',
+                    'planned_terms'
+                ]
+            },
+            type: 'object',
+            title: 'Changes',
+            description: 'Changed fields by name'
+        }
+    },
+    type: 'object',
+    required: [
+        'course_id',
+        'changes'
+    ],
+    title: 'CoursePatchData'
+} as const;
+
+export const CoursePatchItemSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        evidence: {
+            additionalProperties: {
+                $ref: '#/components/schemas/Evidence'
+            },
+            type: 'object',
+            title: 'Evidence'
+        },
+        confidence: {
+            additionalProperties: {
+                type: 'string',
+                enum: [
+                    'high',
+                    'medium',
+                    'low'
+                ]
+            },
+            type: 'object',
+            title: 'Confidence'
+        },
+        decision: {
+            type: 'string',
+            enum: [
+                'accept',
+                'reject',
+                'pending'
+            ],
+            title: 'Decision'
+        },
+        issues: {
+            items: {
+                $ref: '#/components/schemas/Issue'
+            },
+            type: 'array',
+            title: 'Issues'
+        },
+        depends_on: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Depends On'
+        },
+        result: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ItemResult'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        position: {
+            type: 'integer',
+            title: 'Position'
+        },
+        type: {
+            type: 'string',
+            const: 'course_patch',
+            title: 'Type'
+        },
+        data: {
+            $ref: '#/components/schemas/CoursePatchData'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'session_id',
+        'evidence',
+        'confidence',
+        'decision',
+        'issues',
+        'depends_on',
+        'result',
+        'position',
+        'type',
+        'data'
+    ],
+    title: 'CoursePatchItem'
 } as const;
 
 export const CourseResultSchema = {
@@ -8566,6 +9778,171 @@ export const EventCreateManyResultSchema = {
     title: 'EventCreateManyResult'
 } as const;
 
+export const EventDataSchema = {
+    properties: {
+        course_ref: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^(item|course):[A-Za-z0-9-]{1,64}$'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Course Ref',
+            description: '`item:<key>` for a course item of this import, or `course:<id>` for an existing course'
+        },
+        term_ref: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^term:[A-Za-z0-9-]{1,64}$'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Term Ref',
+            description: '`term:<id>`; leave it out for the import\'s term'
+        },
+        title: {
+            type: 'string',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Title',
+            description: 'Event name'
+        },
+        date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Date',
+            description: 'Local date'
+        },
+        start_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Start Time',
+            description: 'Local start time'
+        },
+        end_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'End Time',
+            description: 'Local end time'
+        },
+        end_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'End Date',
+            description: 'Last day, for events over several days'
+        },
+        all_day: {
+            type: 'boolean',
+            title: 'All Day',
+            description: 'Whether it has no times',
+            default: false
+        },
+        type_code: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 8
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Type Code',
+            description: 'Event type code of the Program, e.g. EXAM'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'exam',
+                'deadline',
+                'no_class',
+                'other'
+            ],
+            title: 'Kind',
+            description: 'What the event is',
+            default: 'other'
+        },
+        date_text: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Date Text',
+            description: 'The date as the source wrote it, when it could not be resolved'
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'Room or place'
+        },
+        source_ref: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 500
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Source Ref',
+            description: 'Where the item came from (a UID, URL or page); repeats with the same value are merged'
+        }
+    },
+    type: 'object',
+    required: [
+        'title'
+    ],
+    title: 'EventData'
+} as const;
+
 export const EventFieldsSchema = {
     properties: {
         title: {
@@ -8733,6 +10110,233 @@ export const EventFieldsSchema = {
     ],
     title: 'EventFields',
     description: 'A timed event has `start_at` and `end_at`; an all-day one (`all_day`) has `start_date`\nand, when it lasts more than a day, `end_date`.'
+} as const;
+
+export const EventItemSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        evidence: {
+            additionalProperties: {
+                $ref: '#/components/schemas/Evidence'
+            },
+            type: 'object',
+            title: 'Evidence'
+        },
+        confidence: {
+            additionalProperties: {
+                type: 'string',
+                enum: [
+                    'high',
+                    'medium',
+                    'low'
+                ]
+            },
+            type: 'object',
+            title: 'Confidence'
+        },
+        decision: {
+            type: 'string',
+            enum: [
+                'accept',
+                'reject',
+                'pending'
+            ],
+            title: 'Decision'
+        },
+        issues: {
+            items: {
+                $ref: '#/components/schemas/Issue'
+            },
+            type: 'array',
+            title: 'Issues'
+        },
+        depends_on: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Depends On'
+        },
+        result: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ItemResult'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        position: {
+            type: 'integer',
+            title: 'Position'
+        },
+        type: {
+            type: 'string',
+            const: 'event',
+            title: 'Type'
+        },
+        data: {
+            $ref: '#/components/schemas/EventData'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'session_id',
+        'evidence',
+        'confidence',
+        'decision',
+        'issues',
+        'depends_on',
+        'result',
+        'position',
+        'type',
+        'data'
+    ],
+    title: 'EventItem'
+} as const;
+
+export const EventPatchDataSchema = {
+    properties: {
+        event_id: {
+            type: 'string',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Event Id',
+            description: 'The existing event'
+        },
+        label: {
+            type: 'string',
+            maxLength: 200,
+            title: 'Label',
+            description: 'Its title as it is now'
+        },
+        changes: {
+            additionalProperties: {
+                $ref: '#/components/schemas/FieldChange'
+            },
+            propertyNames: {
+                enum: [
+                    'title',
+                    'date',
+                    'start_time',
+                    'end_time',
+                    'location'
+                ]
+            },
+            type: 'object',
+            title: 'Changes',
+            description: 'Changed fields by name'
+        }
+    },
+    type: 'object',
+    required: [
+        'event_id',
+        'label',
+        'changes'
+    ],
+    title: 'EventPatchData',
+    description: 'An event an earlier import made, which this one would change; dates and times are the\nProgram\'s local ones.'
+} as const;
+
+export const EventPatchItemSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        evidence: {
+            additionalProperties: {
+                $ref: '#/components/schemas/Evidence'
+            },
+            type: 'object',
+            title: 'Evidence'
+        },
+        confidence: {
+            additionalProperties: {
+                type: 'string',
+                enum: [
+                    'high',
+                    'medium',
+                    'low'
+                ]
+            },
+            type: 'object',
+            title: 'Confidence'
+        },
+        decision: {
+            type: 'string',
+            enum: [
+                'accept',
+                'reject',
+                'pending'
+            ],
+            title: 'Decision'
+        },
+        issues: {
+            items: {
+                $ref: '#/components/schemas/Issue'
+            },
+            type: 'array',
+            title: 'Issues'
+        },
+        depends_on: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Depends On'
+        },
+        result: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ItemResult'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        position: {
+            type: 'integer',
+            title: 'Position'
+        },
+        type: {
+            type: 'string',
+            const: 'event_patch',
+            title: 'Type'
+        },
+        data: {
+            $ref: '#/components/schemas/EventPatchData'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'session_id',
+        'evidence',
+        'confidence',
+        'decision',
+        'issues',
+        'depends_on',
+        'result',
+        'position',
+        'type',
+        'data'
+    ],
+    title: 'EventPatchItem'
 } as const;
 
 export const EventTriggerSchema = {
@@ -9696,6 +11300,27 @@ export const FeedUpdateInputBodySchema = {
         'sources'
     ],
     title: 'FeedUpdateInputBody'
+} as const;
+
+export const FieldChangeSchema = {
+    properties: {
+        old: {
+            title: 'Old',
+            description: 'Current value'
+        },
+        new: {
+            title: 'New',
+            description: 'Proposed value'
+        },
+        apply: {
+            type: 'boolean',
+            title: 'Apply',
+            description: 'Whether the change is applied on commit',
+            default: true
+        }
+    },
+    type: 'object',
+    title: 'FieldChange'
 } as const;
 
 export const FileListSchema = {
@@ -11268,113 +12893,6 @@ export const IgnoredScoreSchema = {
     title: 'IgnoredScore'
 } as const;
 
-export const ImportItemSchema = {
-    properties: {
-        id: {
-            type: 'string',
-            title: 'Id'
-        },
-        session_id: {
-            type: 'string',
-            title: 'Session Id'
-        },
-        type: {
-            type: 'string',
-            enum: [
-                'course',
-                'meeting',
-                'event',
-                'category',
-                'assessment',
-                'task',
-                'course_patch',
-                'task_patch',
-                'event_patch',
-                'assessment_patch',
-                'class_change'
-            ],
-            title: 'Type'
-        },
-        data: {
-            additionalProperties: true,
-            type: 'object',
-            title: 'Data',
-            description: 'The type\'s draft fields (see the M08 spec §2)'
-        },
-        evidence: {
-            additionalProperties: {
-                $ref: '#/components/schemas/Evidence'
-            },
-            type: 'object',
-            title: 'Evidence'
-        },
-        confidence: {
-            additionalProperties: {
-                type: 'string',
-                enum: [
-                    'high',
-                    'medium',
-                    'low'
-                ]
-            },
-            type: 'object',
-            title: 'Confidence'
-        },
-        decision: {
-            type: 'string',
-            enum: [
-                'accept',
-                'reject',
-                'pending'
-            ],
-            title: 'Decision'
-        },
-        issues: {
-            items: {
-                $ref: '#/components/schemas/Issue'
-            },
-            type: 'array',
-            title: 'Issues'
-        },
-        depends_on: {
-            items: {
-                type: 'string'
-            },
-            type: 'array',
-            title: 'Depends On'
-        },
-        result: {
-            anyOf: [
-                {
-                    $ref: '#/components/schemas/ItemResult'
-                },
-                {
-                    type: 'null'
-                }
-            ]
-        },
-        position: {
-            type: 'integer',
-            title: 'Position'
-        }
-    },
-    type: 'object',
-    required: [
-        'id',
-        'session_id',
-        'type',
-        'data',
-        'evidence',
-        'confidence',
-        'decision',
-        'issues',
-        'depends_on',
-        'result',
-        'position'
-    ],
-    title: 'ImportItem'
-} as const;
-
 export const ImportOutSchema = {
     properties: {
         id: {
@@ -11804,7 +13322,57 @@ export const ImportSessionDetailSchema = {
         },
         items: {
             items: {
-                $ref: '#/components/schemas/ImportItem'
+                oneOf: [
+                    {
+                        $ref: '#/components/schemas/CourseItem'
+                    },
+                    {
+                        $ref: '#/components/schemas/CoursePatchItem'
+                    },
+                    {
+                        $ref: '#/components/schemas/MeetingItem'
+                    },
+                    {
+                        $ref: '#/components/schemas/EventItem'
+                    },
+                    {
+                        $ref: '#/components/schemas/CategoryItem'
+                    },
+                    {
+                        $ref: '#/components/schemas/AssessmentItem'
+                    },
+                    {
+                        $ref: '#/components/schemas/TaskItem'
+                    },
+                    {
+                        $ref: '#/components/schemas/TaskPatchItem'
+                    },
+                    {
+                        $ref: '#/components/schemas/EventPatchItem'
+                    },
+                    {
+                        $ref: '#/components/schemas/AssessmentPatchItem'
+                    },
+                    {
+                        $ref: '#/components/schemas/ClassChangeItem'
+                    }
+                ],
+                discriminator: {
+                    propertyName: 'type',
+                    mapping: {
+                        assessment: '#/components/schemas/AssessmentItem',
+                        assessment_patch: '#/components/schemas/AssessmentPatchItem',
+                        category: '#/components/schemas/CategoryItem',
+                        class_change: '#/components/schemas/ClassChangeItem',
+                        course: '#/components/schemas/CourseItem',
+                        course_patch: '#/components/schemas/CoursePatchItem',
+                        event: '#/components/schemas/EventItem',
+                        event_patch: '#/components/schemas/EventPatchItem',
+                        meeting: '#/components/schemas/MeetingItem',
+                        task: '#/components/schemas/TaskItem',
+                        task_patch: '#/components/schemas/TaskPatchItem'
+                    }
+                }
             },
             type: 'array',
             title: 'Items'
@@ -14269,6 +15837,198 @@ export const MeetingCreateInputBodySchema = {
     title: 'MeetingCreateInputBody'
 } as const;
 
+export const MeetingDataSchema = {
+    properties: {
+        course_ref: {
+            type: 'string',
+            pattern: '^(item|course):[A-Za-z0-9-]{1,64}$',
+            title: 'Course Ref',
+            description: '`item:<key>` for a course item of this import, or `course:<id>` for an existing course'
+        },
+        term_ref: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^term:[A-Za-z0-9-]{1,64}$'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Term Ref',
+            description: '`term:<id>`; leave it out for the import\'s term'
+        },
+        section_code: {
+            type: 'string',
+            maxLength: 32,
+            title: 'Section Code',
+            description: 'Section, e.g. LEC0101',
+            default: ''
+        },
+        type_code: {
+            type: 'string',
+            maxLength: 8,
+            minLength: 1,
+            title: 'Type Code',
+            description: 'Class type code, e.g. LEC, TUT, PRA, OH',
+            default: 'LEC'
+        },
+        weekday: {
+            type: 'integer',
+            maximum: 7,
+            minimum: 1,
+            title: 'Weekday',
+            description: '1 = Monday ... 7 = Sunday'
+        },
+        start_time: {
+            type: 'string',
+            format: 'time',
+            title: 'Start Time',
+            description: 'Local start time'
+        },
+        end_time: {
+            type: 'string',
+            format: 'time',
+            title: 'End Time',
+            description: 'Local end time'
+        },
+        recurrence: {
+            type: 'string',
+            enum: [
+                'weekly',
+                'biweekly'
+            ],
+            title: 'Recurrence',
+            description: 'Repeat',
+            default: 'weekly'
+        },
+        start_week: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 60,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Start Week',
+            description: 'First term week; or give first_date'
+        },
+        end_week: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    maximum: 60,
+                    minimum: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'End Week',
+            description: 'Last term week; or give last_date'
+        },
+        first_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'First Date',
+            description: 'Date of the first class'
+        },
+        last_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Last Date',
+            description: 'Date of the last class'
+        },
+        weeks_text: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Weeks Text',
+            description: 'The weeks as the source wrote them, when they are irregular'
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'Room or place'
+        },
+        instructor: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Instructor',
+            description: 'Who teaches this section'
+        },
+        source_ref: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 500
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Source Ref',
+            description: 'Where the item came from (a UID, URL or page); repeats with the same value are merged'
+        },
+        exceptions: {
+            items: {
+                type: 'string',
+                format: 'date'
+            },
+            type: 'array',
+            maxItems: 200,
+            title: 'Exceptions',
+            description: 'Dates the class is cancelled; the term\'s break weeks are skipped anyway'
+        }
+    },
+    type: 'object',
+    required: [
+        'course_ref',
+        'weekday',
+        'start_time',
+        'end_time'
+    ],
+    title: 'MeetingData'
+} as const;
+
 export const MeetingExceptionSchema = {
     properties: {
         id: {
@@ -14370,6 +16130,98 @@ export const MeetingExceptionSchema = {
         'imported'
     ],
     title: 'MeetingException'
+} as const;
+
+export const MeetingItemSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        evidence: {
+            additionalProperties: {
+                $ref: '#/components/schemas/Evidence'
+            },
+            type: 'object',
+            title: 'Evidence'
+        },
+        confidence: {
+            additionalProperties: {
+                type: 'string',
+                enum: [
+                    'high',
+                    'medium',
+                    'low'
+                ]
+            },
+            type: 'object',
+            title: 'Confidence'
+        },
+        decision: {
+            type: 'string',
+            enum: [
+                'accept',
+                'reject',
+                'pending'
+            ],
+            title: 'Decision'
+        },
+        issues: {
+            items: {
+                $ref: '#/components/schemas/Issue'
+            },
+            type: 'array',
+            title: 'Issues'
+        },
+        depends_on: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Depends On'
+        },
+        result: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ItemResult'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        position: {
+            type: 'integer',
+            title: 'Position'
+        },
+        type: {
+            type: 'string',
+            const: 'meeting',
+            title: 'Type'
+        },
+        data: {
+            $ref: '#/components/schemas/MeetingData'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'session_id',
+        'evidence',
+        'confidence',
+        'decision',
+        'issues',
+        'depends_on',
+        'result',
+        'position',
+        'type',
+        'data'
+    ],
+    title: 'MeetingItem'
 } as const;
 
 export const MeetingListSchema = {
@@ -24486,6 +26338,12 @@ export const TaskCountsSchema = {
             type: 'object',
             title: 'Courses',
             description: 'Unfinished tasks per course id'
+        },
+        next_change_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Next Change At',
+            description: 'When the counts next change by themselves (see `TaskPage.next_change_at`)'
         }
     },
     type: 'object',
@@ -24498,7 +26356,8 @@ export const TaskCountsSchema = {
         'flagged',
         'completed',
         'lists',
-        'courses'
+        'courses',
+        'next_change_at'
     ],
     title: 'TaskCounts'
 } as const;
@@ -24714,6 +26573,139 @@ export const TaskCreateManyResultSchema = {
     title: 'TaskCreateManyResult'
 } as const;
 
+export const TaskDataSchema = {
+    properties: {
+        course_ref: {
+            anyOf: [
+                {
+                    type: 'string',
+                    pattern: '^(item|course):[A-Za-z0-9-]{1,64}$'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Course Ref',
+            description: '`item:<key>` for a course item of this import, or `course:<id>` for an existing course'
+        },
+        title: {
+            type: 'string',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Title',
+            description: 'Task title'
+        },
+        due_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Date',
+            description: 'Local due date'
+        },
+        due_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Time',
+            description: 'Local due time'
+        },
+        due_text: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Text',
+            description: 'The due date as the source wrote it, when it is unresolved'
+        },
+        priority: {
+            type: 'string',
+            enum: [
+                'none',
+                'low',
+                'medium',
+                'high'
+            ],
+            title: 'Priority',
+            description: 'Priority',
+            default: 'none'
+        },
+        notes: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 2000
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Notes',
+            description: 'Notes'
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'Where it happens (an exam\'s room): the to-do\'s place, and the place of the event it moves when it is one'
+        },
+        source_ref: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 500
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Source Ref',
+            description: 'Where the item came from (a UID, URL or page); repeats with the same value are merged'
+        },
+        held: {
+            anyOf: [
+                {
+                    additionalProperties: true,
+                    type: 'object'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Held',
+            description: 'Set by the app while the user switches the item\'s kind; leave it out'
+        }
+    },
+    type: 'object',
+    required: [
+        'title'
+    ],
+    title: 'TaskData'
+} as const;
+
 export const TaskDeletedSchema = {
     properties: {
         ok: {
@@ -24890,6 +26882,98 @@ export const TaskFieldsSchema = {
         'title'
     ],
     title: 'TaskFields'
+} as const;
+
+export const TaskItemSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        evidence: {
+            additionalProperties: {
+                $ref: '#/components/schemas/Evidence'
+            },
+            type: 'object',
+            title: 'Evidence'
+        },
+        confidence: {
+            additionalProperties: {
+                type: 'string',
+                enum: [
+                    'high',
+                    'medium',
+                    'low'
+                ]
+            },
+            type: 'object',
+            title: 'Confidence'
+        },
+        decision: {
+            type: 'string',
+            enum: [
+                'accept',
+                'reject',
+                'pending'
+            ],
+            title: 'Decision'
+        },
+        issues: {
+            items: {
+                $ref: '#/components/schemas/Issue'
+            },
+            type: 'array',
+            title: 'Issues'
+        },
+        depends_on: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Depends On'
+        },
+        result: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ItemResult'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        position: {
+            type: 'integer',
+            title: 'Position'
+        },
+        type: {
+            type: 'string',
+            const: 'task',
+            title: 'Type'
+        },
+        data: {
+            $ref: '#/components/schemas/TaskData'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'session_id',
+        'evidence',
+        'confidence',
+        'decision',
+        'issues',
+        'depends_on',
+        'result',
+        'position',
+        'type',
+        'data'
+    ],
+    title: 'TaskItem'
 } as const;
 
 export const TaskListSchema = {
@@ -25190,15 +27274,156 @@ export const TaskPageSchema = {
             type: 'integer',
             title: 'Total',
             description: 'How many tasks match, over all pages'
+        },
+        next_change_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Next Change At',
+            description: 'When what is due today and overdue next changes by itself (Program\'s day end, or a task due today passing its time): read the tasks again then'
         }
     },
     type: 'object',
     required: [
         'items',
         'next_cursor',
-        'total'
+        'total',
+        'next_change_at'
     ],
     title: 'TaskPage'
+} as const;
+
+export const TaskPatchDataSchema = {
+    properties: {
+        task_id: {
+            type: 'string',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Task Id',
+            description: 'The existing to-do'
+        },
+        label: {
+            type: 'string',
+            maxLength: 200,
+            title: 'Label',
+            description: 'Its title as it is now'
+        },
+        changes: {
+            additionalProperties: {
+                $ref: '#/components/schemas/FieldChange'
+            },
+            propertyNames: {
+                enum: [
+                    'title',
+                    'due_date',
+                    'due_time',
+                    'location'
+                ]
+            },
+            type: 'object',
+            title: 'Changes',
+            description: 'Changed fields by name'
+        }
+    },
+    type: 'object',
+    required: [
+        'task_id',
+        'label',
+        'changes'
+    ],
+    title: 'TaskPatchData',
+    description: 'A to-do an earlier import made, which this one would change (imported again after its\ndeadline moved): only the fields that differ, each one can be left out.'
+} as const;
+
+export const TaskPatchItemSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        evidence: {
+            additionalProperties: {
+                $ref: '#/components/schemas/Evidence'
+            },
+            type: 'object',
+            title: 'Evidence'
+        },
+        confidence: {
+            additionalProperties: {
+                type: 'string',
+                enum: [
+                    'high',
+                    'medium',
+                    'low'
+                ]
+            },
+            type: 'object',
+            title: 'Confidence'
+        },
+        decision: {
+            type: 'string',
+            enum: [
+                'accept',
+                'reject',
+                'pending'
+            ],
+            title: 'Decision'
+        },
+        issues: {
+            items: {
+                $ref: '#/components/schemas/Issue'
+            },
+            type: 'array',
+            title: 'Issues'
+        },
+        depends_on: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Depends On'
+        },
+        result: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ItemResult'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        position: {
+            type: 'integer',
+            title: 'Position'
+        },
+        type: {
+            type: 'string',
+            const: 'task_patch',
+            title: 'Type'
+        },
+        data: {
+            $ref: '#/components/schemas/TaskPatchData'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'session_id',
+        'evidence',
+        'confidence',
+        'decision',
+        'issues',
+        'depends_on',
+        'result',
+        'position',
+        'type',
+        'data'
+    ],
+    title: 'TaskPatchItem'
 } as const;
 
 export const TaskSkippedSchema = {
@@ -27899,29 +30124,6 @@ export const ImportAssessmentFieldsSchema = {
     type: 'object'
 } as const;
 
-export const FieldChangeSchema = {
-    properties: {
-        old: {
-            default: null,
-            description: 'Current value',
-            title: 'Old'
-        },
-        new: {
-            default: null,
-            description: 'Proposed value',
-            title: 'New'
-        },
-        apply: {
-            default: true,
-            description: 'Whether the change is applied on commit',
-            title: 'Apply',
-            type: 'boolean'
-        }
-    },
-    title: 'FieldChange',
-    type: 'object'
-} as const;
-
 export const ImportAssessmentPatchFieldsSchema = {
     additionalProperties: false,
     properties: {
@@ -28101,10 +30303,8 @@ export const ImportClassChangeFieldsSchema = {
             title: 'Location'
         },
         before: {
-            additionalProperties: true,
-            description: 'The class\'s times and place, shown as the old values',
-            title: 'Before',
-            type: 'object'
+            $ref: '#/components/schemas/ClassBefore',
+            description: 'The old values, as they were read'
         }
     },
     required: [

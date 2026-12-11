@@ -14,6 +14,7 @@ from semestra.core.context import AnyCtx, Ctx, SyncCtx, own_session
 from semestra.core.errors import not_found
 from semestra.modules.imports.models import ImportsItem, ImportsSession
 from semestra.modules.imports.schemas import (
+    IMPORT_ITEM,
     ImportItem,
     ImportSession,
     ImportSessionDetail,
@@ -151,7 +152,7 @@ def session_out(row: ImportsSession) -> ImportSession:
 def item_out(row: ImportsItem, *, agent: bool = False) -> ImportItem:
     # `source_ref` only ties an item to its source for re-imports; an assistant never needs it.
     data = {k: v for k, v in row.data.items() if k != "source_ref"} if agent else row.data
-    return ImportItem.model_validate(
+    return IMPORT_ITEM.validate_python(
         {
             "id": row.id,
             "session_id": row.session_id,

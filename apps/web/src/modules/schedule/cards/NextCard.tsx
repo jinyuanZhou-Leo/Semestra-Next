@@ -11,7 +11,7 @@ import { useProgramTimezone } from '../hooks'
 import { dayLabel, timeParts } from '../labels'
 import { useOpenOccurrence } from '../open'
 import { nextParams, useOccurrences } from '../queries'
-import { todayIn, wallDate } from '../time'
+import { useTodayIn, wallDate } from '../time'
 
 const SOON = 60 * 60_000
 
@@ -23,7 +23,8 @@ export default function NextCard({ scope }: CardProps) {
   const tz = useProgramTimezone(scope.programId)
   const now = useNow()
   const openOccurrence = useOpenOccurrence(scope.programId)
-  const start = tz ? todayIn(tz) : ''
+  const today = useTodayIn(tz)
+  const start = today
   const data = useOccurrences(
     scope.programId,
     nextParams(scope.kind === 'course' ? scope.courseId : '', start),
@@ -78,7 +79,7 @@ export default function NextCard({ scope }: CardProps) {
         }
         detail={
           <>
-            {day === todayIn(tz) ? m.schedule_today() : dayLabel(day)}
+            {day === today ? m.schedule_today() : dayLabel(day)}
             {next.type_code ? (
               <span className="text-muted-foreground"> · {next.type_code}</span>
             ) : null}

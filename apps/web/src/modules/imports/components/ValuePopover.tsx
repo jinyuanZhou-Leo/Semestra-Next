@@ -1,4 +1,5 @@
-import type { ImportItem, Issue } from '@semestra/api-client'
+import type { Issue } from '@semestra/api-client'
+import type { ImportItem } from '../types'
 import { CircleAlert, CircleCheck, ScanSearch } from 'lucide-react'
 import { type ReactElement, type ReactNode, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
