@@ -1,3 +1,4 @@
+import threading
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -106,6 +107,36 @@ POOL_SIZE = 4
 MAX_OVERFLOW = -1
 
 
+class WriteLockHeld(RuntimeError):
+    """A task that holds SQLite's write lock (its session wrote and has not committed) wrote
+    through another connection. That write would wait for the lock its own task holds until
+    `busy_timeout` and fail with "database is locked"; it fails at once instead (M00 §3.4).
+    Write in the transaction that holds the lock, or commit it first."""
+
+
+# Set in a database thread while it works for a task that holds the write lock elsewhere
+# (`refuse_writes`); `refuse_self_wait` reads it before each statement.
+_holding = threading.local()
+_WRITES = ("INSERT", "UPDATE", "DELETE", "REPLACE", "CREATE", "DROP", "ALTER")
+
+
+def refuse_self_wait(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+    """An engine's `before_cursor_execute` listener (`core/db.make_engine`): refuses a write
+    made for a task that holds the write lock through another session (`WriteLockHeld`)."""
+    if getattr(_holding, "task", False) and statement.lstrip()[:7].upper().startswith(_WRITES):
+        raise WriteLockHeld(
+            "this task holds the write lock through another session: write in that "
+            f"transaction or commit it first ({statement.strip()[:80]})"
+        )
+
+
+def refuse_writes(on: bool) -> None:
+    """In a database thread: whether the task it works for holds the write lock through
+    another session, so that a write here is refused (`refuse_self_wait`). Set around each
+    call by `core/context` from `DbThreads`."""
+    _holding.task = on
+
+
 def make_engine(settings: Settings | None = None) -> Engine:
     """The synchronous engine (M00 §3.4). pysqlite keeps its default transaction handling: a
     transaction begins before the first write, so code that only reads holds no snapshot and
@@ -125,6 +156,7 @@ def make_engine(settings: Settings | None = None) -> Engine:
         connect_args={"check_same_thread": False},
     )
     event.listen(engine, "connect", _set_sqlite_pragmas)
+    event.listen(engine, "before_cursor_execute", refuse_self_wait)
     return engine
 
 
