@@ -261,8 +261,11 @@ def from_syllabus(
     """Adds the items of one syllabus to `builder`; returns how many were added."""
     before = len(builder.items)
     course, code = _syllabus_course(ext.course, source)
-    year_long = academics_rules.year_long(code, duration=ext.course.duration.value)
-    course.data["planned_terms"] = 2 if year_long else 1
+    if ext.course.duration.value is not None:
+        # Only a syllabus that says how long the course runs proposes it; otherwise a new
+        # course's length follows its code (`CourseData`), and an existing course keeps its own.
+        year_long = academics_rules.year_long(code, duration=ext.course.duration.value)
+        course.put("planned_terms", ext.course.duration, 2 if year_long else 1)
     if not (course.data.get("title") or code) and ctx.target_kind != "course":
         return 0  # nothing identifies a course: the document is not a syllabus
     ref = builder.course(
@@ -489,13 +492,15 @@ def read_dated(
 
 
 def add_dated_task(builder: Builder, ctx: BuildContext, item: DatedItem) -> None:
-    """A dated item as a to-do, due when it happens. One that is an assessment of its course
-    already comes unchecked: that assessment has its own to-do."""
+    """A dated item as a to-do, due when it happens, with its place (an exam's room). One that is
+    an assessment of its course already comes unchecked: that assessment has its own to-do."""
     fields = item.fields
     if item.day is not None:
         fields.put("due_date", item.said, item.day)
         if item.read.start_time.value is not None:
             fields.put("due_time", item.read.start_time)
+    if place := _text(item.read.location):
+        fields.put("location", item.read.location, place[:200])
     # A task calls it due_text; its source moves with it.
     if "date_text" in fields.data:
         fields.data["due_text"] = fields.data.pop("date_text")

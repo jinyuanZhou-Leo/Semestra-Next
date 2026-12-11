@@ -1,4 +1,4 @@
-import type { ImportItem } from '@semestra/api-client'
+import type { FieldChange } from '@semestra/api-client'
 import { Clock2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { toastError } from '@/lib/errors'
@@ -16,11 +16,11 @@ import { TIME_INPUT } from '@/lib/time-input'
 import { SettingRow, SettingsGroup } from '@/app/settings/rows'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
-import { FIELDS, type FieldSpec, PATCH_LABELS } from '../fields'
+import { type FieldSpec, patchLabel, typeFields } from '../fields'
 import { maxLengthOf } from '../limits'
-import { changeValue, unsureFields } from '../labels'
+import { changeValue, draftValues, unsureFields } from '../labels'
 import { trackEdit, useItemUpdate } from '../queries'
-import type { FieldChange, PatchData } from '../types'
+import type { ImportItem } from '../types'
 import { EvidenceButton, LOOKS_RIGHT, UnsureIcon, useConfirmUnsure } from './Evidence'
 
 type Values = Record<string, unknown>
@@ -70,7 +70,7 @@ function DestinationField({ item, editable }: { item: ImportItem; editable: bool
 export function useFieldSave(item: ImportItem) {
   const save = useItemUpdate()
   return (key: string, value: unknown, undo: () => void) => {
-    if (same(value, item.data[key])) return
+    if (same(value, draftValues(item)[key])) return
     trackEdit(
       save
         .mutateAsync({
@@ -96,13 +96,13 @@ export function FieldsForm({
   editable: boolean
   destination?: boolean
 }) {
-  const specs = (FIELDS[item.type as keyof typeof FIELDS] ?? []).filter((spec) =>
-    keys.includes(spec.key),
-  )
-  const [values, setValues] = useState<Values>(() => pick(item.data, specs))
+  const specs = typeFields(item.type).filter((spec) => keys.includes(spec.key))
+  const [values, setValues] = useState<Values>(() => pick(draftValues(item), specs))
   const save = useFieldSave(item)
   const commit = (key: string, value: unknown) =>
-    save(key, value, () => setValues((current) => ({ ...current, [key]: item.data[key] ?? null })))
+    save(key, value, () =>
+      setValues((current) => ({ ...current, [key]: draftValues(item)[key] ?? null })),
+    )
 
   return (
     <SettingsGroup>
@@ -264,7 +264,7 @@ function FieldInput({
 export function PatchEditor({ item, editable }: { item: ImportItem; editable: boolean }) {
   const save = useItemUpdate({ onError: toastError })
   const confirm = useConfirmUnsure(item)
-  const { changes } = item.data as PatchData
+  const changes = 'changes' in item.data ? item.data.changes : {}
   const toggle = (field: string, change: FieldChange, apply: boolean) =>
     trackEdit(
       save
@@ -277,7 +277,7 @@ export function PatchEditor({ item, editable }: { item: ImportItem; editable: bo
   return (
     <ul className="divide-y rounded-2xl border">
       {Object.entries(changes).map(([field, change]) => {
-        const label = PATCH_LABELS[field]?.() ?? field
+        const label = patchLabel(field)
         return (
           <li
             key={field}
@@ -324,7 +324,7 @@ function isUnsure(item: ImportItem, field: string): boolean {
   return unsureFields(item, [field]).length > 0
 }
 
-function pick(data: Values, specs: readonly FieldSpec[]): Values {
+function pick(data: Readonly<Values>, specs: readonly FieldSpec[]): Values {
   return Object.fromEntries(specs.map((spec) => [spec.key, data[spec.key] ?? null]))
 }
 

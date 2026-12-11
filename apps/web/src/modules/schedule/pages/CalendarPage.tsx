@@ -71,7 +71,7 @@ import {
   useTermSections,
 } from '../queries'
 import { dayDate, isoDay, isoWeekday, plusDays } from '@/lib/day'
-import { hhmm, toWall, todayIn, wall } from '../time'
+import { hhmm, toWall, useTodayIn, wall } from '../time'
 
 // One empty list for every "not loaded yet", so the calendar's inputs keep their identity.
 const NONE: never[] = []
@@ -138,7 +138,7 @@ function TermCalendar({
     scope: term.id,
   })
   const hidden = hiddenNow(filters, courses, types)
-  const today = todayIn(timezone)
+  const today = useTodayIn(timezone)
   const view: CalendarView = nav?.view ?? settings.default_view
   const anchor = calendarAnchor(nav, term, today)
   // The day the calendar reports showing; until it has drawn, the one it opens on.

@@ -4,7 +4,7 @@ belongs to. No database access."""
 import calendar
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from difflib import SequenceMatcher
 from typing import Literal
 
@@ -39,6 +39,18 @@ def is_overdue(
     if due_date != now_local.date():
         return due_date < now_local.date()
     return due_time is not None and due_time < now_local.time().replace(tzinfo=None)
+
+
+def next_overdue_change(now_local: datetime, earliest: time | None) -> datetime:
+    """The instant (UTC) the overdue answer next changes by itself: a second after the earliest
+    time still to come today (`earliest`: the due time of an unfinished task due today, not yet
+    overdue), else when the day ends."""
+    zone = now_local.tzinfo
+    if earliest is not None:
+        moment = datetime.combine(now_local.date(), earliest, tzinfo=zone) + timedelta(seconds=1)
+    else:
+        moment = datetime.combine(now_local.date() + timedelta(days=1), time(0), tzinfo=zone)
+    return moment.astimezone(UTC)
 
 
 def position_between(before: float | None, after: float | None) -> float:

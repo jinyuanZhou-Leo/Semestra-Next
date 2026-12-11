@@ -1,4 +1,4 @@
-import type { ImportItem } from '@semestra/api-client'
+import type { ImportItem } from '../types'
 import { ArrowDown } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'

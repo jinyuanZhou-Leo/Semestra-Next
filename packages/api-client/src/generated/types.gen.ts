@@ -1002,6 +1002,98 @@ export type AssessmentCreateManyResult = {
 };
 
 /**
+ * AssessmentData
+ */
+export type AssessmentData = {
+    /**
+     * Course Ref
+     *
+     * `item:<key>` for a course item of this import, or `course:<id>` for an existing course
+     */
+    course_ref: string;
+    /**
+     * Title
+     *
+     * Assessment name
+     */
+    title: string;
+    /**
+     * Category Ref
+     *
+     * `item:<key>` for a category item, or `key:<key>`
+     */
+    category_ref?: string | null;
+    /**
+     * Weight
+     *
+     * Weight in percent of the course grade; empty when unknown
+     */
+    weight?: number | null;
+    /**
+     * Due Date
+     *
+     * Local due date
+     */
+    due_date?: string | null;
+    /**
+     * Due Time
+     *
+     * Local due time
+     */
+    due_time?: string | null;
+    /**
+     * Due Text
+     *
+     * The due date as the source wrote it, when it is unresolved
+     */
+    due_text?: string | null;
+    /**
+     * Note
+     *
+     * Note
+     */
+    note?: string | null;
+    /**
+     * Source Ref
+     *
+     * Where the item came from (a UID, URL or page); repeats with the same value are merged
+     */
+    source_ref?: string | null;
+    /**
+     * Points Earned
+     *
+     * Points earned, when the source already has a grade
+     */
+    points_earned?: number | null;
+    /**
+     * Points Possible
+     *
+     * Points possible, with points_earned
+     */
+    points_possible?: number | null;
+    /**
+     * Dropped
+     *
+     * Not counted in the grade (the source excused it)
+     */
+    dropped?: boolean;
+    /**
+     * Existing Assessment Id
+     *
+     * An assessment of the course made by hand that this item is bound to instead of being created (an item with a source_ref whose title matches it). Only its source is set; differing values come later as reviewed updates
+     */
+    existing_assessment_id?: string | null;
+    /**
+     * Held
+     *
+     * Set by the app while the user switches the item's kind; leave it out
+     */
+    held?: {
+        [key: string]: unknown;
+    } | null;
+};
+
+/**
  * AssessmentDeleteManyInputBody
  */
 export type AssessmentDeleteManyInputBody = {
@@ -1094,6 +1186,54 @@ export type AssessmentFields = {
 };
 
 /**
+ * AssessmentItem
+ */
+export type AssessmentItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Evidence
+     */
+    evidence: {
+        [key: string]: Evidence;
+    };
+    /**
+     * Confidence
+     */
+    confidence: {
+        [key: string]: 'high' | 'medium' | 'low';
+    };
+    /**
+     * Decision
+     */
+    decision: 'accept' | 'reject' | 'pending';
+    /**
+     * Issues
+     */
+    issues: Array<Issue>;
+    /**
+     * Depends On
+     */
+    depends_on: Array<string>;
+    result: ItemResult | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Type
+     */
+    type: 'assessment';
+    data: AssessmentData;
+};
+
+/**
  * AssessmentPage
  */
 export type AssessmentPage = {
@@ -1105,6 +1245,82 @@ export type AssessmentPage = {
      * Next Cursor
      */
     next_cursor: string | null;
+};
+
+/**
+ * AssessmentPatchData
+ *
+ * A new deadline for an assessment of the course, read from an announcement (M09 §4.3).
+ */
+export type AssessmentPatchData = {
+    /**
+     * Assessment Id
+     *
+     * The existing assessment
+     */
+    assessment_id: string;
+    /**
+     * Label
+     *
+     * Its name as it is now
+     */
+    label: string;
+    /**
+     * Changes
+     *
+     * Changed fields by name
+     */
+    changes: {
+        [key: string]: FieldChange;
+    };
+};
+
+/**
+ * AssessmentPatchItem
+ */
+export type AssessmentPatchItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Evidence
+     */
+    evidence: {
+        [key: string]: Evidence;
+    };
+    /**
+     * Confidence
+     */
+    confidence: {
+        [key: string]: 'high' | 'medium' | 'low';
+    };
+    /**
+     * Decision
+     */
+    decision: 'accept' | 'reject' | 'pending';
+    /**
+     * Issues
+     */
+    issues: Array<Issue>;
+    /**
+     * Depends On
+     */
+    depends_on: Array<string>;
+    result: ItemResult | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Type
+     */
+    type: 'assessment_patch';
+    data: AssessmentPatchData;
 };
 
 /**
@@ -2595,6 +2811,84 @@ export type CategoryCreateInputBody = {
 };
 
 /**
+ * CategoryData
+ */
+export type CategoryData = {
+    /**
+     * Course Ref
+     *
+     * `item:<key>` for a course item of this import, or `course:<id>` for an existing course
+     */
+    course_ref: string;
+    /**
+     * Name
+     *
+     * Category name, e.g. Quizzes
+     */
+    name: string;
+    /**
+     * Key
+     *
+     * Short key assessments refer to as `key:<key>`
+     */
+    key?: string | null;
+    /**
+     * Weight Total
+     *
+     * Weight of the whole category in percent, per the syllabus
+     */
+    weight_total?: number | null;
+};
+
+/**
+ * CategoryItem
+ */
+export type CategoryItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Evidence
+     */
+    evidence: {
+        [key: string]: Evidence;
+    };
+    /**
+     * Confidence
+     */
+    confidence: {
+        [key: string]: 'high' | 'medium' | 'low';
+    };
+    /**
+     * Decision
+     */
+    decision: 'accept' | 'reject' | 'pending';
+    /**
+     * Issues
+     */
+    issues: Array<Issue>;
+    /**
+     * Depends On
+     */
+    depends_on: Array<string>;
+    result: ItemResult | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Type
+     */
+    type: 'category';
+    data: CategoryData;
+};
+
+/**
  * CategoryList
  */
 export type CategoryList = {
@@ -2807,6 +3101,184 @@ export type Citation = {
      * The quoted words, plain text
      */
     snippet: string;
+};
+
+/**
+ * ClassBefore
+ *
+ * A class change's old values: the class's times and place, and what the day already said
+ * when it was read.
+ */
+export type ClassBefore = {
+    /**
+     * Start Time
+     *
+     * The class's start time
+     */
+    start_time?: string | null;
+    /**
+     * End Time
+     *
+     * The class's end time
+     */
+    end_time?: string | null;
+    /**
+     * Location
+     *
+     * The class's room or place
+     */
+    location?: string | null;
+    /**
+     * That day's change when read (null: held as usual)
+     */
+    day?: ClassDay | null;
+};
+
+/**
+ * ClassChangeData
+ *
+ * One class of a weekly class time cancelled or moved, read from an announcement
+ * (M09 §4.3); written as a change of that day (M04).
+ */
+export type ClassChangeData = {
+    /**
+     * Meeting Id
+     *
+     * The weekly class time
+     */
+    meeting_id: string;
+    /**
+     * Label
+     *
+     * The class, as the review shows it ('LEC0101 · Thu')
+     */
+    label: string;
+    /**
+     * Original Date
+     *
+     * The class day that changes
+     */
+    original_date: string;
+    /**
+     * Cancelled
+     *
+     * No class that day
+     */
+    cancelled?: boolean;
+    /**
+     * New Date
+     *
+     * Moved to this day
+     */
+    new_date?: string | null;
+    /**
+     * Start Time
+     *
+     * New start time
+     */
+    start_time?: string | null;
+    /**
+     * End Time
+     *
+     * New end time
+     */
+    end_time?: string | null;
+    /**
+     * Location
+     *
+     * New room or place
+     */
+    location?: string | null;
+    /**
+     * The old values, as they were read
+     */
+    before?: ClassBefore;
+};
+
+/**
+ * ClassChangeItem
+ */
+export type ClassChangeItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Evidence
+     */
+    evidence: {
+        [key: string]: Evidence;
+    };
+    /**
+     * Confidence
+     */
+    confidence: {
+        [key: string]: 'high' | 'medium' | 'low';
+    };
+    /**
+     * Decision
+     */
+    decision: 'accept' | 'reject' | 'pending';
+    /**
+     * Issues
+     */
+    issues: Array<Issue>;
+    /**
+     * Depends On
+     */
+    depends_on: Array<string>;
+    result: ItemResult | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Type
+     */
+    type: 'class_change';
+    data: ClassChangeData;
+};
+
+/**
+ * ClassDay
+ *
+ * What one day of a weekly class already says (M04): cancelled, or moved where.
+ */
+export type ClassDay = {
+    /**
+     * Kind
+     *
+     * Cancelled, or moved
+     */
+    kind: 'cancelled' | 'moved';
+    /**
+     * New Date
+     *
+     * Moved to this day
+     */
+    new_date?: string | null;
+    /**
+     * New Start Time
+     *
+     * Its start then
+     */
+    new_start_time?: string | null;
+    /**
+     * New End Time
+     *
+     * Its end then
+     */
+    new_end_time?: string | null;
+    /**
+     * New Location
+     *
+     * Its room or place then
+     */
+    new_location?: string | null;
 };
 
 /**
@@ -3621,6 +4093,72 @@ export type CourseCreateManyInputBody = {
 };
 
 /**
+ * CourseData
+ */
+export type CourseData = {
+    /**
+     * Code
+     *
+     * Course code as the school writes it, e.g. CSC108H1
+     */
+    code?: string | null;
+    /**
+     * Title
+     *
+     * Course name
+     */
+    title: string;
+    /**
+     * Alias
+     *
+     * Short name the user calls it
+     */
+    alias?: string | null;
+    /**
+     * Credits
+     *
+     * Credits or units
+     */
+    credits?: number | null;
+    /**
+     * Instructors
+     *
+     * Instructors
+     */
+    instructors?: Array<Instructor>;
+    /**
+     * Description
+     *
+     * Course description
+     */
+    description?: string | null;
+    /**
+     * Website Url
+     *
+     * Course website
+     */
+    website_url?: string | null;
+    /**
+     * Planned Terms
+     *
+     * How many terms the course runs (2 for a full-year course). Left out: 2 for a full-year course code such as MAT137Y1, else 1; never fewer than its term_ids
+     */
+    planned_terms?: number | null;
+    /**
+     * Term Ids
+     *
+     * Existing terms to link it to; empty means the import's term
+     */
+    term_ids?: Array<string>;
+    /**
+     * Existing Course Id
+     *
+     * An existing course with the same code, if any
+     */
+    existing_course_id?: string | null;
+};
+
+/**
  * CourseFields
  *
  * Fields shared by course creation inputs.
@@ -3807,6 +4345,54 @@ export type CourseGrades = {
 };
 
 /**
+ * CourseItem
+ */
+export type CourseItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Evidence
+     */
+    evidence: {
+        [key: string]: Evidence;
+    };
+    /**
+     * Confidence
+     */
+    confidence: {
+        [key: string]: 'high' | 'medium' | 'low';
+    };
+    /**
+     * Decision
+     */
+    decision: 'accept' | 'reject' | 'pending';
+    /**
+     * Issues
+     */
+    issues: Array<Issue>;
+    /**
+     * Depends On
+     */
+    depends_on: Array<string>;
+    result: ItemResult | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Type
+     */
+    type: 'course';
+    data: CourseData;
+};
+
+/**
  * CourseLink
  */
 export type CourseLink = {
@@ -3969,6 +4555,74 @@ export type CoursePage = {
      * Next Cursor
      */
     next_cursor: string | null;
+};
+
+/**
+ * CoursePatchData
+ */
+export type CoursePatchData = {
+    /**
+     * Course Id
+     *
+     * The existing course
+     */
+    course_id: string;
+    /**
+     * Changes
+     *
+     * Changed fields by name
+     */
+    changes: {
+        [key: string]: FieldChange;
+    };
+};
+
+/**
+ * CoursePatchItem
+ */
+export type CoursePatchItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Evidence
+     */
+    evidence: {
+        [key: string]: Evidence;
+    };
+    /**
+     * Confidence
+     */
+    confidence: {
+        [key: string]: 'high' | 'medium' | 'low';
+    };
+    /**
+     * Decision
+     */
+    decision: 'accept' | 'reject' | 'pending';
+    /**
+     * Issues
+     */
+    issues: Array<Issue>;
+    /**
+     * Depends On
+     */
+    depends_on: Array<string>;
+    result: ItemResult | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Type
+     */
+    type: 'course_patch';
+    data: CoursePatchData;
 };
 
 /**
@@ -4857,6 +5511,90 @@ export type EventCreateManyResult = {
 };
 
 /**
+ * EventData
+ */
+export type EventData = {
+    /**
+     * Course Ref
+     *
+     * `item:<key>` for a course item of this import, or `course:<id>` for an existing course
+     */
+    course_ref?: string | null;
+    /**
+     * Term Ref
+     *
+     * `term:<id>`; leave it out for the import's term
+     */
+    term_ref?: string | null;
+    /**
+     * Title
+     *
+     * Event name
+     */
+    title: string;
+    /**
+     * Date
+     *
+     * Local date
+     */
+    date?: string | null;
+    /**
+     * Start Time
+     *
+     * Local start time
+     */
+    start_time?: string | null;
+    /**
+     * End Time
+     *
+     * Local end time
+     */
+    end_time?: string | null;
+    /**
+     * End Date
+     *
+     * Last day, for events over several days
+     */
+    end_date?: string | null;
+    /**
+     * All Day
+     *
+     * Whether it has no times
+     */
+    all_day?: boolean;
+    /**
+     * Type Code
+     *
+     * Event type code of the Program, e.g. EXAM
+     */
+    type_code?: string | null;
+    /**
+     * Kind
+     *
+     * What the event is
+     */
+    kind?: 'exam' | 'deadline' | 'no_class' | 'other';
+    /**
+     * Date Text
+     *
+     * The date as the source wrote it, when it could not be resolved
+     */
+    date_text?: string | null;
+    /**
+     * Location
+     *
+     * Room or place
+     */
+    location?: string | null;
+    /**
+     * Source Ref
+     *
+     * Where the item came from (a UID, URL or page); repeats with the same value are merged
+     */
+    source_ref?: string | null;
+};
+
+/**
  * EventFields
  *
  * A timed event has `start_at` and `end_at`; an all-day one (`all_day`) has `start_date`
@@ -4941,6 +5679,131 @@ export type EventFields = {
      * Id in the import source
      */
     source_ref?: string | null;
+};
+
+/**
+ * EventItem
+ */
+export type EventItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Evidence
+     */
+    evidence: {
+        [key: string]: Evidence;
+    };
+    /**
+     * Confidence
+     */
+    confidence: {
+        [key: string]: 'high' | 'medium' | 'low';
+    };
+    /**
+     * Decision
+     */
+    decision: 'accept' | 'reject' | 'pending';
+    /**
+     * Issues
+     */
+    issues: Array<Issue>;
+    /**
+     * Depends On
+     */
+    depends_on: Array<string>;
+    result: ItemResult | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Type
+     */
+    type: 'event';
+    data: EventData;
+};
+
+/**
+ * EventPatchData
+ *
+ * An event an earlier import made, which this one would change; dates and times are the
+ * Program's local ones.
+ */
+export type EventPatchData = {
+    /**
+     * Event Id
+     *
+     * The existing event
+     */
+    event_id: string;
+    /**
+     * Label
+     *
+     * Its title as it is now
+     */
+    label: string;
+    /**
+     * Changes
+     *
+     * Changed fields by name
+     */
+    changes: {
+        [key: string]: FieldChange;
+    };
+};
+
+/**
+ * EventPatchItem
+ */
+export type EventPatchItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Evidence
+     */
+    evidence: {
+        [key: string]: Evidence;
+    };
+    /**
+     * Confidence
+     */
+    confidence: {
+        [key: string]: 'high' | 'medium' | 'low';
+    };
+    /**
+     * Decision
+     */
+    decision: 'accept' | 'reject' | 'pending';
+    /**
+     * Issues
+     */
+    issues: Array<Issue>;
+    /**
+     * Depends On
+     */
+    depends_on: Array<string>;
+    result: ItemResult | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Type
+     */
+    type: 'event_patch';
+    data: EventPatchData;
 };
 
 /**
@@ -5449,6 +6312,30 @@ export type FeedUpdateInputBody = {
      * What the feed contains
      */
     sources: Array<'schedule' | 'tasks' | 'lms'>;
+};
+
+/**
+ * FieldChange
+ */
+export type FieldChange = {
+    /**
+     * Old
+     *
+     * Current value
+     */
+    old?: unknown;
+    /**
+     * New
+     *
+     * Proposed value
+     */
+    new?: unknown;
+    /**
+     * Apply
+     *
+     * Whether the change is applied on commit
+     */
+    apply?: boolean;
 };
 
 /**
@@ -6432,61 +7319,6 @@ export type IgnoredScore = {
 };
 
 /**
- * ImportItem
- */
-export type ImportItem = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Session Id
-     */
-    session_id: string;
-    /**
-     * Type
-     */
-    type: 'course' | 'meeting' | 'event' | 'category' | 'assessment' | 'task' | 'course_patch' | 'task_patch' | 'event_patch' | 'assessment_patch' | 'class_change';
-    /**
-     * Data
-     *
-     * The type's draft fields (see the M08 spec §2)
-     */
-    data: {
-        [key: string]: unknown;
-    };
-    /**
-     * Evidence
-     */
-    evidence: {
-        [key: string]: Evidence;
-    };
-    /**
-     * Confidence
-     */
-    confidence: {
-        [key: string]: 'high' | 'medium' | 'low';
-    };
-    /**
-     * Decision
-     */
-    decision: 'accept' | 'reject' | 'pending';
-    /**
-     * Issues
-     */
-    issues: Array<Issue>;
-    /**
-     * Depends On
-     */
-    depends_on: Array<string>;
-    result: ItemResult | null;
-    /**
-     * Position
-     */
-    position: number;
-};
-
-/**
  * ImportOut
  */
 export type ImportOut = {
@@ -6711,7 +7543,7 @@ export type ImportSessionDetail = {
     /**
      * Items
      */
-    items: Array<ImportItem>;
+    items: Array<CourseItem | CoursePatchItem | MeetingItem | EventItem | CategoryItem | AssessmentItem | TaskItem | TaskPatchItem | EventPatchItem | AssessmentPatchItem | ClassChangeItem>;
     /**
      * Next Cursor
      *
@@ -8100,6 +8932,114 @@ export type MeetingCreateInputBody = {
 };
 
 /**
+ * MeetingData
+ */
+export type MeetingData = {
+    /**
+     * Course Ref
+     *
+     * `item:<key>` for a course item of this import, or `course:<id>` for an existing course
+     */
+    course_ref: string;
+    /**
+     * Term Ref
+     *
+     * `term:<id>`; leave it out for the import's term
+     */
+    term_ref?: string | null;
+    /**
+     * Section Code
+     *
+     * Section, e.g. LEC0101
+     */
+    section_code?: string;
+    /**
+     * Type Code
+     *
+     * Class type code, e.g. LEC, TUT, PRA, OH
+     */
+    type_code?: string;
+    /**
+     * Weekday
+     *
+     * 1 = Monday ... 7 = Sunday
+     */
+    weekday: number;
+    /**
+     * Start Time
+     *
+     * Local start time
+     */
+    start_time: string;
+    /**
+     * End Time
+     *
+     * Local end time
+     */
+    end_time: string;
+    /**
+     * Recurrence
+     *
+     * Repeat
+     */
+    recurrence?: 'weekly' | 'biweekly';
+    /**
+     * Start Week
+     *
+     * First term week; or give first_date
+     */
+    start_week?: number | null;
+    /**
+     * End Week
+     *
+     * Last term week; or give last_date
+     */
+    end_week?: number | null;
+    /**
+     * First Date
+     *
+     * Date of the first class
+     */
+    first_date?: string | null;
+    /**
+     * Last Date
+     *
+     * Date of the last class
+     */
+    last_date?: string | null;
+    /**
+     * Weeks Text
+     *
+     * The weeks as the source wrote them, when they are irregular
+     */
+    weeks_text?: string | null;
+    /**
+     * Location
+     *
+     * Room or place
+     */
+    location?: string | null;
+    /**
+     * Instructor
+     *
+     * Who teaches this section
+     */
+    instructor?: string | null;
+    /**
+     * Source Ref
+     *
+     * Where the item came from (a UID, URL or page); repeats with the same value are merged
+     */
+    source_ref?: string | null;
+    /**
+     * Exceptions
+     *
+     * Dates the class is cancelled; the term's break weeks are skipped anyway
+     */
+    exceptions?: Array<string>;
+};
+
+/**
  * MeetingException
  */
 export type MeetingException = {
@@ -8145,6 +9085,54 @@ export type MeetingException = {
      * Written by an import (a repeated import may remove it)
      */
     imported: boolean;
+};
+
+/**
+ * MeetingItem
+ */
+export type MeetingItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Evidence
+     */
+    evidence: {
+        [key: string]: Evidence;
+    };
+    /**
+     * Confidence
+     */
+    confidence: {
+        [key: string]: 'high' | 'medium' | 'low';
+    };
+    /**
+     * Decision
+     */
+    decision: 'accept' | 'reject' | 'pending';
+    /**
+     * Issues
+     */
+    issues: Array<Issue>;
+    /**
+     * Depends On
+     */
+    depends_on: Array<string>;
+    result: ItemResult | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Type
+     */
+    type: 'meeting';
+    data: MeetingData;
 };
 
 /**
@@ -13898,6 +14886,12 @@ export type TaskCounts = {
     courses: {
         [key: string]: number;
     };
+    /**
+     * Next Change At
+     *
+     * When the counts next change by themselves (see `TaskPage.next_change_at`)
+     */
+    next_change_at: string;
 };
 
 /**
@@ -14003,6 +14997,74 @@ export type TaskCreateManyResult = {
 };
 
 /**
+ * TaskData
+ */
+export type TaskData = {
+    /**
+     * Course Ref
+     *
+     * `item:<key>` for a course item of this import, or `course:<id>` for an existing course
+     */
+    course_ref?: string | null;
+    /**
+     * Title
+     *
+     * Task title
+     */
+    title: string;
+    /**
+     * Due Date
+     *
+     * Local due date
+     */
+    due_date?: string | null;
+    /**
+     * Due Time
+     *
+     * Local due time
+     */
+    due_time?: string | null;
+    /**
+     * Due Text
+     *
+     * The due date as the source wrote it, when it is unresolved
+     */
+    due_text?: string | null;
+    /**
+     * Priority
+     *
+     * Priority
+     */
+    priority?: 'none' | 'low' | 'medium' | 'high';
+    /**
+     * Notes
+     *
+     * Notes
+     */
+    notes?: string | null;
+    /**
+     * Location
+     *
+     * Where it happens (an exam's room): the to-do's place, and the place of the event it moves when it is one
+     */
+    location?: string | null;
+    /**
+     * Source Ref
+     *
+     * Where the item came from (a UID, URL or page); repeats with the same value are merged
+     */
+    source_ref?: string | null;
+    /**
+     * Held
+     *
+     * Set by the app while the user switches the item's kind; leave it out
+     */
+    held?: {
+        [key: string]: unknown;
+    } | null;
+};
+
+/**
  * TaskDeleted
  */
 export type TaskDeleted = {
@@ -14086,6 +15148,54 @@ export type TaskFields = {
      * Id of the source item; makes batch imports idempotent
      */
     source_ref?: string | null;
+};
+
+/**
+ * TaskItem
+ */
+export type TaskItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Evidence
+     */
+    evidence: {
+        [key: string]: Evidence;
+    };
+    /**
+     * Confidence
+     */
+    confidence: {
+        [key: string]: 'high' | 'medium' | 'low';
+    };
+    /**
+     * Decision
+     */
+    decision: 'accept' | 'reject' | 'pending';
+    /**
+     * Issues
+     */
+    issues: Array<Issue>;
+    /**
+     * Depends On
+     */
+    depends_on: Array<string>;
+    result: ItemResult | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Type
+     */
+    type: 'task';
+    data: TaskData;
 };
 
 /**
@@ -14258,6 +15368,89 @@ export type TaskPage = {
      * How many tasks match, over all pages
      */
     total: number;
+    /**
+     * Next Change At
+     *
+     * When what is due today and overdue next changes by itself (Program's day end, or a task due today passing its time): read the tasks again then
+     */
+    next_change_at: string;
+};
+
+/**
+ * TaskPatchData
+ *
+ * A to-do an earlier import made, which this one would change (imported again after its
+ * deadline moved): only the fields that differ, each one can be left out.
+ */
+export type TaskPatchData = {
+    /**
+     * Task Id
+     *
+     * The existing to-do
+     */
+    task_id: string;
+    /**
+     * Label
+     *
+     * Its title as it is now
+     */
+    label: string;
+    /**
+     * Changes
+     *
+     * Changed fields by name
+     */
+    changes: {
+        [key: string]: FieldChange;
+    };
+};
+
+/**
+ * TaskPatchItem
+ */
+export type TaskPatchItem = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Evidence
+     */
+    evidence: {
+        [key: string]: Evidence;
+    };
+    /**
+     * Confidence
+     */
+    confidence: {
+        [key: string]: 'high' | 'medium' | 'low';
+    };
+    /**
+     * Decision
+     */
+    decision: 'accept' | 'reject' | 'pending';
+    /**
+     * Issues
+     */
+    issues: Array<Issue>;
+    /**
+     * Depends On
+     */
+    depends_on: Array<string>;
+    result: ItemResult | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Type
+     */
+    type: 'task_patch';
+    data: TaskPatchData;
 };
 
 /**
@@ -15843,30 +17036,6 @@ export type ImportAssessmentFields = {
 };
 
 /**
- * FieldChange
- */
-export type FieldChange = {
-    /**
-     * Old
-     *
-     * Current value
-     */
-    old?: unknown;
-    /**
-     * New
-     *
-     * Proposed value
-     */
-    new?: unknown;
-    /**
-     * Apply
-     *
-     * Whether the change is applied on commit
-     */
-    apply?: boolean;
-};
-
-/**
  * ImportAssessmentPatchFields
  */
 export type ImportAssessmentPatchFields = {
@@ -15975,13 +17144,9 @@ export type ImportClassChangeFields = {
      */
     location?: string | null;
     /**
-     * Before
-     *
-     * The class's times and place, shown as the old values
+     * The old values, as they were read
      */
-    before?: {
-        [key: string]: unknown;
-    };
+    before?: ClassBefore;
 };
 
 /**
