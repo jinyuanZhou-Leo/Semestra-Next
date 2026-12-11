@@ -459,7 +459,8 @@ function Place({
 
 /**
  * Where the assignment is in Semestra: its gradebook row and its to-do, each a way there; one
- * not imported yet offers the import (through the review, as everywhere).
+ * not imported yet offers the import, a to-do only the gradebook (through the review, as
+ * everywhere).
  */
 export function InSemestra({
   detail,
@@ -467,14 +468,17 @@ export function InSemestra({
   onOpenGrades,
   onOpenTasks,
   onImport,
+  onAddToGradebook,
 }: {
   detail: AssignmentDetail
   /** Its places are still being read. */
   pending: boolean
   onOpenGrades: (assessmentId: string) => void
   onOpenTasks: () => void
-  /** Leaves out the import (a course no longer linked has nothing to import from). */
+  /** Left out when it can't be imported (`import_action`). */
   onImport?: () => void
+  /** Left out unless it is a to-do only (`import_action`). */
+  onAddToGradebook?: () => void
 }) {
   const { assessment, task } = detail
   if (!pending && !assessment && !task && !onImport) return null
@@ -500,6 +504,17 @@ export function InSemestra({
               detail={task.completed ? m.lms_assignment_todo_done() : m.lms_assignment_todo_open()}
               onOpen={onOpenTasks}
             />
+          ) : null}
+          {onAddToGradebook ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-1.5 w-full"
+              onClick={onAddToGradebook}
+            >
+              <GraduationCap aria-hidden />
+              {m.lms_assignment_add_to_gradebook()}
+            </Button>
           ) : null}
         </div>
       ) : (

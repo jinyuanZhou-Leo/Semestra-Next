@@ -2461,6 +2461,22 @@ export const AssignmentDetailSchema = {
             ],
             description: 'Its to-do'
         },
+        import_action: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'import',
+                        'add_to_gradebook'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Import Action',
+            description: 'What it can still become (`rules.import_action`): `import` (not imported yet), `add_to_gradebook` (a to-do only, lms.assignment.add_to_gradebook), null (in the gradebook, or nothing to import from); null too for a practice quiz and one kept for an object'
+        },
         targets: {
             items: {
                 $ref: '#/components/schemas/LinkTarget'
@@ -2524,6 +2540,7 @@ export const AssignmentDetailSchema = {
         'as_of',
         'assessment',
         'task',
+        'import_action',
         'due_state',
         'state'
     ],
@@ -3052,6 +3069,22 @@ export const AssignmentOutSchema = {
             ],
             description: 'What it was imported as (an assessment, which has its to-do, or a to-do); null while not imported'
         },
+        import_action: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'import',
+                        'add_to_gradebook'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Import Action',
+            description: 'What it can still become (`rules.import_action`): `import` (not imported yet), `add_to_gradebook` (a to-do only, lms.assignment.add_to_gradebook), null (in the gradebook, or nothing to import from)'
+        },
         state: {
             anyOf: [
                 {
@@ -3114,6 +3147,7 @@ export const AssignmentOutSchema = {
         'external_id',
         'name',
         'imported_as',
+        'import_action',
         'state',
         'due_state',
         'online',
@@ -29618,6 +29652,22 @@ export const AssignmentDetailWritableSchema = {
             ],
             description: 'Its to-do'
         },
+        import_action: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'import',
+                        'add_to_gradebook'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Import Action',
+            description: 'What it can still become (`rules.import_action`): `import` (not imported yet), `add_to_gradebook` (a to-do only, lms.assignment.add_to_gradebook), null (in the gradebook, or nothing to import from); null too for a practice quiz and one kept for an object'
+        },
         targets: {
             items: {
                 $ref: '#/components/schemas/LinkTarget'
@@ -29681,6 +29731,7 @@ export const AssignmentDetailWritableSchema = {
         'as_of',
         'assessment',
         'task',
+        'import_action',
         'due_state',
         'state'
     ],
@@ -30163,6 +30214,22 @@ export const AssignmentOutWritableSchema = {
             ],
             description: 'What it was imported as (an assessment, which has its to-do, or a to-do); null while not imported'
         },
+        import_action: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'import',
+                        'add_to_gradebook'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Import Action',
+            description: 'What it can still become (`rules.import_action`): `import` (not imported yet), `add_to_gradebook` (a to-do only, lms.assignment.add_to_gradebook), null (in the gradebook, or nothing to import from)'
+        },
         state: {
             anyOf: [
                 {
@@ -30213,6 +30280,7 @@ export const AssignmentOutWritableSchema = {
         'external_id',
         'name',
         'imported_as',
+        'import_action',
         'state',
         'due_state'
     ],

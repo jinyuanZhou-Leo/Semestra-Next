@@ -107,6 +107,7 @@ function rowsOf(assignments: readonly AssignmentOut[], quizzes: readonly Quiz[])
         lock_explanation: q.lock_explanation,
         allowed_attempts: q.allowed_attempts,
         imported_as: null,
+        import_action: null,
         online: true,
         state: null,
         due_state: 'none',
@@ -145,11 +146,8 @@ function useTableState() {
   return state
 }
 
-/** An assignment is imported once: an assessment (with its to-do) or a to-do (M09 §4). */
-const imported = (a: Shown) => a.imported_as != null
-
-/** What can be ticked for import: not a practice quiz, not imported already. */
-const selectable = ({ assignment: a, practice }: Row) => !practice && !imported(a)
+/** What can be ticked for import: what the server says can still be imported (M09 §4). */
+const selectable = ({ assignment: a }: Row) => a.import_action === 'import'
 
 // Base UI's checkbox is a span, which the generated `disabled:` styles never match.
 const DISABLED_BOX = 'data-disabled:cursor-not-allowed data-disabled:opacity-50'
@@ -237,7 +235,7 @@ function MenuCell({ row }: CellProps) {
   const { toGradebook } = useTableState()
   const a = row.original.assignment
   const url = a.web_url && /^https?:\/\//i.test(a.web_url) ? a.web_url : null
-  const movable = a.imported_as?.kind === 'task'
+  const movable = a.import_action === 'add_to_gradebook'
   if (!url && !movable) return null
   return (
     // The menu's clicks don't open the row.

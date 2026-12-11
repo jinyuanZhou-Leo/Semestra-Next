@@ -10,7 +10,7 @@ in the commit's transaction.
 
 import re
 from collections import Counter
-from collections.abc import Callable, Collection
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -29,7 +29,7 @@ from semestra.modules.imports import build, register_commit_hook
 from semestra.modules.imports import service as imports
 from semestra.modules.imports.models import ImportsSession
 from semestra.modules.imports.schemas import Confidence, NewItem, SessionCreateInput, SessionTarget
-from semestra.modules.lms import assignment_refs, html, reads, service
+from semestra.modules.lms import assignment_refs, html, reads, rules, service
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.fit import OUT, fit, fit_or_default, snapshot_for
 from semestra.modules.lms.models import LmsCourseLink, LmsImportedRef
@@ -221,24 +221,34 @@ def worth_points(a: dict[str, Any]) -> bool:
     return bool(a.get("points")) and float(a["points"]) > 0
 
 
-def new_assignments(
-    listed: dict[str, dict[str, Any]], external_ids: list[str], done: Collection[str]
+def _can(
+    action: rules.ImportAction,
+    listed: dict[str, dict[str, Any]],
+    external_ids: list[str],
+    done: dict[str, dict[str, str]],
 ) -> list[dict[str, Any]]:
-    """The requested assignments an import creates: still on the LMS and not imported before
-    (M09 §11: importing twice creates one). The assistant's card counts the same ones."""
-    return [listed[i] for i in dict.fromkeys(external_ids) if i in listed and i not in done]
+    """The requested assignments still on the LMS that `rules.import_action` allows `action`
+    for, by what each was imported as (`done`: `reads.imported_targets`)."""
+    return [
+        listed[i]
+        for i in dict.fromkeys(external_ids)
+        if i in listed and rules.import_action(done[i]["kind"] if i in done else None) == action
+    ]
+
+
+def new_assignments(
+    listed: dict[str, dict[str, Any]], external_ids: list[str], done: dict[str, dict[str, str]]
+) -> list[dict[str, Any]]:
+    """The requested assignments an import creates: not imported before (M09 §11: importing
+    twice creates one). The assistant's card counts the same ones."""
+    return _can("import", listed, external_ids, done)
 
 
 def to_gradebook(
     listed: dict[str, dict[str, Any]], external_ids: list[str], done: dict[str, dict[str, str]]
 ) -> list[dict[str, Any]]:
-    """The requested assignments "Add to gradebook" moves: still on the LMS and imported as a
-    to-do only."""
-    return [
-        listed[i]
-        for i in dict.fromkeys(external_ids)
-        if i in listed and done.get(i, {}).get("kind") == "task"
-    ]
+    """The requested assignments "Add to gradebook" moves: imported as a to-do only."""
+    return _can("add_to_gradebook", listed, external_ids, done)
 
 
 async def import_assignments(ctx: Ctx, inp: AssignmentsImportInput) -> ImportStarted:
@@ -556,7 +566,8 @@ def _bind(
     data: list[dict[str, Any]],
 ) -> AssignmentBinding:
     """`bind_assignment`'s writes, once the platform listed the assignment."""
-    if inp.assignment_id in reads.imported_targets(ctx, link.id):
+    done = reads.imported_targets(ctx, link.id).get(inp.assignment_id)
+    if rules.import_action(done["kind"] if done else None) != "import":
         raise lms_error("lms.assignment_already_imported", title=a["name"])
     grading.set_source(ctx, row.id, ("lms", source_ref(row.course_id, inp.assignment_id)))
     snap = bound_snapshot(snapshot(a, weights_of(data).get(inp.assignment_id)))

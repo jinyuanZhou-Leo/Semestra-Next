@@ -75,7 +75,8 @@ function AssignmentChoice({ assessment, close }: { assessment: Assessment; close
       await invalidateGrading(queryClient)
     },
   })
-  const open = (assignments.data?.items ?? []).filter((a) => a.imported_as == null)
+  // Only one not imported yet can be bound (`import_action`, M09 §4).
+  const open = (assignments.data?.items ?? []).filter((a) => a.import_action === 'import')
   const needle = search.trim().toLocaleLowerCase()
   const shown = needle ? open.filter((a) => a.name.toLocaleLowerCase().includes(needle)) : open
 

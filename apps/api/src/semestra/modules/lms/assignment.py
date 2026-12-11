@@ -52,6 +52,7 @@ def item(f: Facts, imported_as: dict[str, str] | None, now: datetime) -> dict[st
         "submission": f.submission,
         "ref": f"assignment:{f.external_id}",
         "imported_as": imported_as,
+        "import_action": rules.import_action(imported_as["kind"] if imported_as else None),
         "state": st,
         "marks": rules.facts_marks(st, f.submission),
         "due_state": rules.facts_due_state(f.assignment, st, now),
@@ -157,19 +158,23 @@ def _practice(provider: str, quiz: Quiz) -> AssignmentDetail:
             "due_state": "none",
             "assessment": None,
             "task": None,
+            "import_action": None,
         }
     )
 
 
 def _places(
     ctx: SyncCtx, link: LmsCourseLink | None, f: Facts
-) -> tuple[InGradebook | None, InTasks | None]:
-    """Where the assignment is in Semestra: what it is imported as, else what it is held for."""
+) -> tuple[InGradebook | None, InTasks | None, rules.ImportAction | None]:
+    """Where the assignment is in Semestra (what it is imported as, else what it is held for),
+    and what it can still become: nothing for one held for an object or of a course no longer
+    linked (nothing to import from)."""
     kind, target_id = f.held_for or (None, None)
     if link is not None and f.held_for is None:
         ref = facts_ref(ctx, link.id, f.external_id)
         if ref is not None and ref.target_id is not None:
             kind, target_id = ref.target_kind, ref.target_id
+    action = rules.import_action(kind) if link is not None and f.held_for is None else None
     assessment = None
     if kind == "assessment" and target_id:
         row = (grading.find_assessment_rows(ctx, [target_id])).get(target_id)
@@ -184,8 +189,10 @@ def _places(
                 else TasksItem.id == target_id,
             )
         )
-    return assessment, (
-        InTasks(id=task.id, completed=task.completed_at is not None) if task else None
+    return (
+        assessment,
+        InTasks(id=task.id, completed=task.completed_at is not None) if task else None,
+        action,
     )
 
 
@@ -199,7 +206,7 @@ def facts_ref(ctx: SyncCtx, link_id: str, external_id: str) -> LmsImportedRef | 
 
 def detail(ctx: SyncCtx, f: Facts, link: LmsCourseLink | None) -> AssignmentDetail:
     """The whole of one assignment (§7.3)."""
-    assessment, task = _places(ctx, link, f)
+    assessment, task, action = _places(ctx, link, f)
     st = state(f)
     mirror = f.source.kind == "mirror" and f.held_for is None
     stale, submission_as_of = (
@@ -221,6 +228,7 @@ def detail(ctx: SyncCtx, f: Facts, link: LmsCourseLink | None) -> AssignmentDeta
             "area_hidden": bool(mirror and link and rules.area_closed(link.area_reads, facts.AREA)),
             "assessment": assessment,
             "task": task,
+            "import_action": action,
             "targets": (
                 announcements.link_targets(ctx, link, f.assignment.get("html"))
                 if link is not None

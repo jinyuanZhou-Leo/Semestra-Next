@@ -10,6 +10,7 @@ from semestra.modules.academics.schemas import Id
 from semestra.modules.lms.rules import (
     AssignmentState,
     DueState,
+    ImportAction,
     Mark,
     SubmissionStatus,
     assignment_state,
@@ -448,12 +449,20 @@ SOURCE = (
 AS_OF = "When what is shown was read from the platform"
 
 
+IMPORT_ACTION = (
+    "What it can still become (`rules.import_action`): `import` (not imported yet), "
+    "`add_to_gradebook` (a to-do only, lms.assignment.add_to_gradebook), null (in the gradebook, "
+    "or nothing to import from)"
+)
+
+
 class AssignmentOut(Assignment):
     ref: str = Field(default="", description="For lms.content.read: its text, score and feedback")
     imported_as: ImportTarget | None = Field(
         description="What it was imported as (an assessment, which has its to-do, or a to-do); "
         "null while not imported"
     )
+    import_action: ImportAction | None = Field(description=IMPORT_ACTION)
     state: AssignmentState | None = Field(
         description="Where the user is with it (`rules.assignment_state`, M09 table 3b); null "
         "while the submission was never read"
@@ -472,7 +481,8 @@ class AssignmentOut(Assignment):
 AssignmentField = Literal[
     "web_url", "name", "html", "markdown", "due_at", "unlock_at", "lock_at", "points", "group_id",
     "group_name", "group_weight", "submission_types", "submission", "published", "updated_at",
-    "locked", "lock_explanation", "allowed_attempts", "rubric", "imported_as", "state", "marks",
+    "locked", "lock_explanation", "allowed_attempts", "rubric", "imported_as", "import_action",
+    "state", "marks",
 ]  # fmt: skip
 
 
@@ -672,6 +682,9 @@ class AssignmentDetail(BaseModel):
     )
     assessment: InGradebook | None = Field(description="The gradebook row it was imported as")
     task: InTasks | None = Field(description="Its to-do")
+    import_action: ImportAction | None = Field(
+        description=f"{IMPORT_ACTION}; null too for a practice quiz and one kept for an object"
+    )
     targets: list[LinkTarget] = Field(
         default=[], description="What the description's links to course files are in the app"
     )
