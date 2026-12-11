@@ -841,10 +841,6 @@ def provider_features(kind: str) -> list[LmsFeature]:
         return []
 
 
-def user_links(ctx: SyncCtx) -> list[LmsCourseLink]:
-    return list(ctx.db.scalars(select(LmsCourseLink).where(LmsCourseLink.user_id == ctx.user_id)))
-
-
 def program_links(ctx: SyncCtx, program_id: str) -> list[LmsCourseLink]:
     return list(
         ctx.db.scalars(

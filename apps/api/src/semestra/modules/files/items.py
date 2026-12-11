@@ -13,7 +13,6 @@ from sqlalchemy import ColumnElement, func, select
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
-from semestra.core.events import events
 from semestra.core.storage import (
     StorageUsage,
     StoredObject,
@@ -151,11 +150,11 @@ def _announce_staged(
     ctx: SyncCtx, rows: Sequence[FilesItem], course_id: str, uploaded: bool
 ) -> None:
     service.request_reads(ctx, [row for row in rows if row.doc_status != "unsupported"], "upload")
-    events.publish(
+    service.items_created(
         ctx,
-        "files.item.created",
-        {"item_ids": [row.id for row in rows], "course_id": course_id}
-        | ({"uploaded": True, "names": [row.display_name for row in rows]} if uploaded else {}),
+        course_id,
+        rows,
+        **({"uploaded": True, "names": [row.display_name for row in rows]} if uploaded else {}),
     )
 
 
@@ -320,7 +319,7 @@ def create_link(
 ) -> ItemOut:
     """A link the user saves."""
     row = add_link(ctx, course_id, url, display_name, folder_id)
-    events.publish(ctx, "files.item.created", {"item_ids": [row.id], "course_id": course_id})
+    service.items_created(ctx, course_id, [row])
     return service.item_out(ctx, row)
 
 
@@ -392,7 +391,7 @@ def update_item(ctx: SyncCtx, inp: ItemUpdateInput) -> ItemOut:
         row.pinned = inp.pinned
     row.updated_at = ctx.now
     ctx.db.flush()
-    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    service.item_updated(ctx, row)
     return service.item_out(ctx, row)
 
 
@@ -403,7 +402,7 @@ def _begin_reprocess(ctx: SyncCtx, item_id: str) -> tuple[FilesItem, ItemOut | N
     if not row.storage_key:
         # Read from its source when the job runs, which also tells what it is.
         service.request_reads(ctx, [row], "user")
-        events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+        service.item_updated(ctx, row)
         return row, service.item_out(ctx, row)
     return row, None
 
@@ -416,7 +415,7 @@ def _finish_reprocess(ctx: SyncCtx, row: FilesItem, detected: Detected) -> ItemO
         service.request_reads(ctx, [row], "user")
     row.updated_at = ctx.now
     ctx.db.flush()
-    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    service.item_updated(ctx, row)
     return service.item_out(ctx, row)
 
 

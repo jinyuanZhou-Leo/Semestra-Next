@@ -1,25 +1,24 @@
-"""Sessions, transcript rows, proposals, attachments and preferences (M12 §2, §4)."""
+"""Sessions, transcript rows, attachments and preferences (M12 §2, §4); calls: `calls`."""
 
 from collections.abc import Sequence
-from datetime import timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from semestra.core.capability import Capability, registry
-from semestra.core.context import AnyCtx, Ctx, ScopeRef, SyncCtx
+from semestra.core.context import Ctx, ScopeRef, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.core.storage import delete_after_commit, get_storage, storage_usage_provider
-from semestra.modules.agent import history, shown, skills
+from semestra.modules.agent import calls, history, skills
 from semestra.modules.agent.models import (
     AgentAttachment,
     AgentAttachmentPage,
+    AgentCall,
     AgentMessage,
     AgentPreferences,
-    AgentProposal,
     AgentRoutine,
     AgentRoutineRun,
     AgentSession,
@@ -31,7 +30,6 @@ from semestra.modules.agent.schemas import (
     AgentModelChoice,
     AgentPreferencesOut,
     AgentPreferenceUpdateInput,
-    AgentProposalOut,
     AgentScope,
     AgentSessionDetail,
     AgentSessionListInput,
@@ -42,9 +40,6 @@ from semestra.modules.agent.schemas import (
     MessageReference,
     SessionRoutine,
 )
-
-PROPOSAL_TTL = timedelta(hours=24)
-
 
 # --- sessions -------------------------------------------------------------------------------
 
@@ -288,7 +283,7 @@ def delete_session(ctx: SyncCtx, session_id: str) -> None:
         ctx.db.scalars(select(AgentAttachment).where(AgentAttachment.session_id == row.id))
     ).all()
     keys = stored_keys(ctx, atts)
-    ctx.db.execute(delete(AgentProposal).where(AgentProposal.session_id == row.id))
+    ctx.db.execute(delete(AgentCall).where(AgentCall.session_id == row.id))
     ctx.db.execute(delete(AgentAttachment).where(AgentAttachment.session_id == row.id))
     ctx.db.execute(delete(AgentMessage).where(AgentMessage.session_id == row.id))
     ctx.db.delete(row)
@@ -353,24 +348,11 @@ def add_message(
     return row
 
 
-# What the transcript leaves out of a tool result: the text the model got (`content`, kept in
-# `model_parts`) and the uncut text `read_tool_result` reads (`full`). The UI shows neither, and
-# a long conversation would send megabytes of them on every reload.
-_MODEL_ONLY = frozenset({"content", "full"})
-
-
-def _public_block(block: dict[str, Any]) -> dict[str, Any]:
-    # (Signatures and other provider data of reasoning live in `model_parts`, never sent here.)
-    if block.get("type") == "tool_result":
-        return {k: v for k, v in block.items() if k not in _MODEL_ONLY}
-    return block
-
-
 def message_out(row: AgentMessage) -> AgentMessageOut:
     return AgentMessageOut(
         id=row.id,
         role=row.role,  # pyright: ignore[reportArgumentType]
-        content=[_public_block(b) for b in row.content],
+        content=row.content,
         model=row.model,
         input_tokens=row.input_tokens,
         output_tokens=row.output_tokens,
@@ -393,7 +375,7 @@ async def edit_message(
     references: Sequence[MessageReference] | None = None,
 ) -> None:
     """Replaces the text of one of the user's messages (and what it picked with `/` and `@`,
-    unless None) and drops everything after it: later messages and their proposals (pending
+    unless None) and drops everything after it: later messages and their tool calls (pending
     cards included). Changes that already ran stay: they are listed in a `note` block on the
     edited message so the model does not repeat them. Attachments are kept; attachments only the
     dropped messages used are deleted."""
@@ -431,8 +413,7 @@ def _replace_message(
     row = rows[index]
     later = rows[index + 1 :]
     dropped = [r.id for r in later]
-    props = [p for p in proposals(ctx, session.id) if p.message_id in dropped]
-    done = applied_writes(later, props)
+    done = applied_writes(calls.belongs(calls.of_session(ctx, session.id), set(dropped)))
     if done:
         # The model no longer sees those turns; it must not do the same thing again.
         blocks.append(
@@ -443,7 +424,7 @@ def _replace_message(
             }
         )
     if dropped:
-        ctx.db.execute(delete(AgentProposal).where(AgentProposal.message_id.in_(dropped)))
+        ctx.db.execute(delete(AgentCall).where(AgentCall.message_id.in_(dropped)))
         ctx.db.execute(delete(AgentMessage).where(AgentMessage.id.in_(dropped)))
     _drop_unreferenced_attachments(ctx, session, [*rows[:index], row], later, blocks)
     row.content = blocks
@@ -462,33 +443,9 @@ def _replace_message(
     ctx.db.flush()
 
 
-def applied_writes(rows: Sequence[AgentMessage], props: Sequence[AgentProposal]) -> list[str]:
-    """The writes in these rows that changed data: executed proposals and auto-approved calls
-    whose result says so, as `capability(args)`."""
-    from semestra.modules.agent import tools
-
-    results = {b["call_id"]: b for r in rows for b in r.content if b.get("type") == "tool_result"}
-    # An answered question (`ask_user`) is stored as executed too, but changed nothing.
-    executed = {
-        p.call_id: p for p in props if p.status == "executed" and p.capability != tools.ASK_USER
-    }
-    out: list[str] = []
-    for r in rows:
-        for b in r.content:
-            late = b.get("late") if b.get("type") == "note" else None
-            if late and late.get("ran") and late.get("ok"):
-                # A card of an earlier answer, decided after the conversation moved on.
-                out.append(f"{late['capability']}({tools.summarize_args(late.get('args') or {})})")
-            if b.get("type") != "tool_call":
-                continue
-            prop = executed.get(b["id"])
-            result = results.get(b["id"])
-            if prop is not None:
-                out.append(f"{prop.capability}({tools.summarize_args(prop.args)})")
-            elif result is not None and result.get("changed"):
-                name = tools.capability_name(b["name"])
-                out.append(f"{name}({tools.summarize_args(b.get('args') or {})})")
-    return out
+def applied_writes(made: Sequence[AgentCall]) -> list[str]:
+    """The changes these calls made, as `capability(args)`."""
+    return [a for c in made if (a := calls.applied(c)) is not None]
 
 
 def last_answer(rows: Sequence[AgentMessage]) -> list[AgentMessage] | None:
@@ -498,40 +455,20 @@ def last_answer(rows: Sequence[AgentMessage]) -> list[AgentMessage] | None:
     return None if last_user is None else list(rows[last_user + 1 :])
 
 
-def changed_data(rows: Sequence[AgentMessage], props: Sequence[AgentProposal]) -> bool:
-    """Whether anything in these rows changed the user's data: a decided card, a card of an
-    earlier answer decided here (its late note), or a write that ran without a card. A write call
-    with neither a proposal nor a result may have run before the stream was cut: count it too."""
-    from semestra.modules.agent import tools
-
-    if any(p.status in ("executed", "failed") and p.capability != tools.ASK_USER for p in props):
-        return True
-    results = {b["call_id"]: b for r in rows for b in r.content if b.get("type") == "tool_result"}
-    proposed = {p.call_id for p in props}
-    for r in rows:
-        for b in r.content:
-            if b.get("type") == "note" and (b.get("late") or {}).get("ran"):
-                return True
-            if b.get("type") != "tool_call" or b["id"] in proposed:
-                continue
-            cap = capability(tools.capability_name(b["name"]))
-            if cap is None or cap.effect == "read":
-                continue
-            result = results.get(b["id"])
-            if result is None or result.get("changed"):
-                return True
-    return False
+def changed_data(rows: Sequence[AgentMessage], made: Sequence[AgentCall]) -> bool:
+    """Whether the calls of these rows changed (or may have changed) the user's data, a card of
+    an earlier answer decided here included (`calls.belongs`)."""
+    return any(calls.touched_data(c) for c in calls.belongs(made, {r.id for r in rows}))
 
 
-def regenerable(rows: Sequence[AgentMessage], props: Sequence[AgentProposal]) -> str | None:
+def regenerable(rows: Sequence[AgentMessage], made: Sequence[AgentCall]) -> str | None:
     """The answer the user can regenerate (its first row's id): the last one, unless it changed
     data. The chat shows the button from this, so it never offers what the server refuses."""
     after = last_answer(rows)
     first = next((r for r in after or [] if r.role == "assistant"), None)
     if after is None or first is None:
         return None
-    ids = {r.id for r in after}
-    return None if changed_data(after, [p for p in props if p.message_id in ids]) else first.id
+    return None if changed_data(after, made) else first.id
 
 
 def _drop_unreferenced_attachments(
@@ -555,94 +492,6 @@ def _drop_unreferenced_attachments(
     for a in rows:
         ctx.db.delete(a)
     delete_after_commit(ctx, keys)
-
-
-# --- proposals -----------------------------------------------------------------------------
-
-
-def capability(name: str) -> Capability | None:
-    try:
-        return registry.get(name)
-    except AppError:
-        return None
-
-
-def proposal_out(row: AgentProposal) -> AgentProposalOut:
-    cap = capability(row.capability)
-    return AgentProposalOut(
-        id=row.id,
-        session_id=row.session_id,
-        message_id=row.message_id,
-        call_id=row.call_id,
-        capability=row.capability,
-        effect=cap.effect if cap else "write",
-        args=row.args,
-        input_schema=(
-            shown.edit_schema(cap.input_model) if cap and row.status == "pending" else None
-        ),
-        preview=shown.present(row.preview),
-        status=row.status,  # pyright: ignore[reportArgumentType]
-        result=row.result,
-        display=shown.present(row.display),
-        error_code=row.error_code,
-        created_at=row.created_at,
-        decided_at=row.decided_at,
-        executed_at=row.executed_at,
-    )
-
-
-def proposals(ctx: SyncCtx, session_id: str) -> list[AgentProposal]:
-    stmt = (
-        select(AgentProposal)
-        .where(AgentProposal.session_id == session_id, AgentProposal.user_id == ctx.user_id)
-        .order_by(AgentProposal.created_at, AgentProposal.id)
-    )
-    rows = list((ctx.db.scalars(stmt)).all())
-    for row in rows:
-        settle(ctx, row)
-    return rows
-
-
-def settle(ctx: AnyCtx, row: AgentProposal) -> None:
-    """What time and a lost turn did to a card while no one looked: a card left pending too long
-    has expired, and one still executing when its turn is gone (the server stopped mid-write)
-    was interrupted."""
-    if row.status == "pending" and row.created_at + PROPOSAL_TTL <= ctx.now:
-        row.status = "expired"
-    elif row.status == "executing" and not ctx.state.agent.generating(row.session_id):
-        row.status, row.error_code = "failed", "agent.interrupted"
-
-
-def get_proposal(ctx: SyncCtx, session_id: str, proposal_id: str) -> AgentProposal:
-    row = ctx.db.get(AgentProposal, proposal_id)
-    if row is None or row.user_id != ctx.user_id or row.session_id != session_id:
-        raise not_found("proposal", proposal_id)
-    settle(ctx, row)
-    return row
-
-
-def check_pending(row: AgentProposal) -> None:
-    if row.status == "expired":
-        raise AppError("agent.proposal_expired", 410)
-    if row.status != "pending":
-        raise AppError("agent.proposal_not_pending", 409, current=row.status)
-
-
-def claim_proposal(ctx: SyncCtx, row: AgentProposal, *, reject: bool) -> None:
-    """Takes a pending proposal before its write runs, so a second decision (another tab, a
-    retried request) cannot run it again. An approved one is `executing` until its outcome is
-    stored (`settle` turns it into interrupted if the turn ends first)."""
-    values: dict[str, Any] = {
-        "status": "rejected" if reject else "executing",
-        "decided_at": ctx.now,
-    }
-    result = ctx.db.execute(
-        update(AgentProposal)
-        .where(AgentProposal.id == row.id, AgentProposal.status == "pending")
-        .values(**values)
-    )
-    if result.rowcount != 1:  # pyright: ignore[reportAttributeAccessIssue]
-        raise AppError("agent.proposal_not_pending", 409, current=values["status"])
 
 
 # --- attachments ---------------------------------------------------------------------------
@@ -711,14 +560,14 @@ def _storage_used(ctx: SyncCtx) -> int:
 
 def detail(ctx: SyncCtx, session_id: str) -> AgentSessionDetail:
     row = get_session_row(ctx, session_id)
-    rows, props = messages(ctx, row.id), proposals(ctx, row.id)
+    rows, made = messages(ctx, row.id), calls.of_session(ctx, row.id)
     return AgentSessionDetail(
         session=session_out_with_routine(ctx, row),
         messages=[message_out(m) for m in rows],
-        proposals=[proposal_out(p) for p in props],
+        calls=[calls.out(c, ctx) for c in made],
         attachments=[attachment_out(a) for a in attachments(ctx, row.id)],
         generating=ctx.state.agent.generating(row.id),
-        regenerable=regenerable(rows, props),
+        regenerable=regenerable(rows, made),
         compactable=compactable(row, rows),
         context=_context(row),
         compaction=_compaction(row, rows),
@@ -773,7 +622,7 @@ def check_token_call(ctx: SyncCtx, cap: Capability) -> None:
 
 
 def _auto_approvable(name: str) -> bool:
-    cap = capability(name)
+    cap = calls.capability(name)
     return (
         cap is not None
         and "agent" in cap.expose

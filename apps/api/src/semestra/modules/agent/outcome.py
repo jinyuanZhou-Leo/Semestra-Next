@@ -15,8 +15,7 @@ from starlette.datastructures import State
 from semestra.core.capability import Capability, Surface, registry
 from semestra.core.context import AuthInfo, Ctx, ScopeRef, run_after_commit
 from semestra.core.errors import AppError, agent_hint
-from semestra.modules.agent import display, history, tools
-from semestra.modules.agent.models import AgentProposal
+from semestra.modules.agent import display, tools
 from semestra.modules.agent.runtime import agent_ctx
 
 log = structlog.get_logger()
@@ -159,21 +158,3 @@ async def _display(ctx: Ctx, name: str, args: dict[str, Any], payload: Any) -> d
     except Exception:
         log.exception("agent_display_failed", capability=name)
         return {}
-
-
-def proposal_outcome(row: AgentProposal) -> Outcome:
-    """What a decided proposal gave, as the tool's result."""
-    shown = row.display or {}
-    if row.status == "executed":
-        return Outcome(True, row.result, citations=citations(row.result), display=shown)
-    if row.status == "failed":
-        code = row.error_code or "agent.interrupted"
-        payload = row.result if row.result is not None else {"error": {"code": code, "params": {}}}
-        return Outcome(False, payload, code, display=shown)
-    if row.status == "rejected":
-        message = (row.result or {}).get("message") if isinstance(row.result, dict) else None
-        default = SKIPPED if row.capability == tools.ASK_USER else REJECTED
-        return Outcome(True, {"rejected": True, "message": message or default}, ran=False)
-    if row.capability == tools.ASK_USER:
-        return Outcome(True, ASK_EXPIRED if row.status == "expired" else ASK_PENDING, ran=False)
-    return Outcome(True, history.EXPIRED if row.status == "expired" else history.PENDING, ran=False)

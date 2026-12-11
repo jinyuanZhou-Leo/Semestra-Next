@@ -20,7 +20,7 @@ type Size = { width: number; height: number }
  * How wide a picture is at 100% (M07 §6.1): all of it in the view, never larger than it is; a
  * tall one, which would shrink to a sliver, fits the view's width and scrolls down instead.
  */
-export function fitWidth(picture: Size, view: Size): number {
+function fitWidth(picture: Size, view: Size): number {
   const width = Math.max(view.width - 2 * PADDING, 1)
   const height = Math.max(view.height - 2 * PADDING, 1)
   const whole = Math.min(width / picture.width, height / picture.height, 1) * picture.width

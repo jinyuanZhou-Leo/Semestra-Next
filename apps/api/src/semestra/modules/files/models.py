@@ -222,7 +222,6 @@ class FilesIndexState(Base, OwnedMixin):
     item_id: Mapped[str] = mapped_column(
         String, ForeignKey("files_items.id", ondelete="CASCADE"), primary_key=True
     )
-    fts_document_id: Mapped[str | None] = mapped_column(String, default=None)
     vector_document_id: Mapped[str | None] = mapped_column(String, default=None)
     vector_fingerprint: Mapped[str | None] = mapped_column(String, default=None)
     # Vector retries that failed in a row for this document; past the limit the periodic retry

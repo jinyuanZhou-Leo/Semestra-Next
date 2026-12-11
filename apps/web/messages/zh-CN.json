@@ -2854,8 +2854,6 @@
   "canvas_tab_file_saved": "已把 {name} 保存在 Semestra",
   "canvas_tab_file_save_unavailable": "暂时无法保存在 Semestra",
   "canvas_tab_file_no_preview": "这种文件不能预览",
-  "canvas_tab_attempts_allowed": "可提交 {count} 次",
-  "canvas_tab_attempts_unlimited": "不限次数",
   "canvas_tab_due_at": "{time} 截止",
   "canvas_tab_points": "{points} 分",
   "lms_assignment_details": "作业详情",

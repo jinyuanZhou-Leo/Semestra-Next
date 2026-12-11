@@ -30,7 +30,7 @@ export type WizardDraft = {
   continueIds: string[]
 }
 
-export const EMPTY_DRAFT: WizardDraft = {
+const EMPTY_DRAFT: WizardDraft = {
   step: 0,
   name: '',
   nameEdited: false,

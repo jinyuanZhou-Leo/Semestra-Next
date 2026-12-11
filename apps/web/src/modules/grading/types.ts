@@ -11,13 +11,13 @@ import type { DialogTargetProps } from '@/lib/dialog-target'
  */
 
 /** An assessment coming from an import source. `source_kind` + `source_ref` make re-imports skip it. */
-export type AssessmentDraft = AssessmentCreateInputBody & {
+type AssessmentDraft = AssessmentCreateInputBody & {
   source_kind: NonNullable<AssessmentCreateInputBody['source_kind']>
   source_ref: string
 }
 
 /** The course a gradebook contribution's `query` is for. */
-export type AssessmentImportContext = { programId: string; courseId: string }
+type AssessmentImportContext = { programId: string; courseId: string }
 
 /**
  * An entry of the gradebook's "Add" menu, under "From existing material" (M09 LMS assignments,

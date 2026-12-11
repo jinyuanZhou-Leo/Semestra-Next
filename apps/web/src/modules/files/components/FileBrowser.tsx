@@ -27,7 +27,7 @@ import { FileTable, columns, features } from './FileTable'
 const DEFAULT_SORT: SortingState = [{ id: 'name', desc: false }]
 
 /** The sort the user picked, shared by the list and grid views of every course. */
-export function useFileSort() {
+function useFileSort() {
   return useUiPref<SortingState>('files.sort', DEFAULT_SORT)
 }
 

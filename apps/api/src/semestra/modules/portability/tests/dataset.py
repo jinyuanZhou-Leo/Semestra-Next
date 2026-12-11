@@ -15,13 +15,13 @@ from semestra.modules.academics.models import (
 from semestra.modules.agent.models import (
     AgentAttachment,
     AgentAttachmentPage,
+    AgentCall,
     AgentMcpChange,
     AgentMemory,
     AgentMessage,
     AgentPreferences,
     AgentPresetOff,
     AgentPresetOffer,
-    AgentProposal,
     AgentRoutine,
     AgentRoutineRun,
     AgentSession,
@@ -233,7 +233,7 @@ def populate(
                 token_count=1,
                 content_hash="h",
             ),
-            FilesIndexState(**u, item_id=link.id, fts_document_id=document.id, updated_at=NOW),
+            FilesIndexState(**u, item_id=link.id, vector_document_id=document.id, updated_at=NOW),
         ]
     )
     db.flush()
@@ -372,7 +372,7 @@ def populate(
                 start_at=NOW,
                 end_at=NOW + timedelta(hours=1),
             ),
-            AgentProposal(
+            AgentCall(
                 **u,
                 session_id=chat.id,
                 message_id=chat_message.id,

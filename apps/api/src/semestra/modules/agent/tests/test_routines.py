@@ -15,7 +15,7 @@ from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.jobs import run_periodic
 from semestra.modules.agent.routines import scheduling
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, allows, next_run
-from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, raw, say
+from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, cards, raw, say
 from semestra.testing import Clock
 
 RunJobs = Callable[[], Awaitable[None]]
@@ -116,8 +116,13 @@ async def test_a_routine_runs_at_its_time_in_a_new_conversation_and_remembers_th
     assert after["next_run_at"] == "2026-01-16T13:00:00Z"
     assert after["unread"] == 1
 
-    await agent.detail(run["session_id"])  # opened: read
+    await agent.detail(run["session_id"])  # reading it does not mark it: the chat says so
+    assert (await agent.call("GET", f"/agent/routines/{routine['id']}"))["unread"] == 1
+    seen = await agent.call("POST", f"/agent/sessions/{run['session_id']}:seen")
+    assert seen == {"seen": True}
     assert (await agent.call("GET", f"/agent/routines/{routine['id']}"))["unread"] == 0
+    again = await agent.call("POST", f"/agent/sessions/{run['session_id']}:seen")
+    assert again == {"seen": False}
 
     model.then(say("Nothing new since yesterday."))
     clock.advance(days=1)
@@ -448,7 +453,7 @@ async def test_sem_always_asks_before_setting_up_a_routine(agent: Agent, model: 
         say("I'll set it up once you confirm."),
     )  # fmt: skip
     await agent.send(session["id"], "Every Friday evening review my week")
-    [proposal] = (await agent.detail(session["id"]))["proposals"]
+    [proposal] = cards(await agent.detail(session["id"]))
     assert proposal["status"] == "pending"
     preview = proposal["preview"]
     assert preview["target"] == "Weekly review"
@@ -499,7 +504,7 @@ async def test_a_run_does_what_its_permission_allows_and_lists_the_rest(
     # Nothing waits for the user: no card in the run's conversation.
     [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
     assert run["status"] == "done", run["reason"]
-    assert (await agent.detail(run["session_id"]))["proposals"] == []
+    assert cards(await agent.detail(run["session_id"])) == []
     titles = {
         t["title"] for t in (await agent.call("GET", f"/programs/{program_id}/tasks"))["items"]
     }
@@ -542,7 +547,7 @@ async def test_a_routine_keeps_its_permission_and_sem_shows_a_change(
         say("Confirm to let it delete."),
     )
     await agent.send(session["id"], "let my morning plan do anything")
-    [proposal] = (await agent.detail(session["id"]))["proposals"]
+    [proposal] = cards(await agent.detail(session["id"]))
     assert raw(proposal["preview"]["changes"]) == [
         {"field": "permission", "before": "read", "after": "all"}
     ]

@@ -9,7 +9,7 @@ import { useUiPref } from '../ui-pref'
  */
 
 /** How long something that ended well still shows. */
-export const DONE_VISIBLE_MS = 15_000
+const DONE_VISIBLE_MS = 15_000
 
 /** Failures seen in a panel, newest first, for every line (they are job ids, unique across lines). */
 const SEEN_KEY = 'layout.status_seen_failures'

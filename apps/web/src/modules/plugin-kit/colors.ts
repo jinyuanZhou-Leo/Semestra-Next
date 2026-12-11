@@ -5,7 +5,7 @@ import { inkColor } from '@/lib/subject-color'
  * (`subject-1` … `subject-12`) or a custom `#rrggbb`, picked with `components/ColorPicker`.
  * `colorVar` turns one into a CSS color; tokens follow light/dark mode and the accent.
  */
-export const PLUGIN_COLOR = /^(primary|subject-(1[0-2]|[1-9])|#[0-9a-fA-F]{6})$/
+const PLUGIN_COLOR = /^(primary|subject-(1[0-2]|[1-9])|#[0-9a-fA-F]{6})$/
 
 /**
  * What a card may store: a current choice, or `success`, a choice of the first version that

@@ -12,7 +12,7 @@ import { ChoiceControl, SettingRow, SettingsGroup } from '@/app/settings'
 import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import { Switch } from '@/ui/switch'
 
-export const ACCENT_LABELS: Record<Accent, () => string> = {
+const ACCENT_LABELS: Record<Accent, () => string> = {
   neutral: m.settings_accent_neutral,
   blue: m.settings_accent_blue,
   violet: m.settings_accent_violet,

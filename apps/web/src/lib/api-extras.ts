@@ -16,7 +16,7 @@ export function eventsStreamUrl(): string {
 type QueryValue = string | number | boolean | readonly string[] | null | undefined
 
 /** `?a=1&b=x&b=y` from a parameter object; arrays repeat the key, empty values are left out. */
-export function queryString(params: Record<string, QueryValue>): string {
+function queryString(params: Record<string, QueryValue>): string {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
     if (value == null) continue

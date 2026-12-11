@@ -179,7 +179,7 @@ function eventHandler(
     }
     batch.push(event)
     if (event.event === 'title') void invalidateOperations(queryClient, LIST_QUERIES)
-    if (event.event === 'tool_result' && event.data.memory) {
+    if (event.event === 'call' && event.data.memory) {
       void invalidateOperations(queryClient, MEMORY_QUERIES)
     }
   }
@@ -195,7 +195,7 @@ async function settle(queryClient: QueryClient, id: string) {
 }
 
 export function emptyDetail(session: AgentSessionDetail['session']): AgentSessionDetail {
-  return { session, messages: [], proposals: [], attachments: [], generating: false }
+  return { session, messages: [], calls: [], attachments: [], generating: false }
 }
 
 /**

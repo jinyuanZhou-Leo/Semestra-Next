@@ -94,7 +94,7 @@ const shown = new Map<string, Set<readonly Range[]>>()
  * which leaves the document's DOM as it is. Highlights under one name add up; call the returned
  * function to take these ranges away again. A no-op where the browser lacks the API.
  */
-export function showRanges(name: string, ranges: readonly Range[]): () => void {
+function showRanges(name: string, ranges: readonly Range[]): () => void {
   if (typeof CSS === 'undefined' || !('highlights' in CSS)) return () => {}
   const mine = shown.get(name) ?? new Set<readonly Range[]>()
   shown.set(name, mine)

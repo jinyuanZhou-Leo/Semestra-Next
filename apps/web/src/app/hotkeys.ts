@@ -97,7 +97,7 @@ type Options = {
 }
 
 /** Lists a shortcut handled elsewhere (by a plain key listener) in the help dialog. */
-export function useListedHotkey(
+function useListedHotkey(
   combo: string,
   description: Message,
   { enabled = true, order = 100 }: { enabled?: boolean; order?: number } = {},

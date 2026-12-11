@@ -7,7 +7,7 @@ import type { Priority } from '../types'
  * Color of each level's marks (M05 §5.1). None of them follows the accent color, so the levels
  * stay apart under any accent and apart from the flag (primary).
  */
-export const PRIORITY_COLORS: Record<Priority, string> = {
+const PRIORITY_COLORS: Record<Priority, string> = {
   none: 'text-muted-foreground',
   low: 'text-muted-foreground',
   medium: 'text-warning',

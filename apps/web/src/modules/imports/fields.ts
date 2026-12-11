@@ -7,7 +7,7 @@ import type {
 import { m } from '@/paraglide/messages'
 import type { ItemData, ItemType } from './types'
 
-export type FieldKind = 'text' | 'number' | 'date' | 'time' | 'weekday' | 'recurrence' | 'switch'
+type FieldKind = 'text' | 'number' | 'date' | 'time' | 'weekday' | 'recurrence' | 'switch'
 
 /** One editable field of an item's draft (`ImportItem.data[key]`). */
 export type FieldSpec<K extends string = string> = { key: K; label: () => string; kind: FieldKind }

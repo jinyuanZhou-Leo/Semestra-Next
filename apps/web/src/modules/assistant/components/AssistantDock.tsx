@@ -13,8 +13,8 @@ const AssistantPanel = preloadable<object>(() =>
   import('./AssistantPanel').then((mod) => ({ default: mod.AssistantPanel })),
 )
 
-export const PANEL_MIN = 360
-export const PANEL_MAX = 720
+const PANEL_MIN = 360
+const PANEL_MAX = 720
 const PANEL_DEFAULT = 420
 
 /** Pages where the panel would repeat what is on screen. */

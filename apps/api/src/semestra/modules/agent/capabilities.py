@@ -11,6 +11,7 @@ from semestra.modules.agent.schemas import (
     AgentPreferencesOut,
     AgentPreferenceUpdateInput,
     AgentScope,
+    AgentSeenResult,
     AgentSessionCreateInput,
     AgentSessionDetail,
     AgentSessionList,
@@ -50,20 +51,31 @@ def session_list(ctx: SyncCtx, inp: AgentSessionListInput) -> AgentSessionList:
 
 @capability(
     name="agent.session.get",
-    summary="Get a conversation with its messages and proposals.",
-    description="Pending proposals older than 24 hours are reported as expired.",
+    summary="Get a conversation with its messages and tool calls.",
+    description="Cards pending for longer than 24 hours are reported as expired.",
     effect="read",
     http=Http("GET", "/agent/sessions/{id}"),
     expose=HTTP_ONLY,
     tags=TAGS,
 )
 def session_get(ctx: SyncCtx, inp: SessionIdInput) -> AgentSessionDetail:
+    return service.detail(ctx, inp.id)
+
+
+@capability(
+    name="agent.session.mark_seen",
+    summary="Mark a routine run's conversation as read.",
+    description="The chat calls it when it shows a conversation whose `routine.unread` is true.",
+    effect="write",
+    http=Http("POST", "/agent/sessions/{id}:seen"),
+    expose=HTTP_ONLY,
+    tags=TAGS,
+)
+def session_mark_seen(ctx: SyncCtx, inp: SessionIdInput) -> AgentSeenResult:
     from semestra.modules.agent.routines.views import mark_seen
 
-    mark_seen(ctx, inp.id)
-    out = service.detail(ctx, inp.id)
-    ctx.db.flush()  # expired proposals
-    return out
+    service.get_session_row(ctx, inp.id)
+    return AgentSeenResult(seen=mark_seen(ctx, inp.id))
 
 
 @capability(

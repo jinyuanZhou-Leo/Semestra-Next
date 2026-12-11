@@ -230,7 +230,7 @@ export type CardSettings = {
 }
 
 /** A card of a module's default layout; `size` falls back to the card's `defaultSize`. */
-export type BoardSlot = { card: string; size?: CardSize }
+type BoardSlot = { card: string; size?: CardSize }
 
 export type SettingsLevel = 'account' | 'program' | 'term' | 'course'
 

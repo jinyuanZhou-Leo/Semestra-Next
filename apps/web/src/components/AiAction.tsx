@@ -8,7 +8,7 @@ import { Progress } from '@/ui/progress'
 import { Ring } from './Ring'
 
 export type AiActionState = 'idle' | 'running' | 'success' | 'error'
-export type AiActionVariant = 'integrated' | 'anchored' | 'radial'
+type AiActionVariant = 'integrated' | 'anchored' | 'radial'
 
 type AiActionProps = {
   state: AiActionState

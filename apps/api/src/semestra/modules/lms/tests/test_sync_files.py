@@ -42,7 +42,7 @@ from semestra.modules.lms.schemas.dto import (
 from semestra.modules.lms.sync_round import SyncRound
 from semestra.modules.lms.tests.conftest import Api, FakeProvider, report
 from semestra.modules.lms.tests.test_lms import setup_program
-from semestra.testing import API_DIR, Clock, direct_session
+from semestra.testing import API_DIR, Clock, collect_events, direct_session
 
 pytestmark = pytest.mark.usefixtures("fake")
 
@@ -498,6 +498,34 @@ async def test_turning_materials_off_and_unlinking(api: Api, fake: FakeProvider,
     for action in ("keep-copy", "drop-copy"):
         r = await api.client.post(f"/files/{kept['id']}:{action}")
         assert (r.status_code, r.json()["error"]["code"]) == (409, "files.not_from_source")
+
+
+async def test_events_about_materials_say_they_are_sourced(
+    api: Api, fake: FakeProvider, app: FastAPI
+):
+    """What the sync brings in, a copy kept of it, and what unlinking does to it (deleted, or
+    handed over as the user's own) come with `sourced: true`: the course's material counts
+    (`lms.course.link.get`) are fetched again for those, not for the user's own files."""
+    _materials(fake)
+    program_id, course = await _course(api)
+    user_id = (await api.call("GET", "/account/me"))["id"]
+    with collect_events(app, user_id) as pushed:
+        await api.sync(program_id)
+        _, items = await _files(api, course)
+        await api.call("POST", f"/files/{items['Lecture 1.pdf']['id']}:keep-copy")
+        await api.run_jobs()
+        await api.call("DELETE", f"/courses/{course}/lms-link")
+    about = [e for e in pushed if e["type"].startswith("files.item.")]
+    assert {e["type"] for e in about} == {
+        "files.item.created",
+        "files.item.updated",
+        "files.item.deleted",
+    }
+    assert all(e["data"]["sourced"] is True for e in about)
+    # Handed over: the user's own from now on, so a change to it is not the source's.
+    with collect_events(app, user_id) as pushed:
+        await api.call("PATCH", f"/files/{items['Lecture 1.pdf']['id']}", json={"pinned": True})
+    assert [e["data"]["sourced"] for e in pushed if e["type"] == "files.item.updated"] == [False]
 
 
 async def test_removing_what_turning_materials_off_left(api: Api, fake: FakeProvider, clock: Clock):
