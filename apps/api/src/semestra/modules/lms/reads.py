@@ -24,6 +24,7 @@ from semestra.modules.lms.schemas.dto import (
     LmsFeature,
     NavKind,
     PageDetail,
+    Quiz,
     RichText,
     SubmissionDetail,
 )
@@ -456,10 +457,23 @@ async def quizzes(ctx: Ctx, course_id: str, refresh: bool) -> QuizList:
     async def fetch(b: Bound, i: Any, ext: str) -> Any:
         return _cleaned(b, await b.provider.quizzes(i, b.cfg, b.creds, ext), ext)
 
-    data, truncated, *_ = await _read(
+    data, truncated, link, _ = await _read(
         ctx, course_id, "quizzes", "quizzes", {}, fetch, refresh=refresh, area="quizzes"
     )
-    return QuizList.model_validate({"items": data, "truncated": truncated})
+    done = await ctx.run(imported_targets, link.id)
+    quizzes = [Quiz.model_validate(q) for q in data]
+    items = [
+        {
+            **q.model_dump(),
+            "import_action": rules.import_action(
+                done[q.assignment_id]["kind"] if q.assignment_id in done else None,
+                linked=True,
+                practice=q.assignment_id is None,
+            ),
+        }
+        for q in quizzes
+    ]
+    return QuizList.model_validate({"items": items, "truncated": truncated})
 
 
 async def syllabus(

@@ -1563,6 +1563,12 @@ export type AssignmentDetail = {
      */
     task: InTasks | null;
     /**
+     * Import Action
+     *
+     * What it can still become (`rules.import_action`): `import` (not imported yet), `add_to_gradebook` (a to-do only, lms.assignment.add_to_gradebook), null (in the gradebook, or nothing to import from); null too for a practice quiz and one kept for an object
+     */
+    import_action: 'import' | 'add_to_gradebook' | null;
+    /**
      * Targets
      *
      * What the description's links to course files are in the app
@@ -1718,7 +1724,7 @@ export type AssignmentImportInputBody = {
     /**
      * Into
      *
-     * auto: new assignments worth points become assessments, the others to-dos. gradebook: assignments already imported as to-dos move into the gradebook
+     * auto: those whose `import_action` is `import`, worth points as assessments, the others to-dos. gradebook: those whose `import_action` is `add_to_gradebook` (to-dos only) move into the gradebook
      */
     into?: 'auto' | 'gradebook';
 };
@@ -1833,6 +1839,12 @@ export type AssignmentOut = {
      * What it was imported as (an assessment, which has its to-do, or a to-do); null while not imported
      */
     imported_as: ImportTarget | null;
+    /**
+     * Import Action
+     *
+     * What it can still become (`rules.import_action`): `import` (not imported yet), `add_to_gradebook` (a to-do only, lms.assignment.add_to_gradebook), null (in the gradebook, or nothing to import from)
+     */
+    import_action: 'import' | 'add_to_gradebook' | null;
     /**
      * State
      *
@@ -11584,9 +11596,39 @@ export type PushConfig = {
 };
 
 /**
- * Quiz
+ * QuizFacts
  */
-export type Quiz = {
+export type QuizFacts = {
+    /**
+     * Question Count
+     */
+    question_count?: number | null;
+    /**
+     * Time Limit
+     *
+     * Minutes; None for no limit
+     */
+    time_limit?: number | null;
+};
+
+/**
+ * QuizList
+ */
+export type QuizList = {
+    /**
+     * Items
+     */
+    items: Array<QuizOut>;
+    /**
+     * Truncated
+     */
+    truncated: boolean;
+};
+
+/**
+ * QuizOut
+ */
+export type QuizOut = {
     /**
      * External Id
      */
@@ -11657,36 +11699,12 @@ export type Quiz = {
      * Assignment Id
      */
     assignment_id?: string | null;
-};
-
-/**
- * QuizFacts
- */
-export type QuizFacts = {
     /**
-     * Question Count
-     */
-    question_count?: number | null;
-    /**
-     * Time Limit
+     * Import Action
      *
-     * Minutes; None for no limit
+     * What it can still become (`rules.import_action`): a practice quiz (no `assignment_id`) nothing; a graded one what its assignment can
      */
-    time_limit?: number | null;
-};
-
-/**
- * QuizList
- */
-export type QuizList = {
-    /**
-     * Items
-     */
-    items: Array<Quiz>;
-    /**
-     * Truncated
-     */
-    truncated: boolean;
+    import_action: 'import' | 'add_to_gradebook' | null;
 };
 
 /**
@@ -17999,6 +18017,12 @@ export type AssignmentDetailWritable = {
      */
     task: InTasks | null;
     /**
+     * Import Action
+     *
+     * What it can still become (`rules.import_action`): `import` (not imported yet), `add_to_gradebook` (a to-do only, lms.assignment.add_to_gradebook), null (in the gradebook, or nothing to import from); null too for a practice quiz and one kept for an object
+     */
+    import_action: 'import' | 'add_to_gradebook' | null;
+    /**
      * Targets
      *
      * What the description's links to course files are in the app
@@ -18239,6 +18263,12 @@ export type AssignmentOutWritable = {
      * What it was imported as (an assessment, which has its to-do, or a to-do); null while not imported
      */
     imported_as: ImportTarget | null;
+    /**
+     * Import Action
+     *
+     * What it can still become (`rules.import_action`): `import` (not imported yet), `add_to_gradebook` (a to-do only, lms.assignment.add_to_gradebook), null (in the gradebook, or nothing to import from)
+     */
+    import_action: 'import' | 'add_to_gradebook' | null;
     /**
      * State
      *
@@ -25897,9 +25927,9 @@ export type LmsAssignmentListData = {
         /**
          * Fields
          *
-         * Agent/MCP only: return just these fields of each item (and its external_id); default name, due_at, points, group_name, submission, imported_as, state, marks. `markdown` (or `html`) is the body, as Markdown
+         * Agent/MCP only: return just these fields of each item (and its external_id); default name, due_at, points, group_name, submission, imported_as, import_action, state, marks. `markdown` (or `html`) is the body, as Markdown
          */
-        fields?: Array<'web_url' | 'name' | 'html' | 'markdown' | 'due_at' | 'unlock_at' | 'lock_at' | 'points' | 'group_id' | 'group_name' | 'group_weight' | 'submission_types' | 'submission' | 'published' | 'updated_at' | 'locked' | 'lock_explanation' | 'allowed_attempts' | 'rubric' | 'imported_as' | 'state' | 'marks'> | null;
+        fields?: Array<'web_url' | 'name' | 'html' | 'markdown' | 'due_at' | 'unlock_at' | 'lock_at' | 'points' | 'group_id' | 'group_name' | 'group_weight' | 'submission_types' | 'submission' | 'published' | 'updated_at' | 'locked' | 'lock_explanation' | 'allowed_attempts' | 'rubric' | 'imported_as' | 'import_action' | 'state' | 'marks'> | null;
     };
     url: '/courses/{course_id}/lms/assignments';
 };
@@ -27274,7 +27304,7 @@ export type LmsQuizListData = {
          *
          * Agent/MCP only: return just these fields of each item (and its external_id); default all but web_url and html. `markdown` (or `html`) is the body, as Markdown
          */
-        fields?: Array<'web_url' | 'title' | 'html' | 'markdown' | 'due_at' | 'unlock_at' | 'lock_at' | 'points' | 'question_count' | 'time_limit' | 'allowed_attempts' | 'locked' | 'lock_explanation' | 'assignment_id'> | null;
+        fields?: Array<'web_url' | 'title' | 'html' | 'markdown' | 'due_at' | 'unlock_at' | 'lock_at' | 'points' | 'question_count' | 'time_limit' | 'allowed_attempts' | 'locked' | 'lock_explanation' | 'assignment_id' | 'import_action'> | null;
     };
     url: '/courses/{course_id}/lms/quizzes';
 };

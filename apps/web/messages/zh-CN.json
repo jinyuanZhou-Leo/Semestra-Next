@@ -2915,6 +2915,7 @@
   "lms_assignment_todo_done": "已完成",
   "lms_assignment_todo_open": "未完成",
   "lms_assignment_add": "加入成绩册与待办",
+  "lms_assignment_add_to_gradebook": "加入成绩册",
   "lms_assignment_source_held": "这份作业已不再跟随 {provider}。",
   "lms_assignment_source_area_hidden": "这门课的作业在 {provider} 上已关闭。",
   "lms_assignment_source_at": "显示的是 {time} 保存的内容。",

@@ -15,6 +15,7 @@ import CourseLinks from './components/CourseLinks'
 import CourseInfoCard from '@/modules/academics/cards/CourseInfoCard'
 import { course as academicsCourse } from '@/modules/academics/test-data'
 import { groupByTerm } from './external'
+import { AssignmentPicker } from './import/AssignmentPicker'
 import { CoursePicker } from './import/CoursePicker'
 import { SyllabusPicker } from './import/SyllabusPicker'
 import { ConnectionsSection } from './settings/ConnectionsSection'
@@ -802,6 +803,62 @@ test("the gradebook's syllabus import reads the linked course's syllabus into a 
   await userEvent.click(screen.getByRole('button', { name: 'Read syllabus' }))
   await waitFor(() => expect(onStarted).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' })))
   expect(started).toHaveBeenCalledOnce()
+})
+
+test("the gradebook's assignment picker offers what the server says each can still become", async () => {
+  const sent: Record<string, unknown> = {}
+  const assignment = (external_id: string, name: string, points: number, rest: object) => ({
+    external_id,
+    name,
+    points,
+    group_name: 'Labs',
+    state: 'unsubmitted',
+    due_state: 'none',
+    ...rest,
+  })
+  server.use(
+    http.get(`${API}/courses/c1/lms-link`, () =>
+      HttpResponse.json({ course_id: 'c1', link: link(), program_connection_id: 'k1' }),
+    ),
+    http.get(`${API}/courses/c1/lms/assignments`, () =>
+      HttpResponse.json({
+        items: [
+          assignment('a1', 'Lab 1', 10, { imported_as: null, import_action: 'import' }),
+          assignment('a2', 'Lab 2', 10, {
+            imported_as: { kind: 'assessment', id: 'as2' },
+            import_action: null,
+          }),
+          // Worth no points, a to-do already: it can still go into the gradebook.
+          assignment('a3', 'Reading', 0, {
+            imported_as: { kind: 'task', id: 't3' },
+            import_action: 'add_to_gradebook',
+          }),
+        ],
+        new_ids: [],
+        truncated: false,
+      }),
+    ),
+    http.post(`${API}/courses/c1/lms/imports\\::kind`, async ({ request, params }) => {
+      sent[String(params.kind)] = await request.json()
+      return HttpResponse.json({ session_id: 's1', program_id: 'p1', count: 1 })
+    }),
+    http.get(`${API}/imports/s1`, () => HttpResponse.json({ id: 's1', items: [] })),
+  )
+  const onStarted = vi.fn<(session: ImportSessionDetail) => void>()
+  renderWithRouter(<AssignmentPicker courseId="c1" onStarted={onStarted} />)
+  expect(await screen.findByRole('checkbox', { name: /Lab 2/ })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  expect(screen.getByRole('checkbox', { name: /Reading/ })).not.toHaveAttribute('aria-disabled')
+  await userEvent.click(screen.getByRole('checkbox', { name: /Lab 1/ }))
+  await userEvent.click(screen.getByRole('checkbox', { name: /Reading/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Import 2' }))
+  await waitFor(() => expect(onStarted).toHaveBeenCalled())
+  expect(sent).toEqual({
+    assignments: { external_ids: ['a1'] },
+    gradebook: { external_ids: ['a3'] },
+  })
 })
 
 test('the course picker suggests the course with the same code', () => {

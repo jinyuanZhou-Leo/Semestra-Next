@@ -487,6 +487,7 @@ function assignmentHandlers(body: (path: string, body: unknown) => void) {
             group_weight: 20,
             points: 10,
             imported_as: null,
+            import_action: 'import',
             state: 'unsubmitted',
             due_state: 'none',
           },
@@ -497,6 +498,7 @@ function assignmentHandlers(body: (path: string, body: unknown) => void) {
             group_name: 'Labs',
             points: 10,
             imported_as: { kind: 'assessment', id: 'as1' },
+            import_action: null,
             state: 'unsubmitted',
             due_state: 'none',
           },
@@ -507,6 +509,7 @@ function assignmentHandlers(body: (path: string, body: unknown) => void) {
             group_name: 'Labs',
             points: 0,
             imported_as: { kind: 'task', id: 't3' },
+            import_action: 'add_to_gradebook',
             state: 'unsubmitted',
             due_state: 'none',
           },
@@ -574,6 +577,7 @@ test('each assignment shows the state and due state the server gives it', async 
     due_at: dueAt,
     online: state !== 'offline',
     imported_as: null,
+    import_action: 'import',
     state,
     // The server's marks for it (M09 3b marks), from the platform's flags.
     marks: (['missing', 'late'] as const).filter(
@@ -612,7 +616,7 @@ test('each assignment shows the state and due state the server gives it', async 
     // A practice quiz has no assignment behind it: no state, and in no filter but All.
     http.get(`${API}/courses/c1/lms/quizzes`, () =>
       HttpResponse.json({
-        items: [{ external_id: 'pq1', title: 'Practice quiz', due_at: soon }],
+        items: [{ external_id: 'pq1', title: 'Practice quiz', due_at: soon, import_action: null }],
         truncated: false,
       }),
     ),
@@ -785,6 +789,7 @@ test('an assignment opens its details over the list', async () => {
             name: 'Essay',
             points: 20,
             imported_as: null,
+            import_action: 'import',
             state: 'unsubmitted',
             due_state: 'none',
           },
