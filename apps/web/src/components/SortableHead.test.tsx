@@ -5,7 +5,7 @@ import { Table, TableHeader, TableRow } from '@/ui/table'
 import { SortableHead } from './SortableHead'
 
 function head(column: Partial<Parameters<typeof SortableHead>[0]['column']>) {
-  const toggle = vi.fn()
+  const toggle = vi.fn<() => void>()
   render(
     <Table>
       <TableHeader>
