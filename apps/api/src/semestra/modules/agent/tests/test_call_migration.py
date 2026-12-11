@@ -1,4 +1,4 @@
-"""Upgrading to one row per tool call (migration 0116): every call of a stored conversation
+"""Upgrading to one row per tool call (migration 0117): every call of a stored conversation
 becomes an `agent_calls` row with its result, a card keeps its id, and the call blocks, the
 citation blocks and the late marks leave the messages. Call ids that repeat across answers pair
 as the old code paired them."""
@@ -69,7 +69,7 @@ def _returned(*results: tuple[str, list[Any]]) -> list[Any]:
 
 
 def _before(path: Path) -> sqlite3.Connection:
-    command.upgrade(_cfg(path), "0114")
+    command.upgrade(_cfg(path), "0115")
     db = sqlite3.connect(path)  # foreign keys are off: only the rows read are needed
     db.execute(
         "INSERT INTO agent_sessions (id, pinned, state, created_at, updated_at, user_id) "
@@ -79,7 +79,7 @@ def _before(path: Path) -> sqlite3.Connection:
 
 
 def _after(path: Path) -> sqlite3.Connection:
-    command.upgrade(_cfg(path), "0116")
+    command.upgrade(_cfg(path), "0117")
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
     return db
@@ -134,7 +134,7 @@ def test_calls_cards_and_late_notes_become_call_rows(tmp_path: Path):
     db.commit()
     db.close()
 
-    command.upgrade(cfg, "0116")
+    command.upgrade(cfg, "0117")
 
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
@@ -172,7 +172,7 @@ def test_calls_cards_and_late_notes_become_call_rows(tmp_path: Path):
     db.close()
 
     # Going back restores the cards and the call blocks.
-    command.downgrade(cfg, "0114")
+    command.downgrade(cfg, "0115")
     db = sqlite3.connect(path)
     cards = db.execute("SELECT id, call_id, status FROM agent_proposals ORDER BY id").fetchall()
     assert cards == [("p1", "c1", "executed"), ("p2", "c3", "executed"), ("p3", "c4", "pending")]

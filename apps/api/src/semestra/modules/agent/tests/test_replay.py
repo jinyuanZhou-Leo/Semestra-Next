@@ -162,5 +162,5 @@ def test_the_session_check_says_when_a_database_is_too_old(tmp_path: Path):
     db = tmp_path / "old.db"
     with sqlite3.connect(db) as con:
         con.execute("CREATE TABLE agent_sessions (id TEXT)")
-    with pytest.raises(session_check.TooOld, match="0116"):
+    with pytest.raises(session_check.TooOld, match="0117"):
         session_check.check(db)

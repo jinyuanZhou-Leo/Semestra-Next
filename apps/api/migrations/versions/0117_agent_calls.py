@@ -13,8 +13,8 @@ the card of the same capability and arguments decided last before it (by time al
 such card has the mark's arguments). An `expired` card becomes `pending`:
 expiry is now worked out from its age when it is read.
 
-Revision ID: 0116
-Revises: 0114
+Revision ID: 0117
+Revises: 0115
 Create Date: 2026-12-11 17:00:00
 
 """
@@ -30,8 +30,8 @@ from alembic import op
 
 import semestra.core.db
 
-revision: str = "0116"
-down_revision: str | Sequence[str] | None = "0114"
+revision: str = "0117"
+down_revision: str | Sequence[str] | None = "0115"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

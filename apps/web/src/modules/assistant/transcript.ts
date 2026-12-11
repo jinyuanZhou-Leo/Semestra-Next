@@ -287,7 +287,7 @@ function userItem(message: AgentMessageOut): ViewItem {
 function assistantItem(
   messages: AgentMessageOut[],
   made: Map<string, AgentCallOut[]>,
-  stepOf: (call: AgentCallOut) => Step,
+  toStep: (call: AgentCallOut) => Step,
 ): AssistantItem {
   const last = messages.at(-1) as AgentMessageOut
   const lastCalls = (made.get(last.id) ?? []).length > 0
@@ -308,7 +308,7 @@ function assistantItem(
       }
     })
     const text = textOf(message)
-    const questions = calls.filter((c) => c.capability === ASK_USER).map(stepOf)
+    const questions = calls.filter((c) => c.capability === ASK_USER).map(toStep)
     if (questions.length > 0) {
       // Words said before asking lead up to the question, so they stay in view with it.
       asked.push({ key: message.id, text, questions })
@@ -318,7 +318,7 @@ function assistantItem(
     }
     for (const call of calls) {
       if (call.capability === ASK_USER) continue
-      const step = stepOf(call)
+      const step = toStep(call)
       steps.push(step)
       process.push({ kind: 'step', key: `${message.id}-${step.callId}`, step, message: message.id })
     }

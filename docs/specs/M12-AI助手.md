@@ -22,7 +22,7 @@ agent_sessions
 agent_messages
   id, session_id, user_id, role ('user'|'assistant'|'tool'), content JSON (blocks: text | image_ref | file_ref | reasoning（可读的思考文字 `{type, text}`；能回放的完整内容（签名、加密内容）只在 `model_parts` 里，只回放给同一模型；停止或出错前已流出的思考也存成这个块，但不进 `model_parts`，所以只显示不回放）| timing（`thinking_ms`：开始回答前用了多久）),
   model?, input_tokens?, output_tokens?, created_at
-agent_calls（每次工具调用一行，2026-12-11 起取代 agent_proposals 和消息里的 tool_call/tool_result/citation 块，迁移 0116）
+agent_calls（每次工具调用一行，2026-12-11 起取代 agent_proposals 和消息里的 tool_call/tool_result/citation 块，迁移 0117）
   id（卡片的 id）, session_id, user_id, message_id（发出调用的助手行）, position, call_id（模型的 id，跨回答会重复）,
   capability, args JSON, card (bool，要用户决定), preview JSON?,
   status ('called'|'pending'|'executing'|'executed'|'failed'|'rejected'，只经 calls.move 按转换表改),

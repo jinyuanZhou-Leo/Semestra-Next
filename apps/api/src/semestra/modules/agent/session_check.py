@@ -2,7 +2,7 @@
 them, so real use shows whether a fix held (M12). Read-only: the file is opened with `mode=ro`.
 
 It reads the stored rows directly (sqlite3 and JSON), not through the app, so it also runs on a
-database a few migrations behind, from migration 0116 (one `agent_calls` row per tool call) on;
+database a few migrations behind, from migration 0117 (one `agent_calls` row per tool call) on;
 an older one gets `TooOld`.
 """
 
@@ -22,7 +22,7 @@ REFUSED = ("not available yet", "Unknown tool")
 
 
 class TooOld(Exception):
-    """The database is from before migration 0116: there are no call rows to read."""
+    """The database is from before migration 0117: there are no call rows to read."""
 
 
 @dataclass
@@ -54,7 +54,7 @@ def check(db: Path, since: str | None = None) -> Report:
     con.row_factory = sqlite3.Row
     try:
         if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'agent_calls'").fetchone() is None:
-            raise TooOld(f"{db} is from before migration 0116: run `alembic upgrade head` first")
+            raise TooOld(f"{db} is from before migration 0117: run `alembic upgrade head` first")
         report = Report()
         sessions = con.execute(
             "SELECT id FROM agent_sessions WHERE (? IS NULL OR updated_at >= ?)"
@@ -85,7 +85,7 @@ def _check_session(con: sqlite3.Connection, sid: str, report: Report) -> None:
         made[c["message_id"]].append(c)
     # What the model was told for each call row. Ids are the provider's and repeat across
     # answers, so a return answers the nearest earlier call with its id that has none yet (the
-    # rule migration 0116 paired the old blocks by).
+    # rule migration 0117 paired the old blocks by).
     waiting: list[sqlite3.Row] = []
     told: list[tuple[sqlite3.Row, dict[str, Any]]] = []
     turn: Turn | None = None
