@@ -123,7 +123,7 @@ test('an action refused for an old sign-in is sent again after an emailed code',
   expect(codes).toEqual([{ code: '123456' }])
 })
 
-test('the new-email code shows the server's resend cooldown', async () => {
+test('the new-email code shows the resend cooldown the server sets', async () => {
   const sent: unknown[] = []
   let cooldown = 60
   server.use(
