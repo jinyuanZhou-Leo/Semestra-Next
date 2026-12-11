@@ -23,6 +23,7 @@ def main(argv: list[str] | None = None) -> None:
     backup.add_argument("--db-only", action="store_true", help="skip the stored-files mirror")
 
     sub.add_parser("openapi", help="print the OpenAPI schema as JSON")
+    sub.add_parser("events", help="print the event types a browser can receive, as JSON")
     sub.add_parser("capabilities", help="print the MCP tools and prompts as JSON (docs site)")
 
     ocr = sub.add_parser("ocr-models", help="download the local OCR models (needs the ocr extra)")
@@ -104,6 +105,16 @@ def main(argv: list[str] | None = None) -> None:
                 create_app()  # registers every module's capabilities
                 data = catalog()
             json.dump(data, sys.stdout, indent=2, ensure_ascii=False)
+            sys.stdout.write("\n")
+        case "events":
+            from contextlib import redirect_stdout
+
+            with redirect_stdout(sys.stderr):
+                from semestra.core.events import events
+                from semestra.main import create_app
+
+                create_app()  # every module declares its events
+            json.dump({"events": events.declared()}, sys.stdout, indent=2)
             sys.stdout.write("\n")
         case "ocr-models":
             import os

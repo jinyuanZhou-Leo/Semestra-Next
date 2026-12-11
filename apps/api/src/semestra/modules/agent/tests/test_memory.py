@@ -13,6 +13,7 @@ from fastapi import FastAPI
 
 from semestra.core.context import system_ctx
 from semestra.core.errors import AppError
+from semestra.core.events import drain
 from semestra.core.jobs import run_periodic
 from semestra.modules.agent import memory
 from semestra.modules.agent.memory import MemoryOperation, MemoryUpdates
@@ -30,7 +31,7 @@ from semestra.modules.agent.tests.conftest import (
     say,
 )
 from semestra.modules.ai import Message
-from semestra.testing import API_DIR, Clock, MakeUser, direct_session
+from semestra.testing import API_DIR, Clock, MakeUser, collect_events, direct_session
 
 REMEMBER = "agent__memory__remember"
 FORGET = "agent__memory__forget"
@@ -582,7 +583,12 @@ async def test_a_dream_writes_nothing_until_the_model_answers(
 
     app.state.agent.memory_model = working
     clock.advance(hours=1)
-    await run_periodic(app.state, DREAM)
+    user_id = (await agent.call("GET", "/account/me"))["id"]
+    with collect_events(app, user_id) as messages:
+        await run_periodic(app.state, DREAM)
+        await drain(app.state)
+    # The memory settings, open in a tab, learn of what the dream wrote in the background.
+    assert [m["type"] for m in messages] == ["agent.memory.changed"]
     assert len(seen) == 1
     assert "majoring in ECE" in seen[0]
     assert "minoring in math" in seen[0]

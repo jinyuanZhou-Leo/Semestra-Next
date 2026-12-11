@@ -28,6 +28,16 @@ export default defineModule({
       multiple: true,
     },
   ],
+  realtimeInvalidations: {
+    // A day was checked or unchecked: on this card (which refetched already) or by Sem.
+    'habit.checkin.updated': [
+      (data) => [
+        { _id: 'habitStreakGet', path: { instance_id: data.instance_id } },
+        { _id: 'habitCheckinList', path: { instance_id: data.instance_id } },
+        'habitHabitList',
+      ],
+    ],
+  },
   extensions: {
     [MOBILE_TODAY_SECTIONS]: [
       {

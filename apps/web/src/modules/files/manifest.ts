@@ -60,7 +60,7 @@ const ofItem =
  */
 const ORGANIZE = [
   'filesOrganizationGet',
-  (_data: Data, queryClient: QueryClient) =>
+  (_data: Data, queryClient: QueryClient): QueryKeyPrefix[] =>
     queryClient
       .getQueriesData<PendingOrganizeList>({ queryKey: [{ _id: 'filesOrganizationList' }] })
       .some(([, list]) => list === undefined || list.items.length > 0)

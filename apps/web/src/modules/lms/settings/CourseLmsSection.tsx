@@ -46,6 +46,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle }
 import { Skeleton } from '@/ui/skeleton'
 import { Switch } from '@/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
+import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 import { externalLabel } from '../external'
 import { useProviderName, useProviderUis } from '../providers'
 import { MATERIALS } from '../queries'
@@ -205,10 +206,13 @@ function LinkedCourse({
   const [unlinking, setUnlinking] = useState(false)
   // Each change answers with the course's link as it now is; what else it changes (the
   // Program's lists of links, the sync) follows its event.
-  const show = (state: CourseLinkState) =>
-    queryClient.setQueryData(lmsCourseLinkGetQueryKey({ path: { course_id: courseId } }), state)
+  const show = (state: CourseLinkState, variables: object) => {
+    const queryKey = lmsCourseLinkGetQueryKey({ path: { course_id: courseId } })
+    queryClient.setQueryData(queryKey, state)
+    markUpToDate(queryClient, requestIdOf(variables), { queryKey, exact: true })
+  }
   const update = useMutation({
-    ...lmsCourseLinkUpdateMutation(),
+    ...withRequestId(lmsCourseLinkUpdateMutation()),
     onSuccess: show,
     onError: toastError,
   })
@@ -223,10 +227,10 @@ function LinkedCourse({
       body: { course_id: courseId, force: true },
     })
   const remove = useMutation({
-    ...lmsCourseLinkDeleteMutation(),
-    onSuccess: (state) => {
+    ...withRequestId(lmsCourseLinkDeleteMutation()),
+    onSuccess: (state, variables) => {
       setUnlinking(false)
-      show(state)
+      show(state, variables)
     },
     onError: (err) => (setUnlinking(false), toastError(err)),
   })
@@ -389,11 +393,13 @@ function CoursePicker({
   })
   const provider = useProviderName(all.data?.provider) ?? m.lms_name()
   const link = useMutation({
-    ...lmsCourseLinkSetMutation(),
-    onSuccess: (state) => {
+    ...withRequestId(lmsCourseLinkSetMutation()),
+    onSuccess: (state, variables) => {
       replacing.close()
       // The course's link at once; the rest follows `lms.course.linked`.
-      queryClient.setQueryData(lmsCourseLinkGetQueryKey({ path: { course_id: courseId } }), state)
+      const queryKey = lmsCourseLinkGetQueryKey({ path: { course_id: courseId } })
+      queryClient.setQueryData(queryKey, state)
+      markUpToDate(queryClient, requestIdOf(variables), { queryKey, exact: true })
       toast.success(m.lms_course_linked())
       onDone()
     },

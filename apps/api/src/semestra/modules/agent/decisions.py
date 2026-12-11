@@ -13,7 +13,7 @@ from pydantic_ai.messages import ModelRequest, ToolCallPart, ToolReturnPart
 from starlette.datastructures import State
 
 from semestra.core.capability import Capability, registry
-from semestra.core.context import SyncCtx
+from semestra.core.context import SyncCtx, run_after_commit
 from semestra.core.errors import AppError
 from semestra.modules.agent import calls, history, outcome, service, tools
 from semestra.modules.agent.display import make_preview
@@ -207,6 +207,7 @@ async def run(
             async with agent_ctx(state, user_id, scope=None) as ctx:
                 await ctx.run(service.remember_auto_approve, cap.name)
                 await ctx.commit()
+                await run_after_commit(ctx)
 
     async with agent_ctx(state, user_id, scope=None) as ctx:
         out, still_pending = await ctx.run(_results, session_id, results, message_ids, out)

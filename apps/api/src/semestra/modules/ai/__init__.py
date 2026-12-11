@@ -5,6 +5,7 @@ Every module calls models through the functions exported here, never through a p
 
 from fastapi import FastAPI
 
+from semestra.core.events import events
 from semestra.modules.ai import (  # noqa: F401  (registers on import)
     capabilities,
     local_embedding,
@@ -92,6 +93,17 @@ __all__ = [
     "usage_limit",
     "wrap_untrusted",
 ]
+
+events.declare(
+    "ai.assignment.updated",
+    "ai.local_embedding.downloaded",
+    "ai.local_model.deleted",
+    "ai.local_ocr.downloaded",
+    "ai.provider.created",
+    "ai.provider.deleted",
+    "ai.provider.updated",
+    "ai.usage.limit_reached",
+)
 
 
 def register(app: FastAPI) -> None:

@@ -8,11 +8,11 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 
 from semestra.core.capability import registry
-from semestra.core.context import system_ctx
+from semestra.core.context import run_after_commit, system_ctx
 from semestra.core.errors import AppError
-from semestra.core.events import Event
+from semestra.core.events import Event, drain
 from semestra.modules.plugins_builtin.tests.conftest import FakeCards
-from semestra.testing import MakeUser, UserHandle
+from semestra.testing import MakeUser, UserHandle, collect_events
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 
@@ -76,19 +76,28 @@ async def test_the_assistant_sets_a_day_idempotently(
 
     async def set_day(checked: bool) -> Any:
         async with system_ctx(app.state, user.id) as ctx:
-            return await registry.invoke(
+            result = await registry.invoke(
                 ctx,
                 "habit.checkin.set",
                 {"instance_id": habit, "date": "2026-01-15", "checked": checked},
                 "agent",
             )
+            await ctx.commit()
+            await run_after_commit(ctx)
+            return result
 
-    for _ in range(2):  # a repeated call does not undo the first
-        done = await set_day(True)
-        assert (done["checked"], done["stats"]["total"]) == (True, 1)
-    for _ in range(2):
-        undone = await set_day(False)
-        assert (undone["checked"], undone["stats"]["total"]) == (False, 0)
+    with collect_events(app, user.id) as messages:
+        for _ in range(2):  # a repeated call does not undo the first
+            done = await set_day(True)
+            assert (done["checked"], done["stats"]["total"]) == (True, 1)
+        for _ in range(2):
+            undone = await set_day(False)
+            assert (undone["checked"], undone["stats"]["total"]) == (False, 0)
+        await drain(app.state)
+    # Open cards learn of Sem's check-ins; a call that changes nothing says nothing.
+    assert [(m["type"], m["data"]) for m in messages] == [
+        ("habit.checkin.updated", {"instance_id": habit})
+    ] * 2
     # The card's click stays a toggle, and only over HTTP.
     assert (await toggle(client, habit, "2026-01-15"))["checked"] is True
     async with system_ctx(app.state, user.id) as ctx:
