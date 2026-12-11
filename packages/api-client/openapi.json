@@ -13280,7 +13280,7 @@
           "lms"
         ],
         "summary": "Import a linked course's assignments: worth points into the gradebook, else as tasks.",
-        "description": "Assignments from lms.assignment.list (`ref`s). With `into` auto (default),\nthose worth points become assessments (each gets its task), the others tasks; ones imported\nbefore are left out. With `into` gradebook, assignments imported as tasks (`imported_as.kind`\ntask) become assessments and keep their to-do. The user reviews it, then commit it like any import\n(imports.session.commit).",
+        "description": "Assignments from lms.assignment.list (`ref`s). With `into` auto (default),\nthose whose `import_action` is `import` are imported: worth points become assessments (each gets\nits task), the others tasks; the rest are left out. With `into` gradebook, those whose\n`import_action` is `add_to_gradebook` (tasks only) become assessments and keep their to-do. The\nuser reviews it, then commit it like any import (imports.session.commit).",
         "operationId": "lmsAssignmentImport",
         "security": [
           {
@@ -13489,6 +13489,7 @@
                       "allowed_attempts",
                       "rubric",
                       "imported_as",
+                      "import_action",
                       "state",
                       "marks"
                     ],
@@ -13499,10 +13500,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Agent/MCP only: return just these fields of each item (and its external_id); default name, due_at, points, group_name, submission, imported_as, state, marks. `markdown` (or `html`) is the body, as Markdown",
+              "description": "Agent/MCP only: return just these fields of each item (and its external_id); default name, due_at, points, group_name, submission, imported_as, import_action, state, marks. `markdown` (or `html`) is the body, as Markdown",
               "title": "Fields"
             },
-            "description": "Agent/MCP only: return just these fields of each item (and its external_id); default name, due_at, points, group_name, submission, imported_as, state, marks. `markdown` (or `html`) is the body, as Markdown"
+            "description": "Agent/MCP only: return just these fields of each item (and its external_id); default name, due_at, points, group_name, submission, imported_as, import_action, state, marks. `markdown` (or `html`) is the body, as Markdown"
           }
         ],
         "responses": {
@@ -16032,7 +16033,8 @@
                       "allowed_attempts",
                       "locked",
                       "lock_explanation",
-                      "assignment_id"
+                      "assignment_id",
+                      "import_action"
                     ],
                     "type": "string"
                   }
@@ -23962,6 +23964,22 @@
             ],
             "description": "Its to-do"
           },
+          "import_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "import",
+                  "add_to_gradebook"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Action",
+            "description": "What it can still become (`rules.import_action`): `import` (not imported yet), `add_to_gradebook` (a to-do only, lms.assignment.add_to_gradebook), null (in the gradebook, or nothing to import from); null too for a practice quiz and one kept for an object"
+          },
           "targets": {
             "items": {
               "$ref": "#/components/schemas/LinkTarget"
@@ -24025,6 +24043,7 @@
           "as_of",
           "assessment",
           "task",
+          "import_action",
           "due_state",
           "state"
         ],
@@ -24299,7 +24318,7 @@
               "gradebook"
             ],
             "title": "Into",
-            "description": "auto: new assignments worth points become assessments, the others to-dos. gradebook: assignments already imported as to-dos move into the gradebook",
+            "description": "auto: those whose `import_action` is `import`, worth points as assessments, the others to-dos. gradebook: those whose `import_action` is `add_to_gradebook` (to-dos only) move into the gradebook",
             "default": "auto"
           }
         },
@@ -24550,6 +24569,22 @@
             ],
             "description": "What it was imported as (an assessment, which has its to-do, or a to-do); null while not imported"
           },
+          "import_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "import",
+                  "add_to_gradebook"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Action",
+            "description": "What it can still become (`rules.import_action`): `import` (not imported yet), `add_to_gradebook` (a to-do only, lms.assignment.add_to_gradebook), null (in the gradebook, or nothing to import from)"
+          },
           "state": {
             "anyOf": [
               {
@@ -24612,6 +24647,7 @@
           "external_id",
           "name",
           "imported_as",
+          "import_action",
           "state",
           "due_state",
           "online",
@@ -39994,7 +40030,57 @@
         ],
         "title": "PushConfig"
       },
-      "Quiz": {
+      "QuizFacts": {
+        "properties": {
+          "question_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Count"
+          },
+          "time_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit",
+            "description": "Minutes; None for no limit"
+          }
+        },
+        "type": "object",
+        "title": "QuizFacts"
+      },
+      "QuizList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuizOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "title": "QuizList"
+      },
+      "QuizOut": {
         "properties": {
           "external_id": {
             "type": "string",
@@ -40148,64 +40234,31 @@
               }
             ],
             "title": "Assignment Id"
+          },
+          "import_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "import",
+                  "add_to_gradebook"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Action",
+            "description": "What it can still become (`rules.import_action`): a practice quiz (no `assignment_id`) nothing; a graded one what its assignment can"
           }
         },
         "type": "object",
         "required": [
           "external_id",
-          "title"
+          "title",
+          "import_action"
         ],
-        "title": "Quiz"
-      },
-      "QuizFacts": {
-        "properties": {
-          "question_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Question Count"
-          },
-          "time_limit": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Time Limit",
-            "description": "Minutes; None for no limit"
-          }
-        },
-        "type": "object",
-        "title": "QuizFacts"
-      },
-      "QuizList": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/Quiz"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "truncated": {
-            "type": "boolean",
-            "title": "Truncated"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items",
-          "truncated"
-        ],
-        "title": "QuizList"
+        "title": "QuizOut"
       },
       "Ready": {
         "properties": {

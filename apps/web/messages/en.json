@@ -2915,6 +2915,7 @@
   "lms_assignment_todo_done": "Done",
   "lms_assignment_todo_open": "Not done",
   "lms_assignment_add": "Add to gradebook and Tasks",
+  "lms_assignment_add_to_gradebook": "Add to gradebook",
   "lms_assignment_source_held": "This no longer follows {provider}.",
   "lms_assignment_source_area_hidden": "This course's assignments are closed on {provider}.",
   "lms_assignment_source_at": "Showing what was saved on {time}.",
