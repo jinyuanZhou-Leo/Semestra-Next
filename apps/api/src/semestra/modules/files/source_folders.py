@@ -104,39 +104,39 @@ class SourceFolders:
     def names_followed(self, ctx: SyncCtx, place: Sequence[Sequence[str]]) -> bool:
         """Whether `follow_names` would do nothing now: every folder of the place has the name
         the source has for it, the user renamed it, or it was followed already this run."""
-        known = self._known(ctx)
-        levels = clean_place(place)
-        for depth in range(1, len(levels) + 1):
-            key = _key(levels[:depth])
-            if key in self._named:
-                continue
-            row = known.get(key)
-            if row is None or row.folder_id is None:
-                return True  # `follow_names` stops here
-            folder = self._folders.get(row.folder_id)
-            if folder is None:
-                return True
-            if _renamed_on_source(row, folder, levels[depth - 1][1]):
-                return False
-        return True
+        return not self._renames(ctx, place)
 
     def follow_names(self, ctx: SyncCtx, place: Sequence[Sequence[str]]) -> None:
         """The place's folders made before take the names the source has for them now (see
         `_follow_name`); none is made."""
+        for key, row, folder, name in self._renames(ctx, place):
+            self._named.add(key)
+            self._follow_name(ctx, row, folder, name)
+
+    def _renames(
+        self, ctx: SyncCtx, place: Sequence[Sequence[str]]
+    ) -> list[tuple[str, FilesSourceFolder, FilesFolder, str]]:
+        """The folders of the place still to take the source's name, top down: their key, row,
+        folder and the new name. One list for `names_followed` and `follow_names`, so they
+        cannot disagree. Followed once this run (`_named`) counts as done even when the folder
+        kept its name because another there has it: `row.name` stays the name the folder was
+        made with, so that the user's own rename is still told from the source's, and a later
+        run tries again once the clash is gone."""
         known = self._known(ctx)
         levels = clean_place(place)
+        pending = []
         for depth in range(1, len(levels) + 1):
             key = _key(levels[:depth])
-            if key in self._named:
-                continue
-            self._named.add(key)
             row = known.get(key)
             if row is None or row.folder_id is None:
-                return
+                break
             folder = self._folders.get(row.folder_id)
             if folder is None:
-                return
-            self._follow_name(ctx, row, folder, levels[depth - 1][1])
+                break
+            name = levels[depth - 1][1]
+            if key not in self._named and _renamed_on_source(row, folder, name):
+                pending.append((key, row, folder, name))
+        return pending
 
     def _walk(self, ctx: SyncCtx, levels: list[Segment], *, make: bool) -> tuple[str | None, bool]:
         known = self._known(ctx)
