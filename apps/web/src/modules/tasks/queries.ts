@@ -7,7 +7,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { type QueryClient, useQuery } from '@tanstack/react-query'
 import { useProgram } from '@/modules/academics/queries'
-import { todayIn } from '@/modules/schedule/time'
+import { useTodayIn } from '@/modules/schedule/time'
 import { type ModuleManifest, type Scope, preloadExtensions } from '@/app/extensions'
 import { FIELD_ORIGINS } from '@/components/field-origins'
 import { readUiPref } from '@/app/ui-pref'
@@ -198,6 +198,9 @@ function operationId(queryKey: readonly unknown[]): string {
 /** Reading the task-list query keys the generated client builds. */
 export const taskQueryKeys = {
   isItemQuery: (queryKey: readonly unknown[]) => operationId(queryKey) === 'tasksItemQuery',
+  /** Lists and counts: the reads that carry `next_change_at`. */
+  watchesDue: (queryKey: readonly unknown[]) =>
+    ['tasksItemQuery', 'tasksItemCount'].includes(operationId(queryKey)),
   params: (queryKey: readonly unknown[]) =>
     ((queryKey[0] as KeyHead)?.query ?? {}) as {
       view?: string
@@ -263,7 +266,7 @@ export function useProgramTimezone(programId: string): string {
 
 /** Today's date in the Program's time zone. */
 export function useProgramToday(programId: string): string {
-  return todayIn(useProgramTimezone(programId))
+  return useTodayIn(useProgramTimezone(programId))
 }
 
 /**
