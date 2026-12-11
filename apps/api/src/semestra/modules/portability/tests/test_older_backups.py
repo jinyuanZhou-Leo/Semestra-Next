@@ -21,7 +21,7 @@ from semestra.modules.schedule.models import (
     ScheduleMeetingException,
     ScheduleSection,
 )
-from semestra.modules.settings.models import SettingsValue
+from semestra.modules.settings.models import SettingsPreferences, SettingsValue
 from semestra.modules.tasks.models import TasksItem
 from semestra.testing import MakeUser, UserHandle, direct_session
 
@@ -64,6 +64,10 @@ async def test_a_1_15_backup_restores(
     assert done["report"]["skipped"] == {}
 
     with direct_session(app) as db:
+        # The week start followed the browser's language (0): Sunday, as feeds used (0114).
+        prefs = db.get(SettingsPreferences, user.id)
+        assert prefs is not None
+        assert (prefs.week_start, prefs.theme) == (7, "dark")
         assessments = {
             a.title: a.id
             for a in db.scalars(

@@ -398,11 +398,11 @@ test('the status filter and the search narrow the table, and clearing them bring
   await userEvent.click(screen.getByRole('button', { name: 'Graded' }))
   expect(screen.queryByRole('textbox', { name: 'Score: Final exam' })).toBeNull()
   expect(screen.getByRole('textbox', { name: 'Score: Quiz 1' })).toBeInTheDocument()
-  await userEvent.type(screen.getByRole('textbox', { name: 'Search assessments' }), 'final')
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Search assessments' }), 'final')
   expect(await screen.findByText('No matching assessments')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
   expect(await screen.findByRole('textbox', { name: 'Score: Final exam' })).toBeInTheDocument()
-  expect(screen.getByRole('textbox', { name: 'Search assessments' })).toHaveValue('')
+  expect(screen.getByRole('searchbox', { name: 'Search assessments' })).toHaveValue('')
 })
 
 test('picking a target from the scale saves it as the course target', async () => {

@@ -1,13 +1,14 @@
 import type { CourseGrade, TermGrades } from '@semestra/api-client'
 import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table'
 import { useQueryClient } from '@tanstack/react-query'
-import { BookOpen, Calculator, Search, SearchX } from 'lucide-react'
+import { BookOpen, Calculator, SearchX } from 'lucide-react'
 import { createContext, useContext, useState } from 'react'
 import { toast } from 'sonner'
 import type { PageProps } from '@/app/extensions'
 import { updateUiPref, useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { HistoryLink } from '@/components/HistoryLink'
+import { SearchInput } from '@/components/SearchInput'
 import { formatCredits } from '@/lib/format'
 import { omitKey } from '@/lib/omit'
 import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
@@ -16,7 +17,6 @@ import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
@@ -443,17 +443,12 @@ function TermToolbar({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <InputGroup className={cn(PAGE_SEARCH, 'mr-auto')}>
-        <InputGroupInput
-          aria-label={m.grading_search_courses()}
-          placeholder={m.grading_search_courses()}
-          value={search}
-          onChange={(event) => onSearchChange(event.target.value)}
-        />
-        <InputGroupAddon>
-          <Search aria-hidden />
-        </InputGroupAddon>
-      </InputGroup>
+      <SearchInput
+        className={cn(PAGE_SEARCH, 'mr-auto')}
+        label={m.grading_search_courses()}
+        value={search}
+        onValueChange={onSearchChange}
+      />
       {finished ? null : canPlan ? (
         plan
       ) : (

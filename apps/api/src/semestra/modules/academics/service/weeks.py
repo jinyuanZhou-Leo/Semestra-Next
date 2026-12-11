@@ -22,11 +22,9 @@ from semestra.modules.settings import service as settings_service
 
 
 def week_start(ctx: SyncCtx) -> rules.WeekStart:
-    """The user's first day of the week; 0 follows the language (zh: Monday, en: Sunday)."""
-    prefs = settings_service.get_preferences(ctx)
-    if prefs.week_start in (1, 7):
-        return prefs.week_start  # pyright: ignore[reportReturnType]
-    return 1 if (prefs.locale or ctx.locale).startswith("zh") else 7
+    """The account's first day of the week (M11 §2). It numbers the term's weeks, so it comes from
+    the account only, never from the request: web, background jobs and feeds agree."""
+    return settings_service.get_preferences(ctx).week_start
 
 
 def term_breaks(term: AcademicsTerm) -> list[rules.BreakSpan]:

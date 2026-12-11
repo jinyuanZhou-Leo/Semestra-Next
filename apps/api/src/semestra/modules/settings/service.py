@@ -12,6 +12,7 @@ from semestra.core.config import Settings
 from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import events
+from semestra.modules.auth.models import AuthUser
 from semestra.modules.auth.service import set_locale_cache
 from semestra.modules.settings.models import SettingsPreferences, SettingsUiState, SettingsValue
 from semestra.modules.settings.registry import (
@@ -33,6 +34,7 @@ from semestra.modules.settings.schemas import (
     SettingsSchemaOut,
     UiStateItems,
     ValuesUpdateInput,
+    WeekStart,
 )
 
 # --- preferences ----------------------------------------------------------------------------
@@ -43,7 +45,6 @@ _DEFAULTS: dict[str, Any] = {
     "theme": "system",
     "accent": "blue",
     "time_format": "auto",
-    "week_start": 0,
     "reduce_motion": "system",
     "start_page": "today",
     "keep_course_tab": True,
@@ -52,14 +53,24 @@ _DEFAULTS: dict[str, Any] = {
 }
 
 
-def _preferences_out(row: SettingsPreferences | None) -> Preferences:
+def default_week_start(locale: str | None) -> WeekStart:
+    """The week start of an account that has not chosen one: Monday if it signed up in Chinese,
+    else Sunday. Read from the language the account signed up in (`auth_users.locale`, which only
+    changes along with the preferences row), never from a request, so every reader gets the same
+    week numbers (M11 §2)."""
+    return 1 if locale is not None and locale.startswith("zh") else 7
+
+
+def _preferences_out(ctx: SyncCtx, row: SettingsPreferences | None) -> Preferences:
     if row is None:
-        return Preferences(**_DEFAULTS, updated_at=None)
+        user = ctx.db.get(AuthUser, ctx.user_id)
+        week_start = default_week_start(user.locale if user is not None else None)
+        return Preferences(**_DEFAULTS, week_start=week_start, updated_at=None)
     return Preferences.model_validate(row, from_attributes=True)
 
 
 def get_preferences(ctx: SyncCtx) -> Preferences:
-    return _preferences_out(ctx.db.get(SettingsPreferences, ctx.user_id))
+    return _preferences_out(ctx, ctx.db.get(SettingsPreferences, ctx.user_id))
 
 
 def update_preferences(ctx: SyncCtx, inp: PreferencesUpdateInput) -> Preferences:
@@ -72,12 +83,13 @@ def update_preferences(ctx: SyncCtx, inp: PreferencesUpdateInput) -> Preferences
             errors=[{"loc": [f], "code": "none_not_allowed"} for f in bad],
         )
     row = ctx.db.get(SettingsPreferences, ctx.user_id)
-    current = _preferences_out(row)
+    current = _preferences_out(ctx, row)
     changed = sorted(f for f in sent if getattr(current, f) != getattr(inp, f))
     if not changed:
         return current
     if row is None:
-        row = SettingsPreferences(user_id=ctx.user_id, **_DEFAULTS)
+        # The first change keeps the default week start: it no longer depends on the language.
+        row = SettingsPreferences(user_id=ctx.user_id, **_DEFAULTS, week_start=current.week_start)
         ctx.db.add(row)
     for field in changed:
         setattr(row, field, getattr(inp, field))
@@ -86,7 +98,7 @@ def update_preferences(ctx: SyncCtx, inp: PreferencesUpdateInput) -> Preferences
         set_locale_cache(ctx, row.locale)
     ctx.db.flush()
     events.publish(ctx, "settings.preferences.updated", {"fields": changed})
-    return _preferences_out(row)
+    return _preferences_out(ctx, row)
 
 
 # --- scoped values --------------------------------------------------------------------------

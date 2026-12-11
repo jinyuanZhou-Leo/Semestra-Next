@@ -56,6 +56,15 @@
                 "name": "@/ui/code-block",
                 "importNames": ["CodeBlockCopyButton"],
                 "message": "It calls the Clipboard API directly, which a LAN address over http lacks. Use a Button with useCopy() from @/hooks/use-copy."
+              },
+              {
+                "name": "@/lib/search-input",
+                "message": "Only SearchInput (clear button, Esc) uses these. Use <SearchInput> from @/components/SearchInput."
+              },
+              {
+                "name": "lucide-react",
+                "importNames": ["Search"],
+                "message": "A search box is <SearchInput> from @/components/SearchInput (magnifier, clear button, Esc to clear)."
               }
             ],
             "patterns": [
@@ -70,6 +79,44 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "files": [
+        "apps/web/src/modules/plugin-world-clock/WorldClockSettingsForm.tsx",
+        "apps/web/src/modules/files/components/PreviewDialog.tsx",
+        "apps/web/src/modules/plugin-canvas-tab/views/FilesView.tsx",
+        "apps/web/src/modules/ai/settings/LocalModelsSection.tsx",
+        "apps/web/src/modules/academics/shell/AppSidebar.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@/lib/search-input",
+                "message": "Only SearchInput (clear button, Esc) uses these. Use <SearchInput> from @/components/SearchInput."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["**/mobile/*"],
+                "message": "Desktop code does not use the phone UI (M17). Only manifests (`mobile.component`), the Program route and the registry load it."
+              },
+              {
+                "group": ["@/hooks/use-mobile"],
+                "message": "Desktop components have no phone branches (M17): below 768px the phone shell renders instead."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/web/src/components/SearchInput.tsx"],
+      "rules": {
+        "no-restricted-imports": "off"
       }
     },
     {

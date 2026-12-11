@@ -105,7 +105,7 @@ const preferences = (world: World) => ({
   theme: 'system',
   accent: 'blue',
   time_format: 'auto',
-  week_start: 0,
+  week_start: 7,
   reduce_motion: 'system',
   active_program_id: world.activeProgramId,
   start_page: world.startPage,

@@ -563,7 +563,11 @@ def populate(
         db.add_all(
             [
                 SettingsPreferences(
-                    **u, theme="dark", accent="green", active_program_id=program.id
+                    **u,
+                    theme="dark",
+                    accent="green",
+                    week_start=1,
+                    active_program_id=program.id,
                 ),
                 SettingsValue(**u, namespace="calendar", scope_type="account", data={"week": 1}),
                 LayoutsNav(**u, scope_type="course", order=["grades", "schedule"], hidden=[]),
