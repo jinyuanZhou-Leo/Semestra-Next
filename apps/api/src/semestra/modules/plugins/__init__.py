@@ -8,11 +8,15 @@ have not installed the plugin.
 from fastapi import FastAPI
 
 from semestra.core.capability import registry
+from semestra.core.events import events
 from semestra.modules.plugins import capabilities, models, portability  # noqa: F401  (registers on import)
 from semestra.modules.plugins.catalog import PluginInfo, register_plugin
 from semestra.modules.plugins.service import installed_ids, is_installed, require_installed
 
 __all__ = ["PluginInfo", "is_installed", "register", "register_plugin", "require_installed"]
+
+events.declare("plugins.installed", "plugins.uninstalled", "plugins.purged")
+events.declare("plugins.purge", in_transaction=True)
 
 
 def register(app: FastAPI) -> None:

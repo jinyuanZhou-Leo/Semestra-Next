@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect } from 'react'
 import { toastError } from '@/lib/errors'
 import { getFormatPreferences, setFormatPreferences } from '@/lib/format'
+import { markUpToDate } from './own-requests'
 import { clearLocaleChosen, useLocale, wasLocaleChosenSignedOut } from './locale'
 import { type Theme, useTheme } from './theme'
 
@@ -34,6 +35,8 @@ export function useUpdatePreferences() {
     ...settingsPreferenceUpdateMutation(),
     mutationKey: MUTATION_KEY,
     onError: toastError,
+    // The cache already shows the change (written before it was sent): its event fetches nothing.
+    onSuccess: () => markUpToDate(queryClient, { queryKey, exact: true }),
     // Refetch only after the last in-flight change: an earlier response must not overwrite
     // a later optimistic value.
     onSettled: () => {

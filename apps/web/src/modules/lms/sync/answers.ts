@@ -14,6 +14,7 @@ import { lmsSyncStatusQueryKey } from '@semestra/api-client/react-query'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toastError } from '@/lib/errors'
+import { markUpToDate } from '@/app/own-requests'
 
 /** How long an answered row takes to fold away (M10 §5.6 uses the same). */
 const FOLD_MS = 200
@@ -27,8 +28,11 @@ export function useSyncAnswers(programId: string) {
   const queryClient = useQueryClient()
   const [leaving, setLeaving] = useState<readonly string[]>([])
   const [toggling, setToggling] = useState<string | null>(null)
-  const updated = (next: SyncStatus) =>
-    queryClient.setQueryData(lmsSyncStatusQueryKey({ path: { program_id: programId } }), next)
+  const queryKey = lmsSyncStatusQueryKey({ path: { program_id: programId } })
+  const updated = (next: SyncStatus) => {
+    queryClient.setQueryData(queryKey, next)
+    markUpToDate(queryClient, { queryKey, exact: true })
+  }
 
   const answer = async (ids: readonly string[], send: () => Promise<{ data: SyncStatus }>) => {
     setLeaving((current) => [...current, ...ids])
@@ -36,6 +40,8 @@ export function useSyncAnswers(programId: string) {
     let next: SyncStatus | null = null
     try {
       next = (await send()).data
+      // The answer is the status now: the answer's own event, meanwhile, fetches nothing.
+      markUpToDate(queryClient, { queryKey, exact: true })
     } catch (error) {
       toastError(error)
     }

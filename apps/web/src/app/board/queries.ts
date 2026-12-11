@@ -6,6 +6,7 @@ import {
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { BoardKind, Scope } from '../extensions'
+import { markUpToDate } from '../own-requests'
 
 export type BoardRef = { scope_type: BoardKind; scope_id: string }
 
@@ -81,6 +82,8 @@ export function useCardSettings<T extends object>(instanceId: string) {
         path: { instance_id: instanceId },
         body: { settings: next as Record<string, never> },
       })
+      // The boards already show what was saved: its event fetches nothing.
+      markUpToDate(queryClient, { queryKey: BOARD_QUERIES })
       if (!isLatest()) return
       setStatus('idle')
       setError(null)

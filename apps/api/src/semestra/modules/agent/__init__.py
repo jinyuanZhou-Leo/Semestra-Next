@@ -9,6 +9,7 @@ from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
 from semestra.core.capability import registry
+from semestra.core.events import events
 from semestra.modules.agent import (  # noqa: F401  (registers on import)
     attachments,
     capabilities,
@@ -62,6 +63,15 @@ class _LazyMcp:
             )
             endpoint = self.endpoint = self.endpoint or mcp_server.McpEndpoint()
         await endpoint(scope, receive, send)
+
+
+events.declare(
+    "agent.proposals.created",
+    "agent.routine.finished",
+    "agent.routine.updated",
+    "agent.session.updated",
+    "agent.suggestions.updated",
+)
 
 
 def register(app: FastAPI) -> None:

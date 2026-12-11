@@ -2,6 +2,7 @@ import { client } from '@semestra/api-client'
 import type { QueryClient } from '@tanstack/react-query'
 import { isReauthPending, isSignedIn, requestReauth } from './session-expiry'
 import { randomId } from '@/lib/random-id'
+import { requestAnswered, requestSent } from './own-requests'
 
 client.setConfig({
   baseUrl: import.meta.env.VITE_API_ORIGIN ?? 'http://localhost:8000',
@@ -60,13 +61,13 @@ const SESSION_LAPSED = new Set(['common.unauthenticated', 'auth.session_expired'
 const backups = new WeakMap<Request, Request>()
 
 /**
- * This tab's id, sent with every request (`X-Semestra-Client`). Events a request causes carry it
- * back as `origin`, so the tab can skip the echo of its own change (`app/realtime.ts`).
+ * Every request carries its own id (`X-Request-ID`): the events it causes carry it back as
+ * `origin`, so the tab tells its own changes from anyone else's (`app/own-requests.ts`).
  */
-export const CLIENT_ID = randomId()
-
 client.interceptors.request.use((request) => {
-  request.headers.set('X-Semestra-Client', CLIENT_ID)
+  const id = randomId()
+  request.headers.set('X-Request-ID', id)
+  requestSent(id)
   backups.set(request, request.clone())
   return withCsrf(request)
 })
@@ -85,7 +86,18 @@ async function reauthenticated(status: number, url: string, body: ErrorBody): Pr
   return requestReauth()
 }
 
-client.interceptors.response.use(async (response, request) => {
+/** The answer arrived (or the request failed): its events can now be told apart. */
+function answered(request: Request | undefined) {
+  const id = request?.headers.get('X-Request-ID')
+  if (id) requestAnswered(id)
+}
+
+client.interceptors.error.use((error, _response, request) => {
+  answered(request)
+  return error
+})
+
+async function afterReauth(response: Response, request: Request): Promise<Response> {
   if (response.status !== 401) return response
   const body = (await response
     .clone()
@@ -94,6 +106,13 @@ client.interceptors.response.use(async (response, request) => {
   const backup = backups.get(request)
   if (!backup || !(await reauthenticated(response.status, request.url, body))) return response
   return fetch(withCsrf(backup), { credentials: 'include' })
+}
+
+client.interceptors.response.use(async (response, request) => {
+  // A request sent again after signing in is answered by its second response.
+  const final = await afterReauth(response, request)
+  answered(request)
+  return final
 })
 
 /**

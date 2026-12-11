@@ -15,6 +15,8 @@ export default defineModule({
   name: m.auth_name,
   description: m.auth_description,
   icon: UserRound,
+  // A device signed in to this account: the open sign-in devices list shows it.
+  realtimeInvalidations: { 'auth.session.created': ['accountSessionList'] },
   settingsSections: [
     {
       id: 'profile',

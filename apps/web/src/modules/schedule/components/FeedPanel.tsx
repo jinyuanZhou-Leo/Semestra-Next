@@ -10,6 +10,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CalendarPlus, Check, Copy, RefreshCw, Unlink } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { markUpToDate } from '@/app/own-requests'
 import { ActionRow, SettingRow, SettingsBlock, SettingsGroup } from '@/app/settings'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { copyText } from '@/lib/clipboard'
@@ -53,7 +54,11 @@ export function FeedPanel({ programId }: { programId: string }) {
   const queryClient = useQueryClient()
   const query = useFeed(programId)
   const key = scheduleFeedGetQueryKey({ path: { program_id: programId } })
-  const store = (feed: Feed | null) => queryClient.setQueryData(key, { feed })
+  // The answer is the feed: its own events have nothing more to fetch.
+  const store = (feed: Feed | null) => {
+    queryClient.setQueryData(key, { feed })
+    markUpToDate(queryClient, { queryKey: key, exact: true })
+  }
   const [confirm, setConfirm] = useState<'reset' | 'revoke' | null>(null)
   const [copied, setCopied] = useState(false)
   const create = useMutation({

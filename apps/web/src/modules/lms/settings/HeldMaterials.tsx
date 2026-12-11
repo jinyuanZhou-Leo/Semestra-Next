@@ -10,6 +10,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
+import { markUpToDate } from '@/app/own-requests'
 
 /**
  * Under the materials settings (a Program, or one course): turning the sync off leaves what came
@@ -34,6 +35,7 @@ export function HeldMaterials({
       setConfirming(false)
       // The files removed refetch the rest (`files.item.deleted`).
       queryClient.setQueryData(options.queryKey, left)
+      markUpToDate(queryClient, { queryKey: options.queryKey, exact: true })
     },
     onError: toastError,
   })

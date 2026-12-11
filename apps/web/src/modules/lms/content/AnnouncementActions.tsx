@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { CircleAlert, Flag, ListChecks, ListPlus } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
+import { markUpToDate } from '@/app/own-requests'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { IconAction } from '@/components/IconAction'
 import { useDialogTarget } from '@/lib/dialog-target'
@@ -28,7 +29,7 @@ import { Input } from '@/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Skeleton } from '@/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { patchAnnouncement } from '../read-state'
+import { markAnnouncementsUpToDate, patchAnnouncement } from '../read-state'
 
 type Props = { programId: string; courseId: string; item: CourseAnnouncement }
 
@@ -47,6 +48,11 @@ export function AnnouncementFlag({
     ...lmsFlagSetMutation(),
     onMutate: ({ body }) => {
       patchAnnouncement(queryClient, courseId, item.external_id, { flagged: body.flagged })
+    },
+    // A flag changes no unread count either.
+    onSuccess: () => {
+      markAnnouncementsUpToDate(queryClient, courseId)
+      markUpToDate(queryClient, { queryKey: [{ _id: 'lmsAnnouncementUnread' }] })
     },
     onError: (error, { body }) => {
       patchAnnouncement(queryClient, courseId, item.external_id, { flagged: !body.flagged })
@@ -149,6 +155,7 @@ export function AnnouncementTaskForm({
     onSuccess: (task) => {
       queryClient.setQueryData(tasksItemGetOptions({ path: { task_id: task.id } }).queryKey, task)
       patchAnnouncement(queryClient, courseId, item.external_id, { task_id: task.id })
+      markAnnouncementsUpToDate(queryClient, courseId)
       onDone()
     },
     onError: toastError,

@@ -2,9 +2,11 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { FakeEventSource } from '@/test-event-source'
 import files from '@/modules/files/manifest'
-import { CLIENT_ID } from './api'
+import lms from '@/modules/lms/manifest'
+import { courseLinkTargets, invalidateTargets } from '@/modules/lms/queries'
 import type { InvalidationTarget } from './extensions'
 import { HOST_REALTIME } from './host/realtime'
+import { markUpToDate, requestAnswered, requestSent } from './own-requests'
 import { COALESCE_MS, connectRealtime, type RealtimeConfig } from './realtime'
 
 /** A config of one module, `m`, refetching these targets. */
@@ -87,11 +89,13 @@ test('a query fetching when its data changed is refetched once more after that r
 test('a function target refetches only the queries of the ids in the event', () => {
   const { queryClient, source } = setup(
     only({
-      'grading.changed': [(d) => [{ _id: 'gradebookGet', path: { course_id: d.course_id } }]],
+      'grading.changed': [
+        (d) => [{ _id: 'gradingGradebookGet', path: { course_id: d.course_id } }],
+      ],
     }),
   )
-  const mine = [{ _id: 'gradebookGet', baseUrl: 'x', path: { course_id: 'c1' } }]
-  const other = [{ _id: 'gradebookGet', baseUrl: 'x', path: { course_id: 'c2' } }]
+  const mine = [{ _id: 'gradingGradebookGet', baseUrl: 'x', path: { course_id: 'c1' } }]
+  const other = [{ _id: 'gradingGradebookGet', baseUrl: 'x', path: { course_id: 'c2' } }]
   queryClient.setQueryData(mine, 1)
   queryClient.setQueryData(other, 2)
   source.emit({ type: 'grading.changed', data: { course_id: 'c1' } })
@@ -100,33 +104,122 @@ test('a function target refetches only the queries of the ids in the event', () 
   expect(queryClient.getQueryState(other)?.isInvalidated).toBe(false)
 })
 
-test("a module skips only the echoes of this tab's requests to itself that it opted out of", () => {
-  const list = [{ _id: 'aList', baseUrl: 'x' }]
-  const other = [{ _id: 'bList', baseUrl: 'x' }]
-  const { queryClient, source } = setup({
-    modules: [
-      {
-        id: 'a',
-        realtimeInvalidations: { 'cal.changed': ['aList'], shared: ['aList'] },
-        realtimeSkipOwn: ['cal.changed'],
-      },
-      { id: 'b', realtimeInvalidations: { 'cal.changed': ['bList'] } },
-    ],
-  })
-  const stale = (key: unknown[]) => queryClient.getQueryState(key)?.isInvalidated ?? false
-  const emit = (type: string, origin?: string, origin_module?: string) => {
-    queryClient.setQueryData(list, 1)
-    queryClient.setQueryData(other, 1)
-    source.emit({ type, data: {}, origin, origin_module })
+/** Two cached reads, `coreJobList` and `coreStorageGet`, both refetched by `x.changed`. */
+function echoSetup() {
+  const ctx = setup(only({ 'x.changed': ['coreJobList', 'coreStorageGet'] }))
+  const jobs = [{ _id: 'coreJobList', baseUrl: 'x' }]
+  const storage = [{ _id: 'coreStorageGet', baseUrl: 'x' }]
+  ctx.queryClient.setQueryData(jobs, 1)
+  ctx.queryClient.setQueryData(storage, 1)
+  const stale = () =>
+    [jobs, storage].map((key) => ctx.queryClient.getQueryState(key)?.isInvalidated ?? false)
+  /** A fetch of `key` starting now, as a mutation's own refetch would. */
+  const fetch = (key: unknown[]) =>
+    void ctx.queryClient.fetchQuery({ queryKey: key, queryFn: () => 2, staleTime: 0 })
+  return { ...ctx, jobs, storage, stale, fetch }
+}
+
+let requests = 0
+/** A request of this tab, sent now: its id. */
+function send(): string {
+  requests += 1
+  const id = `req-${requests}`
+  requestSent(id)
+  return id
+}
+
+test("this tab's change refetches only what was not fetched again since its answer", () => {
+  const { source, jobs, stale, fetch } = echoSetup()
+  const id = send()
+  requestAnswered(id)
+  // The mutation refetched the jobs on success, not the storage.
+  fetch(jobs)
+  source.emit({ type: 'x.changed', data: {}, origin: id })
+  vi.advanceTimersByTime(COALESCE_MS)
+  expect(stale()).toEqual([false, true])
+})
+
+test('an event that comes before the answer to its request waits for it', () => {
+  const { source, jobs, stale, fetch } = echoSetup()
+  const id = send()
+  source.emit({ type: 'x.changed', data: {}, origin: id })
+  vi.advanceTimersByTime(COALESCE_MS)
+  expect(stale()).toEqual([false, false])
+  requestAnswered(id)
+  fetch(jobs)
+  vi.advanceTimersByTime(COALESCE_MS)
+  expect(stale()).toEqual([false, true])
+})
+
+test('a fetch that started before the answer may not have the change: it is refetched', () => {
+  const { source, jobs, stale, fetch } = echoSetup()
+  const id = send()
+  fetch(jobs)
+  requestAnswered(id)
+  source.emit({ type: 'x.changed', data: {}, origin: id })
+  vi.advanceTimersByTime(COALESCE_MS)
+  expect(stale()).toEqual([true, true])
+})
+
+test('an answer written into the cache counts as fetched once it is marked up to date', () => {
+  const { queryClient, source, stale } = echoSetup()
+  const id = send()
+  requestAnswered(id)
+  markUpToDate(queryClient, { queryKey: [{ _id: 'coreStorageGet' }] })
+  source.emit({ type: 'x.changed', data: {}, origin: id })
+  vi.advanceTimersByTime(COALESCE_MS)
+  expect(stale()).toEqual([true, false])
+})
+
+test("another tab's, Sem's or a forgotten request's change refetches everything it names", () => {
+  const { source, jobs, storage, stale, fetch } = echoSetup()
+  const id = send()
+  requestAnswered(id)
+  fetch(jobs)
+  fetch(storage)
+  for (const origin of ['req-of-another-tab', undefined]) {
+    source.emit({ type: 'x.changed', data: {}, origin })
     vi.advanceTimersByTime(COALESCE_MS)
-    return [stale(list), stale(other)]
+    expect(stale()).toEqual([true, true])
+    fetch(jobs)
+    fetch(storage)
   }
-  // Its own write: whatever the event is called, it already refreshed its queries.
-  expect(emit('cal.changed', CLIENT_ID, 'a')).toEqual([false, true])
-  // Another module's write in this tab, another tab, an event it did not opt out of: refetched.
-  expect(emit('cal.changed', CLIENT_ID, 'b')).toEqual([true, true])
-  expect(emit('cal.changed', 'another-tab', 'a')).toEqual([true, true])
-  expect(emit('shared', CLIENT_ID, 'a')).toEqual([true, false])
+})
+
+// Review 2026-12-11 (10b): linking a course in settings fetched each of its reads twice, once on
+// the mutation's success and again on its own `lms.course.linked`.
+test('linking a course fetches each read it changes once, whenever its event arrives', async () => {
+  for (const eventFirst of [true, false]) {
+    const { queryClient, source, close } = setup({ modules: [lms] })
+    const reads = [
+      { _id: 'lmsCourseLinkGet', baseUrl: 'x', path: { course_id: 'c1' } },
+      { _id: 'lmsCourseLinkList', baseUrl: 'x', path: { program_id: 'p1' } },
+      { _id: 'lmsSyncStatus', baseUrl: 'x', path: { program_id: 'p1' } },
+    ]
+    const queryFn = vi.fn<() => Promise<number>>(() => Promise.resolve(1))
+    const stops = reads.map((key) =>
+      new QueryObserver(queryClient, { queryKey: [key], queryFn }).subscribe(() => {}),
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    queryFn.mockClear()
+
+    const id = send()
+    const linked = () =>
+      source.emit({
+        type: 'lms.course.linked',
+        data: { course_id: 'c1', program_id: 'p1' },
+        origin: id,
+      })
+    if (eventFirst) linked()
+    requestAnswered(id)
+    // What `useLinkCourse` does once the link is set.
+    void invalidateTargets(queryClient, courseLinkTargets('c1', 'p1'))
+    if (!eventFirst) linked()
+    await vi.advanceTimersByTimeAsync(COALESCE_MS * 2)
+    expect(queryFn).toHaveBeenCalledTimes(reads.length)
+    for (const stop of stops) stop()
+    close()
+  }
 })
 
 test('a reconnect refetches nothing; a resync refetches everything; closing stops', () => {
@@ -232,11 +325,13 @@ test('an event a module names drops its kept reads: they start over instead of s
   })
   const relinked = [{ _id: 'lmsAssignmentList', baseUrl: 'x', path: { course_id: 'c1' } }]
   const other = [{ _id: 'lmsAssignmentList', baseUrl: 'x', path: { course_id: 'c2' } }]
-  const unkept = [{ _id: 'gradebookGet', baseUrl: 'x', path: { course_id: 'c1' } }]
+  const unkept = [{ _id: 'gradingGradebookGet', baseUrl: 'x', path: { course_id: 'c1' } }]
   for (const key of [relinked, other, unkept]) queryClient.setQueryData(key, 1)
 
   // This tab's own change counts too: the old course's content must not flash by.
-  source.emit({ type: 'lms.course.linked', data: { course_id: 'c1' }, origin: CLIENT_ID })
+  const id = send()
+  requestAnswered(id)
+  source.emit({ type: 'lms.course.linked', data: { course_id: 'c1' }, origin: id })
   await vi.waitFor(() => expect(queryClient.getQueryData(relinked)).toBeUndefined())
   expect(queryClient.getQueryData(other)).toBe(1)
   expect(queryClient.getQueryData(unkept)).toBe(1)

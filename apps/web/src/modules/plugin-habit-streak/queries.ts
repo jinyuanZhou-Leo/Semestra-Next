@@ -6,6 +6,7 @@ import {
   habitStreakGetOptions,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { markUpToDate } from '@/app/own-requests'
 import { toastError } from '@/lib/errors'
 import type { HabitSettings } from './schema'
 
@@ -71,6 +72,8 @@ export function useToggleCheckin(
             }
           : list,
       )
+      // That list already shows this check-in, so the change's own event does not refetch it.
+      markUpToDate(queryClient, { queryKey: [{ _id: 'habitHabitList' }] })
       onToggled?.(result.stats, result.checked)
     },
   })
