@@ -75,8 +75,8 @@ Kind = Literal["routine_message", "sem_message"]
 
 
 def _send(ctx: SyncCtx, session_id: str, inp: NotifyInput) -> Notified:
-    session = ctx.db.get(AgentSession, session_id)
-    if session is None or session.user_id != ctx.user_id:
+    session = ctx.get_owned(AgentSession, session_id)
+    if session is None:
         raise AppError("common.not_found", 404)
     run = states.running_in(ctx, session_id)
     routine = ctx.db.get(AgentRoutine, run.routine_id) if run is not None else None

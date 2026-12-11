@@ -113,8 +113,8 @@ def find_assessment_rows(
 
 
 def _get_assessment(ctx: SyncCtx, assessment_id: str) -> models.GradingAssessment:
-    row = ctx.db.get(models.GradingAssessment, assessment_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(models.GradingAssessment, assessment_id)
+    if row is None:
         raise not_found("assessment", assessment_id)
     return row
 

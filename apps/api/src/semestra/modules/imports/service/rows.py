@@ -25,8 +25,8 @@ WAIT_POLL_SECONDS = 0.5
 
 
 def get_session_row(ctx: SyncCtx, session_id: str) -> ImportsSession:
-    row = ctx.db.get(ImportsSession, session_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(ImportsSession, session_id)
+    if row is None:
         raise not_found("session", session_id)
     return row
 

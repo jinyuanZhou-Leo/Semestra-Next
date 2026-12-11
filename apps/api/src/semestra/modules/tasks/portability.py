@@ -12,14 +12,10 @@ from zoneinfo import ZoneInfo
 
 from semestra.core.db import new_id
 from semestra.modules.portability import Table, table_adapter
-from semestra.modules.portability.registry import OlderArchive, register_reshape
+from semestra.modules.portability.registry import OlderArchive, payload_rows, register_reshape
 from semestra.modules.settings.portability import move_rows
 from semestra.modules.tasks import rules
 from semestra.modules.tasks.models import TasksItem, TasksList
-
-
-def _rows(payload: dict[str, Any] | None, key: str) -> list[dict[str, Any]]:
-    return [r for r in (payload or {}).get(key) or [] if isinstance(r, dict)]  # pyright: ignore[reportUnknownVariableType]
 
 
 def _v1_to_v2(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
@@ -28,9 +24,9 @@ def _v1_to_v2(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     assignment imported both ways), as the app does, keeping what the user did with it; a task of
     an assessment without a due date goes; and every dated assessment still without a task gets
     one: finished, as of the due date, when it is graded, dropped or already past due."""
-    assessments = {a["id"]: a for a in _rows(archive.payload("grading"), "assessments")}
+    assessments = {a["id"]: a for a in payload_rows(archive.payload("grading"), "assessments")}
     items: list[dict[str, Any]] = []
-    for item in _rows(payload, "items"):
+    for item in payload_rows(payload, "items"):
         if item.get("source_kind") == "assessment":
             linked = assessments.get(item.get("source_ref"))
             item = {**item, "source_kind": "manual", "source_ref": None}
@@ -55,7 +51,8 @@ def _take_over_same_source(
 ) -> None:
     """In its own Program only, as the app does (`auto._same_source`)."""
     programs = {
-        c.get("id"): c.get("program_id") for c in _rows(archive.payload("academics"), "courses")
+        c.get("id"): c.get("program_id")
+        for c in payload_rows(archive.payload("academics"), "courses")
     }
     linked = {i.get("assessment_id") for i in items}
     unlinked: dict[tuple[Any, Any, Any], dict[str, Any]] = {}
@@ -73,8 +70,8 @@ def _assessment_tasks(
     assessments: list[dict[str, Any]], items: list[dict[str, Any]], archive: OlderArchive
 ) -> list[dict[str, Any]]:
     academics = archive.payload("academics")
-    programs = {p["id"]: p for p in _rows(academics, "programs")}
-    courses = {c["id"]: c for c in _rows(academics, "courses")}
+    programs = {p["id"]: p for p in payload_rows(academics, "programs")}
+    courses = {c["id"]: c for c in payload_rows(academics, "courses")}
     tops: dict[str, float] = {}
     created: list[dict[str, Any]] = []
     now = archive.now
@@ -156,7 +153,7 @@ def _high(row: dict[str, Any], key: str) -> dict[str, Any]:
 
 def _0099(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     del archive
-    return {**payload, "items": [_high(i, "priority") for i in _rows(payload, "items")]}
+    return {**payload, "items": [_high(i, "priority") for i in payload_rows(payload, "items")]}
 
 
 def _settings_0099(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:

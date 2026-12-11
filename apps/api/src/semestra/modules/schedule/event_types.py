@@ -71,8 +71,8 @@ def list_event_types(ctx: SyncCtx, program_id: str) -> list[EventType]:
 
 
 def type_row(ctx: SyncCtx, type_id: str) -> ScheduleEventType:
-    row = ctx.db.get(ScheduleEventType, type_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(ScheduleEventType, type_id)
+    if row is None:
         raise not_found("type", type_id)
     return row
 

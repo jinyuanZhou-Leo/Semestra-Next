@@ -12,7 +12,7 @@ then, they could be lost); `_0115` adds them as the migration does.
 
 from datetime import datetime
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from semestra.core.db import new_id
 from semestra.modules.grading import presets
@@ -23,7 +23,7 @@ from semestra.modules.grading.models import (
     GradingScale,
 )
 from semestra.modules.portability import Table, table_adapter
-from semestra.modules.portability.registry import OlderArchive, register_reshape
+from semestra.modules.portability.registry import OlderArchive, older_zone, register_reshape
 
 
 def _v1_to_v2(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
@@ -39,18 +39,11 @@ def _v1_to_v2(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     return {**payload, "scales": scales}
 
 
-def _zone(name: Any) -> ZoneInfo:
-    try:
-        return ZoneInfo(str(name))
-    except ZoneInfoNotFoundError, ValueError:
-        return ZoneInfo("UTC")
-
-
 def course_zones(archive: OlderArchive) -> dict[str, ZoneInfo]:
     """Each course's Program's time zone in the archive, by course id."""
     academics = archive.payload("academics") or {}
     programs = {
-        p.get("id"): _zone(p.get("timezone"))
+        p.get("id"): older_zone(p.get("timezone"))
         for p in academics.get("programs") or []
         if isinstance(p, dict)
     }
