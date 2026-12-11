@@ -8,7 +8,7 @@ import type { TaskActions } from '../actions'
 import { useCompleting } from '../completion'
 import { MotionLi, useRowPresence } from '../components/presence'
 import { PRIORITY_NAMES, PriorityMarks } from '../components/priority'
-import { dueLabel, isOverdue } from '../due'
+import { dueLabel } from '../due'
 import { fullRepeat, repeatText } from '../repeat'
 import { TaskLinks } from '../components/TaskLinks'
 
@@ -75,7 +75,7 @@ export function TaskItem({
               <span
                 className={cn(
                   'inline-flex shrink-0 items-center gap-1 tabular-nums',
-                  !done && isOverdue(task, today) && 'text-destructive',
+                  task.overdue && !done && 'text-destructive',
                 )}
               >
                 {due}

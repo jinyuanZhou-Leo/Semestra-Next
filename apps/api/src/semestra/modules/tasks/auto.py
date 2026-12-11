@@ -8,7 +8,7 @@ source as an existing to-do (a platform assignment first imported as a to-do, th
 gradebook, or bound to an assessment made by hand that has its own to-do already) takes that to-do
 over instead of keeping a second one. This module is the only writer of that link."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, time
 
@@ -86,12 +86,15 @@ SCORE_FIELDS = frozenset({"score_percentage", "points_earned", "points_possible"
 
 
 def sync(
-    ctx: SyncCtx, assessment_ids: Sequence[str], assessment_changes: Sequence[str] = ()
+    ctx: SyncCtx,
+    assessment_ids: Sequence[str],
+    assessment_changes: Mapping[str, Sequence[str]] | None = None,
 ) -> None:
     """Brings the tasks of these assessments in line with them (after any change to them),
     reading what they need once for the whole batch. `assessment_changes` are the fields the
-    change touched: the task is finished only when the score did (not by an unrelated edit)."""
-    scoring = bool(SCORE_FIELDS.intersection(assessment_changes))
+    change touched in each assessment: a task is finished only when its assessment's score did
+    (not by an unrelated edit, nor by another assessment's in the same batch)."""
+    assessment_changes = assessment_changes or {}
     ids = list(dict.fromkeys(assessment_ids))
     if not ids:
         return
@@ -144,6 +147,7 @@ def sync(
             if task is not None:
                 _drop(ctx, task)
             continue
+        scoring = bool(SCORE_FIELDS.intersection(assessment_changes.get(assessment_id, ())))
         made = _apply(ctx, info, task, changed, lookups[info.program_id], scoring)
         if made is not None:
             created.append(made)

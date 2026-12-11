@@ -8,7 +8,7 @@ import { Checkbox } from '@/ui/checkbox'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import type { TaskActions } from '../actions'
 import { useCompleting } from '../completion'
-import { dueLabel, isOverdue } from '../due'
+import { dueLabel } from '../due'
 import { useProgramToday } from '../queries'
 import { MotionLi, TaskListPresence, useRowPresence } from './presence'
 import { TaskPriority } from './priority'
@@ -90,7 +90,7 @@ function CompactTask({
         <span
           className={cn(
             'inline-flex shrink-0 items-center gap-1 text-xs tabular-nums',
-            !done && isOverdue(task, today) ? 'text-destructive' : 'text-muted-foreground',
+            task.overdue && !done ? 'text-destructive' : 'text-muted-foreground',
           )}
         >
           {dueLabel(task, today)}

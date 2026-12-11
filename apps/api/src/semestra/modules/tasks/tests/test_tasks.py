@@ -947,6 +947,32 @@ async def test_a_reopened_assessment_task_stays_open_until_the_score_changes_aga
     assert (await api.call("GET", f"/tasks/{task['id']}"))["completed_at"] is not None
 
 
+async def test_a_batch_finishes_only_the_tasks_of_the_assessments_whose_score_changed(api: Api):
+    """One update of several assessments: the one that only changed its weight leaves its
+    reopened to-do alone, even though another in the batch was dropped."""
+    s = await api.setup()
+    pid, aps = s["program"], s["courses"]["aps"]
+    a = await assessment(api, aps, "Essay", due_date="2026-02-10", dropped=True)
+    b = await assessment(api, aps, "Quiz", due_date="2026-02-11")
+    by_title = {
+        t["title"]: t
+        for t in (await api.call("GET", f"/programs/{pid}/tasks", params={"completed": "include"}))[
+            "items"
+        ]
+    }
+    task_a, task_b = by_title["APS105H1 · Essay"], by_title["APS105H1 · Quiz"]
+    assert (task_a["completed_at"] is None) is False
+    await api.call("POST", f"/tasks/{task_a['id']}:complete", json={"completed": False})
+
+    await api.call(
+        "POST",
+        f"/courses/{aps}/assessments:update",
+        json={"assessment_ids": [a["id"], b["id"]], "weight": 7.77, "dropped": True},
+    )
+    assert (await api.call("GET", f"/tasks/{task_a['id']}"))["completed_at"] is None
+    assert (await api.call("GET", f"/tasks/{task_b['id']}"))["completed_at"] is not None
+
+
 async def test_a_new_time_zone_keeps_the_days_and_times_deadlines_read_as(api: Api):
     """A deadline is a date (and time) in the Program's zone: moving the Program to another zone
     (a student going home) keeps the assessment and its to-do on the same day and time."""

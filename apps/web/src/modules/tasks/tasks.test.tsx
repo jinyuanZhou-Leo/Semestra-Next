@@ -10,6 +10,7 @@ import { API, newQueryClient, renderWithRouter, server } from '@/test-utils'
 import { SidebarProvider } from '@/ui/sidebar'
 import { Dialog, DialogContent, DialogTitle } from '@/ui/dialog'
 import CounterCard from './cards/CounterCard'
+import { DueWatch } from './DueWatcher'
 import NewTaskButton from './cards/NewTaskButton'
 import TodayCard from './cards/TodayCard'
 import { flushCompletions } from './completion'
@@ -484,35 +485,95 @@ test('the Today card shows what is due and its add button adds a task due today'
   expect(new Date(`${due}T12:00:00`).getDay()).toBe(weekday)
 })
 
-test('a Today card left open past midnight marks the day before overdue and reads the list again', async () => {
-  // 23:59:40 on 11 January in the Program's zone (Toronto).
+const ONE_CARD = {
+  scope: { kind: 'program', programId: 'p1' },
+  instanceId: 'i1',
+  size: 'l',
+  settings: undefined,
+} as const
+
+/** Time passes in the page: the clock and the intervals are fake, requests are not. */
+function fakeClock(now: string) {
   vi.useFakeTimers({
-    toFake: ['Date', 'setInterval', 'clearInterval'],
-    now: Date.parse('2026-01-12T04:59:40Z'),
+    toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    now: Date.parse(now),
+    shouldAdvanceTime: true,
   })
+}
+
+test('a page left open past midnight moves to the new day, reads the tasks once and marks the day before overdue', async () => {
+  // 23:59:40 on 11 January in the Program's zone (Toronto).
+  fakeClock('2026-01-12T04:59:40Z')
   try {
     items = [task({ id: 't1', title: 'Pay fees', due_date: '2026-01-11' })]
     renderWithRouter(
-      <TodayCard
-        scope={{ kind: 'program', programId: 'p1' }}
-        instanceId="i1"
-        size="l"
-        settings={undefined}
-      />,
+      <>
+        <DueWatch programId="p1" />
+        <TodayCard {...ONE_CARD} />
+        <TodayCard {...ONE_CARD} instanceId="i2" />
+      </>,
     )
-    const title = await screen.findByText('Pay fees')
-    expect(screen.getByText('Today')).toBeTruthy()
-    expect(title.closest('li')!.querySelector('.text-destructive')).toBeNull()
-    const reads = log.queries.length
+    const rows = await screen.findAllByText('Pay fees')
+    expect(rows).toHaveLength(2)
+    for (const row of rows) expect(within(row.closest('li')!).getByText('Today')).toBeTruthy()
+    const reads = () => log.queries.filter((q) => q.view === 'today').length
+    const before = reads()
 
+    // The backend counts it overdue from midnight on.
+    items = [task({ id: 't1', title: 'Pay fees', due_date: '2026-01-11', overdue: true })]
     await act(async () => {
-      vi.setSystemTime(Date.parse('2026-01-12T05:00:10Z'))
       await vi.advanceTimersByTimeAsync(30_000)
     })
 
-    expect(await screen.findByText('Yesterday')).toBeTruthy()
-    expect(title.closest('li')!.querySelector('.text-destructive')).not.toBeNull()
-    await waitFor(() => expect(log.queries.length).toBeGreaterThan(reads))
+    for (const row of rows) {
+      const li = row.closest('li')!
+      expect(await within(li).findByText('Yesterday')).toBeTruthy()
+      await waitFor(() => expect(li.querySelector('.text-destructive')).not.toBeNull())
+    }
+    // One read, not one per card.
+    expect(reads()).toBe(before + 1)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a task due today at a set time turns overdue, and is counted so, when its time passes', async () => {
+  // 13:55 on 12 January in Toronto; the task is due at 14:00.
+  fakeClock('2026-01-12T18:55:00Z')
+  try {
+    items = [task({ id: 't1', title: 'Hand in', due_date: '2026-01-12', due_time: '14:00:00' })]
+    renderWithRouter(
+      <>
+        <DueWatch programId="p1" />
+        <TodayCard {...ONE_CARD} />
+      </>,
+    )
+    const title = await screen.findByText('Hand in')
+    expect(title.closest('li')!.querySelector('.text-destructive')).toBeNull()
+    const reads = log.queries.length
+
+    // Nothing is asked for before the moment...
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4 * 60_000)
+    })
+    expect(log.queries.length).toBe(reads)
+    // ...and the page asks once it has passed, getting the backend's answer.
+    items = [
+      task({
+        id: 't1',
+        title: 'Hand in',
+        due_date: '2026-01-12',
+        due_time: '14:00:00',
+        overdue: true,
+      }),
+    ]
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(61_000)
+    })
+    await waitFor(() =>
+      expect(title.closest('li')!.querySelector('.text-destructive')).not.toBeNull(),
+    )
+    expect(log.queries.length).toBeGreaterThan(reads)
   } finally {
     vi.useRealTimers()
   }

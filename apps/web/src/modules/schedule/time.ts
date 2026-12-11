@@ -1,5 +1,6 @@
 import { TZDate } from '@date-fns/tz'
 import { format } from 'date-fns'
+import { useSyncExternalStore } from 'react'
 
 /**
  * Calendar times are shown in the Program's time zone, whatever the browser's is (M04 §2).
@@ -32,4 +33,33 @@ export function hhmm(local: Date): string {
 /** Today's date in `tz` (at `now`, ms). */
 export function todayIn(tz: string, now: number = Date.now()): string {
   return format(new TZDate(now, tz), 'yyyy-MM-dd')
+}
+
+/** How often the day is looked at: a new day is noticed within this long after midnight. */
+const DAY_CHECK_MS = 30_000
+const watchers = new Set<() => void>()
+let timer: number | undefined
+
+/** One interval for every reader of the day, running while any is mounted. */
+function watchDay(onChange: () => void): () => void {
+  watchers.add(onChange)
+  timer ??= window.setInterval(() => {
+    for (const notify of watchers) notify()
+  }, DAY_CHECK_MS)
+  return () => {
+    watchers.delete(onChange)
+    if (watchers.size === 0) {
+      window.clearInterval(timer)
+      timer = undefined
+    }
+  }
+}
+
+/**
+ * Today's date in `tz` ('' until the zone is known), moving on when the day does, also on a page
+ * left open past midnight. It only reads the date: what to read again then is up to the data's
+ * own module (the tasks module's `TaskDueWatcher`).
+ */
+export function useTodayIn(tz: string | undefined): string {
+  return useSyncExternalStore(watchDay, () => (tz ? todayIn(tz) : ''))
 }
