@@ -64,6 +64,9 @@ async def upload(
     if not files or len(files) > MAX_FILES_PER_REQUEST:
         raise AppError("common.validation", 422, errors=[{"loc": ["files"], "code": "count"}])
     folder = folder_id or None
+    # The answer follows the commit, so its events tell the uploading tab they are its own (M00
+    # §4.7): it puts the answer's rows in its list instead of fetching it again.
+    ctx.origin_request = ctx.request_id
     await ctx.run(items.check_upload_target, course_id, folder)
     staged: list[items.StagedFile] = []
     try:

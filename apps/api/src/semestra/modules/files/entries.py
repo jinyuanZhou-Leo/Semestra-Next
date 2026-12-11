@@ -60,7 +60,7 @@ def move_entries(
         row.updated_at = ctx.now
     ctx.db.flush()
     for row in items:
-        events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+        service.item_updated(ctx, row)
     return len(items) + len(folder_ids)
 
 
