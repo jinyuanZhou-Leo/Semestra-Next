@@ -2766,3 +2766,31 @@ async def test_a_round_with_nothing_changed_does_not_write_per_item(
         return count["n"]
 
     assert await unchanged_round(6) == await unchanged_round(12)
+
+
+async def test_a_round_with_nothing_changed_takes_no_savepoint(
+    app: FastAPI, api: Api, fake: FakeProvider, clock: Clock
+):
+    """Nothing to write for an unchanged material, whatever it is: no savepoint of its own
+    (`one_item`) for the first item of each folder or module, a page that only lists others, or
+    one the user deleted. Before, each place's first item and every such page and deleted one
+    took one each round, so a round cost as many as the course had of them."""
+    _materials(fake)
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    _, items = await _files(api, course)
+    await api.call("DELETE", f"/files/{items['data.zip']['id']}")  # dismissed
+    clock.advance(minutes=1)
+    await api.sync(program_id)
+    savepoints: list[str] = []
+
+    def counted(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        if statement.startswith("SAVEPOINT"):
+            savepoints.append(statement)
+
+    event.listen(app.state.engine, "before_cursor_execute", counted)
+    clock.advance(minutes=1)
+    await api.call("POST", f"/programs/{program_id}/lms/sync", json={"force": True})
+    await api.run_jobs()
+    event.remove(app.state.engine, "before_cursor_execute", counted)
+    assert savepoints == []

@@ -374,7 +374,7 @@ def _bring(ctx: SyncCtx, r: _Run) -> _Brought | None:
                 more = True
                 break
             added += 1
-        if mat is not None and _unchanged(w, m, mat):
+        if mat is not None and _unchanged(ctx, w, m, mat):
             # `_found` would only note what the run saw (`_keep`): it cannot fail, so it needs
             # no savepoint of its own.
             _keep(w, m, mat)
@@ -406,10 +406,12 @@ def _done(ctx: AnyCtx, w: _Batch, key: Key, ok: bool) -> None:
     w.places = SourceFolders(w.r.link.course_id, "lms", w.r.b.provider.display_name)
 
 
-def _unchanged(w: _Batch, m: Material, mat: LmsMaterial) -> bool:
-    """A followed item the platform has as before: the same version and title, not to be read
-    again, its folders' names already followed this round. Then all `_found` does is note what
-    the run saw (`_keep`)."""
+def _unchanged(ctx: SyncCtx, w: _Batch, m: Material, mat: LmsMaterial) -> bool:
+    """A material whose `_found` would only note what the run saw (`_keep`), so it needs no
+    savepoint: a dismissed one, a list page still a list, or a followed item the platform has as
+    before (the same version and title, not to be read again, its folders' names as followed)."""
+    if mat.state == "dismissed" or (m.is_list and mat.state == "list"):
+        return True
     if m.is_list or mat.state != "synced":
         return False
     row = w.rows.get(mat.item_id or "")
@@ -418,16 +420,17 @@ def _unchanged(w: _Batch, m: Material, mat: LmsMaterial) -> bool:
         and not sources.source_changed(row, m.version)
         and not _title(m, mat, row)[1]
         and row.id not in w.reread
-        and w.places.names_followed(m.start)
+        and w.places.names_followed(ctx, m.start)
     )
 
 
 def _keep(w: _Batch, m: Material, mat: LmsMaterial) -> None:
-    """What `_found` does for an unchanged followed item (`_unchanged`)."""
-    row = w.rows[mat.item_id or ""]
-    enter(mat, "appeared", w.now)  # kept
-    if m.modified_at is not None and row.source_modified_at != m.modified_at:
-        row.source_modified_at = m.modified_at
+    """What `_found` does for a material `_unchanged` lets through."""
+    enter(mat, "list" if m.is_list else "appeared", w.now)  # kept
+    if mat.state == "synced":
+        row = w.rows[mat.item_id or ""]
+        if m.modified_at is not None and row.source_modified_at != m.modified_at:
+            row.source_modified_at = m.modified_at
     _seen(mat, m)
 
 
@@ -451,7 +454,7 @@ def _found(
         if row is not None:  # a page that has become a list of links
             sources.purge_items(ctx, [row])
         return None, row, None
-    if mat is not None and _unchanged(w, m, mat):
+    if mat is not None and _unchanged(ctx, w, m, mat):
         _keep(w, m, mat)
         return None, None, None
     if mat is not None and mat.state in ("synced", "dismissed"):

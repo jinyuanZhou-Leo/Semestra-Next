@@ -101,11 +101,24 @@ class SourceFolders:
         self._looked.clear()
         return (self._walk(ctx, clean_place(place), make=True))[0]
 
-    def names_followed(self, place: Sequence[Sequence[str]]) -> bool:
-        """Whether `follow_names` already followed every folder of the place this run (so it
-        would do nothing now)."""
+    def names_followed(self, ctx: SyncCtx, place: Sequence[Sequence[str]]) -> bool:
+        """Whether `follow_names` would do nothing now: every folder of the place has the name
+        the source has for it, the user renamed it, or it was followed already this run."""
+        known = self._known(ctx)
         levels = clean_place(place)
-        return all(_key(levels[:depth]) in self._named for depth in range(1, len(levels) + 1))
+        for depth in range(1, len(levels) + 1):
+            key = _key(levels[:depth])
+            if key in self._named:
+                continue
+            row = known.get(key)
+            if row is None or row.folder_id is None:
+                return True  # `follow_names` stops here
+            folder = self._folders.get(row.folder_id)
+            if folder is None:
+                return True
+            if _renamed_on_source(row, folder, levels[depth - 1][1]):
+                return False
+        return True
 
     def follow_names(self, ctx: SyncCtx, place: Sequence[Sequence[str]]) -> None:
         """The place's folders made before take the names the source has for them now (see
@@ -181,7 +194,7 @@ class SourceFolders:
     ) -> None:
         """The place was renamed on the source: its folder takes the new name, unless the user
         renamed it (or another folder there has that name)."""
-        if name == row.name or folder.name != row.name:
+        if not _renamed_on_source(row, folder, name):
             return
         try:
             folders.update_folder(ctx, folder.id, {"name"}, name, None)
@@ -190,6 +203,12 @@ class SourceFolders:
                 raise
             return
         row.name = name
+
+
+def _renamed_on_source(row: FilesSourceFolder, folder: FilesFolder, name: str) -> bool:
+    """Whether the place's folder is to take the source's new name: the source renamed it and
+    the user did not."""
+    return name != row.name and folder.name == row.name
 
 
 def _child_named(
