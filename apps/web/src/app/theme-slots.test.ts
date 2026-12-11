@@ -17,7 +17,7 @@ function files(dir: string): string[] {
 test('every data-slot that theme.css targets is still set by a component in src/ui', () => {
   const css = readFileSync(join(SRC, 'app/theme.css'), 'utf8')
   const targeted = [
-    ...new Set([...css.matchAll(/data-slot=['"]([a-z0-9-]+)['"]/g)].map((m) => m[1]!)),
+    ...new Set([...css.matchAll(/data-slot=['"]([a-z0-9-]+)['"]/g)].map((match) => match[1]!)),
   ]
   const ui = files(join(SRC, 'ui'))
     .filter((f) => /\.tsx$/.test(f))
