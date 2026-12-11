@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { newQueryClient, server } from '@/test-utils'
 import { useCurrentTerm } from './current-term'
 import { academicsHandlers, course, defaultWorld, term } from './test-data'
+import { TermDayWatch } from './TermDayWatcher'
 import { viewedTerm } from './viewing-term'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -29,17 +30,17 @@ test("a course's address asks for the course's term, not the current one", async
   expect((await viewedTerm(queryClient, 'p1', '/p/p1/today'))?.id).toBe('t2')
 })
 
-test('between terms the current term moves on when the day does, on a page left open', async () => {
-  const world = defaultWorld()
-  // No term is current: the first to start after today is.
+test('a page left open past midnight reads the terms again: the term that started is current, and the week is the new one', async () => {
+  const world = defaultWorld() // the Program is in America/Toronto
+  // Before the day changes no term is current: t1, which starts tomorrow, is the next one.
   world.terms = [
     term({ id: 't1', start_date: '2026-09-01', end_date: '2026-12-20' }),
     term({ id: 't2', start_date: '2027-01-05', end_date: '2027-04-30' }),
   ]
   server.use(...academicsHandlers(world))
   vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(new Date(2026, 7, 31, 23, 59, 40))
-  // The one timer that watches the day (30 s); the test fires it instead of waiting.
+  vi.setSystemTime(new Date('2026-09-01T03:59:40Z')) // 23:59:40 on August 31st in Toronto
+  // The timer that watches the day (30 s); the test fires it instead of waiting.
   const ticks: (() => void)[] = []
   const realSetInterval = window.setInterval.bind(window)
   vi.spyOn(window, 'setInterval').mockImplementation(((fn: () => void, ms?: number) => {
@@ -50,10 +51,39 @@ test('between terms the current term moves on when the day does, on a page left 
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
-  const { result } = renderHook(() => useCurrentTerm('p1'), { wrapper })
+  const { result } = renderHook(
+    () => {
+      const current = useCurrentTerm('p1')
+      return current
+    },
+    {
+      wrapper: ({ children }) =>
+        wrapper({
+          children: (
+            <>
+              <TermDayWatch programId="p1" />
+              {children}
+            </>
+          ),
+        }),
+    },
+  )
   await waitFor(() => expect(result.current.term?.id).toBe('t1'))
+  expect(result.current.term?.this_week).toBeNull()
 
-  vi.setSystemTime(new Date(2026, 8, 1, 0, 0, 10))
+  // The server now says what it says for September 1st.
+  world.terms = [
+    term({
+      id: 't1',
+      start_date: '2026-09-01',
+      end_date: '2026-12-20',
+      is_current: true,
+      this_week: 1,
+    }),
+    world.terms[1]!,
+  ]
+  vi.setSystemTime(new Date('2026-09-01T04:00:10Z')) // 00:00:10 on September 1st in Toronto
   act(() => ticks.forEach((tick) => tick()))
-  expect(result.current.term?.id).toBe('t2')
+  await waitFor(() => expect(result.current.term?.this_week).toBe(1))
+  expect(result.current.term?.id).toBe('t1')
 })

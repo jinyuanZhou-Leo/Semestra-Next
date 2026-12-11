@@ -2,13 +2,14 @@ import type { Term } from '@semestra/api-client'
 import type { QueryClient } from '@tanstack/react-query'
 import {
   academicsCourseGetOptions,
+  academicsProgramGetOptions,
   academicsTermListOptions,
 } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { readUiPref, useUiPref } from '@/app/ui-pref'
-import { todayDay } from '@/lib/day'
+import { todayIn } from '@/modules/schedule/time'
 import { CURRENT_TERM_KEY, termInEffect, useCurrentTerm } from './current-term'
 import { courseListOptions, courseTermId, useTerms } from './queries'
 
@@ -104,8 +105,9 @@ export async function viewedTerm(
   fromTerm?: string,
 ): Promise<Term | undefined> {
   const courseId = COURSE_IN_PATH.exec(pathname)?.[1]
-  const [terms, viewingId, chosenId, course] = await Promise.all([
+  const [terms, program, viewingId, chosenId, course] = await Promise.all([
     queryClient.ensureQueryData(academicsTermListOptions({ path: { program_id: programId } })),
+    queryClient.ensureQueryData(academicsProgramGetOptions({ path: { program_id: programId } })),
     readUiPref<string | null>(queryClient, `${VIEWING_TERM_KEY}.${programId}`),
     readUiPref<string | null>(queryClient, `${CURRENT_TERM_KEY}.${programId}`),
     courseId
@@ -119,7 +121,7 @@ export async function viewedTerm(
   return pickViewedTerm(
     terms.items,
     pageTermId ?? viewingId,
-    termInEffect(terms.items, chosenId, todayDay()),
+    termInEffect(terms.items, chosenId, todayIn(program.timezone)),
   )
 }
 
