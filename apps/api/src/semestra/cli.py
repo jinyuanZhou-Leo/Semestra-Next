@@ -153,7 +153,10 @@ def main(argv: list[str] | None = None) -> None:
             db = Path(args.db or make_url(get_settings().database_url).database or "")
             if not db.is_file():  # the default path is relative to apps/api, like `semestra dev`
                 parser.error(f"no database at {db}: run in apps/api or pass the file")
-            report = session_check.check(db, since=args.since)
+            try:
+                report = session_check.check(db, since=args.since)
+            except session_check.TooOld as e:
+                parser.error(str(e))
             sys.stdout.write(session_check.render(report) + "\n")
 
 

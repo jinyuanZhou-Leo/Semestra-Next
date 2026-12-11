@@ -28,7 +28,6 @@ from pydantic_ai.capabilities import AbstractCapability, Caching, ToolSearch
 from pydantic_ai.capabilities import Capability as Bundle
 from pydantic_ai.exceptions import ApprovalRequired, SkipToolExecution, UnexpectedModelBehavior
 from pydantic_ai.messages import (
-    FunctionToolCallEvent,
     FunctionToolResultEvent,
     InstructionPart,
     ModelMessage,
@@ -64,6 +63,7 @@ from semestra.core.db import new_id
 from semestra.core.errors import AppError, validation_error
 from semestra.core.events import events
 from semestra.modules.agent import (
+    calls,
     chats,
     current,
     history,
@@ -80,8 +80,8 @@ from semestra.modules.agent.decisions import close_calls, edited
 from semestra.modules.agent.display import make_preview
 from semestra.modules.agent.models import (
     AgentAttachment,
+    AgentCall,
     AgentMessage,
-    AgentProposal,
     AgentRoutine,
     AgentSession,
 )
@@ -94,11 +94,11 @@ from semestra.modules.agent.store import (
     Answer,
     Event,
     Store,
+    call_event,
     elapsed_ms,
     event,
     interrupted_block,
     mark_interrupted,
-    result_event,
     save_state,
     sse,
 )
@@ -233,19 +233,11 @@ async def _read_result(ctx: RunContext[Turn], call_id: str, offset: int) -> str:
     found = turn.full.get(call_id)
     if found is None:
         async with agent_ctx(turn.state, turn.user_id, scope=None) as c:
-            rows = await c.run(service.messages, turn.session_id)
-        block = next(  # the latest: ids can repeat across answers (`history.open_calls`)
-            (
-                b
-                for r in reversed(rows)
-                if r.role == "tool"
-                for b in r.content
-                if b.get("call_id") == call_id and b.get("full")
-            ),
-            None,
-        )
-        if block is not None:
-            found = (str(block.get("capability", "")), str(block["full"]))
+            rows = await c.run(calls.of_session, turn.session_id)
+        # The latest: ids can repeat across answers.
+        row = next((r for r in reversed(rows) if r.call_id == call_id and r.full), None)
+        if row is not None and row.full is not None:
+            found = (row.capability, row.full)
     if found is None:
         params = {"kind": "call", "id": call_id}
         return tools.serialize({"error": {"code": "common.not_found", "params": params}})
@@ -522,14 +514,14 @@ class Prepared:
 
 
 def _history_rows(
-    ctx: SyncCtx, session: AgentSession, *, proposals: bool
-) -> tuple[list[AgentMessage], list[AgentProposal] | None, WorkContext, list[AgentAttachment]]:
-    """What the model's history is made from: the rows, their cards (when asked), the work
-    context and the conversation's attachments."""
+    ctx: SyncCtx, session: AgentSession, *, with_calls: bool
+) -> tuple[list[AgentMessage], dict[str, AgentCall], WorkContext, list[AgentAttachment]]:
+    """What the model's history is made from: the rows, the last response's calls by call id
+    (when asked), the work context and the conversation's attachments."""
     rows = service.messages(ctx, session.id)
-    props = service.proposals(ctx, session.id) if proposals else None
+    last = calls.of_message(calls.of_session(ctx, session.id), calls.last_response(rows))
     work = work_context(ctx, ctx.scope)
-    return rows, props, work, service.attachments(ctx, session.id)
+    return rows, last if with_calls else {}, work, service.attachments(ctx, session.id)
 
 
 async def _messages(
@@ -576,13 +568,13 @@ def _routine_run(ctx: SyncCtx, session_id: str) -> Permission | None:
 def _close_and_remember(
     ctx: SyncCtx,
     session: AgentSession,
-    calls: Sequence[ToolCallPart] | None,
-    props: dict[str, AgentProposal],
+    open_calls: Sequence[ToolCallPart] | None,
+    rows: dict[str, AgentCall],
     tz: Any,
 ) -> tuple[tuple[ModelRequest, str] | None, str]:
-    """`_prepare`'s writes before the tool list: a result for each open call (when `calls`),
-    and the memory snapshot."""
-    closed = close_calls(ctx, session, calls, props) if calls is not None else None
+    """`_prepare`'s writes before the tool list: a result for each open call (when
+    `open_calls`), and the memory snapshot."""
+    closed = close_calls(ctx, session, open_calls, rows) if open_calls is not None else None
     return closed, memory.snapshot(ctx, session, tz)
 
 
@@ -597,38 +589,40 @@ def _turn_settings(
 async def _prepare(
     ctx: Ctx, session: AgentSession, model: ChatLike, cancel: asyncio.Event
 ) -> Prepared:
-    rows, stored_props, work, atts = await ctx.run(_history_rows, session, proposals=True)
-    props = history.open_proposals(rows, stored_props or [])
+    rows, last, work, atts = await ctx.run(_history_rows, session, with_calls=True)
     marks = Rows()
     messages = await _messages(ctx, atts, rows, model, work, marks)
     resume: DeferredToolResults | None = None
     changed: dict[str, dict[str, Any]] = {}
-    calls = history.open_calls(messages)
+    open_calls = history.open_calls(messages)
+    # Resumable only when every open call is a card the user decided (or that expired); else
+    # (a card still waits, or the stream was cut before the tools ran) every call gets its
+    # result now, so the model can go on.
     close = any(
-        props.get(c.tool_call_id) is None or props[c.tool_call_id].status == "pending"
-        for c in calls
+        (row := last.get(c.tool_call_id)) is None
+        or row.status in calls.OPEN
+        or (row.status == "pending" and not calls.expired(row, ctx.now))
+        for c in open_calls
     )
     closed, remembered = await ctx.run(
-        _close_and_remember, session, calls if close else None, props, work.timezone
+        _close_and_remember, session, open_calls if close else None, last, work.timezone
     )
     if closed is not None:
-        # Not resumable (a card still waits, or the stream was cut before the tools ran):
-        # every call gets its result now, so the model can go on.
         request, row_id = closed
         marks.mark(request, row_id)
         messages.append(request)
-    elif calls:
+    elif open_calls:
         resume = DeferredToolResults()
-        for c in calls:
-            prop = props[c.tool_call_id]
-            if prop.status in ("executed", "failed"):
-                resume.approvals[c.tool_call_id] = ToolApproved(override_args=prop.args)
-                if edited(prop, history.args_of(c)):
-                    changed[c.tool_call_id] = prop.args
+        for c in open_calls:
+            row = last[c.tool_call_id]
+            if row.status in ("executed", "failed"):
+                resume.approvals[c.tool_call_id] = ToolApproved(override_args=row.args)
+                if edited(row, history.args_of(c)):
+                    changed[c.tool_call_id] = row.args
             else:
-                text = outcome.proposal_outcome(prop).content
+                text = calls.outcome(row, ctx.now).content
                 resume.approvals[c.tool_call_id] = ToolDenied(text)
-        _keep_callable(messages, calls)
+        _keep_callable(messages, open_calls)
     available = await registry.available(ctx, "agent")
     offered, permission, prefs = await ctx.run(_turn_settings, session)
     if not remembered:  # a temporary conversation, or memory turned off
@@ -654,11 +648,12 @@ async def _prepare(
         memo=st,
         work=f"{work.text}\n\n{remembered}" if remembered else work.text,
         decided={
-            p.call_id: outcome.proposal_outcome(p)
-            for p in props.values()
-            if p.status in ("executed", "failed")
+            c.call_id: calls.outcome(c, ctx.now)
+            for c in last.values()
+            if c.status in ("executed", "failed")
         },
         edited=changed,
+        call_rows={c.call_id: c.id for c in last.values()},
         rows=marks,
         cancel=cancel,
     )
@@ -785,7 +780,7 @@ async def compact_session(
         session = await ctx.run(service.get_session_row, session_id)
         ctx.scope = service.scope_ref(session)
         async with state.agent.chat_model(ctx, session_id, service.model_choice(session)) as model:
-            rows, _, work, atts = await ctx.run(_history_rows, session, proposals=False)
+            rows, _, work, atts = await ctx.run(_history_rows, session, with_calls=False)
             marks = Rows()
             messages = await _messages(ctx, atts, rows, model, work, marks)
             memo = dict(session.state or {})
@@ -828,7 +823,8 @@ async def _run(prepared: Prepared) -> AsyncIterator[Event]:
             current = run
             async for node in run:
                 if Agent.is_model_request_node(node):
-                    await store.sync([*run.all_messages(), node.request])
+                    for item in await store.sync([*run.all_messages(), node.request]):
+                        yield item
                     if cancel.is_set():
                         return
                     if turn.counters.pause is not None:
@@ -846,26 +842,28 @@ async def _run(prepared: Prepared) -> AsyncIterator[Event]:
                 elif Agent.is_call_tools_node(node):
                     response = node.model_response
                     if answer is not None:
-                        await store.answer(response, answer)
+                        made = await store.answer(response, answer)
                         yield event(
                             "message_end",
                             message_id=answer.message_id,
                             input_tokens=response.usage.input_tokens,
                             output_tokens=response.usage.output_tokens,
                         )
-                    message_id = turn.rows.row_id(response) or ""
+                        for item in made:
+                            yield item
                     answer = None
                     async with node.stream(run.ctx) as stream:
-                        async for out in _tool_events(stream, message_id, reported):
+                        async for out in _tool_events(stream, store, reported):
                             yield out
                     # Stopped while the tools ran: their results sit in the next request,
                     # which the next node stores before it sees the stop.
             else:
                 # The run ended: an answer, or proposals waiting for the user.
-                await store.sync(run.all_messages())
+                for item in await store.sync(run.all_messages()):
+                    yield item
                 output = run.result.output if run.result is not None else None
                 if isinstance(output, DeferredToolRequests):
-                    for item in await _propose(turn, run.all_messages(), output):
+                    for item in await _propose(turn, output):
                         yield item
                 return
             messages = run.all_messages()
@@ -895,25 +893,13 @@ async def _run(prepared: Prepared) -> AsyncIterator[Event]:
 
 
 async def _tool_events(
-    stream: AsyncIterator[Any], message_id: str, reported: set[str]
+    stream: AsyncIterator[Any], store: Store, reported: set[str]
 ) -> AsyncIterator[Event]:
-    """The `tool_call` and result events of one tools node, leaving out the calls `reported`
-    already (approved proposals being resumed)."""
+    """Each call's row as its result arrives, leaving out the calls `reported` already
+    (approved cards being resumed). The calls themselves were announced with the response."""
     async for item in stream:
-        if isinstance(item, FunctionToolCallEvent):
-            if item.part.tool_call_id in reported:
-                continue
-            yield event(
-                "tool_call",
-                message_id=message_id,
-                call_id=item.part.tool_call_id,
-                name=tools.capability_name(item.part.tool_name),
-                args=tools.summarize_args(history.args_of(item.part)),
-            )
-        elif isinstance(item, FunctionToolResultEvent):
-            if item.part.tool_call_id in reported:
-                continue
-            for out in result_event(message_id, item.part):
+        if isinstance(item, FunctionToolResultEvent) and item.part.tool_call_id not in reported:
+            for out in await store.result(item.part):
                 yield out
 
 
@@ -984,7 +970,7 @@ async def _close(prepared: Prepared, messages: list[ModelMessage]) -> AsyncItera
         return
     # A model that calls tools anyway: only its words are kept.
     response.parts = [p for p in response.parts if not isinstance(p, ToolCallPart)]
-    await store.answer(response, answer, paused=reason)
+    await store.answer(response, answer, paused=reason)  # no calls: they were dropped
     yield event(
         "message_end",
         message_id=answer.message_id,
@@ -994,49 +980,30 @@ async def _close(prepared: Prepared, messages: list[ModelMessage]) -> AsyncItera
     yield event("paused", message_id=answer.message_id, reason=reason)
 
 
-async def _propose(
-    turn: Turn, messages: Sequence[ModelMessage], requests: DeferredToolRequests
-) -> list[Event]:
-    """A card for each call that needs the user's decision."""
-    owner = {
-        p.tool_call_id: turn.rows.row_id(m) or ""
-        for m in messages
-        if isinstance(m, ModelResponse)
-        for p in m.parts
-        if isinstance(p, ToolCallPart)
-    }
+async def _propose(turn: Turn, requests: DeferredToolRequests) -> list[Event]:
+    """A card for each call that needs the user's decision: its row now waits."""
 
-    def add(ctx: SyncCtx) -> list[AgentProposal]:
+    def add(ctx: SyncCtx) -> list[Event]:
         session = service.get_session_row(ctx, turn.session_id)
-        rows: list[AgentProposal] = []
-        for call in requests.approvals:
-            meta = requests.metadata.get(call.tool_call_id) or {}
-            row = AgentProposal(
-                user_id=ctx.user_id,
-                session_id=session.id,
-                message_id=owner.get(call.tool_call_id, ""),
-                call_id=call.tool_call_id,
-                capability=tools.capability_name(call.tool_name),
-                args=meta.get("args") or history.args_of(call),
-                preview=meta.get("preview"),
-                status="pending",
-                created_at=ctx.now,
-            )
-            ctx.db.add(row)
-            rows.append(row)
-        if rows:
-            data = {"session_id": session.id, "program_id": session.program_id, "count": len(rows)}
+        out: list[Event] = []
+        for part in requests.approvals:
+            row = ctx.db.get(AgentCall, turn.call_rows.get(part.tool_call_id, ""))
+            if row is None:  # never: every call of a stored response has its row
+                log.error("agent_card_without_call", call_id=part.tool_call_id)
+                continue
+            meta = requests.metadata.get(part.tool_call_id) or {}
+            calls.propose(ctx, row, meta.get("args") or history.args_of(part), meta.get("preview"))
+            out.append(call_event(row, ctx))
+        if out:
+            data = {"session_id": session.id, "program_id": session.program_id, "count": len(out)}
             events.publish(ctx, "agent.proposals.created", data)
-        return rows
+        return out
 
     async with agent_ctx(turn.state, turn.user_id, scope=turn.scope) as ctx:
-        rows = await ctx.run(add)
+        out = await ctx.run(add)
         await ctx.commit()
         await run_after_commit(ctx)
-        return [
-            {"event": "proposal", "data": service.proposal_out(p).model_dump(mode="json")}
-            for p in rows
-        ]
+        return out
 
 
 async def _title(state: State, user_id: str, session_id: str) -> None:

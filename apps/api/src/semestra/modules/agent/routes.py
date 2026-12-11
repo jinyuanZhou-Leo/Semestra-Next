@@ -22,11 +22,11 @@ from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.storage import CHUNK_SIZE, charge, discard_on_error, stage, user_key
 from semestra.core.uploads import limit_upload
-from semestra.modules.agent import attachments, decisions, loop, service, store
+from semestra.modules.agent import attachments, calls, decisions, loop, service, store
 from semestra.modules.agent.models import (
     AgentAttachment,
+    AgentCall,
     AgentMessage,
-    AgentProposal,
     AgentSession,
 )
 from semestra.modules.agent.runtime import AgentRuntime, Claim, agent_ctx
@@ -326,10 +326,9 @@ def _drop_last_answer(ctx: SyncCtx, session: AgentSession, message_id: str) -> N
     if after is None or message_id not in {r.id for r in after if r.role == "assistant"}:
         raise not_found()
     ids = [r.id for r in after]
-    props = [p for p in service.proposals(ctx, session.id) if p.message_id in ids]
-    if service.changed_data(after, props):
+    if service.changed_data(after, calls.of_session(ctx, session.id)):
         raise AppError("agent.cannot_regenerate", 409)
-    ctx.db.execute(delete(AgentProposal).where(AgentProposal.message_id.in_(ids)))
+    ctx.db.execute(delete(AgentCall).where(AgentCall.message_id.in_(ids)))
     ctx.db.execute(delete(AgentMessage).where(AgentMessage.id.in_(ids)))
     service.reset_turn(session)
 

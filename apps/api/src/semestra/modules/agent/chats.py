@@ -11,6 +11,7 @@ one-character Chinese word is found, with no index to keep in step with the mess
 conversations are a few thousand rows at most.
 """
 
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime, tzinfo
 from typing import Any, Literal, cast
@@ -26,9 +27,9 @@ from semestra.core.errors import AppError, agent_hints, not_found
 from semestra.core.labels import owned_names, resolver
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsTerm
-from semestra.modules.agent import current, tools
+from semestra.modules.agent import current
 from semestra.modules.agent.memory import MemorySettings
-from semestra.modules.agent.models import AgentMessage, AgentSession
+from semestra.modules.agent.models import AgentCall, AgentMessage, AgentSession
 from semestra.modules.settings import service as settings_service
 
 SEARCH = "agent.session.search"
@@ -182,13 +183,8 @@ def _text(blocks: Sequence[dict[str, Any]]) -> str:
     )
 
 
-def _tools_used(blocks: Sequence[dict[str, Any]]) -> list[str]:
-    names = [
-        tools.capability_name(str(b.get("name", "")))
-        for b in blocks
-        if b.get("type") == "tool_call"
-    ]
-    return list(dict.fromkeys(n for n in names if n))
+def _tools_used(made: Sequence[AgentCall]) -> list[str]:
+    return list(dict.fromkeys(c.capability for c in made if c.capability))
 
 
 def _excerpt(body: str, terms: Sequence[str]) -> str:
@@ -471,7 +467,14 @@ def _read(ctx: SyncCtx, inp: ChatReadInput, visible: list[ColumnElement[bool]]) 
             )
         ).all()
     )
-    lines = [line for row in rows if (line := _line(row)) is not None]
+    made: defaultdict[str, list[AgentCall]] = defaultdict(list)
+    for c in ctx.db.scalars(
+        select(AgentCall)
+        .where(AgentCall.session_id == session.id)
+        .order_by(AgentCall.created_at, AgentCall.message_id, AgentCall.position)
+    ):
+        made[c.message_id].append(c)
+    lines = [line for row in rows if (line := _line(row, made[row.id])) is not None]
     start = 0
     if inp.from_message is not None:
         at = next((i for i, line in enumerate(lines) if line.id == inp.from_message), None)
@@ -493,9 +496,9 @@ def _read(ctx: SyncCtx, inp: ChatReadInput, visible: list[ColumnElement[bool]]) 
     )
 
 
-def _line(row: AgentMessage) -> ChatLine | None:
+def _line(row: AgentMessage, made: Sequence[AgentCall]) -> ChatLine | None:
     body = _text(row.content)
-    used = _tools_used(row.content) if row.role == "assistant" else []
+    used = _tools_used(made) if row.role == "assistant" else []
     if not body and not used:
         return None
     return ChatLine(

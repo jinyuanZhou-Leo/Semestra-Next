@@ -172,7 +172,7 @@ def _job_going(ctx: SyncCtx, run_id: str) -> bool:
 async def watch(ctx: Ctx, run_id: str) -> None:
     """A running run ends when its turn does (`running.end`). It was interrupted when neither
     its turn nor the job that starts it is still going (the server restarted): the same rule as
-    a card left executing (`service.settle`). A turn that goes on past `RUN_TIME_LIMIT` is
+    a call left executing (`calls.shown_status`). A turn that goes on past `RUN_TIME_LIMIT` is
     stopped, and the run ends not finished (`states.TIME_LIMIT`)."""
     run = await ctx.run(_get, AgentRoutineRun, run_id)
     if run is None or run.status != "running":

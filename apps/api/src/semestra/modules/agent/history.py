@@ -6,7 +6,7 @@ model saw is sent back unchanged. User rows are rendered from their blocks on ev
 depends only on the row, so earlier messages read the same on every request (prompt caching).
 
 Every tool call needs a result. A call still waiting for the user's decision when they write
-again gets a placeholder (`PENDING`); the real result arrives later as a note.
+again gets a placeholder (`calls.PENDING`); the real result arrives later as a note.
 """
 
 import json
@@ -38,11 +38,9 @@ from pydantic_ai.toolsets._tool_search import (  # pyright: ignore[reportPrivate
 
 from semestra.core.context import Ctx
 from semestra.modules import ai
-from semestra.modules.agent import shown, tools
-from semestra.modules.agent.models import AgentAttachment, AgentMessage, AgentProposal
+from semestra.modules.agent import tools
+from semestra.modules.agent.models import AgentAttachment, AgentMessage
 
-PENDING = "Waiting for the user's decision on the confirmation card; not executed yet."
-EXPIRED = "The confirmation card expired without a decision; the action was not executed."
 CHARS_PER_TOKEN = 4
 IMAGE_TOKENS = 1_200
 SUMMARY_HEADER = "[Summary of the earlier conversation]"
@@ -286,15 +284,6 @@ def open_calls(messages: Sequence[ModelMessage]) -> list[ToolCallPart]:
     ]
 
 
-def open_proposals(
-    rows: Sequence[AgentMessage], props: Sequence[AgentProposal]
-) -> dict[str, AgentProposal]:
-    """The cards of the last response's calls, by call id: a card belongs to the answer that
-    made the call (ids repeat across answers, see `open_calls`)."""
-    last = next((r.id for r in reversed(rows) if isinstance(load(r), ModelResponse)), None)
-    return {p.call_id: p for p in props if p.message_id == last}
-
-
 def args_of(part: ToolCallPart) -> dict[str, Any]:
     try:
         return part.args_as_dict(raise_if_invalid=True)
@@ -303,8 +292,8 @@ def args_of(part: ToolCallPart) -> dict[str, Any]:
 
 
 def response_blocks(response: ModelResponse, thinking_ms: int | None) -> list[dict[str, Any]]:
-    """The UI's blocks for an answer: readable reasoning, the text, the tool calls, the time the
-    model worked before it started to answer."""
+    """The UI's blocks for an answer: readable reasoning, the text, the time the model worked
+    before it started to answer. Its tool calls are rows of their own (`calls.create`)."""
     blocks: list[dict[str, Any]] = []
     text = ""
     for part in response.parts:
@@ -313,62 +302,8 @@ def response_blocks(response: ModelResponse, thinking_ms: int | None) -> list[di
         elif isinstance(part, TextPart):
             text += part.content
     blocks += [{"type": "text", "text": text}] if text else []
-    blocks += [
-        {"type": "tool_call", "id": p.tool_call_id, "name": p.tool_name, "args": args_of(p)}
-        for p in response.parts
-        if isinstance(p, ToolCallPart)
-    ]
     blocks += [{"type": "timing", "thinking_ms": thinking_ms}] if thinking_ms is not None else []
     return blocks
-
-
-def result_block(part: ToolReturnPart) -> dict[str, Any]:
-    """The UI's block for one tool result. Our tools put `ok`, `error_code`, `changed` and the
-    uncut text (`full`) in the return's metadata, which the model never sees. A call Pydantic AI
-    sent back to the model (bad arguments, a tool not found yet) has no metadata."""
-    name = part.tool_name or ""
-    content = part.model_response_str(wrap_if_error=False)
-    meta = dict(part.metadata or {}) if isinstance(part.metadata, dict) else {}
-    if part.outcome == "retried":
-        cause = part.retry.cause if part.retry is not None else None
-        # Rows stored before Pydantic AI 2.65 load without a cause.
-        missing = cause in ("unknown_tool", "unavailable_tool") or (
-            cause is None and ("Unknown tool" in content or "not available yet" in content)
-        )
-        meta = {"ok": False, "error_code": "common.not_found" if missing else "common.validation"}
-    block: dict[str, Any] = {
-        "type": "tool_result",
-        "call_id": part.tool_call_id,
-        "name": name,
-        "capability": tools.capability_name(name),
-        "content": content,
-        "is_error": not meta.get("ok", True),
-        "error_code": meta.get("error_code"),
-        # Something changed in the user's data: the turn can no longer be regenerated.
-        "changed": bool(meta.get("changed")),
-        # A change to the user's data, whether or not it went through.
-        "write": bool(meta.get("write")),
-    }
-    if meta.get("full"):
-        block["full"] = meta["full"]
-    if meta.get("memory"):
-        block["memory"] = meta["memory"]
-    if meta.get("display"):
-        block["display"] = shown.present(meta["display"])
-    return block
-
-
-def request_blocks(request: ModelRequest) -> list[dict[str, Any]]:
-    """Blocks of a tool row: one result per call, then the files those results quoted."""
-    blocks: list[dict[str, Any]] = []
-    citations: list[dict[str, Any]] = []
-    for part in request.parts:
-        if isinstance(part, ToolReturnPart) and part.tool_name:
-            blocks.append(result_block(part))
-            meta = part.metadata
-            if isinstance(meta, dict):
-                citations += [{"type": "citation", **c} for c in meta.get("citations", [])]
-    return blocks + citations
 
 
 def strip_full(request: ModelRequest) -> None:

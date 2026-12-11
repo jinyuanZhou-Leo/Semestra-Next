@@ -44,13 +44,8 @@ async def test_the_pages_of_an_attachment_come_as_images(agent: Agent, model: Fa
     assert 'Pages 2-6 of "slides.pdf" (8 in all)' in _text(part)
     assert "go on from page_from 7" in _text(part)
     assert "Page 2:" in _items(part)
-    step = next(
-        b
-        for m in (await agent.detail(session))["messages"]
-        for b in m["content"]
-        if b.get("type") == "tool_result"
-    )
-    assert (step["is_error"], step["display"]) == (False, {"target": ["slides.pdf"]})
+    [step] = (await agent.detail(session))["calls"]
+    assert (step["status"], step["display"]) == ("executed", {"target": ["slides.pdf"]})
 
 
 async def test_a_course_file_image_is_shown_as_itself(agent: Agent, model: FakeModel):

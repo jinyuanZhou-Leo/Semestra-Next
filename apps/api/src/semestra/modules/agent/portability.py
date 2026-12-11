@@ -29,13 +29,13 @@ from semestra.modules.agent import memory
 from semestra.modules.agent.models import (
     AgentAttachment,
     AgentAttachmentPage,
+    AgentCall,
     AgentMcpChange,
     AgentMemory,
     AgentMessage,
     AgentPreferences,
     AgentPresetOff,
     AgentPresetOffer,
-    AgentProposal,
     AgentRoutine,
     AgentRoutineRun,
     AgentSession,
@@ -104,7 +104,7 @@ ADAPTER = table_adapter(
     tables=(
         Table(AgentSession, "sessions", exported=False),
         Table(AgentMessage, "messages", exported=False),
-        Table(AgentProposal, "proposals", exported=False),
+        Table(AgentCall, "calls", exported=False),
         Table(AgentAttachment, "attachments", exported=False),
         Table(AgentAttachmentPage, "attachment_pages", id_column=None, exported=False),
         Table(AgentPreferences, "preferences", id_column=None, exported=False),
