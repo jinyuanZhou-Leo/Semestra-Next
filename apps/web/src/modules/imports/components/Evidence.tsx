@@ -1,4 +1,5 @@
-import type { Evidence as EvidenceData, ImportItem } from '@semestra/api-client'
+import type { Evidence as EvidenceData } from '@semestra/api-client'
+import type { ImportItem } from '../types'
 import { ExternalLink, Quote, ScanSearch } from 'lucide-react'
 import { Suspense, useState } from 'react'
 import { apiUrl } from '@/lib/api-extras'

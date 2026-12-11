@@ -17,6 +17,15 @@ from semestra.modules.imports.dates import (
     pick_term,
 )
 from semestra.modules.imports.models import ImportsItem
+from semestra.modules.imports.schemas import (
+    AssessmentData,
+    CategoryData,
+    CourseData,
+    EventData,
+    MeetingData,
+    TaskData,
+    draft,
+)
 
 CATEGORY_TOLERANCE = 0.5
 
@@ -149,46 +158,53 @@ def _item_issues(
     ctx: ValidationContext,
 ) -> list[dict[str, Any]]:
     """The problems of one item on its own (category totals look at several)."""
-    data = item.data
     found: list[dict[str, Any]] = []
-    if item.type == "course" and data.get("existing_course_id"):
-        found.append(_issue("import.duplicate_course", course_id=data["existing_course_id"]))
-    if item.type in ("meeting", "event", "assessment", "category", "task") and _ref_missing(
-        item, by_id, ctx
-    ):
+    day: date | None = None
+    d = draft(item.type, item.data)
+    with_course = MeetingData | EventData | AssessmentData | CategoryData | TaskData
+    if isinstance(d, with_course) and _ref_missing(item, by_id, ctx):
         found.append(_issue("import.course_ref_missing"))
-    if item.type == "assessment":
-        # Without a weight the assessment counts for nothing in the course grade.
-        if data.get("weight") is None:
-            found.append(_issue("import.weight_missing"))
-        if data.get("due_text") and not data.get("due_date"):
-            found.append(_issue("import.date_unresolved", text=data["due_text"]))
-        ref = str(data.get("course_ref", ""))
-        if ref.startswith("course:"):
-            titles = ctx.existing_assessments.get(ref.removeprefix("course:"), {})
-            if same := titles.get(norm_title(str(data.get("title", "")))):
-                found.append(_duplicate(item, same, binders.get(same.id)))
-    if item.type == "task" and data.get("due_text") and not data.get("due_date"):
-        found.append(_issue("import.date_unresolved", text=data["due_text"]))
-    if item.type == "event" and not data.get("date"):
-        found.append(_issue("import.date_unresolved", text=data.get("date_text") or ""))
-    if item.type == "meeting" and not data.get("term_ref"):
-        found.extend(_meeting_issues(item, by_id, ctx))
-    day = _day(data.get("date" if item.type == "event" else "due_date"))
-    dated = item.type in ("assessment", "task", "event")
-    if dated and day and _outside_terms(day, item, by_id, ctx):
+    match d:
+        case CourseData(existing_course_id=str(existing)):
+            found.append(_issue("import.duplicate_course", course_id=existing))
+        case AssessmentData():
+            # Without a weight the assessment counts for nothing in the course grade.
+            if d.weight is None:
+                found.append(_issue("import.weight_missing"))
+            if d.due_text and not d.due_date:
+                found.append(_issue("import.date_unresolved", text=d.due_text))
+            if d.course_ref.startswith("course:"):
+                titles = ctx.existing_assessments.get(d.course_ref.removeprefix("course:"), {})
+                if same := titles.get(norm_title(d.title)):
+                    found.append(_duplicate(d, same, binders.get(same.id), item.id))
+            day = d.due_date
+        case TaskData():
+            if d.due_text and not d.due_date:
+                found.append(_issue("import.date_unresolved", text=d.due_text))
+            day = d.due_date
+        case EventData():
+            if not d.date:
+                found.append(_issue("import.date_unresolved", text=d.date_text or ""))
+            day = d.date
+        case MeetingData(term_ref=None):
+            found.extend(_meeting_issues(d, item, by_id, ctx))
+        case _:
+            pass
+    if day and _outside_terms(day, item, by_id, ctx):
         found.append(_issue("import.date_outside_term", date=day.isoformat()))
     return found
 
 
-def _duplicate(item: ImportsItem, same: ExistingAssessment, binder: str | None) -> dict[str, Any]:
+def _duplicate(
+    d: AssessmentData, same: ExistingAssessment, binder: str | None, item_id: str
+) -> dict[str, Any]:
     """The course has an assessment of this title. An item from a source (a platform assignment)
     can be bound to it instead (`assessment_id`) when that one is not bound yet, neither before
     nor by another item of the session; bound, it is `import.binds_assessment`, which still has
     the review show it."""
-    if not (same.bindable and item.data.get("source_ref")) or binder not in (None, item.id):
+    if not (same.bindable and d.source_ref) or binder not in (None, item_id):
         return _issue("import.duplicate_assessment", title=same.title)
-    if item.data.get("existing_assessment_id") == same.id:
+    if d.existing_assessment_id == same.id:
         return _issue("import.binds_assessment", title=same.title, assessment_id=same.id)
     return _issue("import.duplicate_assessment", title=same.title, assessment_id=same.id)
 
@@ -208,27 +224,20 @@ def _outside_terms(
 
 
 def _meeting_issues(
-    item: ImportsItem, by_id: dict[str, ImportsItem], ctx: ValidationContext
+    d: MeetingData, item: ImportsItem, by_id: dict[str, ImportsItem], ctx: ValidationContext
 ) -> list[dict[str, Any]]:
     """A meeting without a term: whether its term can be told, and whether its weeks fit."""
-    data = item.data
     found: list[dict[str, Any]] = []
     if ctx.target_kind == "course" and ctx.target_term_id is None:
-        ref = str(data.get("course_ref", ""))
+        ref = d.course_ref
         course_id = ref.removeprefix("course:") if ref.startswith("course:") else None
         many = course_id is None or ctx.course_term_counts.get(course_id, 0) > 1
-        if many and not data.get("first_date"):
+        if many and not d.first_date:
             found.append(_issue("import.term_unresolved"))
     weeks = _meeting_term_weeks(item, by_id, ctx)
     if weeks:
         # The same check the commit makes, so the review shows it before confirming.
-        *_, problem = meeting_weeks(
-            _day(data.get("first_date")),
-            _day(data.get("last_date")),
-            data.get("start_week"),
-            data.get("end_week"),
-            weeks,
-        )
+        *_, problem = meeting_weeks(d.first_date, d.last_date, d.start_week, d.end_week, weeks)
         if problem:
             found.append(_issue(problem))
     return found

@@ -14,8 +14,7 @@ import {
   weekdayName,
 } from '@/lib/format'
 import { paletteName } from '@/lib/subject-color'
-import { TYPE_LABELS } from '@/modules/imports/labels'
-import type { ItemType } from '@/modules/imports/types'
+import { typeLabel } from '@/modules/imports/labels'
 import { termUsageText } from '@/modules/academics/term-usage'
 import { repeatWords } from '@/modules/tasks/repeat'
 import type { Step } from './transcript'
@@ -187,8 +186,7 @@ export function stepLine(step: Step, skillTitles: ReadonlyMap<string, string>): 
   }
   const accepted = Object.entries(shown.accepted ?? {}).filter(([, n]) => n > 0)
   for (const [type, count] of accepted) {
-    const label = type in TYPE_LABELS ? TYPE_LABELS[type as ItemType]() : type
-    details.push(`${label} ${count}`)
+    details.push(`${typeLabel(type)} ${count}`)
   }
   if (shown.changed !== undefined) {
     details.push(

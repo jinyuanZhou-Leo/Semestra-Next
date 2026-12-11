@@ -6,11 +6,11 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, time
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from semestra.modules.imports import dates
 from semestra.modules.imports.ics import IcsResult, normalize_code
-from semestra.modules.imports.schemas import Evidence, NewItem
+from semestra.modules.imports.schemas import Evidence, NewItem, PatchField
 from semestra.modules.imports.sources import source
 
 # Built-in category keys (M03) and the words a syllabus or an LMS uses for them, English and
@@ -273,7 +273,10 @@ class Builder:
                         "apply": True,
                     }
                     for name, value in data.items()
-                    if name in _PATCHABLE and _differs(existing.fields.get(name), value)
+                    if name in PATCHABLE
+                    and _differs(existing.fields.get(name), value)
+                    # A course already in more terms than the syllabus says keeps its length.
+                    and not (name == "planned_terms" and value < len(existing.term_ids))
                 }
                 if changes:
                     self.add(
@@ -299,7 +302,8 @@ class Builder:
         return ref
 
 
-_PATCHABLE = ("code", "title", "credits", "instructors", "description", "website_url")
+# Every field a course patch can change (`PatchField`): `ExistingCourse.fields` holds each.
+PATCHABLE: tuple[PatchField, ...] = get_args(PatchField)
 
 
 def _differs(old: Any, new: Any) -> bool:

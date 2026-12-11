@@ -1,4 +1,5 @@
-import type { ImportItem, ImportSessionDetail } from '@semestra/api-client'
+import type { ImportSessionDetail } from '@semestra/api-client'
+import type { ImportItem, ItemData, ItemType } from './types'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -66,9 +67,13 @@ beforeEach(() => {
 afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
 
-function item(
-  overrides: Partial<ImportItem> & Pick<ImportItem, 'id' | 'type' | 'data'>,
-): ImportItem {
+function item<T extends ItemType>(
+  overrides: Partial<Omit<ImportItem, 'type' | 'data'>> & {
+    id: string
+    type: T
+    data: ItemData<T>
+  },
+): Extract<ImportItem, { type: T }> {
   return {
     session_id: 's1',
     evidence: {},
@@ -79,7 +84,7 @@ function item(
     result: null,
     position: 0,
     ...overrides,
-  }
+  } as unknown as Extract<ImportItem, { type: T }>
 }
 
 function session(overrides: Partial<ImportSessionDetail> = {}): ImportSessionDetail {
