@@ -31,7 +31,7 @@ const preferences = {
   theme: 'system',
   accent: 'blue',
   time_format: 'auto',
-  week_start: 0,
+  week_start: 7,
   reduce_motion: 'system',
   active_program_id: null,
   updated_at: null,

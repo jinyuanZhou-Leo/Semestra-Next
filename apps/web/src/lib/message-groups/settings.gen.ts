@@ -275,7 +275,6 @@ export const settingsMessages = {
   settings_time_format_label: m.settings_time_format_label,
   settings_title: m.settings_title,
   settings_value_empty: m.settings_value_empty,
-  settings_week_start_auto: m.settings_week_start_auto,
   settings_week_start_label: m.settings_week_start_label,
   settings_week_start_monday: m.settings_week_start_monday,
   settings_week_start_sunday: m.settings_week_start_sunday,
