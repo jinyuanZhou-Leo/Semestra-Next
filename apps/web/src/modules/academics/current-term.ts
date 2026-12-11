@@ -1,8 +1,10 @@
 import type { Term } from '@semestra/api-client'
-import { useState } from 'react'
 import { useUiPref } from '@/app/ui-pref'
-import { todayDay } from '@/lib/day'
+import { useTodayIn } from '@/modules/schedule/time'
 import { useTerms } from './queries'
+
+/** The date this term choice is made on is the browser's own (the Program's zone only matters on the server). */
+const BROWSER_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 /** UI state `academics.current_term.<programId>`: a term id the user chose, null for "by date". */
 export const CURRENT_TERM_KEY = 'academics.current_term'
@@ -40,7 +42,7 @@ export function termInEffect(
 export function useCurrentTerm(programId: string) {
   const termsQuery = useTerms(programId)
   const terms = termsQuery.data?.items
-  const [today] = useState(todayDay)
+  const today = useTodayIn(BROWSER_TIME_ZONE)
   const [chosenId, setChosenId] = useUiPref<string | null>(CURRENT_TERM_KEY, null, {
     scope: programId,
   })

@@ -1,0 +1,59 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { newQueryClient, server } from '@/test-utils'
+import { useCurrentTerm } from './current-term'
+import { academicsHandlers, course, defaultWorld, term } from './test-data'
+import { viewedTerm } from './viewing-term'
+
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
+afterEach(() => {
+  server.resetHandlers()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+afterAll(() => server.close())
+
+test("a course's address asks for the course's term, not the current one", async () => {
+  const world = defaultWorld()
+  // Fall 2025 is over; the course only ran in it, and the address says nothing more.
+  world.courses.push(course({ id: 'c4', code: 'CSC108H1', term_ids: ['t1'] }))
+  server.use(...academicsHandlers(world))
+  const queryClient = newQueryClient()
+  expect((await viewedTerm(queryClient, 'p1', '/p/p1/c/c4'))?.id).toBe('t1')
+  // A year-long course opened from a term's page shows that term.
+  expect((await viewedTerm(queryClient, 'p1', '/p/p1/c/c3', 't1'))?.id).toBe('t1')
+  expect((await viewedTerm(queryClient, 'p1', '/p/p1/c/c3'))?.id).toBe('t2')
+  // Elsewhere nothing is asked for.
+  expect((await viewedTerm(queryClient, 'p1', '/p/p1/today'))?.id).toBe('t2')
+})
+
+test('between terms the current term moves on when the day does, on a page left open', async () => {
+  const world = defaultWorld()
+  // No term is current: the first to start after today is.
+  world.terms = [
+    term({ id: 't1', start_date: '2026-09-01', end_date: '2026-12-20' }),
+    term({ id: 't2', start_date: '2027-01-05', end_date: '2027-04-30' }),
+  ]
+  server.use(...academicsHandlers(world))
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 7, 31, 23, 59, 40))
+  // The one timer that watches the day (30 s); the test fires it instead of waiting.
+  const ticks: (() => void)[] = []
+  const realSetInterval = window.setInterval.bind(window)
+  vi.spyOn(window, 'setInterval').mockImplementation(((fn: () => void, ms?: number) => {
+    ticks.push(fn)
+    return realSetInterval(fn, ms)
+  }) as typeof window.setInterval)
+  const queryClient = newQueryClient()
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  )
+  const { result } = renderHook(() => useCurrentTerm('p1'), { wrapper })
+  await waitFor(() => expect(result.current.term?.id).toBe('t1'))
+
+  vi.setSystemTime(new Date(2026, 8, 1, 0, 0, 10))
+  act(() => ticks.forEach((tick) => tick()))
+  expect(result.current.term?.id).toBe('t2')
+})
