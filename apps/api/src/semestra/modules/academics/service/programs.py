@@ -51,7 +51,11 @@ def create_program(ctx: SyncCtx, inp: ProgramCreateInput) -> Program:
     )
     ctx.db.add(row)
     ctx.db.flush()
-    events.publish(ctx, "academics.program.created", {"program_id": row.id, "setup": inp.setup})
+    data = {"program_id": row.id, "setup": inp.setup}
+    # In the transaction: what a Program cannot do without (its grading scale, with the preset
+    # chosen here; its class types) is written with it, or the Program is not created.
+    events.publish_in_transaction(ctx, "academics.program.created", data)
+    events.publish(ctx, "academics.program.created", data)
     return program_out(ctx, row)
 
 

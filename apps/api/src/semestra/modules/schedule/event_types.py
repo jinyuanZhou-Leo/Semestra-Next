@@ -30,15 +30,8 @@ BUILTIN_TYPES = (
 )
 
 
-def ensure_event_types(ctx: SyncCtx, program_id: str) -> None:
-    """A new Program gets the built-in types (`academics.program.created`)."""
-    count = ctx.db.scalar(
-        select(func.count())
-        .select_from(ScheduleEventType)
-        .where(ScheduleEventType.user_id == ctx.user_id, ScheduleEventType.program_id == program_id)
-    )
-    if count:
-        return
+def create_builtin_types(ctx: SyncCtx, program_id: str) -> None:
+    """A new Program's built-in types (`academics.program.created`, in its transaction)."""
     ctx.db.add_all(
         ScheduleEventType(
             id=new_id(),
