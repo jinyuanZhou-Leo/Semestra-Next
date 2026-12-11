@@ -89,7 +89,7 @@ class LmsCourseLink(Base, OwnedMixin, TimestampMixin):
     # request_id, items: [{kind, external_id, title, code}], reads: [part], ended}`. A stage
     # that ran cleanly is left out; what the platform answered is in `area_reads`.
     sync_problems: Mapped[dict[str, dict[str, Any]]] = mapped_column(JSON, default=dict)
-    # When the announcements stage last read the course's announcements. Until then the course
+    # When the announcements stage first read the course's announcements. Until then the course
     # has none stored: what the first read finds is kept as read and not reported, so linking a
     # course is quiet.
     watched_at: Mapped[datetime | None] = mapped_column(default=None)

@@ -1,5 +1,5 @@
-import type { SyncItem, SyncStatus } from '@semestra/api-client'
-import { lmsSyncRequestMutation, lmsSyncStatusQueryKey } from '@semestra/api-client/react-query'
+import type { SyncItem, SyncStatus, SyncSummary } from '@semestra/api-client'
+import { lmsSyncRequestMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, CircleAlert, CircleCheck, RefreshCw, School } from 'lucide-react'
 import { useState } from 'react'
@@ -16,14 +16,21 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/ui/drawer'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
+import { Spinner } from '@/ui/spinner'
 import { useAssignmentDetails } from '../assignment/target'
 import { type SyncAnswers, useSyncAnswers } from '../sync/answers'
 import { CalendarLines } from '../sync/CalendarNote'
-import { waitingCount } from '../sync/labels'
 import { ignoredRows, pendingRows, type SyncRow } from '../sync/pending-rows'
 import { ProblemList } from '../sync/ProblemList'
 import type { CourseOf } from '../sync/rows'
-import { hasSyncLine, syncedPartly, syncHeadline, useSync } from '../sync/status'
+import {
+  hasSyncLine,
+  syncedPartly,
+  syncHeadline,
+  syncStatusOptions,
+  useSync,
+  useSyncSummary,
+} from '../sync/status'
 import { UnreadableList } from '../sync/UnreadableList'
 
 /**
@@ -37,18 +44,19 @@ export default function SyncSection({
   programId: string
   termId: string | undefined
 }) {
-  const { status, provider } = useSync(programId)
+  const queryClient = useQueryClient()
+  const { summary, provider } = useSyncSummary(programId)
   const now = useNow()
   const [open, setOpen] = useState(false)
-  if (!hasSyncLine(status) || !provider) return null
-  const pending = waitingCount(status)
-  const broken = Boolean(status.connection_error)
+  if (!hasSyncLine(summary) || !provider) return null
+  const pending = summary.waiting
+  const broken = Boolean(summary.connection_error)
   const meta = broken
     ? m.lms_sync_meta_reconnect()
     : pending > 0
       ? m.mobile_sync_pending({ count: pending })
-      : syncHeadline(status, now, status.syncing)
-  const partly = !broken && pending === 0 && syncedPartly(status)
+      : syncHeadline(summary, now, summary.syncing)
+  const partly = !broken && pending === 0 && syncedPartly(summary)
   return (
     <MobileSection title={m.mobile_sync_title()}>
       <MobileList>
@@ -56,6 +64,8 @@ export default function SyncSection({
           <button
             type="button"
             className="flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left"
+            // The sheet's lists, as the finger goes down.
+            onPointerDown={() => void queryClient.prefetchQuery(syncStatusOptions(programId))}
             onClick={() => setOpen(true)}
           >
             {broken || partly ? (
@@ -87,7 +97,7 @@ export default function SyncSection({
         <DrawerContent className="max-h-[92dvh]">
           <Sheet
             programId={programId}
-            status={status}
+            summary={summary}
             provider={provider}
             onClose={() => setOpen(false)}
           />
@@ -113,16 +123,42 @@ const VARIANT = { quiet: 'ghost', main: 'default', danger: 'destructive' } as co
  */
 function Sheet({
   programId,
+  summary,
+  provider,
+  onClose,
+}: {
+  programId: string
+  summary: SyncSummary
+  provider: string
+  onClose: () => void
+}) {
+  // The lists are read as the sheet opens.
+  const { status } = useSync(programId)
+  if (!status) return <Spinner className="mx-auto my-8" />
+  return (
+    <Lists
+      programId={programId}
+      status={status}
+      summary={summary}
+      provider={provider}
+      onClose={onClose}
+    />
+  )
+}
+
+function Lists({
+  programId,
   status,
+  summary,
   provider,
   onClose,
 }: {
   programId: string
   status: SyncStatus
+  summary: SyncSummary
   provider: string
   onClose: () => void
 }) {
-  const queryClient = useQueryClient()
   const settings = useSettingsDialog()
   const details = useAssignmentDetails()
   const now = useNow()
@@ -132,16 +168,10 @@ function Sheet({
     (useCourses(programId).data?.items ?? []).map((course) => [course.id, courseColor(course)]),
   )
   const course: CourseOf = (id, code) => ({ course: code, color: colors.get(id) })
-  const request = useMutation({
-    ...lmsSyncRequestMutation(),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: lmsSyncStatusQueryKey({ path: { program_id: programId } }),
-      }),
-    onError: toastError,
-  })
-  const broken = Boolean(status.connection_error)
-  const syncing = status.syncing || request.isPending
+  // What it queues comes back as `lms.sync.updated`.
+  const request = useMutation({ ...lmsSyncRequestMutation(), onError: toastError })
+  const broken = Boolean(summary.connection_error)
+  const syncing = summary.syncing || request.isPending
   const context = { provider, answers, broken, onDelete: deleting.show }
   const pending = pendingRows(status.pending, context)
   const ignored = ignoredRows(status.ignored, context)
@@ -162,7 +192,7 @@ function Sheet({
         <div className="grid min-w-0 flex-1">
           <DrawerTitle className="truncate">{provider}</DrawerTitle>
           <DrawerDescription className={cn('truncate', broken && 'text-destructive')}>
-            {syncHeadline(status, now, syncing)}
+            {syncHeadline(summary, now, syncing)}
           </DrawerDescription>
         </div>
         {broken ? (
@@ -193,7 +223,7 @@ function Sheet({
         {broken ? null : (
           <div className="flex flex-col empty:hidden">
             <ProblemList problems={status.problems} course={course} />
-            <CalendarLines status={status} unreadable={false} className="px-2 pt-1" />
+            <CalendarLines status={summary} unreadable={false} className="px-2 pt-1" />
           </div>
         )}
         {nothing ? (

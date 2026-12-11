@@ -1,4 +1,4 @@
-import type { SyncItem, SyncStatus, SyncUnreadable } from '@semestra/api-client'
+import type { SyncItem, SyncUnreadable } from '@semestra/api-client'
 import { isSameDay } from 'date-fns'
 import { formatDate, formatPercent, formatTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
@@ -121,10 +121,4 @@ export function shortWhen(at: string, now: number): string {
   return isSameDay(at, now) ? formatTime(at) : formatDate(at, { short: true })
 }
 
-/**
- * The courses whose last sync left something not updated (M09 表 5c, rows 5-7 and 9): an area
- * the teacher closed is the course's setting, not out of date (row 8).
- */
-export function staleCourses(status: SyncStatus): string[] {
-  return [...new Set(status.unreadable.filter((u) => u.kind !== 'area').map((u) => u.course_id))]
-}
+

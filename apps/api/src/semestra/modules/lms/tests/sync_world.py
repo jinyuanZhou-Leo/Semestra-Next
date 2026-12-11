@@ -129,7 +129,7 @@ class World:
         return r.status_code, r.json() if r.content else None
 
     async def status(self) -> dict[str, Any]:
-        return (await self.call("GET", f"/programs/{self.program_id}/lms/sync"))[1]
+        return await self.api.status(self.program_id)
 
     async def sync(self) -> dict[str, Any]:
         await self.call(

@@ -23746,6 +23746,116 @@ export const SyncStatusSchema = {
     title: 'SyncStatus'
 } as const;
 
+export const SyncSummarySchema = {
+    properties: {
+        program_id: {
+            type: 'string',
+            title: 'Program Id'
+        },
+        provider: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Provider',
+            description: 'The bound connection\'s provider, if any'
+        },
+        connection_error: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Connection Error',
+            description: 'Why the connection does not work'
+        },
+        courses: {
+            type: 'integer',
+            title: 'Courses',
+            description: 'How many courses sync'
+        },
+        synced_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Synced At',
+            description: 'When the least recently synced one synced'
+        },
+        syncing: {
+            type: 'boolean',
+            title: 'Syncing'
+        },
+        round: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SyncRound'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Progress of a sync the user asked for, while it runs'
+        },
+        waiting: {
+            type: 'integer',
+            title: 'Waiting',
+            description: 'What waits for the user: new and removed assignments, each field asked about, announcements whose changes wait for review'
+        },
+        problem_courses: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Problem Courses',
+            description: 'The courses whose last sync had a problem of Semestra\'s own, by name'
+        },
+        stale_courses: {
+            type: 'integer',
+            title: 'Stale Courses',
+            description: 'Courses whose last sync left something the platform did not give'
+        },
+        calendar_waiting: {
+            type: 'integer',
+            title: 'Calendar Waiting',
+            description: 'Courses whose calendar the sync has not read yet (M09 §4.8)'
+        },
+        calendar_unreadable: {
+            type: 'integer',
+            title: 'Calendar Unreadable',
+            description: 'Courses whose calendar the sync tried and never could read'
+        }
+    },
+    type: 'object',
+    required: [
+        'program_id',
+        'provider',
+        'connection_error',
+        'courses',
+        'synced_at',
+        'syncing',
+        'waiting',
+        'problem_courses',
+        'stale_courses',
+        'calendar_waiting',
+        'calendar_unreadable'
+    ],
+    title: 'SyncSummary',
+    description: 'What the status line shows of the Program\'s sync (M09 §4.1): the panel reads the lists\n(`SyncStatus`) when it opens.'
+} as const;
+
 export const SyncUnreadableSchema = {
     properties: {
         kind: {

@@ -97,6 +97,7 @@ from semestra.modules.lms.schemas.sync import (
     SyncRequestInput,
     SyncResolveInput,
     SyncStatus,
+    SyncSummary,
 )
 from semestra.modules.tasks.schemas import Task
 
@@ -880,6 +881,20 @@ async def import_syllabus(ctx: Ctx, inp: CourseRef) -> ImportStarted:
 )
 def sync_get(ctx: SyncCtx, inp: ProgramRef) -> SyncStatus:
     return sync_status.status(ctx, inp.program_id)
+
+
+@capability(
+    name="lms.sync.summary",
+    summary="What the status line shows of the Program's LMS sync: counts, without the lists.",
+    description="""The status line reads this on every page; its panel reads lms.sync.status.
+Not for agents.""",
+    effect="read",
+    http=Http("GET", "/programs/{program_id}/lms/sync/summary"),
+    expose=HTTP_ONLY,
+    tags=TAGS,
+)
+def sync_summary(ctx: SyncCtx, inp: ProgramRef) -> SyncSummary:
+    return sync_status.summary(ctx, inp.program_id)
 
 
 @capability(

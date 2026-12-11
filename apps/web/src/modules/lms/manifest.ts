@@ -70,13 +70,14 @@ import { assignmentSource, syllabusSource, wizardCourseSource } from './import/s
 import { canvasUi } from './providers/canvas'
 import {
   courseLinkTargets,
+  syncTargets,
   LMS_KEPT_QUERIES,
   LMS_QUERIES,
   programStateTargets,
   settingsPrefetch,
 } from './queries'
 import { LMS_PROVIDER_UI } from './types'
-import { SYNC_LINE, hasSyncLine, syncStatusOptions } from './sync/status'
+import { SYNC_LINE, hasSyncLine, syncSummaryOptions } from './sync/status'
 import { SyncOnOpen } from './sync/SyncOnOpen'
 import { FIELD_ORIGINS, type FieldOrigin } from '@/components/field-origins'
 import { openStatusPanel } from '@/app/host/status-panel'
@@ -217,7 +218,7 @@ export default defineModule({
       icon: RefreshCw,
       isAvailable: ({ programId, queryClient }) =>
         Boolean(
-          programId && hasSyncLine(queryClient.getQueryData(syncStatusOptions(programId).queryKey)),
+          programId && hasSyncLine(queryClient.getQueryData(syncSummaryOptions(programId).queryKey)),
         ),
       run: async ({ programId }) => {
         if (!programId) return
@@ -452,7 +453,7 @@ export default defineModule({
         { _id: 'lmsCourseLinkGet', path: { course_id: data.course_id } },
         { _id: 'lmsCourseOverview', path: { course_id: data.course_id } },
         'lmsCourseLinkList',
-        'lmsSyncStatus',
+        ...syncTargets(data.program_id),
       ],
     ],
     // A course's files changed: how many of its materials are kept locally or read online (what
@@ -478,7 +479,7 @@ export default defineModule({
     'academics.course.terms_changed': ['lmsCourseLinkList', 'lmsTermAnnouncementList'],
     // The sync was queued, ran or was answered: its status line, panel and reminders.
     'lms.sync.updated': [
-      (data) => [{ _id: 'lmsSyncStatus', path: { program_id: data.program_id } }],
+      (data) => syncTargets(data.program_id),
     ],
     // The changes an announcement mentions were read, reviewed or ignored (M09 §4.3): the panel
     // lists the ones waiting for review.
@@ -486,9 +487,7 @@ export default defineModule({
       ['ready', 'committed', 'discarded', 'up_to_date'].map((status) => [
         `imports.session.${status}`,
         [
-          (data: { program_id?: unknown }) => [
-            { _id: 'lmsSyncStatus', path: { program_id: data.program_id } },
-          ],
+          (data: { program_id?: unknown }) => syncTargets(data.program_id),
         ],
       ]),
     ),

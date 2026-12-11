@@ -45,7 +45,7 @@ import {
 import { Spinner } from '@/ui/spinner'
 import { useProviderUis } from '../providers'
 import { invalidateTargets, programStateTargets } from '../queries'
-import { syncStatusOptions, syncedAgo } from '../sync/status'
+import { syncSummaryOptions, syncedAgo } from '../sync/status'
 import { ConnectionItem } from './ConnectionItem'
 import { ConnectionStatus } from './ConnectionsSection'
 
@@ -189,7 +189,7 @@ function BoundConnection({
 }) {
   const now = useNow()
   const openConnections = useOpenConnections()
-  const status = useQuery(syncStatusOptions(programId)).data
+  const status = useQuery(syncSummaryOptions(programId)).data
   const binding = useProgramBinding(programId)
   // Runs in the background; the sync's status line tells how it went.
   const sync = useMutation({ ...lmsSyncRequestMutation(), onError: toastError })

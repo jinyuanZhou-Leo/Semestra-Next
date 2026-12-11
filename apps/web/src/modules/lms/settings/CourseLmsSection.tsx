@@ -10,7 +10,6 @@ import {
   lmsConnectionListOptions,
   lmsCourseLinkDeleteMutation,
   lmsCourseLinkGetOptions,
-  lmsCourseLinkGetQueryKey,
   lmsCourseLinkSetMutation,
   lmsCourseLinkUpdateMutation,
   lmsCourseListOptions,
@@ -48,7 +47,7 @@ import { Switch } from '@/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { externalLabel } from '../external'
 import { useProviderName, useProviderUis } from '../providers'
-import { MATERIALS } from '../queries'
+import { MATERIALS, showLinkState } from '../queries'
 import { syncedAgo } from '../sync/status'
 import { ConnectionItem } from './ConnectionItem'
 import { ConnectionStatus, LogoTile } from './ConnectionsSection'
@@ -205,8 +204,7 @@ function LinkedCourse({
   const [unlinking, setUnlinking] = useState(false)
   // Each change answers with the course's link as it now is; what else it changes (the
   // Program's lists of links, the sync) follows its event.
-  const show = (state: CourseLinkState) =>
-    queryClient.setQueryData(lmsCourseLinkGetQueryKey({ path: { course_id: courseId } }), state)
+  const show = (state: CourseLinkState) => showLinkState(queryClient, link.program_id, state)
   const update = useMutation({
     ...lmsCourseLinkUpdateMutation(),
     onSuccess: show,
@@ -392,8 +390,7 @@ function CoursePicker({
     ...lmsCourseLinkSetMutation(),
     onSuccess: (state) => {
       replacing.close()
-      // The course's link at once; the rest follows `lms.course.linked`.
-      queryClient.setQueryData(lmsCourseLinkGetQueryKey({ path: { course_id: courseId } }), state)
+      showLinkState(queryClient, programId, state)
       toast.success(m.lms_course_linked())
       onDone()
     },

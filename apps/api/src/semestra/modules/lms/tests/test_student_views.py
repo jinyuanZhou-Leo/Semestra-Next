@@ -99,7 +99,7 @@ async def test_grades_follow_the_platform(api: Api, fake: FakeProvider):
         update={"submission": Submission(score=15)}
     )
     assert await asked() == []
-    assert len((await api.call("GET", f"/programs/{program_id}/lms/sync"))["recent"]) == 1
+    assert len((await api.status(program_id))["recent"]) == 1
     # ...and a later hand edit stays while the platform keeps that grade.
     await api.call("PATCH", f"/assessments/{lab2['id']}", json={"score_percentage": 60})
     assert await asked() == []

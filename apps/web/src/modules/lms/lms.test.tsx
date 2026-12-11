@@ -9,6 +9,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { CLIENT_ID } from '@/app/api'
+import { COALESCE_MS, connectRealtime } from '@/app/realtime'
+import { FakeEventSource } from '@/test-event-source'
 import { API, apiError, renderWithRouter, server } from '@/test-utils'
 import AnnouncementsCard from './cards/AnnouncementsCard'
 import CourseLinks from './components/CourseLinks'
@@ -23,6 +26,7 @@ import { ProgramCoursesSection } from './settings/ProgramCoursesSection'
 import { suggestLinks } from './settings/suggest'
 import { ProgramLmsSection } from './settings/ProgramLmsSection'
 import { MaterialsSection } from './settings/MaterialsSection'
+import lms from './manifest'
 import ConnectLmsStep from './onboarding/ConnectLmsStep'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -437,7 +441,7 @@ test("a program's connection waits to change until no course is linked through i
         link_count: 2,
       }),
     ),
-    http.get(`${API}/programs/p1/lms/sync`, () => HttpResponse.json({ synced_at: null })),
+    http.get(`${API}/programs/p1/lms/sync/summary`, () => HttpResponse.json({ synced_at: null })),
   )
   renderWithRouter(<ProgramLmsSection scope={{ kind: 'program', programId: 'p1' }} />)
   expect(await screen.findByText('U of T Quercus')).toBeInTheDocument()
@@ -530,6 +534,69 @@ test('program course links: matches by code are linked at once, the rest each pi
     expect(linked).toHaveBeenCalledWith('c1', { external_course_id: '101', replace: false }),
   )
   expect(linked).toHaveBeenCalledOnce()
+})
+
+test('program course links: linking a course reads each list once more, not twice', async () => {
+  const reads = new Map<string, number>()
+  const count = (name: string) => reads.set(name, (reads.get(name) ?? 0) + 1)
+  let links: CourseLink[] = []
+  server.use(
+    http.get(`${API}/programs/p1/lms-binding`, () =>
+      HttpResponse.json({
+        program_id: 'p1',
+        connection_id: 'k1',
+        connection: connection(),
+        link_count: 0,
+      }),
+    ),
+    http.get(`${API}/programs/p1/courses`, () =>
+      HttpResponse.json({
+        items: [academicsCourse({ term_ids: [], id: 'c1', code: 'APS105H1' })],
+      }),
+    ),
+    http.get(`${API}/programs/p1/lms-links`, () => {
+      count('links')
+      return HttpResponse.json({ items: links })
+    }),
+    http.get(`${API}/programs/p1/lms/courses`, ({ request }) => {
+      count(`platform ${new URL(request.url).search}`)
+      return HttpResponse.json({
+        connection_id: 'k1',
+        provider: 'canvas',
+        truncated: false,
+        items: [external({ external_id: '101', code: 'APS105H1', name: 'Computer Fundamentals' })],
+      })
+    }),
+    http.put(`${API}/courses/c1/lms-link`, () => {
+      links = [link()]
+      return HttpResponse.json({ course_id: 'c1', link: link(), program_connection_id: 'k1' })
+    }),
+  )
+  const { queryClient } = renderWithRouter(
+    <ProgramCoursesSection scope={{ kind: 'program', programId: 'p1' }} />,
+  )
+  connectRealtime(queryClient, { modules: [lms] }, '/stream')
+  const unlinked = await screen.findByRole('region', { name: 'Not linked · 1' })
+  await userEvent.click(within(unlinked).getByRole('button', { name: 'Link all' }))
+  // Shown linked as the link answers, before its event.
+  expect(await screen.findByRole('region', { name: 'Linked · 1' })).toBeInTheDocument()
+  // This tab's own link comes back as an event too: it is what refetches the lists.
+  FakeEventSource.last().emit({
+    type: 'lms.course.linked',
+    data: { course_id: 'c1', program_id: 'p1', link_id: 'l1' },
+    origin: CLIENT_ID,
+    origin_module: 'lms',
+  })
+  // The platform's courses as the list offers them; the course's picker, gone once it is linked,
+  // read its own once.
+  const once = new Map([
+    ['links', 2],
+    ['platform ?include_past=true', 2],
+    ['platform ?include_past=false', 1],
+  ])
+  await waitFor(() => expect(reads).toEqual(once))
+  await new Promise((resolve) => setTimeout(resolve, COALESCE_MS * 2))
+  expect(reads).toEqual(once)
 })
 
 test('program course links: a failed read says so and can be retried', async () => {

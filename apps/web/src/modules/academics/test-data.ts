@@ -196,6 +196,21 @@ export function academicsHandlers(world: World) {
         errors: [],
       }),
     ),
+    http.get(`${API}/programs/:id/lms/sync/summary`, ({ params }) =>
+      HttpResponse.json({
+        program_id: params.id,
+        provider: null,
+        connection_error: null,
+        courses: 0,
+        synced_at: null,
+        syncing: false,
+        waiting: 0,
+        problem_courses: [],
+        stale_courses: 0,
+        calendar_waiting: 0,
+        calendar_unreadable: 0,
+      }),
+    ),
     http.post(`${API}/programs/:id/lms/sync`, () => HttpResponse.json({ queued: 0 })),
     // No assessment or to-do is an assignment of a platform (task rows and the gradebook ask).
     http.get(`${API}/programs/:id/lms/assignment-targets`, () => HttpResponse.json({ items: [] })),

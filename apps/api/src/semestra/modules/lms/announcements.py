@@ -188,7 +188,7 @@ def _apply(
             ctx.db.flush()
         changed |= item.ok
     # A first read of a course whose list was closed has read nothing yet.
-    if read:
+    if read and first:
         link.watched_at = now
     # The first read also changes what the lists say (no longer "not read yet").
     if changed or first:
