@@ -39,7 +39,7 @@ from semestra.modules.grading.schemas import (
 )
 from semestra.modules.grading.service.categories import get_category
 from semestra.modules.grading.service.common import reject_nulls
-from semestra.modules.grading.service.courses import course_and_program, ensure_course_setup
+from semestra.modules.grading.service.courses import course_and_program
 
 END_OF_DAY = time(23, 59)
 """When a deadline with only a date is due: the end of that day."""
@@ -222,7 +222,6 @@ def create_assessments(
     ctx: SyncCtx, course_id: str, items: Sequence[AssessmentFields], *, dedupe: bool
 ) -> AssessmentCreateManyResult:
     course, program = course_and_program(ctx, course_id)
-    ensure_course_setup(ctx, course.id, program.id)
     for item in items:
         _check_category(ctx, course.id, item.category_id)
     known: dict[tuple[str, str], str] = {}

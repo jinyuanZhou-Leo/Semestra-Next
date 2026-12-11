@@ -36,9 +36,10 @@ from semestra.modules.grading.service.categories import (
     update_category,
 )
 from semestra.modules.grading.service.courses import (
+    course_result,
+    create_course_setup,
     delete_course_data,
     delete_program_data,
-    ensure_course_setup,
 )
 from semestra.modules.grading.service.gradebook import (
     get_gradebook,
@@ -68,15 +69,16 @@ __all__ = [
     "course_assessments",
     "course_categories",
     "course_grades",
+    "course_result",
     "create_assessments",
     "create_category",
+    "create_course_setup",
     "create_scale",
     "delete_assessment",
     "delete_assessments",
     "delete_category",
     "delete_course_data",
     "delete_program_data",
-    "ensure_course_setup",
     "find_assessment_rows",
     "find_assessments",
     "get_gradebook",
