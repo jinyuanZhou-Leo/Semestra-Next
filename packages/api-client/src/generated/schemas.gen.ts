@@ -29949,6 +29949,563 @@ export const semestra__modules__schedule__schemas__DeletedSchema = {
     title: 'Deleted'
 } as const;
 
+export const TurnCallSchema = {
+    additionalProperties: false,
+    description: 'A tool call was made or changed (ran, became a card, was decided): its whole record.',
+    properties: {
+        event: {
+            const: 'call',
+            default: 'call',
+            title: 'Event',
+            type: 'string'
+        },
+        data: {
+            $ref: '#/components/schemas/AgentCallOut'
+        }
+    },
+    required: [
+        'event',
+        'data'
+    ],
+    title: 'TurnCall',
+    type: 'object'
+} as const;
+
+export const TurnCompactionSchema = {
+    additionalProperties: false,
+    properties: {
+        event: {
+            const: 'compaction',
+            default: 'compaction',
+            title: 'Event',
+            type: 'string'
+        },
+        data: {
+            $ref: '#/components/schemas/TurnCompactionData'
+        }
+    },
+    required: [
+        'event',
+        'data'
+    ],
+    title: 'TurnCompaction',
+    type: 'object'
+} as const;
+
+export const TurnCompactionDataSchema = {
+    additionalProperties: false,
+    description: 'Older turns being made smaller (M12 §3.4): `done` up to row `until`, `skipped` when there\nwas nothing to make smaller.',
+    properties: {
+        status: {
+            enum: [
+                'running',
+                'done',
+                'skipped'
+            ],
+            title: 'Status',
+            type: 'string'
+        },
+        until: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            title: 'Until'
+        }
+    },
+    required: [
+        'status',
+        'until'
+    ],
+    title: 'TurnCompactionData',
+    type: 'object'
+} as const;
+
+export const TurnDeltaDataSchema = {
+    additionalProperties: false,
+    properties: {
+        message_id: {
+            title: 'Message Id',
+            type: 'string'
+        },
+        text: {
+            title: 'Text',
+            type: 'string'
+        }
+    },
+    required: [
+        'message_id',
+        'text'
+    ],
+    title: 'TurnDeltaData',
+    type: 'object'
+} as const;
+
+export const TurnErrorSchema = {
+    additionalProperties: false,
+    properties: {
+        event: {
+            const: 'error',
+            default: 'error',
+            title: 'Event',
+            type: 'string'
+        },
+        data: {
+            $ref: '#/components/schemas/TurnErrorData'
+        }
+    },
+    required: [
+        'event',
+        'data'
+    ],
+    title: 'TurnError',
+    type: 'object'
+} as const;
+
+export const TurnErrorDataSchema = {
+    additionalProperties: false,
+    properties: {
+        code: {
+            title: 'Code',
+            type: 'string'
+        },
+        params: {
+            additionalProperties: true,
+            title: 'Params',
+            type: 'object'
+        }
+    },
+    required: [
+        'code',
+        'params'
+    ],
+    title: 'TurnErrorData',
+    type: 'object'
+} as const;
+
+export const TurnFailedDataSchema = {
+    additionalProperties: false,
+    description: 'The answer was ended by an error, stored on it.',
+    properties: {
+        message_id: {
+            title: 'Message Id',
+            type: 'string'
+        },
+        by: {
+            const: 'error',
+            title: 'By',
+            type: 'string'
+        },
+        code: {
+            title: 'Code',
+            type: 'string'
+        },
+        params: {
+            additionalProperties: true,
+            title: 'Params',
+            type: 'object'
+        }
+    },
+    required: [
+        'message_id',
+        'by',
+        'code',
+        'params'
+    ],
+    title: 'TurnFailedData',
+    type: 'object'
+} as const;
+
+export const TurnInterruptedSchema = {
+    additionalProperties: false,
+    description: 'The answer was cut short: stopped by the user, or ended by an error.',
+    properties: {
+        event: {
+            const: 'interrupted',
+            default: 'interrupted',
+            title: 'Event',
+            type: 'string'
+        },
+        data: {
+            discriminator: {
+                mapping: {
+                    error: '#/components/schemas/TurnFailedData',
+                    stop: '#/components/schemas/TurnStoppedData'
+                },
+                propertyName: 'by'
+            },
+            oneOf: [
+                {
+                    $ref: '#/components/schemas/TurnStoppedData'
+                },
+                {
+                    $ref: '#/components/schemas/TurnFailedData'
+                }
+            ],
+            title: 'Data'
+        }
+    },
+    required: [
+        'event',
+        'data'
+    ],
+    title: 'TurnInterrupted',
+    type: 'object'
+} as const;
+
+export const TurnMessageEndSchema = {
+    additionalProperties: false,
+    properties: {
+        event: {
+            const: 'message_end',
+            default: 'message_end',
+            title: 'Event',
+            type: 'string'
+        },
+        data: {
+            $ref: '#/components/schemas/TurnMessageEndData'
+        }
+    },
+    required: [
+        'event',
+        'data'
+    ],
+    title: 'TurnMessageEnd',
+    type: 'object'
+} as const;
+
+export const TurnMessageEndDataSchema = {
+    additionalProperties: false,
+    description: '`stopped` when the user stopped the answer while it streamed; the token counts are the\nmodel\'s, for a response it finished.',
+    properties: {
+        message_id: {
+            title: 'Message Id',
+            type: 'string'
+        },
+        stopped: {
+            default: false,
+            title: 'Stopped',
+            type: 'boolean'
+        },
+        input_tokens: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            title: 'Input Tokens'
+        },
+        output_tokens: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            title: 'Output Tokens'
+        }
+    },
+    required: [
+        'message_id',
+        'stopped',
+        'input_tokens',
+        'output_tokens'
+    ],
+    title: 'TurnMessageEndData',
+    type: 'object'
+} as const;
+
+export const TurnMessageStartSchema = {
+    additionalProperties: false,
+    properties: {
+        event: {
+            const: 'message_start',
+            default: 'message_start',
+            title: 'Event',
+            type: 'string'
+        },
+        data: {
+            $ref: '#/components/schemas/TurnMessageStartData'
+        }
+    },
+    required: [
+        'event',
+        'data'
+    ],
+    title: 'TurnMessageStart',
+    type: 'object'
+} as const;
+
+export const TurnMessageStartDataSchema = {
+    additionalProperties: false,
+    properties: {
+        message_id: {
+            title: 'Message Id',
+            type: 'string'
+        }
+    },
+    required: [
+        'message_id'
+    ],
+    title: 'TurnMessageStartData',
+    type: 'object'
+} as const;
+
+export const TurnPausedSchema = {
+    additionalProperties: false,
+    properties: {
+        event: {
+            const: 'paused',
+            default: 'paused',
+            title: 'Event',
+            type: 'string'
+        },
+        data: {
+            $ref: '#/components/schemas/TurnPausedData'
+        }
+    },
+    required: [
+        'event',
+        'data'
+    ],
+    title: 'TurnPaused',
+    type: 'object'
+} as const;
+
+export const TurnPausedDataSchema = {
+    additionalProperties: false,
+    description: 'The turn stopped at a limit (M12 §3.2); `:continue` picks it up again.',
+    properties: {
+        message_id: {
+            title: 'Message Id',
+            type: 'string'
+        },
+        reason: {
+            const: 'loop',
+            title: 'Reason',
+            type: 'string'
+        }
+    },
+    required: [
+        'message_id',
+        'reason'
+    ],
+    title: 'TurnPausedData',
+    type: 'object'
+} as const;
+
+export const TurnReasoningDeltaSchema = {
+    additionalProperties: false,
+    properties: {
+        event: {
+            const: 'reasoning_delta',
+            default: 'reasoning_delta',
+            title: 'Event',
+            type: 'string'
+        },
+        data: {
+            $ref: '#/components/schemas/TurnDeltaData'
+        }
+    },
+    required: [
+        'event',
+        'data'
+    ],
+    title: 'TurnReasoningDelta',
+    type: 'object'
+} as const;
+
+export const TurnStartSchema = {
+    additionalProperties: false,
+    properties: {
+        event: {
+            const: 'start',
+            default: 'start',
+            title: 'Event',
+            type: 'string'
+        },
+        data: {
+            $ref: '#/components/schemas/TurnStartData'
+        }
+    },
+    required: [
+        'event',
+        'data'
+    ],
+    title: 'TurnStart',
+    type: 'object'
+} as const;
+
+export const TurnStartDataSchema = {
+    additionalProperties: false,
+    description: 'First of every turn: the last row stored before it (what following from the start\nrebuilds).',
+    properties: {
+        after: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'After'
+        }
+    },
+    required: [
+        'after'
+    ],
+    title: 'TurnStartData',
+    type: 'object'
+} as const;
+
+export const TurnStoppedDataSchema = {
+    additionalProperties: false,
+    description: 'The answer was stopped by the user.',
+    properties: {
+        message_id: {
+            title: 'Message Id',
+            type: 'string'
+        },
+        by: {
+            const: 'stop',
+            title: 'By',
+            type: 'string'
+        }
+    },
+    required: [
+        'message_id',
+        'by'
+    ],
+    title: 'TurnStoppedData',
+    type: 'object'
+} as const;
+
+export const TurnTextDeltaSchema = {
+    additionalProperties: false,
+    properties: {
+        event: {
+            const: 'text_delta',
+            default: 'text_delta',
+            title: 'Event',
+            type: 'string'
+        },
+        data: {
+            $ref: '#/components/schemas/TurnDeltaData'
+        }
+    },
+    required: [
+        'event',
+        'data'
+    ],
+    title: 'TurnTextDelta',
+    type: 'object'
+} as const;
+
+export const TurnTitleSchema = {
+    additionalProperties: false,
+    properties: {
+        event: {
+            const: 'title',
+            default: 'title',
+            title: 'Event',
+            type: 'string'
+        },
+        data: {
+            $ref: '#/components/schemas/TurnTitleData'
+        }
+    },
+    required: [
+        'event',
+        'data'
+    ],
+    title: 'TurnTitle',
+    type: 'object'
+} as const;
+
+export const TurnTitleDataSchema = {
+    additionalProperties: false,
+    properties: {
+        title: {
+            title: 'Title',
+            type: 'string'
+        }
+    },
+    required: [
+        'title'
+    ],
+    title: 'TurnTitleData',
+    type: 'object'
+} as const;
+
+export const AgentStreamEventSchema = {
+    description: 'Any one event of a turn\'s stream.',
+    discriminator: {
+        mapping: {
+            call: '#/components/schemas/TurnCall',
+            compaction: '#/components/schemas/TurnCompaction',
+            error: '#/components/schemas/TurnError',
+            interrupted: '#/components/schemas/TurnInterrupted',
+            message_end: '#/components/schemas/TurnMessageEnd',
+            message_start: '#/components/schemas/TurnMessageStart',
+            paused: '#/components/schemas/TurnPaused',
+            reasoning_delta: '#/components/schemas/TurnReasoningDelta',
+            start: '#/components/schemas/TurnStart',
+            text_delta: '#/components/schemas/TurnTextDelta',
+            title: '#/components/schemas/TurnTitle'
+        },
+        propertyName: 'event'
+    },
+    oneOf: [
+        {
+            $ref: '#/components/schemas/TurnStart'
+        },
+        {
+            $ref: '#/components/schemas/TurnMessageStart'
+        },
+        {
+            $ref: '#/components/schemas/TurnTextDelta'
+        },
+        {
+            $ref: '#/components/schemas/TurnReasoningDelta'
+        },
+        {
+            $ref: '#/components/schemas/TurnMessageEnd'
+        },
+        {
+            $ref: '#/components/schemas/TurnCall'
+        },
+        {
+            $ref: '#/components/schemas/TurnTitle'
+        },
+        {
+            $ref: '#/components/schemas/TurnCompaction'
+        },
+        {
+            $ref: '#/components/schemas/TurnPaused'
+        },
+        {
+            $ref: '#/components/schemas/TurnInterrupted'
+        },
+        {
+            $ref: '#/components/schemas/TurnError'
+        }
+    ],
+    title: 'AgentStreamEvent'
+} as const;
+
 export const ImportAssessmentFieldsSchema = {
     additionalProperties: false,
     properties: {

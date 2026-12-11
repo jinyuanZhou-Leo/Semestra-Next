@@ -1,4 +1,10 @@
-import type { AgentCallOut, MemoryOut } from '@semestra/api-client'
+import type {
+  AgentStreamEvent,
+  MemoryOut,
+  TurnFailedData,
+  TurnPausedData,
+  TurnStoppedData,
+} from '@semestra/api-client'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { fetchWithReauth, toApiError } from '@/app/api'
 import { apiUrl } from '@/lib/api-extras'
@@ -48,15 +54,14 @@ export type Citation = {
   [key: string]: unknown
 }
 
-/** How an unfinished answer ended (its `interrupted` block). */
-export type Interrupted =
-  | { by: 'stop' }
-  | { by: 'error'; code: string; params: Record<string, unknown> }
+/** How an unfinished answer ended (its `interrupted` block): the `interrupted` event without
+ * the answer's id. */
+export type Interrupted = Omit<TurnStoppedData, 'message_id'> | Omit<TurnFailedData, 'message_id'>
 
-/** Why a turn paused: the same call over and over. */
-export type PauseReason = 'loop'
+/** Why a turn paused. */
+export type PauseReason = TurnPausedData['reason']
 
-/** The server-sent events of a turn (M12 §4). */
+/** A memory a call remembered, updated or forgot, as its result tells. */
 export type RememberedMemory = {
   id: string
   name?: string
@@ -70,29 +75,8 @@ export type RememberedMemory = {
   previous?: { name: string; type: MemoryOut['type']; description: string; body: string }
 }
 
-export type AgentEvent =
-  /** First of every turn: the last row stored before it (what following from the start rebuilds). */
-  | { event: 'start'; data: { after: string | null } }
-  | { event: 'message_start'; data: { message_id: string } }
-  | { event: 'text_delta'; data: { message_id: string; text: string } }
-  | { event: 'reasoning_delta'; data: { message_id: string; text: string } }
-  | {
-      event: 'message_end'
-      data: { message_id: string; stopped?: boolean; input_tokens?: number; output_tokens?: number }
-    }
-  /** A tool call was made or changed (ran, became a card, was decided): its whole record. */
-  | { event: 'call'; data: AgentCallOut }
-  | { event: 'title'; data: { title: string } }
-  /** Older turns being made smaller (M12 §3.4); `done` up to that row, `skipped` when not. */
-  | {
-      event: 'compaction'
-      data: { status: 'running' | 'done' | 'skipped'; until?: string }
-    }
-  /** The turn stopped at a limit (M12 §3.2); `continue` picks it up again. */
-  | { event: 'paused'; data: { message_id: string; reason: PauseReason } }
-  /** The answer was cut short: stopped by the user, or ended by an error (stored on it). */
-  | { event: 'interrupted'; data: { message_id: string } & Interrupted }
-  | { event: 'error'; data: { code: string; params: Record<string, unknown> } }
+/** The server-sent events of a turn (M12 §4), as the server defines them (`stream_events.py`). */
+export type AgentEvent = AgentStreamEvent
 
 /** Reads an SSE response until it ends, calling `onEvent` for each event; returns the id of the
  * last one, for picking the turn up again (`followAgent`). */

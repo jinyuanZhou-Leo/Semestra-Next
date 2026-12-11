@@ -17082,6 +17082,330 @@ export type SemestraModulesScheduleSchemasDeleted = {
 };
 
 /**
+ * TurnCall
+ *
+ * A tool call was made or changed (ran, became a card, was decided): its whole record.
+ */
+export type TurnCall = {
+    /**
+     * Event
+     */
+    event: 'call';
+    data: AgentCallOut;
+};
+
+/**
+ * TurnCompaction
+ */
+export type TurnCompaction = {
+    /**
+     * Event
+     */
+    event: 'compaction';
+    data: TurnCompactionData;
+};
+
+/**
+ * TurnCompactionData
+ *
+ * Older turns being made smaller (M12 §3.4): `done` up to row `until`, `skipped` when there
+ * was nothing to make smaller.
+ */
+export type TurnCompactionData = {
+    /**
+     * Status
+     */
+    status: 'running' | 'done' | 'skipped';
+    /**
+     * Until
+     */
+    until: string | null;
+};
+
+/**
+ * TurnDeltaData
+ */
+export type TurnDeltaData = {
+    /**
+     * Message Id
+     */
+    message_id: string;
+    /**
+     * Text
+     */
+    text: string;
+};
+
+/**
+ * TurnError
+ */
+export type TurnError = {
+    /**
+     * Event
+     */
+    event: 'error';
+    data: TurnErrorData;
+};
+
+/**
+ * TurnErrorData
+ */
+export type TurnErrorData = {
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Params
+     */
+    params: {
+        [key: string]: unknown;
+    };
+};
+
+/**
+ * TurnFailedData
+ *
+ * The answer was ended by an error, stored on it.
+ */
+export type TurnFailedData = {
+    /**
+     * Message Id
+     */
+    message_id: string;
+    /**
+     * By
+     */
+    by: 'error';
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Params
+     */
+    params: {
+        [key: string]: unknown;
+    };
+};
+
+/**
+ * TurnInterrupted
+ *
+ * The answer was cut short: stopped by the user, or ended by an error.
+ */
+export type TurnInterrupted = {
+    /**
+     * Event
+     */
+    event: 'interrupted';
+    /**
+     * Data
+     */
+    data: ({
+        by: 'stop';
+    } & TurnStoppedData) | ({
+        by: 'error';
+    } & TurnFailedData);
+};
+
+/**
+ * TurnMessageEnd
+ */
+export type TurnMessageEnd = {
+    /**
+     * Event
+     */
+    event: 'message_end';
+    data: TurnMessageEndData;
+};
+
+/**
+ * TurnMessageEndData
+ *
+ * `stopped` when the user stopped the answer while it streamed; the token counts are the
+ * model's, for a response it finished.
+ */
+export type TurnMessageEndData = {
+    /**
+     * Message Id
+     */
+    message_id: string;
+    /**
+     * Stopped
+     */
+    stopped: boolean;
+    /**
+     * Input Tokens
+     */
+    input_tokens: number | null;
+    /**
+     * Output Tokens
+     */
+    output_tokens: number | null;
+};
+
+/**
+ * TurnMessageStart
+ */
+export type TurnMessageStart = {
+    /**
+     * Event
+     */
+    event: 'message_start';
+    data: TurnMessageStartData;
+};
+
+/**
+ * TurnMessageStartData
+ */
+export type TurnMessageStartData = {
+    /**
+     * Message Id
+     */
+    message_id: string;
+};
+
+/**
+ * TurnPaused
+ */
+export type TurnPaused = {
+    /**
+     * Event
+     */
+    event: 'paused';
+    data: TurnPausedData;
+};
+
+/**
+ * TurnPausedData
+ *
+ * The turn stopped at a limit (M12 §3.2); `:continue` picks it up again.
+ */
+export type TurnPausedData = {
+    /**
+     * Message Id
+     */
+    message_id: string;
+    /**
+     * Reason
+     */
+    reason: 'loop';
+};
+
+/**
+ * TurnReasoningDelta
+ */
+export type TurnReasoningDelta = {
+    /**
+     * Event
+     */
+    event: 'reasoning_delta';
+    data: TurnDeltaData;
+};
+
+/**
+ * TurnStart
+ */
+export type TurnStart = {
+    /**
+     * Event
+     */
+    event: 'start';
+    data: TurnStartData;
+};
+
+/**
+ * TurnStartData
+ *
+ * First of every turn: the last row stored before it (what following from the start
+ * rebuilds).
+ */
+export type TurnStartData = {
+    /**
+     * After
+     */
+    after: string | null;
+};
+
+/**
+ * TurnStoppedData
+ *
+ * The answer was stopped by the user.
+ */
+export type TurnStoppedData = {
+    /**
+     * Message Id
+     */
+    message_id: string;
+    /**
+     * By
+     */
+    by: 'stop';
+};
+
+/**
+ * TurnTextDelta
+ */
+export type TurnTextDelta = {
+    /**
+     * Event
+     */
+    event: 'text_delta';
+    data: TurnDeltaData;
+};
+
+/**
+ * TurnTitle
+ */
+export type TurnTitle = {
+    /**
+     * Event
+     */
+    event: 'title';
+    data: TurnTitleData;
+};
+
+/**
+ * TurnTitleData
+ */
+export type TurnTitleData = {
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * AgentStreamEvent
+ *
+ * Any one event of a turn's stream.
+ */
+export type AgentStreamEvent = ({
+    event: 'start';
+} & TurnStart) | ({
+    event: 'message_start';
+} & TurnMessageStart) | ({
+    event: 'text_delta';
+} & TurnTextDelta) | ({
+    event: 'reasoning_delta';
+} & TurnReasoningDelta) | ({
+    event: 'message_end';
+} & TurnMessageEnd) | ({
+    event: 'call';
+} & TurnCall) | ({
+    event: 'title';
+} & TurnTitle) | ({
+    event: 'compaction';
+} & TurnCompaction) | ({
+    event: 'paused';
+} & TurnPaused) | ({
+    event: 'interrupted';
+} & TurnInterrupted) | ({
+    event: 'error';
+} & TurnError);
+
+/**
  * ImportAssessmentFields
  */
 export type ImportAssessmentFields = {
