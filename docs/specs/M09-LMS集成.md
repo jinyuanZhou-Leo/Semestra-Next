@@ -1006,7 +1006,7 @@ Agent 与 MCP 只看到 11 个按任务设计的工具，而不是每个平台�
 - 订阅改为 `tasks.item.deleted`（提交后）而不是 `tasks.task.deleting`，因为 M05 发的是这个事件；删除导入记录后同一作业可以再次导入。
 - `lms.file.save_to_course` 通过 `importlib` 调 M07 的 `save_bytes_as_file`，M07 还没合并时返回 `lms.feature_unsupported`（feature `save_to_course`）。
 - 日历源 `lms.events`：描述只显示纯文本（`meta.note`），"渲染 HTML 描述"开关没有做；`meta.url` 指向平台上的原事件。
-- M13 适配器在 `lms/portability.py`（导出连接但不含凭证，导入后状态为 `lms.credentials_missing`；绑定、关联、导入记录按 id 映射；缓存不导出），在文件底部用 M13 的 `register_portability` 注册。lms 与它在 M11 的设置停在 v2：改了导出形状的迁移在 `lms/older_backups.py` 补同号的 reshape step（M13 §11），只对更早的备份执行；step 用到的旧规则（2.2 及以前同步给项起名的方式、资料设置当时的默认值）复制在那里和对应迁移里，不引用会变的代码。
+- M13 适配器在 `lms/portability.py`（导出连接但不含凭证，导入后状态为 `lms.credentials_missing`；绑定、关联、导入记录按 id 映射；缓存不导出），在文件底部用 M13 的 `register_portability` 注册。lms 与它在 M11 的设置停在 v2：改了导出形状的迁移在 `lms/older_backups.py` 补同号的 reshape step（M13 §11），只对更早的备份执行；step 与对应迁移共用的旧规则（2.2 及以前同步给项起名的方式、资料设置当时的默认值、0070/0094 里冲突时留哪一行等）只写一份，在 `semestra/migration_rules.py`（按迁移号命名、只依赖标准库，见 M13 §11），不引用会变的代码。
 
 **前端**
 - 全局设置"学习平台"组下的"LMS 连接"沿用 AI 服务商分区的列表行样式（`Item` 行 + 行内按钮），没有用表格；手机端仍是对话框，没有做抽屉。删除正在使用的连接时确认框说明会解除多少关联，确认后以 `detach_all=true` 删除。

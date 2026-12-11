@@ -17,29 +17,17 @@ Create Date: 2026-11-19 16:30:00
 
 """
 
-import re
 from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
 
+from semestra.migration_rules import synced_name_0061
+
 revision: str = "0061"
 down_revision: str | Sequence[str] | None = "0060"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
-
-
-_UNSAFE_NAME = re.compile(r"[\x00-\x1f\x7f]")
-
-
-def synced_name(kind: str, title: str) -> str:
-    """How the sync named an item then (M07's `safe_name` of 2.2 for a file or page, its
-    `clean_name` for a link), kept here so this migration names as it did whatever the code
-    does later."""
-    if kind == "link":
-        return _UNSAFE_NAME.sub("", title).strip()
-    name = _UNSAFE_NAME.sub("", title.replace("\\", "/").rsplit("/", 1)[-1]).strip()
-    return name[:255] or "file"
 
 
 def upgrade() -> None:
@@ -63,7 +51,7 @@ def upgrade() -> None:
     for material_id, kind, title in named:
         bind.execute(
             sa.text("UPDATE lms_materials SET name = :name WHERE id = :id"),
-            {"name": synced_name(kind, title), "id": material_id},
+            {"name": synced_name_0061(kind, title), "id": material_id},
         )
 
 
