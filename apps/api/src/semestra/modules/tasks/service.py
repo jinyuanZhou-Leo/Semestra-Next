@@ -230,7 +230,7 @@ def announce_item(
     if calendar:
         events.publish(ctx, CALENDAR_CHANGED, {"program_id": row.program_id})
     else:
-        unchanged(ctx)  # not on the calendar (no due date), or only its place in a list
+        unchanged(ctx, TasksItem)  # not on the calendar (no due date), or only its place in a list
 
 
 # --- lists ----------------------------------------------------------------------------------
@@ -345,7 +345,7 @@ def delete_rows(ctx: SyncCtx, program_id: str, rows: Sequence[TasksItem]) -> Non
     if any(r.due_date for r in rows):
         events.publish(ctx, CALENDAR_CHANGED, {"program_id": program_id})
     else:
-        unchanged(ctx)  # none was on the calendar
+        unchanged(ctx, TasksItem)  # none was on the calendar
 
 
 def _to_inbox(ctx: SyncCtx, items: Iterable[TasksItem]) -> None:
@@ -367,7 +367,7 @@ def _to_inbox(ctx: SyncCtx, items: Iterable[TasksItem]) -> None:
         item.position = top
         item.updated_at = ctx.now
     ctx.db.flush()
-    unchanged(ctx)  # the list a task is in is not on the calendar
+    unchanged(ctx, TasksItem)  # the list a task is in is not on the calendar
 
 
 def reorder_lists(ctx: SyncCtx, program_id: str, list_ids: Sequence[str]) -> TaskListOut:

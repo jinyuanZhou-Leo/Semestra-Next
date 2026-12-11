@@ -28,7 +28,9 @@ def on_term_deleting(ctx: SyncCtx, event: Event) -> None:
 @events.subscribe("academics.program.deleting", in_transaction=True)
 def on_program_deleting(ctx: SyncCtx, event: Event) -> None:
     cleanup.delete_for_program(ctx, event.data["program_id"])
-    unchanged(ctx)  # the Program goes with its calendar (and its reminders, by foreign key)
+    unchanged(
+        ctx, *cleanup.PROGRAM_TABLES
+    )  # the Program goes with its calendar (and its reminders, by foreign key)
 
 
 @events.subscribe("academics.course.terms_removing", in_transaction=True)

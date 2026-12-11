@@ -63,8 +63,12 @@ def delete_for_terms(ctx: SyncCtx, term_ids: Sequence[str]) -> None:
     )
 
 
+# The tables `delete_for_program` deletes from.
+PROGRAM_TABLES = (ScheduleEvent, ScheduleEventType, ScheduleFeed)
+
+
 def delete_for_program(ctx: SyncCtx, program_id: str) -> None:
-    for model in (ScheduleEvent, ScheduleEventType, ScheduleFeed):
+    for model in PROGRAM_TABLES:
         ctx.db.execute(
             delete(model).where(model.user_id == ctx.user_id, model.program_id == program_id)
         )

@@ -589,7 +589,7 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
                 if report.skipped:
                     skipped[adapter.module] = dict(report.skipped)
             # Every calendar may have changed: reminders are planned again, open ones refetch.
-            await ctx.run(calendar.changed_everywhere)
+            await ctx.run(calendar.changed_everywhere, _tables())
             await ctx.run(_flush)
         finally:
             reader.close()
@@ -722,7 +722,12 @@ async def purge_account(ctx: Ctx) -> None:
     for adapter in reversed(adapters()):
         await ctx.call(adapter.purge)
     await ctx.run(_purge_own_rows)
-    await ctx.run(calendar.unchanged)  # the account goes, with its calendars
+    await ctx.run(calendar.unchanged, *_tables())  # the account goes, with its calendars
+
+
+def _tables() -> list[str]:
+    """Every table the adapters write."""
+    return [table for adapter in adapters() for table in adapter.tables]
 
 
 def _purge_own_rows(ctx: SyncCtx) -> None:

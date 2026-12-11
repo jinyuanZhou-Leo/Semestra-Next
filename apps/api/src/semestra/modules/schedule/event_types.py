@@ -47,7 +47,7 @@ def create_builtin_types(ctx: SyncCtx, program_id: str) -> None:
         for i, (code, name, icon) in enumerate(BUILTIN_TYPES)
     )
     ctx.db.flush()
-    unchanged(ctx)  # a new Program has nothing on its calendar yet
+    unchanged(ctx, ScheduleEventType)  # a new Program has nothing on its calendar yet
 
 
 def type_rows(ctx: SyncCtx, program_id: str) -> list[ScheduleEventType]:

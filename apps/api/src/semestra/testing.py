@@ -195,11 +195,15 @@ def sql_stayed_off_the_event_loop() -> Generator[None]:
 
 
 # Transactions that wrote a table the calendar reads (a counted one, `core/changes.py`) and
-# committed with neither `calendar.changed` nor `schedule.calendar.unchanged`: reminders would
-# not be planned again and open calendars not refreshed (M04 §4). Each with what wrote what.
+# committed without `calendar.changed`, where no later `schedule.calendar.unchanged` named the
+# table: reminders would not be planned again and open calendars not refreshed (M04 §4). Each
+# with what wrote what.
 _unannounced: list[str] = []
-# Per database connection: {table: where it was written}, and one copy per open savepoint.
+# Per database connection: {table: (where it was last written, how many `unchanged` calls the
+# session had made by then)}, and one copy per open savepoint.
 _WRITES = "semestra_test_calendar_writes"
+# Per database connection: the session whose transaction uses it.
+_SESSION = "semestra_test_session"
 _SAVEPOINTS = "semestra_test_calendar_savepoints"
 _PUBLISHED = "semestra_test_published"
 _WRITE_TABLE = re.compile(
@@ -222,8 +226,16 @@ def _note_calendar_write(conn: Any, _cursor: Any, statement: str, *_: Any) -> No
     if found is None or found.group(1) not in _counted:
         return
     writer = _writer()
-    if writer:  # not the test's own set-up
-        conn.info.setdefault(_WRITES, {}).setdefault(found.group(1), writer)
+    if not writer:  # the test's own set-up
+        return
+    session = conn.info.get(_SESSION)
+    vouched = len(session.info.get(UNCHANGED, ())) if session is not None else 0
+    # The latest write is the one a later `unchanged` has to name.
+    conn.info.setdefault(_WRITES, {})[found.group(1)] = (writer, vouched)
+
+
+def _session_began(session: Session, _transaction: Any, connection: Any) -> None:
+    connection.info[_SESSION] = session
 
 
 def _forget_calendar_writes(conn: Any, *_: Any) -> None:
@@ -251,6 +263,7 @@ def _checkin(_dbapi: Any, record: Any) -> None:
     """Back in the pool: the pool's own reset rolled back what was not committed."""
     record.info.pop(_WRITES, None)
     record.info.pop(_SAVEPOINTS, None)
+    record.info.pop(_SESSION, None)
 
 
 def _check_calendar_announced(session: Session) -> None:
@@ -258,17 +271,24 @@ def _check_calendar_announced(session: Session) -> None:
         return  # a savepoint ends (`begin_nested`): its transaction goes on
     transaction = session.get_transaction()
     published = session.info.pop(_PUBLISHED, set())
-    unchanged = session.info.pop(UNCHANGED, False)
+    unchanged: list[frozenset[str]] = session.info.pop(UNCHANGED, [])
     if transaction is None:
         return
-    written: dict[str, str] = {}
+    written: dict[str, tuple[str, int]] = {}
     for conn, *_ in transaction._connections.values():  # pyright: ignore[reportPrivateUsage]
         # Taken here, not at the connection's commit: a savepoint begun outside a transaction
         # is SQLite's whole transaction, ended by its release (no commit event).
         written |= conn.info.pop(_WRITES, {})
         conn.info.pop(_SAVEPOINTS, None)
-    if written and not unchanged and CALENDAR_CHANGED not in published:
-        _unannounced.append("; ".join(f"{t} ({w})" for t, w in sorted(written.items())))
+    if CALENDAR_CHANGED in published:
+        return  # for the Program: it covers every write of the transaction
+    missed = {
+        table: writer
+        for table, (writer, vouched) in written.items()
+        if not any(table in names for names in unchanged[vouched:])
+    }
+    if missed:
+        _unannounced.append("; ".join(f"{t} ({w})" for t, w in sorted(missed.items())))
 
 
 def _transaction_ended(session: Session, transaction: Any) -> None:
@@ -285,6 +305,7 @@ _LISTENERS: list[tuple[Any, str, Callable[..., None]]] = [
     (Engine, "rollback_savepoint", _rollback_savepoint),
     (Engine, "release_savepoint", _release_savepoint),
     (Pool, "checkin", _checkin),
+    (Session, "after_begin", _session_began),
     (Session, "before_commit", _check_calendar_announced),
     (Session, "after_transaction_end", _transaction_ended),
 ]
@@ -293,7 +314,7 @@ _LISTENERS: list[tuple[Any, str, Callable[..., None]]] = [
 @pytest.fixture(scope="session", autouse=True)
 def calendar_writes_announced(migrated_template: Path) -> Generator[None]:
     """Every transaction that writes a table the calendar reads publishes `calendar.changed`,
-    or says it changed nothing there (`schedule.calendar.unchanged`)."""
+    or names each such table it wrote in a later `schedule.calendar.unchanged`."""
     with sqlite3.connect(migrated_template) as conn:
         _counted.update(
             row[0]
@@ -323,7 +344,8 @@ def calendar_changes_announced() -> Generator[None]:
     yield
     assert not _unannounced, (
         "calendar tables written without calendar.changed (publish it, or call"
-        f" schedule.calendar.unchanged when no occurrence changed): {_unannounced}"
+        " schedule.calendar.unchanged(ctx, <table>) after writes that changed no occurrence):"
+        f" {_unannounced}"
     )
 
 
