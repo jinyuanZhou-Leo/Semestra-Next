@@ -1,4 +1,5 @@
-import type { Course, ImportItem, ImportSessionDetail } from '@semestra/api-client'
+import type { Course, ImportSessionDetail } from '@semestra/api-client'
+import type { ImportItem } from '@/modules/imports/types'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
@@ -9,6 +10,7 @@ import { courseColor, courseLabel } from '@/modules/academics/color'
 import { NextToCheck } from '@/modules/imports/components/NextToCheck'
 import { ItemCheckbox, ReviewRow } from '@/modules/imports/components/ReviewRow'
 import { useWorthKeeping } from '@/modules/imports/components/worth-keeping'
+import { courseRef } from '@/modules/imports/labels'
 import { trackEdit, useItemUpdate, useSessionActions } from '@/modules/imports/queries'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -187,7 +189,7 @@ function CoursePick({
   courses: readonly Course[]
 }) {
   const update = useUpdate(item)
-  const courseId = courseIdOf(item.data.course_ref)
+  const courseId = courseIdOf(courseRef(item))
   const course = courses.find((c) => c.id === courseId)
   const editable = session.status === 'ready' && !item.result
   return (

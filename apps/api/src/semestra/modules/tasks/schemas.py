@@ -284,6 +284,10 @@ class TaskPage(BaseModel):
     items: list[Task]
     next_cursor: str | None
     total: int = Field(description="How many tasks match, over all pages")
+    next_change_at: datetime = Field(
+        description="When what is due today and overdue next changes by itself (Program's day "
+        "end, or a task due today passing its time): read the tasks again then"
+    )
 
 
 class TaskClearInput(BaseModel):
@@ -341,3 +345,6 @@ class TaskCounts(BaseModel):
     completed: int
     lists: dict[str, int] = Field(description="Unfinished tasks per list id")
     courses: dict[str, int] = Field(description="Unfinished tasks per course id")
+    next_change_at: datetime = Field(
+        description="When the counts next change by themselves (see `TaskPage.next_change_at`)"
+    )

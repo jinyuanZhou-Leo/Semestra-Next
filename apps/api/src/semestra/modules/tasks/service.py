@@ -135,6 +135,20 @@ def _now_local(ctx: SyncCtx, program: AcademicsProgram) -> datetime:
     return ctx.now.astimezone(ZoneInfo(program.timezone))
 
 
+def next_change_at(ctx: SyncCtx, program: AcademicsProgram, now_local: datetime) -> datetime:
+    """When the overdue answer of the Program's tasks next changes by itself (`TaskPage`)."""
+    earliest = ctx.db.scalar(
+        select(func.min(TasksItem.due_time)).where(
+            TasksItem.user_id == ctx.user_id,
+            TasksItem.program_id == program.id,
+            TasksItem.completed_at.is_(None),
+            TasksItem.due_date == now_local.date(),
+            TasksItem.due_time >= now_local.time().replace(tzinfo=None),
+        )
+    )
+    return rules.next_overdue_change(now_local, earliest)
+
+
 def repeat_out(text: str | None) -> Repeat | None:
     fields = rules.repeat_fields(text)
     return Repeat.model_validate(fields) if fields is not None else None
@@ -1162,6 +1176,7 @@ def query_tasks(ctx: SyncCtx, inp: TaskQueryInput) -> TaskPage:
         items=[task_out(r, now_local) for r in page],
         next_cursor=str(offset + inp.limit) if more else None,
         total=total,
+        next_change_at=next_change_at(ctx, program, now_local),
     )
 
 
@@ -1261,6 +1276,7 @@ def counts(
         completed=completed_n,
         lists=lists,
         courses=courses,
+        next_change_at=next_change_at(ctx, program, now_local),
     )
 
 
