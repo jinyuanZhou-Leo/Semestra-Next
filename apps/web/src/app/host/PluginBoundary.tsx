@@ -81,7 +81,7 @@ class ErrorBoundary extends Component<
 }
 
 /** Skeleton while a lazy page or card loads. */
-export function LoadingBlock({ className }: { className?: string }) {
+function LoadingBlock({ className }: { className?: string }) {
   return (
     <Skeleton
       aria-hidden

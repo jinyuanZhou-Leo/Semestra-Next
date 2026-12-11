@@ -125,7 +125,7 @@ export type ImportSourceKind = 'ics' | 'syllabus' | 'timetable_image' | 'text'
  * The first step of the import dialog for a source that creates the session itself, e.g. M09's
  * LMS course and assignment pickers. `component` calls `onStarted` with the new session.
  */
-export type ImportPicker = {
+type ImportPicker = {
   title: () => string
   /** Shown instead of `title` when it depends on loaded data (M09: "Import courses from Canvas"). */
   Title?: ComponentType

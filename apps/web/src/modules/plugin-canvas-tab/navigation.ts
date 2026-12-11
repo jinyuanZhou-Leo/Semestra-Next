@@ -3,7 +3,7 @@ import { quizRef } from '@/modules/lms/assignment/queries'
 import { m } from '@/paraglide/messages'
 
 /** Canvas tabs the plugin shows with its own views (M16 §3). */
-export const NATIVE_VIEWS = [
+const NATIVE_VIEWS = [
   'home',
   'announcements',
   'assignments',

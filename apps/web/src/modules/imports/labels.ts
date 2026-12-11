@@ -16,17 +16,6 @@ import type {
   TaskData,
 } from './types'
 
-/**
- * Changes to one thing the user has that a review of changes (an announcement's, M09 §4.3) shows
- * as old → new values.
- */
-export const CHANGE_TYPES: ReadonlySet<string> = new Set([
-  'assessment_patch',
-  'task_patch',
-  'event_patch',
-  'class_change',
-])
-
 export const TYPE_LABELS: Record<ItemType, () => string> = {
   course: m.imports_type_course,
   course_patch: m.imports_type_course_patch,
@@ -252,7 +241,7 @@ export function itemChanges(item: ImportItem): Change[] {
  * Issues that record a choice already made (an assignment bound to the gradebook's assessment of
  * its title): they keep the import in review, where the row shows the choice, not a problem.
  */
-export const SETTLED = new Set(['import.binds_assessment'])
+const SETTLED = new Set(['import.binds_assessment'])
 
 /** What the review shows of an item: its editor's fields, or the fields a change sets. */
 function shownFields(item: ImportItem): readonly string[] {

@@ -62,7 +62,7 @@ function sameDays(a: readonly Weekday[], b: readonly Weekday[]): boolean {
 export function isoOf(day: Weekday): number {
   return WEEKDAYS.indexOf(day) + 1
 }
-export function weekdayOfIso(weekday: number): Weekday {
+function weekdayOfIso(weekday: number): Weekday {
   return WEEKDAYS[weekday - 1] ?? 'mo'
 }
 

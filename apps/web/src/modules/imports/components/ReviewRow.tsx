@@ -67,7 +67,7 @@ export const ISSUE_CHIP: Record<string, ChipKind | 'result'> = {
 }
 
 /** The open issues of an accepted item on a chip of this kind (null: on the title). */
-export function issuesOn(item: ImportItem, kind: ChipKind | 'result' | null): Issue[] {
+function issuesOn(item: ImportItem, kind: ChipKind | 'result' | null): Issue[] {
   if (item.decision !== 'accept') return []
   return item.issues.filter((issue) => (ISSUE_CHIP[issue.code] ?? null) === kind)
 }

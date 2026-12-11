@@ -17,7 +17,7 @@ import type {
 type Block = Record<string, unknown>
 
 /** Tool names travel as `module__thing__verb`; the UI shows capability names. */
-export function capabilityName(tool: string): string {
+function capabilityName(tool: string): string {
   return tool.replaceAll('__', '.')
 }
 
@@ -46,7 +46,7 @@ export type Step = {
   write: boolean
 }
 
-export type AttachmentRef = { id: string; name: string; kind: 'image' | 'file' }
+type AttachmentRef = { id: string; name: string; kind: 'image' | 'file' }
 
 /** What the model did before it answered, in order: shown folded in the thinking block. */
 export type ProcessEntry = {
@@ -138,7 +138,7 @@ function reuse(key: AgentMessageOut, deps: unknown[], make: () => ViewItem): Vie
  * nearest earlier call with its id that has none yet, and a card is the one of the answer that
  * made the call.
  */
-export function pairCalls(detail: AgentSessionDetail): {
+function pairCalls(detail: AgentSessionDetail): {
   results: Map<Block, Block>
   proposalOf: (messageId: string, callId: string) => AgentProposalOut | undefined
 } {

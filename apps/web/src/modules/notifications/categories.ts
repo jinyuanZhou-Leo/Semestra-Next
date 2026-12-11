@@ -41,7 +41,7 @@ export const CATEGORIES: readonly Category[] = [
 export const REMINDER_FIELDS = ['class_reminder', 'event_reminder', 'task_reminder', 'daily_digest']
 export const ACTIVITY_FIELDS = ['jobs', 'lms', 'assistant', 'sem_messages', 'routines', 'sign_in']
 export const QUIET_FIELDS = ['quiet_hours', 'quiet_start', 'quiet_end']
-export const ALL_FIELDS = [...REMINDER_FIELDS, ...ACTIVITY_FIELDS, ...QUIET_FIELDS]
+const ALL_FIELDS = [...REMINDER_FIELDS, ...ACTIVITY_FIELDS, ...QUIET_FIELDS]
 
 /** A field's "nothing" value: off for the reminder choices, false for the switches. */
 export function offValue(value: unknown): unknown {

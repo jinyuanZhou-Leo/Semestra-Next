@@ -10,7 +10,7 @@ import { LazyPdfThumbnails } from './LazyPdfThumbnails'
 import type { PdfPages } from './PdfViewer'
 
 /** The entry the reader is in: the last one starting on or before the current page. */
-export function currentEntry(entries: readonly OutlineEntry[], page: number): number {
+function currentEntry(entries: readonly OutlineEntry[], page: number): number {
   let found = -1
   entries.forEach((entry, index) => {
     if (entry.page <= page) found = index

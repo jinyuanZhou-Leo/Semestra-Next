@@ -4,10 +4,10 @@
  * but never past the ceiling and never more than the budget ahead of the real value.
  */
 
-export const PROGRESS_STALL_DELAY_MS = 2_000
-export const PROGRESS_CREEP_DURATION_MS = 20_000
+const PROGRESS_STALL_DELAY_MS = 2_000
+const PROGRESS_CREEP_DURATION_MS = 20_000
 export const PROGRESS_CREEP_BUDGET = 5
-export const PROGRESS_CREEP_CEILING = 95
+const PROGRESS_CREEP_CEILING = 95
 
 export function clampProgress(progress: number) {
   return Math.max(0, Math.min(100, progress))

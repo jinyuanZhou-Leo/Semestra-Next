@@ -194,7 +194,7 @@ async function settle(queryClient: QueryClient, id: string) {
   ])
 }
 
-export function emptyDetail(session: AgentSessionDetail['session']): AgentSessionDetail {
+function emptyDetail(session: AgentSessionDetail['session']): AgentSessionDetail {
   return { session, messages: [], proposals: [], attachments: [], generating: false }
 }
 

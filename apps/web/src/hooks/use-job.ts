@@ -20,13 +20,13 @@ export function jobIsWaiting(job: Waits) {
 }
 
 /** When a waiting job expects to go on, if it knows (a rate limit's wait). */
-export function jobWaitsUntil(job: Waits): number | null {
+function jobWaitsUntil(job: Waits): number | null {
   const until = job.status === 'running' ? job.waiting?.until : null
   return until ? new Date(until).getTime() : null
 }
 
 /** What a waiting job waits for, e.g. "Rate limited by the provider, continuing in about 40 s". */
-export function jobWaitingText(job: Waits, now: number) {
+function jobWaitingText(job: Waits, now: number) {
   const reason = job.status === 'running' ? job.waiting?.reason : null
   if (reason === 'ai.provider_busy') return m.job_waiting_provider_busy()
   if (reason === 'ai.rate_limited') {

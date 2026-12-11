@@ -20,7 +20,7 @@ const PreviewDialog = preloadableNamed(
 )
 
 /** Link to the uploaded file, at the page for PDFs (course files open in the M07 preview). */
-export function sourceUrl(evidence: EvidenceData): string | null {
+function sourceUrl(evidence: EvidenceData): string | null {
   if (!evidence.upload_id) return null
   const page = evidence.page ? `#page=${evidence.page}` : ''
   return `${apiUrl(`/imports/uploads/${evidence.upload_id}/content`)}${page}`

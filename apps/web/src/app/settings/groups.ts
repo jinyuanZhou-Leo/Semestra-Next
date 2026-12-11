@@ -7,7 +7,7 @@ import type {
 } from '../extensions'
 
 /** Navigation order of the groups within a level (M11 §5.1, §5.2). */
-export const GROUP_ORDER: readonly SettingsGroup[] = [
+const GROUP_ORDER: readonly SettingsGroup[] = [
   'general',
   'grades',
   'account',

@@ -9,7 +9,7 @@ export function searchWords(query: string): string[] {
 }
 
 /** Whether a text holds every word (case-insensitive). */
-export function matchesWords(text: string, words: readonly string[]): boolean {
+function matchesWords(text: string, words: readonly string[]): boolean {
   const lower = text.toLowerCase()
   return words.every((word) => lower.includes(word))
 }

@@ -47,7 +47,7 @@ function patchPages(
   return snapshot
 }
 
-export type TaskQueryParams = {
+type TaskQueryParams = {
   view?: string
   completed?: 'exclude' | 'include' | 'only'
   sort?: string

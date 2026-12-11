@@ -51,7 +51,7 @@ type Row = {
 }
 
 /** Where an upload goes: a course folder (null for the top). */
-export type UploadTarget = {
+type UploadTarget = {
   courseId: string
   folderId: string | null
 }
