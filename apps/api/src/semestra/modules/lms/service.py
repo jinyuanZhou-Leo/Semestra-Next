@@ -75,6 +75,7 @@ from semestra.modules.lms.schemas.io import (
     SignInStart,
     SignInStartInput,
 )
+from semestra.modules.lms.suggest import CourseCode, matching_courses, suggest_links
 
 log = structlog.get_logger()
 
@@ -893,16 +894,22 @@ async def external_courses(
         lambda i: b.provider.list_courses(i, b.cfg, b.creds, include_past=include_past),
         refresh=refresh,
     )
-    links, titles = await ctx.run(_linked_titles, program)
+    links, titles, program_courses = await ctx.run(_linked_titles, program)
+    listed = [LmsCourse.model_validate(course) for course in data]
+    linked_ids = {li.course_id for li in links.values()}
+    unlinked = [c for c in program_courses if c.id not in linked_ids]
+    suggested = suggest_links(unlinked, listed, set(links))
     items = []
-    for course in data:
-        link = links.get(course["external_id"])
+    for course in listed:
+        link = links.get(course.external_id)
         items.append(
             ExternalCourse.model_validate(
                 {
-                    **course,
+                    **course.model_dump(),
                     "linked_course_id": link.course_id if link else None,
                     "linked_course_name": titles.get(link.course_id) if link else None,
+                    "matching_course_ids": matching_courses(program_courses, course),
+                    "suggested_course_id": suggested.get(course.external_id),
                 }
             )
         )
@@ -919,8 +926,9 @@ def _program_and_connection(
 
 def _linked_titles(
     ctx: SyncCtx, program: AcademicsProgram
-) -> tuple[dict[str, LmsCourseLink], dict[str, str]]:
-    """The Program's links by platform course, and the names of their courses."""
+) -> tuple[dict[str, LmsCourseLink], dict[str, str], list[CourseCode]]:
+    """The Program's links by platform course, the names of their courses and every course's
+    code."""
     links = {link.external_course_id: link for link in program_links(ctx, program.id)}
     titles: dict[str, str] = {}
     if links:
@@ -928,7 +936,8 @@ def _linked_titles(
         titles = {
             c.id: c.alias or c.code or c.title for c in academics.courses_out(ctx, program, rows)
         }
-    return links, titles
+    codes = [CourseCode(c.id, c.code) for c in academics.program_courses(ctx, program.id)]
+    return links, titles, codes
 
 
 def linked_course_ids(ctx: SyncCtx, course_ids: list[str]) -> set[str]:

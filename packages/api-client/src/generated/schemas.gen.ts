@@ -11177,6 +11177,26 @@ export const ExternalCourseSchema = {
                 }
             ],
             title: 'Linked Course Name'
+        },
+        matching_course_ids: {
+            items: {
+                type: 'string'
+            },
+            type: 'array',
+            title: 'Matching Course Ids',
+            description: 'Courses of this Program whose code matches this one\'s (it starts with theirs)'
+        },
+        suggested_course_id: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Suggested Course Id',
+            description: 'The unlinked course to suggest linking it to, if any: one suggestion per course and per platform course among the courses of this list'
         }
     },
     type: 'object',
@@ -11184,7 +11204,9 @@ export const ExternalCourseSchema = {
         'external_id',
         'name',
         'linked_course_id',
-        'linked_course_name'
+        'linked_course_name',
+        'matching_course_ids',
+        'suggested_course_id'
     ],
     title: 'ExternalCourse'
 } as const;

@@ -447,6 +447,21 @@ export default defineModule({
         [(data) => courseLinkTargets(String(data.course_id), data.program_id)],
       ]),
     ),
+    // The platform's course list marks which of the Program's courses each one matches and is
+    // suggested to (`matching_course_ids`, `suggested_course_id`): a course added, recoded or
+    // deleted changes them. Linking ones are above.
+    ...Object.fromEntries(
+      ['academics.course.created', 'academics.course.updated', 'academics.course.deleted'].map(
+        (event) => [
+          event,
+          [
+            (data: { program_id?: unknown }) => [
+              { _id: 'lmsCourseList' as const, path: { program_id: String(data.program_id) } },
+            ],
+          ],
+        ],
+      ),
+    ),
     // A course's sync was switched, or the sync read its name, code and term afresh: its link,
     // the overview that shows them, the Program's list of links and what the sync covers.
     'lms.course.link_updated': [

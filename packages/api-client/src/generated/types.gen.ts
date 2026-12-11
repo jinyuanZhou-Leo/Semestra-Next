@@ -6277,6 +6277,18 @@ export type ExternalCourse = {
      * Linked Course Name
      */
     linked_course_name: string | null;
+    /**
+     * Matching Course Ids
+     *
+     * Courses of this Program whose code matches this one's (it starts with theirs)
+     */
+    matching_course_ids: Array<string>;
+    /**
+     * Suggested Course Id
+     *
+     * The unlinked course to suggest linking it to, if any: one suggestion per course and per platform course among the courses of this list
+     */
+    suggested_course_id: string | null;
 };
 
 /**
