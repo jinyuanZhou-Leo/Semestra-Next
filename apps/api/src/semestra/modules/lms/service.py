@@ -982,11 +982,13 @@ def link_state(ctx: SyncCtx, course_id: str) -> CourseLinkState:
     )
 
 
-def _apply_meta(link: LmsCourseLink, course: dict[str, Any]) -> None:
-    link.external_code = course.get("code")
-    link.external_name = course.get("name")
-    link.external_term = course.get("term")
-    link.web_url = course.get("web_url")
+def _apply_meta(link: LmsCourseLink, course: dict[str, Any]) -> bool:
+    """Sets the external course's code, name, term and address; whether any of them changed."""
+    meta = (course.get("code"), course.get("name"), course.get("term"), course.get("web_url"))
+    if meta == (link.external_code, link.external_name, link.external_term, link.web_url):
+        return False
+    link.external_code, link.external_name, link.external_term, link.web_url = meta
+    return True
 
 
 def create_link(
@@ -1102,7 +1104,9 @@ def update_link(ctx: SyncCtx, course_id: str, sync_enabled: bool | None) -> Cour
         link.sync_enabled = sync_enabled
         link.updated_at = ctx.now
         events.publish(ctx, "calendar.changed", {"program_id": link.program_id})
-        events.publish(ctx, "lms.course.link_updated", {"course_id": course_id})
+        events.publish(
+            ctx, "lms.course.link_updated", {"course_id": course_id, "program_id": link.program_id}
+        )
     return link_state(ctx, course_id)
 
 
@@ -1117,15 +1121,19 @@ async def read_course(ctx: Ctx, link: LmsCourseLink, b: Bound) -> LmsCourse:
 
 def refresh_link(ctx: SyncCtx, link: LmsCourseLink, b: Bound, external: LmsCourse) -> None:
     """The course stage of the sync, its write: the external course's code, name, term and
-    address (the course itself is untouched), and the connection known to work."""
-    _apply_meta(link, external.model_dump(mode="json"))
+    address (the course itself is untouched), and the connection known to work. A round where
+    they are as kept writes nothing and tells nobody."""
+    if b.row.status != "connected" or b.row.last_error_code is not None:
+        _record(ctx, b.row, None)
+    if not _apply_meta(link, external.model_dump(mode="json")):
+        return
     link.updated_at = ctx.now
     # Only what shows the course's own details; its content is not affected.
     key = cache.cache_key(ctx.user_id, b.row.id, "overview", {"course": link.external_course_id})
     cache.drop(ctx, key)
-    if b.row.status != "connected" or b.row.last_error_code is not None:
-        _record(ctx, b.row, None)
-    events.publish(ctx, "lms.course.link_updated", {"course_id": link.course_id})
+    events.publish(
+        ctx, "lms.course.link_updated", {"course_id": link.course_id, "program_id": link.program_id}
+    )
 
 
 def _forget_tracked(ctx: SyncCtx, links: Sequence[LmsCourseLink]) -> None:

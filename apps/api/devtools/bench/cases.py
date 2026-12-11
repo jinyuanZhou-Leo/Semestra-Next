@@ -70,7 +70,7 @@ SHELL = [
     r("GET /programs/{program}/courses?limit=500&term_id={term}"),
     r("GET /jobs?limit=20&with_active=true"),
     r("GET /programs/{program}/lms-links?term_id={term}"),
-    r("GET /programs/{program}/lms/sync"),
+    r("GET /programs/{program}/lms/sync/summary"),
     r("POST /programs/{program}/lms/sync", {}, "sync on open"),
     r("GET /programs/{program}/imports?unfinished=true&limit=100"),
     r("GET /programs/{program}/file-organizations"),

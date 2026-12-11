@@ -598,6 +598,19 @@ def report(status: dict[str, Any]) -> set[Row]:
     return out
 
 
+def summary_of(status: dict[str, Any]) -> dict[str, Any]:
+    """The status line's summary (`lms.sync.summary`) as the status's lists tell it."""
+    shared = ("program_id", "provider", "connection_error", "courses", "synced_at", "syncing",
+              "round", "calendar_waiting", "calendar_unreadable")  # fmt: skip
+    asked = sum(len(i["conflicts"]) if i["kind"] == "conflict" else 1 for i in status["pending"])
+    return {
+        **{k: status.get(k) for k in shared},
+        "waiting": asked + len(status["announcements"]),
+        "problem_courses": sorted({p["course"] for p in status["problems"]}),
+        "stale_courses": len({u["course_id"] for u in status["unreadable"] if u["kind"] != "area"}),
+    }
+
+
 def problems(status: dict[str, Any]) -> dict[str, str]:
     """Semestra's own problems of the last sync, by stage (表 5c, rows 2-4)."""
     return {p["stage"]: p["code"] for p in status["problems"]}
@@ -696,11 +709,20 @@ class Api:
         return await self.call("POST", f"/imports/{session_id}:commit", status, json=body)
 
     async def sync(self, program_id: str, course_id: str | None = None) -> dict[str, Any]:
-        """Syncs now, as the user's "Sync now" does, and returns the sync status after it."""
+        """Syncs now, as the user's "Sync now" does, and returns the sync status after it, having
+        checked that the status line's summary tells the same."""
         body = {"force": True, "course_id": course_id}
         await self.call("POST", f"/programs/{program_id}/lms/sync", json=body)
         await self.run_jobs()
-        return await self.call("GET", f"/programs/{program_id}/lms/sync")
+        return await self.status(program_id)
+
+    async def status(self, program_id: str) -> dict[str, Any]:
+        """The Program's sync status (`lms.sync.status`), having checked that the status line's
+        summary (`lms.sync.summary`) tells the same."""
+        status = await self.call("GET", f"/programs/{program_id}/lms/sync")
+        summary = await self.call("GET", f"/programs/{program_id}/lms/sync/summary")
+        assert summary == summary_of(status)
+        return status
 
 
 @pytest.fixture

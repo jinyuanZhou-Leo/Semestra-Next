@@ -176,7 +176,7 @@ async def test_a_backup_labelled_older_than_it_is_keeps_its_materials_as_they_we
     user's: there is no telling)."""
     program_id, course = await _restore(api, "2.4.0", labelled="2.0.0")
     assert course is not None
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert [m["title"] for m in status["removed_materials"]] == ["data.zip"]
     got = await _items(api, course)
     assert got["Lecture 1.pdf"]["local_copy"]["state"] == "saved"

@@ -1,6 +1,6 @@
-import type { SyncItem, SyncStatus } from '@semestra/api-client'
-import { lmsSyncRequestMutation, lmsSyncStatusQueryKey } from '@semestra/api-client/react-query'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import type { SyncItem, SyncStatus, SyncSummary } from '@semestra/api-client'
+import { lmsSyncRequestMutation } from '@semestra/api-client/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { RefreshCw, Settings2 } from 'lucide-react'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -27,7 +27,7 @@ import { PendingSection } from './PendingSection'
 import { ProblemList } from './ProblemList'
 import { RecentSection } from './RecentSection'
 import type { CourseOf } from './rows'
-import { syncHeadline, useProgramId, useSync } from './status'
+import { syncHeadline, useProgramId, useSync, useSyncSummary } from './status'
 
 /**
  * The panel of the LMS status line (M09 §4.1). The header (platform, last sync, "Sync now")
@@ -41,22 +41,32 @@ import { syncHeadline, useProgramId, useSync } from './status'
 export default function SyncPanel({ onClose }: { onClose: () => void }) {
   const programId = useProgramId()
   const { status, provider } = useSync(programId)
-  if (!programId || !status || !provider) return <Spinner className="mx-auto" />
-  return <Panel programId={programId} status={status} provider={provider} onClose={onClose} />
+  const { summary } = useSyncSummary(programId)
+  if (!programId || !status || !summary || !provider) return <Spinner className="mx-auto" />
+  return (
+    <Panel
+      programId={programId}
+      status={status}
+      summary={summary}
+      provider={provider}
+      onClose={onClose}
+    />
+  )
 }
 
 function Panel({
   programId,
   status,
+  summary,
   provider,
   onClose,
 }: {
   programId: string
   status: SyncStatus
+  summary: SyncSummary
   provider: string
   onClose: () => void
 }) {
-  const queryClient = useQueryClient()
   const settings = useSettingsDialog()
   const now = useNow()
   const deleting = useDialogTarget<SyncItem>()
@@ -64,14 +74,8 @@ function Panel({
   const colors = new Map(
     (useCourses(programId).data?.items ?? []).map((course) => [course.id, courseColor(course)]),
   )
-  const request = useMutation({
-    ...lmsSyncRequestMutation(),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: lmsSyncStatusQueryKey({ path: { program_id: programId } }),
-      }),
-    onError: toastError,
-  })
+  // What it queues comes back as `lms.sync.updated`.
+  const request = useMutation({ ...lmsSyncRequestMutation(), onError: toastError })
   const importItems = async (items: SyncItem[]) => {
     onClose()
     for (const group of byCourse(items)) {
@@ -92,12 +96,12 @@ function Panel({
     settings.open({ level: 'account', group: 'lms' })
   }
 
-  const syncing = status.syncing || request.isPending
-  const broken = status.connection_error
-    ? errorMessage({ error: { code: status.connection_error } })
+  const syncing = summary.syncing || request.isPending
+  const broken = summary.connection_error
+    ? errorMessage({ error: { code: summary.connection_error } })
     : null
-  const shownRound = syncing ? (status.round ?? null) : null
-  const headline = syncHeadline(status, now, syncing)
+  const shownRound = syncing ? (summary.round ?? null) : null
+  const headline = syncHeadline(summary, now, syncing)
   const course: CourseOf = (id, code) => ({ course: code, color: colors.get(id) })
   const shared = { provider, answers, course }
 
@@ -152,7 +156,7 @@ function Panel({
             </div>
           )}
           {broken ? null : (
-            <CalendarLines status={status} unreadable={false} className="px-2 pt-1" />
+            <CalendarLines status={summary} unreadable={false} className="px-2 pt-1" />
           )}
           <PendingSection
             {...shared}

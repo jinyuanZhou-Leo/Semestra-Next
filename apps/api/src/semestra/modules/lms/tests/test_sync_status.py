@@ -113,6 +113,6 @@ async def test_a_course_the_sync_no_longer_visits_keeps_only_its_calendar_listed
     [term] = (await api.call("GET", f"/programs/{program_id}/terms"))["items"]
     ended = {"start_date": "2025-09-02", "end_date": "2025-12-05"}
     await api.call("PATCH", f"/terms/{term['id']}", json=ended)
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert report(status) == set()
     assert await _state(api, course) == "ok"

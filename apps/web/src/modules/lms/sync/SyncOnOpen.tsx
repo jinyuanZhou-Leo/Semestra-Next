@@ -1,7 +1,7 @@
 import { lmsSyncRequest } from '@semestra/api-client'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { syncStatusOptions, useProgramId } from './status'
+import { syncSummaryOptions, useProgramId } from './status'
 
 /**
  * Opening a Program asks for a sync of its courses not synced in the last half hour (M09 §4.1),
@@ -11,7 +11,7 @@ import { syncStatusOptions, useProgramId } from './status'
 export function SyncOnOpen() {
   const programId = useProgramId()
   // A Program without a platform has nothing to sync: no request for it.
-  const bound = Boolean(useQuery(syncStatusOptions(programId)).data?.provider)
+  const bound = Boolean(useQuery(syncSummaryOptions(programId)).data?.provider)
   useEffect(() => {
     if (!programId || !bound) return
     lmsSyncRequest({ path: { program_id: programId }, body: {} }).catch(() => undefined)

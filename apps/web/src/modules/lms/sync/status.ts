@@ -1,19 +1,27 @@
-import type { SyncStatus } from '@semestra/api-client'
-import { lmsSyncStatusOptions } from '@semestra/api-client/react-query'
+import type { SyncStatus, SyncSummary } from '@semestra/api-client'
+import { lmsSyncStatusOptions, lmsSyncSummaryOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
 import { formatTimeAgo } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { errorMessage } from '@/lib/errors'
 import { useProviderName } from '../providers'
-import { staleCourses } from './labels'
 
 /** The id of the sync's status line, for `openStatusPanel`. */
 export const SYNC_LINE = 'lms.sync'
 
+/** The sync's lists, for its panel (and the phone's sheet): read when it opens. */
 export function syncStatusOptions(programId: string | undefined) {
   return {
     ...lmsSyncStatusOptions({ path: { program_id: programId ?? '' } }),
+    enabled: Boolean(programId),
+  }
+}
+
+/** What the status line shows of the sync: read on every page, so counts only. */
+export function syncSummaryOptions(programId: string | undefined) {
+  return {
+    ...lmsSyncSummaryOptions({ path: { program_id: programId ?? '' } }),
     enabled: Boolean(programId),
   }
 }
@@ -23,7 +31,7 @@ export function useProgramId(): string | undefined {
   return (useParams({ strict: false }) as { programId?: string }).programId
 }
 
-/** The Program's sync and the name of its platform; null while unbound or loading. */
+/** The Program's sync lists and the name of its platform; null while unbound or loading. */
 export function useSync(programId: string | undefined): {
   status: SyncStatus | undefined
   provider: string | null
@@ -33,12 +41,25 @@ export function useSync(programId: string | undefined): {
   return { status, provider }
 }
 
-/** Whether the Program's sync has a status line (and so a panel): bound, with something to sync. */
-export function hasSyncLine(status: SyncStatus | undefined): status is SyncStatus {
+/** The Program's sync as the status line shows it, and the name of its platform. */
+export function useSyncSummary(programId: string | undefined): {
+  summary: SyncSummary | undefined
+  provider: string | null
+} {
+  const summary = useQuery(syncSummaryOptions(programId)).data
+  const provider = useProviderName(summary?.provider)
+  return { summary, provider }
+}
+
+/**
+ * Whether the Program's sync has a status line (and so a panel): bound, with something to sync
+ * or something waiting for the user.
+ */
+export function hasSyncLine(summary: SyncSummary | undefined): summary is SyncSummary {
   return (
-    status !== undefined &&
-    Boolean(status.provider) &&
-    (status.courses > 0 || status.pending.length > 0)
+    summary !== undefined &&
+    Boolean(summary.provider) &&
+    (summary.courses > 0 || summary.waiting > 0)
   )
 }
 
@@ -54,7 +75,7 @@ export function syncedAgo(at: string, now: number): string {
  * connection's error, how far a sync the user asked for is, or when it last synced, "partly" when
  * some course's sync left something not updated (M09 表 5c).
  */
-export function syncHeadline(status: SyncStatus, now: number, syncing: boolean): string {
+export function syncHeadline(status: SyncSummary, now: number, syncing: boolean): string {
   if (status.connection_error) return errorMessage({ error: { code: status.connection_error } })
   // How far a sync the user asked for is; the background's own shows no count.
   const round = syncing ? (status.round ?? null) : null
@@ -68,6 +89,6 @@ export function syncHeadline(status: SyncStatus, now: number, syncing: boolean):
 }
 
 /** Whether the last sync left something not updated: a sync error or a part not read. */
-export function syncedPartly(status: SyncStatus): boolean {
-  return status.problems.length > 0 || staleCourses(status).length > 0
+export function syncedPartly(summary: SyncSummary): boolean {
+  return summary.problem_courses.length > 0 || summary.stale_courses > 0
 }

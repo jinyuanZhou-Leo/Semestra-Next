@@ -438,7 +438,7 @@ test("a program's connection waits to change until no course is linked through i
         link_count: 2,
       }),
     ),
-    http.get(`${API}/programs/p1/lms/sync`, () => HttpResponse.json({ synced_at: null })),
+    http.get(`${API}/programs/p1/lms/sync/summary`, () => HttpResponse.json({ synced_at: null })),
   )
   renderWithRouter(<ProgramLmsSection scope={{ kind: 'program', programId: 'p1' }} />)
   expect(await screen.findByText('U of T Quercus')).toBeInTheDocument()

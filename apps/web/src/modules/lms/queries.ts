@@ -26,6 +26,7 @@ const LMS_STATE_QUERIES: OperationId[] = [
   'lmsCourseLinkList',
   'lmsCourseOverview',
   'lmsSyncStatus',
+  'lmsSyncSummary',
   // Which assessments and to-dos are an assignment of the platform.
   'lmsAssignmentTargets',
   'lmsAnnouncementUnread',
@@ -92,6 +93,19 @@ export function isCourseContent(courseId: string) {
 }
 
 /**
+ * The Program's sync, as the status line shows it and as its panel lists it: both change
+ * together. An event that names no Program changes none.
+ */
+export function syncTargets(programId: unknown): QueryMatch[] {
+  if (typeof programId !== 'string') return []
+  const path = { program_id: programId }
+  return [
+    { _id: 'lmsSyncStatus', path },
+    { _id: 'lmsSyncSummary', path },
+  ]
+}
+
+/**
  * What a change of the Program's connection (bound, changed, cleared) makes stale: the Program's
  * LMS state, and every course's link state, which names the Program's connection.
  */
@@ -101,7 +115,7 @@ export function programStateTargets(programId: string): QueryMatch[] {
     { _id: 'lmsProgramBindingGet', path },
     { _id: 'lmsCourseList', path },
     { _id: 'lmsCourseLinkList', path },
-    { _id: 'lmsSyncStatus', path },
+    ...syncTargets(programId),
     { _id: 'lmsAssignmentTargets', path },
     { _id: 'lmsAnnouncementUnread', path },
     { _id: 'lmsCourseLinkGet' },
@@ -121,9 +135,11 @@ export function courseLinkTargets(courseId: string, programId?: unknown): QueryM
     { _id: 'lmsCourseLinkGet', path: { course_id: courseId } },
     { _id: 'lmsMaterialCountLeft' },
     { _id: 'lmsTermAnnouncementList' },
-    ...(
-      ['lmsCourseLinkList', 'lmsCourseList', 'lmsSyncStatus', 'lmsAssignmentTargets'] as const
-    ).map((id) => ({ _id: id, ...program })),
+    ...(['lmsCourseLinkList', 'lmsCourseList', 'lmsAssignmentTargets'] as const).map((id) => ({
+      _id: id,
+      ...program,
+    })),
+    ...syncTargets(programId),
     { _id: 'lmsAnnouncementUnread', ...program },
   ]
 }
