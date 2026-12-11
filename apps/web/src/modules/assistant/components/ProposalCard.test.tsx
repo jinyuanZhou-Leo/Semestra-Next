@@ -1,4 +1,4 @@
-import type { AgentProposalOut } from '@semestra/api-client'
+import type { AgentCallOut } from '@semestra/api-client'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
@@ -6,14 +6,19 @@ import { EditForm, ProposalChanges } from './ProposalCard'
 
 function proposal(
   preview: Record<string, unknown>,
-  effect: AgentProposalOut['effect'] = 'write',
-): AgentProposalOut {
+  effect: AgentCallOut['effect'] = 'write',
+): AgentCallOut {
   return {
     id: 'pr1',
     session_id: 's1',
     message_id: 'a1',
+    position: 0,
     call_id: 'call1',
     capability: 'tasks.item.update',
+    card: true,
+    write: true,
+    changed: false,
+    citations: [],
     effect,
     args: {},
     input_schema: { properties: {} },

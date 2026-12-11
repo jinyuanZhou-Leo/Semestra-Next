@@ -1,6 +1,6 @@
 import type {
+  AgentCallOut,
   AgentMessageOut,
-  AgentProposalOut,
   AgentSessionDetail,
   TriggerItem,
 } from '@semestra/api-client'
@@ -33,8 +33,8 @@ export type Step = {
   args: Record<string, unknown>
   status: StepStatus
   errorCode: string | null
-  /** The confirmation card of a write, when it needed one. */
-  proposal: AgentProposalOut | null
+  /** The call as the server records it, when it is a confirmation card. */
+  proposal: AgentCallOut | null
   /** What a memory call saved. */
   memory: RememberedMemory | null
   /** Names and counts for its line, once it has run. */
@@ -86,7 +86,8 @@ export type ViewItem =
       answer: string
       steps: Step[]
       asked: Asked[]
-      proposals: AgentProposalOut[]
+      /** The confirmation cards of the answer's calls. */
+      proposals: AgentCallOut[]
       /** How long the model worked before answering; null for answers stored without it. */
       thinkingMs: number | null
       /** Cut short and not picked up again since: stopped, or ended by an error. */
@@ -132,95 +133,63 @@ function reuse(key: AgentMessageOut, deps: unknown[], make: () => ViewItem): Vie
   return item
 }
 
-/**
- * Each call's result and card. Call ids are the provider's and repeat across answers (Kimi K2
- * numbers them per response), so, as on the server (`history.open_calls`), a result answers the
- * nearest earlier call with its id that has none yet, and a card is the one of the answer that
- * made the call.
- */
-export function pairCalls(detail: AgentSessionDetail): {
-  results: Map<Block, Block>
-  proposalOf: (messageId: string, callId: string) => AgentProposalOut | undefined
-} {
-  const results = new Map<Block, Block>()
-  const waiting: Block[] = []
-  for (const message of detail.messages) {
-    for (const block of message.content) {
-      if (block.type === 'tool_call') waiting.push(block)
-      else if (block.type === 'tool_result') {
-        const at = waiting.findLastIndex((c) => str(c.id) === str(block.call_id))
-        if (at >= 0) results.set(waiting.splice(at, 1)[0] as Block, block)
-      }
-    }
-  }
-  const cards = new Map(detail.proposals.map((p) => [`${p.message_id} ${p.call_id}`, p]))
-  return { results, proposalOf: (messageId, callId) => cards.get(`${messageId} ${callId}`) }
+/** The calls each message made, in order: one record per call (`agent/calls.py`). */
+function callsByMessage(detail: AgentSessionDetail): Map<string, AgentCallOut[]> {
+  const out = new Map<string, AgentCallOut[]>()
+  for (const c of detail.calls) out.set(c.message_id, [...(out.get(c.message_id) ?? []), c])
+  for (const list of out.values()) list.sort((a, b) => a.position - b.position)
+  return out
 }
 
-/** The stored transcript as the conversation shows it: tool messages fold into their steps. */
-export function buildItems(detail: AgentSessionDetail, generating = false): ViewItem[] {
-  const { results, proposalOf } = pairCalls(detail)
-  const stepOf = (call: Block, messageId: string): Step => {
-    const callId = str(call.id)
-    const result = results.get(call)
-    const proposal = proposalOf(messageId, callId)
-    let status: StepStatus = generating ? 'running' : 'error'
-    if (result) status = result.is_error ? 'error' : 'done'
-    // A card decided while another still waits, or after the conversation moved on, has no
-    // result row: what it did is on the card.
-    else if (proposal?.status === 'executed') status = 'done'
-    else if (proposal?.status === 'failed') status = 'error'
-    else if (proposal?.status === 'executing') status = 'running'
-    if (proposal?.status === 'pending') status = 'waiting'
-    else if (proposal?.status === 'rejected') status = 'rejected'
-    else if (proposal?.status === 'expired') status = 'expired'
-    const ranCard = !result && (proposal?.status === 'executed' || proposal?.status === 'failed')
-    return {
-      callId,
-      name: capabilityName(str(call.name)),
-      args: (call.args as Record<string, unknown> | undefined) ?? {},
-      status,
-      errorCode: result
-        ? ((result.error_code as string | null) ?? null)
-        : ranCard
-          ? (proposal?.error_code ?? null)
-          : null,
-      proposal: proposal ?? null,
-      memory: (result?.memory as RememberedMemory | undefined) ?? null,
-      display:
-        (result?.display as StepDisplay | undefined) ??
-        (proposal?.display as StepDisplay | null | undefined) ??
-        null,
-      changed: result ? result.changed === true : proposal?.status === 'executed',
-      // Results stored before the server said so: a card, or a change that went through.
-      write:
-        proposal !== undefined ||
-        (result ? result.write === true || result.changed === true : false),
-    }
+/** How a call reads as a step. A call not done yet runs while the turn does; the server shows
+ * one whose turn ended as failed (`calls.shown_status`). */
+function stepStatus(call: AgentCallOut, generating: boolean): StepStatus {
+  switch (call.status) {
+    case 'called':
+      return generating ? 'running' : 'error'
+    case 'executing':
+      return 'running'
+    case 'pending':
+      return 'waiting'
+    case 'executed':
+      return 'done'
+    case 'failed':
+      return 'error'
+    default:
+      return call.status
   }
+}
 
+function stepOf(call: AgentCallOut, generating: boolean): Step {
+  return {
+    callId: call.call_id,
+    name: call.capability,
+    args: call.args,
+    status: stepStatus(call, generating),
+    errorCode: call.status === 'failed' ? call.error_code : null,
+    proposal: call.card ? call : null,
+    memory: (call.memory as RememberedMemory | null | undefined) ?? null,
+    display: (call.display as StepDisplay | null | undefined) ?? null,
+    changed: call.changed,
+    write: call.write,
+  }
+}
+
+/** The stored transcript as the conversation shows it: each answer with its calls as steps. */
+export function buildItems(detail: AgentSessionDetail, generating = false): ViewItem[] {
+  const made = callsByMessage(detail)
   const items: ViewItem[] = []
   let turn: AgentMessageOut[] = []
   const closeTurn = () => {
     const messages = turn
     turn = []
     if (messages.length === 0) return
-    const calls = messages.flatMap((m) => m.content.filter((b) => b.type === 'tool_call'))
-    const ids = new Set(messages.map((m) => m.id))
-    const deps = [
-      ...messages,
-      ...messages.flatMap((m) =>
-        m.content
-          .filter((b) => b.type === 'tool_call')
-          .flatMap((c) => [results.get(c), proposalOf(m.id, str(c.id))]),
-      ),
-      ...detail.proposals.filter((p) => ids.has(p.message_id)),
-      // A call without a result is running or failed depending on it.
-      calls.length > 0 && generating,
-    ]
+    const calls = messages.flatMap((m) => made.get(m.id) ?? [])
+    // The query cache keeps unchanged call objects, so these say whether anything changed.
+    const deps = [...messages, ...calls, calls.length > 0 && generating]
     items.push(
       reuse(messages[0] as AgentMessageOut, deps, () =>
-        assistantItem(messages, detail.proposals, stepOf),
+        assistantItem(messages, made, (c) => stepOf(c, generating)),
       ),
     )
   }
@@ -317,17 +286,17 @@ function userItem(message: AgentMessageOut): ViewItem {
 
 function assistantItem(
   messages: AgentMessageOut[],
-  proposals: readonly AgentProposalOut[],
-  stepOf: (call: Block, messageId: string) => Step,
+  made: Map<string, AgentCallOut[]>,
+  toStep: (call: AgentCallOut) => Step,
 ): AssistantItem {
   const last = messages.at(-1) as AgentMessageOut
-  const lastCalls = last.content.some((b) => b.type === 'tool_call')
+  const lastCalls = (made.get(last.id) ?? []).length > 0
   const process: ProcessEntry[] = []
   const steps: Step[] = []
   const asked: Asked[] = []
   let thinkingMs: number | null = null
   for (const message of messages) {
-    const calls = message.content.filter((b) => b.type === 'tool_call')
+    const calls = made.get(message.id) ?? []
     message.content.forEach((block, index) => {
       if (block.type === 'reasoning' && str(block.text)) {
         process.push({
@@ -339,9 +308,7 @@ function assistantItem(
       }
     })
     const text = textOf(message)
-    const questions = calls
-      .filter((c) => str(c.name) === ASK_USER)
-      .map((c) => stepOf(c, message.id))
+    const questions = calls.filter((c) => c.capability === ASK_USER).map(toStep)
     if (questions.length > 0) {
       // Words said before asking lead up to the question, so they stay in view with it.
       asked.push({ key: message.id, text, questions })
@@ -350,15 +317,14 @@ function assistantItem(
       process.push({ kind: 'text', key: `${message.id}-t`, text, message: message.id })
     }
     for (const call of calls) {
-      if (str(call.name) === ASK_USER) continue
-      const step = stepOf(call, message.id)
+      if (call.capability === ASK_USER) continue
+      const step = toStep(call)
       steps.push(step)
       process.push({ kind: 'step', key: `${message.id}-${step.callId}`, step, message: message.id })
     }
     const ms = timingOf(message)
     if (ms !== null) thinkingMs = (thinkingMs ?? 0) + ms
   }
-  const ids = new Set(messages.map((m) => m.id))
   return {
     kind: 'assistant',
     id: (messages[0] as AgentMessageOut).id,
@@ -367,7 +333,7 @@ function assistantItem(
     answer: lastCalls ? '' : textOf(last),
     steps,
     asked,
-    proposals: proposals.filter((p) => ids.has(p.message_id)),
+    proposals: messages.flatMap((m) => (made.get(m.id) ?? []).filter((c) => c.card)),
     thinkingMs,
     interrupted: interruptedOf(messages),
   }
@@ -391,11 +357,9 @@ let lastCitations = new Map<string, Citation>()
 /** Every file quoted in the conversation, by id; the same Map while they stay the same. */
 export function citationsOf(detail: AgentSessionDetail): Map<string, Citation> {
   const out = new Map<string, Citation>()
-  for (const message of detail.messages) {
-    for (const block of message.content) {
-      if (block.type === 'citation' && typeof block.id === 'string') {
-        out.set(block.id, block as Citation)
-      }
+  for (const call of detail.calls) {
+    for (const cited of call.citations) {
+      if (typeof cited.id === 'string') out.set(cited.id, cited as Citation)
     }
   }
   const same =
@@ -475,7 +439,7 @@ export function withEditedMessage(
   return {
     ...detail,
     messages: kept.with(index, { ...message, content }),
-    proposals: detail.proposals.filter((p) => ids.has(p.message_id)),
+    calls: detail.calls.filter((c) => ids.has(c.message_id)),
   }
 }
 
@@ -505,7 +469,9 @@ function stopTimer(content: Block[], again: boolean): Block[] {
 export function restartFrom(detail: AgentSessionDetail, after: string | null): AgentSessionDetail {
   const at = after === null ? -1 : detail.messages.findIndex((m) => m.id === after)
   if (after !== null && at < 0) return detail
-  return { ...detail, messages: detail.messages.slice(0, at + 1) }
+  const messages = detail.messages.slice(0, at + 1)
+  const ids = new Set(messages.map((m) => m.id))
+  return { ...detail, messages, calls: detail.calls.filter((c) => ids.has(c.message_id)) }
 }
 
 export function applyEvent(detail: AgentSessionDetail, event: AgentEvent): AgentSessionDetail {
@@ -528,46 +494,21 @@ export function applyEvent(detail: AgentSessionDetail, event: AgentEvent): Agent
       return updateMessage(detail, event.data.message_id, (content) =>
         appendText(stopTimer(content, false), 'text', event.data.text),
       )
-    case 'tool_call':
-      return updateMessage(detail, event.data.message_id, (content) => [
-        // A step that calls tools worked until its end, words before the call included.
-        ...stopTimer(content, true),
-        { type: 'tool_call', id: event.data.call_id, name: event.data.name, args: event.data.args },
-      ])
     case 'message_end':
       if (!detail.messages.some((m) => m.id === event.data.message_id)) return detail
       return updateMessage(detail, event.data.message_id, (content) => stopTimer(content, false))
-    case 'tool_result':
-      return {
-        ...detail,
-        messages: [
-          ...detail.messages,
-          newMessage(`result-${event.data.call_id}-${detail.messages.length}`, 'tool', [
-            {
-              type: 'tool_result',
-              call_id: event.data.call_id,
-              name: event.data.name,
-              is_error: !event.data.ok,
-              error_code: event.data.error_code,
-              changed: event.data.changed ?? false,
-              write: event.data.write ?? false,
-              ...(event.data.memory ? { memory: event.data.memory } : {}),
-              ...(event.data.display ? { display: event.data.display } : {}),
-            },
-          ]),
-        ],
-      }
-    case 'citation': {
-      const last = detail.messages.at(-1)
-      if (!last) return detail
-      return updateMessage(detail, last.id, (content) => [
-        ...content,
-        { ...event.data, type: 'citation' },
-      ])
-    }
-    case 'proposal': {
-      const others = detail.proposals.filter((p) => p.id !== event.data.id)
-      return { ...detail, proposals: [...others, event.data] }
+    case 'call': {
+      const call = event.data
+      const known = detail.calls.some((c) => c.id === call.id)
+      const calls = known
+        ? detail.calls.map((c) => (c.id === call.id ? call : c))
+        : [...detail.calls, call]
+      // A step that calls tools worked until its end, words before the call included.
+      const timed =
+        known || !detail.messages.some((m) => m.id === call.message_id)
+          ? detail
+          : updateMessage(detail, call.message_id, (content) => stopTimer(content, true))
+      return { ...timed, calls }
     }
     case 'title':
       return { ...detail, session: { ...detail.session, title: event.data.title } }

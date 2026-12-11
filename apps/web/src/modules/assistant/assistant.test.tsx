@@ -2,7 +2,7 @@ import type {
   ItemOut,
   AgentMessageOut,
   AgentScope,
-  AgentProposalOut,
+  AgentCallOut,
   AgentSessionDetail,
   AgentSessionOut,
 } from '@semestra/api-client'
@@ -65,11 +65,44 @@ function session(overrides: Partial<AgentSessionOut> = {}): AgentSessionOut {
   }
 }
 
-function proposal(overrides: Partial<AgentProposalOut> = {}): AgentProposalOut {
+/** A call that ran without a card (a read). */
+function toolCall(overrides: Partial<AgentCallOut> = {}): AgentCallOut {
+  return {
+    id: `row-${overrides.call_id ?? 'c1'}`,
+    session_id: 's1',
+    message_id: 'a1',
+    position: 0,
+    call_id: 'c1',
+    capability: 'grading.assessment.find',
+    effect: 'read',
+    args: {},
+    card: false,
+    input_schema: null,
+    preview: null,
+    status: 'executed',
+    error_code: null,
+    write: false,
+    changed: false,
+    result: null,
+    citations: [],
+    created_at: NOW,
+    decided_at: null,
+    executed_at: null,
+    ...overrides,
+  }
+}
+
+/** A write's confirmation card. */
+function proposal(overrides: Partial<AgentCallOut> = {}): AgentCallOut {
   return {
     id: 'pr1',
     session_id: 's1',
     message_id: 'a1',
+    position: 0,
+    card: true,
+    write: true,
+    changed: false,
+    citations: [],
     call_id: 'call1',
     capability: 'grading.assessment.update',
     effect: 'write',
@@ -136,7 +169,7 @@ beforeEach(() => {
   panel.reset()
   assistantSettings = {}
   srv = {
-    detail: { session: session(), messages: [], proposals: [], attachments: [], generating: false },
+    detail: { session: session(), messages: [], calls: [], attachments: [], generating: false },
     sent: [],
     reply: () => sse([]),
   }
@@ -299,7 +332,7 @@ test('following a turn from its start rebuilds what came after its first row', (
       msg('u1', 'user', [{ type: 'text', text: 'Hi' }]),
       msg('a1', 'assistant', [{ type: 'text', text: 'Hel' }]),
     ],
-    proposals: [],
+    calls: [],
     attachments: [],
     generating: true,
   }
@@ -388,20 +421,24 @@ test('following a turn the server refuses is not retried', async () => {
   expect(followed).toBe(1)
 })
 
-test('a card that ran without a result row shows as done, with its names', () => {
+test('a decided card shows as done or failed, with its names', () => {
   const detail: AgentSessionDetail = {
     session: session(),
     messages: [
       msg('u1', 'user', [{ type: 'text', text: 'Lab 3 is 90' }]),
-      msg('a1', 'assistant', [
-        { type: 'tool_call', id: 'call1', name: 'grading__assessment__update', args: {} },
-      ]),
+      msg('a1', 'assistant', []),
     ],
-    proposals: [
-      proposal({ status: 'executed', input_schema: null, display: { target: ['Lab 3'] } }),
+    calls: [
+      proposal({
+        status: 'executed',
+        changed: true,
+        input_schema: null,
+        display: { target: ['Lab 3'] },
+      }),
       proposal({
         id: 'pr2',
         call_id: 'call2',
+        position: 1,
         status: 'failed',
         error_code: 'common.not_found',
         input_schema: null,
@@ -410,12 +447,6 @@ test('a card that ran without a result row shows as done, with its names', () =>
     attachments: [],
     generating: false,
   }
-  detail.messages[1]?.content.push({
-    type: 'tool_call',
-    id: 'call2',
-    name: 'grading__assessment__update',
-    args: {},
-  })
   const item = buildItems(detail).at(-1)
   if (item?.kind !== 'assistant') throw new Error('expected an answer')
   expect(item.steps.map((s) => [s.status, s.errorCode, s.display, s.changed])).toEqual([
@@ -428,7 +459,7 @@ test('streamed events build the answer, its steps and the confirmation card', ()
   let detail: AgentSessionDetail = {
     session: session(),
     messages: [msg('u1', 'user', [{ type: 'text', text: 'I got 18/20 on Lab 3' }])],
-    proposals: [],
+    calls: [],
     attachments: [],
     generating: true,
   }
@@ -436,25 +467,17 @@ test('streamed events build the answer, its steps and the confirmation card', ()
     { event: 'message_start', data: { message_id: 'a1' } },
     { event: 'text_delta', data: { message_id: 'a1', text: 'Found ' } },
     { event: 'text_delta', data: { message_id: 'a1', text: 'it.' } },
+    { event: 'message_end', data: { message_id: 'a1' } },
     {
-      event: 'tool_call',
-      data: { message_id: 'a1', call_id: 'c0', name: 'grading.assessment.list', args: {} },
+      event: 'call',
+      data: toolCall({ call_id: 'c0', capability: 'grading.assessment.list', status: 'called' }),
     },
+    { event: 'call', data: proposal({ position: 1, status: 'called' }) },
     {
-      event: 'tool_call',
-      data: { message_id: 'a1', call_id: 'call1', name: 'grading.assessment.update', args: {} },
+      event: 'call',
+      data: toolCall({ call_id: 'c0', capability: 'grading.assessment.list' }),
     },
-    {
-      event: 'tool_result',
-      data: {
-        message_id: 'a1',
-        call_id: 'c0',
-        name: 'grading.assessment.list',
-        ok: true,
-        error_code: null,
-      },
-    },
-    { event: 'proposal', data: proposal() },
+    { event: 'call', data: proposal({ position: 1 }) },
     { event: 'title', data: { title: 'Lab 3 score' } },
   ] as const) {
     detail = applyEvent(detail, event)
@@ -479,20 +502,17 @@ test('streamed events build the answer, its steps and the confirmation card', ()
 
 test('a call id used again in a later answer pairs with that answer', () => {
   // Ids are the provider's: Kimi K2 numbers them per response, so two answers both say call_0.
-  const update = { type: 'tool_call', id: 'call_0', name: 'grading__assessment__update', args: {} }
   const detail: AgentSessionDetail = {
     session: session(),
     messages: [
       msg('u1', 'user', [{ type: 'text', text: '9' }]),
-      msg('a1', 'assistant', [update]),
-      msg('t1', 'tool', [
-        { type: 'tool_result', call_id: 'call_0', name: 'x', is_error: true, error_code: 'e1' },
-      ]),
+      msg('a1', 'assistant', []),
+      msg('t1', 'tool', []),
       msg('a2', 'assistant', [{ type: 'text', text: 'That failed.' }]),
       msg('u2', 'user', [{ type: 'text', text: '10' }]),
-      msg('a3', 'assistant', [update]),
+      msg('a3', 'assistant', []),
     ],
-    proposals: [
+    calls: [
       proposal({ id: 'pr1', message_id: 'a1', call_id: 'call_0', status: 'failed' }),
       proposal({ id: 'pr2', message_id: 'a3', call_id: 'call_0', status: 'pending' }),
     ],
@@ -516,17 +536,16 @@ test('the messages of one answer form one item that sums how long the model work
       msg('a1', 'assistant', [
         { type: 'reasoning', text: 'Look it up.' },
         { type: 'text', text: 'Let me check.' },
-        { type: 'tool_call', id: 'c1', name: 'grading__assessment__find', args: {} },
         { type: 'timing', thinking_ms: 2400 },
       ]),
-      msg('t1', 'tool', [{ type: 'tool_result', call_id: 'c1', name: 'x', is_error: false }]),
+      msg('t1', 'tool', []),
       msg('a2', 'assistant', [
         { type: 'reasoning', text: 'Friday.' },
         { type: 'text', text: 'Lab 3 is due Friday.' },
         { type: 'timing', thinking_ms: 600 },
       ]),
     ],
-    proposals: [],
+    calls: [toolCall()],
     attachments: [],
     generating: false,
   }
@@ -551,7 +570,7 @@ test('an answer keeps streaming when the transcript is re-read mid-answer', () =
   const stored: AgentSessionDetail = {
     session: session(),
     messages: [msg('u1', 'user', [{ type: 'text', text: 'Hi' }])],
-    proposals: [],
+    calls: [],
     attachments: [],
     generating: true,
   }
@@ -653,45 +672,25 @@ test('a write waits on a card: approving sends the decision and shows the result
     if (path.endsWith('/messages')) {
       srv.detail.messages = [
         msg('u1', 'user', [{ type: 'text', text: 'I got 18/20 on Lab 3' }]),
-        msg('a1', 'assistant', [
-          { type: 'tool_call', id: 'call1', name: 'grading__assessment__update', args: {} },
-        ]),
+        msg('a1', 'assistant', []),
       ]
-      srv.detail.proposals = [proposal()]
+      srv.detail.calls = [proposal()]
       return sse([
         ['message_start', { message_id: 'a1' }],
-        [
-          'tool_call',
-          { message_id: 'a1', call_id: 'call1', name: 'grading.assessment.update', args: {} },
-        ],
-        ['proposal', proposal()],
+        ['message_end', { message_id: 'a1' }],
+        ['call', proposal({ status: 'called' })],
+        ['call', proposal()],
       ])
     }
-    const done = proposal({ status: 'executed', decided_at: NOW, executed_at: NOW })
-    srv.detail.proposals = [done]
+    const done = proposal({ status: 'executed', changed: true, decided_at: NOW, executed_at: NOW })
+    srv.detail.calls = [done]
     srv.detail.messages.push(
-      msg('t1', 'tool', [
-        {
-          type: 'tool_result',
-          call_id: 'call1',
-          name: 'grading__assessment__update',
-          is_error: false,
-        },
-      ]),
+      msg('t1', 'tool', []),
       msg('a2', 'assistant', [{ type: 'text', text: 'Recorded 90%.' }]),
     )
     return sse([
-      [
-        'tool_result',
-        {
-          message_id: 'a1',
-          call_id: 'call1',
-          name: 'grading.assessment.update',
-          ok: true,
-          error_code: null,
-        },
-      ],
-      ['proposal', done],
+      ['call', { ...done, status: 'executing', changed: false }],
+      ['call', done],
       ['message_start', { message_id: 'a2' }],
       ['text_delta', { message_id: 'a2', text: 'Recorded 90%.' }],
       ['message_end', { message_id: 'a2' }],
@@ -734,11 +733,9 @@ test('a write waits on a card: approving sends the decision and shows the result
 test('the card takes the place of the input; typing tells Sem what to do instead', async () => {
   srv.detail.messages = [
     msg('u1', 'user', [{ type: 'text', text: 'Delete Lab 3' }]),
-    msg('a1', 'assistant', [
-      { type: 'tool_call', id: 'call1', name: 'grading__assessment__delete', args: {} },
-    ]),
+    msg('a1', 'assistant', []),
   ]
-  srv.detail.proposals = [
+  srv.detail.calls = [
     proposal({ capability: 'grading.assessment.delete', effect: 'destructive', preview: null }),
   ]
   srv.reply = () => sse([])
@@ -757,7 +754,7 @@ test('the card takes the place of the input; typing tells Sem what to do instead
   )
 })
 
-function taskProposal(id: string, title: string): AgentProposalOut {
+function taskProposal(id: string, title: string): AgentCallOut {
   return proposal({
     id,
     call_id: id,
@@ -774,12 +771,9 @@ function taskProposal(id: string, title: string): AgentProposalOut {
 test('changes of the same kind wait on one card, approved together', async () => {
   srv.detail.messages = [
     msg('u1', 'user', [{ type: 'text', text: 'Add my readings' }]),
-    msg('a1', 'assistant', [
-      { type: 'tool_call', id: 'pr1', name: 'tasks__item__create', args: {} },
-      { type: 'tool_call', id: 'pr2', name: 'tasks__item__create', args: {} },
-    ]),
+    msg('a1', 'assistant', []),
   ]
-  srv.detail.proposals = [taskProposal('pr1', 'Read ch. 1'), taskProposal('pr2', 'Read ch. 2')]
+  srv.detail.calls = [taskProposal('pr1', 'Read ch. 1'), taskProposal('pr2', 'Read ch. 2')]
   srv.reply = () => sse([])
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   const card = await screen.findByLabelText('Add a task · 2 items')
@@ -808,12 +802,9 @@ test('changes of the same kind wait on one card, approved together', async () =>
 test('in a group, one change can be edited and another left out before approving the rest', async () => {
   srv.detail.messages = [
     msg('u1', 'user', [{ type: 'text', text: 'Add my readings' }]),
-    msg('a1', 'assistant', [
-      { type: 'tool_call', id: 'pr1', name: 'tasks__item__create', args: {} },
-      { type: 'tool_call', id: 'pr2', name: 'tasks__item__create', args: {} },
-    ]),
+    msg('a1', 'assistant', []),
   ]
-  srv.detail.proposals = [taskProposal('pr1', 'Read ch. 1'), taskProposal('pr2', 'Read ch. 2')]
+  srv.detail.calls = [taskProposal('pr1', 'Read ch. 1'), taskProposal('pr2', 'Read ch. 2')]
   srv.reply = () => sse([])
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   const card = await screen.findByLabelText('Add a task · 2 items')
@@ -849,21 +840,18 @@ test('in a group, one change can be edited and another left out before approving
 test('a change that ran without a card and failed says so under the answer', async () => {
   srv.detail.messages = [
     msg('u1', 'user', [{ type: 'text', text: 'Rename my reading' }]),
-    msg('a1', 'assistant', [
-      { type: 'tool_call', id: 'c1', name: 'tasks__item__update', args: {} },
-    ]),
-    msg('t1', 'tool', [
-      {
-        type: 'tool_result',
-        call_id: 'c1',
-        name: 'tasks__item__update',
-        is_error: true,
-        error_code: 'common.not_found',
-        changed: false,
-        write: true,
-      },
-    ]),
+    msg('a1', 'assistant', []),
+    msg('t1', 'tool', []),
     msg('a2', 'assistant', [{ type: 'text', text: 'I could not find it.' }]),
+  ]
+  srv.detail.calls = [
+    toolCall({
+      capability: 'tasks.item.update',
+      effect: 'write',
+      status: 'failed',
+      error_code: 'common.not_found',
+      write: true,
+    }),
   ]
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   const receipts = await screen.findByRole('region', { name: 'Changes' })
@@ -873,14 +861,10 @@ test('a change that ran without a card and failed says so under the answer', asy
 test('a declined change says so under the answer, without a link', async () => {
   srv.detail.messages = [
     msg('u1', 'user', [{ type: 'text', text: 'Add my reading' }]),
-    msg('a1', 'assistant', [
-      { type: 'tool_call', id: 'pr1', name: 'tasks__item__create', args: {} },
-    ]),
+    msg('a1', 'assistant', []),
     msg('a2', 'assistant', [{ type: 'text', text: 'OK, I left it out.' }]),
   ]
-  srv.detail.proposals = [
-    { ...taskProposal('pr1', 'Read ch. 1'), status: 'rejected', decided_at: NOW },
-  ]
+  srv.detail.calls = [{ ...taskProposal('pr1', 'Read ch. 1'), status: 'rejected', decided_at: NOW }]
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   const receipts = await screen.findByRole('region', { name: 'Changes' })
   expect(receipts).toHaveTextContent(
@@ -892,11 +876,9 @@ test('a declined change says so under the answer, without a link', async () => {
 test('a commit lists what differs from what is there, and sends each choice', async () => {
   srv.detail.messages = [
     msg('u1', 'user', [{ type: 'text', text: 'Apply it' }]),
-    msg('a1', 'assistant', [
-      { type: 'tool_call', id: 'call1', name: 'imports__session__commit', args: {} },
-    ]),
+    msg('a1', 'assistant', []),
   ]
-  srv.detail.proposals = [
+  srv.detail.calls = [
     proposal({
       capability: 'imports.session.commit',
       preview: {
@@ -956,20 +938,17 @@ test('a question is answered by picking an option, then shows with its answer', 
       },
       input_schema: null,
       preview: null,
-      status: status as AgentProposalOut['status'],
+      status: status as AgentCallOut['status'],
       result,
     })
   srv.detail.messages = [
     msg('u1', 'user', [{ type: 'text', text: 'Plan my study' }]),
-    msg('a1', 'assistant', [
-      { type: 'text', text: 'A few ways work.' },
-      { type: 'tool_call', id: 'call1', name: 'ask_user', args: {} },
-    ]),
+    msg('a1', 'assistant', [{ type: 'text', text: 'A few ways work.' }]),
   ]
-  srv.detail.proposals = [asked('pending')]
+  srv.detail.calls = [asked('pending')]
   srv.reply = () => {
-    srv.detail.proposals = [asked('executed', { answer: 'Mon and Tue' })]
-    return sse([['proposal', asked('executed', { answer: 'Mon and Tue' })]])
+    srv.detail.calls = [asked('executed', { answer: 'Mon and Tue' })]
+    return sse([['call', asked('executed', { answer: 'Mon and Tue' })]])
   }
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   const card = await screen.findByRole('group', { name: 'Which evenings?' })
@@ -1625,9 +1604,9 @@ test('an edit replaces the skills and keeps attachments, and forgets later propo
         { type: 'text', text: 'Lab 3' },
         { type: 'image_ref', attachment_id: 'f1', name: 'a.png' },
       ]),
-      msg('a1', 'assistant', [{ type: 'tool_call', id: 'call1', name: 'x', args: {} }]),
+      msg('a1', 'assistant', []),
     ],
-    proposals: [proposal()],
+    calls: [proposal()],
     attachments: [],
     generating: false,
   }
@@ -1639,7 +1618,7 @@ test('an edit replaces the skills and keeps attachments, and forgets later propo
     { type: 'text', text: '/Plan grades Lab 4' },
     { type: 'image_ref', attachment_id: 'f1', name: 'a.png' },
   ])
-  expect(edited.proposals).toEqual([])
+  expect(edited.calls).toEqual([])
 })
 
 test('a suggestion about a course sends the course as a reference', async () => {
@@ -2198,16 +2177,12 @@ test('the sentence the model said and its steps show in order, not folded into g
         type: 'text',
         text: 'Looking up **Lab 3** in lab_scores.csv.\n\nThen I will check the due date.',
       },
-      { type: 'tool_call', id: 'c1', name: 'grading__assessment__find', args: {} },
-      { type: 'tool_call', id: 'c2', name: 'grading__assessment__find', args: {} },
       { type: 'timing', thinking_ms: 2400 },
     ]),
-    msg('t1', 'tool', [
-      { type: 'tool_result', call_id: 'c1', name: 'x', is_error: false },
-      { type: 'tool_result', call_id: 'c2', name: 'x', is_error: false },
-    ]),
+    msg('t1', 'tool', []),
     msg('a2', 'assistant', [{ type: 'text', text: 'Lab 3 is due Friday.' }]),
   ]
+  srv.detail.calls = [toolCall(), toolCall({ call_id: 'c2', position: 1 })]
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   expect(await screen.findByText('Lab 3 is due Friday.')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: /Thought for/ }))
@@ -2219,16 +2194,13 @@ test('the sentence the model said and its steps show in order, not folded into g
 test('the thinking block says how long, and leaves out how Sem found its tools', async () => {
   srv.detail.messages = [
     msg('u1', 'user', [{ type: 'text', text: 'When is Lab 3 due?' }]),
-    msg('a1', 'assistant', [
-      { type: 'tool_call', id: 'c1', name: 'search_tools', args: { queries: ['find'] } },
-      { type: 'tool_call', id: 'c2', name: 'grading__assessment__find', args: {} },
-      { type: 'timing', thinking_ms: 2400 },
-    ]),
-    msg('t1', 'tool', [
-      { type: 'tool_result', call_id: 'c1', name: 'x', is_error: false },
-      { type: 'tool_result', call_id: 'c2', name: 'x', is_error: false },
-    ]),
+    msg('a1', 'assistant', [{ type: 'timing', thinking_ms: 2400 }]),
+    msg('t1', 'tool', []),
     msg('a2', 'assistant', [{ type: 'text', text: 'Lab 3 is due Friday.' }]),
+  ]
+  srv.detail.calls = [
+    toolCall({ capability: 'search_tools', args: { queries: ['find'] } }),
+    toolCall({ call_id: 'c2', position: 1 }),
   ]
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   await userEvent.click(await screen.findByRole('button', { name: 'Thought for 2s' }))
@@ -2241,10 +2213,9 @@ test('a round whose only call waits on a card keeps the whole sentence the model
     msg('u1', 'user', [{ type: 'text', text: 'I got 18/20 on Lab 3' }]),
     msg('a1', 'assistant', [
       { type: 'text', text: 'Recording your **Lab_3** score.\n\nPlease confirm below.' },
-      { type: 'tool_call', id: 'call1', name: 'grading__assessment__update', args: {} },
     ]),
   ]
-  srv.detail.proposals = [proposal()]
+  srv.detail.calls = [proposal()]
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   await screen.findByLabelText('Update an assessment')
   await userEvent.click(screen.getByRole('button', { name: /Thought/ }))
@@ -2304,7 +2275,7 @@ test('earlier items are reused while the last answer streams', () => {
       msg('u2', 'user', [{ type: 'text', text: 'More' }]),
       msg('a2', 'assistant', [{ type: 'text', text: 'Su' }]),
     ],
-    proposals: [],
+    calls: [],
     attachments: [],
     generating: true,
   }
@@ -2322,13 +2293,9 @@ test('earlier items are reused while the last answer streams', () => {
 test('approving everything keeps a row left out of a group card', async () => {
   srv.detail.messages = [
     msg('u1', 'user', [{ type: 'text', text: 'Add my readings' }]),
-    msg('a1', 'assistant', [
-      { type: 'tool_call', id: 'pr1', name: 'tasks__item__create', args: {} },
-      { type: 'tool_call', id: 'pr2', name: 'tasks__item__create', args: {} },
-      { type: 'tool_call', id: 'pr3', name: 'tasks__list__create', args: {} },
-    ]),
+    msg('a1', 'assistant', []),
   ]
-  srv.detail.proposals = [
+  srv.detail.calls = [
     taskProposal('pr1', 'Read ch. 1'),
     taskProposal('pr2', 'Read ch. 2'),
     proposal({
@@ -2357,4 +2324,21 @@ test('approving everything keeps a row left out of a group card', async () => {
       },
     }),
   )
+})
+
+test('opening a routine run that is unread marks it read', async () => {
+  const seen: string[] = []
+  server.use(
+    http.post(`${API}/agent/sessions/:id`, ({ params }) => {
+      seen.push(String(params.id))
+      return HttpResponse.json({ seen: true })
+    }),
+  )
+  srv.detail.session = session({
+    routine: { routine_id: 'r1', scheduled_for: NOW, day: '2026-01-15', unread: true },
+  })
+  srv.detail.messages = [msg('a1', 'assistant', [{ type: 'text', text: 'Three classes today.' }])]
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  expect(await screen.findByText('Three classes today.')).toBeInTheDocument()
+  await waitFor(() => expect(seen).toEqual(['s1:seen']))
 })

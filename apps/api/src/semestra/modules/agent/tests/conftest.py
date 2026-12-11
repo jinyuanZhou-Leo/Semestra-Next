@@ -360,6 +360,32 @@ def events_named(events: list[tuple[str, Any]], name: str) -> list[Any]:
     return [data for n, data in events if n == name]
 
 
+def call_rows(events: list[tuple[str, Any]]) -> list[dict[str, Any]]:
+    """Each call the stream told of, as its last `call` event left it, in order."""
+    out: dict[str, dict[str, Any]] = {}
+    for data in events_named(events, "call"):
+        out[data["id"]] = data
+    return list(out.values())
+
+
+def started(events: list[tuple[str, Any]]) -> list[dict[str, Any]]:
+    """The calls announced with their response (`called`), in order."""
+    return [d for d in events_named(events, "call") if d["status"] == "called"]
+
+
+def finished(events: list[tuple[str, Any]]) -> list[dict[str, Any]]:
+    """The calls that got their outcome in the stream: ran (executed or failed) or rejected."""
+    return [
+        d for d in events_named(events, "call") if d["status"] in ("executed", "failed", "rejected")
+    ]
+
+
+def cards(source: list[tuple[str, Any]] | dict[str, Any]) -> list[dict[str, Any]]:
+    """The cards of a stream (as each last stood) or of a conversation's detail."""
+    rows = source["calls"] if isinstance(source, dict) else call_rows(source)
+    return [c for c in rows if c["card"]]
+
+
 @pytest.fixture
 def model() -> FakeModel:
     return FakeModel()

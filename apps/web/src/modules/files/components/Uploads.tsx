@@ -8,6 +8,7 @@ import { CircleAlert, CircleCheck, X } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { postWithProgress } from '@/app/api'
+import { markUpToDate, ownRequest } from '@/app/own-requests'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { errorMessage } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
@@ -29,7 +30,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle }
 import { Progress } from '@/ui/progress'
 import { Spinner } from '@/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { invalidateFiles, useFilesUsage } from '../queries'
+import { filesOfCourse, invalidateFiles, putUploaded, useFilesUsage } from '../queries'
 import { planUpload, sha256Hex } from '../upload'
 
 type Sent = { courseId: string; file: DuplicateFile }
@@ -102,10 +103,19 @@ export function useUploads(): Uploads {
       const form = new FormData()
       form.append('files', file)
       if (folderId) form.append('folder_id', folderId)
+      const { id } = ownRequest()
       await postWithProgress<UploadResult>(`/courses/${courseId}/files`, form, {
+        requestId: id,
         onProgress: (loaded) => patch(row.key, { loaded }),
       })
-        .then(() => patch(row.key, { status: 'done', loaded: row.size }))
+        .then((result) => {
+          // The file shows in the list as soon as it is in; the rest (storage used, searches)
+          // is fetched once when the batch ends, so its own event fetches nothing (M00 §4.7):
+          // twenty files are one fetch of each, not twenty.
+          putUploaded(queryClient, courseId, result.items)
+          markUpToDate(queryClient, id, filesOfCourse(courseId))
+          patch(row.key, { status: 'done', loaded: row.size })
+        })
         .catch((error: unknown) =>
           patch(row.key, { status: 'failed', loaded: row.size, error: errorMessage(error) }),
         )

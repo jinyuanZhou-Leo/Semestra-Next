@@ -20,10 +20,10 @@ from pydantic_ai.messages import (
     ToolReturnPart,
 )
 
-from semestra.core.context import SyncCtx
+from semestra.core.context import AnyCtx, SyncCtx
 from semestra.core.db import new_id
-from semestra.modules.agent import history, service
-from semestra.modules.agent.models import AgentMessage, AgentSession
+from semestra.modules.agent import calls, history, service
+from semestra.modules.agent.models import AgentCall, AgentMessage, AgentSession
 from semestra.modules.agent.runtime import agent_ctx
 
 if TYPE_CHECKING:
@@ -70,12 +70,12 @@ def save_state(session: AgentSession, turn: Turn) -> None:
 
 
 class Store:
-    """Writes the run's messages as they complete. Tool results are told apart by the part object,
-    not by position: Pydantic AI merges every run of consecutive requests in the history (a tool
-    row followed by a note, say), so indexes into the stored history do not hold, while the merge
-    keeps the part objects. Not by call id either: ids are the provider's and can repeat across
-    answers; everywhere else a result answers the nearest earlier call with its id
-    (`history.open_calls`)."""
+    """Writes the run's messages as they complete, and each response's tool calls as rows
+    (`calls`). Tool results are told apart by the part object, not by position: Pydantic AI
+    merges every run of consecutive requests in the history (a tool row followed by a note, say),
+    so indexes into the stored history do not hold, while the merge keeps the part objects. A
+    result goes to the call row of its id in this run (`Turn.call_rows`): ids are the provider's
+    and repeat across answers, never within one."""
 
     def __init__(self, turn: Turn, messages: Sequence[ModelMessage]) -> None:
         self.turn = turn
@@ -94,8 +94,9 @@ class Store:
 
     async def answer(
         self, response: ModelResponse, answer: Answer, *, paused: str | None = None
-    ) -> None:
-        """An assistant row with the id announced in `message_start`."""
+    ) -> list[Event]:
+        """An assistant row with the id announced in `message_start`, and a row for each of its
+        tool calls; returns their events."""
         blocks = history.response_blocks(response, answer.timing(response))
         if paused:
             blocks.append({"type": "paused", "reason": paused})
@@ -108,7 +109,7 @@ class Store:
             isinstance(p, TextPart | ToolCallPart | ThinkingPart) for p in response.parts
         )
 
-        def write(ctx: SyncCtx) -> None:
+        def write(ctx: SyncCtx) -> list[Event]:
             session = service.get_session_row(ctx, self.turn.session_id)
             service.add_message(
                 ctx,
@@ -121,11 +122,17 @@ class Store:
                 output_tokens=response.usage.output_tokens or None,
                 model_parts=history.dump(response) if replayed else None,
             )
+            ctx.db.flush()  # the calls refer to the row
+            rows = calls.create(ctx, session.id, answer.message_id, response)
+            ctx.db.flush()
+            self.turn.call_rows.update((r.call_id, r.id) for r in rows)
             save_state(session, self.turn)
+            return [call_event(r, ctx) for r in rows]
 
         async with agent_ctx(self.turn.state, self.turn.user_id, scope=None) as ctx:
-            await ctx.run(write)
+            out = await ctx.run(write)
             await ctx.commit()
+        return out
 
     async def partial(self, answer: Answer) -> None:
         """What was streamed before a stop or an error: the text goes back to the model, the
@@ -194,8 +201,9 @@ class Store:
                 late.append((*row, parts))
         return late
 
-    async def sync(self, messages: Sequence[ModelMessage]) -> None:
-        """New tool results become tool rows."""
+    async def sync(self, messages: Sequence[ModelMessage]) -> list[Event]:
+        """New tool results become tool rows; a call row without its result yet (one that
+        finished as the turn was stopped or failed) gets it. Returns those calls' events."""
         new = [
             (m, parts)
             for m in messages
@@ -203,18 +211,37 @@ class Store:
         ]
         late = self._late_instructions(messages)
         if not new and not late:
-            return
+            return []
         async with agent_ctx(self.turn.state, self.turn.user_id, scope=None) as ctx:
-            await ctx.run(self._write_rows, new, late)
+            out = await ctx.run(self._write_rows, new, late)
             await ctx.commit()
+        return out
+
+    async def result(self, part: ToolReturnPart) -> list[Event]:
+        """A call's result as it arrives, so the chat shows each step done as soon as it is;
+        the tool row with what the model gets follows with the next request (`sync`)."""
+        async with agent_ctx(self.turn.state, self.turn.user_id, scope=None) as ctx:
+            out = await ctx.run(self._finish, [part])
+            await ctx.commit()
+        return out
+
+    def _finish(self, ctx: SyncCtx, parts: Sequence[ToolReturnPart]) -> list[Event]:
+        out: list[Event] = []
+        for part in parts:
+            row_id = self.turn.call_rows.get(part.tool_call_id)
+            row = ctx.db.get(AgentCall, row_id) if row_id else None
+            if row is not None and calls.finish(ctx, row, part):
+                out.append(call_event(row, ctx))
+        return out
 
     def _write_rows(
         self,
         ctx: SyncCtx,
         new: list[tuple[ModelRequest, list[ToolReturnPart]]],
         late: list[tuple[str, ModelRequest, list[InstructionDeltaPart]]],
-    ) -> None:
+    ) -> list[Event]:
         session = service.get_session_row(ctx, self.turn.session_id)
+        out = self._finish(ctx, [p for _, parts in new for p in parts])
         for row_id, stored, parts in late:
             self.stated.update(id(p) for p in parts)
             stored.parts = [*stored.parts, *parts]
@@ -227,13 +254,12 @@ class Store:
             self.stated.update(id(p) for p in stated)
             kept = [*parts, *reveals(m, parts), *stated]
             request = replace(m, parts=kept) if len(kept) != len(m.parts) else m
-            blocks = history.request_blocks(request)
             history.strip_full(request)
             row = service.add_message(
                 ctx,
                 session,
                 "tool",
-                blocks,
+                [],
                 message_id=new_id(),  # known before the flush, for `rows`
                 model_parts=history.dump(request),
             )
@@ -242,6 +268,7 @@ class Store:
             saved = replace(request, parts=list(request.parts))
             self.rows.update((id(p), (row.id, saved)) for p in parts)
         save_state(session, self.turn)
+        return out
 
 
 def reveals(
@@ -258,26 +285,9 @@ def reveals(
     ]
 
 
-def result_event(message_id: str, part: ToolReturnPart) -> list[Event]:
-    block = history.result_block(part)
-    out = [
-        event(
-            "tool_result",
-            message_id=message_id,
-            call_id=block["call_id"],
-            name=block["capability"],
-            ok=not block["is_error"],
-            error_code=block["error_code"],
-            changed=block["changed"],
-            write=block["write"],
-            **({"memory": block["memory"]} if "memory" in block else {}),
-            **({"display": block["display"]} if "display" in block else {}),
-        )
-    ]
-    meta = part.metadata
-    if isinstance(meta, dict):
-        out += [event("citation", **c) for c in meta.get("citations", [])]
-    return out
+def call_event(row: AgentCall, ctx: AnyCtx) -> Event:
+    """A call's row as it now is: the chat replaces its copy with it."""
+    return event("call", **calls.out(row, ctx).model_dump(mode="json"))
 
 
 def interrupted_block(item: Event) -> dict[str, Any] | None:

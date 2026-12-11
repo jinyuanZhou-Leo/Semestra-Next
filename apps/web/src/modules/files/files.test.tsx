@@ -19,6 +19,10 @@ import { pageTarget } from './page-target'
 import { PreviewHereContext } from './preview-here'
 import { Toaster } from '@/ui/sonner'
 import { planUpload } from './upload'
+import { COALESCE_MS, connectRealtime } from '@/app/realtime'
+import { FakeEventSource } from '@/test-event-source'
+import files from './manifest'
+import lms from '@/modules/lms/manifest'
 
 // pdf.js does not run in jsdom; the viewer's page is enough to check where it opens.
 vi.mock('react-pdf', () => ({
@@ -302,6 +306,57 @@ test('files dropped anywhere on the page are uploaded to the course', async () =
   expect(screen.getByText('notes.txt')).toBeInTheDocument()
   expect(screen.queryByText('Drop files to upload to All files')).not.toBeInTheDocument()
   expect(await screen.findByText('Uploads finished')).toBeInTheDocument()
+})
+
+test('uploading many files fetches the list once, and each file shows as soon as it is in', async () => {
+  const fetches = { list: 0, usage: 0 }
+  let sent = 0
+  server.use(
+    http.get(`${API}/courses/c1/files`, () => {
+      fetches.list += 1
+      return HttpResponse.json({ folders: [], items, next_cursor: null })
+    }),
+    http.get(`${API}/files-usage`, () => {
+      fetches.usage += 1
+      return HttpResponse.json({
+        used_bytes: 0,
+        files_bytes: 0,
+        quota_bytes: 52_428_800,
+        max_upload_bytes: 26_214_400,
+        vector_files: 0,
+      })
+    }),
+    // Each upload's event comes before its answer, naming the request (`origin`), as the API's;
+    // the previous file's event is dealt with while the next one is on its way.
+    http.post(`${API}/courses/c1/files`, async ({ request }) => {
+      await delay(COALESCE_MS * 2)
+      sent += 1
+      const added = item({ id: `new${sent}`, display_name: `notes ${sent}.txt` })
+      items = [...items, added]
+      FakeEventSource.last().emit({
+        type: 'files.item.created',
+        data: { item_ids: [added.id], course_id: 'c1', sourced: false },
+        origin: request.headers.get('X-Request-ID') ?? undefined,
+      })
+      return HttpResponse.json({ items: [added] }, { headers: CORS })
+    }),
+  )
+  const { queryClient } = mount()
+  const stop = connectRealtime(queryClient, { modules: [files, lms] }, '/stream')
+  expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
+  await waitFor(() => expect(fetches).toEqual({ list: 1, usage: 1 }))
+  const picked = [1, 2, 3].map((n) => new File(['hello'], `notes ${n}.txt`))
+  fireEvent.drop(window, { dataTransfer: { types: ['Files'], files: picked } })
+
+  expect(await screen.findByRole('button', { name: 'notes 1.txt' })).toBeInTheDocument()
+  expect(fetches.list).toBe(1) // from the upload's answer
+  expect(await screen.findByText('Uploads finished')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'notes 3.txt' })).toBeInTheDocument()
+  // Once more when the batch is done, for what the answers did not have (the storage used).
+  await waitFor(() => expect(fetches).toEqual({ list: 2, usage: 2 }))
+  await act(() => new Promise((resolve) => setTimeout(resolve, COALESCE_MS * 2)))
+  expect(fetches).toEqual({ list: 2, usage: 2 })
+  stop()
 })
 
 test('files dropped on a folder go into it, once', async () => {

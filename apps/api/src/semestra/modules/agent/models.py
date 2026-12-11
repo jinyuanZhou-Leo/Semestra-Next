@@ -43,8 +43,9 @@ class AgentSession(Base, OwnedMixin):
 
 class AgentMessage(Base, OwnedMixin):
     """One message of the transcript. `content` is what the UI shows, a list of blocks: text,
-    reasoning, image_ref, file_ref, skill, tool_call, tool_result, citation, note, timing, paused,
-    interrupted (an unfinished answer: stopped or ended by an error).
+    reasoning, image_ref, file_ref, skill, reference, note, timing, paused, interrupted (an
+    unfinished answer: stopped or ended by an error), routine, previous_run, trigger. Tool calls
+    are rows of their own (`AgentCall`).
     `model_parts` is what the model sees: the Pydantic AI message of an assistant or tool row
     (`history.dump`); user rows are rendered from their blocks (`history.user_request`)."""
 
@@ -64,29 +65,62 @@ class AgentMessage(Base, OwnedMixin):
     created_at: Mapped[datetime] = mapped_column()
 
 
-class AgentProposal(Base, OwnedMixin):
-    """A write tool call waiting for the user's decision (M12 §3.5)."""
+class AgentCall(Base, OwnedMixin):
+    """One tool call of an answer (M12 §3.5): the single record of what the model asked for,
+    whether it waits for the user's decision (a card), and what it did. The model's own copy of
+    the call and its result stays in `AgentMessage.model_parts` (what is replayed to it); the
+    chat, the regenerate and edit rules and the stream read this row. Its status changes only
+    through `calls.move`, along `calls.NEXT`."""
 
-    __tablename__ = "agent_proposals"
-    __table_args__ = (Index("ix_agent_proposals_session", "session_id"),)
+    __tablename__ = "agent_calls"
+    __table_args__ = (
+        Index("ix_agent_calls_session", "session_id"),
+        CheckConstraint(
+            "status IN ('called', 'pending', 'executing', 'executed', 'failed', 'rejected')",
+            name="ck_agent_calls_status",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
     session_id: Mapped[str] = mapped_column(
         String, ForeignKey("agent_sessions.id", ondelete="CASCADE")
     )
+    # The assistant row whose response made the call, and the call's place in it.
     message_id: Mapped[str] = mapped_column(
         String, ForeignKey("agent_messages.id", ondelete="CASCADE"), index=True
     )
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    # The provider's id: unique only within one response (`history.open_calls`).
     call_id: Mapped[str] = mapped_column(String)
+    # The capability's name (`tools.capability_name`), or one of the loop's own tools.
     capability: Mapped[str] = mapped_column(String)
+    # As called; for a card, with the arguments filled in from the conversation, and once
+    # decided, what ran (the user may edit them).
     args: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # A card: the call waited (or waits) for the user's decision.
+    card: Mapped[bool] = mapped_column(default=False)
     preview: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
-    # `ProposalStatus`: pending → executing → executed | failed; or rejected / expired.
-    status: Mapped[str] = mapped_column(String, default="pending")
-    result: Mapped[Any] = mapped_column(JSON, default=None, nullable=True)
+    # `calls.CallStatus`; `calls.shown_status` adds what time and a lost turn make of it.
+    status: Mapped[str] = mapped_column(String, default="called")
     error_code: Mapped[str | None] = mapped_column(String, default=None)
+    # A change to the user's data, whether or not it went through; and whether it changed it.
+    write: Mapped[bool] = mapped_column(default=False)
+    changed: Mapped[bool] = mapped_column(default=False)
+    # A card's outcome as the model gets it when the run resumes (`calls.outcome`).
+    result: Mapped[Any] = mapped_column(JSON, default=None, nullable=True)
     # The chat's names and counts for the step once it ran (`display.describe`).
     display: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None, nullable=True)
+    # What a memory call saved, updated or forgot (the chat offers to undo it).
+    memory: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None, nullable=True)
+    # The files the result quoted (M07 citations: `[[cite:<id>]]` in the answer).
+    citations: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # The uncut result when the model got it cut (`read_tool_result` reads on in it).
+    full: Mapped[str | None] = mapped_column(String, default=None)
+    # The user note that told the model a card's outcome, when the conversation had moved on
+    # before the decision: what ran belongs to the answer of that note (regenerate, edit).
+    note_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("agent_messages.id", ondelete="SET NULL"), default=None, index=True
+    )
     decided_at: Mapped[datetime | None] = mapped_column(default=None)
     executed_at: Mapped[datetime | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column()

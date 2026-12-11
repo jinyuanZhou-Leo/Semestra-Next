@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from semestra.core.context import SyncCtx
 from semestra.modules.agent import attachment_context
 from semestra.modules.agent.models import AgentMessage
-from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, events_named, say
+from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, cards, events_named, say
 from semestra.modules.files.tests.conftest import make_pdf
 
 
@@ -25,7 +25,7 @@ async def test_editing_drops_what_came_after_and_answers_again(agent: Agent, mod
     model.then(
         call("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 50})
     )
-    [proposal] = events_named(await agent.send(session["id"], "50 on lab 3"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "50 on lab 3"))
     first = (await agent.detail(session["id"]))["messages"][0]
 
     model.then(say("Hello again."))
@@ -40,8 +40,8 @@ async def test_editing_drops_what_came_after_and_answers_again(agent: Agent, mod
     assert [m["role"] for m in detail["messages"]] == ["user", "assistant"]
     assert detail["messages"][0]["id"] == first["id"]
     assert detail["messages"][0]["content"] == [{"type": "text", "text": "hello there"}]
-    assert proposal["id"] not in {p["id"] for p in detail["proposals"]}
-    assert detail["proposals"] == []
+    assert proposal["id"] not in {p["id"] for p in cards(detail)}
+    assert cards(detail) == []
 
 
 async def test_only_the_users_own_messages_can_be_edited(agent: Agent, model: FakeModel):
@@ -105,7 +105,7 @@ async def test_writes_already_done_in_dropped_turns_are_told_to_the_model(
     session = await agent.session()
     args = {"assessment_id": lab["id"], "score_percentage": 50}
     model.then(call("grading.assessment.update", args))
-    [proposal] = events_named(await agent.send(session["id"], "50 on lab 3"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "50 on lab 3"))
     model.then(say("Saved."))
     await agent.decide(session["id"], proposal["id"])
     first = (await agent.detail(session["id"]))["messages"][0]
