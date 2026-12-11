@@ -1,5 +1,6 @@
 import asyncio
-from datetime import timedelta
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -352,27 +353,63 @@ async def test_stopping_while_a_job_ends_stops_its_worker(
     await asyncio.wait_for(stopping, 5)
 
 
-class FakeSleep:
-    """Stands in for an idle worker's sleep: a sleep shorter than `IDLE_SECONDS` moves the frozen
-    clock on by its length and returns (a worker reads the clock just before it sleeps, so
-    workers sleeping until the same moment move it there once); the safety net's sleep only ends
-    when woken."""
+@dataclass
+class _Sleeper:
+    wake: asyncio.Event
+    until: datetime | None  # None: the safety net's sleep, which only ends when woken
+    done: asyncio.Event = field(default_factory=asyncio.Event)
 
-    def __init__(self, clock: Clock) -> None:
+
+class FakeSleep:
+    """Stands in for idle workers' sleep with time that moves only when nothing else can: when
+    every worker of `runner` sleeps and none has been woken, the frozen clock moves to the
+    earliest end of a sleep shorter than `IDLE_SECONDS`, which ends (with every other sleep
+    until then). A woken worker returns at once without moving it. So the clock never moves
+    while a job runs, whichever worker happens to look at the queue meanwhile; moving it on
+    each short sleep did, by a running job's lease when a worker slept until it ends."""
+
+    def __init__(self, clock: Clock, runner: JobRunner) -> None:
         self.clock = clock
+        self.runner = runner
         self.slept: list[float] = []
-        self.sleeping = 0
+        self.asleep: list[_Sleeper] = []
+
+    @property
+    def sleeping(self) -> int:
+        """Workers asleep until they are woken (nothing is due)."""
+        return sum(1 for s in self.asleep if s.until is None and not s.wake.is_set())
 
     async def __call__(self, wake: asyncio.Event, seconds: float) -> None:
         self.slept.append(seconds)
-        if seconds < jobs.IDLE_SECONDS:
-            self.clock.advance(seconds=seconds)
+        if wake.is_set():
             return
-        self.sleeping += 1
+        until = self.clock.now + timedelta(seconds=seconds) if seconds < jobs.IDLE_SECONDS else None
+        sleeper = _Sleeper(wake, until)
+        self.asleep.append(sleeper)
+        self._move_on()
+        woken = asyncio.ensure_future(wake.wait())
+        ended = asyncio.ensure_future(sleeper.done.wait())
         try:
-            await wake.wait()
+            await asyncio.wait({woken, ended}, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            self.sleeping -= 1
+            woken.cancel()
+            ended.cancel()
+            self.asleep.remove(sleeper)
+
+    def _move_on(self) -> None:
+        workers = len(self.runner._wakes)  # pyright: ignore[reportPrivateUsage]
+        still = [s for s in self.asleep if not s.wake.is_set() and not s.done.is_set()]
+        if len(still) < workers:
+            return
+        ends = [s.until for s in still if s.until is not None]
+        if not ends:
+            return
+        moment = min(ends)
+        if moment > self.clock.now:
+            self.clock.advance(seconds=(moment - self.clock.now).total_seconds())
+        for sleeper in still:
+            if sleeper.until is not None and sleeper.until <= moment:
+                sleeper.done.set()
 
 
 async def until(check: Any) -> None:
@@ -386,12 +423,12 @@ async def until(check: Any) -> None:
 async def test_idle_workers_sleep_until_the_next_job_is_due(
     app: FastAPI, make_user: MakeUser, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ):
-    sleep = FakeSleep(clock)
+    runner = JobRunner(app.state, concurrency=3)
+    sleep = FakeSleep(clock, runner)
     monkeypatch.setattr(jobs, "_sleep", sleep)
     user = await make_user()
     began = clock.now
     job_id = await start(app, user.id, "test.flaky", name="sleeps")  # retried 10 s later
-    runner = JobRunner(app.state, concurrency=3)
     runner.start()
     try:
 
@@ -413,13 +450,13 @@ async def test_idle_workers_sleep_until_the_next_job_is_due(
 async def test_idle_workers_wake_when_a_lease_ends(
     app: FastAPI, make_user: MakeUser, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ):
-    sleep = FakeSleep(clock)
+    runner = JobRunner(app.state)
+    sleep = FakeSleep(clock, runner)
     monkeypatch.setattr(jobs, "_sleep", sleep)
     user = await make_user()
     job_id = await start(app, user.id, "test.ok")
     assert await JobRunner(app.state)._claim() is not None  # pyright: ignore[reportPrivateUsage]
     clock.advance(seconds=20)  # the worker that took it died; its lease ends in 40 s
-    runner = JobRunner(app.state)
     runner.start()
     try:
 
