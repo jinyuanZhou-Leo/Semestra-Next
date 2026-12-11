@@ -85,8 +85,6 @@ const LAYOUTS: RealtimeContribution = {
     'layouts.nav.updated': ['layoutsNavGet'],
     'layouts.template.updated': ['layoutsTemplateGet', 'layoutsBoardGet'],
   },
-  // Only `useCardSettings` saves card settings, and it writes the board cache itself.
-  realtimeSkipOwn: ['layouts.card.settings_updated'],
 }
 
 export const HOST_REALTIME: readonly RealtimeContribution[] = [

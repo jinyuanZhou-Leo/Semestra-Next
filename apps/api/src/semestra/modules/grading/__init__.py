@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 
 from semestra.core.capability import registry
+from semestra.core.events import events
 from semestra.modules.academics.service import register_course_usage
 from semestra.modules.grading import (  # noqa: F401  (registers on import)
     capabilities,
@@ -17,6 +18,10 @@ from semestra.modules.settings import register_settings
 
 register_settings(namespace="grading", schema=settings.GradingSettings, levels=("program",))
 register_course_usage("grading", ("assessments",), course_data.course_usage)
+
+_ASSESSMENT = tuple(f"grading.assessment.{v}" for v in ("created", "updated", "deleted"))
+events.declare(*_ASSESSMENT, "grading.course_result.updated", "grading.scale.updated")
+events.declare(*_ASSESSMENT, "grading.assessment.deleting", in_transaction=True)
 
 
 def register(app: FastAPI) -> None:

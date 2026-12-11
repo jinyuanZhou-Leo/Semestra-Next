@@ -1,19 +1,18 @@
 import type { Course, FolderOut, ItemOut } from '@semestra/api-client'
 import { useQueries } from '@tanstack/react-query'
-import { ChevronRight, CircleAlert, Folder, Search, X } from 'lucide-react'
+import { ChevronRight, CircleAlert, Folder } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { COLLAPSE } from '@/lib/collapse'
-import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
 import { cn } from '@/lib/utils'
+import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
 import { Alert, AlertAction, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/collapsible'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { ScrollArea } from '@/ui/scroll-area'
 import { Skeleton } from '@/ui/skeleton'
 import { compareNames } from '../folders'
@@ -333,30 +332,12 @@ export function FilePicker({
   return (
     <div className={cn('flex min-h-0 flex-col gap-2', className)}>
       {problem}
-      <InputGroup className="shrink-0">
-        <InputGroupInput
-          type="search"
-          aria-label={m.files_picker_search()}
-          placeholder={m.files_picker_search()}
-          value={search}
-          onChange={(event) => changeSearch(event.target.value)}
-          onKeyDown={clearOnEscape(search, () => changeSearch(''))}
-        />
-        <InputGroupAddon>
-          <Search aria-hidden />
-        </InputGroupAddon>
-        <InputGroupAddon align="inline-end">
-          {search ? (
-            <InputGroupButton
-              size="icon-xs"
-              aria-label={m.common_search_clear()}
-              onClick={(event) => clearSearch(event, () => changeSearch(''))}
-            >
-              <X aria-hidden />
-            </InputGroupButton>
-          ) : null}
-        </InputGroupAddon>
-      </InputGroup>
+      <SearchInput
+        className="shrink-0"
+        label={m.files_picker_search()}
+        value={search}
+        onValueChange={changeSearch}
+      />
       {/* The padding sits outside the scrolling area, so rows scrolled under the frame are cut
           along the rows' own radius, not the frame's. */}
       <div className="flex min-h-0 flex-1 flex-col rounded-2xl border p-1">

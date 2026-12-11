@@ -2,12 +2,15 @@
 
 from fastapi import FastAPI
 
+from semestra.core.events import events
 from semestra.modules.auth import capabilities, cleanup, models, oauth  # noqa: F401  (registers on import)
 from semestra.modules.auth.google import HttpGoogleVerifier
 from semestra.modules.auth.identity import authenticate
 from semestra.modules.auth.mailer import build_mailer
 from semestra.modules.auth.routes import account_router, router
 from semestra.modules.auth.service import AuthRuntime
+
+events.declare("auth.session.created", capabilities.ACCOUNT_UPDATED)
 
 
 def register(app: FastAPI) -> None:

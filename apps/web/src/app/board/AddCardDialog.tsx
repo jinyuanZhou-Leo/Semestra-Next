@@ -1,11 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { WheelGesturesPlugin } from 'embla-carousel-wheel-gestures'
-import { Plus, Search, SearchX, X } from 'lucide-react'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
-import { clearOnEscape, clearSearch } from '@/lib/search-input'
+import { Plus, SearchX } from 'lucide-react'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
+import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import {
@@ -284,30 +283,7 @@ export function AddCardDialog({
         </DialogHeader>
         <div className="flex min-h-0 flex-1 gap-6">
           <div className="flex w-60 shrink-0 flex-col gap-3">
-            <InputGroup>
-              <InputGroupInput
-                type="search"
-                aria-label={m.board_add_card_search()}
-                placeholder={m.board_add_card_search()}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={clearOnEscape(query, () => setQuery(''))}
-              />
-              <InputGroupAddon>
-                <Search aria-hidden />
-              </InputGroupAddon>
-              <InputGroupAddon align="inline-end">
-                {query ? (
-                  <InputGroupButton
-                    size="icon-xs"
-                    aria-label={m.common_search_clear()}
-                    onClick={(event) => clearSearch(event, () => setQuery(''))}
-                  >
-                    <X aria-hidden />
-                  </InputGroupButton>
-                ) : null}
-              </InputGroupAddon>
-            </InputGroup>
+            <SearchInput label={m.board_add_card_search()} value={query} onValueChange={setQuery} />
             {/* Keyed by the search: a new one starts at the top, and the bar measures the new list. */}
             <ScrollArea key={needle} className="-mx-2 min-h-0 flex-1">
               <div className="space-y-4 px-2 pb-2">

@@ -11,6 +11,7 @@ from datetime import timedelta
 from fastapi import FastAPI
 
 from semestra.core.context import SyncCtx
+from semestra.core.events import events
 from semestra.core.jobs import periodic
 from semestra.modules.academics.service import register_course_source
 from semestra.modules.lms import (  # noqa: F401  (registers on import)
@@ -54,6 +55,21 @@ register_settings(namespace="lms.materials", schema=MaterialSettings, levels=("p
 @periodic("lms.cleanup", every=timedelta(hours=6))
 def _cleanup(ctx: SyncCtx) -> None:
     forget_old_changes(ctx)
+
+
+events.declare(
+    "lms.announcement.updated",
+    "lms.assignments.updated",
+    *(f"lms.connection.{v}" for v in ("created", "updated", "deleted", "status_changed")),
+    "lms.course.imports_recorded",
+    "lms.course.link_updated",
+    "lms.course.linked",
+    "lms.course.synced",
+    "lms.course.unlinked",
+    "lms.program.bound",
+    "lms.sync.updated",
+)
+events.declare("lms.course.unlinking", in_transaction=True)
 
 
 def register(app: FastAPI) -> None:

@@ -6,7 +6,7 @@ import { m } from '@/paraglide/messages'
 import { ChoiceControl, SettingRow, SettingsGroup } from '@/app/settings'
 
 type TimeFormat = 'auto' | '12h' | '24h'
-type WeekStart = '0' | '1' | '7'
+type WeekStart = '1' | '7'
 
 /** Language names are shown in their own language so they stay findable. */
 const LANGUAGES: readonly { value: AppLocale | 'browser'; label: () => string }[] = [
@@ -22,7 +22,6 @@ const TIME_FORMATS: readonly { value: TimeFormat; label: () => string }[] = [
 ]
 
 const WEEK_STARTS: readonly { value: WeekStart; label: () => string }[] = [
-  { value: '0', label: m.settings_week_start_auto },
   { value: '1', label: m.settings_week_start_monday },
   { value: '7', label: m.settings_week_start_sunday },
 ]
@@ -38,7 +37,7 @@ export default function LanguageSettings() {
 function LanguageForm({
   prefs,
 }: {
-  prefs: { locale: AppLocale | null; time_format: TimeFormat; week_start: 0 | 1 | 7 }
+  prefs: { locale: AppLocale | null; time_format: TimeFormat; week_start: 1 | 7 }
 }) {
   const id = useId()
   const update = useUpdatePreferences()
@@ -78,7 +77,7 @@ function LanguageForm({
           labelId={`${id}-week`}
           options={WEEK_STARTS.map((o) => ({ value: o.value, label: o.label() }))}
           value={String(prefs.week_start) as WeekStart}
-          onChange={(next) => update({ week_start: Number(next) as 0 | 1 | 7 })}
+          onChange={(next) => update({ week_start: Number(next) as 1 | 7 })}
         />
       </SettingRow>
     </SettingsGroup>

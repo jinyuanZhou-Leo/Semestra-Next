@@ -1,7 +1,7 @@
 import type { Assessment, AssessmentCategory, CourseResult } from '@semestra/api-client'
 import { gradingCourseResultUpdateMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Calculator, Flag, MoreHorizontal, Search, X } from 'lucide-react'
+import { Calculator, Flag, MoreHorizontal, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { toastError } from '@/lib/errors'
@@ -18,8 +18,8 @@ import {
   DropdownMenuTrigger,
 } from '@/ui/dropdown-menu'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
+import { SearchInput } from '@/components/SearchInput'
 import { SelectionToolbar } from '@/components/SelectionToolbar'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { type AssessmentFilter, FILTERS, filterLabel } from '../filter'
@@ -131,17 +131,12 @@ export function GradebookToolbar({
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <InputGroup className={PAGE_SEARCH}>
-          <InputGroupInput
-            aria-label={m.grading_search_assessments()}
-            placeholder={m.grading_search_assessments()}
-            value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-          />
-          <InputGroupAddon>
-            <Search aria-hidden />
-          </InputGroupAddon>
-        </InputGroup>
+        <SearchInput
+          className={PAGE_SEARCH}
+          label={m.grading_search_assessments()}
+          value={search}
+          onValueChange={onSearchChange}
+        />
       </SelectionToolbar>
       {finished ? null : canPlan ? (
         plan

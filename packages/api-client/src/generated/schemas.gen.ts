@@ -18963,12 +18963,11 @@ export const PreferencesSchema = {
         week_start: {
             type: 'integer',
             enum: [
-                0,
                 1,
                 7
             ],
             title: 'Week Start',
-            description: 'First day of the week; 0 follows the language'
+            description: 'First day of the week, which also numbers a term\'s weeks; until changed, Monday for accounts that signed up in Chinese, else Sunday'
         },
         reduce_motion: {
             type: 'string',
@@ -19128,7 +19127,6 @@ export const PreferencesUpdateInputBodySchema = {
                 {
                     type: 'integer',
                     enum: [
-                        0,
                         1,
                         7
                     ]
