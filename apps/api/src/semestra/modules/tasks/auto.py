@@ -3,10 +3,10 @@
 assessment gets a score (or is dropped; once, at that moment: a to-do the user reopens afterwards
 stays open until the score changes again), and goes when the assessment is deleted (the foreign
 key) or loses its due date. A task made for an assessment that is already past due stays open
-(overdue): whether it was handed in is the user's to say. An assessment imported from the same source as an existing
-to-do (a platform assignment first imported as a to-do, then added to the gradebook, or bound to
-an assessment made by hand that has its own to-do already) takes that to-do over instead of
-keeping a second one. This module is the only writer of that link."""
+(overdue): whether it was handed in is the user's to say. An assessment imported from the same
+source as an existing to-do (a platform assignment first imported as a to-do, then added to the
+gradebook, or bound to an assessment made by hand that has its own to-do already) takes that to-do
+over instead of keeping a second one. This module is the only writer of that link."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
