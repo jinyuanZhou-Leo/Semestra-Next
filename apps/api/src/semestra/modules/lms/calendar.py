@@ -72,7 +72,7 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, this_round: SyncRound) 
         truncated=lambda got: got[1],
     )
     found = [e for e in (read[0] if read is not None else []) if e.external_course_id == ext]
-    html = cleaned(b, found, ext, lambda e: e.html)
+    html = await cleaned(b, found, ext, lambda e: e.html)
     return await ctx.run(_apply, link, this_round, found, html)
 
 

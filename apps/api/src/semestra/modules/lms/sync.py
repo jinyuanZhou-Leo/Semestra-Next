@@ -23,6 +23,7 @@ waits on. Only synced courses of a running, upcoming or recent term are synced, 
 accounts used in the last weeks; a returning user's courses sync when the app opens.
 """
 
+import asyncio
 import contextlib
 from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
@@ -33,6 +34,7 @@ from typing import Any, Protocol
 import structlog
 from pydantic import BaseModel
 from sqlalchemy import ColumnElement, func, or_, select, update
+from sqlalchemy.orm import Mapped
 from starlette.datastructures import State
 
 from semestra.core.context import Ctx, SyncCtx, run_as_system
@@ -226,22 +228,35 @@ class Listed(Protocol):
     def external_id(self) -> str: ...
     @property
     def title(self) -> str: ...
+    @property
+    def web_url(self) -> str | None: ...
 
 
-def cleaned[T: Listed](
+class Kept(Protocol):
+    """A stored row of a list a stage mirrors (`mirror`)."""
+
+    title: Mapped[str]
+
+
+async def cleaned[T: Listed](
     b: Bound, items: Sequence[T], course: str, html: Callable[[T], str | None]
 ) -> dict[str, str | Exception | None]:
     """The HTML of the listed items, cleaned (`Bound.clean`) before the stage takes the write
     lock: cleaning is the slowest part of writing one, and nothing else waits on it out here.
     One that fails to clean fails only its item: its writer raises what it got
     (`cleaned_html`)."""
-    out: dict[str, str | Exception | None] = {}
-    for item in items:
-        try:
-            out[item.external_id] = b.clean(html(item), getattr(item, "web_url", None), course)
-        except Exception as exc:
-            out[item.external_id] = exc
-    return out
+
+    def run() -> dict[str, str | Exception | None]:
+        out: dict[str, str | Exception | None] = {}
+        for item in items:
+            try:
+                out[item.external_id] = b.clean(html(item), item.web_url, course)
+            except Exception as exc:
+                out[item.external_id] = exc
+        return out
+
+    # In a worker thread: neither the write lock nor the event loop waits on it.
+    return await asyncio.to_thread(run)
 
 
 def cleaned_html(html: dict[str, str | Exception | None], external_id: str) -> str | None:
@@ -252,7 +267,7 @@ def cleaned_html(html: dict[str, str | Exception | None], external_id: str) -> s
     return value
 
 
-def mirror[T: Listed, R](
+def mirror[T: Listed, R: Kept](
     ctx: SyncCtx,
     link: LmsCourseLink,
     result: StageResult,
@@ -281,7 +296,7 @@ def mirror[T: Listed, R](
     for external_id in gone(seen):
         if (row := rows.get(external_id)) is None or external_id in seen:
             continue
-        with one_item(ctx, link, result, kind, external_id, getattr(row, "title", None)) as item:
+        with one_item(ctx, link, result, kind, external_id, row.title) as item:
             drop(row)
             ctx.db.flush()
         changed |= item.ok

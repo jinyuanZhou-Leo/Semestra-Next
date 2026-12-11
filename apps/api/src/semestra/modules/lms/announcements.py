@@ -134,7 +134,7 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) 
     }
     gone = await _gone(ctx, link, b, sync_round, unlisted)
     own = [a for a in found if a.external_course_id in ("", ext)]
-    html = cleaned(b, own, ext, lambda a: a.html)
+    html = await cleaned(b, own, ext, lambda a: a.html)
     return await ctx.run(_apply, link, b, sync_round, own, html, gone, got is not None)
 
 

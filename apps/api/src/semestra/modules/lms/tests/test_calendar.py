@@ -1,6 +1,7 @@
 """Calendar events kept by the course sync (M09 §4.8): stored, following the platform, read by
 the calendar without asking it; which courses' calendars were never read, or never could be."""
 
+import asyncio
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -309,14 +310,22 @@ async def test_announcements_and_events_are_cleaned_before_the_write_lock(
     api: Api, app: FastAPI, fake: FakeProvider, monkeypatch: pytest.MonkeyPatch
 ):
     """Cleaning their HTML is the slowest part of writing one: done while the stage holds the
-    write lock, every other write waits on it."""
+    write lock, every other write waits on it; done on the event loop, every request does."""
     program_id, _, _ = await _two_courses(api)
     fake.events = [event("e1", "101", "Review session", html="<p>Room <b>5</b></p>")]
     path = make_url(app.state.settings.database_url).database
     locked: list[bool] = []
+    on_loop: list[bool] = []
     clean = html.clean
 
     def watched(raw: str | None, **kw: Any) -> str | None:
+        if not raw or not ("Room" in raw or "Hi <script>" in raw):
+            return clean(raw, **kw)  # other reads of the round (the course's front page)
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
         probe = sqlite3.connect(path, timeout=0)
         try:
             probe.execute("BEGIN IMMEDIATE")
@@ -333,3 +342,4 @@ async def test_announcements_and_events_are_cleaned_before_the_write_lock(
     # Each course's "Welcome" and the event, all cleaned, none under the lock.
     assert len(locked) >= 3
     assert not any(locked)
+    assert not any(on_loop)
