@@ -56,7 +56,7 @@ function listed(
   for (const [, list] of lists) {
     const found = list?.items.find((a) => a.external_id === assignmentId)
     if (found) {
-      const { submission, state, due_state, ...assignment } = found
+      const { submission, state, due_state, import_action, ...assignment } = found
       return {
         provider: '',
         assignment,
@@ -69,6 +69,7 @@ function listed(
           : null,
         assessment: null,
         task: null,
+        import_action,
       }
     }
   }

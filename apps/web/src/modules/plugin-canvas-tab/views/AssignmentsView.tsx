@@ -1,4 +1,4 @@
-import type { AssignmentOut, Quiz } from '@semestra/api-client'
+import type { AssignmentOut, QuizOut } from '@semestra/api-client'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   type CellContext,
@@ -71,12 +71,12 @@ import { viewQueries } from '../queries'
  */
 /** An assignment as a row shows it: a practice quiz has none behind it, so no state (M09 表 3b 第 0 行). */
 type Shown = Omit<AssignmentOut, 'state'> & { state: AssignmentOut['state'] | null }
-type Row = { id: string; assignment: Shown; quiz: Quiz | null; practice: boolean }
+type Row = { id: string; assignment: Shown; quiz: QuizOut | null; practice: boolean }
 
 const PRACTICE_GROUP = 'quiz:practice'
 
 /** Assignments with their quizzes, then the practice quizzes as assignment-shaped rows. */
-function rowsOf(assignments: readonly AssignmentOut[], quizzes: readonly Quiz[]): Row[] {
+function rowsOf(assignments: readonly AssignmentOut[], quizzes: readonly QuizOut[]): Row[] {
   const quizOf = new Map(quizzes.flatMap((q) => (q.assignment_id ? [[q.assignment_id, q]] : [])))
   const rows: Row[] = assignments.map((a) => ({
     id: a.external_id,
@@ -106,6 +106,7 @@ function rowsOf(assignments: readonly AssignmentOut[], quizzes: readonly Quiz[])
         lock_explanation: q.lock_explanation,
         allowed_attempts: q.allowed_attempts,
         imported_as: null,
+        import_action: q.import_action,
         online: true,
         state: null,
         due_state: 'none',
@@ -144,11 +145,8 @@ function useTableState() {
   return state
 }
 
-/** An assignment is imported once: an assessment (with its to-do) or a to-do (M09 §4). */
-const imported = (a: Shown) => a.imported_as != null
-
-/** What can be ticked for import: not a practice quiz, not imported already. */
-const selectable = ({ assignment: a, practice }: Row) => !practice && !imported(a)
+/** What can be ticked for import: what the server says can still be imported (M09 §4). */
+const selectable = ({ assignment: a }: Row) => a.import_action === 'import'
 
 // Base UI's checkbox is a span, which the generated `disabled:` styles never match.
 const DISABLED_BOX = 'data-disabled:cursor-not-allowed data-disabled:opacity-50'
@@ -236,7 +234,7 @@ function MenuCell({ row }: CellProps) {
   const { toGradebook } = useTableState()
   const a = row.original.assignment
   const url = a.web_url && /^https?:\/\//i.test(a.web_url) ? a.web_url : null
-  const movable = a.imported_as?.kind === 'task'
+  const movable = a.import_action === 'add_to_gradebook'
   if (!url && !movable) return null
   return (
     // The menu's clicks don't open the row.

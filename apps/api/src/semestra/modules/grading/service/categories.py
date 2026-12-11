@@ -16,7 +16,7 @@ from semestra.modules.grading.schemas import (
     CategoryUpdateInput,
 )
 from semestra.modules.grading.service.common import reject_nulls
-from semestra.modules.grading.service.courses import course_and_program, ensure_course_setup
+from semestra.modules.grading.service.courses import course_and_program
 from semestra.modules.grading.service.scales import get_scale_row
 
 
@@ -70,8 +70,7 @@ def _slug(name: str) -> str:
 
 
 def create_category(ctx: SyncCtx, inp: CategoryCreateInput) -> AssessmentCategory:
-    course, program = course_and_program(ctx, inp.course_id)
-    ensure_course_setup(ctx, course.id, program.id)
+    course, _ = course_and_program(ctx, inp.course_id)
     rows = category_rows(ctx, course.id)
     taken = {r.key for r in rows}
     if inp.key is not None:
@@ -130,8 +129,7 @@ def delete_category(ctx: SyncCtx, category_id: str) -> None:
 def reorder_categories(
     ctx: SyncCtx, course_id: str, category_ids: Sequence[str]
 ) -> list[AssessmentCategory]:
-    course, program = course_and_program(ctx, course_id)
-    ensure_course_setup(ctx, course.id, program.id)
+    course, _ = course_and_program(ctx, course_id)
     rows = category_rows(ctx, course.id)
     by_id = {r.id: r for r in rows}
     if any(i not in by_id for i in category_ids):

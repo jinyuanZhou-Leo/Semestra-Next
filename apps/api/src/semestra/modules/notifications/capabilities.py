@@ -41,6 +41,8 @@ again on every visit to keep it current). Not for agents.""",
 )
 async def device_register(ctx: Ctx, inp: DeviceIn) -> DeviceRegistered:
     if await ctx.run(service.register_device, inp):
+        # Saved first: planning reads for a while and must not hold the write lock meanwhile.
+        await ctx.commit()
         await reminders.plan(ctx)
     return DeviceRegistered()
 

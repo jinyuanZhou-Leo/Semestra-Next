@@ -108,11 +108,11 @@ def create_course(
         AcademicsCourseTerm(course_id=course.id, term_id=t, user_id=ctx.user_id) for t in ordered
     )
     ctx.db.flush()
-    events.publish(
-        ctx,
-        "academics.course.created",
-        {"course_id": course.id, "program_id": program.id, "term_ids": ordered},
-    )
+    data = {"course_id": course.id, "program_id": program.id, "term_ids": ordered}
+    # In the transaction, like a Program's: what the course cannot do without (its grading row
+    # and categories) is written with it.
+    events.publish_in_transaction(ctx, "academics.course.created", data)
+    events.publish(ctx, "academics.course.created", data)
     return course
 
 

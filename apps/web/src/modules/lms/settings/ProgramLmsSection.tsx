@@ -58,7 +58,7 @@ export function useOpenConnections() {
 /** Binds a Program to a connection, or clears it; what it changes is refetched. */
 export function useProgramBinding(programId: string) {
   const queryClient = useQueryClient()
-  // The binding's own event skips this tab (`realtimeSkipOwn`): refetched here.
+  // Refetched here at once; the binding's own event then finds nothing left to fetch.
   const done = {
     onSuccess: () => invalidateTargets(queryClient, programStateTargets(programId)),
     onError: toastError,

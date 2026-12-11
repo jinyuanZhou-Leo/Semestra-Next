@@ -421,7 +421,7 @@ async def test_sorting_search_and_paging(api: Api):
 async def test_complete_reopen_and_events(api: Api, app: FastAPI, user: UserHandle):
     s = await api.setup()
     task = await api.task(s["program"], due_date="2026-02-01")
-    tab = {"X-Semestra-Client": "tab-1"}
+    tab = {"X-Request-ID": "req-1"}
     with collect_events(app, user.id) as messages:
         done = await api.call("POST", f"/tasks/{task['id']}:complete", json={}, headers=tab)
         again = await api.call("POST", f"/tasks/{task['id']}:complete", json={})
@@ -438,12 +438,8 @@ async def test_complete_reopen_and_events(api: Api, app: FastAPI, user: UserHand
         "tasks.item.updated",
         "calendar.changed",
     ]
-    # Both are echoes of the tab's tasks request: only the tasks module may skip them, so the
-    # calendar (schedule) refetches anyway.
-    assert [(m.get("origin"), m.get("origin_module")) for m in messages][:2] == [
-        ("tab-1", "tasks"),
-        ("tab-1", "tasks"),
-    ]
+    # Both name the tab's request, which tells its own change from anyone else's.
+    assert [m.get("origin") for m in messages][:2] == ["req-1", "req-1"]
 
 
 async def test_completing_a_repeating_task_creates_the_next_one(api: Api, clock: Clock):
@@ -976,13 +972,12 @@ async def test_assessment_changes_follow_through(app: FastAPI, api: Api, user: U
 
     # Deleting the assessment deletes its task, finished or not, and says so.
     with collect_events(app, user.id) as messages:
-        await api.call("DELETE", f"/assessments/{a['id']}", headers={"X-Semestra-Client": "tab-1"})
+        await api.call("DELETE", f"/assessments/{a['id']}", headers={"X-Request-ID": "req-1"})
     await api.call("GET", f"/tasks/{task['id']}", 404)
     [deleted] = [m for m in messages if m["type"] == "tasks.item.deleted"]
     assert deleted["data"]["task_ids"] == [task["id"]]
-    # The gradebook's tab did not refresh its to-dos: the event is a grading echo, which the
-    # tasks module does not skip.
-    assert deleted["origin_module"] == "grading"
+    # The gradebook's request caused it: its tab skips only what it fetched again after it.
+    assert deleted["origin"] == "req-1"
 
     # Losing the due date removes the task as well.
     third = await assessment(api, aps, "Project", due_date="2026-03-05")
