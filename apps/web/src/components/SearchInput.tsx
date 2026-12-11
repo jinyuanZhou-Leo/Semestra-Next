@@ -12,6 +12,7 @@ export function SearchInput({
   onValueChange,
   label,
   className,
+  inputClassName,
   maxLength,
   onFocus,
 }: {
@@ -21,6 +22,7 @@ export function SearchInput({
   label: string
   /** For the surrounding group, e.g. `PAGE_SEARCH`. */
   className?: string
+  inputClassName?: string
   maxLength?: number
   onFocus?: () => void
 }) {
@@ -29,6 +31,7 @@ export function SearchInput({
     <InputGroup className={className}>
       <InputGroupInput
         type="search"
+        className={inputClassName}
         maxLength={maxLength}
         onFocus={onFocus}
         aria-label={label}
