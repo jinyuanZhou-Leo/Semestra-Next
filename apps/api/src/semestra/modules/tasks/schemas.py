@@ -106,7 +106,6 @@ class Repeat(BaseModel):
 class Task(BaseModel):
     id: str
     program_id: str
-    term_id: str | None
     course_id: str | None
     list_id: str | None = Field(description="Null for the Program's inbox")
     title: str
@@ -132,7 +131,6 @@ class Task(BaseModel):
 
 TaskField = Literal[
     "program_id",
-    "term_id",
     "course_id",
     "list_id",
     "title",
@@ -167,10 +165,12 @@ class TaskFields(BaseModel):
     )
     flagged: bool = Field(default=False, description="Flag the task")
     repeat: Repeat | None = Field(default=None, description="Repeat the task; needs a due date")
-    term_id: Id | None = Field(
-        default=None, description="Term; inferred from the course and due date when omitted"
+    course_id: Id | None = Field(
+        default=None,
+        description="Course the task is for; its term is the course's (by due date when the "
+        "course runs in several). A task without a course belongs to the term its due date "
+        "falls in",
     )
-    course_id: Id | None = Field(default=None, description="Course the task is for")
     list_id: Id | None = Field(default=None, description="List; omit for the inbox")
     source_kind: SourceKind = Field(
         default="manual",
@@ -217,7 +217,6 @@ class TaskUpdateInput(BaseModel):
     repeat: Repeat | None = Field(
         default=None, description="Repeat; needs a due date. Null stops repeating"
     )
-    term_id: Id | None = Field(default=None, description="Term; null clears it")
     course_id: Id | None = Field(default=None, description="Course; null clears it")
     list_id: Id | None = Field(default=None, description="List; null moves to the inbox")
 

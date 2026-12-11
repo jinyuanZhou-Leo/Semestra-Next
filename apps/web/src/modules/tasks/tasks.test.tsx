@@ -33,7 +33,6 @@ const stamp = '2026-01-01T00:00:00Z'
 function task(overrides: Partial<Task> & { id: string }): Task {
   return {
     program_id: 'p1',
-    term_id: null,
     course_id: null,
     list_id: null,
     title: overrides.id,

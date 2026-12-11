@@ -79,9 +79,7 @@ class TasksItem(Base, OwnedMixin, TimestampMixin):
     program_id: Mapped[str] = mapped_column(
         String, ForeignKey("academics_programs.id", ondelete="CASCADE"), index=True
     )
-    term_id: Mapped[str | None] = mapped_column(
-        String, ForeignKey("academics_terms.id", ondelete="SET NULL"), default=None, index=True
-    )
+    # No term: a task's term is derived from its course and due date (`rules.TermPlan`).
     course_id: Mapped[str | None] = mapped_column(
         String, ForeignKey("academics_courses.id", ondelete="SET NULL"), default=None
     )
