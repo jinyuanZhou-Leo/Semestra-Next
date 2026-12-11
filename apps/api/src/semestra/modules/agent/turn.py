@@ -102,6 +102,9 @@ class Turn:
         default_factory=lambda: {}
     )  # args changed on the card
     full: dict[str, tuple[str, str]] = field(default_factory=lambda: {})  # uncut results
+    # The `agent_calls` row of each call id in this run: the open calls of the history, then
+    # each new response's (a later response's call with the same id replaces it).
+    call_rows: dict[str, str] = field(default_factory=lambda: {})
     sem: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(PARALLEL_READS))
     rows: Rows = field(default_factory=Rows)
     # Characters of tool results shown to the model since its last request

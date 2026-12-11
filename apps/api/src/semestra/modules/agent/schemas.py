@@ -4,7 +4,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 Effect = Literal["read", "write", "destructive"]
-ProposalStatus = Literal["pending", "executing", "rejected", "executed", "failed", "expired"]
+# What a call's row shows (`calls.shown_status`): its stored status (`calls.CallStatus`), or
+# `expired` for a card left pending longer than `calls.TTL`.
+ShownStatus = Literal["called", "pending", "executing", "executed", "failed", "rejected", "expired"]
 
 
 class AgentScope(BaseModel):
@@ -50,8 +52,8 @@ class AgentMessageOut(BaseModel):
     id: str
     role: Literal["user", "assistant", "tool"]
     content: list[dict[str, Any]] = Field(
-        description="Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, "
-        "proposal_ref, citation, note, routine, previous_run, trigger."
+        description="Blocks: text, reasoning, image_ref, file_ref, skill, reference, note, "
+        "timing, paused, interrupted, routine, previous_run, trigger. Tool calls are `calls`."
     )
     model: str | None
     input_tokens: int | None
@@ -59,25 +61,38 @@ class AgentMessageOut(BaseModel):
     created_at: datetime
 
 
-class AgentProposalOut(BaseModel):
+class AgentCallOut(BaseModel):
+    """One tool call of an answer (`agent_calls`): the step the chat shows and, for a card,
+    what the user decides on."""
+
     id: str
     session_id: str
-    message_id: str
+    message_id: str = Field(description="The assistant message whose answer made the call.")
+    position: int = Field(description="Its place among that message's calls.")
     call_id: str
     capability: str
     effect: Effect
     args: dict[str, Any]
+    card: bool = Field(description="It waited, or waits, for the user's decision.")
     input_schema: dict[str, Any] | None = Field(
         description="JSON schema of `args`, for the edit form; only while the card is pending."
     )
     preview: dict[str, Any] | None
-    status: ProposalStatus
-    result: Any
-    display: dict[str, Any] | None = Field(
-        default=None,
-        description="Names and counts for the step's line once it ran (as in `tool_result`).",
+    status: ShownStatus = Field(
+        description="`called`: asked for, not done yet (running while the turn runs). A call "
+        "still called or executing when no turn runs shows as failed with agent.interrupted."
     )
     error_code: str | None
+    write: bool = Field(description="A change to the user's data, whether or not it went through.")
+    changed: bool = Field(description="It changed the user's data.")
+    result: Any = Field(description="A decided card's outcome (an answer to a question).")
+    display: dict[str, Any] | None = Field(
+        default=None, description="Names and counts for the step's line once it ran."
+    )
+    memory: dict[str, Any] | None = Field(
+        default=None, description="What a memory call saved, updated or forgot."
+    )
+    citations: list[dict[str, Any]] = Field(description="The files the result quoted.")
     created_at: datetime
     decided_at: datetime | None
     executed_at: datetime | None
@@ -122,7 +137,7 @@ class CompactionOut(BaseModel):
 class AgentSessionDetail(BaseModel):
     session: AgentSessionOut
     messages: list[AgentMessageOut]
-    proposals: list[AgentProposalOut]
+    calls: list[AgentCallOut] = Field(description="Every tool call, in order.")
     attachments: list[AgentAttachmentOut]
     generating: bool = Field(description="An answer is being generated right now.")
     regenerable: str | None = Field(
@@ -224,6 +239,10 @@ class AgentSkillInfo(BaseModel):
 
 class AgentSkillList(BaseModel):
     items: list[AgentSkillInfo]
+
+
+class AgentSeenResult(BaseModel):
+    seen: bool = Field(description="A routine run's conversation was unread until now.")
 
 
 class AgentStopResult(BaseModel):

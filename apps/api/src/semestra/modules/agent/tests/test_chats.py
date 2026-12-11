@@ -5,7 +5,14 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, events_named, say
+from semestra.modules.agent.tests.conftest import (
+    Agent,
+    FakeModel,
+    call,
+    events_named,
+    finished,
+    say,
+)
 
 SEARCH = "agent__session__search"
 READ = "agent__session__read"
@@ -74,7 +81,7 @@ async def test_search_and_read_stay_in_the_program_and_skip_temporary_chats(
 
     model.then(call("agent.session.read", {"id": temp["id"]}), say("ok"))
     events = await agent.send(now["id"], "那段临时对话呢")
-    [refused] = events_named(events, "tool_result")
+    [refused] = finished(events)
     assert refused["error_code"] == "common.not_found"
 
 
@@ -88,7 +95,7 @@ async def test_chat_search_turned_off(agent: Agent, model: FakeModel):
     # The conversation keeps its tools (the prompt cache), but they refuse...
     model.then(call("agent.session.search", {}), say("It is off."))
     events = await agent.send(session["id"], "what did we talk about before?")
-    [refused] = events_named(events, "tool_result")
+    [refused] = finished(events)
     assert refused["error_code"] == "agent.chat_search_off"
     # ...and a new conversation does not have them.
     later = await agent.session()

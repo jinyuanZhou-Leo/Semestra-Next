@@ -1,4 +1,4 @@
-import type { AgentProposalOut, MemoryOut } from '@semestra/api-client'
+import type { AgentCallOut, MemoryOut } from '@semestra/api-client'
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { fetchWithReauth, toApiError } from '@/app/api'
 import { apiUrl } from '@/lib/api-extras'
@@ -80,29 +80,8 @@ export type AgentEvent =
       event: 'message_end'
       data: { message_id: string; stopped?: boolean; input_tokens?: number; output_tokens?: number }
     }
-  | {
-      event: 'tool_call'
-      data: { message_id: string; call_id: string; name: string; args: Record<string, unknown> }
-    }
-  | {
-      event: 'tool_result'
-      data: {
-        message_id: string
-        call_id: string
-        name: string
-        ok: boolean
-        error_code: string | null
-        changed?: boolean
-        /** A change to the user's data, whether or not it went through. */
-        write?: boolean
-        /** What a memory call saved, updated or forgot: the chat offers to undo it. */
-        memory?: RememberedMemory
-        /** Names and counts for the step's line (`agent/display.py`). */
-        display?: StepDisplay
-      }
-    }
-  | { event: 'citation'; data: Citation }
-  | { event: 'proposal'; data: AgentProposalOut }
+  /** A tool call was made or changed (ran, became a card, was decided): its whole record. */
+  | { event: 'call'; data: AgentCallOut }
   | { event: 'title'; data: { title: string } }
   /** Older turns being made smaller (M12 §3.4); `done` up to that row, `skipped` when not. */
   | {

@@ -65,19 +65,22 @@ def check(db: Path, since: str | None = None) -> Report:
 
 def _check_session(con: sqlite3.Connection, sid: str, report: Report) -> None:
     rows = con.execute(
-        "SELECT role, content, model_parts, input_tokens, output_tokens, created_at"
+        "SELECT id, role, content, model_parts, input_tokens, output_tokens, created_at"
         " FROM agent_messages WHERE session_id = ? ORDER BY created_at, rowid",
         (sid,),
     ).fetchall()
-    executed = {
-        p["call_id"]: p["capability"]
-        for p in con.execute(
-            "SELECT call_id, capability FROM agent_proposals"
-            " WHERE session_id = ? AND status = 'executed'",
-            (sid,),
-        )
-    }
-    results: dict[str, dict[str, Any]] = {}
+    made: defaultdict[str, int] = defaultdict(int)
+    executed: dict[str, str] = {}
+    for c in con.execute(
+        "SELECT message_id, call_id, capability, card, status FROM agent_calls"
+        " WHERE session_id = ?",
+        (sid,),
+    ):
+        made[c["message_id"]] += 1
+        if c["card"] and c["status"] == "executed":
+            executed[c["call_id"]] = c["capability"]
+    # What the model was told for each call id (the latest: ids repeat across answers).
+    told: dict[str, dict[str, Any]] = {}
     turn: Turn | None = None
     for row in rows:
         blocks = json.loads(row["content"] or "[]")
@@ -87,31 +90,38 @@ def _check_session(con: sqlite3.Connection, sid: str, report: Report) -> None:
         if turn is not None:
             turn.input_tokens += row["input_tokens"] or 0
             turn.output_tokens += row["output_tokens"] or 0
-        calls = [b["id"] for b in blocks if b.get("type") == "tool_call"]
-        if calls and turn is not None:
-            turn.calls += len(calls)
+            turn.calls += made[row["id"]]
         for b in blocks:
-            if b.get("type") == "tool_result":
-                results[b["call_id"]] = b
             if b.get("type") == "paused":
                 report.findings.append(
                     Finding("paused", sid, f"{b.get('reason')} at {row['created_at']}")
                 )
         if parts := json.loads(row["model_parts"] or "null"):  # JSON null when unset
             _check_parts(parts, sid, row["created_at"], report)
+            for message in parts:
+                for p in message.get("parts", []):
+                    if p.get("part_kind") in ("tool-return", "retry-prompt"):
+                        told[p.get("tool_call_id")] = p
 
-    for call_id, r in results.items():
-        content = str(r.get("content") or "")
-        if any(s in content for s in REFUSED):
+    for call_id, p in told.items():
+        content = p.get("content")
+        text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
+        if any(s in text for s in REFUSED):
             report.findings.append(
-                Finding("tool_refused", sid, f"{r.get('name')}: {content[:120]}")
+                Finding("tool_refused", sid, f"{p.get('tool_name')}: {text[:120]}")
             )
-        if call_id in executed and r.get("is_error"):
+        metadata = p.get("metadata")
+        ok = (
+            p.get("part_kind") == "tool-return"
+            and p.get("outcome", "success") == "success"
+            and (metadata.get("ok", True) if isinstance(metadata, dict) else True)
+        )
+        if call_id in executed and not ok:
             report.findings.append(
                 Finding(
                     "executed_but_model_saw_error",
                     sid,
-                    f"{executed[call_id]} ran, the model was told: {content[:120]}",
+                    f"{executed[call_id]} ran, the model was told: {text[:120]}",
                 )
             )
 

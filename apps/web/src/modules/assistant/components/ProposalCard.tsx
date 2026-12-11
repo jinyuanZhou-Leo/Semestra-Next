@@ -1,4 +1,4 @@
-import type { AgentProposalOut, EventTrigger, Schedule } from '@semestra/api-client'
+import type { AgentCallOut, EventTrigger, Schedule } from '@semestra/api-client'
 import { ArrowRight, Clock2 } from 'lucide-react'
 import { Fragment, useId, useState } from 'react'
 import { useAllModules } from '@/app/registry'
@@ -82,7 +82,7 @@ function kindOf(schema: Schema): Editable['kind'] | null {
 
 /** The arguments a person can change: plain values, not ids, in the order the card lists them
  * (the order of the call's arguments). */
-export function editableFields(proposal: AgentProposalOut): Editable[] {
+export function editableFields(proposal: AgentCallOut): Editable[] {
   const root = (proposal.input_schema ?? {}) as Schema
   const properties = root.properties ?? {}
   const out: Editable[] = []
@@ -104,7 +104,7 @@ export function EditForm({
   onCancel,
   disabled,
 }: {
-  proposal: AgentProposalOut
+  proposal: AgentCallOut
   /** The values to start from, when not the call's own (an edit made before). */
   initial?: Record<string, unknown>
   /** What submitting does; approving the change by default. */
@@ -425,11 +425,11 @@ export function ChangeList({
 }
 
 /** What a proposal changes, from the capability's preview. */
-export function proposalChanges(proposal: AgentProposalOut): Change[] {
+export function proposalChanges(proposal: AgentCallOut): Change[] {
   return ((proposal.preview ?? {}) as Preview).changes ?? []
 }
 
-export function ProposalChanges({ proposal }: { proposal: AgentProposalOut }) {
+export function ProposalChanges({ proposal }: { proposal: AgentCallOut }) {
   return (
     <ChangeList
       changes={proposalChanges(proposal)}
@@ -440,7 +440,7 @@ export function ProposalChanges({ proposal }: { proposal: AgentProposalOut }) {
 }
 
 /** Where the change can be seen, from the capability's preview. */
-export function proposalLink(proposal: AgentProposalOut): string | null {
+export function proposalLink(proposal: AgentCallOut): string | null {
   return ((proposal.preview ?? {}) as Preview).link?.to ?? null
 }
 

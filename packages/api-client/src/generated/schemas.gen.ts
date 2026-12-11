@@ -82,6 +82,209 @@ export const AgentAttachmentOutSchema = {
     title: 'AgentAttachmentOut'
 } as const;
 
+export const AgentCallOutSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        session_id: {
+            type: 'string',
+            title: 'Session Id'
+        },
+        message_id: {
+            type: 'string',
+            title: 'Message Id',
+            description: 'The assistant message whose answer made the call.'
+        },
+        position: {
+            type: 'integer',
+            title: 'Position',
+            description: 'Its place among that message\'s calls.'
+        },
+        call_id: {
+            type: 'string',
+            title: 'Call Id'
+        },
+        capability: {
+            type: 'string',
+            title: 'Capability'
+        },
+        effect: {
+            type: 'string',
+            enum: [
+                'read',
+                'write',
+                'destructive'
+            ],
+            title: 'Effect'
+        },
+        args: {
+            additionalProperties: true,
+            type: 'object',
+            title: 'Args'
+        },
+        card: {
+            type: 'boolean',
+            title: 'Card',
+            description: 'It waited, or waits, for the user\'s decision.'
+        },
+        input_schema: {
+            anyOf: [
+                {
+                    additionalProperties: true,
+                    type: 'object'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Input Schema',
+            description: 'JSON schema of `args`, for the edit form; only while the card is pending.'
+        },
+        preview: {
+            anyOf: [
+                {
+                    additionalProperties: true,
+                    type: 'object'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Preview'
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'called',
+                'pending',
+                'executing',
+                'executed',
+                'failed',
+                'rejected',
+                'expired'
+            ],
+            title: 'Status',
+            description: '`called`: asked for, not done yet (running while the turn runs). A call still called or executing when no turn runs shows as failed with agent.interrupted.'
+        },
+        error_code: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Error Code'
+        },
+        write: {
+            type: 'boolean',
+            title: 'Write',
+            description: 'A change to the user\'s data, whether or not it went through.'
+        },
+        changed: {
+            type: 'boolean',
+            title: 'Changed',
+            description: 'It changed the user\'s data.'
+        },
+        result: {
+            title: 'Result',
+            description: 'A decided card\'s outcome (an answer to a question).'
+        },
+        display: {
+            anyOf: [
+                {
+                    additionalProperties: true,
+                    type: 'object'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Display',
+            description: 'Names and counts for the step\'s line once it ran.'
+        },
+        memory: {
+            anyOf: [
+                {
+                    additionalProperties: true,
+                    type: 'object'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Memory',
+            description: 'What a memory call saved, updated or forgot.'
+        },
+        citations: {
+            items: {
+                additionalProperties: true,
+                type: 'object'
+            },
+            type: 'array',
+            title: 'Citations',
+            description: 'The files the result quoted.'
+        },
+        created_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Created At'
+        },
+        decided_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Decided At'
+        },
+        executed_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Executed At'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'session_id',
+        'message_id',
+        'position',
+        'call_id',
+        'capability',
+        'effect',
+        'args',
+        'card',
+        'input_schema',
+        'preview',
+        'status',
+        'error_code',
+        'write',
+        'changed',
+        'result',
+        'citations',
+        'created_at',
+        'decided_at',
+        'executed_at'
+    ],
+    title: 'AgentCallOut',
+    description: 'One tool call of an answer (`agent_calls`): the step the chat shows and, for a card,\nwhat the user decides on.'
+} as const;
+
 export const AgentMessageOutSchema = {
     properties: {
         id: {
@@ -104,7 +307,7 @@ export const AgentMessageOutSchema = {
             },
             type: 'array',
             title: 'Content',
-            description: 'Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, proposal_ref, citation, note, routine, previous_run, trigger.'
+            description: 'Blocks: text, reasoning, image_ref, file_ref, skill, reference, note, timing, paused, interrupted, routine, previous_run, trigger. Tool calls are `calls`.'
         },
         model: {
             anyOf: [
@@ -239,157 +442,6 @@ export const AgentPreferencesOutSchema = {
     title: 'AgentPreferencesOut'
 } as const;
 
-export const AgentProposalOutSchema = {
-    properties: {
-        id: {
-            type: 'string',
-            title: 'Id'
-        },
-        session_id: {
-            type: 'string',
-            title: 'Session Id'
-        },
-        message_id: {
-            type: 'string',
-            title: 'Message Id'
-        },
-        call_id: {
-            type: 'string',
-            title: 'Call Id'
-        },
-        capability: {
-            type: 'string',
-            title: 'Capability'
-        },
-        effect: {
-            type: 'string',
-            enum: [
-                'read',
-                'write',
-                'destructive'
-            ],
-            title: 'Effect'
-        },
-        args: {
-            additionalProperties: true,
-            type: 'object',
-            title: 'Args'
-        },
-        input_schema: {
-            anyOf: [
-                {
-                    additionalProperties: true,
-                    type: 'object'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Input Schema',
-            description: 'JSON schema of `args`, for the edit form; only while the card is pending.'
-        },
-        preview: {
-            anyOf: [
-                {
-                    additionalProperties: true,
-                    type: 'object'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Preview'
-        },
-        status: {
-            type: 'string',
-            enum: [
-                'pending',
-                'executing',
-                'rejected',
-                'executed',
-                'failed',
-                'expired'
-            ],
-            title: 'Status'
-        },
-        result: {
-            title: 'Result'
-        },
-        display: {
-            anyOf: [
-                {
-                    additionalProperties: true,
-                    type: 'object'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Display',
-            description: 'Names and counts for the step\'s line once it ran (as in `tool_result`).'
-        },
-        error_code: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Error Code'
-        },
-        created_at: {
-            type: 'string',
-            format: 'date-time',
-            title: 'Created At'
-        },
-        decided_at: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'date-time'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Decided At'
-        },
-        executed_at: {
-            anyOf: [
-                {
-                    type: 'string',
-                    format: 'date-time'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Executed At'
-        }
-    },
-    type: 'object',
-    required: [
-        'id',
-        'session_id',
-        'message_id',
-        'call_id',
-        'capability',
-        'effect',
-        'args',
-        'input_schema',
-        'preview',
-        'status',
-        'result',
-        'error_code',
-        'created_at',
-        'decided_at',
-        'executed_at'
-    ],
-    title: 'AgentProposalOut'
-} as const;
-
 export const AgentScopeSchema = {
     properties: {
         program_id: {
@@ -415,6 +467,21 @@ export const AgentScopeSchema = {
         'program_id'
     ],
     title: 'AgentScope'
+} as const;
+
+export const AgentSeenResultSchema = {
+    properties: {
+        seen: {
+            type: 'boolean',
+            title: 'Seen',
+            description: 'A routine run\'s conversation was unread until now.'
+        }
+    },
+    type: 'object',
+    required: [
+        'seen'
+    ],
+    title: 'AgentSeenResult'
 } as const;
 
 export const AgentSessionCreateInputBodySchema = {
@@ -478,12 +545,13 @@ export const AgentSessionDetailSchema = {
             type: 'array',
             title: 'Messages'
         },
-        proposals: {
+        calls: {
             items: {
-                $ref: '#/components/schemas/AgentProposalOut'
+                $ref: '#/components/schemas/AgentCallOut'
             },
             type: 'array',
-            title: 'Proposals'
+            title: 'Calls',
+            description: 'Every tool call, in order.'
         },
         attachments: {
             items: {
@@ -542,7 +610,7 @@ export const AgentSessionDetailSchema = {
     required: [
         'session',
         'messages',
-        'proposals',
+        'calls',
         'attachments',
         'generating'
     ],

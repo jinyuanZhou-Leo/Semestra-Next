@@ -9,7 +9,7 @@ from httpx import Response
 
 from semestra.core.events import drain
 from semestra.core.jobs import run_periodic
-from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, say
+from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, cards, say
 from semestra.modules.notifications.tests.test_notifications import Browser, received
 from semestra.testing import Clock
 
@@ -77,7 +77,7 @@ async def test_in_a_conversation_it_sends_without_a_card_and_says_when_it_could_
     session = await agent.session()
     model.then(call(SEND, NOTE), say("I couldn't notify you: no device has notifications on."))
     await agent.send(session["id"], "notify me")
-    assert (await agent.detail(session["id"]))["proposals"] == []
+    assert cards(await agent.detail(session["id"])) == []
     assert "no_device" in str(_sent(model))
 
     browser = Browser()

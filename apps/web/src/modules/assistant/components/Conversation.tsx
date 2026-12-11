@@ -7,8 +7,12 @@ import {
   agentAttachmentUpload,
   agentSessionUpdate,
 } from '@semestra/api-client'
-import { agentSessionGetQueryKey, settingsValueGetOptions } from '@semestra/api-client/react-query'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  agentSessionGetQueryKey,
+  agentSessionMarkSeenMutation,
+  settingsValueGetOptions,
+} from '@semestra/api-client/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { JSONContent } from '@tiptap/core'
 import { useDropzone } from 'react-dropzone'
 import { toast } from 'sonner'
@@ -656,11 +660,17 @@ export function Conversation({
   const limited = ai.block === 'usage_limit' || chat.error?.code === USAGE_LIMIT_CODE
   const canSend = ai.available && !limited
   const items = detail ? buildItems(detail, chat.generating) : []
+  // A routine run's conversation is unread until it is shown here.
+  const { mutate: markSeen } = useMutation(agentSessionMarkSeenMutation())
+  const unseen = detail?.session.routine?.unread ? detail.session.id : null
+  useEffect(() => {
+    if (unseen) markSeen({ path: { id: unseen } })
+  }, [unseen, markSeen])
   const citations = detail ? citationsOf(detail) : new Map()
   const savedFiles = new Map(
     (detail?.attachments ?? []).flatMap((a) => (a.file_item_id ? [[a.id, a.file_item_id]] : [])),
   )
-  const hasWaiting = (detail?.proposals ?? []).some((p) => p.status === 'pending')
+  const hasWaiting = (detail?.calls ?? []).some((c) => c.card && c.status === 'pending')
   // Not while cards wait for an answer: they belong to the answer it would replace.
   const regenerateId =
     detail && !chat.generating && !hasWaiting ? (detail.regenerable ?? null) : null
@@ -837,8 +847,8 @@ export function Conversation({
       : null
   // What Sem waits on takes the input's place until it is answered; a card leaves as soon as it
   // is decided, and comes back if sending the decision fails.
-  const waiting = (detail?.proposals ?? [])
-    .filter((p) => p.status === 'pending' && !decided.has(p.id))
+  const waiting = (detail?.calls ?? [])
+    .filter((c) => c.card && c.status === 'pending' && !decided.has(c.id))
     .toSorted((a, b) => a.created_at.localeCompare(b.created_at))
   // What is being compacted now is dimmed, with a running divider below it.
   const compacted =

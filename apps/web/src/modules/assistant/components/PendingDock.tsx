@@ -1,4 +1,4 @@
-import type { AgentProposalOut } from '@semestra/api-client'
+import type { AgentCallOut } from '@semestra/api-client'
 import {
   ArrowUp,
   ChevronLeft,
@@ -39,10 +39,10 @@ import { summarize, useCardTitles } from './Receipts'
 type Option = { label: string; description?: string }
 type Question = { question: string; options: Option[]; recommended?: number | null }
 
-export const questionOf = (proposal: AgentProposalOut) => proposal.args as Question
+export const questionOf = (proposal: AgentCallOut) => proposal.args as Question
 
 /** What the user answered a question with: their words, or null when they skipped it. */
-export function answerOf(proposal: AgentProposalOut): string | null {
+export function answerOf(proposal: AgentCallOut): string | null {
   const result = proposal.result as { answer?: unknown } | null
   return proposal.status === 'executed' && typeof result?.answer === 'string' ? result.answer : null
 }
@@ -177,7 +177,7 @@ function QuestionPanel({
   pager,
   onDecide,
 }: {
-  proposal: AgentProposalOut
+  proposal: AgentCallOut
   disabled: boolean
   pager: ReactNode
   onDecide: (decision: Decision) => void
@@ -282,7 +282,7 @@ function GroupRows({
   onEdit,
   onToggle,
 }: {
-  proposals: readonly AgentProposalOut[]
+  proposals: readonly AgentCallOut[]
   choices: Choices
   disabled: boolean
   onEdit: (id: string) => void
@@ -399,7 +399,7 @@ function ConfirmPanel({
   onDecideAll,
 }: {
   /** One change, or several of the same capability. */
-  proposals: readonly AgentProposalOut[]
+  proposals: readonly AgentCallOut[]
   disabled: boolean
   pager: ReactNode
   /** Changes waiting besides these, which "approve all" also approves. */
@@ -413,7 +413,7 @@ function ConfirmPanel({
   const [text, setText] = useState('')
   const [keep, setKeep] = useState<Record<string, boolean>>({})
   const [choices, setChoices] = useState<Choices>({ left: new Set(), edits: {} })
-  const proposal = proposals[0] as AgentProposalOut
+  const proposal = proposals[0] as AgentCallOut
   const single = proposals.length === 1
   const kept = proposals.filter((p) => !choices.left.has(p.id)).length
   const conflicts = (proposal.preview as { conflicts?: Conflict[] } | null)?.conflicts ?? []
@@ -570,17 +570,15 @@ function ConfirmPanel({
 /** The waiting cards as the dock shows them: a question alone, and changes of the same kind
  * that wait together (one per call of the same capability) as one card. A change with
  * conflicts to choose on stays alone. */
-function groupCards(proposals: readonly AgentProposalOut[]): AgentProposalOut[][] {
-  const groups: AgentProposalOut[][] = []
-  const alone = (p: AgentProposalOut) =>
+function groupCards(proposals: readonly AgentCallOut[]): AgentCallOut[][] {
+  const groups: AgentCallOut[][] = []
+  const alone = (p: AgentCallOut) =>
     p.capability === ASK_USER ||
     ((p.preview as { conflicts?: unknown[] } | null)?.conflicts?.length ?? 0) > 0
   for (const proposal of proposals) {
     const group = alone(proposal)
       ? undefined
-      : groups.find(
-          (g) => !alone(g[0] as AgentProposalOut) && g[0]?.capability === proposal.capability,
-        )
+      : groups.find((g) => !alone(g[0] as AgentCallOut) && g[0]?.capability === proposal.capability)
     if (group) group.push(proposal)
     else groups.push([proposal])
   }
@@ -599,7 +597,7 @@ export function PendingDock({
   onDecide,
 }: {
   /** The waiting cards, oldest first. */
-  proposals: readonly AgentProposalOut[]
+  proposals: readonly AgentCallOut[]
   disabled: boolean
   onDecide: (decisions: Decision[]) => void
 }) {
