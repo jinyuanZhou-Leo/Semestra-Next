@@ -8,8 +8,8 @@ goes. Lists keep their term.
 
 Rebuilding the table (batch mode) drops its triggers: the change counter (0107) is made again.
 
-Revision ID: 0116
-Revises: 0115
+Revision ID: 0118
+Revises: 0117
 Create Date: 2026-12-11 18:00:00
 
 """
@@ -21,8 +21,8 @@ from alembic import op
 
 from semestra.core.changes import count_changes_sql, drop_count_changes_sql
 
-revision: str = "0116"
-down_revision: str | Sequence[str] | None = "0115"
+revision: str = "0118"
+down_revision: str | Sequence[str] | None = "0117"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
