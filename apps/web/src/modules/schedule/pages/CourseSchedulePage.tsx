@@ -47,7 +47,7 @@ import { WeekGrid, minutes, weekDays } from '../components/WeekGrid'
 import { useProgramTimezone } from '../hooks'
 import { sectionLabel } from '../labels'
 import { type SectionTime, sectionTimes } from '../sections'
-import { todayIn } from '../time'
+import { useTodayIn } from '../time'
 import {
   invalidateSchedule,
   useCalendarSettingsState,
@@ -115,6 +115,7 @@ function TermSchedule({
   timezone: string
 }) {
   const queryClient = useQueryClient()
+  const today = useTodayIn(timezone)
   const sections = useSections(course.id, termId).data?.items ?? []
   const types = useEventTypes(programId).data?.items ?? []
   const events = (useEvents(programId, { course_id: course.id }).data?.items ?? []).filter(
@@ -401,7 +402,7 @@ function TermSchedule({
           programId={programId}
           courseId={course.id}
           termId={termId}
-          today={todayIn(timezone)}
+          today={today}
           times={enabled}
           {...exceptionAdd.props}
         />

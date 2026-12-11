@@ -320,6 +320,28 @@ async def test_today_and_overdue_follow_the_program_time_zone_across_midnight(
     assert page["items"][0]["overdue"] is True
 
 
+async def test_lists_and_counts_say_when_the_answer_next_changes_by_itself(api: Api, clock: Clock):
+    """A page left open reads the tasks again at that instant: a second after the earliest time
+    still to come today, else at the end of the Program's day (Toronto)."""
+    s = await api.setup()
+    pid = s["program"]
+    await api.task(pid, "morning", due_date="2026-01-15", due_time="09:00")
+    await api.task(pid, "afternoon", due_date="2026-01-15", due_time="14:00")
+    await api.task(pid, "tomorrow", due_date="2026-01-16", due_time="08:00")
+
+    async def changes() -> tuple[str, str]:
+        counts = await api.call("GET", f"/programs/{pid}/task-counts")
+        page = await api.call("GET", f"/programs/{pid}/tasks", params={"view": "all"})
+        return counts["next_change_at"], page["next_change_at"]
+
+    clock.now = datetime(2026, 1, 15, 14, 0, tzinfo=UTC)  # 09:00 in Toronto: due, not overdue
+    assert await changes() == ("2026-01-15T14:00:01Z",) * 2
+    clock.now = datetime(2026, 1, 15, 14, 30, tzinfo=UTC)  # 09:30
+    assert await changes() == ("2026-01-15T19:00:01Z",) * 2
+    clock.now = datetime(2026, 1, 15, 20, 0, tzinfo=UTC)  # 15:00: nothing left today
+    assert await changes() == ("2026-01-16T05:00:00Z",) * 2
+
+
 async def test_term_views_include_tasks_without_a_term(api: Api):
     s = await api.setup()
     pid, terms, courses = s["program"], s["terms"], s["courses"]
@@ -920,6 +942,52 @@ async def test_assessment_changes_follow_through(app: FastAPI, api: Api, user: U
     assert len(await api.titles(pid)) == 1
     await api.call("PATCH", f"/assessments/{third['id']}", json={"due_date": None})
     assert await api.titles(pid) == []
+
+
+async def test_a_reopened_assessment_task_stays_open_until_the_score_changes_again(api: Api):
+    """Finishing follows the moment of scoring, not the state: a to-do the user reopened is not
+    ticked again by an unrelated edit of its assessment, only by the next score change."""
+    s = await api.setup()
+    pid, aps = s["program"], s["courses"]["aps"]
+    a = await assessment(api, aps, "Essay", due_date="2026-02-10", score_percentage=70)
+    [task] = (await api.call("GET", f"/programs/{pid}/tasks", params={"completed": "include"}))[
+        "items"
+    ]
+    assert task["completed_at"] is not None
+    await api.call("POST", f"/tasks/{task['id']}:complete", json={"completed": False})
+
+    for edit in ({"title": "Essay 1"}, {"weight": 10}, {"due_date": "2026-02-12"}):
+        await api.call("PATCH", f"/assessments/{a['id']}", json=edit)
+        assert (await api.call("GET", f"/tasks/{task['id']}"))["completed_at"] is None, edit
+
+    await api.call("PATCH", f"/assessments/{a['id']}", json={"score_percentage": 80})
+    assert (await api.call("GET", f"/tasks/{task['id']}"))["completed_at"] is not None
+
+
+async def test_a_batch_finishes_only_the_tasks_of_the_assessments_whose_score_changed(api: Api):
+    """One update of several assessments: the one that only changed its weight leaves its
+    reopened to-do alone, even though another in the batch was dropped."""
+    s = await api.setup()
+    pid, aps = s["program"], s["courses"]["aps"]
+    a = await assessment(api, aps, "Essay", due_date="2026-02-10", dropped=True)
+    b = await assessment(api, aps, "Quiz", due_date="2026-02-11")
+    by_title = {
+        t["title"]: t
+        for t in (await api.call("GET", f"/programs/{pid}/tasks", params={"completed": "include"}))[
+            "items"
+        ]
+    }
+    task_a, task_b = by_title["APS105H1 · Essay"], by_title["APS105H1 · Quiz"]
+    assert (task_a["completed_at"] is None) is False
+    await api.call("POST", f"/tasks/{task_a['id']}:complete", json={"completed": False})
+
+    await api.call(
+        "POST",
+        f"/courses/{aps}/assessments:update",
+        json={"assessment_ids": [a["id"], b["id"]], "weight": 7.77, "dropped": True},
+    )
+    assert (await api.call("GET", f"/tasks/{task_a['id']}"))["completed_at"] is None
+    assert (await api.call("GET", f"/tasks/{task_b['id']}"))["completed_at"] is not None
 
 
 async def test_a_new_time_zone_keeps_the_days_and_times_deadlines_read_as(api: Api):

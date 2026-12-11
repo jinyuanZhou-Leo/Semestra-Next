@@ -11,7 +11,7 @@ import { weekGridItems } from '../occurrence'
 import { useOpenOccurrence } from '../open'
 import { WEEK_DAYS, useCalendarSettings, useOccurrences, weekWindow } from '../queries'
 import { weekdayName } from '@/lib/format'
-import { todayIn, wallDate } from '../time'
+import { useTodayIn, wallDate } from '../time'
 import { dayDate, isoWeekday, plusDays } from '@/lib/day'
 
 /** Height of the day header row and of the space above and below the hour lines, in px. */
@@ -37,7 +37,7 @@ export default function WeekCard({ scope, size }: CardProps) {
   const openOccurrence = useOpenOccurrence(scope.programId)
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   const height = useElementHeight(box)
-  const today = tz ? todayIn(tz) : ''
+  const today = useTodayIn(tz)
   const { most, span, params } = weekWindow(scope, today, settings.show_weekends)
   const count = Math.min(size === 'xl' ? WEEK_DAYS.xl : WEEK_DAYS.l, most)
   const start = params.start

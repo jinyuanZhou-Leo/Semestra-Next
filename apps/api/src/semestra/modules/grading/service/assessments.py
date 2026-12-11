@@ -1,7 +1,7 @@
 """Assessments: create, change, reorder, find, deadlines (M03)."""
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from difflib import SequenceMatcher
@@ -193,9 +193,11 @@ def _announce(
     rows: Sequence[models.GradingAssessment],
     program_id: str,
     changed: Sequence[str],
+    changes: Mapping[str, Sequence[str]] | None = None,
 ) -> None:
     """One event for a change to assessments of one course, however many: subscribers handle
-    `assessment_ids` as a batch."""
+    `assessment_ids` as a batch. `changed` is every field any of them changed; `changes` says it
+    for each (assessment id → fields) where a batch changes them differently."""
     _publish(
         ctx,
         f"grading.assessment.{kind}",
@@ -204,6 +206,7 @@ def _announce(
             "course_id": rows[0].course_id,
             "program_id": program_id,
             "changed": list(changed),
+            "changes": {r.id: list((changes or {}).get(r.id, changed)) for r in rows},
         },
     )
 
@@ -541,6 +544,7 @@ def update_assessments(ctx: SyncCtx, inp: AssessmentUpdateManyInput) -> Assessme
     }
     touched: list[models.GradingAssessment] = []
     changed: set[str] = set()
+    changes: dict[str, list[str]] = {}
     for row, share in zip(rows, _shares(rows, inp), strict=True):
         values = common if share is None else {**common, "weight": share}
         diff = [k for k, v in values.items() if getattr(row, k) != v]
@@ -550,10 +554,11 @@ def update_assessments(ctx: SyncCtx, inp: AssessmentUpdateManyInput) -> Assessme
             row.updated_at = ctx.now
             touched.append(row)
             changed.update(diff)
+            changes[row.id] = diff
     if touched:
         ctx.db.flush()
         order = ("category_id", "weight", "dropped")
-        _announce(ctx, "updated", touched, program.id, [k for k in order if k in changed])
+        _announce(ctx, "updated", touched, program.id, [k for k in order if k in changed], changes)
     return AssessmentUpdateManyResult(updated=[assessment_out(r, program.timezone) for r in rows])
 
 
