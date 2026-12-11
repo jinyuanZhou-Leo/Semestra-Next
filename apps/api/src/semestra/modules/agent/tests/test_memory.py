@@ -584,6 +584,8 @@ async def test_a_dream_writes_nothing_until_the_model_answers(
     app.state.agent.memory_model = working
     clock.advance(hours=1)
     user_id = (await agent.call("GET", "/account/me"))["id"]
+    # The conversations' titles are written in the background; their events are not the dream's.
+    await app.state.agent.drain()
     with collect_events(app, user_id) as messages:
         await run_periodic(app.state, DREAM)
         await drain(app.state)
