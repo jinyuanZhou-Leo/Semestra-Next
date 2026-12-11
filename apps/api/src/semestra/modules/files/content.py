@@ -65,11 +65,6 @@ def source_names(ctx: SyncCtx, rows: Sequence[FilesItem]) -> dict[str, str]:
     return out
 
 
-def is_source(kind: str | None) -> bool:
-    """A `source_kind` whose module keeps its items in step."""
-    return (kind or "") in _sources
-
-
 def remote(row: FilesItem) -> bool:
     """A file whose bytes are read from its source, not from storage."""
     return row.kind == "file" and not row.storage_key and _source(row) is not None

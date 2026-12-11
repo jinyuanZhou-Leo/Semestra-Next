@@ -46,7 +46,6 @@ class CourseX(BaseModel):
     duration: E[Duration] = Field(
         default_factory=E[Duration], description="two_terms for a full-year course"
     )
-    term_hint: E[str] = Field(default_factory=E[str], description="E.g. 'Fall 2026'")
     description: E[str] = Field(default_factory=E[str], description="Short course description")
     website_url: E[str] = Field(default_factory=E[str], description="Course website URL")
     instructors: list[InstructorX] = Field(default_factory=list)
@@ -72,7 +71,6 @@ class AssessmentX(BaseModel):
 class GradingX(BaseModel):
     categories: list[CategoryX] = Field(default_factory=list)
     assessments: list[AssessmentX] = Field(default_factory=list)
-    policies_text: E[str] = Field(default_factory=E[str], description="Late/drop policies")
 
 
 class MeetingX(BaseModel):
