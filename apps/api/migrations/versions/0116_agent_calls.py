@@ -9,7 +9,8 @@ sees (`model_parts`) is unchanged.
 
 Pairing follows the rule the code used: a result answers the nearest earlier call with its id
 that has none yet; a card is the one of the answer that made the call. A late note is matched to
-the card of the same capability decided last before it. An `expired` card becomes `pending`:
+the card of the same capability and arguments decided last before it (by time alone when no
+such card has the mark's arguments). An `expired` card becomes `pending`:
 expiry is now worked out from its age when it is read.
 
 Revision ID: 0116
@@ -295,8 +296,11 @@ class _Session:
                     and r["decided_at"] is not None
                     and str(r["decided_at"]) <= str(note.created_at)
                 ]
-                if found:
-                    max(found, key=lambda r: str(r["decided_at"]))["note_id"] = note.id
+                # Two cards of one capability decided together: the mark's arguments tell them
+                # apart; the time only when they do not.
+                same = [r for r in found if r["args"] == (mark.get("args") or {})]
+                if same or found:
+                    max(same or found, key=lambda r: str(r["decided_at"]))["note_id"] = note.id
         if self.rows:
             self.conn.execute(calls.insert(), self.rows)
 
@@ -370,9 +374,7 @@ def downgrade() -> None:
         )
     )
     made: defaultdict[str, list[Any]] = defaultdict(list)
-    for c in conn.execute(
-        sa.text("SELECT * FROM agent_calls ORDER BY message_id, position")
-    ).all():
+    for c in conn.execute(sa.text("SELECT * FROM agent_calls ORDER BY message_id, position")).all():
         made[c.message_id].append(c)
     for message_id, rows in made.items():
         raw = conn.execute(

@@ -3,6 +3,7 @@ what a real model sent, so these check the runtime (storage, approvals, resuming
 model. A replay stops where the run would have gone differently from the recording."""
 
 import json
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from semestra.modules.agent.tests.conftest import (
     Agent,
     FakeModel,
     Reply,
+    call,
     cards,
     events_named,
     finished,
@@ -133,3 +135,32 @@ async def test_the_session_check_finds_the_recorded_failure(
     assert kinds.count("executed_but_model_saw_error") == 2, kinds
     assert "tool_refused" in kinds
     assert "No problems" not in session_check.render(report)
+
+
+async def test_the_session_check_pairs_a_reused_call_id_with_its_own_answer(
+    agent: Agent, model: FakeModel, settings: Settings
+):
+    """Ids repeat across answers: a card that ran under `call_0` is not reported because a later
+    answer's `call_0` (a read that failed) told the model an error."""
+    _, _, lab = await agent.course_with_lab()
+    session = (await agent.session())["id"]
+    update = {"assessment_id": lab["id"], "score_percentage": 9}
+    model.then(call("grading.assessment.update", update, call_id="call_0"))
+    [card] = cards(await agent.send(session, "9 on lab 3"))
+    model.then(say("Recorded."))
+    await agent.decide(session, card["id"])
+    missing = "01a265ff-0000-7000-8000-000000000000"
+    model.then(call("tasks.item.get", {"task_id": missing}, call_id="call_0"), say("Not there."))
+    [failed] = finished(await agent.send(session, "and my task?"))
+    assert failed["status"] == "failed"
+
+    kinds = [f.kind for f in session_check.check(_db(settings)).findings]
+    assert "executed_but_model_saw_error" not in kinds, kinds
+
+
+def test_the_session_check_says_when_a_database_is_too_old(tmp_path: Path):
+    db = tmp_path / "old.db"
+    with sqlite3.connect(db) as con:
+        con.execute("CREATE TABLE agent_sessions (id TEXT)")
+    with pytest.raises(session_check.TooOld, match="0116"):
+        session_check.check(db)

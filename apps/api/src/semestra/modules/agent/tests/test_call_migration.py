@@ -35,12 +35,13 @@ def _card(db: sqlite3.Connection, id: str, message: str, call: str, cap: str, **
     db.execute(
         "INSERT INTO agent_proposals (id, session_id, message_id, call_id, capability, args, "
         "preview, status, result, decided_at, executed_at, created_at, user_id, display) "
-        "VALUES (?, 's1', ?, ?, ?, '{}', ?, ?, ?, ?, ?, ?, 'u1', ?)",
+        "VALUES (?, 's1', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'u1', ?)",
         (
             id,
             message,
             call,
             cap,
+            json.dumps(row.get("args", {})),
             json.dumps(row.get("preview")),
             row["status"],
             json.dumps(row.get("result")),
@@ -67,15 +68,27 @@ def _returned(*results: tuple[str, list[Any]]) -> list[Any]:
     return [{"kind": "request", "parts": parts}]
 
 
-def test_calls_cards_and_late_notes_become_call_rows(tmp_path: Path):
-    path = tmp_path / "m.db"
-    cfg = _cfg(path)
-    command.upgrade(cfg, "0114")
+def _before(path: Path) -> sqlite3.Connection:
+    command.upgrade(_cfg(path), "0114")
     db = sqlite3.connect(path)  # foreign keys are off: only the rows read are needed
     db.execute(
         "INSERT INTO agent_sessions (id, pinned, state, created_at, updated_at, user_id) "
         "VALUES ('s1', 0, '{}', '2026-12-01', '2026-12-01', 'u1')"
     )
+    return db
+
+
+def _after(path: Path) -> sqlite3.Connection:
+    command.upgrade(_cfg(path), "0116")
+    db = sqlite3.connect(path)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def test_calls_cards_and_late_notes_become_call_rows(tmp_path: Path):
+    path = tmp_path / "m.db"
+    cfg = _cfg(path)
+    db = _before(path)
     cited = [{"id": "i1:p1-1", "title": "Syllabus.pdf"}]
     _message(db, "m1", "user", "2026-12-01 10:00", [{"type": "text", "text": "hi"}])
     # Two reads, the second cited a file.
@@ -173,3 +186,55 @@ def test_calls_cards_and_late_notes_become_call_rows(tmp_path: Path):
         ("text", None), ("tool_call", "c1"), ("tool_call", "c2"), ("timing", None)
     ]  # fmt: skip
     assert [(b["type"], b["call_id"]) for b in m3] == [("tool_result", "c1"), ("tool_result", "c2")]
+
+
+def test_a_result_answers_the_latest_call_with_its_id(tmp_path: Path):
+    # The stream was cut before `cX` of the first answer got a result; the next answer used `cX`
+    # again and got one. The result is the second answer's; the first call stays unanswered.
+    path = tmp_path / "m.db"
+    db = _before(path)
+    find = {"type": "tool_call", "id": "cX", "name": "grading__assessment__find", "args": {}}
+    _message(db, "m1", "user", "2026-12-01 10:00", [{"type": "text", "text": "lab 3?"}])
+    _message(db, "m2", "assistant", "2026-12-01 10:01", [find])
+    _message(db, "m3", "user", "2026-12-01 10:02", [{"type": "text", "text": "again"}])
+    _message(db, "m4", "assistant", "2026-12-01 10:03", [find])
+    _message(db, "m5", "tool", "2026-12-01 10:04", [
+        {"type": "tool_result", "call_id": "cX", "name": "grading__assessment__find",
+         "content": "[]", "is_error": False, "display": {"count": 1}},
+    ], _returned(("cX", [])))  # fmt: skip
+    db.commit()
+    db.close()
+
+    rows = (
+        _after(path)
+        .execute("SELECT message_id, status, display FROM agent_calls ORDER BY message_id")
+        .fetchall()
+    )
+    got = [(r["message_id"], r["status"], json.loads(r["display"])) for r in rows]
+    assert got == [("m2", "called", None), ("m4", "executed", {"count": 1})]
+
+
+def test_late_notes_find_their_card_by_its_arguments(tmp_path: Path):
+    # Two cards of one capability approved together after the user wrote again: each note goes
+    # with the card whose arguments it names, not the one decided last.
+    path = tmp_path / "m.db"
+    db = _before(path)
+    _message(db, "m1", "assistant", "2026-12-01 10:00", [
+        {"type": "tool_call", "id": "c1", "name": "tasks__item__create", "args": {"title": "A"}},
+        {"type": "tool_call", "id": "c2", "name": "tasks__item__create", "args": {"title": "B"}},
+    ])  # fmt: skip
+    for card, call_id, title in (("p1", "c1", "A"), ("p2", "c2", "B")):
+        _card(db, card, "m1", call_id, "tasks.item.create", status="executed",
+              args={"title": title}, created_at="2026-12-01 10:00",
+              decided_at="2026-12-01 10:05")  # fmt: skip
+    _message(db, "m2", "user", "2026-12-01 10:01", [{"type": "text", "text": "later"}])
+    for note, title in (("n1", "B"), ("n2", "A")):
+        late = {"capability": "tasks.item.create", "args": {"title": title}, "ran": True}
+        _message(db, note, "user", "2026-12-01 10:05", [
+            {"type": "note", "text": f"{title} was created.", "late": late},
+        ])  # fmt: skip
+    db.commit()
+    db.close()
+
+    rows = _after(path).execute("SELECT id, note_id FROM agent_calls ORDER BY id").fetchall()
+    assert [tuple(r) for r in rows] == [("p1", "n2"), ("p2", "n1")]
