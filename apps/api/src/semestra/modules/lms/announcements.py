@@ -71,8 +71,10 @@ from semestra.modules.lms.sync import (
     Shared,
     StageResult,
     active_course_ids,
+    cleaned,
+    cleaned_html,
     hold,
-    one_item,
+    mirror,
     register_sync_stage,
 )
 from semestra.modules.lms.sync_round import Asked, SyncRound, one_by_one
@@ -131,7 +133,9 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) 
         if r.external_id not in listed
     }
     gone = await _gone(ctx, link, b, sync_round, unlisted)
-    return await ctx.run(_apply, link, b, sync_round, found, gone, got is not None)
+    own = [a for a in found if a.external_course_id in ("", ext)]
+    html = cleaned(b, own, ext, lambda a: a.html)
+    return await ctx.run(_apply, link, b, sync_round, own, html, gone, got is not None)
 
 
 def _stored(ctx: SyncCtx, link: LmsCourseLink) -> list[LmsAnnouncement]:
@@ -144,11 +148,11 @@ def _apply(
     b: Bound,
     sync_round: SyncRound,
     found: list[Announcement],
+    html: dict[str, str | Exception | None],
     gone: set[str],
     read: bool,
 ) -> StageResult:
     """What the stage read, written under the write lock."""
-    now, ext = ctx.now, link.external_course_id
     hold(ctx, link)
     sync_round.save(ctx, link, ["announcement"])
     rows = {
@@ -161,36 +165,21 @@ def _apply(
         return "mark_read" in b.provider.features and writes_allowed(c)
 
     platform_marks = Shared(marks)
+
+    def write(a: Announcement, row: LmsAnnouncement | None) -> tuple[bool, list[Notice]]:
+        return _write(ctx, link, a, cleaned_html(html, a.external_id), row, first, platform_marks)
+
+    def drop(row: LmsAnnouncement) -> None:
+        # Gone from the platform: deleted with it, quietly.
+        ctx.db.delete(row)
+        ctx.db.execute(_flag_query(link.course_id, row.external_id, delete))
+
     result = StageResult()
-    changed = False
-    seen: set[str] = set()
-    posted: list[LmsAnnouncement] = []  # new and reported: read for changed dates
-    for a in found:
-        if not a.external_id or a.external_course_id not in ("", ext) or a.external_id in seen:
-            continue
-        seen.add(a.external_id)
-        with one_item(ctx, link, result, KIND, a.external_id, a.title) as item:
-            wrote, news, row = _write(
-                ctx, link, b, a, rows.get(a.external_id), first, platform_marks
-            )
-        if item.ok:
-            changed |= wrote
-            result.notices += news
-            if news:
-                posted.append(row)
-    # Gone from the platform: deleted with it, quietly.
-    for external_id in gone:
-        if (row := rows.get(external_id)) is None or external_id in seen:
-            continue
-        with one_item(ctx, link, result, KIND, external_id, row.title) as item:
-            ctx.db.delete(row)
-            ctx.db.execute(_flag_query(link.course_id, external_id, delete))
-            ctx.db.flush()
-        changed |= item.ok
+    changed = mirror(ctx, link, result, KIND, found, rows, write, lambda _: gone, drop)
     # A course whose list was closed has read nothing yet: its first read is still to come.
     first = first and read
     if first:
-        link.watched_at = now
+        link.watched_at = ctx.now
     # The first read also changes what the lists say (no longer "not read yet").
     if changed or first:
         _updated(ctx, link)
@@ -200,18 +189,18 @@ def _apply(
 def _write(
     ctx: SyncCtx,
     link: LmsCourseLink,
-    b: Bound,
     a: Announcement,
+    html: str | None,
     row: LmsAnnouncement | None,
     first: bool,
     platform_marks: Shared[bool],
-) -> tuple[bool, list[Notice], LmsAnnouncement]:
-    """Keeps one listed announcement as the platform has it: whether anything changed, the
-    notice of a new one, and its row."""
-    now, ext = ctx.now, link.external_course_id
+) -> tuple[bool, list[Notice]]:
+    """Keeps one listed announcement as the platform has it: whether anything changed, and the
+    notice of a new one."""
+    now = ctx.now
     values = {
         "title": a.title,
-        "html": b.clean(a.html, a.web_url, ext),
+        "html": html,
         "author": a.author,
         "web_url": a.web_url,
         "posted_at": a.posted_at,
@@ -241,7 +230,7 @@ def _write(
         row.read_at = now
         changed = True
     ctx.db.flush()
-    return changed, news, row
+    return changed, news
 
 
 def _kept(x: Attachment) -> dict[str, Any]:
