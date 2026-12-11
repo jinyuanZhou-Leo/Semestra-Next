@@ -160,35 +160,48 @@ def _apply(ctx: SyncCtx, program_ids: list[str] | None, rows: list[dict[str, obj
     """Makes the pending reminders of the planned Programs those of `rows`, writing only what
     differs, in one database call: planning again with nothing changed writes nothing, so it
     takes no write lock. Sent and skipped rows stay until their occurrence is past (their key
-    keeps a reminder from being sent twice); a planned row with such a key is left out."""
-    query = select(NotificationsReminder).where(NotificationsReminder.user_id == ctx.user_id)
-    existing = list(ctx.db.scalars(query).all())
+    keeps a reminder from being sent twice); a planned row with such a key is left out.
+
+    The rows are read before the first write begins the transaction, so the minute's send
+    may claim one in between (`pending` → `sent`): a pending row is changed or deleted only
+    while it is still pending, never by what was read."""
+    R = NotificationsReminder
+    existing = ctx.db.execute(
+        select(R.id, R.key, R.status, *(getattr(R, f) for f in _FIELDS)).where(
+            R.user_id == ctx.user_id
+        )
+    ).all()
     planned = {row["key"]: row for row in rows}
+    expired: list[str] = []
     stale: list[str] = []
     kept: set[object] = set()
     for row in existing:
+        if row.expires_at < ctx.now:
+            expired.append(row.id)
+            continue
         in_scope = program_ids is None or row.program_id in program_ids
-        if row.expires_at < ctx.now or (
-            in_scope and row.status == "pending" and row.key not in planned
-        ):
+        if in_scope and row.status == "pending" and row.key not in planned:
             stale.append(row.id)
             continue
         kept.add(row.key)
         wanted = planned.get(row.key)
         if wanted is not None and row.status == "pending":
-            for field in _FIELDS:
-                if getattr(row, field) != wanted[field]:
-                    setattr(row, field, wanted[field])
+            changed = {f: wanted[f] for f in _FIELDS if getattr(row, f) != wanted[f]}
+            if changed:
+                ctx.db.execute(
+                    update(R).where(R.id == row.id, R.status == "pending").values(**changed)
+                )
+    if expired:
+        ctx.db.execute(delete(R).where(R.id.in_(expired)))
     if stale:
-        ctx.db.execute(delete(NotificationsReminder).where(NotificationsReminder.id.in_(stale)))
+        ctx.db.execute(delete(R).where(R.id.in_(stale), R.status == "pending"))
     new = [row for key, row in planned.items() if key not in kept]
     if new:
         ctx.db.execute(
-            sqlite_insert(NotificationsReminder)
+            sqlite_insert(R)
             .values([{"user_id": ctx.user_id, **row} for row in new])
             .on_conflict_do_nothing(index_elements=["user_id", "key"])
         )
-    ctx.db.flush()
 
 
 @dataclass
@@ -219,7 +232,12 @@ async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
     plans run one at a time, so one that reads after another's changes also writes after it;
     what is asked while one runs is merged into a single next run (twenty to-dos checked off
     during a plan replan once more, not twenty times). A request that a later run covered
-    returns at once."""
+    returns at once; a run that fails leaves what it was asked for to the next one."""
+    if ctx.db in ctx.state.db_threads.writing:
+        raise RuntimeError(
+            "reminders.plan in a transaction that has written: it would hold the write lock "
+            "while planning, and commit the caller's work. Commit first."
+        )
     turns = _turns(ctx.state)
     turn = turns.setdefault(ctx.user_id, _Turn())
     if program_ids is None or turn.wanted is None:
@@ -232,12 +250,22 @@ async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
         async with turn.lock:
             if not turn.asked:
                 return  # a run that began after this was asked has planned it
-            scope = None if turn.wanted is None else sorted(turn.wanted)
+            taken = turn.wanted
+            scope = None if taken is None else sorted(taken)
             turn.wanted, turn.asked = set(), False
-            rows = await _planned(ctx, scope)
-            await ctx.run(_apply, scope, rows)
-            # Within the turn: the next run's `_apply` reads what this one wrote.
-            await ctx.commit()
+            try:
+                rows = await _planned(ctx, scope)
+                await ctx.run(_apply, scope, rows)
+                # Within the turn: the next run's `_apply` reads what this one wrote.
+                await ctx.commit()
+            except BaseException:
+                # Requests merged into this run are waiting: the next of them plans it all.
+                if taken is None or turn.wanted is None:
+                    turn.wanted = None
+                else:
+                    turn.wanted |= taken
+                turn.asked = True
+                raise
     finally:
         turn.users -= 1
         if turn.users == 0:

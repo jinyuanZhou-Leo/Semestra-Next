@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 
 from semestra.core.context import Ctx, own_session, system_ctx
 from semestra.core.events import drain
@@ -191,3 +191,126 @@ async def test_plans_asked_while_one_runs_are_merged_into_one(
             ).all()
         )
     assert keys == {f"test:{program_id}", f"test:{other}"}
+
+
+async def test_a_failed_plan_leaves_what_it_was_asked_to_the_next(
+    app: FastAPI, client: AsyncClient, program_id: str, monkeypatch: pytest.MonkeyPatch
+):
+    """A request merged into a run that fails is planned by the next run; it used to be
+    dropped as if planned, until the next six-hourly plan."""
+    user_id = user_id_of(app, program_id)
+    other = (
+        await client.post("/programs", json={"name": "Minor", "timezone": "America/Toronto"})
+    ).json()["id"]
+    await drain(app.state)
+
+    runs: list[list[str]] = []
+    started, gate = asyncio.Event(), asyncio.Event()
+
+    async def plan(
+        ctx: Ctx, programs: Sequence[AcademicsProgram], since: datetime, end: datetime
+    ) -> list[reminders.Planned]:
+        runs.append(sorted(p.id for p in programs))
+        if len(runs) == 1:
+            started.set()
+            await gate.wait()
+            raise RuntimeError("a source failed")
+        return [
+            reminders.Planned(
+                key=f"test:{p.id}",
+                program_id=p.id,
+                fire_at=since + timedelta(hours=1),
+                expires_at=since + timedelta(hours=2),
+                params={"title": "x"},
+            )
+            for p in programs
+        ]
+
+    async def message(ctx: Ctx, row: NotificationsReminder) -> None:
+        return None
+
+    monkeypatch.setitem(
+        reminders._EXTRA,  # pyright: ignore[reportPrivateUsage]
+        "test",
+        reminders.ReminderSource(plan=plan, message=message),
+    )
+    async with AsyncExitStack() as stack:
+        first_ctx, second_ctx = [
+            await stack.enter_async_context(system_ctx(app.state, user_id)) for _ in range(2)
+        ]
+        first = asyncio.create_task(reminders.plan(first_ctx, [program_id]))
+        await started.wait()
+        second = asyncio.create_task(reminders.plan(second_ctx, [other]))
+        await asyncio.sleep(0)  # the second asks on its first step
+        gate.set()
+        with pytest.raises(RuntimeError, match="a source failed"):
+            await first
+        await second
+
+    assert runs == [[program_id], sorted([program_id, other])]
+    with direct_session(app) as db:
+        keys = set(
+            db.scalars(
+                select(NotificationsReminder.key).where(NotificationsReminder.kind == "test")
+            ).all()
+        )
+    assert keys == {f"test:{program_id}", f"test:{other}"}
+
+
+@pytest.mark.parametrize("change", ["rename", "delete"])
+async def test_a_reminder_sent_while_planning_keeps_its_record(
+    app: FastAPI, client: AsyncClient, program_id: str, change: str
+):
+    """The minute's send can claim a reminder after the plan read it and before the plan
+    writes. The plan then neither changes nor deletes it: the sent row keeps the reminder
+    from being sent twice. It used to write back what it had read."""
+    await drain(app.state)
+    [task] = (await client.get(f"/programs/{program_id}/tasks")).json()["items"]
+    claimed: list[str] = []
+
+    def send_first(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+        # The plan's first write: the send claims the reminder just before it.
+        words = statement.lstrip().split(None, 2)
+        if claimed or words[0].upper() not in ("UPDATE", "DELETE"):
+            return
+        if "notifications_reminders" not in statement:
+            return
+        claimed.append(statement)
+        with app.state.session_factory() as db:
+            db.execute(update(NotificationsReminder).values(status="sent"))
+            db.commit()
+
+    event.listen(app.state.engine, "before_cursor_execute", send_first)
+    try:
+        if change == "rename":
+            r = await client.patch(f"/tasks/{task['id']}", json={"title": "Lab report 2"})
+        else:
+            r = await client.delete(f"/tasks/{task['id']}")
+        assert r.status_code in (200, 204), r.text
+        await drain(app.state)
+    finally:
+        event.remove(app.state.engine, "before_cursor_execute", send_first)
+
+    assert claimed
+    with direct_session(app) as db:
+        rows = db.scalars(
+            select(NotificationsReminder).where(NotificationsReminder.kind == "task")
+        ).all()
+        assert [(r.status, r.params["title"]) for r in rows] == [("sent", "Lab report")]
+
+
+async def test_planning_after_writing_fails_at_once(app: FastAPI, program_id: str):
+    """Planning in a transaction that has written would hold the write lock while it reads
+    and commit the caller's work with its own: it refuses, and says to commit first."""
+    user_id = user_id_of(app, program_id)
+    await drain(app.state)
+
+    def write(sync: Any) -> None:
+        sync.db.add(SettingsUiState(user_id=user_id, key="before.plan", value=1))
+        sync.db.flush()
+
+    async with system_ctx(app.state, user_id) as ctx:
+        await ctx.run(write)
+        with pytest.raises(RuntimeError, match="Commit first"):
+            await reminders.plan(ctx)
+        await ctx.rollback()
