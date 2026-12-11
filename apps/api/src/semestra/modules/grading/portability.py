@@ -6,8 +6,8 @@ migration 0095 keep an assessment's deadline as a moment (`due_at`, `due_has_tim
 reads it as a date and time in its Program's zone, as the migration does. Backups made before
 migration 0097 could switch a course's gradebook off and keep a hand-entered `manual_percentage`;
 `_0097` makes it the course's final grade, as the migration does. Backups made before migration
-0113 could miss a Program's scale or a course's result row and categories (written after commit
-then, they could be lost); `_0113` adds them as the migration does.
+0115 could miss a Program's scale or a course's result row and categories (written after commit
+then, they could be lost); `_0115` adds them as the migration does.
 """
 
 from datetime import datetime
@@ -135,9 +135,9 @@ def _0097(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
 register_reshape("0097", "grading", _0097)
 
 
-def _0113(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+def _0115(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     """Every Program gets a scale (the default preset) and every course its result row and
-    categories (from its Program's scale), as migration 0113 does."""
+    categories (from its Program's scale), as migration 0115 does."""
     academics = archive.payload("academics") or {}
     scales = [s for s in payload.get("scales") or [] if isinstance(s, dict)]
     have = {s.get("program_id") for s in scales}
@@ -190,7 +190,7 @@ def _0113(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     return {**payload, "scales": scales, "course_results": results, "categories": categories}
 
 
-register_reshape("0113", "grading", _0113)
+register_reshape("0115", "grading", _0115)
 
 
 ADAPTER = table_adapter(

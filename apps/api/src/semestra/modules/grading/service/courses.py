@@ -67,7 +67,7 @@ def create_course_setup(ctx: SyncCtx, course_id: str, program_id: str) -> None:
 
 
 def course_result(ctx: SyncCtx, course_id: str) -> models.GradingCourseResult:
-    """The course's result row: every course has one from its creation (migration 0113 gave one
+    """The course's result row: every course has one from its creation (migration 0115 gave one
     to those that missed it), so reading never writes. The caller has checked the course."""
     row = ctx.db.get(models.GradingCourseResult, course_id)
     if row is None or row.user_id != ctx.user_id:

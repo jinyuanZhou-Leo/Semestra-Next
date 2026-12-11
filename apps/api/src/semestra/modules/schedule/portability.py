@@ -8,8 +8,8 @@ instructor and weeks. `_v1_to_v2` groups them into sections the way migration 00
 Backups made before migration 0081 get the built-in office hours type (`_0081`); before 0084,
 events read from a text or timetable image get the source kind `syllabus` (`_0084`); before
 0095, an all-day event was kept as the moments of its local midnights, which `_0095` reads as its
-days in the Program's zone. Before 0113 a Program could miss its built-in types (written after
-commit then); `_0113` adds the missing ones after its own, as the migration does.
+days in the Program's zone. Before 0115 a Program could miss its built-in types (written after
+commit then); `_0115` adds the missing ones after its own, as the migration does.
 """
 
 from datetime import datetime, timedelta
@@ -189,9 +189,9 @@ def _0095(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
 register_reshape("0095", "schedule", _0095)
 
 
-def _0113(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+def _0115(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     """Every Program gets the built-in types it lacks (by code), after its own, as migration
-    0113 does."""
+    0115 does."""
     types = [t for t in payload.get("event_types") or [] if isinstance(t, dict)]
     codes: dict[str, set[str]] = {}
     last: dict[str, int] = {}
@@ -224,7 +224,7 @@ def _0113(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     return {**payload, "event_types": [*types, *added]}
 
 
-register_reshape("0113", "schedule", _0113)
+register_reshape("0115", "schedule", _0115)
 
 
 ADAPTER = table_adapter(

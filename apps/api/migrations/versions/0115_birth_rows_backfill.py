@@ -10,8 +10,8 @@ missing are written here, as they would have been: the default scale (the preset
 time is not known any more), the built-in types a Program lacks after its own, and a course's
 row and categories from its Program's scale.
 
-Revision ID: 0113
-Revises: 0112
+Revision ID: 0115
+Revises: 0114
 Create Date: 2026-12-11 17:00:00.000000
 
 """
@@ -27,8 +27,8 @@ from alembic import op
 import semestra.core.db
 
 # revision identifiers, used by Alembic.
-revision: str = "0113"
-down_revision: str | Sequence[str] | None = "0112"
+revision: str = "0115"
+down_revision: str | Sequence[str] | None = "0114"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

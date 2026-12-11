@@ -86,7 +86,7 @@ def create_scale(ctx: SyncCtx, program_id: str, preset: str | None = None) -> No
 
 
 def get_scale_row(ctx: SyncCtx, program_id: str) -> models.GradingScale:
-    """The Program's scale: every Program has one from its creation (migration 0113 gave one to
+    """The Program's scale: every Program has one from its creation (migration 0115 gave one to
     those that missed it), so reading never writes."""
     academics.get_program_row(ctx, program_id)  # not_found for other people's Programs
     return ctx.db.scalars(

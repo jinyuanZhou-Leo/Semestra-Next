@@ -20,10 +20,10 @@ from sqlalchemy import select
 from semestra.core.capability import registry
 from semestra.core.context import system_ctx
 from semestra.modules.grading.models import GradingCategory, GradingCourseResult, GradingScale
-from semestra.modules.grading.portability import _0113 as grading_0113  # pyright: ignore[reportPrivateUsage]
+from semestra.modules.grading.portability import _0115 as grading_0115  # pyright: ignore[reportPrivateUsage]
 from semestra.modules.portability.registry import OlderArchive
 from semestra.modules.schedule.models import ScheduleEventType
-from semestra.modules.schedule.portability import _0113 as schedule_0113  # pyright: ignore[reportPrivateUsage]
+from semestra.modules.schedule.portability import _0115 as schedule_0115  # pyright: ignore[reportPrivateUsage]
 from semestra.testing import API_DIR, MakeUser, direct_session
 
 
@@ -82,9 +82,9 @@ def _upgrade(path: Path, revision: str) -> None:
     command.upgrade(cfg, revision)
 
 
-def test_migration_0113_writes_the_rows_that_were_lost(tmp_path: Path):
+def test_migration_0115_writes_the_rows_that_were_lost(tmp_path: Path):
     path = tmp_path / "m.db"
-    _upgrade(path, "0112")
+    _upgrade(path, "0114")
     db = sqlite3.connect(path)  # foreign keys are off: only the rows read are needed
     db.executemany(
         "INSERT INTO academics_programs (id, name, timezone, default_course_credits, "
@@ -132,7 +132,7 @@ def test_migration_0113_writes_the_rows_that_were_lost(tmp_path: Path):
     db.commit()
     db.close()
 
-    _upgrade(path, "0113")
+    _upgrade(path, "0115")
 
     db = sqlite3.connect(path)
     scales = dict(db.execute("SELECT program_id, max_points FROM grading_scales").fetchall())
@@ -178,7 +178,7 @@ def test_older_backups_get_the_rows_as_the_migration_gives_them():
         "courses": [{"id": "bare", "program_id": "lost"}, {"id": "kept", "program_id": "whole"}],
     }
     archive: OlderArchive = _Archive({"academics": academics})  # pyright: ignore[reportAssignmentType]
-    grading = grading_0113(
+    grading = grading_0115(
         {
             "scales": [
                 {
@@ -201,7 +201,7 @@ def test_older_backups_get_the_rows_as_the_migration_gives_them():
     assert {r["course_id"] for r in grading["course_results"]} == {"bare", "kept"}
     assert {c["course_id"] for c in grading["categories"]} == {"bare"}
 
-    schedule = schedule_0113(
+    schedule = schedule_0115(
         {"event_types": [{"id": "t", "program_id": "lost", "code": "OH", "position": 0}]},
         archive,
     )
