@@ -5,10 +5,11 @@ import {
   lmsAssignmentUnbindMutation,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ClipboardList, Search, SearchX } from 'lucide-react'
+import { ClipboardList, SearchX } from 'lucide-react'
 import { useId, useState } from 'react'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { SearchInput } from '@/components/SearchInput'
 import { toastError } from '@/lib/errors'
 import { formatDateTime } from '@/lib/format'
 import type { AssessmentActionDialogProps } from '@/modules/grading/types'
@@ -25,7 +26,6 @@ import {
 } from '@/ui/dialog'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Field, FieldLabel } from '@/ui/field'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import { Spinner } from '@/ui/spinner'
 import { useProgramProviderName } from '../providers'
@@ -75,7 +75,8 @@ function AssignmentChoice({ assessment, close }: { assessment: Assessment; close
       await invalidateGrading(queryClient)
     },
   })
-  const open = (assignments.data?.items ?? []).filter((a) => a.imported_as == null)
+  // Only one not imported yet can be bound (`import_action`, M09 §4).
+  const open = (assignments.data?.items ?? []).filter((a) => a.import_action === 'import')
   const needle = search.trim().toLocaleLowerCase()
   const shown = needle ? open.filter((a) => a.name.toLocaleLowerCase().includes(needle)) : open
 
@@ -97,17 +98,7 @@ function AssignmentChoice({ assessment, close }: { assessment: Assessment; close
       >
         {() => (
           <div className="flex min-h-0 flex-col gap-3">
-            <InputGroup>
-              <InputGroupInput
-                aria-label={m.lms_bind_search()}
-                placeholder={m.lms_bind_search()}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              <InputGroupAddon>
-                <Search aria-hidden />
-              </InputGroupAddon>
-            </InputGroup>
+            <SearchInput label={m.lms_bind_search()} value={search} onValueChange={setSearch} />
             {/* A fixed height: filtering does not make the dialog jump. */}
             <div className="flex h-72 flex-col">
               {shown.length === 0 ? (

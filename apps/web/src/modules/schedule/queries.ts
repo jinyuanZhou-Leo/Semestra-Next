@@ -25,7 +25,6 @@ import { addMonths } from 'date-fns'
 import type { ModuleManifest, Scope } from '@/app/extensions'
 import { PREFERENCES_STALE } from '@/app/preferences'
 import { readUiPref } from '@/app/ui-pref'
-import { firstDayFor } from '@/lib/format'
 import { courseListOptions } from '@/modules/academics/queries'
 import { type CalendarFilters, DEFAULT_FILTERS, visibleSources } from './filters'
 import { dayDate, isoDay, plusDays, weekStartOf } from '@/lib/day'
@@ -293,7 +292,7 @@ export function prefetchCalendarPage(
         const date = calendarAnchor(nav, term, todayIn(program.timezone))
         return queryClient.prefetchQuery(
           occurrenceOptions(programId, {
-            ...occurrenceRange(view, date, firstDayFor(preferences.week_start)),
+            ...occurrenceRange(view, date, preferences.week_start),
             term_id: termId,
             sources,
           }),

@@ -571,6 +571,7 @@ capabilities directly.""",
         "group_name",
         "submission",
         "imported_as",
+        "import_action",
         "state",
         "marks",
     ),
@@ -793,10 +794,10 @@ async def import_courses(ctx: Ctx, inp: CoursesImportInput) -> ImportStarted:
     name="lms.assignment.import",
     summary="Import a linked course's assignments: worth points into the gradebook, else as tasks.",
     description="""Assignments from lms.assignment.list (`ref`s). With `into` auto (default),
-those worth points become assessments (each gets its task), the others tasks; ones imported
-before are left out. With `into` gradebook, assignments imported as tasks (`imported_as.kind`
-task) become assessments and keep their to-do. The user reviews it, then commit it like any import
-(imports.session.commit).""",
+those whose `import_action` is `import` are imported: worth points become assessments (each gets
+its task), the others tasks; the rest are left out. With `into` gradebook, those whose
+`import_action` is `add_to_gradebook` (tasks only) become assessments and keep their to-do. The
+user reviews it, then commit it like any import (imports.session.commit).""",
     effect="write",
     draft=True,
     http=Http("POST", "/courses/{course_id}/lms/imports:assignments"),

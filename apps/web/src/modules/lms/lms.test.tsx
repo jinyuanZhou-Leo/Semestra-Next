@@ -9,15 +9,13 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
-import { CLIENT_ID } from '@/app/api'
-import { COALESCE_MS, connectRealtime } from '@/app/realtime'
-import { FakeEventSource } from '@/test-event-source'
 import { API, apiError, renderWithRouter, server } from '@/test-utils'
 import AnnouncementsCard from './cards/AnnouncementsCard'
 import CourseLinks from './components/CourseLinks'
 import CourseInfoCard from '@/modules/academics/cards/CourseInfoCard'
 import { course as academicsCourse } from '@/modules/academics/test-data'
 import { groupByTerm } from './external'
+import { AssignmentPicker } from './import/AssignmentPicker'
 import { CoursePicker } from './import/CoursePicker'
 import { SyllabusPicker } from './import/SyllabusPicker'
 import { ConnectionsSection } from './settings/ConnectionsSection'
@@ -26,7 +24,6 @@ import { ProgramCoursesSection } from './settings/ProgramCoursesSection'
 import { suggestLinks } from './settings/suggest'
 import { ProgramLmsSection } from './settings/ProgramLmsSection'
 import { MaterialsSection } from './settings/MaterialsSection'
-import lms from './manifest'
 import ConnectLmsStep from './onboarding/ConnectLmsStep'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -536,69 +533,6 @@ test('program course links: matches by code are linked at once, the rest each pi
   expect(linked).toHaveBeenCalledOnce()
 })
 
-test('program course links: linking a course reads each list once more, not twice', async () => {
-  const reads = new Map<string, number>()
-  const count = (name: string) => reads.set(name, (reads.get(name) ?? 0) + 1)
-  let links: CourseLink[] = []
-  server.use(
-    http.get(`${API}/programs/p1/lms-binding`, () =>
-      HttpResponse.json({
-        program_id: 'p1',
-        connection_id: 'k1',
-        connection: connection(),
-        link_count: 0,
-      }),
-    ),
-    http.get(`${API}/programs/p1/courses`, () =>
-      HttpResponse.json({
-        items: [academicsCourse({ term_ids: [], id: 'c1', code: 'APS105H1' })],
-      }),
-    ),
-    http.get(`${API}/programs/p1/lms-links`, () => {
-      count('links')
-      return HttpResponse.json({ items: links })
-    }),
-    http.get(`${API}/programs/p1/lms/courses`, ({ request }) => {
-      count(`platform ${new URL(request.url).search}`)
-      return HttpResponse.json({
-        connection_id: 'k1',
-        provider: 'canvas',
-        truncated: false,
-        items: [external({ external_id: '101', code: 'APS105H1', name: 'Computer Fundamentals' })],
-      })
-    }),
-    http.put(`${API}/courses/c1/lms-link`, () => {
-      links = [link()]
-      return HttpResponse.json({ course_id: 'c1', link: link(), program_connection_id: 'k1' })
-    }),
-  )
-  const { queryClient } = renderWithRouter(
-    <ProgramCoursesSection scope={{ kind: 'program', programId: 'p1' }} />,
-  )
-  connectRealtime(queryClient, { modules: [lms] }, '/stream')
-  const unlinked = await screen.findByRole('region', { name: 'Not linked · 1' })
-  await userEvent.click(within(unlinked).getByRole('button', { name: 'Link all' }))
-  // Shown linked as the link answers, before its event.
-  expect(await screen.findByRole('region', { name: 'Linked · 1' })).toBeInTheDocument()
-  // This tab's own link comes back as an event too: it is what refetches the lists.
-  FakeEventSource.last().emit({
-    type: 'lms.course.linked',
-    data: { course_id: 'c1', program_id: 'p1', link_id: 'l1' },
-    origin: CLIENT_ID,
-    origin_module: 'lms',
-  })
-  // The platform's courses as the list offers them; the course's picker, gone once it is linked,
-  // read its own once.
-  const once = new Map([
-    ['links', 2],
-    ['platform ?include_past=true', 2],
-    ['platform ?include_past=false', 1],
-  ])
-  await waitFor(() => expect(reads).toEqual(once))
-  await new Promise((resolve) => setTimeout(resolve, COALESCE_MS * 2))
-  expect(reads).toEqual(once)
-})
-
 test('program course links: a failed read says so and can be retried', async () => {
   let fail = true
   server.use(
@@ -869,6 +803,62 @@ test("the gradebook's syllabus import reads the linked course's syllabus into a 
   await userEvent.click(screen.getByRole('button', { name: 'Read syllabus' }))
   await waitFor(() => expect(onStarted).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' })))
   expect(started).toHaveBeenCalledOnce()
+})
+
+test("the gradebook's assignment picker offers what the server says each can still become", async () => {
+  const sent: Record<string, unknown> = {}
+  const assignment = (external_id: string, name: string, points: number, rest: object) => ({
+    external_id,
+    name,
+    points,
+    group_name: 'Labs',
+    state: 'unsubmitted',
+    due_state: 'none',
+    ...rest,
+  })
+  server.use(
+    http.get(`${API}/courses/c1/lms-link`, () =>
+      HttpResponse.json({ course_id: 'c1', link: link(), program_connection_id: 'k1' }),
+    ),
+    http.get(`${API}/courses/c1/lms/assignments`, () =>
+      HttpResponse.json({
+        items: [
+          assignment('a1', 'Lab 1', 10, { imported_as: null, import_action: 'import' }),
+          assignment('a2', 'Lab 2', 10, {
+            imported_as: { kind: 'assessment', id: 'as2' },
+            import_action: null,
+          }),
+          // Worth no points, a to-do already: it can still go into the gradebook.
+          assignment('a3', 'Reading', 0, {
+            imported_as: { kind: 'task', id: 't3' },
+            import_action: 'add_to_gradebook',
+          }),
+        ],
+        new_ids: [],
+        truncated: false,
+      }),
+    ),
+    http.post(`${API}/courses/c1/lms/imports\\::kind`, async ({ request, params }) => {
+      sent[String(params.kind)] = await request.json()
+      return HttpResponse.json({ session_id: 's1', program_id: 'p1', count: 1 })
+    }),
+    http.get(`${API}/imports/s1`, () => HttpResponse.json({ id: 's1', items: [] })),
+  )
+  const onStarted = vi.fn<(session: ImportSessionDetail) => void>()
+  renderWithRouter(<AssignmentPicker courseId="c1" onStarted={onStarted} />)
+  expect(await screen.findByRole('checkbox', { name: /Lab 2/ })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  expect(screen.getByRole('checkbox', { name: /Reading/ })).not.toHaveAttribute('aria-disabled')
+  await userEvent.click(screen.getByRole('checkbox', { name: /Lab 1/ }))
+  await userEvent.click(screen.getByRole('checkbox', { name: /Reading/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Import 2' }))
+  await waitFor(() => expect(onStarted).toHaveBeenCalled())
+  expect(sent).toEqual({
+    assignments: { external_ids: ['a1'] },
+    gradebook: { external_ids: ['a3'] },
+  })
 })
 
 test('the course picker suggests the course with the same code', () => {

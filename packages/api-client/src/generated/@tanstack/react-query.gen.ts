@@ -4836,10 +4836,10 @@ export const lmsAssignmentGetOptions = (options: Options<LmsAssignmentGetData>) 
  * Import a linked course's assignments: worth points into the gradebook, else as tasks.
  *
  * Assignments from lms.assignment.list (`ref`s). With `into` auto (default),
- * those worth points become assessments (each gets its task), the others tasks; ones imported
- * before are left out. With `into` gradebook, assignments imported as tasks (`imported_as.kind`
- * task) become assessments and keep their to-do. The user reviews it, then commit it like any import
- * (imports.session.commit).
+ * those whose `import_action` is `import` are imported: worth points become assessments (each gets
+ * its task), the others tasks; the rest are left out. With `into` gradebook, those whose
+ * `import_action` is `add_to_gradebook` (tasks only) become assessments and keep their to-do. The
+ * user reviews it, then commit it like any import (imports.session.commit).
  */
 export const lmsAssignmentImportMutation = (options?: Partial<Options<LmsAssignmentImportData>>): UseMutationOptions<LmsAssignmentImportResponse, LmsAssignmentImportError, Options<LmsAssignmentImportData>> => {
     const mutationOptions: UseMutationOptions<LmsAssignmentImportResponse, LmsAssignmentImportError, Options<LmsAssignmentImportData>> = {

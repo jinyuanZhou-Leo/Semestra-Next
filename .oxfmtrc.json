@@ -21,6 +21,7 @@
     "packages/api-client/src/generated",
     "packages/api-client/openapi.json",
     "packages/api-client/capabilities.json",
+    "packages/api-client/events.json",
     "pnpm-lock.yaml",
     "/docs",
     "apps/docs/.next",

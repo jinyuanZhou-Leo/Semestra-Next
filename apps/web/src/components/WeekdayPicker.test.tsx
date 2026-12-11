@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { setFormatPreferences } from '@/lib/format'
 import { WeekdayPicker } from './WeekdayPicker'
 
-afterEach(() => setFormatPreferences({ timeFormat: 'auto', weekStart: 0 }))
+afterEach(() => setFormatPreferences({ timeFormat: 'auto', weekStart: null }))
 
 const labels = () => screen.getAllByRole('button').map((b) => b.textContent)
 

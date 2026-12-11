@@ -216,6 +216,11 @@ both languages).
   A plugin that wants its statistics to survive card deletion can respond to `plugins.purge`
   only (Pomodoro does). Plugins that keep data in `useUiPref` clear it in the same subscription
   with `settings.service.purge_ui_state(ctx, user_id, '<prefix>')`.
+- When Sem or another tab can change what a card shows, publish an event after the write
+  (`events.publish(ctx, "habit.checkin.updated", {"instance_id": ...})`), declare it in the
+  plugin's `__init__.py` (`events.declare(...)`; publishing an undeclared event fails in tests),
+  and list what it refreshes in the manifest's `realtimeInvalidations`. Run `pnpm gen:api`: the
+  frontend's coverage test checks every declared event and every read against these lists.
 - Timed reminders (the habit's daily reminder) go through M18:
   `notifications.reminders.reminder_source(kind, ReminderSource(plan=..., message=...))`. `plan`
   returns the `Planned` reminders of the coming hours; `message` decides when one is due whether

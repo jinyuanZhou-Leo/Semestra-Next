@@ -7,7 +7,6 @@ import {
 } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { REGEXP_ONLY_DIGITS } from 'input-otp'
 import { useId, useState, type FormEvent } from 'react'
 import { errorCode, errorMessage } from '@/lib/errors'
 import { focusOnMount } from '@/lib/focus'
@@ -15,9 +14,8 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel, FieldSet } from '@/ui/field'
 import { Input } from '@/ui/input'
-import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/ui/input-otp'
+import { CodeStep } from './CodeStep'
 import { EmailField } from './EmailField'
-import { useCountdown } from './useCountdown'
 import { weakPasswordError } from './weak-password'
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
@@ -50,7 +48,6 @@ export function ResetPasswordFlow({ initialEmail = '', onSignedIn }: Props) {
   const [emailError, setEmailError] = useState<string | null>(null)
   const [code, setCode] = useState('')
   const [newPassword, setNewPassword] = useState('')
-  const resendIn = useCountdown(step.name === 'code' ? step.resendAt : 0)
 
   const start = useMutation(authEmailStartMutation())
   const verify = useMutation(authPasswordResetVerifyMutation())
@@ -111,61 +108,34 @@ export function ResetPasswordFlow({ initialEmail = '', onSignedIn }: Props) {
   )
 
   if (step.name === 'code') {
-    const codeError = verify.error ?? start.error
     return (
       <div>
         <Heading subtitle={m.auth_reset_code_subtitle({ email: trimmed })} />
-        <div className="space-y-4">
-          <InputOTP
-            maxLength={6}
-            pattern={REGEXP_ONLY_DIGITS}
-            value={code}
-            onChange={setCode}
-            onComplete={verifyCode}
+        <CodeStep
+          code={code}
+          onCodeChange={setCode}
+          onComplete={verifyCode}
+          verifying={verify.isPending}
+          error={verify.error ?? start.error}
+          resendAt={step.resendAt}
+          resending={start.isPending}
+          onResend={() => sendCode()}
+        >
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
             disabled={verify.isPending}
-            ref={focusOnMount}
-            aria-label={m.auth_code_label()}
-            containerClassName="justify-center"
+            onClick={() => {
+              verify.reset()
+              start.reset()
+              setStep({ name: 'email' })
+            }}
           >
-            <InputOTPGroup>
-              {[0, 1, 2, 3, 4, 5].map((i) => (
-                <InputOTPSlot key={i} index={i} aria-invalid={verify.isError || undefined} />
-              ))}
-            </InputOTPGroup>
-          </InputOTP>
-          <div aria-live="polite" className="min-h-5 text-center">
-            {verify.isPending ? (
-              <p className="text-sm text-muted-foreground">{m.auth_code_verifying()}</p>
-            ) : (
-              <FieldError>{codeError ? errorMessage(codeError) : null}</FieldError>
-            )}
-          </div>
-          <div className="flex flex-col items-center gap-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={resendIn > 0 || start.isPending}
-              onClick={() => sendCode()}
-            >
-              {resendIn > 0 ? m.auth_code_resend_in({ seconds: resendIn }) : m.auth_code_resend()}
-            </Button>
-            <Button
-              type="button"
-              variant="link"
-              size="sm"
-              disabled={verify.isPending}
-              onClick={() => {
-                verify.reset()
-                start.reset()
-                setStep({ name: 'email' })
-              }}
-            >
-              {m.auth_code_other_email()}
-            </Button>
-            {back}
-          </div>
-        </div>
+            {m.auth_code_other_email()}
+          </Button>
+          {back}
+        </CodeStep>
       </div>
     )
   }

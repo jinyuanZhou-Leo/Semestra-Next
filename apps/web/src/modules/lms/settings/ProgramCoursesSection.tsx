@@ -49,7 +49,7 @@ import { Skeleton } from '@/ui/skeleton'
 import { Spinner } from '@/ui/spinner'
 import { externalLabel } from '../external'
 import { useProviderName } from '../providers'
-import { showLinkState } from '../queries'
+import { courseLinkTargets, invalidateTargets } from '../queries'
 import { syncedAgo } from '../sync/status'
 import { PlatformCoursePicker } from './PlatformCoursePicker'
 import { suggestLinks } from './suggest'
@@ -153,10 +153,14 @@ function CourseLinks({
   )
 }
 
-/** Links a course: shown linked at once, the rest follows `lms.course.linked`. */
+/**
+ * Links a course, then refetches what its link changes; its own event then fetches nothing more.
+ */
 function useLinkCourse(programId: string) {
   const queryClient = useQueryClient()
   const link = useMutation({ ...lmsCourseLinkSetMutation(), onError: toastError })
+  const refetch = (courseId: string) =>
+    invalidateTargets(queryClient, courseLinkTargets(courseId, programId))
   return {
     link: (courseId: string, external: ExternalCourse, replace = false) =>
       link
@@ -164,7 +168,7 @@ function useLinkCourse(programId: string) {
           path: { course_id: courseId },
           body: { external_course_id: external.external_id, replace },
         })
-        .then((state) => showLinkState(queryClient, programId, state)),
+        .then(() => refetch(courseId)),
     pending: link.isPending,
   }
 }
@@ -409,9 +413,9 @@ function LinkedTable({
   const sync = useMutation({ ...lmsSyncRequestMutation(), onError: toastError })
   const remove = useMutation({
     ...lmsCourseLinkDeleteMutation(),
-    onSuccess: (state) => {
+    onSuccess: (_state, { path }) => {
       unlinking.close()
-      showLinkState(queryClient, programId, state)
+      void invalidateTargets(queryClient, courseLinkTargets(path.course_id, programId))
     },
     onError: (err) => (unlinking.close(), toastError(err)),
   })

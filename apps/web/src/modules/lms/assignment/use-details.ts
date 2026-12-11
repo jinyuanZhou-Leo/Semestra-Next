@@ -9,7 +9,7 @@ import { useGradingScale } from '@/modules/grading/queries'
 import type { LmsContent } from '../content/context'
 import { useLmsDisplay } from '../content/display'
 import { useLmsLinkOpener } from '../content/link-opener'
-import { importAssignments } from '../import/assignments'
+import { addToGradebook, importAssignments } from '../import/assignments'
 import { useProgramProviderName, useProviderName } from '../providers'
 import { useAssignment } from './queries'
 import type { AssignmentTarget } from './target'
@@ -17,7 +17,7 @@ import type { AssignmentTarget } from './target'
 /**
  * Everything the assignment details show and do (M09 §7.3), for the dialog and the phone's page:
  * the assignment, its course, the platform's name, where the description's links and the places
- * in Semestra lead, and the import of one not imported yet.
+ * in Semestra lead, and the import of one not imported yet (or into the gradebook, of a to-do).
  */
 export function useDetails(
   { courseId, assignmentId, held }: AssignmentTarget,
@@ -41,7 +41,8 @@ export function useDetails(
   const openLink = useLmsLinkOpener({ programId, courseId, targets: detail?.targets, pages })
   const content: LmsContent = { courseId, provider, display, setDisplay, openLink }
 
-  const importable = Boolean(detail) && !assignment.practice && !detail?.held
+  // What it can still become is the server's one rule (M09 §4).
+  const action = detail?.import_action ?? null
   const [refreshing, setRefreshing] = useState(false)
   const refreshNow = async () => {
     setRefreshing(true)
@@ -79,13 +80,24 @@ export function useDetails(
       ),
     openTasks: () => go(coursePath(programId, courseId, 'tasks')),
     /** Through the import review, which takes the screen: the details close for it. */
-    startImport: importable
-      ? () => {
-          onClose()
-          importAssignments(courseId, [detail?.assignment.external_id ?? ''], provider).catch(
-            toastError,
-          )
-        }
-      : undefined,
+    startImport:
+      action === 'import'
+        ? () => {
+            onClose()
+            importAssignments(courseId, [detail?.assignment.external_id ?? ''], provider).catch(
+              toastError,
+            )
+          }
+        : undefined,
+    /** A to-do only: into the gradebook, through the same review; it keeps its to-do. */
+    addToGradebook:
+      action === 'add_to_gradebook'
+        ? () => {
+            onClose()
+            addToGradebook(courseId, [detail?.assignment.external_id ?? ''], provider).catch(
+              toastError,
+            )
+          }
+        : undefined,
   }
 }

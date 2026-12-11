@@ -537,8 +537,4 @@ export default defineModule({
       ],
     ],
   },
-  // Caused here, already applied: opening an announcement marks it read in the lists at once
-  // and refetches the unread counts itself (`useMarkRead`); the Program's connection is
-  // refetched by the section that set it.
-  realtimeSkipOwn: ['lms.announcement.updated', 'lms.program.bound'],
 })

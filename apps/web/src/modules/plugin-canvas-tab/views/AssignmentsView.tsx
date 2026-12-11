@@ -1,4 +1,4 @@
-import type { AssignmentOut, Quiz } from '@semestra/api-client'
+import type { AssignmentOut, QuizOut } from '@semestra/api-client'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   type CellContext,
@@ -21,7 +21,6 @@ import {
   GraduationCap,
   Import,
   ListChecks,
-  Search,
   SearchX,
 } from 'lucide-react'
 import { createContext, Fragment, memo, use, useState } from 'react'
@@ -33,6 +32,7 @@ import {
   SelectCheckbox,
   useRowSelection,
 } from '@/components/row-selection'
+import { SearchInput } from '@/components/SearchInput'
 import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { errorCode, toastError } from '@/lib/errors'
 import { formatDateTime, formatPercent } from '@/lib/format'
@@ -53,7 +53,6 @@ import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import { DropdownMenuItem } from '@/ui/dropdown-menu'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { Spinner } from '@/ui/spinner'
@@ -72,12 +71,12 @@ import { viewQueries } from '../queries'
  */
 /** An assignment as a row shows it: a practice quiz has none behind it, so no state (M09 表 3b 第 0 行). */
 type Shown = Omit<AssignmentOut, 'state'> & { state: AssignmentOut['state'] | null }
-type Row = { id: string; assignment: Shown; quiz: Quiz | null; practice: boolean }
+type Row = { id: string; assignment: Shown; quiz: QuizOut | null; practice: boolean }
 
 const PRACTICE_GROUP = 'quiz:practice'
 
 /** Assignments with their quizzes, then the practice quizzes as assignment-shaped rows. */
-function rowsOf(assignments: readonly AssignmentOut[], quizzes: readonly Quiz[]): Row[] {
+function rowsOf(assignments: readonly AssignmentOut[], quizzes: readonly QuizOut[]): Row[] {
   const quizOf = new Map(quizzes.flatMap((q) => (q.assignment_id ? [[q.assignment_id, q]] : [])))
   const rows: Row[] = assignments.map((a) => ({
     id: a.external_id,
@@ -107,6 +106,7 @@ function rowsOf(assignments: readonly AssignmentOut[], quizzes: readonly Quiz[])
         lock_explanation: q.lock_explanation,
         allowed_attempts: q.allowed_attempts,
         imported_as: null,
+        import_action: q.import_action,
         online: true,
         state: null,
         due_state: 'none',
@@ -145,11 +145,8 @@ function useTableState() {
   return state
 }
 
-/** An assignment is imported once: an assessment (with its to-do) or a to-do (M09 §4). */
-const imported = (a: Shown) => a.imported_as != null
-
-/** What can be ticked for import: not a practice quiz, not imported already. */
-const selectable = ({ assignment: a, practice }: Row) => !practice && !imported(a)
+/** What can be ticked for import: what the server says can still be imported (M09 §4). */
+const selectable = ({ assignment: a }: Row) => a.import_action === 'import'
 
 // Base UI's checkbox is a span, which the generated `disabled:` styles never match.
 const DISABLED_BOX = 'data-disabled:cursor-not-allowed data-disabled:opacity-50'
@@ -237,7 +234,7 @@ function MenuCell({ row }: CellProps) {
   const { toGradebook } = useTableState()
   const a = row.original.assignment
   const url = a.web_url && /^https?:\/\//i.test(a.web_url) ? a.web_url : null
-  const movable = a.imported_as?.kind === 'task'
+  const movable = a.import_action === 'add_to_gradebook'
   if (!url && !movable) return null
   return (
     // The menu's clicks don't open the row.
@@ -575,17 +572,12 @@ function AssignmentTable({ rows: data }: { rows: Row[] }) {
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            <InputGroup className={PAGE_SEARCH}>
-              <InputGroupInput
-                aria-label={m.canvas_tab_search_assignments()}
-                placeholder={m.canvas_tab_search_assignments()}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              <InputGroupAddon>
-                <Search aria-hidden />
-              </InputGroupAddon>
-            </InputGroup>
+            <SearchInput
+              className={PAGE_SEARCH}
+              label={m.canvas_tab_search_assignments()}
+              value={search}
+              onValueChange={setSearch}
+            />
           </SelectionToolbar>
           <div className="overflow-hidden rounded-2xl border border-border">
             <Table className="min-w-3xl table-fixed">

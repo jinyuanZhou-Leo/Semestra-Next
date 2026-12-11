@@ -10,18 +10,15 @@ import {
   settingsSchemaListOptions,
   settingsValueGetOptions,
   lmsMaterialCountLeftOptions,
-  lmsCourseLinkGetQueryKey,
-  lmsCourseLinkListQueryKey,
 } from '@semestra/api-client/react-query'
-import type { CourseLinkList, CourseLinkState } from '@semestra/api-client'
 import { partialMatchKey, type Query, type QueryClient } from '@tanstack/react-query'
-import type { QueryMatch, Scope } from '@/app/extensions'
+import type { OperationId, QueryMatch, Scope } from '@/app/extensions'
 
 /**
  * Generated query ids of the LMS state: connections, bindings, links, the platform's course
  * list, a course's overview and the Program's sync status.
  */
-const LMS_STATE_QUERIES = [
+const LMS_STATE_QUERIES: OperationId[] = [
   'lmsConnectionList',
   'lmsProgramBindingGet',
   'lmsCourseList',
@@ -38,7 +35,7 @@ const LMS_STATE_QUERIES = [
 ]
 
 /** What linked courses hold on the platform. */
-const LMS_CONTENT_QUERIES = [
+const LMS_CONTENT_QUERIES: OperationId[] = [
   'lmsAssignmentList',
   'lmsAnnouncementList',
   'lmsTermAnnouncementList',
@@ -64,7 +61,7 @@ export const LMS_QUERIES = [...LMS_STATE_QUERIES, ...LMS_CONTENT_QUERIES]
  * the sync keeps (assignments, announcements) reads quickly from the app's own data, and a kept copy would
  * show an old list (and old unread marks) before the current one.
  */
-export const LMS_KEPT_QUERIES = [
+export const LMS_KEPT_QUERIES: OperationId[] = [
   'lmsCourseOverview',
   'lmsQuizList',
   'lmsModuleList',
@@ -90,7 +87,7 @@ function idOf(query: Query) {
 export function isCourseContent(courseId: string) {
   return (query: Query) => {
     const id = idOf(query)
-    if (id === null || !LMS_CONTENT_QUERIES.includes(id)) return false
+    if (id === null || !(LMS_CONTENT_QUERIES as string[]).includes(id)) return false
     return id === 'lmsTermAnnouncementList' || keyOf(query)?.path?.course_id === courseId
   }
 }
@@ -138,7 +135,7 @@ export function courseLinkTargets(courseId: string, programId?: unknown): QueryM
     { _id: 'lmsCourseLinkGet', path: { course_id: courseId } },
     { _id: 'lmsMaterialCountLeft' },
     { _id: 'lmsTermAnnouncementList' },
-    ...['lmsCourseLinkList', 'lmsCourseList', 'lmsAssignmentTargets'].map((id) => ({
+    ...(['lmsCourseLinkList', 'lmsCourseList', 'lmsAssignmentTargets'] as const).map((id) => ({
       _id: id,
       ...program,
     })),
@@ -147,32 +144,9 @@ export function courseLinkTargets(courseId: string, programId?: unknown): QueryM
   ]
 }
 
-/**
- * A course's link as a change of it answered (linked, changed, unlinked): its own state and the
- * Program's list of links show it at once; the rest it changes (the platform's courses offered,
- * the sync, the counts) follows the change's event (`lms.course.linked`/`unlinked`), once.
- */
-export function showLinkState(queryClient: QueryClient, programId: string, state: CourseLinkState) {
-  queryClient.setQueryData(
-    lmsCourseLinkGetQueryKey({ path: { course_id: state.course_id } }),
-    state,
-  )
-  queryClient.setQueryData<CourseLinkList>(
-    lmsCourseLinkListQueryKey({ path: { program_id: programId } }),
-    (list) =>
-      list && {
-        ...list,
-        items: [
-          ...list.items.filter((l) => l.course_id !== state.course_id),
-          ...(state.link ? [state.link] : []),
-        ],
-      },
-  )
-}
-
 /** What a course's platform pages read: its overview and contents (the Canvas tab's "Refresh"). */
 export function courseReadTargets(courseId: string): QueryMatch[] {
-  return [...LMS_CONTENT_QUERIES, 'lmsCourseOverview'].map((id) => ({
+  return [...LMS_CONTENT_QUERIES, 'lmsCourseOverview' as const].map((id) => ({
     _id: id,
     path: { course_id: courseId },
   }))
@@ -193,7 +167,7 @@ export function invalidateLms(queryClient: QueryClient) {
   return queryClient.invalidateQueries({
     predicate: (query) => {
       const id = idOf(query)
-      return id !== null && LMS_QUERIES.includes(id)
+      return id !== null && (LMS_QUERIES as string[]).includes(id)
     },
   })
 }

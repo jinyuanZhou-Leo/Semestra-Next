@@ -7,6 +7,7 @@ import { lmsAnnouncementMarkRead } from '@semestra/api-client'
 import { lmsAnnouncementListQueryKey } from '@semestra/api-client/react-query'
 import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { markUpToDate, ownRequest } from '@/app/own-requests'
 
 /**
  * Changes one announcement in the course's and the terms' lists the pages, cards and the Canvas
@@ -30,6 +31,18 @@ export function patchAnnouncement(
   )
 }
 
+/** After request `id`'s answer: the lists already show what it changed (`patchAnnouncement`). */
+export function markAnnouncementsUpToDate(
+  queryClient: QueryClient,
+  id: string | undefined,
+  courseId: string,
+) {
+  markUpToDate(queryClient, id, {
+    queryKey: lmsAnnouncementListQueryKey({ path: { course_id: courseId } }),
+  })
+  markUpToDate(queryClient, id, { queryKey: [{ _id: 'lmsTermAnnouncementList' }] })
+}
+
 /**
  * Opening an unread announcement marks it read (M09 §4.3: in the app, and on the platform when
  * the user allows writes). The course's and the terms' lists (pages, cards, the Canvas tab) drop
@@ -40,8 +53,15 @@ export function useMarkRead(courseId: string | undefined, id: string | undefined
   useEffect(() => {
     if (!courseId || !id || !unread) return
     patchAnnouncement(queryClient, courseId, id, { unread: false })
-    lmsAnnouncementMarkRead({ path: { course_id: courseId, announcement_id: id } }).then(
-      () => queryClient.invalidateQueries({ queryKey: [{ _id: 'lmsAnnouncementUnread' }] }),
+    const request = ownRequest()
+    lmsAnnouncementMarkRead({
+      path: { course_id: courseId, announcement_id: id },
+      headers: request.headers,
+    }).then(
+      () => {
+        markAnnouncementsUpToDate(queryClient, request.id, courseId)
+        return queryClient.invalidateQueries({ queryKey: [{ _id: 'lmsAnnouncementUnread' }] })
+      },
       // Best effort: the announcement is open either way; the next refetch shows it unread.
       () => {},
     )
