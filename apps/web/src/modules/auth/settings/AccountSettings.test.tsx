@@ -166,6 +166,28 @@ test('sending the new-email code again asks the server again with the same addre
   expect(sent[1]).toEqual({ new_email: 'new@example.com' })
 })
 
+test('resending the new-email code after the sign-in check lapsed goes back to the form, which asks again', async () => {
+  let calls = 0
+  server.use(
+    http.get(`${API}/account/sessions`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/account/email/change-start`, () => {
+      calls += 1
+      return calls === 1
+        ? HttpResponse.json({ resend_in_seconds: 0, expires_in_seconds: 600 })
+        : HttpResponse.json(apiError('auth.reauth_required', 403).body, { status: 403 })
+    }),
+  )
+  mount()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Change email' }))
+  await userEvent.type(screen.getByLabelText('New email'), 'new@example.com')
+  await userEvent.click(screen.getByRole('button', { name: 'Send code' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Resend code' }))
+
+  expect(await screen.findByRole('button', { name: 'Use another way' })).toBeInTheDocument()
+  expect(screen.getByLabelText('New email')).toHaveValue('new@example.com')
+})
+
 test('a new name is saved as typed, without a Save button', async () => {
   const saved = vi.fn<(body: unknown) => void>()
   server.use(
