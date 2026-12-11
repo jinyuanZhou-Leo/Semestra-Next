@@ -3,13 +3,13 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
 
 from semestra import __version__
 from semestra.core.config import Settings
 from semestra.core.db import ensure_sqlite_dir, make_engine, new_id
-from semestra.modules.ai.adapters import sdk
 
 
 async def test_healthz(client: AsyncClient) -> None:
@@ -107,8 +107,8 @@ def test_ensure_sqlite_dir_creates_parent(tmp_path: Path) -> None:
 
 
 def test_starting_the_api_does_not_import_the_ai_and_mcp_sdks() -> None:
-    # They take seconds to import: `sdk.warm_up()` loads the AI SDKs in a thread after start,
-    # `/mcp` loads the MCP SDK on its first request.
+    # They take seconds to import: `warm_up_sdks` loads the SDKs of the providers in use in a
+    # thread after start, `/mcp` loads the MCP SDK on its first request.
     code = (
         "import sys\n"
         "from semestra.main import create_app\n"
@@ -121,6 +121,28 @@ def test_starting_the_api_does_not_import_the_ai_and_mcp_sdks() -> None:
     assert out.stdout.splitlines()[-1] == "[]"
 
 
-def test_warming_up_imports_the_ai_sdks() -> None:
-    sdk.warm_up()
-    assert {"openai", "anthropic", "google.genai"} <= set(sys.modules)
+@pytest.mark.parametrize(
+    ("kinds", "loaded"),
+    [
+        ([], []),
+        (["anthropic"], ["anthropic"]),
+        (["anthropic_compatible", "anthropic"], ["anthropic"]),
+        (["gemini"], ["google.genai"]),
+        (["openai_compatible", "ollama"], ["openai"]),
+        (["anthropic", "gemini", "openai"], ["anthropic", "google.genai", "openai"]),
+    ],
+)
+def test_warming_up_imports_only_the_sdks_of_the_kinds_given(
+    kinds: list[str], loaded: list[str]
+) -> None:
+    # A fresh interpreter: what an earlier test imported would hide a kind that was not loaded.
+    code = (
+        "import sys\n"
+        "from semestra.modules.ai.adapters import sdk\n"
+        f"sdk.warm_up({kinds!r})\n"
+        "print(sorted({'openai', 'anthropic', 'google.genai'} & set(sys.modules)))\n"
+    )
+    out = subprocess.run(  # noqa: S603 (our own interpreter and code)
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60
+    )
+    assert out.stdout.splitlines()[-1] == str(sorted(loaded))

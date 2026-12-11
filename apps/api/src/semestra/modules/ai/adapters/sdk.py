@@ -15,12 +15,13 @@ The SDKs' own retries are off: `adapters/__init__.py` retries the M06 way (§5).
 
 The SDKs are imported on first use, each kind importing only its own: importing them takes
 seconds, which every start of the API (and every reload of `semestra dev`, every test worker)
-would otherwise pay. `warm_up()` imports them off the event loop after start, so the first
-request usually finds them loaded.
+would otherwise pay. `warm_up()` imports those of the kinds in use off the event loop after
+start, so the first request usually finds them loaded.
 """
 
 import functools
 import importlib
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -55,22 +56,30 @@ def uses_responses(kind: str, base_url: str | None) -> bool:
     return kind == "openai" and (base_url is None or urlsplit(base_url).hostname == OPENAI_HOST)
 
 
-# What `chat_model()` imports across every kind (each SDK comes with its Pydantic AI model).
-_SDK_MODULES = (
-    "pydantic_ai.models.anthropic",
-    "pydantic_ai.models.google",
+# What `chat_model()` imports for a kind (each SDK comes with its Pydantic AI model).
+_ANTHROPIC_MODULES = ("pydantic_ai.models.anthropic", "pydantic_ai.providers.anthropic")
+_GOOGLE_MODULES = ("pydantic_ai.models.google", "pydantic_ai.providers.google")
+_OPENAI_MODULES = (
     "pydantic_ai.models.openai",
-    "pydantic_ai.providers.anthropic",
-    "pydantic_ai.providers.google",
     "pydantic_ai.providers.ollama",
     "pydantic_ai.providers.openai",
 )
 
 
-def warm_up() -> None:
-    """Import every SDK. Blocking: run it in a thread (Python's import lock makes a request
-    importing the same module meanwhile wait for it, not import it twice)."""
-    for name in _SDK_MODULES:
+def warm_up(kinds: Iterable[str]) -> None:
+    """Import the SDKs of these provider kinds, and only those: each takes tens of MB, which an
+    instance whose users never use it should not hold. Blocking: run it in a thread (Python's
+    import lock makes a request importing the same module meanwhile wait for it, not import it
+    twice). A kind nobody had configured at start is imported by its first request."""
+    names: list[str] = []
+    for kind in dict.fromkeys(kinds):
+        if kind in ANTHROPIC_KINDS:
+            names.extend(_ANTHROPIC_MODULES)
+        elif kind == "gemini":
+            names.extend(_GOOGLE_MODULES)
+        else:
+            names.extend(_OPENAI_MODULES)
+    for name in dict.fromkeys(names):
         importlib.import_module(name)
 
 
