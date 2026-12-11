@@ -1,12 +1,11 @@
 import type { AgentSessionOut } from '@semestra/api-client'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
-import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { agentRoutineListOptions, agentSessionListOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarClock, MoreHorizontal, SearchX, SquarePen, X } from 'lucide-react'
+import { CalendarClock, MoreHorizontal, SearchX, SquarePen } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
+import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import {
@@ -94,27 +93,7 @@ export function SessionColumn({
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
-        <InputGroup>
-          <InputGroupInput
-            type="search"
-            aria-label={m.assistant_history_search()}
-            placeholder={m.assistant_history_search()}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={clearOnEscape(query, () => setQuery(''))}
-          />
-          <InputGroupAddon align="inline-end">
-            {query ? (
-              <InputGroupButton
-                size="icon-xs"
-                aria-label={m.common_search_clear()}
-                onClick={(event) => clearSearch(event, () => setQuery(''))}
-              >
-                <X aria-hidden />
-              </InputGroupButton>
-            ) : null}
-          </InputGroupAddon>
-        </InputGroup>
+        <SearchInput label={m.assistant_history_search()} value={query} onValueChange={setQuery} />
       </SidebarHeader>
       <nav aria-label={m.assistant_history()} className="flex min-h-0 flex-1 flex-col">
         <SidebarContent className="gap-0">
