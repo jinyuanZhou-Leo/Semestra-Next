@@ -24327,6 +24327,12 @@ export const TaskCountsSchema = {
             type: 'object',
             title: 'Courses',
             description: 'Unfinished tasks per course id'
+        },
+        next_change_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Next Change At',
+            description: 'When the counts next change by themselves (see `TaskPage.next_change_at`)'
         }
     },
     type: 'object',
@@ -24339,7 +24345,8 @@ export const TaskCountsSchema = {
         'flagged',
         'completed',
         'lists',
-        'courses'
+        'courses',
+        'next_change_at'
     ],
     title: 'TaskCounts'
 } as const;
@@ -25031,13 +25038,20 @@ export const TaskPageSchema = {
             type: 'integer',
             title: 'Total',
             description: 'How many tasks match, over all pages'
+        },
+        next_change_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Next Change At',
+            description: 'When what is due today and overdue next changes by itself (Program\'s day end, or a task due today passing its time): read the tasks again then'
         }
     },
     type: 'object',
     required: [
         'items',
         'next_cursor',
-        'total'
+        'total',
+        'next_change_at'
     ],
     title: 'TaskPage'
 } as const;

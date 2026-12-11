@@ -198,6 +198,9 @@ function operationId(queryKey: readonly unknown[]): string {
 /** Reading the task-list query keys the generated client builds. */
 export const taskQueryKeys = {
   isItemQuery: (queryKey: readonly unknown[]) => operationId(queryKey) === 'tasksItemQuery',
+  /** Lists and counts: the reads that carry `next_change_at`. */
+  watchesDue: (queryKey: readonly unknown[]) =>
+    ['tasksItemQuery', 'tasksItemCount'].includes(operationId(queryKey)),
   params: (queryKey: readonly unknown[]) =>
     ((queryKey[0] as KeyHead)?.query ?? {}) as {
       view?: string

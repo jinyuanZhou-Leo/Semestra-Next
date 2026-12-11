@@ -13884,6 +13884,12 @@ export type TaskCounts = {
     courses: {
         [key: string]: number;
     };
+    /**
+     * Next Change At
+     *
+     * When the counts next change by themselves (see `TaskPage.next_change_at`)
+     */
+    next_change_at: string;
 };
 
 /**
@@ -14256,6 +14262,12 @@ export type TaskPage = {
      * How many tasks match, over all pages
      */
     total: number;
+    /**
+     * Next Change At
+     *
+     * When what is due today and overdue next changes by itself (Program's day end, or a task due today passing its time): read the tasks again then
+     */
+    next_change_at: string;
 };
 
 /**

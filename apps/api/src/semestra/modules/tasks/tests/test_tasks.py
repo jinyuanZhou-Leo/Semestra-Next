@@ -320,6 +320,28 @@ async def test_today_and_overdue_follow_the_program_time_zone_across_midnight(
     assert page["items"][0]["overdue"] is True
 
 
+async def test_lists_and_counts_say_when_the_answer_next_changes_by_itself(api: Api, clock: Clock):
+    """A page left open reads the tasks again at that instant: a second after the earliest time
+    still to come today, else at the end of the Program's day (Toronto)."""
+    s = await api.setup()
+    pid = s["program"]
+    await api.task(pid, "morning", due_date="2026-01-15", due_time="09:00")
+    await api.task(pid, "afternoon", due_date="2026-01-15", due_time="14:00")
+    await api.task(pid, "tomorrow", due_date="2026-01-16", due_time="08:00")
+
+    async def changes() -> tuple[str, str]:
+        counts = await api.call("GET", f"/programs/{pid}/task-counts")
+        page = await api.call("GET", f"/programs/{pid}/tasks", params={"view": "all"})
+        return counts["next_change_at"], page["next_change_at"]
+
+    clock.now = datetime(2026, 1, 15, 14, 0, tzinfo=UTC)  # 09:00 in Toronto: due, not overdue
+    assert await changes() == ("2026-01-15T14:00:01Z",) * 2
+    clock.now = datetime(2026, 1, 15, 14, 30, tzinfo=UTC)  # 09:30
+    assert await changes() == ("2026-01-15T19:00:01Z",) * 2
+    clock.now = datetime(2026, 1, 15, 20, 0, tzinfo=UTC)  # 15:00: nothing left today
+    assert await changes() == ("2026-01-16T05:00:00Z",) * 2
+
+
 async def test_term_views_include_tasks_without_a_term(api: Api):
     s = await api.setup()
     pid, terms, courses = s["program"], s["terms"], s["courses"]
