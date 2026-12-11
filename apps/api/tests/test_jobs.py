@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import event, select, text, update
 
 from semestra.core import jobs
-from semestra.core.context import own_session, run_after_commit, system_ctx
+from semestra.core.context import SyncCtx, own_session, run_after_commit, system_ctx
 from semestra.core.errors import AppError
 from semestra.core.jobs import CoreJob, JobCtx, JobRunner, enqueue, job_handler, run_periodic
 from semestra.testing import Clock, MakeUser, collect_events, direct_session
@@ -165,6 +165,37 @@ async def asked_again(ctx: JobCtx, payload: Payload) -> Result:
             )
             db.commit()
         await ctx.check_cancelled()
+    return Result()
+
+
+def _side_effect(ctx: SyncCtx) -> None:
+    ctx.db.add(CoreJob(user_id=ctx.user_id, kind="side-effect", payload={}, run_after=ctx.now,
+                       created_at=ctx.now))  # fmt: skip
+    ctx.db.flush()
+
+
+@job_handler("test.writes_then_reports", stages=[("work", 1)])
+async def writes_then_reports(ctx: JobCtx, payload: Payload) -> Result:
+    await ctx.run(_side_effect)  # holds the write lock until the job ends
+    await ctx.stage("work", fraction=0.5)
+    return Result()
+
+
+# The heartbeat test's beat: the handler waits for it while holding the write lock.
+beat: dict[str, Any] = {}
+
+
+@job_handler("test.writes_then_beats")
+async def writes_then_beats(ctx: JobCtx, payload: Payload) -> Result:
+    await ctx.run(_side_effect)
+    beat["clock"].advance(seconds=30)
+    beat["wrote"].set()
+    await beat["beaten"].wait()
+
+    def lease(sync: SyncCtx) -> Any:
+        return sync.db.scalar(select(CoreJob.lease_expires_at).where(CoreJob.id == ctx.job_id))
+
+    beat["lease"] = await ctx.run(lease)
     return Result()
 
 
@@ -762,3 +793,47 @@ async def test_a_retry_is_a_turn(app: FastAPI, make_user: MakeUser, clock: Clock
     await start(app, first.id, "test.ok", name="a2")
     # Its retry is the first user's turn: the second user's job goes next.
     assert await claimed_names(app, clock, 3) == ["a-flaky", "b2", "a2"]
+
+
+async def test_a_stage_reported_after_the_job_wrote_goes_through(
+    app: FastAPI, make_user: MakeUser, monkeypatch: pytest.MonkeyPatch
+):
+    """A job that wrote holds the write lock until it ends; its progress is written in that
+    same transaction. Written in a transaction of its own, it waited 5 s for the job's own
+    lock and failed the job with "database is locked"."""
+    monkeypatch.setattr(jobs, "PROGRESS_THROTTLE_SECONDS", 0)
+    user = await make_user()
+    with collect_events(app, user.id) as messages:
+        job_id = await start(app, user.id, "test.writes_then_reports")
+        await app.state.jobs.run_until_idle()
+    assert (await get(app, job_id)).status == "succeeded"
+    steps = [(m["data"]["step"], m["data"]["progress"]) for m in messages if m["data"].get("step")]
+    assert steps == [("work", 50), ("work", 100)]
+    with direct_session(app) as db:
+        assert db.scalar(select(CoreJob).where(CoreJob.kind == "side-effect")) is not None
+
+
+async def test_the_heartbeat_renews_a_lease_while_its_job_holds_the_write_lock(
+    app: FastAPI, make_user: MakeUser, clock: Clock, monkeypatch: pytest.MonkeyPatch
+):
+    """The lease is written in the job's transaction while that holds the write lock. In a
+    transaction of its own the beat waited for the job's lock and was dropped, so a job that
+    held the lock long enough lost its lease to another worker."""
+    beat.update(clock=clock, wrote=asyncio.Event(), beaten=asyncio.Event())
+    beats = 0
+
+    async def until_next_beat() -> None:
+        nonlocal beats
+        beats += 1
+        if beats == 1:
+            await beat["wrote"].wait()
+        else:  # the first beat was written
+            beat["beaten"].set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(jobs, "_until_next_beat", until_next_beat)
+    user = await make_user()
+    job_id = await start(app, user.id, "test.writes_then_beats")
+    await app.state.jobs.run_until_idle()
+    assert (await get(app, job_id)).status == "succeeded"
+    assert beat["lease"] == clock.now + timedelta(seconds=jobs.LEASE_SECONDS)
