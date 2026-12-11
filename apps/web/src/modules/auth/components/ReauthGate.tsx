@@ -14,7 +14,6 @@ import {
   authConfigOptions,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { REGEXP_ONLY_DIGITS } from 'input-otp'
 import { ChevronDown, KeyRound, LockKeyhole, Mail } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { BrandLogo } from '@/components/BrandLogo'
@@ -35,9 +34,8 @@ import {
 } from '@/ui/dropdown-menu'
 import { FieldDescription, FieldError, FieldSet, FieldTitle } from '@/ui/field'
 import { Input } from '@/ui/input'
-import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/ui/input-otp'
+import { CodeInput, ResendButton } from './CodeStep'
 import { GoogleSignInButton } from './GoogleSignInButton'
-import { useCountdown } from './useCountdown'
 
 /** Whether a sensitive action was refused until the user confirms who they are (M01 §4.7). */
 export function needsReauth(error: unknown): boolean {
@@ -213,7 +211,6 @@ function ReauthChoice({
   const [resendAt, setResendAt] = useState(0)
   const [codeSent, setCodeSent] = useState(false)
   const [code, setCode] = useState('')
-  const resendIn = useCountdown(resendAt)
   const sendCode = useMutation({
     ...accountReauthEmailStartMutation(),
     onSuccess: (data) => {
@@ -331,42 +328,35 @@ function ReauthChoice({
             </Button>
           </Layer>
           <Layer active={way === 'email' && codeSent} focusOnShow>
-            <InputOTP
-              maxLength={6}
-              pattern={REGEXP_ONLY_DIGITS}
-              value={code}
-              onChange={setCode}
+            <CodeInput
+              code={code}
+              onCodeChange={setCode}
               onComplete={(value) => checkCode.mutate({ body: { code: value } })}
-              disabled={checkCode.isPending}
-              aria-label={m.auth_code_label()}
+              verifying={checkCode.isPending}
+              invalid={checkCode.isError}
+              autoFocus={false}
               containerClassName="h-10 justify-center"
-            >
-              <InputOTPGroup>
-                {[0, 1, 2, 3, 4, 5].map((i) => (
-                  <InputOTPSlot key={i} index={i} aria-invalid={checkCode.isError || undefined} />
-                ))}
-              </InputOTPGroup>
-            </InputOTP>
+            />
           </Layer>
         </Stack>
         {/* One line is always kept under the way: a hint, or the error in its place. */}
         <div aria-live="polite" className="min-h-5 text-center">
           {error ? (
             <FieldError>{errorMessage(error)}</FieldError>
+          ) : way === 'email' && codeSent && checkCode.isPending ? (
+            <p className="text-xs text-muted-foreground">{m.auth_code_verifying()}</p>
           ) : way === 'email' && codeSent ? (
             <p className="text-xs text-muted-foreground">
               {m.auth_reauth_code_sent()}
               {' · '}
-              <Button
-                type="button"
+              <ResendButton
                 variant="link"
                 size="xs"
                 className="h-auto px-0 text-xs"
-                disabled={resendIn > 0 || sendCode.isPending}
-                onClick={send}
-              >
-                {resendIn > 0 ? m.auth_code_resend_in({ seconds: resendIn }) : m.auth_code_resend()}
-              </Button>
+                resendAt={resendAt}
+                resending={sendCode.isPending}
+                onResend={send}
+              />
             </p>
           ) : (
             <p className="text-xs text-muted-foreground">
