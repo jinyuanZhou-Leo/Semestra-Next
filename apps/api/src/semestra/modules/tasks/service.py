@@ -1,8 +1,7 @@
 """Lists and tasks (M05). Capabilities, subscribers and the auto-task sync call into here."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import Any, cast
 from zoneinfo import ZoneInfo
@@ -13,6 +12,7 @@ from sqlalchemy import (
     and_,
     case,
     delete,
+    false,
     func,
     or_,
     select,
@@ -171,7 +171,6 @@ def task_out(row: TasksItem, now_local: datetime) -> Task:
     return Task(
         id=row.id,
         program_id=row.program_id,
-        term_id=row.term_id,
         course_id=row.course_id,
         list_id=row.list_id,
         title=row.title,
@@ -417,58 +416,71 @@ class EndOfLists:
         return self._last[list_id]
 
 
-@dataclass(frozen=True)
-class TermLookup:
-    """A Program's terms and which of them some courses run in, loaded once for a batch."""
-
-    terms: Sequence[AcademicsTerm]
-    course_terms: dict[str, set[str]]
-    today: date
-
-    def infer(self, course_id: str, due: date | None) -> str | None:
-        """The course's term that contains the due date, else the one running today, else its
-        earliest term (M05 §3). Year-long tasks therefore follow their due date."""
-        own = self.course_terms.get(course_id, set())
-        terms = [t for t in self.terms if t.id in own]
-        if not terms:
-            return None
-        for day in (due, self.today):
-            if day is not None:
-                for term in terms:
-                    if term.start_date <= day <= term.end_date:
-                        return term.id
-        return terms[0].id
-
-
-def term_lookup(ctx: SyncCtx, program: AcademicsProgram, course_ids: Iterable[str]) -> TermLookup:
-    rows = academics.courses_by_id(ctx, list(dict.fromkeys(course_ids)))
-    courses = academics.courses_out(ctx, program, rows)
-    return TermLookup(
-        terms=academics.program_terms(ctx, program.id),
-        course_terms={c.id: set(c.term_ids) for c in courses},
-        today=academics.program_today(ctx, program),
+def plan_of(
+    terms: Sequence[AcademicsTerm], course_terms: Mapping[str, Iterable[str]]
+) -> rules.TermPlan:
+    """What decides each task's term (M05 §3): the Program's terms in chronological order and
+    the terms of its courses."""
+    spans = {t.id: rules.TermSpan(t.id, t.start_date, t.end_date) for t in terms}
+    order = {t.id: n for n, t in enumerate(terms)}
+    return rules.TermPlan(
+        terms=list(spans.values()),
+        course_terms={
+            course_id: [spans[t] for t in sorted(ids, key=order.__getitem__) if t in spans]
+            for course_id, ids in course_terms.items()
+        },
     )
 
 
-def infer_term(
-    ctx: SyncCtx, program: AcademicsProgram, course_id: str, due: date | None
-) -> str | None:
-    return (term_lookup(ctx, program, [course_id])).infer(course_id, due)
+def term_plan(ctx: SyncCtx, program_id: str) -> rules.TermPlan:
+    return plan_of(
+        academics.program_terms(ctx, program_id), academics.program_links(ctx, program_id)
+    )
+
+
+def _in_term(scope: rules.TermScope) -> Any:
+    """The SQL form of `TermPlan.of` for one term's view: tasks that belong to it or to no term."""
+    due = TasksItem.due_date
+
+    def within(window: rules.DueWindow) -> Any:
+        parts: list[Any] = [true()]
+        if window.start is not None:
+            parts.append(due >= window.start)
+        if window.end is not None:
+            parts.append(due < window.end)
+        return or_(due.is_(None), and_(*parts))
+
+    by_window: dict[rules.DueWindow, list[str]] = {}
+    for course_id, window in scope.course_windows.items():
+        by_window.setdefault(window, []).append(course_id)
+    of_course = [
+        and_(TasksItem.course_id.in_(sorted(ids)), within(window))
+        for window, ids in by_window.items()
+    ]
+    termless_course = and_(
+        TasksItem.course_id.is_not(None),
+        TasksItem.course_id.not_in(sorted(scope.courses_with_terms)),
+    )
+    outside_every_term = and_(true(), *(~due.between(t.start, t.end) for t in scope.terms))
+    no_course = and_(
+        TasksItem.course_id.is_(None),
+        or_(
+            due.is_(None),
+            due.between(scope.term.start, scope.term.end) if scope.term else false(),
+            outside_every_term,
+        ),
+    )
+    return or_(*of_course, termless_course, no_course)
 
 
 def _check_refs(
     ctx: SyncCtx,
     program: AcademicsProgram,
     *,
-    term_id: str | None,
     course_id: str | None,
     list_id: str | None,
 ) -> TasksList | None:
     """Every referenced entity must exist and belong to the Program. Returns the list row."""
-    if term_id is not None:
-        term = academics.get_term_row(ctx, term_id)
-        if term.program_id != program.id:
-            raise not_found()
     if course_id is not None:
         course = academics.get_course_row(ctx, course_id)
         if course.program_id != program.id:
@@ -503,32 +515,21 @@ def create_task_row(
     *,
     default_priority: str,
     completed_at: datetime | None = None,
-    terms: TermLookup | None = None,
     ends: EndOfLists | None = None,
     assessment_id: str | None = None,
 ) -> TasksItem:
     """Validates and adds one task (no events; the caller flushes, once for a batch). Shared by
-    the capabilities and auto tasks. A batch passes `terms` and `ends` made once for all its
-    tasks, so their courses' terms and each list's last position are read once."""
+    the capabilities and auto tasks. A batch passes `ends` made once for all its tasks, so each
+    list's last position is read once."""
     repeat_rule = repeat_text(fields.repeat, fields.due_date)
     _check_due(fields.due_date, fields.due_time, repeat_rule)
     if repeat_rule is not None and completed_at is not None:
         raise AppError("tasks.repeat_needs_open", 409)
-    list_row = _check_refs(
-        ctx, program, term_id=fields.term_id, course_id=fields.course_id, list_id=fields.list_id
-    )
-    term_id = fields.term_id
-    if term_id is None and fields.course_id is not None:
-        if terms is None:
-            terms = term_lookup(ctx, program, [fields.course_id])
-        term_id = terms.infer(fields.course_id, fields.due_date)
-    if term_id is None and list_row is not None:
-        term_id = list_row.term_id
+    _check_refs(ctx, program, course_id=fields.course_id, list_id=fields.list_id)
     row = TasksItem(
         id=new_id(),
         user_id=ctx.user_id,
         program_id=program.id,
-        term_id=term_id,
         course_id=fields.course_id,
         list_id=fields.list_id,
         title=fields.title,
@@ -648,7 +649,6 @@ def create_tasks(
             )
         ).items()
     }
-    terms = term_lookup(ctx, program, (f.course_id for f in items if f.course_id))
     ends = EndOfLists(ctx, program.id)
     for index, fields in enumerate(items):
         key = (fields.source_kind, fields.source_ref) if fields.source_ref is not None else None
@@ -660,7 +660,6 @@ def create_tasks(
             program,
             fields,
             default_priority=defaults.default_priority,
-            terms=terms,
             ends=ends,
         )
         if key is not None:
@@ -701,11 +700,9 @@ def update_task(ctx: SyncCtx, inp: TaskUpdateInput) -> Task:
     course_id = inp.course_id if "course_id" in sent else row.course_id
     _guard_managed(row, inp)
     list_id = inp.list_id if "list_id" in sent else row.list_id
-    term_id = inp.term_id if "term_id" in sent else row.term_id
-    list_row = _check_refs(
+    _check_refs(
         ctx,
         program,
-        term_id=inp.term_id if "term_id" in sent else None,
         course_id=inp.course_id if "course_id" in sent else None,
         list_id=inp.list_id if "list_id" in sent else None,
     )
@@ -726,14 +723,9 @@ def update_task(ctx: SyncCtx, inp: TaskUpdateInput) -> Task:
             row.repeat_series = _resumed_series(ctx, row)
         row.repeat_rule = repeat_rule
         changed.append("repeat")
-    if "term_id" not in sent and ("course_id" in sent or "due" in changed) and course_id:
-        term_id = infer_term(ctx, program, course_id, due_date)
-    elif "term_id" not in sent and "list_id" in sent and list_row and list_row.term_id:
-        term_id = list_row.term_id
-    for name, value in (("term_id", term_id), ("course_id", course_id)):
-        if getattr(row, name) != value:
-            setattr(row, name, value)
-            changed.append(name)
+    if row.course_id != course_id:
+        row.course_id = course_id
+        changed.append("course_id")
     if row.list_id != list_id:
         row.list_id = list_id
         row.position = _next_position(ctx, row.program_id, list_id, exclude=row.id)
@@ -868,14 +860,10 @@ def _next_occurrence(ctx: SyncCtx, row: TasksItem, text: str) -> TasksItem | Non
     # The next task keeps the month-end anchor of this one (Feb 28 still returns to the 31st).
     rule = rules.anchored(rule, row.due_date, rule)
     text = rules.rule_text(rules.anchored(rule, due, rule))
-    term_id = row.term_id
-    if row.course_id is not None:
-        term_id = infer_term(ctx, program, row.course_id, due) or term_id
     next_row = TasksItem(
         id=new_id(),
         user_id=ctx.user_id,
         program_id=row.program_id,
-        term_id=term_id,
         course_id=row.course_id,
         list_id=row.list_id,
         title=row.title,
@@ -919,7 +907,7 @@ def move_task(ctx: SyncCtx, inp: TaskMoveInput) -> Task:
     row = get_item_row(ctx, inp.task_id)
     program = academics.get_program_row(ctx, row.program_id)
     list_id = inp.list_id if "list_id" in inp.model_fields_set else row.list_id
-    list_row = _check_refs(ctx, program, term_id=None, course_id=None, list_id=list_id)
+    _check_refs(ctx, program, course_id=None, list_id=list_id)
     siblings = sorted(
         (
             ctx.db.scalars(
@@ -952,9 +940,6 @@ def move_task(ctx: SyncCtx, inp: TaskMoveInput) -> Task:
     if row.list_id != list_id:
         row.list_id = list_id
         changed.append("list_id")
-        if list_row is not None and list_row.term_id and row.term_id != list_row.term_id:
-            row.term_id = list_row.term_id
-            changed.append("term_id")
     row.position = position
     row.updated_at = ctx.now
     ctx.db.flush()
@@ -977,14 +962,13 @@ def delete_task(ctx: SyncCtx, task_id: str) -> None:
 
 def _completed_rows(ctx: SyncCtx, inp: TaskClearInput) -> list[TasksItem]:
     """The completed tasks `clear_completed` deletes (its card counts the same rows)."""
-    term_id = _term_for_view(ctx, inp.term_id, inp.list_id)
     stmt = _program_query(
         select(TasksItem),
         ctx,
         inp.program_id,
-        term_id=term_id,
         course_id=inp.course_id,
         list_id=inp.list_id,
+        in_term=_listed_in_term(ctx, term_condition(ctx, inp.program_id, inp.term_id)),
     ).where(TasksItem.completed_at.is_not(None), TasksItem.assessment_id.is_(None))
     return list(ctx.db.scalars(stmt.order_by(TasksItem.completed_at.desc())))
 
@@ -1008,20 +992,31 @@ def clear_completed(ctx: SyncCtx, inp: TaskClearInput) -> TaskClearResult:
 # --- reading tasks --------------------------------------------------------------------------
 
 
-def _term_filter(term_id: str | None) -> Any:
-    """A term's view includes tasks that belong to no term, so none is hidden from every term."""
-    if term_id is None:
+def shown_in_term(plan: rules.TermPlan, term_id: str | None) -> Any:
+    """The tasks a term shows: those that belong to it (`rules.TermPlan`) and those that belong
+    to no term, so none is hidden from every term. For None, those that belong to no term."""
+    return _in_term(plan.scope(term_id))
+
+
+def in_term(plan: rules.TermPlan, term_id: str | None) -> Any:
+    """The term filter of a view: `shown_in_term`, or None (no filter) without a term."""
+    return None if term_id is None else shown_in_term(plan, term_id)
+
+
+def term_condition(ctx: SyncCtx, program_id: str, term_id: str | None) -> Any:
+    return None if term_id is None else in_term(term_plan(ctx, program_id), term_id)
+
+
+def _listed_in_term(ctx: SyncCtx, in_term: Any) -> Any:
+    """What a term's page shows of its lists: the term's tasks (`in_term`), and every task of a
+    term's own list, also one that belongs to another term (a full-year course's, due in the
+    next term), since it was filed there. The list views and their counts both use this."""
+    if in_term is None:
         return None
-    return (TasksItem.term_id == term_id) | TasksItem.term_id.is_(None)
-
-
-def _term_for_view(ctx: SyncCtx, term_id: str | None, list_id: str | None) -> str | None:
-    """The term filter of a view. A term's own list shows all of its tasks: one whose course
-    puts it in another term (a year-long course) is still in the list it was filed in."""
-    if term_id is None or list_id is None:
-        return term_id
-    row = ctx.db.get(TasksList, list_id)
-    return None if row is not None and row.term_id is not None else term_id
+    own = select(TasksList.id).where(
+        TasksList.user_id == ctx.user_id, TasksList.term_id.is_not(None)
+    )
+    return or_(in_term, TasksItem.list_id.in_(own))
 
 
 def program_rows(
@@ -1034,12 +1029,19 @@ def program_rows(
     open_only: bool = False,
     due_from: date | None = None,
     due_to: date | None = None,
+    in_term: Any = None,
 ) -> list[TasksItem]:
     """Tasks of the Program. `open_only` leaves out completed ones and `due_from`/`due_to` the
     ones due outside those days (or not due at all): completed tasks pile up over the years, so
     readers that do not need them should not load them."""
     stmt = _program_query(
-        select(TasksItem), ctx, program_id, term_id=term_id, course_id=course_id, list_id=list_id
+        select(TasksItem),
+        ctx,
+        program_id,
+        term_id=term_id,
+        course_id=course_id,
+        list_id=list_id,
+        in_term=in_term,
     )
     if open_only:
         stmt = stmt.where(TasksItem.completed_at.is_(None))
@@ -1062,10 +1064,14 @@ def _program_query[S: Select[Any]](
     term_id: str | None = None,
     course_id: str | None = None,
     list_id: str | None = None,
+    in_term: Any = None,
 ) -> S:
+    """`in_term` is `term_condition` made once by a caller that runs several queries."""
     stmt = stmt.where(TasksItem.user_id == ctx.user_id, TasksItem.program_id == program_id)
-    if (cond := _term_filter(term_id)) is not None:
-        stmt = stmt.where(cond)
+    if in_term is None:
+        in_term = term_condition(ctx, program_id, term_id)
+    if in_term is not None:
+        stmt = stmt.where(in_term)
     if course_id is not None:
         stmt = stmt.where(TasksItem.course_id == course_id)
     if list_id is not None:
@@ -1133,14 +1139,14 @@ def query_tasks(ctx: SyncCtx, inp: TaskQueryInput) -> TaskPage:
     normalized in Python) read every matching row."""
     program = academics.get_program_row(ctx, inp.program_id)
     now_local = _now_local(ctx, program)
-    term_id = _term_for_view(ctx, inp.term_id, inp.list_id)
+    in_term = term_condition(ctx, program.id, inp.term_id)
     stmt = _program_query(
         select(TasksItem),
         ctx,
         program.id,
-        term_id=term_id,
         course_id=inp.course_id,
         list_id=inp.list_id,
+        in_term=in_term if inp.list_id is None else _listed_in_term(ctx, in_term),
     )
     if inp.view != "completed":
         stmt = stmt.where(
@@ -1237,34 +1243,20 @@ def counts(
         n(open_, TasksItem.flagged),
         n(TasksItem.completed_at.is_not(None)),
     )
-    stmt = _program_query(columns, ctx, program.id, term_id=term_id, course_id=course_id)
+    in_term = term_condition(ctx, program.id, term_id)
+    stmt = _program_query(columns, ctx, program.id, course_id=course_id, in_term=in_term)
     totals = tuple((ctx.db.execute(stmt)).one())
 
-    def per(column: Any) -> dict[str, int]:
+    def per(column: Any, shown: Any) -> dict[str, int]:
         grouped: Any = select(column, func.count())
-        stmt: Any = _program_query(grouped, ctx, program.id, term_id=term_id, course_id=course_id)
+        stmt: Any = _program_query(grouped, ctx, program.id, course_id=course_id, in_term=shown)
         stmt = stmt.where(open_, column.is_not(None)).group_by(column)
         result: Any = ctx.db.execute(stmt)
         return dict(result.all())
 
-    lists = per(TasksItem.list_id)
-    courses = per(TasksItem.course_id)
-    if term_id is not None:
-        # A term's own lists count all their tasks, as the list shows them (`_term_for_view`).
-        own = select(TasksList.id).where(
-            TasksList.user_id == ctx.user_id, TasksList.term_id.is_not(None)
-        )
-        per_list = select(TasksItem.list_id, func.count()).where(
-            TasksItem.user_id == ctx.user_id,
-            TasksItem.program_id == program.id,
-            TasksItem.completed_at.is_(None),
-            TasksItem.list_id.in_(own),
-        )
-        if course_id is not None:
-            per_list = per_list.where(TasksItem.course_id == course_id)
-        for list_id, count in (ctx.db.execute(per_list.group_by(TasksItem.list_id))).all():
-            if list_id is not None:
-                lists[list_id] = count
+    # Each list counts what its view shows (`_listed_in_term`).
+    lists = per(TasksItem.list_id, _listed_in_term(ctx, in_term))
+    courses = per(TasksItem.course_id, in_term)
     today_n, overdue_n, scheduled_n, all_n, inbox_n, flagged_n, completed_n = totals
     return TaskCounts(
         today=today_n,
@@ -1306,8 +1298,8 @@ def detach_courses(ctx: SyncCtx, course_ids: Sequence[str]) -> None:
 
 
 def remove_terms(ctx: SyncCtx, term_ids: Sequence[str]) -> None:
-    """The terms' lists go; their tasks (and the terms' other tasks) lose the term and the
-    former land in the inbox."""
+    """The terms' lists go and their tasks land in the inbox. Which term a task belongs to is
+    derived (`rules.TermPlan`), so the terms' other tasks need nothing."""
     lists = list(
         ctx.db.scalars(
             select(TasksList).where(
@@ -1319,11 +1311,6 @@ def remove_terms(ctx: SyncCtx, term_ids: Sequence[str]) -> None:
         items = ctx.db.scalars(select(TasksItem).where(TasksItem.list_id == list_row.id))
         _to_inbox(ctx, items)
         ctx.db.delete(list_row)
-    ctx.db.execute(
-        update(TasksItem)
-        .where(TasksItem.user_id == ctx.user_id, TasksItem.term_id.in_(term_ids))
-        .values(term_id=None, updated_at=ctx.now)
-    )
     ctx.db.flush()
 
 

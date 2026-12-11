@@ -1,6 +1,8 @@
-"""Pure task rules (M05 §3): overdue, ordering, fuzzy matching and repeats. No database access."""
+"""Pure task rules (M05 §3): overdue, ordering, fuzzy matching, repeats and the term a task
+belongs to. No database access."""
 
 import calendar
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from difflib import SequenceMatcher
@@ -276,3 +278,81 @@ _FREQ: dict[str, Literal[0, 1, 2, 3]] = {
     "daily": DAILY,
 }
 _WEEKDAY: dict[str, weekday] = dict(zip(WEEKDAYS, (MO, TU, WE, TH, FR, SA, SU), strict=True))
+
+
+# --- the term a task belongs to -------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class TermSpan:
+    id: str
+    start: date
+    end: date
+
+
+@dataclass(frozen=True)
+class DueWindow:
+    """Due dates from `start` (inclusive) to `end` (exclusive); None is open-ended."""
+
+    start: date | None
+    end: date | None
+
+
+@dataclass(frozen=True)
+class TermScope:
+    """What a term's view shows, as `TermPlan.of` decides (for the SQL filter): the courses
+    whose tasks are in it when due in a window (or undated), and its own dates for tasks without
+    a course."""
+
+    course_windows: Mapping[str, DueWindow]
+    courses_with_terms: frozenset[str]
+    term: TermSpan | None
+    terms: Sequence[TermSpan]
+
+
+@dataclass(frozen=True)
+class TermPlan:
+    """The term a task belongs to (M05 §3), derived from its course and due date, never stored:
+    it follows the course's terms and the terms' dates as they change.
+
+    - A task of a course belongs to the course's term: for a course in several terms (full-year),
+      the latest of them that started on or before the due date, or the first one when due
+      earlier; an undated one to all of them. A course in no term gives no term.
+    - A task without a course belongs to the term its due date falls in. Undated, or due outside
+      every term, it belongs to no term.
+
+    A task that belongs to no term shows in every term's view."""
+
+    terms: Sequence[TermSpan]  # chronological
+    course_terms: Mapping[str, Sequence[TermSpan]]  # each chronological
+
+    def of(self, course_id: str | None, due: date | None) -> tuple[str, ...]:
+        if course_id is not None:
+            spans = self.course_terms.get(course_id, ())
+            if due is None or not spans:
+                return tuple(s.id for s in spans)
+            chosen = spans[0]
+            for span in spans:
+                if span.start <= due:
+                    chosen = span
+            return (chosen.id,)
+        if due is None:
+            return ()
+        return tuple(s.id for s in self.terms if s.start <= due <= s.end)
+
+    def scope(self, term_id: str | None) -> TermScope:
+        """For None: the tasks of no term only."""
+        windows: dict[str, DueWindow] = {}
+        for course_id, spans in self.course_terms.items():
+            for n, span in enumerate(spans):
+                if term_id is not None and span.id == term_id:
+                    windows[course_id] = DueWindow(
+                        span.start if n > 0 else None,
+                        spans[n + 1].start if n + 1 < len(spans) else None,
+                    )
+        return TermScope(
+            course_windows=windows,
+            courses_with_terms=frozenset(c for c, spans in self.course_terms.items() if spans),
+            term=next((t for t in self.terms if t.id == term_id), None),
+            terms=self.terms,
+        )

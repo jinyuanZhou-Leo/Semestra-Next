@@ -6,7 +6,7 @@ reference resolves). Version 1 (up to 1.15) linked them through `source_kind='as
 migration 0033 converts the tables.
 """
 
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -75,20 +75,6 @@ def _assessment_tasks(
     academics = archive.payload("academics")
     programs = {p["id"]: p for p in _rows(academics, "programs")}
     courses = {c["id"]: c for c in _rows(academics, "courses")}
-    terms = {t["id"]: t for t in _rows(academics, "terms")}
-    course_terms: dict[str, list[dict[str, Any]]] = {}
-    for link in _rows(academics, "course_terms"):
-        if (term := terms.get(link.get("term_id"))) is not None:
-            course_terms.setdefault(link.get("course_id") or "", []).append(term)
-
-    def term_of(course_id: str, due: date) -> str | None:
-        """The course's term that contains the due date, else its earliest (as the app infers)."""
-        options = sorted(course_terms.get(course_id, []), key=lambda t: t["start_date"])
-        for t in options:
-            if date.fromisoformat(t["start_date"]) <= due <= date.fromisoformat(t["end_date"]):
-                return t["id"]
-        return options[0]["id"] if options else None
-
     tops: dict[str, float] = {}
     created: list[dict[str, Any]] = []
     now = archive.now
@@ -115,7 +101,6 @@ def _assessment_tasks(
             {
                 "id": new_id(),
                 "program_id": program["id"],
-                "term_id": term_of(course["id"], local.date()),
                 "course_id": course["id"],
                 "list_id": None,
                 "title": rules.auto_title(code, a.get("title") or ""),
@@ -151,7 +136,6 @@ ADAPTER = table_adapter(
             "items",
             refs={
                 "program_id": "required",
-                "term_id": "optional",
                 "course_id": "optional",
                 "list_id": "optional",
                 # When the assessment was not imported the task stays, as a plain one.

@@ -106,7 +106,6 @@ async def test_a_1_15_backup_restores(
             None,
             None,
         )
-        assert project.term_id is not None
         titles = list(db.scalars(select(TasksItem.title).where(TasksItem.user_id == user.id)))
         assert sorted(titles) == sorted(
             [

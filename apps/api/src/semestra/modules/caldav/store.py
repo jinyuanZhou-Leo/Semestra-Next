@@ -243,8 +243,8 @@ class Store:
             stmt = stmt.where(TasksItem.list_id == collection.list_id)
         row = self.ctx.db.get(TasksList, collection.list_id) if collection.list_id else None
         if row is None or row.term_id is None:
-            term_id = self.term_id()
-            stmt = stmt.where(or_(TasksItem.term_id.is_(None), TasksItem.term_id == term_id))
+            plan = tasks.term_plan(self.ctx, self.program.id)
+            stmt = stmt.where(tasks.shown_in_term(plan, self.term_id()))
         return stmt
 
     def _rows(self, collection: Collection) -> list[TasksItem]:

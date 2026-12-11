@@ -7353,7 +7353,7 @@ export const tasksItemGetOptions = (options: Options<TasksItemGetData>) => query
  * Change a task's title, notes, due date and time, repeat, priority, flag, list or course.
  *
  * Partial update: only the fields that are sent change; null clears the nullable
- * ones (due_date, due_time, repeat, course_id, list_id, term_id); clearing the due date also ends
+ * ones (due_date, due_time, repeat, course_id, list_id); clearing the due date also ends
  * the repeat. Use tasks.item.complete to finish a task
  * and tasks.item.move to reorder it. A task with an assessment_id takes its title, due date and
  * course from the assessment: changing those is refused (tasks.managed_by_assessment); change the

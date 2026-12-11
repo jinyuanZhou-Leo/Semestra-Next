@@ -25867,17 +25867,6 @@ export const TaskSchema = {
             type: 'string',
             title: 'Program Id'
         },
-        term_id: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Term Id'
-        },
         course_id: {
             anyOf: [
                 {
@@ -26048,7 +26037,6 @@ export const TaskSchema = {
     required: [
         'id',
         'program_id',
-        'term_id',
         'course_id',
         'list_id',
         'title',
@@ -26410,20 +26398,6 @@ export const TaskCreateInputBodySchema = {
             ],
             description: 'Repeat the task; needs a due date'
         },
-        term_id: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 64,
-                    minLength: 1
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Term Id',
-            description: 'Term; inferred from the course and due date when omitted'
-        },
         course_id: {
             anyOf: [
                 {
@@ -26436,7 +26410,7 @@ export const TaskCreateInputBodySchema = {
                 }
             ],
             title: 'Course Id',
-            description: 'Course the task is for'
+            description: 'Course the task is for; its term is the course\'s (by due date when the course runs in several). A task without a course belongs to the term its due date falls in'
         },
         list_id: {
             anyOf: [
@@ -26766,20 +26740,6 @@ export const TaskFieldsSchema = {
             ],
             description: 'Repeat the task; needs a due date'
         },
-        term_id: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 64,
-                    minLength: 1
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Term Id',
-            description: 'Term; inferred from the course and due date when omitted'
-        },
         course_id: {
             anyOf: [
                 {
@@ -26792,7 +26752,7 @@ export const TaskFieldsSchema = {
                 }
             ],
             title: 'Course Id',
-            description: 'Course the task is for'
+            description: 'Course the task is for; its term is the course\'s (by due date when the course runs in several). A task without a course belongs to the term its due date falls in'
         },
         list_id: {
             anyOf: [
@@ -27512,20 +27472,6 @@ export const TaskUpdateInputBodySchema = {
                 }
             ],
             description: 'Repeat; needs a due date. Null stops repeating'
-        },
-        term_id: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 64,
-                    minLength: 1
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Term Id',
-            description: 'Term; null clears it'
         },
         course_id: {
             anyOf: [
