@@ -233,7 +233,7 @@ def populate(
                 token_count=1,
                 content_hash="h",
             ),
-            FilesIndexState(**u, item_id=link.id, fts_document_id=document.id, updated_at=NOW),
+            FilesIndexState(**u, item_id=link.id, vector_document_id=document.id, updated_at=NOW),
         ]
     )
     db.flush()
