@@ -151,23 +151,37 @@ export function invalidateOperations(queryClient: QueryClient, operationIds: rea
   })
 }
 
-type ProgressOptions = { signal?: AbortSignal; onProgress?: (loaded: number) => void }
+type ProgressOptions = {
+  signal?: AbortSignal
+  onProgress?: (loaded: number) => void
+  /** Its id (`ownRequest`), for a caller that marks what the answer updated (`markUpToDate`). */
+  requestId?: string
+}
 
 /**
  * A multipart POST with real byte progress, which `fetch` cannot report (file uploads). Stays
- * outside the generated client, so it adds the CSRF header itself and, like the client, sends
- * the upload again after a lapsed session is signed back in; errors are `ApiError`s.
+ * outside the generated client, so it adds the CSRF and request id headers itself and, like the
+ * client, sends the upload again after a lapsed session is signed back in; errors are
+ * `ApiError`s.
  */
 export async function postWithProgress<T>(
   path: string,
   form: FormData,
-  options: ProgressOptions = {},
+  { requestId = randomId(), ...options }: ProgressOptions = {},
 ): Promise<T> {
   const url = `${client.getConfig().baseUrl ?? ''}${path}`
-  const first = await sendWithProgress(url, form, options)
-  const done = (await reauthenticated(first.status, url, first.body as ErrorBody))
-    ? await sendWithProgress(url, form, options)
-    : first
+  requestSent(requestId)
+  let done: { status: number; body: unknown }
+  try {
+    const first = await sendWithProgress(url, form, requestId, options)
+    done = (await reauthenticated(first.status, url, first.body as ErrorBody))
+      ? await sendWithProgress(url, form, requestId, options)
+      : first
+  } catch (error) {
+    requestAnswered(requestId)
+    throw error
+  }
+  requestAnswered(requestId)
   if (done.status >= 200 && done.status < 300) return done.body as T
   throw toApiError(done.body, done.status)
 }
@@ -175,12 +189,14 @@ export async function postWithProgress<T>(
 function sendWithProgress(
   url: string,
   form: FormData,
+  requestId: string,
   { signal, onProgress }: ProgressOptions,
 ): Promise<{ status: number; body: unknown }> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
     request.open('POST', url)
     request.withCredentials = true
+    request.setRequestHeader('X-Request-ID', requestId)
     for (const [name, value] of Object.entries(csrfHeaders())) request.setRequestHeader(name, value)
     if (onProgress) request.upload.onprogress = (event) => onProgress(event.loaded)
     request.onload = () => {

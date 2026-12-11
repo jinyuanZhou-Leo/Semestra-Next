@@ -443,7 +443,37 @@ def purge_items(ctx: SyncCtx, rows: Sequence[FilesItem]) -> None:
     events.publish(
         ctx,
         "files.item.deleted",
-        {"item_ids": ids, "course_ids": sorted({r.course_id for r in rows})},
+        {"item_ids": ids, "course_ids": sorted({r.course_id for r in rows}), "sourced": bool(kept)},
+    )
+
+
+def items_created(ctx: SyncCtx, course_id: str, rows: Sequence[FilesItem], **extra: object) -> None:
+    """One `files.item.created` for files added to a course together, with `sourced` as in
+    `item_updated`."""
+    events.publish(
+        ctx,
+        "files.item.created",
+        {
+            "item_ids": [row.id for row in rows],
+            "course_id": course_id,
+            "sourced": any(row.source_kind is not None for row in rows),
+        }
+        | extra,
+    )
+
+
+def item_updated(ctx: SyncCtx, row: FilesItem, *, sourced: bool | None = None) -> None:
+    """`files.item.updated` for one file. `sourced` says whether a source keeps it (or kept it
+    until this change: `sources.detach_from_source` passes True), so a module counting a source's
+    files (M09's materials) refetches for those only, not for the user's own (M00 §4.7)."""
+    events.publish(
+        ctx,
+        "files.item.updated",
+        {
+            "item_id": row.id,
+            "course_id": row.course_id,
+            "sourced": row.source_kind is not None if sourced is None else sourced,
+        },
     )
 
 

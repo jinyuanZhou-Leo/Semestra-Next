@@ -1,11 +1,11 @@
 import { client, filesItemList } from '@semestra/api-client'
-import type { FilesItemList } from '@semestra/api-client'
+import type { FilesItemList, ItemOut } from '@semestra/api-client'
 import {
   filesItemGetOptions,
   filesItemListQueryKey,
   filesUsageGetOptions,
 } from '@semestra/api-client/react-query'
-import { type QueryClient, queryOptions, useQuery } from '@tanstack/react-query'
+import { type QueryClient, type QueryFilters, queryOptions, useQuery } from '@tanstack/react-query'
 import type { Scope } from '@/app/extensions'
 import { courseListOptions, coursesOfTerm } from '@/modules/academics/queries'
 import type { Target } from './folders'
@@ -13,10 +13,7 @@ import type { Target } from './folders'
 const PAGE_SIZE = 500
 
 /** Every file and folder of a course, following the list's pages. */
-export async function fetchCourseFiles(
-  courseId: string,
-  signal?: AbortSignal,
-): Promise<FilesItemList> {
+async function fetchCourseFiles(courseId: string, signal?: AbortSignal): Promise<FilesItemList> {
   const items: FilesItemList['items'] = []
   let folders: FilesItemList['folders'] = []
   let cursor: string | null = null
@@ -96,11 +93,11 @@ export function useFilesUsage() {
 type FilesKey = { _id?: unknown; path?: { course_id?: unknown } }
 
 /**
- * Refetch what a change to one course's files made from this tab can affect: that course's
- * list, and the file, search and storage queries (other courses' lists stay).
+ * What a change to one course's files made from this tab can affect: that course's list, and
+ * the file, search and storage queries (other courses' lists stay).
  */
-export function invalidateFiles(queryClient: QueryClient, courseId: string) {
-  return queryClient.invalidateQueries({
+export function filesOfCourse(courseId: string): QueryFilters {
+  return {
     predicate: (query) => {
       const key = query.queryKey[0] as FilesKey | undefined
       // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
@@ -108,6 +105,34 @@ export function invalidateFiles(queryClient: QueryClient, courseId: string) {
       if (id === 'filesItemList') return key?.path?.course_id === courseId
       return id.startsWith('files')
     },
+  }
+}
+
+/** Refetch what a change to one course's files made from this tab can affect. */
+export function invalidateFiles(queryClient: QueryClient, courseId: string) {
+  return queryClient.invalidateQueries(filesOfCourse(courseId))
+}
+
+/**
+ * An upload's answer put in its course's list (and its folder's count), so each file shows as
+ * soon as it is in; a file the list already has (fetched after the upload) is left as it is.
+ */
+export function putUploaded(queryClient: QueryClient, courseId: string, uploaded: ItemOut[]) {
+  queryClient.setQueryData(courseFilesOptions(courseId).queryKey, (list) => {
+    if (!list) return list
+    const fresh = uploaded.filter((item) => !list.items.some((row) => row.id === item.id))
+    if (fresh.length === 0) return list
+    const added = new Map<string, number>()
+    for (const { folder_id } of fresh)
+      if (folder_id) added.set(folder_id, (added.get(folder_id) ?? 0) + 1)
+    return {
+      ...list,
+      items: [...list.items, ...fresh],
+      folders: list.folders.map((folder) => {
+        const more = added.get(folder.id)
+        return more ? { ...folder, item_count: folder.item_count + more } : folder
+      }),
+    }
   })
 }
 

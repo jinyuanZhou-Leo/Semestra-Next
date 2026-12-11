@@ -4,7 +4,6 @@ from semestra.core.agent_output import CHANGED
 from semestra.core.capability import Http, NoInput, capability
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import agent_hints
-from semestra.core.events import events
 from semestra.core.jobs import JobOut
 from semestra.core.labels import owned_row
 from semestra.modules.academics import service as academics
@@ -350,7 +349,7 @@ def mark_seen(ctx: SyncCtx, inp: ItemRef) -> ItemOut:
     if row.unseen:
         row.unseen = False
         ctx.db.flush()
-        events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+        service.item_updated(ctx, row)
     return service.item_out(ctx, row)
 
 

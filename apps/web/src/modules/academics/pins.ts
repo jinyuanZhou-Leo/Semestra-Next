@@ -2,7 +2,7 @@ import { useUiPref } from '@/app/ui-pref'
 
 export type Pin = { kind: 'term' | 'course'; id: string }
 
-export const samePin = (a: Pin, b: Pin) => a.kind === b.kind && a.id === b.id
+const samePin = (a: Pin, b: Pin) => a.kind === b.kind && a.id === b.id
 
 /**
  * Terms and courses pinned to the sidebar, in the order shown (UI state

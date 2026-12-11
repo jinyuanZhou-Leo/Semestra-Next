@@ -85,7 +85,7 @@ export function assessment(overrides: Partial<Assessment> & { id: string }): Ass
 }
 
 /** The engine's per-category figures for these assessments (dropped ones do not count). */
-export function categoryFigures(assessments: readonly Assessment[]): CategorySummary[] {
+function categoryFigures(assessments: readonly Assessment[]): CategorySummary[] {
   const groups = new Map<string | null, Assessment[]>()
   for (const a of assessments) {
     if (!a.dropped) groups.set(a.category_id, [...(groups.get(a.category_id) ?? []), a])

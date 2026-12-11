@@ -23,7 +23,7 @@ import { SettingRow, SettingsGroup } from './rows'
 import { type FieldDescriptor, type JsonSchema, describeFields } from './schema'
 import { type TextParams, fieldDescription, fieldLabel } from './texts'
 
-export const LEVEL_ORDER: readonly SettingsLevel[] = ['account', 'program', 'term', 'course']
+const LEVEL_ORDER: readonly SettingsLevel[] = ['account', 'program', 'term', 'course']
 
 const LEVEL_NAMES: Record<SettingsLevel, () => string> = {
   account: m.settings_level_account,

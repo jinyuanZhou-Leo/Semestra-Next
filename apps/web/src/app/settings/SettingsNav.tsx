@@ -40,7 +40,7 @@ import { CLUSTER_TITLES, type NavGroup, clusterNavigation, groupTitle } from './
 import { ScopePicker } from './ScopePicker'
 import type { PathIds, SettingsPath } from './scope-path'
 
-export const GROUP_ICONS: Record<SettingsGroup, LucideIcon> = {
+const GROUP_ICONS: Record<SettingsGroup, LucideIcon> = {
   general: SlidersHorizontal,
   grades: GraduationCap,
   account: UserRound,

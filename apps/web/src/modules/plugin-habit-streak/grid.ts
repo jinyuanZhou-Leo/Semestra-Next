@@ -24,7 +24,7 @@ export function columnsRange(today: string, weekStart: WeekStart, weeks: number)
   }
 }
 
-export const MILESTONES = [7, 30, 100] as const
+const MILESTONES = [7, 30, 100] as const
 
 /** The milestone a streak of `streak` has just reached, if any. */
 export function milestoneAt(streak: number): number | null {

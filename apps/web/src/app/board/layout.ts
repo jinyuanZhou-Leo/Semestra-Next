@@ -8,8 +8,8 @@ import type { CardSize } from '../extensions'
  * columns) flow the cards in reading order and are not stored.
  */
 export const COLS = 4
-export const WIDE_COLS = [6, 8] as const
-export type WideCols = (typeof WIDE_COLS)[number]
+const WIDE_COLS = [6, 8] as const
+type WideCols = (typeof WIDE_COLS)[number]
 
 export const SPANS: Record<CardSize, readonly [w: number, h: number]> = {
   s: [1, 1],

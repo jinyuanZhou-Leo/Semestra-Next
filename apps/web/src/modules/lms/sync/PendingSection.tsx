@@ -11,7 +11,7 @@ import { type RowAction, pendingRows } from './pending-rows'
 import type { CourseOf } from './rows'
 
 /** How the panel draws a row's answers (`RowAction.tone`). */
-export const PANEL_VARIANT = { quiet: 'ghost', main: 'outline', danger: 'destructive' } as const
+const PANEL_VARIANT = { quiet: 'ghost', main: 'outline', danger: 'destructive' } as const
 
 export function PanelActions({ actions }: { actions: RowAction[] }) {
   return actions.map((action) => (

@@ -6,7 +6,7 @@ import type { CommandContext, Scope } from '../extensions'
 type Params = { programId?: string; termId?: string; courseId?: string }
 
 /** The scope of the page on screen, read from the URL (`/p/$programId/t/$termId/…`). */
-export function scopeFromParams({ programId, termId, courseId }: Params): Scope | undefined {
+function scopeFromParams({ programId, termId, courseId }: Params): Scope | undefined {
   if (!programId) return undefined
   if (courseId) return { kind: 'course', programId, courseId }
   if (termId) return { kind: 'term', programId, termId }

@@ -12,7 +12,6 @@ from sqlalchemy import or_, select
 
 from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
-from semestra.core.events import events
 from semestra.core.jobs import CoreJob, JobOut, JobRef, job_cancel, waiting_now
 from semestra.modules import ai
 from semestra.modules.academics import service as academics
@@ -341,7 +340,7 @@ def retry(ctx: SyncCtx, inp: RetryInput) -> Retried:
     ]
     service.request_reads(ctx, again, "user")
     for row in again:
-        events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+        service.item_updated(ctx, row)
     ctx.db.flush()
     return Retried(retried=len(again))
 
@@ -382,6 +381,6 @@ def reread_outdated(ctx: SyncCtx) -> Retried:
     rows = _outdated(ctx)
     service.request_reads(ctx, rows, "user")
     for row in rows:
-        events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+        service.item_updated(ctx, row)
     ctx.db.flush()
     return Retried(retried=len(rows))

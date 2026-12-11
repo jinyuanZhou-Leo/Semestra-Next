@@ -160,13 +160,10 @@ class PageRenderer:
         as a page of its own would be."""
         return [_for_model(image) for image, *_ in self._parts_of(index, MODEL_IMAGE_MAX_SIDE)]
 
-    def local_ocr_png(self, index: int) -> bytes:
-        """The page for the local OCR engine, which runs here, not at a provider: no side limit
-        for PDF pages (150 DPI, `OCR_MAX_PIXELS`), so a large page keeps its small print."""
-        return _png(self._page(index, None))
-
     def local_ocr_parts(self, index: int) -> list[OcrPart]:
-        """`local_ocr_png`, a tall page in parts (`model_parts`)."""
+        """The page for the local OCR engine, which runs here, not at a provider: no side limit
+        for PDF pages (150 DPI, `OCR_MAX_PIXELS`), so a large page keeps its small print; a tall
+        page comes in parts (`model_parts`)."""
         return [
             OcrPart(_png(image), left, top, zoom, owns)
             for image, left, top, zoom, owns in self._parts_of(index, None)
