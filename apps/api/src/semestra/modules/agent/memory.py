@@ -30,8 +30,9 @@ from sqlalchemy import Exists, Select, delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import AnyCtx, Ctx, SyncCtx, system_ctx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, run_after_commit, system_ctx
 from semestra.core.errors import AppError, agent_hints
+from semestra.core.events import events
 from semestra.core.jobs import periodic
 from semestra.modules.agent import current
 from semestra.modules.agent.models import (
@@ -244,6 +245,15 @@ class Saved(BaseModel):
     previous: MemoryOut | None = None
 
 
+MEMORY_CHANGED = "agent.memory.changed"
+"""A memory was saved, changed or removed: in a conversation, by a routine or Auto Dream, or on
+the memory settings page. Coalesced: a dream's many writes are one event."""
+
+
+def _changed(ctx: SyncCtx) -> None:
+    events.publish(ctx, MEMORY_CHANGED, {})
+
+
 def save(
     ctx: SyncCtx,
     *,
@@ -268,6 +278,7 @@ def save(
         row.type, row.description, row.body = new_type, new_description, new_body
         row.updated_at = ctx.now
         ctx.db.flush()
+        _changed(ctx)
         return Saved(memory=memory_out(row), created=False, previous=before)
     if type is None or description is None:
         raise _invalid("type" if type is None else "description", "missing")
@@ -296,6 +307,7 @@ def save(
         # Another call saved this name since `by_name` (two calls in one batch): saving again
         # updates that one.
         raise AppError("agent.memory_name_taken", 409, name=name) from None
+    _changed(ctx)
     return Saved(memory=memory_out(row), created=True)
 
 
@@ -327,6 +339,7 @@ def update(
     row.description, row.body = new_description, new_body
     row.updated_at = ctx.now
     ctx.db.flush()
+    _changed(ctx)
     return row
 
 
@@ -334,12 +347,16 @@ def remove(ctx: SyncCtx, memory_id: str) -> AgentMemory:
     row = _row(ctx, memory_id)
     ctx.db.delete(row)
     ctx.db.flush()
+    _changed(ctx)
     return row
 
 
 def clear(ctx: SyncCtx) -> int:
     result = ctx.db.execute(delete(AgentMemory).where(AgentMemory.user_id == ctx.user_id))
-    return int(getattr(result, "rowcount", 0) or 0)
+    cleared = int(getattr(result, "rowcount", 0) or 0)
+    if cleared:
+        _changed(ctx)
+    return cleared
 
 
 def active(ctx: SyncCtx, session: AgentSession) -> bool:
@@ -678,6 +695,7 @@ async def dream_due(ctx: Ctx) -> None:
             async with system_ctx(ctx.state, user_id) as uctx:
                 if await dream(uctx):
                     await uctx.commit()
+                    await run_after_commit(uctx)
         except Exception:
             # One broken store must not stop the round; it is tried again next round.
             log.exception("agent.memory.dream_error", user_id=user_id)

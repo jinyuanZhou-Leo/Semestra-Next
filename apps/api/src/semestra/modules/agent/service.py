@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from semestra.core.capability import Capability, registry
 from semestra.core.context import AnyCtx, Ctx, ScopeRef, SyncCtx
 from semestra.core.errors import AppError, not_found
+from semestra.core.events import events
 from semestra.core.storage import delete_after_commit, get_storage, storage_usage_provider
 from semestra.modules.agent import history, shown, skills
 from semestra.modules.agent.models import (
@@ -794,6 +795,9 @@ def _check_auto_approve(names: Sequence[str]) -> list[str]:
     return sorted(set(names))
 
 
+PREFERENCES_UPDATED = "agent.preferences.updated"
+
+
 def update_preferences(ctx: SyncCtx, inp: AgentPreferenceUpdateInput) -> AgentPreferencesOut:
     row = preferences_row(ctx)
     if row is None:
@@ -807,6 +811,8 @@ def update_preferences(ctx: SyncCtx, inp: AgentPreferenceUpdateInput) -> AgentPr
         row.mcp_allow_destructive = inp.mcp_allow_destructive
     row.updated_at = ctx.now
     ctx.db.flush()
+    # Sem's settings in other tabs, and the approvals an open conversation offers to remember.
+    events.publish(ctx, PREFERENCES_UPDATED, {})
     return get_preferences(ctx)
 
 

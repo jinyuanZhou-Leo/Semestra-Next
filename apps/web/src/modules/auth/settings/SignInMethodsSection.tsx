@@ -9,7 +9,6 @@ import {
   authConfigOptions,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { REGEXP_ONLY_DIGITS } from 'input-otp'
 import { useId, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { SettingsGroup } from '@/app/settings'
@@ -24,8 +23,8 @@ import { Button } from '@/ui/button'
 import { Collapsible, CollapsibleContent } from '@/ui/collapsible'
 import { Field, FieldDescription, FieldError, FieldLabel, FieldSet } from '@/ui/field'
 import { Input } from '@/ui/input'
-import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/ui/input-otp'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/ui/item'
+import { CodeStep } from '../components/CodeStep'
 import { GoogleSignInButton } from '../components/GoogleSignInButton'
 
 function useUserCache() {
@@ -40,9 +39,17 @@ function EmailRow({ user }: { user: UserOut }) {
   const [newEmail, setNewEmail] = useState('')
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [code, setCode] = useState('')
+  const [resendAt, setResendAt] = useState(0)
   const start = useMutation({
     ...accountEmailChangeStartMutation(),
-    onSuccess: (_data, variables) => setSentTo(variables.body.new_email),
+    onSuccess: (data, variables) => {
+      setSentTo(variables.body.new_email)
+      setResendAt(Date.now() + data.resend_in_seconds * 1000)
+    },
+    // Sending again after the sign-in check lapsed: back to the form, which asks for it.
+    onError: (err) => {
+      if (needsReauth(err)) setSentTo(null)
+    },
   })
   const reauth = useReauthRequired(start.error)
   const confirm = useMutation({
@@ -134,26 +141,30 @@ function EmailRow({ user }: { user: UserOut }) {
         ) : (
           <div className="mx-4 mb-4 space-y-3 rounded-2xl bg-muted/50 p-4">
             <p className="text-sm">{m.auth_account_email_code_sent({ email: sentTo ?? '' })}</p>
-            <InputOTP
-              maxLength={6}
-              pattern={REGEXP_ONLY_DIGITS}
-              value={code}
-              onChange={setCode}
+            <CodeStep
+              code={code}
+              onCodeChange={setCode}
               onComplete={(value) => confirm.mutate({ body: { code: value } })}
-              disabled={confirm.isPending}
-              ref={focusOnMount}
-              aria-label={m.auth_code_label()}
+              verifying={confirm.isPending}
+              error={confirm.error ?? start.error}
+              resendAt={resendAt}
+              resending={start.isPending}
+              onResend={() => {
+                confirm.reset()
+                setCode('')
+                start.mutate({ body: { new_email: sentTo } })
+              }}
             >
-              <InputOTPGroup>
-                {[0, 1, 2, 3, 4, 5].map((i) => (
-                  <InputOTPSlot key={i} index={i} />
-                ))}
-              </InputOTPGroup>
-            </InputOTP>
-            <FieldError>{confirm.error ? errorMessage(confirm.error) : null}</FieldError>
-            <Button type="button" variant="ghost" onClick={close} disabled={confirm.isPending}>
-              {m.common_cancel()}
-            </Button>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                onClick={close}
+                disabled={confirm.isPending}
+              >
+                {m.common_cancel()}
+              </Button>
+            </CodeStep>
           </div>
         )}
       </CollapsibleContent>

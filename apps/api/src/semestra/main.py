@@ -127,6 +127,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(realtime_router)
     register_all(app)
+    events.events.verify()
     mount_http(app)
     openapi_models.install(app)
 

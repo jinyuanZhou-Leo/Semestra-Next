@@ -135,7 +135,7 @@ async def test_update_moves_resizes_adds_and_removes(app: FastAPI, api: Api, use
     assert {
         "type": "layouts.board.updated",
         "data": {"scope_type": "course", "scope_id": course_id},
-    } in seen
+    } in [{"type": e["type"], "data": e["data"]} for e in seen]
 
 
 @pytest.mark.parametrize(

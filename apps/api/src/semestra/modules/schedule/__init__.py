@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 
 from semestra.core.capability import registry
+from semestra.core.events import events
 from semestra.modules.academics.service import (
     register_course_usage,
     register_program_usage,
@@ -24,6 +25,18 @@ register_term_usage("schedule", cleanup.TERM_USAGE_KINDS, cleanup.term_usage)
 register_course_usage("schedule", cleanup.COURSE_USAGE_KINDS, cleanup.course_usage)
 register_program_usage("schedule", cleanup.PROGRAM_USAGE_KINDS, cleanup.program_usage)
 register_settings(namespace="calendar", schema=CalendarSettings, levels=("account",))
+
+events.declare(
+    "calendar.changed",
+    *(
+        f"schedule.{entity}.{v}"
+        for entity in ("event", "event_type", "section")
+        for v in ("created", "updated", "deleted")
+    ),
+    "schedule.exception.upserted",
+    "schedule.exception.deleted",
+    *(f"schedule.feed.{v}" for v in ("created", "updated", "revoked")),
+)
 
 
 def register(app: FastAPI) -> None:

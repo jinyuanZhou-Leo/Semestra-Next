@@ -2,26 +2,17 @@ import { type Course, lmsSyncRequest } from '@semestra/api-client'
 import { lmsCourseLinkGetOptions } from '@semestra/api-client/react-query'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useCanGoBack, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
-import {
-  ArrowLeft,
-  CircleAlert,
-  Flag,
-  Megaphone,
-  MegaphoneOff,
-  Search,
-  SearchX,
-  X,
-} from 'lucide-react'
+import { ArrowLeft, CircleAlert, Flag, Megaphone, MegaphoneOff, SearchX } from 'lucide-react'
 import { useId, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { useNow } from '@/hooks/use-now'
 import { formatDateTime, formatStamp } from '@/lib/format'
 import { toastError } from '@/lib/errors'
-import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
 import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
 import { cn } from '@/lib/utils'
 import { courseColor, courseLabel } from '@/modules/academics/color'
+import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
 import { Alert, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
@@ -33,7 +24,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/ui/empty'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { Label } from '@/ui/label'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/ui/item'
 import {
@@ -159,30 +149,12 @@ export default function AnnouncementsPage({ scope }: PageProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className={cn(PAGE_TOOLBAR, (open || gone) && 'hidden @page-lg/main:flex')}>
-        <InputGroup className={PAGE_SEARCH}>
-          <InputGroupInput
-            type="search"
-            placeholder={m.lms_announcements_search()}
-            aria-label={m.lms_announcements_search()}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={clearOnEscape(query, () => setQuery(''))}
-          />
-          <InputGroupAddon>
-            <Search aria-hidden />
-          </InputGroupAddon>
-          <InputGroupAddon align="inline-end">
-            {query ? (
-              <InputGroupButton
-                size="icon-xs"
-                aria-label={m.common_search_clear()}
-                onClick={(event) => clearSearch(event, () => setQuery(''))}
-              >
-                <X aria-hidden />
-              </InputGroupButton>
-            ) : null}
-          </InputGroupAddon>
-        </InputGroup>
+        <SearchInput
+          className={PAGE_SEARCH}
+          label={m.lms_announcements_search()}
+          value={query}
+          onValueChange={setQuery}
+        />
         {term ? (
           <CourseFilter
             courses={posts.courses}

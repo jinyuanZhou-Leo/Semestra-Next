@@ -20,6 +20,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { defineModule, scopePath, preloadable } from '@/app/extensions'
 import { FILE_PREVIEW_PANELS, type FilePreviewPanel } from '@/modules/files/types'
 import { m } from '@/paraglide/messages'
+import { MEMORY_QUERIES } from './memory'
 import { assistantPage, panel } from './store'
 
 const settings = () => import('./settings/sections')
@@ -196,6 +197,10 @@ export default defineModule({
   // The conversation each file's preview panel shows (`assistant.file_session.<item_id>`).
   uiPrefPrefixes: ['assistant.'],
   realtimeInvalidations: {
+    // A memory was written: in a conversation, by a routine or Auto Dream, or in another tab.
+    'agent.memory.changed': [...MEMORY_QUERIES],
+    // Sem's settings changed in another tab, or a conversation remembered an approval.
+    'agent.preferences.updated': ['agentPreferenceGet'],
     // A new title. During a turn the chat already has it from the turn's events, and reading
     // the conversation again then would overwrite what is streaming in.
     'agent.session.updated': [
