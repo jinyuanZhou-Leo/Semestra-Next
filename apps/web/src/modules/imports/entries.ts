@@ -14,7 +14,7 @@ import { m } from '@/paraglide/messages'
 import { importDetail } from './entry-detail'
 import { openImport } from './launcher'
 import { SOURCES } from './sources'
-import type { CourseData, ImportRequest, ImportSourceKind } from './types'
+import type { ImportItem, ImportRequest, ImportSourceKind } from './types'
 import { type ImportKey, matchesKey, unfinishedImportsOptions, wizardTarget } from './unfinished'
 
 /**
@@ -63,17 +63,20 @@ export function wizardImportSource({
       if (!outcome) return []
       const { session } = outcome
       return session.items
-        .filter((item) => item.type === 'course' && item.decision === 'accept')
+        .filter(
+          (item): item is Extract<ImportItem, { type: 'course' }> =>
+            item.type === 'course' && item.decision === 'accept',
+        )
         .map((item): CourseDraft => {
-          const data = item.data as CourseData
+          const { data } = item
           const extras: Extras = { importSessionId: session.id, importItemId: item.id }
           return {
-            code: data.code,
+            code: data.code ?? undefined,
             title: data.title,
-            credits: data.credits,
+            credits: data.credits ?? undefined,
             instructors: data.instructors,
-            description: data.description,
-            plannedTerms: data.planned_terms,
+            description: data.description ?? undefined,
+            plannedTerms: data.planned_terms ?? undefined,
             source: { kind: session.source_kind, ref: item.id },
             extras,
           }

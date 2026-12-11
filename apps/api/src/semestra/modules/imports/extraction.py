@@ -489,13 +489,15 @@ def read_dated(
 
 
 def add_dated_task(builder: Builder, ctx: BuildContext, item: DatedItem) -> None:
-    """A dated item as a to-do, due when it happens. One that is an assessment of its course
-    already comes unchecked: that assessment has its own to-do."""
+    """A dated item as a to-do, due when it happens, with its place (an exam's room). One that is
+    an assessment of its course already comes unchecked: that assessment has its own to-do."""
     fields = item.fields
     if item.day is not None:
         fields.put("due_date", item.said, item.day)
         if item.read.start_time.value is not None:
             fields.put("due_time", item.read.start_time)
+    if place := _text(item.read.location):
+        fields.put("location", item.read.location, place[:200])
     # A task calls it due_text; its source moves with it.
     if "date_text" in fields.data:
         fields.data["due_text"] = fields.data.pop("date_text")

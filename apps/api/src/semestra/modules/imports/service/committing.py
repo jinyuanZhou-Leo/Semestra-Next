@@ -1,7 +1,7 @@
 """Committing an import (M08 §5): items are written in order, each in its own savepoint, or with
 others of their kind and scope in one (falling back to one at a time when it fails)."""
 
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time
@@ -9,6 +9,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import structlog
+from pydantic import BaseModel
 from sqlalchemy import select, update
 
 from semestra.core.context import Ctx, SyncCtx
@@ -21,8 +22,22 @@ from semestra.modules.imports import dates, deps, paste
 from semestra.modules.imports.build import shared_source_ref, written_source_kind
 from semestra.modules.imports.models import ImportsItem, ImportsSession, ImportsUpload
 from semestra.modules.imports.schemas import (
+    AssessmentData,
+    AssessmentPatchData,
+    CategoryData,
+    ClassChangeData,
     CommitInput,
+    CourseData,
+    CoursePatchData,
+    EventData,
+    EventPatchData,
+    FieldChange,
     ImportSessionDetail,
+    MeetingData,
+    TaskData,
+    TaskPatchData,
+    draft,
+    every_type,
 )
 from semestra.modules.imports.service.context import revalidate, target_of, term_dates_of
 from semestra.modules.imports.service.patches import (
@@ -37,22 +52,6 @@ from semestra.modules.imports.sources import source
 from semestra.modules.imports.states import CLOSED, can_move, move
 
 log = structlog.get_logger()
-
-
-# Commit order (M08 §2): courses first, then what hangs off them.
-TYPE_ORDER = {
-    "course": 0,
-    "course_patch": 0,
-    "category": 1,
-    "assessment": 2,
-    "meeting": 2,
-    "event": 2,
-    "task": 2,
-    "task_patch": 2,
-    "event_patch": 2,
-    "assessment_patch": 2,
-    "class_change": 2,
-}
 
 
 # Called inside the commit transaction after every item was written; raising rolls back the
@@ -148,15 +147,13 @@ class _Commit:
     def meeting_weeks(self, item: ImportsItem) -> tuple[str, str, int, int | None]:
         """A meeting item's course, term and weeks; raises when it cannot be placed (validation
         flags most of these)."""
-        data = item.data
-        course_id = self.course_id(data.get("course_ref"))
+        d = _data(item, MeetingData)
+        course_id = self.course_id(d.course_ref)
         assert course_id is not None
-        first = date.fromisoformat(data["first_date"]) if data.get("first_date") else None
-        last = date.fromisoformat(data["last_date"]) if data.get("last_date") else None
-        term_id = self.term(data.get("term_ref"), course_id, first)
+        term_id = self.term(d.term_ref, course_id, d.first_date)
         weeks = (self.term_dates(term_id)).weeks
         start_week, end_week, problem = dates.meeting_weeks(
-            first, last, data.get("start_week"), data.get("end_week"), weeks
+            d.first_date, d.last_date, d.start_week, d.end_week, weeks
         )
         if problem:
             # Never placed in the term's first week instead.
@@ -174,52 +171,57 @@ def _local_iso(day: date, at: time | None) -> str:
     return datetime.combine(day, at or time(0, 0)).isoformat()
 
 
+def _data[M: BaseModel](item: ImportsItem, model: type[M]) -> M:
+    """The item's draft as its type's model (`schemas.draft`): fields are read by name."""
+    found = draft(item.type, item.data)
+    assert isinstance(found, model), f"{item.type} is not {model.__name__}"
+    return found
+
+
 def _write_course(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Creates a course in the session's Program."""
-    ctx, data, program_id = c.ctx, item.data, c.row.program_id
-    term_ids = data.get("term_ids") or ([c.term_id] if c.term_id else [])
+    d = _data(item, CourseData)
+    term_ids = d.term_ids or ([c.term_id] if c.term_id else [])
     if not term_ids:
         raise AppError("import.term_unresolved", 422)
-    fields = {
-        k: data[k]
-        for k in ("code", "title", "alias", "credits", "instructors", "description",
-                  "website_url", "planned_terms")
-        if data.get(k) is not None
-    }  # fmt: skip
+    # Every field but the one only the review reads (a course of that code exists already).
+    fields = d.model_dump(mode="json", exclude_none=True, exclude={"term_ids", *_REVIEW["course"]})
     out = deps.call(
-        ctx,
+        c.ctx,
         "academics.course.create",
-        {"program_id": program_id, "term_ids": term_ids, **fields},
+        {"program_id": c.row.program_id, "term_ids": term_ids, **fields},
     )
     return {"created_id": out["id"]}
 
 
+def _applied[K: str](changes: Mapping[K, FieldChange]) -> dict[K, Any]:
+    """The changes the user kept, by field."""
+    return {name: change.new for name, change in changes.items() if change.apply}
+
+
 def _write_course_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Applies the accepted field changes to an existing course."""
-    ctx, data = c.ctx, item.data
-    changes = {
-        name: change["new"] for name, change in data["changes"].items() if change.get("apply", True)
-    }
+    d = _data(item, CoursePatchData)
+    changes = _applied(d.changes)
     if not changes:
-        return {"updated_id": data["course_id"], "reused": True}
-    out = deps.call(ctx, "academics.course.update", {"course_id": data["course_id"], **changes})
+        return {"updated_id": d.course_id, "reused": True}
+    out = deps.call(c.ctx, "academics.course.update", {"course_id": d.course_id, **changes})
     return {"updated_id": out["id"]}
 
 
 def _write_category(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Reuses the course's category with the item's key; an item without a key, or with one the
     course does not have, creates a category (a free key is picked when there is none)."""
-    ctx, data = c.ctx, item.data
-    course_id = c.course_id(data.get("course_ref"))
+    d = _data(item, CategoryData)
+    course_id = c.course_id(d.course_ref)
     assert course_id is not None
-    key = data.get("key")
     known = c.category_ids(course_id)
-    if key in known:
-        return {"created_id": known[key], "reused": True}
+    if d.key in known:
+        return {"created_id": known[d.key], "reused": True}
     out = deps.call(
-        ctx,
+        c.ctx,
         "grading.category.create",
-        {"course_id": course_id, "name": data["name"], **({"key": key} if key else {})},
+        {"course_id": course_id, "name": d.name, **({"key": d.key} if d.key else {})},
     )
     known[out["key"]] = out["id"]
     return {"created_id": out["id"]}
@@ -229,12 +231,12 @@ def _assessment_source(c: _Commit) -> str:
     return source(c.row.source_kind).assessment
 
 
-def _category_of(c: _Commit, course_id: str, ref: Any) -> str | None:
+def _category_of(c: _Commit, course_id: str, ref: str | None) -> str | None:
     """An assessment item's category: a written item, or a built-in key (made when the course
     does not have it yet)."""
-    if isinstance(ref, str) and ref.startswith("item:"):
+    if ref is not None and ref.startswith("item:"):
         return c.written(ref.removeprefix("item:"))
-    if not (isinstance(ref, str) and ref.startswith("key:")):
+    if ref is None or not ref.startswith("key:"):
         return None
     key = ref.removeprefix("key:")
     known = c.category_ids(course_id)
@@ -250,33 +252,33 @@ def _category_of(c: _Commit, course_id: str, ref: Any) -> str | None:
 def _write_bound_assessment(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Binds an assessment made by hand: it takes the source, its values stay (M09 offers the
     platform's differing ones as updates)."""
-    data = item.data
-    course_id = c.course_id(data.get("course_ref"))
-    bound = data["existing_assessment_id"]
-    source_ref = data.get("source_ref")
+    d = _data(item, AssessmentData)
+    course_id = c.course_id(d.course_ref)
+    bound = d.existing_assessment_id
+    assert bound is not None
     row = grading.find_assessment_rows(c.ctx, [bound]).get(bound)
-    if not source_ref or row is None or row.course_id != course_id:
+    if not d.source_ref or row is None or row.course_id != course_id:
         raise not_found("assessment", bound)
-    grading.set_source(c.ctx, bound, (_assessment_source(c), source_ref))
+    grading.set_source(c.ctx, bound, (_assessment_source(c), d.source_ref))
     return {"updated_id": bound, "bound": True}
 
 
 def _assessment_entry(c: _Commit, item: ImportsItem) -> dict[str, Any]:
-    data = item.data
-    course_id = c.course_id(data.get("course_ref"))
+    d = _data(item, AssessmentData)
+    course_id = c.course_id(d.course_ref)
     assert course_id is not None
     return {
-        "title": data["title"],
-        "category_id": _category_of(c, course_id, data.get("category_ref")),
-        "weight": data.get("weight") or 0,
-        "due_date": data.get("due_date"),
-        "due_time": data.get("due_time") if data.get("due_date") else None,
-        "note": data.get("note"),
-        "points_earned": data.get("points_earned"),
-        "points_possible": data.get("points_possible"),
-        "dropped": bool(data.get("dropped")),
+        "title": d.title,
+        "category_id": _category_of(c, course_id, d.category_ref),
+        "weight": d.weight or 0,
+        "due_date": d.due_date,
+        "due_time": d.due_time if d.due_date else None,
+        "note": d.note,
+        "points_earned": d.points_earned,
+        "points_possible": d.points_possible,
+        "dropped": d.dropped,
         "source_kind": _assessment_source(c),
-        "source_ref": data.get("source_ref") or f"import:{item.id}",
+        "source_ref": d.source_ref or f"import:{item.id}",
     }
 
 
@@ -294,30 +296,26 @@ def _assessment_results(out: dict[str, Any], entries: list[dict[str, Any]]) -> l
 def _section_entry(c: _Commit, item: ImportsItem) -> tuple[str, dict[str, Any]]:
     """A meeting item's course and its `schedule.section.create_many` entry: the time with its
     own weeks, under its section code."""
-    data = item.data
+    d = _data(item, MeetingData)
     course_id, term_id, start_week, end_week = c.meeting_weeks(item)
     section: dict[str, Any] = {
         "term_id": term_id,
-        "type_code": str(data.get("type_code") or "LEC"),
-        "section_code": str(data.get("section_code") or "").strip(),
-        "weeks": {
-            "recurrence": data.get("recurrence", "weekly"),
-            "start_week": start_week,
-            "end_week": end_week,
-        },
+        "type_code": d.type_code,
+        "section_code": d.section_code.strip(),
+        "weeks": {"recurrence": d.recurrence, "start_week": start_week, "end_week": end_week},
         "meetings": [
             {
-                "weekday": data["weekday"],
-                "start_time": data["start_time"],
-                "end_time": data["end_time"],
-                "location": data.get("location"),
+                "weekday": d.weekday,
+                "start_time": d.start_time.isoformat(),
+                "end_time": d.end_time.isoformat(),
+                "location": d.location,
                 "source_kind": c.row.source_kind,
-                "source_ref": data.get("source_ref") or f"import:{item.id}",
+                "source_ref": d.source_ref or f"import:{item.id}",
             }
         ],
     }
-    if data.get("instructor"):
-        section["instructor"] = data["instructor"]
+    if d.instructor:
+        section["instructor"] = d.instructor
     return course_id, section
 
 
@@ -381,27 +379,27 @@ def _write_meeting(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Adds a weekly time with its own weeks and cancelled days to its section, found by its
     code; a time of that code that runs in other weeks becomes a section of its own
     (`schedule.section.create_many`), so no class the file does not have is added."""
-    ctx, data = c.ctx, item.data
+    d = _data(item, MeetingData)
     if item.id not in c.placed:
         _place_section(c, item)
     meeting, created = c.placed[item.id]
     meeting_id = meeting["id"]
-    cancelled = set(data.get("exceptions") or [])
+    cancelled = [day.isoformat() for day in d.exceptions]
     # A repeated import takes back the cancellations it wrote before that the file no longer
     # has; the user's own changes stay.
     for exc in meeting["exceptions"]:
         day = str(exc["original_date"])
         if exc["imported"] and day not in cancelled:
             deps.call(
-                ctx,
+                c.ctx,
                 "schedule.exception.delete",
                 {"meeting_id": meeting_id, "original_date": day},
             )
     skipped: list[dict[str, str]] = []
-    for day in data.get("exceptions") or []:
+    for day in cancelled:
         try:
             deps.call(
-                ctx,
+                c.ctx,
                 "schedule.exception.upsert",
                 {
                     "meeting_id": meeting_id,
@@ -422,35 +420,31 @@ def _write_meeting(c: _Commit, item: ImportsItem) -> dict[str, Any]:
 
 def _event_entry(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """A calendar event (course or term scoped)."""
-    data = item.data
-    course_id = c.course_id(data.get("course_ref"))
-    if not data.get("date"):
+    d = _data(item, EventData)
+    course_id = c.course_id(d.course_ref)
+    if d.date is None:
         raise AppError("import.date_unresolved", 422)
-    day = date.fromisoformat(data["date"])
-    end_day = date.fromisoformat(data["end_date"]) if data.get("end_date") else day
-    all_day = bool(data.get("all_day")) or not data.get("start_time")
-    if all_day:
-        when: dict[str, Any] = {"start_date": day.isoformat(), "end_date": end_day.isoformat()}
+    end_day = d.end_date or d.date
+    all_day = d.all_day or d.start_time is None
+    if all_day or d.start_time is None:
+        when: dict[str, Any] = {"start_date": d.date.isoformat(), "end_date": end_day.isoformat()}
     else:
-        end_time = str(data.get("end_time") or data["start_time"])
         when = {
-            "start_at": _local_iso(day, time.fromisoformat(data["start_time"])),
-            "end_at": _local_iso(end_day, time.fromisoformat(end_time)),
+            "start_at": _local_iso(d.date, d.start_time),
+            "end_at": _local_iso(end_day, d.end_time or d.start_time),
         }
-    term_ref = data.get("term_ref")
-    term_id = term_ref.removeprefix("term:") if term_ref else c.term_id
-    event: dict[str, Any] = {
-        "title": data["title"],
+    term_id = d.term_ref.removeprefix("term:") if d.term_ref else c.term_id
+    return {
+        "title": d.title,
         **when,
         "all_day": all_day,
         "course_id": course_id,
         "term_id": term_id if course_id is None else None,
-        "type_code": data.get("type_code"),
-        "location": data.get("location"),
+        "type_code": d.type_code,
+        "location": d.location,
         "source_kind": written_source_kind("event", c.row.source_kind),
         "source_ref": shared_source_ref("event", item.data, item.id, course_id),
     }
-    return event
 
 
 def _event_results(out: dict[str, Any], entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -465,15 +459,15 @@ def _event_results(out: dict[str, Any], entries: list[dict[str, Any]]) -> list[d
 def _task_entry(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """A task; one with the same source is reused (one read again with changes is a
     `task_patch` instead)."""
-    data = item.data
-    course_id = c.course_id(data.get("course_ref"))
+    d = _data(item, TaskData)
+    course_id = c.course_id(d.course_ref)
     task: dict[str, Any] = {
-        "title": data["title"],
-        "notes": data.get("notes") or "",
-        "location": data.get("location"),
-        "due_date": data.get("due_date"),
-        "due_time": data.get("due_time") if data.get("due_date") else None,
-        "priority": data.get("priority") if data.get("priority") != "none" else None,
+        "title": d.title,
+        "notes": d.notes or "",
+        "location": d.location,
+        "due_date": d.due_date,
+        "due_time": d.due_time if d.due_date else None,
+        "priority": d.priority if d.priority != "none" else None,
         "course_id": course_id,
         "source_kind": written_source_kind("task", c.row.source_kind),
         "source_ref": shared_source_ref("task", item.data, item.id, course_id),
@@ -494,66 +488,62 @@ def _task_results(out: dict[str, Any], entries: list[dict[str, Any]]) -> list[di
     ]
 
 
-def _applied(data: dict[str, Any]) -> dict[str, Any]:
-    return {
-        name: change["new"] for name, change in data["changes"].items() if change.get("apply", True)
-    }
-
-
-def _unchanged_since_read(item: ImportsItem, now: dict[str, Any]) -> None:
+def _unchanged_since_read[K: str](changes: Mapping[K, FieldChange], now: dict[str, Any]) -> None:
     """A change replaces the value it was read against, never a newer one: when a field it would
     write holds something else now (the sync followed the platform, the user edited it), the item
     fails with `import.changed_since_read` and nothing of it is written (M08 §6.2)."""
-    for name, change in item.data["changes"].items():
-        if change.get("apply", True) and not same_value(now.get(name), change.get("old")):
+    for name, change in changes.items():
+        if change.apply and not same_value(now.get(name), change.old):
             raise AppError("import.changed_since_read", 409, field=name)
 
 
 def _write_assessment_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Gives an assessment of the course the new deadline the user kept (its to-do follows)."""
-    assessment_id = item.data["assessment_id"]
-    changes = _applied(item.data)
+    d = _data(item, AssessmentPatchData)
+    changes = _applied(d.changes)
     if not changes:
-        return {"updated_id": assessment_id, "reused": True}
+        return {"updated_id": d.assessment_id, "reused": True}
     course_id = c.row.target.get("course_id")
     page = deps.call(c.ctx, "grading.assessment.list", {"course_id": course_id, "limit": 500})
-    now = next((a for a in page.get("items", []) if a["id"] == assessment_id), None)
+    now = next((a for a in page.get("items", []) if a["id"] == d.assessment_id), None)
     if now is None:
         raise not_found()
-    _unchanged_since_read(item, now)
-    deps.call(c.ctx, "grading.assessment.update", {"assessment_id": assessment_id, **changes})
-    return {"updated_id": assessment_id}
+    _unchanged_since_read(d.changes, now)
+    deps.call(c.ctx, "grading.assessment.update", {"assessment_id": d.assessment_id, **changes})
+    return {"updated_id": d.assessment_id}
 
 
 def _write_class_change(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """One class cancelled or moved. Written as the user's own change (not `imported`), so a
     later ICS import of the timetable does not take it back; upserting one day's change again
     replaces it."""
-    data = item.data
+    d = _data(item, ClassChangeData)
     sections = deps.call(
         c.ctx, "schedule.section.list", {"course_id": c.row.target.get("course_id")}
     )
     meeting = next(
-        (m for sec in sections["items"] for m in sec["meetings"] if m["id"] == data["meeting_id"]),
+        (m for sec in sections["items"] for m in sec["meetings"] if m["id"] == d.meeting_id),
         None,
     )
     if meeting is None:
         raise not_found()
+    day = d.original_date.isoformat()
     # That day as it was read (held, or the change already on it): never over a newer one.
-    now = class_day(meeting.get("exceptions") or [], str(data["original_date"]))
-    if not same_day(now, (data.get("before") or {}).get("day")):
+    now = class_day(meeting.get("exceptions") or [], day)
+    read = d.before.day.model_dump(mode="json") if d.before.day else None
+    if not same_day(now, read):
         raise AppError("import.changed_since_read", 409, field="original_date")
     change: dict[str, Any] = {
-        "meeting_id": data["meeting_id"],
-        "original_date": data["original_date"],
-        "kind": "cancelled" if data.get("cancelled") else "moved",
+        "meeting_id": d.meeting_id,
+        "original_date": day,
+        "kind": "cancelled" if d.cancelled else "moved",
     }
-    if not data.get("cancelled"):
+    if not d.cancelled:
         change |= {
-            "new_date": data.get("new_date") or data["original_date"],
-            "new_start_time": data.get("start_time"),
-            "new_end_time": data.get("end_time"),
-            "new_location": data.get("location"),
+            "new_date": (d.new_date or d.original_date).isoformat(),
+            "new_start_time": d.start_time,
+            "new_end_time": d.end_time,
+            "new_location": d.location,
         }
     out = deps.call(c.ctx, "schedule.exception.upsert", change)
     return {"updated_id": out["id"]}
@@ -562,27 +552,28 @@ def _write_class_change(c: _Commit, item: ImportsItem) -> dict[str, Any]:
 def _write_task_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Gives a to-do an earlier import made the changes the user kept; the user's own fields
     (priority, notes, done) stay."""
-    task_id = item.data["task_id"]
-    changes = _applied(item.data)
+    d = _data(item, TaskPatchData)
+    changes = _applied(d.changes)
     if not changes:
-        return {"updated_id": task_id, "reused": True}
-    _unchanged_since_read(item, deps.call(c.ctx, "tasks.item.get", {"task_id": task_id}))
-    deps.call(c.ctx, "tasks.item.update", {"task_id": task_id, **changes})
-    return {"updated_id": task_id}
+        return {"updated_id": d.task_id, "reused": True}
+    _unchanged_since_read(d.changes, deps.call(c.ctx, "tasks.item.get", {"task_id": d.task_id}))
+    deps.call(c.ctx, "tasks.item.update", {"task_id": d.task_id, **changes})
+    return {"updated_id": d.task_id}
 
 
 def _write_event_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Gives an event an earlier import made the changes the user kept, on top of what it says
     now (a new start without an end keeps its length)."""
-    ctx, event_id = c.ctx, item.data["event_id"]
-    changes = _applied(item.data)
+    d = _data(item, EventPatchData)
+    ctx, event_id = c.ctx, d.event_id
+    changes = _applied(d.changes)
     if not changes:
         return {"updated_id": event_id, "reused": True}
     update: dict[str, Any] = {"event_id": event_id}
     event = deps.call(ctx, "schedule.event.get", {"event_id": event_id})
     program = academics.get_program_row(ctx, c.row.program_id)
     now = event_fields(event, ZoneInfo(program.timezone))
-    _unchanged_since_read(item, now)
+    _unchanged_since_read(d.changes, now)
     for name in ("title", "location"):
         if name in changes:
             update[name] = changes[name]
@@ -606,8 +597,8 @@ def _write_event_patch(c: _Commit, item: ImportsItem) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class _Together:
-    """An item type written with others of its kind in one `create_many` call: `group` is the
-    call's scope (the course for assessments, the Program otherwise), `entry` an item's entry,
+    """Items written with others of their kind in one `create_many` call: `group` is the call's
+    scope (the course for assessments, the Program otherwise), `entry` an item's entry,
     `results` each entry's item result from the call's answer."""
 
     capability: str
@@ -628,60 +619,104 @@ def _in_course(c: _Commit, item: ImportsItem) -> str:
     return course_id
 
 
-_TOGETHER: dict[str, _Together] = {
-    "assessment": _Together(
-        "grading.assessment.create_many",
-        200,
-        _in_course,
-        _assessment_entry,
-        lambda c, course_id, entries: {"course_id": course_id, "assessments": entries},
-        _assessment_results,
-    ),
-    "event": _Together(
-        "schedule.event.create_many",
-        100,
-        _in_program,
-        _event_entry,
-        lambda c, program_id, entries: {"program_id": program_id, "events": entries},
-        _event_results,
-    ),
-    "task": _Together(
-        "tasks.item.create_many",
-        200,
-        _in_program,
-        _task_entry,
-        lambda c, program_id, entries: {"program_id": program_id, "items": entries},
-        _task_results,
-    ),
-}
+Writer = Callable[[_Commit, ImportsItem], dict[str, Any]]
+
+
+@dataclass(frozen=True)
+class _Kind:
+    """How the commit writes one item type: `order` (courses first, then what hangs off them,
+    M08 §2), and `write` (one item at a time) and/or `together` (with others of its kind and
+    scope in one call; `write` then serves the items `alone` picks out)."""
+
+    order: int
+    write: Writer | None = None
+    together: _Together | None = None
+    alone: Callable[[ImportsItem], bool] = lambda item: False
+
+
+# One row per item type (checked against `ImportItem` when the module loads).
+_KINDS: Mapping[str, _Kind] = every_type(
+    {
+        "course": _Kind(0, _write_course),
+        "course_patch": _Kind(0, _write_course_patch),
+        "category": _Kind(1, _write_category),
+        "assessment": _Kind(
+            2,
+            # Bound to one made by hand: its own write.
+            _write_bound_assessment,
+            _Together(
+                "grading.assessment.create_many",
+                200,
+                _in_course,
+                _assessment_entry,
+                lambda c, course_id, entries: {"course_id": course_id, "assessments": entries},
+                _assessment_results,
+            ),
+            alone=lambda item: bool(item.data.get("existing_assessment_id")),
+        ),
+        "meeting": _Kind(2, _write_meeting),
+        "event": _Kind(
+            2,
+            together=_Together(
+                "schedule.event.create_many",
+                100,
+                _in_program,
+                _event_entry,
+                lambda c, program_id, entries: {"program_id": program_id, "events": entries},
+                _event_results,
+            ),
+        ),
+        "task": _Kind(
+            2,
+            together=_Together(
+                "tasks.item.create_many",
+                200,
+                _in_program,
+                _task_entry,
+                lambda c, program_id, entries: {"program_id": program_id, "items": entries},
+                _task_results,
+            ),
+        ),
+        "task_patch": _Kind(2, _write_task_patch),
+        "event_patch": _Kind(2, _write_event_patch),
+        "assessment_patch": _Kind(2, _write_assessment_patch),
+        "class_change": _Kind(2, _write_class_change),
+    },
+    "committing._KINDS",
+)
+
+# Draft fields the commit does not write: only the review reads them (to warn, to show where a
+# value came from, or to keep what switching an item's kind leaves aside). Every other field of
+# a type's draft reaches its target (`test_every_draft_field_is_written_or_named_here`).
+_REVIEW: Mapping[str, frozenset[str]] = every_type(
+    {
+        "course": frozenset({"existing_course_id"}),
+        "course_patch": frozenset(),
+        "category": frozenset({"weight_total"}),
+        "assessment": frozenset({"due_text", "held"}),
+        "meeting": frozenset({"weeks_text"}),
+        "event": frozenset({"kind", "date_text"}),
+        "task": frozenset({"due_text", "held"}),
+        "task_patch": frozenset({"label"}),
+        "event_patch": frozenset({"label"}),
+        "assessment_patch": frozenset({"label"}),
+        "class_change": frozenset({"label"}),
+    },
+    "committing._REVIEW",
+)
 
 
 def _together(item: ImportsItem) -> _Together | None:
-    if item.type == "assessment" and item.data.get("existing_assessment_id"):
-        return None  # bound to one made by hand: its own write
-    return _TOGETHER.get(item.type)
-
-
-_WRITERS: dict[str, Callable[[_Commit, ImportsItem], dict[str, Any]]] = {
-    "course": _write_course,
-    "course_patch": _write_course_patch,
-    "category": _write_category,
-    "assessment": _write_bound_assessment,
-    "meeting": _write_meeting,
-    "task_patch": _write_task_patch,
-    "event_patch": _write_event_patch,
-    "assessment_patch": _write_assessment_patch,
-    "class_change": _write_class_change,
-}
+    kind = _KINDS[item.type]
+    return None if kind.alone(item) else kind.together
 
 
 def _write(c: _Commit, item: ImportsItem) -> dict[str, Any]:
     """Writes one item through its target capability; returns the item's result."""
-    if (kind := _together(item)) is not None:
-        return (_write_together(c, kind, [item]))[0]
-    writer = _WRITERS.get(item.type)
-    if writer is None:
-        raise AppError("common.validation", 422)
+    if (together := _together(item)) is not None:
+        return (_write_together(c, together, [item]))[0]
+    writer = _KINDS[item.type].write
+    assert writer is not None
     return writer(c, item)
 
 
@@ -830,7 +865,7 @@ def _write_items(
             and not (i.result and not i.result.get("error_code"))
             and (wanted is None or i.id in wanted)
         ),
-        key=lambda i: (TYPE_ORDER[i.type], i.position),
+        key=lambda i: (_KINDS[i.type].order, i.position),
     )
     c.pending = todo
     created: dict[str, str] = {}

@@ -1,4 +1,5 @@
-import type { ImportItem, ImportSessionDetail, Issue } from '@semestra/api-client'
+import type { ImportSessionDetail, Issue } from '@semestra/api-client'
+import type { ImportItem } from '../types'
 import {
   CalendarDays,
   CalendarX2,
@@ -20,13 +21,13 @@ import { Checkbox } from '@/ui/checkbox'
 import { Input } from '@/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { maxLengthOf } from '../limits'
-import { FIELDS } from '../fields'
-import type { MeetingData } from '../types'
+import { ITEM_TYPES, typeFields } from '../fields'
 import {
   type Change,
   type ChipKind,
   chipPlaceholder,
   issueText,
+  draftValues,
   itemChanges,
   itemChips,
   itemTitle,
@@ -224,17 +225,6 @@ function CancelledMark({ item }: { item: ImportItem }) {
   )
 }
 
-/** The fields an item's name is, edited in place on its row. */
-const NAME_FIELDS: Partial<Record<string, readonly string[]>> = {
-  course: ['code', 'title'],
-  // Its section (which usually starts with its type, "LEC0101"); see `meetingNames`.
-  meeting: ['section_code'],
-  category: ['name'],
-  assessment: ['title'],
-  task: ['title'],
-  event: ['title'],
-}
-
 function isChange(item: ImportItem): boolean {
   return item.type.endsWith('_patch') || item.type === 'class_change'
 }
@@ -242,8 +232,8 @@ function isChange(item: ImportItem): boolean {
 /** Its name's fields when they can be edited (a category going into an existing one keeps its). */
 function nameFields(item: ImportItem): readonly string[] {
   if (isBound(item) || (item.type === 'category' && item.data.key)) return []
-  if (item.type === 'meeting') return meetingNames(item.data as MeetingData)
-  return NAME_FIELDS[item.type] ?? []
+  if (item.type === 'meeting') return meetingNames(item.data)
+  return ITEM_TYPES[item.type].name
 }
 
 /** What no chip and no name shows: an item's other fields, and an assessment's "Import to". */
@@ -302,7 +292,7 @@ function Name({ session, item }: { session: ImportSessionDetail; item: ImportIte
       </span>
     )
   }
-  const specs = FIELDS[item.type as keyof typeof FIELDS] ?? []
+  const specs = typeFields(item.type)
   return (
     <span className="flex min-w-0 items-center">
       {fields.map((field, i) => (
@@ -332,7 +322,7 @@ function NameInput({
   className?: string
 }) {
   const save = useFieldSave(item)
-  const stored = String(item.data[field] ?? '')
+  const stored = String(draftValues(item)[field] ?? '')
   const [value, setValue] = useState(stored)
   // A saved value (or another edit) replaces what is shown.
   const [seen, setSeen] = useState(stored)

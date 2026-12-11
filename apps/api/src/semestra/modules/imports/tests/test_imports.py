@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from fastapi import FastAPI
@@ -15,6 +15,7 @@ from semestra.core.errors import AppError
 from semestra.modules import ai
 from semestra.modules.files.tests.conftest import make_png
 from semestra.modules.imports import extraction, service
+from semestra.modules.imports.schemas import DATA_MODELS, TaskPatchField
 from semestra.modules.imports.service import committing
 from semestra.modules.imports.service import rows as session_rows
 from semestra.modules.imports.tests.test_imports_rules import ACORN, ics, vevent
@@ -2063,3 +2064,213 @@ async def test_the_add_card_refuses_what_adding_refuses(app: FastAPI, api: Api):
             with pytest.raises(AppError) as err:
                 await make_preview(ctx, registry.get("imports.item.add_many"), args)
             assert err.value.code == "import.course_ref_missing"
+
+
+async def test_every_draft_field_reaches_what_the_commit_writes(app: FastAPI, api: Api):
+    """Each field of a new item's draft is written to its target, or the commit names it as one
+    only the review reads (`committing._REVIEW`): a field added to a draft that the commit does
+    not write (a to-do's place was once missed by the re-read) fails here."""
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    existing = await api.course(program_id, term_id, code="ECE110H1", title="Electricity")
+    made = await api.call(
+        "POST", f"/courses/{existing['id']}/assessments", json={"title": "Quiz 1", "weight": 5}
+    )
+    drafts: list[dict[str, Any]] = [
+        {"key": "c", "type": "course", "data": {
+            "code": "MAT188H1", "title": "Linear Algebra", "alias": "LinAlg", "credits": 0.5,
+            "instructors": [
+                {"name": "Ada Lovelace", "email": "ada@example.edu", "role": "Lecturer"}],
+            "description": "Vectors.", "website_url": "https://example.edu/mat188",
+            "planned_terms": 1, "term_ids": [term_id], "existing_course_id": existing["id"]}},
+        {"key": "cat", "type": "category", "data": {
+            "course_ref": "item:c", "name": "Labs", "key": "labs", "weight_total": 30}},
+        {"key": "a", "type": "assessment", "data": {
+            "course_ref": "item:c", "title": "Lab 1", "category_ref": "item:cat", "weight": 30,
+            "due_date": "2026-02-06", "due_time": "23:59:00", "due_text": "Week 5, Friday",
+            "note": "Bring a kit.", "source_ref": "lab-1", "points_earned": 8,
+            "points_possible": 10, "dropped": True, "held": {"notes": "x"}}},
+        {"key": "bound", "type": "assessment", "data": {
+            "course_ref": f"course:{existing['id']}", "title": "Quiz 1", "weight": 5,
+            "source_ref": "quiz-1", "existing_assessment_id": made["id"]}},
+        {"key": "m", "type": "meeting", "data": {
+            "course_ref": "item:c", "term_ref": f"term:{term_id}", "section_code": "LEC0101",
+            "type_code": "TUT", "weekday": 2, "start_time": "09:00:00", "end_time": "10:00:00",
+            "recurrence": "biweekly", "start_week": 3, "end_week": 9, "weeks_text": "Weeks 3-9",
+            "location": "BA 1130", "instructor": "Ada Lovelace", "source_ref": "lec-tue",
+            "exceptions": ["2026-01-20"]}},
+        {"key": "m2", "type": "meeting", "data": {
+            "course_ref": "item:c", "section_code": "LEC0201", "weekday": 4,
+            "start_time": "11:00:00", "end_time": "12:00:00", "first_date": "2026-01-15",
+            "last_date": "2026-03-05", "source_ref": "lec-thu"}},
+        {"key": "e", "type": "event", "data": {
+            "course_ref": "item:c", "title": "Midterm", "date": "2026-02-26",
+            "start_time": "18:00:00", "end_time": "20:00:00", "end_date": "2026-02-26",
+            "type_code": "LEC", "kind": "exam", "date_text": "Week 8", "location": "EX100",
+            "source_ref": "midterm"}},
+        {"key": "e2", "type": "event", "data": {
+            "term_ref": f"term:{term_id}", "title": "Study days", "date": "2026-04-10",
+            "end_date": "2026-04-12", "all_day": True, "source_ref": "study"}},
+        {"key": "t", "type": "task", "data": {
+            "course_ref": "item:c", "title": "Read chapter 1", "due_date": "2026-01-16",
+            "due_time": "17:00:00", "due_text": "Friday", "priority": "high",
+            "notes": "Pages 1-30.", "location": "Library", "source_ref": "read-1",
+            "held": {"weight": 1}}},
+    ]  # fmt: skip
+    me = await api.call("GET", "/account/me")
+    async with system_ctx(app.state, me["id"]) as ctx:
+        ctx.actor = "agent"
+        created = await registry.invoke(
+            ctx,
+            "imports.session.create",
+            {"program_id": program_id, "source_kind": "agent",
+             "target": {"kind": "term", "term_id": term_id}},
+            "agent",
+        )  # fmt: skip
+        assert isinstance(created, dict)
+        session_id = created["id"]
+        await registry.invoke(
+            ctx, "imports.item.add_many", {"session_id": session_id, "items": drafts}, "agent"
+        )
+        await ctx.commit()
+    session = await api.call("GET", f"/imports/{session_id}")
+    item_ids = {d["key"]: i["id"] for d, i in zip(drafts, session["items"], strict=True)}
+    done = await api.commit(session_id)
+    assert done["failed"] == 0, (await api.call("GET", f"/imports/{session_id}"))["items"]
+    results = {
+        k: i["result"]
+        for i in (await api.call("GET", f"/imports/{session_id}"))["items"]
+        for k, v in item_ids.items()
+        if v == i["id"]
+    }
+    written = {k: r.get("created_id") or r.get("updated_id") for k, r in results.items()}
+    course_id = written["c"]
+
+    course = await api.call("GET", f"/courses/{course_id}")
+    book = await api.call("GET", f"/courses/{course_id}/gradebook")
+    [labs] = [c for c in book["categories"] if c["id"] == written["cat"]]
+    [lab] = [a for a in book["assessments"] if a["id"] == written["a"]]
+    other_book = await api.call("GET", f"/courses/{existing['id']}/gradebook")
+    [bound] = [a for a in other_book["assessments"] if a["id"] == written["bound"]]
+    meetings = {m["id"]: m for m in await times(api, course_id)}
+    tue, thu = meetings[written["m"]], meetings[written["m2"]]
+    events = (await api.call("GET", f"/programs/{program_id}/events"))["items"]
+    midterm = next(e for e in events if e["id"] == written["e"])
+    study = next(e for e in events if e["id"] == written["e2"])
+    task = await api.call("GET", f"/tasks/{written['t']}")
+
+    # Draft field → (what the commit wrote, what the draft said), per type.
+    seen: dict[str, dict[str, tuple[Any, Any]]] = {
+        "course": {
+            "code": (course["code"], "MAT188H1"),
+            "title": (course["title"], "Linear Algebra"),
+            "alias": (course["alias"], "LinAlg"),
+            "credits": (course["credits"], 0.5),
+            "instructors": (course["instructors"][0]["role"], "Lecturer"),
+            "description": (course["description"], "Vectors."),
+            "website_url": (course["website_url"], "https://example.edu/mat188"),
+            "planned_terms": (course["planned_terms"], 1),
+            "term_ids": (course["term_ids"], [term_id]),
+        },
+        "category": {
+            "course_ref": (labs["course_id"], course_id),
+            "name": (labs["name"], "Labs"),
+            "key": (labs["key"], "labs"),
+        },
+        "assessment": {
+            "course_ref": (lab["course_id"], course_id),
+            "title": (lab["title"], "Lab 1"),
+            "category_ref": (lab["category_id"], written["cat"]),
+            "weight": (lab["weight"], 30),
+            "due_date": (lab["due_date"], "2026-02-06"),
+            "due_time": (lab["due_time"], "23:59:00"),
+            "note": (lab["note"], "Bring a kit."),
+            "source_ref": (lab["source_ref"], "lab-1"),
+            "points_earned": (lab["points_earned"], 8),
+            "points_possible": (lab["points_possible"], 10),
+            "dropped": (lab["dropped"], True),
+            "existing_assessment_id": ((bound["id"], bound["source_ref"]), (made["id"], "quiz-1")),
+        },
+        "meeting": {
+            "course_ref": (tue["course_id"], course_id),
+            "term_ref": (tue["term_id"], term_id),
+            "section_code": (tue["section_code"], "LEC0101"),
+            "type_code": (tue["type_code"], "TUT"),
+            "weekday": (tue["weekday"], 2),
+            "start_time": (tue["start_time"], "09:00:00"),
+            "end_time": (tue["end_time"], "10:00:00"),
+            "recurrence": (tue["recurrence"], "biweekly"),
+            "start_week": (tue["start_week"], 3),
+            "end_week": (tue["end_week"], 9),
+            "location": (tue["location"], "BA 1130"),
+            "instructor": (tue["instructor"], "Ada Lovelace"),
+            "source_ref": (tue["source_ref"], "lec-tue"),
+            "exceptions": ([x["original_date"] for x in tue["exceptions"]], ["2026-01-20"]),
+            # Weeks 2 to 8 of the term, from the first and last class (reading week has none).
+            "first_date": (thu["start_week"], 2),
+            "last_date": (thu["end_week"], 8),
+        },
+        "event": {
+            "course_ref": (midterm["course_id"], course_id),
+            "title": (midterm["title"], "Midterm"),
+            "date": (midterm["start_at"][:10], "2026-02-26"),
+            "start_time": (midterm["start_at"][11:16], "23:00"),  # 18:00 in Toronto
+            "end_time": (midterm["end_at"][11:16], "01:00"),
+            "end_date": ((study["start_date"], study["end_date"]), ("2026-04-10", "2026-04-12")),
+            "all_day": (study["all_day"], True),
+            "term_ref": (study["term_id"], term_id),
+            "type_code": (midterm["type_code"], "LEC"),
+            "location": (midterm["location"], "EX100"),
+            "source_ref": (midterm["source_ref"], "midterm"),
+        },
+        "task": {
+            "course_ref": (task["course_id"], course_id),
+            "title": (task["title"], "Read chapter 1"),
+            "due_date": (task["due_date"], "2026-01-16"),
+            "due_time": (task["due_time"], "17:00:00"),
+            "priority": (task["priority"], "high"),
+            "notes": (task["notes"], "Pages 1-30."),
+            "location": (task["location"], "Library"),
+            "source_ref": (task["source_ref"], "read-1"),
+        },
+    }
+    for type_, fields in seen.items():
+        for name, (got, want) in fields.items():
+            assert got == want, (type_, name)
+        model = DATA_MODELS[type_]
+        assert set(fields) | committing._REVIEW[type_] == set(model.model_fields), type_
+
+
+async def test_reading_a_to_do_again_proposes_every_field_its_update_has(
+    api: Api, fake_ai: list[dict[str, Any]], run_jobs
+):
+    """Every field a `task_patch` has (the schema's list) is read again and written: a field
+    added to to-dos and missed by the re-read (once its place) fails here. The reading names a
+    to-do by its title, so a new title is a new to-do."""
+    program_id = await api.program()
+    course = await api.course(program_id, await api.term(program_id))
+
+    async def read(date: str, at: str, room: str) -> dict[str, Any]:
+        fake_ai.append({"important_dates": [
+            {"title": ev("Lab report"), "kind": ev("deadline"), "date": ev(date),
+             "start_time": ev(at), "location": ev(room)},
+        ]})  # fmt: skip
+        session = await api.create(
+            program_id, source_kind="text",
+            target={"kind": "course", "course_id": course["id"]},
+            text="...", source_meta={"only": "dates"},
+        )  # fmt: skip
+        await run_jobs()
+        return await api.call("GET", f"/imports/{session['id']}")
+
+    await api.commit((await read("2026-02-06", "17:00", "BA 1130"))["id"])
+    again = await read("2026-02-13", "18:00", "EX 100")
+    (patch,) = by_type(again, "task_patch")
+    assert set(patch["data"]["changes"]) == set(get_args(TaskPatchField)) - {"title"}
+    await api.commit(again["id"])
+    [task] = (await api.call("GET", f"/programs/{program_id}/tasks"))["items"]
+    assert (task["due_date"], task["due_time"], task["location"]) == (
+        "2026-02-13",
+        "18:00:00",
+        "EX 100",
+    )
