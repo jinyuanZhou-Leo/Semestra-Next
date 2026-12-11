@@ -54,7 +54,8 @@ class Settings(BaseSettings):
     # reading the files they bring stays one at a time (`at_once`).
     job_background_concurrency: int = 3
     jobs_autostart: bool = True
-    # Import the AI SDKs in a thread after start (seconds of work tests don't need).
+    # Import the SDKs of the AI provider kinds in use in a thread after start (seconds of work
+    # tests don't need).
     ai_warm_up: bool = True
     # Outbound requests to user-chosen hosts may reach private networks (self-hosting only).
     allow_private_egress: bool = False
