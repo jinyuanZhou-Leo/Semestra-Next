@@ -1,14 +1,14 @@
 import type { FolderOut } from '@semestra/api-client'
-import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { filesFolderCreateMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronRight, Folder, FolderPlus, FolderRoot, Search, X } from 'lucide-react'
+import { Check, ChevronRight, Folder, FolderPlus, FolderRoot } from 'lucide-react'
 import { useState } from 'react'
 import { COLLAPSE } from '@/lib/collapse'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { errorMessage } from '@/lib/errors'
 import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
 import { cn } from '@/lib/utils'
+import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { ScrollArea } from '@/ui/scroll-area'
@@ -22,7 +22,6 @@ import {
   DialogTitle,
 } from '@/ui/dialog'
 import { FieldError } from '@/ui/field'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { useMoveTargets } from '../actions'
 import {
   MAX_FOLDER_DEPTH,
@@ -245,30 +244,7 @@ export function MoveDialog({
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
           <div className="flex flex-col gap-2">
-            <InputGroup>
-              <InputGroupInput
-                type="search"
-                aria-label={m.files_move_search()}
-                placeholder={m.files_move_search()}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                onKeyDown={clearOnEscape(search, () => setSearch(''))}
-              />
-              <InputGroupAddon>
-                <Search aria-hidden />
-              </InputGroupAddon>
-              <InputGroupAddon align="inline-end">
-                {search ? (
-                  <InputGroupButton
-                    size="icon-xs"
-                    aria-label={m.common_search_clear()}
-                    onClick={(event) => clearSearch(event, () => setSearch(''))}
-                  >
-                    <X aria-hidden />
-                  </InputGroupButton>
-                ) : null}
-              </InputGroupAddon>
-            </InputGroup>
+            <SearchInput label={m.files_move_search()} value={search} onValueChange={setSearch} />
             <fieldset aria-label={m.files_move_destination()} className="min-w-0">
               <ScrollArea className={cn('h-72 rounded-2xl border', FRAMED_SCROLLBAR)}>
                 <div className="p-1">
