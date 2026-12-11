@@ -20,7 +20,7 @@ class SettingsPreferences(Base):
     theme: Mapped[str] = mapped_column(String, default="system")
     accent: Mapped[str] = mapped_column(String, default="blue")
     time_format: Mapped[str] = mapped_column(String, default="auto")
-    week_start: Mapped[int] = mapped_column(default=0)  # 0 = follow the locale, 1 = Mon, 7 = Sun
+    week_start: Mapped[int] = mapped_column()  # 1 = Mon, 7 = Sun (`service.default_week_start`)
     reduce_motion: Mapped[str] = mapped_column(String, default="system")
     # The sidebar entry the app opens on (M11 §2); "last" reopens the page left last time.
     start_page: Mapped[str] = mapped_column(String, default="today", server_default="today")

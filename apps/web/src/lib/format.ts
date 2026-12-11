@@ -9,8 +9,8 @@ import { getLocale } from '@/paraglide/runtime'
 
 export type FormatPreferences = {
   timeFormat: 'auto' | '12h' | '24h'
-  /** 1 = Monday, 7 = Sunday, 0 = follow the language. */
-  weekStart: 0 | 1 | 7
+  /** 1 = Monday, 7 = Sunday (the account's, M11 §2); null until the preferences have loaded. */
+  weekStart: 1 | 7 | null
 }
 
 type Formatter = Intl.DateTimeFormat | Intl.NumberFormat | Intl.RelativeTimeFormat | Intl.ListFormat
@@ -36,7 +36,7 @@ export function intl<F extends Formatter, O extends object>(
   return formatter
 }
 
-let preferences: FormatPreferences = { timeFormat: 'auto', weekStart: 0 }
+let preferences: FormatPreferences = { timeFormat: 'auto', weekStart: null }
 
 export function getFormatPreferences(): FormatPreferences {
   return preferences
@@ -55,15 +55,12 @@ function hourCycle(opts: { hour12?: boolean }): { hourCycle?: 'h12' | 'h23' } {
   return hour12 === undefined ? {} : { hourCycle: hour12 ? 'h12' : 'h23' }
 }
 
-/** The first day of the week as 1 (Monday) … 7 (Sunday). */
+/**
+ * The first day of the week as 1 (Monday) or 7 (Sunday): the account's (M11 §2). Signed out, before
+ * the preferences load, it is the one a new account in this language gets.
+ */
 export function firstDayOfWeek(): 1 | 7 {
-  return firstDayFor(preferences.weekStart)
-}
-
-/** The first day of the week (1 Monday, 7 Sunday) for a `week_start` preference; 0 follows the language. */
-export function firstDayFor(weekStart: FormatPreferences['weekStart']): 1 | 7 {
-  if (weekStart !== 0) return weekStart
-  return getLocale().startsWith('zh') ? 1 : 7
+  return preferences.weekStart ?? (getLocale().startsWith('zh') ? 1 : 7)
 }
 
 export function formatDateTime(value: string | Date, opts: { hour12?: boolean } = {}): string {
