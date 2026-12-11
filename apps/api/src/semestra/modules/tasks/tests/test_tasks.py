@@ -1099,6 +1099,26 @@ async def test_a_term_list_shows_its_tasks_whatever_term_their_course_gives_them
     assert await api.titles(pid, list_id=shared["id"], term_id=fall) == []
 
 
+async def test_a_term_lists_count_matches_its_rows(api: Api):
+    """A full-year course's task filed in the fall list but due in winter belongs to winter; the
+    fall list still shows it, and its count on the fall page says so."""
+    s = await api.setup()
+    pid, fall = s["program"], s["terms"]["fall"]
+    fall_list = await api.call(
+        "POST", f"/programs/{pid}/task-lists", json={"name": "Fall list", "term_id": fall}
+    )
+    await api.task(
+        pid,
+        "Spring essay",
+        list_id=fall_list["id"],
+        course_id=s["courses"]["year"],
+        due_date="2026-02-10",
+    )
+    rows = await api.titles(pid, list_id=fall_list["id"], term_id=fall)
+    counts = await api.call("GET", f"/programs/{pid}/task-counts", params={"term_id": fall})
+    assert (rows, counts["lists"]) == (["Spring essay"], {fall_list["id"]: 1})
+
+
 async def test_pages_report_the_total(api: Api):
     s = await api.setup()
     pid = s["program"]

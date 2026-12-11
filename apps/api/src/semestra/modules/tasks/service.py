@@ -948,14 +948,13 @@ def delete_task(ctx: SyncCtx, task_id: str) -> None:
 
 def _completed_rows(ctx: SyncCtx, inp: TaskClearInput) -> list[TasksItem]:
     """The completed tasks `clear_completed` deletes (its card counts the same rows)."""
-    term_id = _term_for_view(ctx, inp.term_id, inp.list_id)
     stmt = _program_query(
         select(TasksItem),
         ctx,
         inp.program_id,
-        term_id=term_id,
         course_id=inp.course_id,
         list_id=inp.list_id,
+        in_term=_listed_in_term(ctx, term_condition(ctx, inp.program_id, inp.term_id)),
     ).where(TasksItem.completed_at.is_not(None), TasksItem.assessment_id.is_(None))
     return list(ctx.db.scalars(stmt.order_by(TasksItem.completed_at.desc())))
 
@@ -994,13 +993,16 @@ def term_condition(ctx: SyncCtx, program_id: str, term_id: str | None) -> Any:
     return None if term_id is None else in_term(term_plan(ctx, program_id), term_id)
 
 
-def _term_for_view(ctx: SyncCtx, term_id: str | None, list_id: str | None) -> str | None:
-    """The term filter of a view. A term's own list shows all of its tasks: one whose course
-    puts it in another term (a year-long course) is still in the list it was filed in."""
-    if term_id is None or list_id is None:
-        return term_id
-    row = ctx.db.get(TasksList, list_id)
-    return None if row is not None and row.term_id is not None else term_id
+def _listed_in_term(ctx: SyncCtx, in_term: Any) -> Any:
+    """What a term's page shows of its lists: the term's tasks (`in_term`), and every task of a
+    term's own list, also one that belongs to another term (a full-year course's, due in the
+    next term), since it was filed there. The list views and their counts both use this."""
+    if in_term is None:
+        return None
+    own = select(TasksList.id).where(
+        TasksList.user_id == ctx.user_id, TasksList.term_id.is_not(None)
+    )
+    return or_(in_term, TasksItem.list_id.in_(own))
 
 
 def program_rows(
@@ -1123,14 +1125,14 @@ def query_tasks(ctx: SyncCtx, inp: TaskQueryInput) -> TaskPage:
     normalized in Python) read every matching row."""
     program = academics.get_program_row(ctx, inp.program_id)
     now_local = _now_local(ctx, program)
-    term_id = _term_for_view(ctx, inp.term_id, inp.list_id)
+    in_term = term_condition(ctx, program.id, inp.term_id)
     stmt = _program_query(
         select(TasksItem),
         ctx,
         program.id,
-        term_id=term_id,
         course_id=inp.course_id,
         list_id=inp.list_id,
+        in_term=in_term if inp.list_id is None else _listed_in_term(ctx, in_term),
     )
     if inp.view != "completed":
         stmt = stmt.where(
@@ -1230,31 +1232,16 @@ def counts(
     stmt = _program_query(columns, ctx, program.id, course_id=course_id, in_term=in_term)
     totals = tuple((ctx.db.execute(stmt)).one())
 
-    def per(column: Any) -> dict[str, int]:
+    def per(column: Any, shown: Any) -> dict[str, int]:
         grouped: Any = select(column, func.count())
-        stmt: Any = _program_query(grouped, ctx, program.id, course_id=course_id, in_term=in_term)
+        stmt: Any = _program_query(grouped, ctx, program.id, course_id=course_id, in_term=shown)
         stmt = stmt.where(open_, column.is_not(None)).group_by(column)
         result: Any = ctx.db.execute(stmt)
         return dict(result.all())
 
-    lists = per(TasksItem.list_id)
-    courses = per(TasksItem.course_id)
-    if term_id is not None:
-        # A term's own lists count all their tasks, as the list shows them (`_term_for_view`).
-        own = select(TasksList.id).where(
-            TasksList.user_id == ctx.user_id, TasksList.term_id.is_not(None)
-        )
-        per_list = select(TasksItem.list_id, func.count()).where(
-            TasksItem.user_id == ctx.user_id,
-            TasksItem.program_id == program.id,
-            TasksItem.completed_at.is_(None),
-            TasksItem.list_id.in_(own),
-        )
-        if course_id is not None:
-            per_list = per_list.where(TasksItem.course_id == course_id)
-        for list_id, count in (ctx.db.execute(per_list.group_by(TasksItem.list_id))).all():
-            if list_id is not None:
-                lists[list_id] = count
+    # Each list counts what its view shows (`_listed_in_term`).
+    lists = per(TasksItem.list_id, _listed_in_term(ctx, in_term))
+    courses = per(TasksItem.course_id, in_term)
     today_n, overdue_n, scheduled_n, all_n, inbox_n, flagged_n, completed_n = totals
     return TaskCounts(
         today=today_n,
