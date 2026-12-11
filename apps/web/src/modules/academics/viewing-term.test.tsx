@@ -78,7 +78,7 @@ test('a page left open past midnight reads the terms again: the term that starte
       start_date: '2026-09-01',
       end_date: '2026-12-20',
       is_current: true,
-      this_week: 1,
+      this_week: { start_date: '2026-08-31', end_date: '2026-09-06', number: 1, break_info: null },
     }),
     world.terms[1]!,
   ]
