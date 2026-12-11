@@ -172,10 +172,11 @@ def _begin(
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["upload_ids"], "code": "missing"}]
         )
+    only = inp.source_meta.only
     mode = read_mode(inp.source_meta.model_dump())
     if mode and mode.kinds is not None and kind not in mode.kinds:
         raise AppError(
-            "common.validation", 422, errors=[{"loc": ["source_meta", "only"], "code": "dates"}]
+            "common.validation", 422, errors=[{"loc": ["source_meta", "only"], "code": only}]
         )
     paste.check(ctx, inp)
     if kind == "text" and not (inp.text or "").strip():

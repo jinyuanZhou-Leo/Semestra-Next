@@ -2502,3 +2502,25 @@ async def test_items_saved_before_their_draft_had_a_model_still_read(app: FastAP
     assert [(x["original_date"], x["kind"]) for x in held["exceptions"]] == [
         ("2026-01-13", "cancelled")
     ]
+
+
+async def test_a_source_kind_the_read_mode_does_not_allow_names_the_mode(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+):
+    """The 422 for a kind a read mode does not take (`kinds`) carries the mode's own name as its
+    code, whichever mode it is."""
+    from semestra.modules.imports import sources
+
+    program_id = await api.program()
+    await api.term(program_id)
+    monkeypatch.setitem(sources.READ_MODES, "course_info", sources.ReadModeSpec(kinds=("text",)))
+    for mode in ("dates", "course_info"):
+        err = await api.create(
+            program_id,
+            422,
+            source_kind="paste",
+            target={"kind": "term"},
+            text="x",
+            source_meta={"only": mode},
+        )
+        assert err["error"]["params"]["errors"] == [{"loc": ["source_meta", "only"], "code": mode}]

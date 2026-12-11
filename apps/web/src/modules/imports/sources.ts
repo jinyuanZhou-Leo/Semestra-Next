@@ -29,13 +29,18 @@ export type SourceSpec = {
   picker?: PickerSpec
 }
 
+/** The table's type: the kinds the dialog starts (`ImportSourceKind`) must have a picker. */
+type SourceTable = {
+  [K in SourceKind]: K extends ImportSourceKind ? SourceSpec & { picker: PickerSpec } : SourceSpec
+}
+
 const IMAGES = {
   'image/png': ['.png'],
   'image/jpeg': ['.jpg', '.jpeg'],
   'image/webp': ['.webp'],
 }
 
-export const SOURCES: Record<SourceKind, SourceSpec> = {
+export const SOURCES: SourceTable = {
   ics: {
     title: m.imports_source_ics,
     readByAi: false,
@@ -90,9 +95,7 @@ export const SOURCES: Record<SourceKind, SourceSpec> = {
 
 /** The picker of a source the dialog starts (`ImportSourceKind`). */
 export function pickerOf(kind: ImportSourceKind): PickerSpec {
-  const picker = SOURCES[kind].picker
-  if (!picker) throw new Error(`import source ${kind} has no picker`)
-  return picker
+  return SOURCES[kind].picker
 }
 
 /** Whether the dialog starts this kind itself (files or text to read), as opposed to a module. */
