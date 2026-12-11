@@ -9,7 +9,7 @@ goes. Lists keep their term.
 Rebuilding the table (batch mode) drops its triggers: the change counter (0107) is made again.
 
 Revision ID: 0115
-Revises: 0112
+Revises: 0114
 Create Date: 2026-12-11 18:00:00
 
 """
@@ -22,7 +22,7 @@ from alembic import op
 from semestra.core.changes import count_changes_sql, drop_count_changes_sql
 
 revision: str = "0115"
-down_revision: str | Sequence[str] | None = "0112"
+down_revision: str | Sequence[str] | None = "0114"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
