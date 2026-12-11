@@ -15,7 +15,7 @@ export function termByDate(terms: readonly Term[] | undefined, today: string): T
   const current = terms?.find((t) => t.is_current)
   if (current || !terms) return current
   const byStart = terms.toSorted((a, b) => a.start_date.localeCompare(b.start_date))
-  return byStart.find((t) => t.start_date > today) ?? byStart.at(-1)
+  return byStart.find((t) => t.start_date >= today) ?? byStart.at(-1)
 }
 
 /** The term in effect: the one the user chose, else the one the date points at. */

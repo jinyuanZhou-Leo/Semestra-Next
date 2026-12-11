@@ -51,9 +51,12 @@ test('a page left open past midnight reads the terms again: the term that starte
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
+  // Every term the hook has shown, in order: the sidebar must never flash another one.
+  const shown: string[] = []
   const { result } = renderHook(
     () => {
       const current = useCurrentTerm('p1')
+      if (current.term) shown.push(current.term.id)
       return current
     },
     {
@@ -86,4 +89,5 @@ test('a page left open past midnight reads the terms again: the term that starte
   act(() => ticks.forEach((tick) => tick()))
   await waitFor(() => expect(result.current.term?.this_week?.number).toBe(1))
   expect(result.current.term?.id).toBe('t1')
+  expect(new Set(shown)).toEqual(new Set(['t1']))
 })
