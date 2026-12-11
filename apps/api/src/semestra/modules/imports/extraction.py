@@ -261,8 +261,11 @@ def from_syllabus(
     """Adds the items of one syllabus to `builder`; returns how many were added."""
     before = len(builder.items)
     course, code = _syllabus_course(ext.course, source)
-    year_long = academics_rules.year_long(code, duration=ext.course.duration.value)
-    course.data["planned_terms"] = 2 if year_long else 1
+    if ext.course.duration.value is not None:
+        # Only a syllabus that says how long the course runs proposes it; otherwise a new
+        # course's length follows its code (`CourseData`), and an existing course keeps its own.
+        year_long = academics_rules.year_long(code, duration=ext.course.duration.value)
+        course.put("planned_terms", ext.course.duration, 2 if year_long else 1)
     if not (course.data.get("title") or code) and ctx.target_kind != "course":
         return 0  # nothing identifies a course: the document is not a syllabus
     ref = builder.course(

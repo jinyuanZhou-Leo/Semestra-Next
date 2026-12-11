@@ -6,6 +6,7 @@ from typing import Any
 
 from semestra.core.context import SyncCtx
 from semestra.modules.academics import service as academics
+from semestra.modules.academics.schemas import Course
 from semestra.modules.grading import service as grading
 from semestra.modules.imports import build, dates, deps
 from semestra.modules.imports.models import ImportsItem, ImportsSession
@@ -18,6 +19,10 @@ from semestra.modules.imports.validate import (
     summarize,
     validate,
 )
+
+# A course patch compares each field it can change with the course's own value.
+if _unread := set(build.PATCHABLE) - set(Course.model_fields):
+    raise RuntimeError(f"course patch fields the course does not have: {sorted(_unread)}")
 
 
 def target_of(row: ImportsSession) -> SessionTarget:
@@ -90,14 +95,7 @@ def build_context(ctx: SyncCtx, row: ImportsSession) -> build.BuildContext:
             id=c.id,
             code=c.code,
             title=c.title,
-            fields={
-                "code": c.code,
-                "title": c.title,
-                "credits": c.credits,
-                "instructors": [i.model_dump(mode="json") for i in c.instructors],
-                "description": c.description,
-                "website_url": c.website_url,
-            },
+            fields=c.model_dump(mode="json", include=set(build.PATCHABLE)),
             term_ids=c.term_ids,
         )
         for c in courses
