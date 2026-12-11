@@ -22,6 +22,12 @@ holds up neither the response nor the dispatch of other events, and `drain` stil
 Part of a transaction that may fail on its own (one item of a batch) runs in `savepoint`: rolled
 back, it takes the events and after-commit work it queued with it, so nothing is told of what was
 not written.
+
+Every event type is declared once by the module that publishes it (`events.declare(...)` in the
+module's `__init__.py`): publishing or subscribing to an undeclared one is a bug (an error in tests,
+a logged error otherwise). The after-commit ones are what the browser can receive; `semestra
+events` lists them (`packages/api-client/events.json`) and the web app's tests check that each one
+either refreshes something or says why it need not (M00 §4.7).
 """
 
 import asyncio
@@ -45,11 +51,9 @@ class Event:
     data: dict[str, Any]
     # The user the event concerns; only then is it pushed over SSE.
     user_id: str | None
-    # The browser tab whose request caused it (`Ctx.client_id`), sent along over SSE with the
-    # module whose capability that request called (`origin_module`): a tab skips refetching
-    # what that module's own mutations already updated (`realtimeSkipOwn`).
+    # The id of the request that caused it (`Ctx.origin_request`), sent along over SSE: the tab
+    # that sent that request knows it, and skips refetching what it fetched again after the answer.
     origin: str | None = None
-    origin_module: str | None = None
 
 
 # Synchronous subscribers are entered with `Ctx.run`; asynchronous ones are for work that waits
@@ -69,6 +73,37 @@ class EventBus:
             defaultdict(list)
         )
         self._coalesced: set[str] = set()
+        self._declared: set[str] = set()
+        self._declared_in_transaction: set[str] = set()
+        # Set by the test harness: an undeclared event raises instead of being logged.
+        self.strict = False
+
+    def declare(self, *event_types: str, in_transaction: bool = False) -> None:
+        """Declares event types a module publishes: after commit (`publish`, also pushed to the
+        user's browser), or with `in_transaction=True` inside the publisher's transaction
+        (`publish_in_transaction`). A type may be both."""
+        (self._declared_in_transaction if in_transaction else self._declared).update(event_types)
+
+    def declared(self) -> list[str]:
+        """The after-commit event types, the ones a browser can receive."""
+        return sorted(self._declared)
+
+    def verify(self) -> None:
+        """Every subscription names a declared event type (checked once all modules registered)."""
+        for kinds, declared in (
+            (self._subscribers, self._declared),
+            (self._in_transaction, self._declared_in_transaction),
+        ):
+            missing = sorted(set(kinds) - declared)
+            if missing:
+                raise RuntimeError(f"subscribed to undeclared events: {', '.join(missing)}")
+
+    def _check(self, event_type: str, declared: set[str]) -> None:
+        if event_type in declared:
+            return
+        if self.strict:
+            raise RuntimeError(f"undeclared event {event_type!r}: add it to events.declare")
+        log.error("event_undeclared", event_type=event_type)
 
     def coalesce(self, event_type: str) -> None:
         """Declares an idempotent event: within one transaction, publishing it again with the
@@ -93,6 +128,7 @@ class EventBus:
         """Run the `in_transaction` subscribers now, in the caller's transaction. Not pushed
         over SSE; errors propagate so the caller's operation is rolled back. Asynchronous
         callers use `await ctx.run(events.publish_in_transaction, ...)`."""
+        self._check(event_type, self._declared_in_transaction)
         target = user_id if user_id is not None else (ctx.user.id if ctx.user else None)
         event = Event(event_type, data, target)
         for subscriber in self._in_transaction.get(event_type, []):
@@ -107,9 +143,9 @@ class EventBus:
         user_id: str | None = None,
     ) -> None:
         """Queue an event for after commit. `user_id` defaults to the ctx user."""
+        self._check(event_type, self._declared)
         target = user_id if user_id is not None else (ctx.user.id if ctx.user else None)
-        origin = ctx.client_id if ctx.origin_module is not None else None
-        event = Event(event_type, data, target, origin, ctx.origin_module if origin else None)
+        event = Event(event_type, data, target, ctx.origin_request)
         # One dispatcher per transaction, so its events reach subscribers and SSE in order.
         for callback in ctx.after_commit:
             if isinstance(callback, _Dispatcher):
@@ -138,7 +174,8 @@ class EventBus:
             raise
 
     async def dispatch(self, state: State, event: Event) -> None:
-        """Deliver an already committed event. Never raises."""
+        """Deliver an already committed event. Never raises (but an undeclared one, in tests)."""
+        self._check(event.type, self._declared)
         for subscriber in self._subscribers.get(event.type, []):
             try:
                 await run_as_system(state, event.user_id, subscriber, event)
@@ -149,7 +186,6 @@ class EventBus:
             message: dict[str, Any] = {"type": event.type, "data": event.data}
             if event.origin is not None:
                 message["origin"] = event.origin
-                message["origin_module"] = event.origin_module
             realtime.send(event.user_id, message)
 
 

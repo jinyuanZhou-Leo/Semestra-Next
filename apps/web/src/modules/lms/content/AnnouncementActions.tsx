@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { CircleAlert, Flag, ListChecks, ListPlus } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
+import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { IconAction } from '@/components/IconAction'
 import { useDialogTarget } from '@/lib/dialog-target'
@@ -28,7 +29,7 @@ import { Input } from '@/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Skeleton } from '@/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { patchAnnouncement } from '../read-state'
+import { markAnnouncementsUpToDate, patchAnnouncement } from '../read-state'
 
 type Props = { programId: string; courseId: string; item: CourseAnnouncement }
 
@@ -44,9 +45,15 @@ export function AnnouncementFlag({
 }: Omit<Props, 'programId'> & { labelled?: boolean }) {
   const queryClient = useQueryClient()
   const { mutate } = useMutation({
-    ...lmsFlagSetMutation(),
+    ...withRequestId(lmsFlagSetMutation()),
     onMutate: ({ body }) => {
       patchAnnouncement(queryClient, courseId, item.external_id, { flagged: body.flagged })
+    },
+    // A flag changes no unread count either.
+    onSuccess: (_data, variables) => {
+      const id = requestIdOf(variables)
+      markAnnouncementsUpToDate(queryClient, id, courseId)
+      markUpToDate(queryClient, id, { queryKey: [{ _id: 'lmsAnnouncementUnread' }] })
     },
     onError: (error, { body }) => {
       patchAnnouncement(queryClient, courseId, item.external_id, { flagged: !body.flagged })
@@ -145,10 +152,11 @@ export function AnnouncementTaskForm({
     location: null,
   }))
   const add = useMutation({
-    ...lmsAnnouncementAddTaskMutation(),
-    onSuccess: (task) => {
+    ...withRequestId(lmsAnnouncementAddTaskMutation()),
+    onSuccess: (task, variables) => {
       queryClient.setQueryData(tasksItemGetOptions({ path: { task_id: task.id } }).queryKey, task)
       patchAnnouncement(queryClient, courseId, item.external_id, { task_id: task.id })
+      markAnnouncementsUpToDate(queryClient, requestIdOf(variables), courseId)
       onDone()
     },
     onError: toastError,

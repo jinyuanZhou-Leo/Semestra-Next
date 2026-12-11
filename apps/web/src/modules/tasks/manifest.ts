@@ -198,6 +198,4 @@ export default defineModule({
     ['settings.values.updated', ['tasksItemQuery', 'tasksItemCount']],
     ['caldav.connection.changed', ['caldavConnectionList']],
   ]),
-  // Every task change this tab makes refreshes the task queries itself (`invalidateTasks`).
-  realtimeSkipOwn: TASK_EVENTS,
 })

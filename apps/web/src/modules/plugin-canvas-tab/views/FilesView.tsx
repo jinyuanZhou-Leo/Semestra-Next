@@ -1,5 +1,4 @@
 import type { FileMeta, Folder as FolderOut } from '@semestra/api-client'
-import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { lmsFileSearchOptions } from '@semestra/api-client/react-query'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
@@ -11,13 +10,14 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table'
-import { ArrowDown, ArrowUp, Folder, FolderOpen, Lock, Search, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Folder, FolderOpen, Lock, Search } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { useUiPref } from '@/app/ui-pref'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useDebounced } from '@/hooks/use-debounced'
 import { FileIcon } from '@/modules/files/components/FileIcon'
+import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
 import {
   Breadcrumb,
@@ -29,7 +29,6 @@ import {
 } from '@/ui/breadcrumb'
 import { Button } from '@/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
 import { CanvasBoundary } from '../CanvasBoundary'
 import { useCanvasPage } from '../context'
@@ -153,31 +152,13 @@ export function FilesView({ selected }: { selected?: string }) {
       <ViewHeader
         title={title}
         tools={
-          <InputGroup className="w-56">
-            <InputGroupAddon>
-              <Search aria-hidden />
-            </InputGroupAddon>
-            <InputGroupInput
-              type="search"
-              value={term}
-              maxLength={100}
-              placeholder={m.canvas_tab_files_search()}
-              aria-label={m.canvas_tab_files_search()}
-              onChange={(event) => setTerm(event.target.value)}
-              onKeyDown={clearOnEscape(term, () => setTerm(''))}
-            />
-            <InputGroupAddon align="inline-end">
-              {term ? (
-                <InputGroupButton
-                  size="icon-xs"
-                  aria-label={m.common_search_clear()}
-                  onClick={(event) => clearSearch(event, () => setTerm(''))}
-                >
-                  <X aria-hidden />
-                </InputGroupButton>
-              ) : null}
-            </InputGroupAddon>
-          </InputGroup>
+          <SearchInput
+            className="w-56"
+            label={m.canvas_tab_files_search()}
+            value={term}
+            onValueChange={setTerm}
+            maxLength={100}
+          />
         }
       />
       {searching ? <SearchResults term={deferred} /> : <FolderView folderId={selected} />}

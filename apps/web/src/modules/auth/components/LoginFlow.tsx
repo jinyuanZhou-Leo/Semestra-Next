@@ -10,7 +10,6 @@ import {
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { REGEXP_ONLY_DIGITS } from 'input-otp'
 import { KeyRound } from 'lucide-react'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { errorCode, errorMessage } from '@/lib/errors'
@@ -27,11 +26,10 @@ import {
   FieldSet,
 } from '@/ui/field'
 import { Input } from '@/ui/input'
-import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/ui/input-otp'
+import { CodeStep } from './CodeStep'
 import { EmailField } from './EmailField'
 import { GoogleSignInButton } from './GoogleSignInButton'
 import { usePasskeySignIn } from './usePasskeySignIn'
-import { useCountdown } from './useCountdown'
 import { weakPasswordError } from './weak-password'
 
 type Step =
@@ -91,7 +89,6 @@ export function LoginFlow({ onSignedIn, initialEmail = '', compact = false }: Pr
     onSignedIn: (data) => finish(data.user),
   })
   const passkeyError = passkeyLogin.error
-  const resendIn = useCountdown(step.name === 'code' ? step.resendAt : 0)
 
   const trimmedEmail = email.trim()
   const sendCode = (onSent?: () => void) => {
@@ -198,63 +195,36 @@ export function LoginFlow({ onSignedIn, initialEmail = '', compact = false }: Pr
   ) : null
 
   if (step.name === 'code') {
-    const codeError = verify.error ?? start.error
     return (
       <div>
         <Heading
           title={m.auth_code_title()}
           subtitle={m.auth_code_subtitle({ email: trimmedEmail })}
         />
-        <div className="space-y-4">
-          <InputOTP
-            maxLength={6}
-            pattern={REGEXP_ONLY_DIGITS}
-            value={code}
-            onChange={setCode}
-            onComplete={verifyCode}
+        <CodeStep
+          code={code}
+          onCodeChange={setCode}
+          onComplete={verifyCode}
+          verifying={verify.isPending}
+          error={verify.error ?? start.error}
+          resendAt={step.resendAt}
+          resending={start.isPending}
+          onResend={() => sendCode()}
+        >
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
             disabled={verify.isPending}
-            ref={focusOnMount}
-            aria-label={m.auth_code_label()}
-            containerClassName="justify-center"
+            onClick={() => {
+              verify.reset()
+              start.reset()
+              setStep({ name: 'email' })
+            }}
           >
-            <InputOTPGroup>
-              {[0, 1, 2, 3, 4, 5].map((i) => (
-                <InputOTPSlot key={i} index={i} aria-invalid={verify.isError || undefined} />
-              ))}
-            </InputOTPGroup>
-          </InputOTP>
-          <div aria-live="polite" className="min-h-5 text-center">
-            {verify.isPending ? (
-              <p className="text-sm text-muted-foreground">{m.auth_code_verifying()}</p>
-            ) : (
-              <FieldError>{codeError ? errorMessage(codeError) : null}</FieldError>
-            )}
-          </div>
-          <div className="flex flex-col items-center gap-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={resendIn > 0 || start.isPending}
-              onClick={() => sendCode()}
-            >
-              {resendIn > 0 ? m.auth_code_resend_in({ seconds: resendIn }) : m.auth_code_resend()}
-            </Button>
-            <Button
-              type="button"
-              variant="link"
-              size="sm"
-              disabled={verify.isPending}
-              onClick={() => {
-                verify.reset()
-                start.reset()
-                setStep({ name: 'email' })
-              }}
-            >
-              {m.auth_code_other_email()}
-            </Button>
-          </div>
-        </div>
+            {m.auth_code_other_email()}
+          </Button>
+        </CodeStep>
       </div>
     )
   }

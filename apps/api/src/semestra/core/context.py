@@ -93,14 +93,12 @@ class _BaseCtx:
     # `Registry.invoke`. It only decides the shape of the output (a token over HTTP gets the full
     # output); permission rules use `delegated`, which a token has on every route.
     surface: str = "http"
-    # The browser tab that sent the request (`X-Semestra-Client`), and the module of the
-    # capability it called over HTTP (set by the generated route). Every event of that request
-    # carries both (`origin`, `origin_module`): the tab skips only the echoes its module listed
-    # in `realtimeSkipOwn`, whatever the event's name (`calendar.changed` from a schedule write),
-    # and nothing a request of another module caused (a task created by the gradebook). Custom
-    # routes and the agent set no module, so their events carry no origin (M00 §4.7).
-    client_id: str | None = None
-    origin_module: str | None = None
+    # The request's id when a browser tab can tell the change it caused (a capability called over
+    # HTTP, or a custom route that sets it once the response follows its commit): every event of
+    # the request carries it (as `origin`), and the tab that sent it skips refetching what it
+    # fetched again after the answer (`app/realtime.ts`). The agent, MCP and subscribers set
+    # none, so their events always refetch (M00 §4.7).
+    origin_request: str | None = None
     # Values worked out once per request (e.g. the installed plugins); whoever changes the
     # underlying data drops its key.
     cache: dict[object, Any] = field(default_factory=lambda: {})
@@ -474,15 +472,7 @@ async def _build_ctx(
         request_id=request_id,
         auth=auth,
         state=request.app.state,
-        client_id=_client_id(request.headers.get("x-semestra-client")),
     )
-
-
-_CLIENT_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
-
-
-def _client_id(value: str | None) -> str | None:
-    return value if value and _CLIENT_ID.fullmatch(value) else None
 
 
 async def get_ctx(

@@ -5,6 +5,7 @@ from sqlalchemy import delete, func, select
 
 from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
+from semestra.core.events import events
 from semestra.modules.academics import service as academics
 from semestra.modules.plugins_builtin import instances
 from semestra.modules.plugins_builtin.habit_streak import streak
@@ -25,6 +26,9 @@ from semestra.modules.plugins_builtin.habit_streak.schemas import (
     HabitStreakGet,
     HabitSummary,
 )
+
+CHECKIN_UPDATED = "habit.checkin.updated"
+"""A day was checked or unchecked, from the card or by Sem: the habit's stats changed."""
 
 
 def _habit(ctx: SyncCtx, instance_id: str) -> tuple[instances.CardInstance, date]:
@@ -159,6 +163,8 @@ def set_checkin(
         ctx.db.delete(existing)
     elif existing is None and want:
         ctx.db.add(HabitCheckin(user_id=ctx.user_id, instance_id=instance_id, day=day))
+    if (existing is None) == want:
+        events.publish(ctx, CHECKIN_UPDATED, {"instance_id": instance_id})
     ctx.db.flush()
     return CheckinToggleResult(
         date=day,
