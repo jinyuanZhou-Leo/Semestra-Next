@@ -21,7 +21,6 @@ import {
   GraduationCap,
   Import,
   ListChecks,
-  Search,
   SearchX,
 } from 'lucide-react'
 import { createContext, Fragment, memo, use, useState } from 'react'
@@ -33,6 +32,7 @@ import {
   SelectCheckbox,
   useRowSelection,
 } from '@/components/row-selection'
+import { SearchInput } from '@/components/SearchInput'
 import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { errorCode, toastError } from '@/lib/errors'
 import { formatDateTime, formatPercent } from '@/lib/format'
@@ -53,7 +53,6 @@ import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import { DropdownMenuItem } from '@/ui/dropdown-menu'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { Spinner } from '@/ui/spinner'
@@ -573,17 +572,12 @@ function AssignmentTable({ rows: data }: { rows: Row[] }) {
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            <InputGroup className={PAGE_SEARCH}>
-              <InputGroupInput
-                aria-label={m.canvas_tab_search_assignments()}
-                placeholder={m.canvas_tab_search_assignments()}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              <InputGroupAddon>
-                <Search aria-hidden />
-              </InputGroupAddon>
-            </InputGroup>
+            <SearchInput
+              className={PAGE_SEARCH}
+              label={m.canvas_tab_search_assignments()}
+              value={search}
+              onValueChange={setSearch}
+            />
           </SelectionToolbar>
           <div className="overflow-hidden rounded-2xl border border-border">
             <Table className="min-w-3xl table-fixed">

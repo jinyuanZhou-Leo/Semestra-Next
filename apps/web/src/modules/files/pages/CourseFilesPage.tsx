@@ -1,18 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
-import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
 import type { FilesItemList, ItemOut } from '@semestra/api-client'
-import {
-  Download,
-  FolderInput,
-  FolderOpen,
-  FolderPlus,
-  Link2,
-  Plus,
-  Search,
-  Upload,
-  X,
-} from 'lucide-react'
+import { Download, FolderInput, FolderOpen, FolderPlus, Link2, Plus, Upload } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { useUiPref } from '@/app/ui-pref'
@@ -22,6 +11,7 @@ import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
+import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
 import {
   Breadcrumb,
@@ -49,7 +39,6 @@ import {
 } from '@/ui/empty'
 import { RowSelectionContext, useRowSelection } from '@/components/row-selection'
 import { SelectionToolbar } from '@/components/SelectionToolbar'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useExternalLink } from '@/components/ExternalLink'
@@ -292,30 +281,12 @@ export function CourseFiles({
               }
             >
               <div className="flex min-w-0 items-center gap-2">
-                <InputGroup className={PAGE_SEARCH}>
-                  <InputGroupInput
-                    type="search"
-                    aria-label={m.files_search()}
-                    placeholder={m.files_search()}
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    onKeyDown={clearOnEscape(search, () => setSearch(''))}
-                  />
-                  <InputGroupAddon>
-                    <Search aria-hidden />
-                  </InputGroupAddon>
-                  <InputGroupAddon align="inline-end">
-                    {search ? (
-                      <InputGroupButton
-                        size="icon-xs"
-                        aria-label={m.common_search_clear()}
-                        onClick={(event) => clearSearch(event, () => setSearch(''))}
-                      >
-                        <X aria-hidden />
-                      </InputGroupButton>
-                    ) : null}
-                  </InputGroupAddon>
-                </InputGroup>
+                <SearchInput
+                  className={PAGE_SEARCH}
+                  label={m.files_search()}
+                  value={search}
+                  onValueChange={setSearch}
+                />
                 {searching && scopes.length > 1 ? (
                   <ToggleGroup
                     size="sm"

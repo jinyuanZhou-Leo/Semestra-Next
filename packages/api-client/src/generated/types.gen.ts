@@ -9744,9 +9744,9 @@ export type Preferences = {
     /**
      * Week Start
      *
-     * First day of the week; 0 follows the language
+     * First day of the week, which also numbers a term's weeks; until changed, Monday for accounts that signed up in Chinese, else Sunday
      */
-    week_start: 0 | 1 | 7;
+    week_start: 1 | 7;
     /**
      * Reduce Motion
      *
@@ -9818,7 +9818,7 @@ export type PreferencesUpdateInputBody = {
      *
      * First day of the week
      */
-    week_start?: 0 | 1 | 7 | null;
+    week_start?: 1 | 7 | null;
     /**
      * Reduce Motion
      *

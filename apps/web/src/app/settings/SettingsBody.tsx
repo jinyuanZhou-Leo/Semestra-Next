@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
-import { Search, SearchX, X } from 'lucide-react'
+import { SearchX } from 'lucide-react'
 import { type CSSProperties, useDeferredValue, useEffect, useEffectEvent, useState } from 'react'
-import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { whenIdle } from '@/lib/when-settled'
 import { courseLabel } from '@/modules/academics/color'
+import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { DialogDescription, DialogTitle } from '@/ui/dialog'
@@ -16,7 +16,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/ui/empty'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/ui/native-select'
 import { ScrollArea } from '@/ui/scroll-area'
 import { Sidebar, SidebarContent, SidebarHeader, SidebarProvider } from '@/ui/sidebar'
@@ -210,31 +209,12 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
       >
         <Sidebar collapsible="none" className="hidden border-r md:flex">
           <SidebarHeader className="px-3 pt-3 pb-0">
-            <InputGroup>
-              <InputGroupInput
-                type="search"
-                aria-label={m.settings_search_label()}
-                placeholder={m.settings_search_label()}
-                value={query}
-                onFocus={() => void loadAll(loadSections)}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={clearOnEscape(query, () => setQuery(''))}
-              />
-              <InputGroupAddon>
-                <Search aria-hidden />
-              </InputGroupAddon>
-              <InputGroupAddon align="inline-end">
-                {query ? (
-                  <InputGroupButton
-                    size="icon-xs"
-                    aria-label={m.common_search_clear()}
-                    onClick={(event) => clearSearch(event, () => setQuery(''))}
-                  >
-                    <X aria-hidden />
-                  </InputGroupButton>
-                ) : null}
-              </InputGroupAddon>
-            </InputGroup>
+            <SearchInput
+              label={m.settings_search_label()}
+              value={query}
+              onValueChange={setQuery}
+              onFocus={() => void loadAll(loadSections)}
+            />
           </SidebarHeader>
           {/* The list is taller than the dialog: a scroll bar and fading edges show there is more. */}
           <SidebarContent className="overflow-hidden">

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from semestra.core.capability import Http, NoInput, capability
 from semestra.core.context import AnyCtx, Ctx, SyncCtx
+from semestra.core.events import events
 from semestra.modules.auth import passkeys, service
 from semestra.modules.auth.schemas import (
     Code,
@@ -24,6 +25,14 @@ from semestra.modules.auth.schemas import (
 )
 
 HTTP_ONLY = ("http",)
+
+ACCOUNT_UPDATED = "auth.account.updated"
+"""The profile or the sign-in methods (password, Google, passkeys) changed: other tabs show them."""
+
+
+def _changed[T](ctx: AnyCtx, result: T) -> T:
+    events.publish(ctx, ACCOUNT_UPDATED, {})
+    return result
 
 
 def _meta(ctx: AnyCtx) -> service.RequestMeta:
@@ -66,8 +75,11 @@ class ProfileUpdateInput(BaseModel):
     tags=("account",),
 )
 def profile_update(ctx: SyncCtx, inp: ProfileUpdateInput) -> UserOut:
-    return service.update_profile(
-        ctx, inp.display_name, inp.avatar_url, set_avatar="avatar_url" in inp.model_fields_set
+    return _changed(
+        ctx,
+        service.update_profile(
+            ctx, inp.display_name, inp.avatar_url, set_avatar="avatar_url" in inp.model_fields_set
+        ),
     )
 
 
@@ -88,7 +100,7 @@ class PasswordChangeInput(BaseModel):
     tags=("account",),
 )
 async def password_change(ctx: Ctx, inp: PasswordChangeInput) -> UserOut:
-    return await service.change_password(ctx, inp.current_password, inp.new_password)
+    return _changed(ctx, await service.change_password(ctx, inp.current_password, inp.new_password))
 
 
 class EmailChangeStartInput(BaseModel):
@@ -122,7 +134,7 @@ class EmailChangeConfirmInput(BaseModel):
     tags=("account",),
 )
 def email_change_confirm(ctx: SyncCtx, inp: EmailChangeConfirmInput) -> UserOut:
-    return service.change_email_confirm(ctx, inp.code)
+    return _changed(ctx, service.change_email_confirm(ctx, inp.code))
 
 
 class GoogleLinkInput(BaseModel):
@@ -140,7 +152,7 @@ class GoogleLinkInput(BaseModel):
 )
 async def google_link(ctx: Ctx, inp: GoogleLinkInput) -> UserOut:
     claims = await ctx.state.auth_runtime.google.verify(inp.id_token)
-    return await ctx.run(service.link_google, claims)
+    return _changed(ctx, await ctx.run(service.link_google, claims))
 
 
 @capability(
@@ -153,7 +165,7 @@ async def google_link(ctx: Ctx, inp: GoogleLinkInput) -> UserOut:
     tags=("account",),
 )
 def google_unlink(ctx: SyncCtx, inp: NoInput) -> UserOut:
-    return service.unlink_google(ctx)
+    return _changed(ctx, service.unlink_google(ctx))
 
 
 @capability(
@@ -440,7 +452,7 @@ class PasskeyRegisterInput(BaseModel):
     tags=("account",),
 )
 def passkey_register(ctx: SyncCtx, inp: PasskeyRegisterInput) -> PasskeyOut:
-    return passkeys.register(ctx, inp.credential, inp.device)
+    return _changed(ctx, passkeys.register(ctx, inp.credential, inp.device))
 
 
 class PasskeyRenameInput(BaseModel):
@@ -458,7 +470,7 @@ class PasskeyRenameInput(BaseModel):
     tags=("account",),
 )
 def passkey_rename(ctx: SyncCtx, inp: PasskeyRenameInput) -> PasskeyOut:
-    return passkeys.rename(ctx, inp.passkey_id, inp.name)
+    return _changed(ctx, passkeys.rename(ctx, inp.passkey_id, inp.name))
 
 
 class PasskeyDeleteInput(BaseModel):
@@ -476,4 +488,4 @@ class PasskeyDeleteInput(BaseModel):
 )
 def passkey_delete(ctx: SyncCtx, inp: PasskeyDeleteInput) -> Revoked:
     passkeys.delete_passkey(ctx, inp.passkey_id)
-    return Revoked()
+    return _changed(ctx, Revoked())

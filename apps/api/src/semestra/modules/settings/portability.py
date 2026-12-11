@@ -10,7 +10,8 @@ migration's reshape step, registered by the module that owns the namespace with 
 M09's materials settings were per Program, and its `display` was the Canvas tab's.
 
 Migration 0109's step is here (`_0109`), since it moves two modules' namespaces for the settings
-dialog: calendar settings became personal, materials settings went back to the Program.
+dialog: calendar settings became personal, materials settings went back to the Program. Migration
+0114's (`_0114`) gives preferences that followed the language a week start of their own.
 """
 
 from collections.abc import Callable
@@ -115,6 +116,20 @@ def _0109(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     return move_rows(payload, "lms.materials", read)
 
 
+def _0114(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    """As migration 0114: a week start that followed the language (0) becomes Monday for
+    Chinese, else Sunday."""
+    del archive
+    rows: list[Any] = []
+    for row in payload.get("preferences") or []:
+        if isinstance(row, dict) and row.get("week_start") not in (1, 7):  # pyright: ignore[reportUnknownMemberType]
+            locale = row.get("locale")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+            week_start = 1 if isinstance(locale, str) and locale.startswith("zh") else 7
+            row = {**row, "week_start": week_start}  # pyright: ignore[reportUnknownVariableType]
+        rows.append(row)
+    return {**payload, "preferences": rows}
+
+
 ADAPTER = TableAdapter(
     "settings",
     SCHEMA_VERSION,
@@ -153,3 +168,4 @@ register_portability(
 )
 
 register_reshape("0109", "settings", _0109)
+register_reshape("0114", "settings", _0114)
