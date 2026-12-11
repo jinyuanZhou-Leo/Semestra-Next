@@ -16,7 +16,7 @@ from semestra.modules.grading.schemas import (
     ScalePreset,
     ScaleUpdateInput,
 )
-from semestra.modules.grading.service.common import insert_ignore, reject_nulls
+from semestra.modules.grading.service.common import reject_nulls
 
 
 def _bands(rows: Sequence[Mapping[str, Any]]) -> list[engine.Band]:
@@ -62,47 +62,39 @@ def list_presets() -> list[ScalePreset]:
     ]
 
 
-def create_scale(ctx: SyncCtx, program_id: str, preset: str | None = None) -> models.GradingScale:
-    """The Program's scale from a preset (the default one when unknown); a no-op if it exists."""
+def create_scale(ctx: SyncCtx, program_id: str, preset: str | None = None) -> None:
+    """A new Program's scale from the preset picked in its set-up (the default one when none or
+    unknown); written in the Program's creating transaction (`academics.program.created`)."""
     preset_id = preset if preset in presets.PRESET_IDS else presets.DEFAULT_PRESET
-    insert_ignore(
-        ctx,
-        models.GradingScale,
-        {
-            "id": new_id(),
-            "user_id": ctx.user_id,
-            "program_id": program_id,
-            "bands": presets.preset_bands(preset_id),
-            "max_points": presets.preset_max_points(preset_id),
-            "year_course_attribution": "end_term",
-            "default_forecast_model": "auto",
-            "default_categories": presets.BUILTIN_CATEGORIES,
-            "hide_grades": False,
-            "round_before_lookup": True,
-            "created_at": ctx.now,
-            "updated_at": ctx.now,
-        },
-    )
-    row = ctx.db.scalar(
-        select(models.GradingScale).where(
-            models.GradingScale.user_id == ctx.user_id,
-            models.GradingScale.program_id == program_id,
+    ctx.db.add(
+        models.GradingScale(
+            id=new_id(),
+            user_id=ctx.user_id,
+            program_id=program_id,
+            bands=presets.preset_bands(preset_id),
+            max_points=presets.preset_max_points(preset_id),
+            year_course_attribution="end_term",
+            default_forecast_model="auto",
+            default_categories=presets.BUILTIN_CATEGORIES,
+            hide_grades=False,
+            round_before_lookup=True,
+            created_at=ctx.now,
+            updated_at=ctx.now,
         )
     )
-    assert row is not None
-    return row
+    ctx.db.flush()
 
 
 def get_scale_row(ctx: SyncCtx, program_id: str) -> models.GradingScale:
-    """The Program's scale, created with the default preset if it is missing."""
+    """The Program's scale: every Program has one from its creation (migration 0113 gave one to
+    those that missed it), so reading never writes."""
     academics.get_program_row(ctx, program_id)  # not_found for other people's Programs
-    row = ctx.db.scalar(
+    return ctx.db.scalars(
         select(models.GradingScale).where(
             models.GradingScale.user_id == ctx.user_id,
             models.GradingScale.program_id == program_id,
         )
-    )
-    return row or create_scale(ctx, program_id)
+    ).one()
 
 
 def _scale_error(exc: engine.ScaleError) -> AppError:
