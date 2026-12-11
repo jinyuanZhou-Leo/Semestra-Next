@@ -52,7 +52,9 @@ def item(f: Facts, imported_as: dict[str, str] | None, now: datetime) -> dict[st
         "submission": f.submission,
         "ref": f"assignment:{f.external_id}",
         "imported_as": imported_as,
-        "import_action": rules.import_action(imported_as["kind"] if imported_as else None),
+        "import_action": rules.import_action(
+            imported_as["kind"] if imported_as else None, linked=True
+        ),
         "state": st,
         "marks": rules.facts_marks(st, f.submission),
         "due_state": rules.facts_due_state(f.assignment, st, now),
@@ -158,7 +160,7 @@ def _practice(provider: str, quiz: Quiz) -> AssignmentDetail:
             "due_state": "none",
             "assessment": None,
             "task": None,
-            "import_action": None,
+            "import_action": rules.import_action(None, linked=True, practice=True),
         }
     )
 
@@ -174,7 +176,7 @@ def _places(
         ref = facts_ref(ctx, link.id, f.external_id)
         if ref is not None and ref.target_id is not None:
             kind, target_id = ref.target_kind, ref.target_id
-    action = rules.import_action(kind) if link is not None and f.held_for is None else None
+    action = rules.import_action(kind, linked=link is not None, held=f.held_for is not None)
     assessment = None
     if kind == "assessment" and target_id:
         row = (grading.find_assessment_rows(ctx, [target_id])).get(target_id)

@@ -1,4 +1,4 @@
-import type { AssignmentOut, Quiz } from '@semestra/api-client'
+import type { AssignmentOut, QuizOut } from '@semestra/api-client'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   type CellContext,
@@ -72,12 +72,12 @@ import { viewQueries } from '../queries'
  */
 /** An assignment as a row shows it: a practice quiz has none behind it, so no state (M09 表 3b 第 0 行). */
 type Shown = Omit<AssignmentOut, 'state'> & { state: AssignmentOut['state'] | null }
-type Row = { id: string; assignment: Shown; quiz: Quiz | null; practice: boolean }
+type Row = { id: string; assignment: Shown; quiz: QuizOut | null; practice: boolean }
 
 const PRACTICE_GROUP = 'quiz:practice'
 
 /** Assignments with their quizzes, then the practice quizzes as assignment-shaped rows. */
-function rowsOf(assignments: readonly AssignmentOut[], quizzes: readonly Quiz[]): Row[] {
+function rowsOf(assignments: readonly AssignmentOut[], quizzes: readonly QuizOut[]): Row[] {
   const quizOf = new Map(quizzes.flatMap((q) => (q.assignment_id ? [[q.assignment_id, q]] : [])))
   const rows: Row[] = assignments.map((a) => ({
     id: a.external_id,
@@ -107,7 +107,7 @@ function rowsOf(assignments: readonly AssignmentOut[], quizzes: readonly Quiz[])
         lock_explanation: q.lock_explanation,
         allowed_attempts: q.allowed_attempts,
         imported_as: null,
-        import_action: null,
+        import_action: q.import_action,
         online: true,
         state: null,
         due_state: 'none',

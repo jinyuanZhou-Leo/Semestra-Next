@@ -2817,7 +2817,7 @@ export const AssignmentImportInputBodySchema = {
                 'gradebook'
             ],
             title: 'Into',
-            description: 'auto: new assignments worth points become assessments, the others to-dos. gradebook: assignments already imported as to-dos move into the gradebook',
+            description: 'auto: those whose `import_action` is `import`, worth points as assessments, the others to-dos. gradebook: those whose `import_action` is `add_to_gradebook` (to-dos only) move into the gradebook',
             default: 'auto'
         }
     },
@@ -18794,7 +18794,59 @@ export const PushConfigSchema = {
     title: 'PushConfig'
 } as const;
 
-export const QuizSchema = {
+export const QuizFactsSchema = {
+    properties: {
+        question_count: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Question Count'
+        },
+        time_limit: {
+            anyOf: [
+                {
+                    type: 'integer'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Time Limit',
+            description: 'Minutes; None for no limit'
+        }
+    },
+    type: 'object',
+    title: 'QuizFacts'
+} as const;
+
+export const QuizListSchema = {
+    properties: {
+        items: {
+            items: {
+                $ref: '#/components/schemas/QuizOut'
+            },
+            type: 'array',
+            title: 'Items'
+        },
+        truncated: {
+            type: 'boolean',
+            title: 'Truncated'
+        }
+    },
+    type: 'object',
+    required: [
+        'items',
+        'truncated'
+    ],
+    title: 'QuizList'
+} as const;
+
+export const QuizOutSchema = {
     properties: {
         external_id: {
             type: 'string',
@@ -18948,66 +19000,31 @@ export const QuizSchema = {
                 }
             ],
             title: 'Assignment Id'
+        },
+        import_action: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'import',
+                        'add_to_gradebook'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Import Action',
+            description: 'What it can still become (`rules.import_action`): a practice quiz (no `assignment_id`) nothing; a graded one what its assignment can'
         }
     },
     type: 'object',
     required: [
         'external_id',
-        'title'
+        'title',
+        'import_action'
     ],
-    title: 'Quiz'
-} as const;
-
-export const QuizFactsSchema = {
-    properties: {
-        question_count: {
-            anyOf: [
-                {
-                    type: 'integer'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Question Count'
-        },
-        time_limit: {
-            anyOf: [
-                {
-                    type: 'integer'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Time Limit',
-            description: 'Minutes; None for no limit'
-        }
-    },
-    type: 'object',
-    title: 'QuizFacts'
-} as const;
-
-export const QuizListSchema = {
-    properties: {
-        items: {
-            items: {
-                $ref: '#/components/schemas/Quiz'
-            },
-            type: 'array',
-            title: 'Items'
-        },
-        truncated: {
-            type: 'boolean',
-            title: 'Truncated'
-        }
-    },
-    type: 'object',
-    required: [
-        'items',
-        'truncated'
-    ],
-    title: 'QuizList'
+    title: 'QuizOut'
 } as const;
 
 export const ReadySchema = {

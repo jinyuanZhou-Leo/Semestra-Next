@@ -510,7 +510,7 @@ class AssignmentsInput(CourseReadInput):
     fields: list[AssignmentField] | None = Field(
         default=None,
         description=f"{_FIELDS}; default name, due_at, points, group_name, submission, "
-        f"imported_as, state, marks. {_BODY}",
+        f"imported_as, import_action, state, marks. {_BODY}",
     )
 
 
@@ -585,6 +585,7 @@ QuizField = Literal[
     "locked",
     "lock_explanation",
     "assignment_id",
+    "import_action",
 ]
 
 
@@ -594,8 +595,15 @@ class QuizzesInput(CourseReadInput):
     )
 
 
+class QuizOut(Quiz):
+    import_action: ImportAction | None = Field(
+        description="What it can still become (`rules.import_action`): a practice quiz (no "
+        "`assignment_id`) nothing; a graded one what its assignment can"
+    )
+
+
 class QuizList(BaseModel):
-    items: list[Quiz]
+    items: list[QuizOut]
     truncated: bool
 
 
@@ -883,8 +891,9 @@ class AssignmentsImportInput(BaseModel):
 class AssignmentImportInput(AssignmentsImportInput):
     into: Literal["auto", "gradebook"] = Field(
         default="auto",
-        description="auto: new assignments worth points become assessments, the others to-dos. "
-        "gradebook: assignments already imported as to-dos move into the gradebook",
+        description="auto: those whose `import_action` is `import`, worth points as assessments, "
+        "the others to-dos. gradebook: those whose `import_action` is `add_to_gradebook` (to-dos "
+        "only) move into the gradebook",
     )
 
 

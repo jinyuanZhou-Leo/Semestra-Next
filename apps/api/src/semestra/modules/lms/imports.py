@@ -232,7 +232,8 @@ def _can(
     return [
         listed[i]
         for i in dict.fromkeys(external_ids)
-        if i in listed and rules.import_action(done[i]["kind"] if i in done else None) == action
+        if i in listed
+        and rules.import_action(done[i]["kind"] if i in done else None, linked=True) == action
     ]
 
 
@@ -567,7 +568,7 @@ def _bind(
 ) -> AssignmentBinding:
     """`bind_assignment`'s writes, once the platform listed the assignment."""
     done = reads.imported_targets(ctx, link.id).get(inp.assignment_id)
-    if rules.import_action(done["kind"] if done else None) != "import":
+    if rules.import_action(done["kind"] if done else None, linked=True) != "import":
         raise lms_error("lms.assignment_already_imported", title=a["name"])
     grading.set_source(ctx, row.id, ("lms", source_ref(row.course_id, inp.assignment_id)))
     snap = bound_snapshot(snapshot(a, weights_of(data).get(inp.assignment_id)))

@@ -446,6 +446,8 @@ async def test_every_place_says_the_same_about_what_an_assignment_can_still_beco
         "a9": ("add_to_gradebook", "add_to_gradebook"),
     }
     assert (await _open(api, course, "quiz:q1"))["import_action"] is None
+    quizzes = await api.call("GET", f"/courses/{course}/lms/quizzes")
+    assert [(q["external_id"], q["import_action"]) for q in quizzes["items"]] == [("q1", None)]
 
     # The capabilities follow the same rule.
     made = await api.call("POST", f"/courses/{course}/assessments", json={"title": "By hand"})

@@ -616,7 +616,7 @@ test('each assignment shows the state and due state the server gives it', async 
     // A practice quiz has no assignment behind it: no state, and in no filter but All.
     http.get(`${API}/courses/c1/lms/quizzes`, () =>
       HttpResponse.json({
-        items: [{ external_id: 'pq1', title: 'Practice quiz', due_at: soon }],
+        items: [{ external_id: 'pq1', title: 'Practice quiz', due_at: soon, import_action: null }],
         truncated: false,
       }),
     ),
