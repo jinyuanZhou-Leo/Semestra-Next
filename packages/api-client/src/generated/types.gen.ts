@@ -61,6 +61,137 @@ export type AgentAttachmentOut = {
 };
 
 /**
+ * AgentCallOut
+ *
+ * One tool call of an answer (`agent_calls`): the step the chat shows and, for a card,
+ * what the user decides on.
+ */
+export type AgentCallOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Message Id
+     *
+     * The assistant message whose answer made the call.
+     */
+    message_id: string;
+    /**
+     * Position
+     *
+     * Its place among that message's calls.
+     */
+    position: number;
+    /**
+     * Call Id
+     */
+    call_id: string;
+    /**
+     * Capability
+     */
+    capability: string;
+    /**
+     * Effect
+     */
+    effect: 'read' | 'write' | 'destructive';
+    /**
+     * Args
+     */
+    args: {
+        [key: string]: unknown;
+    };
+    /**
+     * Card
+     *
+     * It waited, or waits, for the user's decision.
+     */
+    card: boolean;
+    /**
+     * Input Schema
+     *
+     * JSON schema of `args`, for the edit form; only while the card is pending.
+     */
+    input_schema: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Preview
+     */
+    preview: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Status
+     *
+     * `called`: asked for, not done yet (running while the turn runs). A call still called or executing when no turn runs shows as failed with agent.interrupted.
+     */
+    status: 'called' | 'pending' | 'executing' | 'executed' | 'failed' | 'rejected' | 'expired';
+    /**
+     * Error Code
+     */
+    error_code: string | null;
+    /**
+     * Write
+     *
+     * A change to the user's data, whether or not it went through.
+     */
+    write: boolean;
+    /**
+     * Changed
+     *
+     * It changed the user's data.
+     */
+    changed: boolean;
+    /**
+     * Result
+     *
+     * A decided card's outcome (an answer to a question).
+     */
+    result: unknown;
+    /**
+     * Display
+     *
+     * Names and counts for the step's line once it ran.
+     */
+    display?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Memory
+     *
+     * What a memory call saved, updated or forgot.
+     */
+    memory?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Citations
+     *
+     * The files the result quoted.
+     */
+    citations: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Decided At
+     */
+    decided_at: string | null;
+    /**
+     * Executed At
+     */
+    executed_at: string | null;
+};
+
+/**
  * AgentMessageOut
  */
 export type AgentMessageOut = {
@@ -75,7 +206,7 @@ export type AgentMessageOut = {
     /**
      * Content
      *
-     * Blocks: text, image_ref, file_ref, skill, tool_call, tool_result, proposal_ref, citation, note, routine, previous_run, trigger.
+     * Blocks: text, reasoning, image_ref, file_ref, skill, reference, note, timing, paused, interrupted, routine, previous_run, trigger. Tool calls are `calls`.
      */
     content: Array<{
         [key: string]: unknown;
@@ -153,88 +284,6 @@ export type AgentPreferencesOut = {
 };
 
 /**
- * AgentProposalOut
- */
-export type AgentProposalOut = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Session Id
-     */
-    session_id: string;
-    /**
-     * Message Id
-     */
-    message_id: string;
-    /**
-     * Call Id
-     */
-    call_id: string;
-    /**
-     * Capability
-     */
-    capability: string;
-    /**
-     * Effect
-     */
-    effect: 'read' | 'write' | 'destructive';
-    /**
-     * Args
-     */
-    args: {
-        [key: string]: unknown;
-    };
-    /**
-     * Input Schema
-     *
-     * JSON schema of `args`, for the edit form; only while the card is pending.
-     */
-    input_schema: {
-        [key: string]: unknown;
-    } | null;
-    /**
-     * Preview
-     */
-    preview: {
-        [key: string]: unknown;
-    } | null;
-    /**
-     * Status
-     */
-    status: 'pending' | 'executing' | 'rejected' | 'executed' | 'failed' | 'expired';
-    /**
-     * Result
-     */
-    result: unknown;
-    /**
-     * Display
-     *
-     * Names and counts for the step's line once it ran (as in `tool_result`).
-     */
-    display?: {
-        [key: string]: unknown;
-    } | null;
-    /**
-     * Error Code
-     */
-    error_code: string | null;
-    /**
-     * Created At
-     */
-    created_at: string;
-    /**
-     * Decided At
-     */
-    decided_at: string | null;
-    /**
-     * Executed At
-     */
-    executed_at: string | null;
-};
-
-/**
  * AgentScope
  */
 export type AgentScope = {
@@ -250,6 +299,18 @@ export type AgentScope = {
      * Term it works in, if any.
      */
     term_id?: string | null;
+};
+
+/**
+ * AgentSeenResult
+ */
+export type AgentSeenResult = {
+    /**
+     * Seen
+     *
+     * A routine run's conversation was unread until now.
+     */
+    seen: boolean;
 };
 
 /**
@@ -288,9 +349,11 @@ export type AgentSessionDetail = {
      */
     messages: Array<AgentMessageOut>;
     /**
-     * Proposals
+     * Calls
+     *
+     * Every tool call, in order.
      */
-    proposals: Array<AgentProposalOut>;
+    calls: Array<AgentCallOut>;
     /**
      * Attachments
      */
@@ -21855,6 +21918,38 @@ export type AgentSessionUpdateResponses = {
 };
 
 export type AgentSessionUpdateResponse = AgentSessionUpdateResponses[keyof AgentSessionUpdateResponses];
+
+export type AgentSessionMarkSeenData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         *
+         * Session id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/agent/sessions/{id}:seen';
+};
+
+export type AgentSessionMarkSeenErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type AgentSessionMarkSeenError = AgentSessionMarkSeenErrors[keyof AgentSessionMarkSeenErrors];
+
+export type AgentSessionMarkSeenResponses = {
+    /**
+     * Successful Response
+     */
+    200: AgentSeenResult;
+};
+
+export type AgentSessionMarkSeenResponse = AgentSessionMarkSeenResponses[keyof AgentSessionMarkSeenResponses];
 
 export type AgentSessionStopData = {
     body?: never;

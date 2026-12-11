@@ -2,7 +2,8 @@
 them, so real use shows whether a fix held (M12). Read-only: the file is opened with `mode=ro`.
 
 It reads the stored rows directly (sqlite3 and JSON), not through the app, so it also runs on a
-database a few migrations behind.
+database a few migrations behind, from migration 0117 (one `agent_calls` row per tool call) on;
+an older one gets `TooOld`.
 """
 
 from __future__ import annotations
@@ -18,6 +19,10 @@ from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
 REFUSED = ("not available yet", "Unknown tool")
+
+
+class TooOld(Exception):
+    """The database is from before migration 0117: there are no call rows to read."""
 
 
 @dataclass
@@ -48,6 +53,8 @@ def check(db: Path, since: str | None = None) -> Report:
     con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
     try:
+        if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'agent_calls'").fetchone() is None:
+            raise TooOld(f"{db} is from before migration 0117: run `alembic upgrade head` first")
         report = Report()
         sessions = con.execute(
             "SELECT id FROM agent_sessions WHERE (? IS NULL OR updated_at >= ?)"
@@ -65,19 +72,22 @@ def check(db: Path, since: str | None = None) -> Report:
 
 def _check_session(con: sqlite3.Connection, sid: str, report: Report) -> None:
     rows = con.execute(
-        "SELECT role, content, model_parts, input_tokens, output_tokens, created_at"
+        "SELECT id, role, content, model_parts, input_tokens, output_tokens, created_at"
         " FROM agent_messages WHERE session_id = ? ORDER BY created_at, rowid",
         (sid,),
     ).fetchall()
-    executed = {
-        p["call_id"]: p["capability"]
-        for p in con.execute(
-            "SELECT call_id, capability FROM agent_proposals"
-            " WHERE session_id = ? AND status = 'executed'",
-            (sid,),
-        )
-    }
-    results: dict[str, dict[str, Any]] = {}
+    made: defaultdict[str, list[sqlite3.Row]] = defaultdict(list)
+    for c in con.execute(
+        "SELECT message_id, call_id, capability, card, status FROM agent_calls"
+        " WHERE session_id = ? ORDER BY message_id, position",
+        (sid,),
+    ):
+        made[c["message_id"]].append(c)
+    # What the model was told for each call row. Ids are the provider's and repeat across
+    # answers, so a return answers the nearest earlier call with its id that has none yet (the
+    # rule migration 0117 paired the old blocks by).
+    waiting: list[sqlite3.Row] = []
+    told: list[tuple[sqlite3.Row, dict[str, Any]]] = []
     turn: Turn | None = None
     for row in rows:
         blocks = json.loads(row["content"] or "[]")
@@ -87,31 +97,49 @@ def _check_session(con: sqlite3.Connection, sid: str, report: Report) -> None:
         if turn is not None:
             turn.input_tokens += row["input_tokens"] or 0
             turn.output_tokens += row["output_tokens"] or 0
-        calls = [b["id"] for b in blocks if b.get("type") == "tool_call"]
-        if calls and turn is not None:
-            turn.calls += len(calls)
+            turn.calls += len(made[row["id"]])
+        waiting += made[row["id"]]
         for b in blocks:
-            if b.get("type") == "tool_result":
-                results[b["call_id"]] = b
             if b.get("type") == "paused":
                 report.findings.append(
                     Finding("paused", sid, f"{b.get('reason')} at {row['created_at']}")
                 )
         if parts := json.loads(row["model_parts"] or "null"):  # JSON null when unset
             _check_parts(parts, sid, row["created_at"], report)
+            for message in parts:
+                for p in message.get("parts", []):
+                    if p.get("part_kind") not in ("tool-return", "retry-prompt"):
+                        continue
+                    at = next(
+                        (
+                            i
+                            for i in range(len(waiting) - 1, -1, -1)
+                            if waiting[i]["call_id"] == p.get("tool_call_id")
+                        ),
+                        None,
+                    )
+                    if at is not None:
+                        told.append((waiting.pop(at), p))
 
-    for call_id, r in results.items():
-        content = str(r.get("content") or "")
-        if any(s in content for s in REFUSED):
+    for c, p in told:
+        content = p.get("content")
+        text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
+        if any(s in text for s in REFUSED):
             report.findings.append(
-                Finding("tool_refused", sid, f"{r.get('name')}: {content[:120]}")
+                Finding("tool_refused", sid, f"{p.get('tool_name')}: {text[:120]}")
             )
-        if call_id in executed and r.get("is_error"):
+        metadata = p.get("metadata")
+        ok = (
+            p.get("part_kind") == "tool-return"
+            and p.get("outcome", "success") == "success"
+            and (metadata.get("ok", True) if isinstance(metadata, dict) else True)
+        )
+        if c["card"] and c["status"] == "executed" and not ok:
             report.findings.append(
                 Finding(
                     "executed_but_model_saw_error",
                     sid,
-                    f"{executed[call_id]} ran, the model was told: {content[:120]}",
+                    f"{c['capability']} ran, the model was told: {text[:120]}",
                 )
             )
 

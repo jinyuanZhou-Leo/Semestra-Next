@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
+    ModelResponse,
     TextPart,
     ThinkingPart,
     ToolCallPart,
@@ -25,6 +26,7 @@ from semestra.core.capability import registry
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import drain
+from semestra.modules.agent import calls as records
 from semestra.modules.agent import (
     compaction,
     context,
@@ -49,10 +51,13 @@ from semestra.modules.agent.tests.conftest import (
     Thought,
     call,
     calls,
+    cards,
     events_named,
+    finished,
     raw,
     report_input_tokens,
     say,
+    started,
 )
 from semestra.modules.agent.turn import Rows
 from semestra.modules.auth.models import AuthUser
@@ -83,17 +88,19 @@ async def test_read_tool_runs_and_the_answer_streams(agent: Agent, model: FakeMo
 
     names = [n for n, _ in events if n != "title"]  # the title comes whenever it is ready
     assert names[:2] == ["start", "message_start"]
-    assert events_named(events, "tool_call")[0]["name"] == "academics.term.list"
-    assert events_named(events, "tool_result")[0]["ok"] is True
+    assert started(events)[0]["capability"] == "academics.term.list"
+    assert finished(events)[0]["status"] == "executed"
     assert texts(events) == "One term."
     # The model saw the tool's result before answering.
     assert "Fall 2026" in str(model.results(1)[0].content)
 
     detail = await agent.detail(session["id"])
     assert [m["role"] for m in detail["messages"]] == ["user", "assistant", "tool", "assistant"]
-    # The transcript leaves the result text out: the UI never shows it.
-    [result] = [b for m in detail["messages"] for b in m["content"] if b["type"] == "tool_result"]
-    assert "content" not in result
+    # The call is a row of its own; the transcript carries neither it nor its result text.
+    [made] = detail["calls"]
+    assert made["status"] == "executed"
+    assert made["message_id"] == detail["messages"][1]["id"]
+    assert all(m["content"] == [] for m in detail["messages"] if m["role"] == "tool")
     await agent.app.state.agent.drain()  # the title is made alongside the answer
     assert (await agent.detail(session["id"]))["session"]["title"] == "Lab score"
     assert detail["generating"] is False
@@ -162,7 +169,7 @@ async def test_a_card_approved_the_next_day_tells_the_model_today(
     args = {"assessment_id": lab["id"], "points_earned": 18, "points_possible": 20}
     model.then(call("grading.assessment.update", args))
     events = await agent.send(session["id"], "I got 18/20 on Lab 3")
-    [proposal] = events_named(events, "proposal")
+    [proposal] = cards(events)
     assert not any(str(p[0]).startswith("[Now") for p in model.prompts(0))
 
     clock.advance(hours=18)  # the next morning; a card stays open for a day
@@ -287,7 +294,7 @@ async def test_write_tool_waits_for_approval_then_resumes(agent: Agent, model: F
 
     events = await agent.send(session["id"], "I got 18/20 on Lab 3")
 
-    [proposal] = events_named(events, "proposal")
+    [proposal] = cards(events)
     assert proposal["status"] == "pending"
     assert proposal["input_schema"]["properties"]["points_earned"]
     assert proposal["preview"]["target"] == "Lab 3 · APS105H1 Programming"
@@ -301,11 +308,11 @@ async def test_write_tool_waits_for_approval_then_resumes(agent: Agent, model: F
     model.then(say("Saved: 18/20 on Lab 3."))
     events = await agent.decide(session["id"], proposal["id"])
 
-    updated = events_named(events, "proposal")[0]
+    updated = cards(events)[0]
     assert updated["status"] == "executed"
     assert updated["input_schema"] is None  # only a pending card can be edited
     assert updated["display"]["target"] == ["Lab 3"]
-    assert [r["ok"] for r in events_named(events, "tool_result")] == [True]
+    assert [r["status"] == "executed" for r in finished(events)] == [True]
     assert "Saved" in texts(events)
     after = await agent.call("GET", f"/courses/{course['id']}/assessments")
     assert after["items"][0]["points_earned"] == 18
@@ -321,7 +328,7 @@ async def test_write_tool_waits_for_approval_then_resumes(agent: Agent, model: F
     detail = await agent.detail(session["id"])
     assert [m["role"] for m in detail["messages"]] == ["user", "assistant", "tool", "assistant"]
     # The step keeps its names after a reload.
-    [result] = [b for m in detail["messages"] for b in m["content"] if b["type"] == "tool_result"]
+    [result] = detail["calls"]
     assert result["display"]["target"] == ["Lab 3"]
 
 
@@ -331,13 +338,13 @@ async def test_rejection_reason_goes_back_to_the_model(agent: Agent, model: Fake
     model.then(
         call("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 50})
     )
-    [proposal] = events_named(await agent.send(session["id"], "50 on lab 3"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "50 on lab 3"))
 
     model.then(say("OK, I left it."))
     events = await agent.decide(session["id"], proposal["id"], "reject", reason="wrong lab")
 
-    assert events_named(events, "proposal")[0]["status"] == "rejected"
-    assert events_named(events, "tool_result")[0]["changed"] is False  # can still regenerate
+    assert cards(events)[0]["status"] == "rejected"
+    assert finished(events)[0]["changed"] is False  # can still regenerate
     assert "wrong lab" in str(model.results(-1)[-1].content)
     assert (await agent.call("GET", f"/courses/{course['id']}/assessments"))["items"][0][
         "score_percentage"
@@ -376,7 +383,7 @@ async def test_at_the_monthly_ai_limit_an_approved_card_is_saved_and_the_turn_sa
     session = await agent.session({"program_id": program["id"], "course_id": course["id"]})
     args = {"assessment_id": lab["id"], "points_earned": 18, "points_possible": 20}
     model.then(call("grading.assessment.update", args, text="Recording it."))
-    [proposal] = events_named(await agent.send(session["id"], "I got 18/20"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "I got 18/20"))
 
     limit.append(True)
     events = await agent.decide(session["id"], proposal["id"])
@@ -395,7 +402,7 @@ ASK = {
 async def test_ask_user_waits_for_the_answer(agent: Agent, model: FakeModel):
     session = await agent.session()
     model.then(calls([("ask_user", ASK), ("ask_user", {**ASK, "question": "How long?"})]))
-    first, second = events_named(await agent.send(session["id"], "plan my study"), "proposal")
+    first, second = cards(await agent.send(session["id"], "plan my study"))
     assert first["capability"] == "ask_user"
     assert first["args"]["options"][0] == {"label": "Mon and Tue", "description": "No classes"}
     assert len(model.requests) == 1
@@ -410,7 +417,7 @@ async def test_ask_user_waits_for_the_answer(agent: Agent, model: FakeModel):
     model.then(say("Booked."))
     events = await agent.decide(session["id"], second["id"], "reject")
 
-    assert events_named(events, "proposal")[0]["status"] == "rejected"
+    assert cards(events)[0]["status"] == "rejected"
     results = [str(r.content) for r in model.results(1)]
     assert '"answer":"Mon and Tue"' in results[0]
     assert "skipped this question" in results[1]
@@ -422,7 +429,7 @@ async def test_ask_user_with_bad_options_goes_back_to_the_model(agent: Agent, mo
     session = await agent.session()
     model.then(call("ask_user", {**ASK, "recommended": 5}), say("Sorry."))
     events = await agent.send(session["id"], "plan my study")
-    assert events_named(events, "proposal") == []
+    assert cards(events) == []
     assert "common.validation" in str(model.results(1)[-1].content)
 
 
@@ -433,7 +440,7 @@ async def test_concurrent_decisions_execute_once(agent: Agent, model: FakeModel)
     model.then(
         call("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 90})
     )
-    [proposal] = events_named(await agent.send(session["id"], "90 on lab 3"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "90 on lab 3"))
     model.then(say("Recorded."), say("Recorded."))
     url = f"/agent/sessions/{session['id']}/proposals/{proposal['id']}:decide"
 
@@ -446,14 +453,8 @@ async def test_concurrent_decisions_execute_once(agent: Agent, model: FakeModel)
     assert statuses[0] == 200
     assert statuses[1] in (409, 429)
     detail = await agent.detail(session["id"])
-    results = [
-        b
-        for m in detail["messages"]
-        if m["role"] == "tool"
-        for b in m["content"]
-        if b.get("call_id") == proposal["call_id"]
-    ]
-    assert len(results) == 1
+    assert [c["status"] for c in detail["calls"]] == ["executed"]
+    assert [m["role"] for m in detail["messages"]].count("tool") == 1
 
 
 async def test_held_slot_refuses_a_decision(app: FastAPI, agent: Agent, model: FakeModel):
@@ -462,7 +463,7 @@ async def test_held_slot_refuses_a_decision(app: FastAPI, agent: Agent, model: F
     model.then(
         call("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 90})
     )
-    [proposal] = events_named(await agent.send(session["id"], "90 on lab 3"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "90 on lab 3"))
     with app.state.agent.slot(await _me(agent), session["id"]):
         err = await agent.call(
             "POST",
@@ -471,7 +472,7 @@ async def test_held_slot_refuses_a_decision(app: FastAPI, agent: Agent, model: F
             json={"decision": "approve"},
         )
     assert err["error"]["code"] == "agent.busy"
-    assert (await agent.detail(session["id"]))["proposals"][0]["status"] == "pending"
+    assert cards(await agent.detail(session["id"]))[0]["status"] == "pending"
 
 
 async def test_edit_then_approve_uses_the_edited_arguments(agent: Agent, model: FakeModel):
@@ -480,13 +481,13 @@ async def test_edit_then_approve_uses_the_edited_arguments(agent: Agent, model: 
     model.then(
         call("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 50})
     )
-    [proposal] = events_named(await agent.send(session["id"], "lab 3"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "lab 3"))
     model.then(say("Done"))
     edited = {"assessment_id": lab["id"], "score_percentage": 75}
     await agent.decide(session["id"], proposal["id"], "edit", args=edited)
     items = (await agent.call("GET", f"/courses/{course['id']}/assessments"))["items"]
     assert items[0]["score_percentage"] == 75
-    [card] = (await agent.detail(session["id"]))["proposals"]
+    [card] = cards(await agent.detail(session["id"]))
     assert raw(card["preview"]["changes"]) == [
         {"field": "score_percentage", "before": None, "after": 75}
     ]
@@ -515,7 +516,7 @@ async def test_deadline_preview_is_local(agent: Agent, model: FakeModel):
             {"assessment_id": lab["id"], "due_date": "2026-10-22", "due_time": "09:00:00"},
         )
     )
-    [proposal] = events_named(await agent.send(session["id"], "move it"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "move it"))
     changes = {c["field"]: c for c in proposal["preview"]["changes"]}
     assert changes["due_date"]["before"] == "2026-10-20"
     assert changes["due_time"]["before"] == "23:59:00"
@@ -529,19 +530,11 @@ async def test_a_write_cut_off_before_its_result_blocks_regenerate(app: FastAPI,
     def write(ctx: SyncCtx) -> AgentMessage:
         row = service.get_session_row(ctx, session["id"])
         service.add_message(ctx, row, "user", [{"type": "text", "text": "make it 70"}])
-        answer = service.add_message(
-            ctx,
-            row,
-            "assistant",
-            [
-                {
-                    "type": "tool_call",
-                    "id": "c1",
-                    "name": "grading__assessment__update",
-                    "args": {"assessment_id": lab["id"], "score_percentage": 70},
-                }
-            ],
-        )
+        answer = service.add_message(ctx, row, "assistant", [])
+        ctx.db.flush()
+        args = {"assessment_id": lab["id"], "score_percentage": 70}
+        part = ToolCallPart("grading__assessment__update", args, "c1")
+        records.create(ctx, row.id, answer.id, ModelResponse(parts=[part]))
         return answer
 
     async with agent_ctx(app.state, await _me(agent), scope=None) as ctx:
@@ -568,7 +561,7 @@ async def test_calls_cut_off_before_they_ran_get_a_result(
     real_invoke = outcome.invoke
     monkeypatch.setattr(outcome, "invoke", cut)
     events = await agent.send(session["id"], "terms?")
-    assert events_named(events, "tool_result") == []
+    assert finished(events) == []
     monkeypatch.setattr(outcome, "invoke", real_invoke)
     model.then(say("Sorry, let me retry."))
     await agent.send(session["id"], "hello?")
@@ -661,7 +654,7 @@ async def test_stop_while_tools_run_gives_up_the_reads(
     user = await _add_user(app, agent, session["id"], "terms?")
     cancel = asyncio.Event()
     async for item in loop.generate(app.state, user, session["id"], cancel):
-        if item["event"] == "tool_call":
+        if item["event"] == "call":
             cancel.set()
     roles = [m["role"] for m in (await agent.detail(session["id"]))["messages"]]
     assert roles == ["user", "assistant", "tool"]
@@ -684,8 +677,8 @@ async def test_a_failing_capability_fails_only_its_call(
     monkeypatch.setattr(loop.registry, "invoke", broken)
     model.then(call("academics.term.list", {"program_id": program["id"]}), say("Sorry."))
     events = await agent.send(session["id"], "terms?")
-    [result] = events_named(events, "tool_result")
-    assert (result["ok"], result["error_code"]) == (False, "common.internal")
+    [result] = finished(events)
+    assert (result["status"] == "executed", result["error_code"]) == (False, "common.internal")
     # The model learns it is a server bug to work around, with an id the user can report.
     [seen] = model.results(-1)
     error = json.loads(str(seen.content))["error"]
@@ -700,7 +693,7 @@ async def test_a_batch_cannot_decide_one_proposal_twice(agent: Agent, model: Fak
     model.then(
         call("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 50})
     )
-    [proposal] = events_named(await agent.send(session["id"], "lab 3"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "lab 3"))
     out = await agent.stream(
         f"/agent/sessions/{session['id']}/proposals:decide",
         {
@@ -712,7 +705,7 @@ async def test_a_batch_cannot_decide_one_proposal_twice(agent: Agent, model: Fak
         status=422,
     )
     assert out[0][1]["error"]["code"] == "common.validation"
-    assert (await agent.detail(session["id"]))["proposals"][0]["status"] == "pending"
+    assert cards(await agent.detail(session["id"]))[0]["status"] == "pending"
 
 
 async def test_a_proposal_is_claimed_before_its_write_runs(
@@ -724,19 +717,19 @@ async def test_a_proposal_is_claimed_before_its_write_runs(
     model.then(
         call("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 50})
     )
-    [proposal] = events_named(await agent.send(session["id"], "lab 3"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "lab 3"))
     seen: list[str] = []
     real_invoke = outcome.invoke
 
     async def invoke(*args: Any, **kwargs: Any) -> outcome.Outcome:
-        seen.append((await agent.detail(session["id"]))["proposals"][0]["status"])
+        seen.append(cards(await agent.detail(session["id"]))[0]["status"])
         return await real_invoke(*args, **kwargs)
 
     monkeypatch.setattr(outcome, "invoke", invoke)
     model.then(say("Done"))
     await agent.decide(session["id"], proposal["id"])
     assert seen == ["executing"]  # claimed while the write ran
-    [card] = (await agent.detail(session["id"]))["proposals"]
+    [card] = cards(await agent.detail(session["id"]))
     assert (card["status"], card["error_code"]) == ("executed", None)
 
 
@@ -754,7 +747,7 @@ async def test_each_approved_card_is_stored_as_soon_as_it_ran(
             ]
         )
     )
-    first, second = events_named(await agent.send(session["id"], "two edits"), "proposal")
+    first, second = cards(await agent.send(session["id"], "two edits"))
     real_invoke = outcome.invoke
     ran: list[str] = []
 
@@ -771,9 +764,9 @@ async def test_each_approved_card_is_stored_as_soon_as_it_ran(
     ]
     with pytest.raises(asyncio.CancelledError):
         await decisions.decide(app.state, await _me(agent), session["id"], chosen)
-    cards = {p["id"]: p for p in (await agent.detail(session["id"]))["proposals"]}
-    assert (cards[first["id"]]["status"], cards[first["id"]]["error_code"]) == ("executed", None)
-    assert cards[second["id"]]["error_code"] == "agent.interrupted"
+    by_id = {p["id"]: p for p in cards(await agent.detail(session["id"]))}
+    assert (by_id[first["id"]]["status"], by_id[first["id"]]["error_code"]) == ("executed", None)
+    assert by_id[second["id"]]["error_code"] == "agent.interrupted"
 
 
 def _found(*names: str) -> Reply:
@@ -785,8 +778,8 @@ async def test_search_reveals_deferred_tools(agent: Agent, model: FakeModel):
     session = await agent.session()
     model.then(_found("schedule.section.list"), say("Found it."))
     events = await agent.send(session["id"], "show my meetings")
-    assert [r["ok"] for r in events_named(events, "tool_result")] == [True]
-    assert events_named(events, "tool_call")[0]["name"] == SEARCH
+    assert [r["status"] for r in finished(events)] == ["executed"]
+    assert started(events)[0]["capability"] == SEARCH
     assert "schedule__section__list" not in model.tools_of(0)
     assert "academics__course__find" in model.tools_of(0)  # core
     assert {SEARCH, "load_capability", "read_tool_result"} <= model.tools_of(0)
@@ -794,7 +787,7 @@ async def test_search_reveals_deferred_tools(agent: Agent, model: FakeModel):
     # A tool nobody found yet cannot be called.
     model.then(call("grading.assessment.delete_many", {}), say("ok"))
     events = await agent.send(session["id"], "events?")
-    assert events_named(events, "tool_result")[0]["error_code"] == "common.not_found"
+    assert finished(events)[0]["error_code"] == "common.not_found"
     assert "not available yet" in model.last_text()
 
 
@@ -802,8 +795,8 @@ async def test_bad_search_arguments_are_a_tool_error(agent: Agent, model: FakeMo
     session = await agent.session()
     model.then(call(SEARCH, {"queries": "meetings"}), say("Sorry."))
     events = await agent.send(session["id"], "show my meetings")
-    [result] = events_named(events, "tool_result")
-    assert result["ok"] is False
+    [result] = finished(events)
+    assert result["status"] == "failed"
     assert texts(events) == "Sorry."
 
 
@@ -817,7 +810,7 @@ async def test_destructive_cards_name_their_target(agent: Agent, model: FakeMode
             {"course_id": course["id"], "assessment_ids": [lab["id"]]},
         ),
     )
-    [proposal] = events_named(await agent.send(session["id"], "delete lab 3"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "delete lab 3"))
     assert proposal["preview"]["target"] == f"{lab['title']} · APS105H1 {course['title']}"
     assert proposal["effect"] == "destructive"
 
@@ -828,7 +821,7 @@ async def test_remember_auto_approves_later_calls(agent: Agent, model: FakeModel
     model.then(
         call("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 60})
     )
-    [proposal] = events_named(await agent.send(session["id"], "60"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "60"))
     model.then(say("Done"))
     user_id = (await agent.call("GET", "/account/me"))["id"]
     with collect_events(agent.app, user_id) as messages:
@@ -843,9 +836,9 @@ async def test_remember_auto_approves_later_calls(agent: Agent, model: FakeModel
         say("Changed to 70."),
     )
     events = await agent.send(session["id"], "make it 70")
-    assert events_named(events, "proposal") == []
+    assert cards(events) == []
     # Its step shows what the card would have: the stored value before it ran → the new one.
-    [ran] = events_named(events, "tool_result")
+    [ran] = finished(events)
     assert raw(ran["display"]["changes"]) == [
         {"field": "score_percentage", "before": 60.0, "after": 70}
     ]
@@ -896,9 +889,9 @@ async def test_bad_arguments_go_back_to_the_model_without_a_card(agent: Agent, m
         say("That score is not valid."),
     )
     events = await agent.send(session["id"], "-5 on lab 3")
-    assert events_named(events, "proposal") == []
-    result = events_named(events, "tool_result")[0]
-    assert (result["ok"], result["error_code"]) == (False, "common.validation")
+    assert cards(events) == []
+    result = finished(events)[0]
+    assert (result["status"] == "executed", result["error_code"]) == (False, "common.validation")
     assert "common.validation" in str(model.results(-1)[0].content)
 
 
@@ -918,7 +911,7 @@ async def test_tool_calls_are_not_capped(agent: Agent, model: FakeModel):
     model.then(_term_lists(40), _term_lists(40, start=100), say("Done."))
     events = await agent.send(session["id"], "go")
 
-    results = events_named(events, "tool_result")
+    results = finished(events)
     assert len(results) == 80
     assert all(r["error_code"] == "common.not_found" for r in results)
     assert events_named(events, "paused") == []
@@ -966,8 +959,8 @@ async def test_a_turn_paused_while_a_card_waits_stays_paused(agent: Agent, model
     other = ("academics.term.list", {"program_id": "another"})
     model.then(calls([write, same, same, same, same, same, other]))
     events = await agent.send(session["id"], "go")
-    [proposal] = events_named(events, "proposal")
-    codes = [r["error_code"] for r in events_named(events, "tool_result")]
+    [proposal] = cards(events)
+    codes = [r["error_code"] for r in finished(events)]
     assert sorted(codes, key=str) == [None, None] + ["agent.repeated_call"] * 4
 
     model.then(say("Stopping here."))
@@ -984,7 +977,7 @@ async def test_the_same_call_again_and_again_is_stopped(agent: Agent, model: Fak
     same = call("academics.term.list", {"program_id": program["id"]})
     model.then(same, same, same, same, same, say("I was stuck."))
     events = await agent.send(session["id"], "terms")
-    codes = [r["error_code"] for r in events_named(events, "tool_result")]
+    codes = [r["error_code"] for r in finished(events)]
     repeated = "agent.repeated_call"
     assert codes == [None, None, repeated, repeated, repeated]
     assert events_named(events, "paused")[0]["reason"] == "loop"
@@ -1015,8 +1008,7 @@ async def test_long_results_are_cut_and_can_be_read_on(
     second = str(model.results(2)[-1].content)
     assert "[characters 40-80 of" in second
     detail = await agent.detail(session["id"])
-    blocks = [b for m in detail["messages"] for b in m["content"] if b["type"] == "tool_result"]
-    assert all("full" not in b for b in blocks)
+    assert all("full" not in c for c in detail["calls"])  # the uncut text stays on the server
 
 
 # --- skills ---------------------------------------------------------------------------------
@@ -1087,7 +1079,7 @@ async def test_expired_proposals(agent: Agent, model: FakeModel, clock: Clock):
     model.then(
         call("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 1})
     )
-    [proposal] = events_named(await agent.send(session["id"], "1"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "1"))
     clock.advance(hours=25)
     out = await agent.stream(
         f"/agent/sessions/{session['id']}/proposals/{proposal['id']}:decide",
@@ -1096,7 +1088,7 @@ async def test_expired_proposals(agent: Agent, model: FakeModel, clock: Clock):
     )
     assert out[0][1]["error"]["code"] == "agent.proposal_expired"
     detail = await agent.detail(session["id"])
-    assert detail["proposals"][0]["status"] == "expired"
+    assert cards(detail)[0]["status"] == "expired"
     # The model is told the card expired.
     model.then(say("ok"))
     await agent.send(session["id"], "hello?")
@@ -1109,13 +1101,13 @@ async def test_proposal_decided_after_new_message_becomes_a_note(agent: Agent, m
     model.then(
         call("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 9})
     )
-    [proposal] = events_named(await agent.send(session["id"], "9"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "9"))
     model.then(say("Still waiting for you."))
     await agent.send(session["id"], "something else")
     assert "Waiting for the user's decision" in str(model.results(-1)[0].content)
     model.then(say("Recorded."))
     events = await agent.decide(session["id"], proposal["id"])
-    assert events_named(events, "proposal")[0]["status"] == "executed"
+    assert cards(events)[0]["status"] == "executed"
     assert "Update on the earlier" in str(model.prompts(-1)[-1])
     # Nothing earlier changed: the placeholder stays where it was (append-only history).
     assert "Waiting for the user's decision" in str(model.results(-1)[0].content)
@@ -1129,7 +1121,7 @@ async def _late_approval(agent: Agent, model: FakeModel) -> tuple[str, str]:
     model.then(
         call("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 9})
     )
-    [proposal] = events_named(await agent.send(session["id"], "9"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "9"))
     model.then(say("Still waiting for you."))
     await agent.send(session["id"], "something else")
     [second] = [
@@ -1309,7 +1301,7 @@ async def test_an_approved_write_runs_as_part_of_the_turn(
     model.then(
         call("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 9})
     )
-    [proposal] = events_named(await agent.send(session["id"], "9"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "9"))
     writing, finish = asyncio.Event(), asyncio.Event()
     invoke = outcome.invoke
 
@@ -1327,7 +1319,7 @@ async def test_an_approved_write_runs_as_part_of_the_turn(
     finish.set()
     await deciding
     names, _ = await following
-    assert "proposal" in names
+    assert "call" in names
     assert names[-1] == "message_end"
 
 
@@ -1343,19 +1335,20 @@ async def test_a_call_id_used_again_in_a_later_answer_pairs_with_its_own_answer(
         model.then(
             call(update, {"assessment_id": lab["id"], "score_percentage": score}, call_id="call_0")
         )
-        [proposal] = events_named(await agent.send(session["id"], str(score)), "proposal")
+        [proposal] = cards(await agent.send(session["id"], str(score)))
         model.then(say(answer))
         await agent.decide(session["id"], proposal["id"])
         # The run resumed with this card's outcome, not the earlier one's.
         [last] = [r for r in model.results() if r.tool_call_id == "call_0"][-1:]
         assert f"{score}" in str(last.content)
     detail = await agent.call("GET", f"/agent/sessions/{session['id']}")
-    assert [p["status"] for p in detail["proposals"]] == ["executed", "executed"]
+    assert [p["status"] for p in cards(detail)] == ["executed", "executed"]
     notes = [b for m in detail["messages"] for b in m["content"] if b["type"] == "note"]
     assert notes == []
-    # The step under each answer shows that answer's own result.
-    results = [b for m in detail["messages"] for b in m["content"] if b["type"] == "tool_result"]
-    assert len(results) == 2
+    # Each answer keeps its own call, with its own result.
+    first, second = detail["calls"]
+    assert first["message_id"] != second["message_id"]
+    assert (first["result"]["score_percentage"], second["result"]["score_percentage"]) == (9, 10)
 
 
 async def test_stop_keeps_the_partial_answer(app: FastAPI, agent: Agent, model: FakeModel):
@@ -1538,7 +1531,7 @@ async def test_a_write_then_an_error_is_retried_by_going_on_without_writing_agai
     session = await agent.session({"program_id": program["id"], "course_id": course["id"]})
     args = {"assessment_id": lab["id"], "points_earned": 18, "points_possible": 20}
     model.then(call("grading.assessment.update", args, text="Recording it."))
-    [proposal] = events_named(await agent.send(session["id"], "I got 18/20"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "I got 18/20"))
     # The card runs, then the request after it fails: the step's result row ends the transcript.
     model.then(_fails)
     events = await agent.decide(session["id"], proposal["id"])
@@ -1552,9 +1545,8 @@ async def test_a_write_then_an_error_is_retried_by_going_on_without_writing_agai
     detail = await agent.detail(session["id"])
     answers = [m["content"] for m in detail["messages"] if m["role"] == "assistant"]
     assert answers[-1][0] == {"type": "text", "text": "Saved: 18/20 on Lab 3."}
-    assert [p["status"] for p in detail["proposals"]] == ["executed"]
-    calls = [b for m in detail["messages"] for b in m["content"] if b["type"] == "tool_call"]
-    assert len(calls) == 1  # not written again
+    assert [p["status"] for p in cards(detail)] == ["executed"]
+    assert len(detail["calls"]) == 1  # not written again
 
 
 async def test_an_unexpected_failure_marks_the_answer_too(
@@ -1993,7 +1985,7 @@ async def test_a_search_result_s_citations_reach_the_answer(
     )
     await agent.send(session["id"], "When is the midterm?")
     detail = await agent.detail(session["id"])
-    cited = [b for m in detail["messages"] for b in m["content"] if b["type"] == "citation"]
+    cited = [c for call in detail["calls"] for c in call["citations"]]
     assert [(b["id"], b["title"], b["page_from"]) for b in cited] == [
         ("i1:p2-2", "Syllabus.pdf", 2)
     ]
@@ -2085,10 +2077,10 @@ async def test_steps_and_cards_name_things_instead_of_ids(agent: Agent, model: F
     session = await agent.session()
     model.then(call("academics.term.list", {"program_id": program["id"]}), say("None yet."))
     events = await agent.send(session["id"], "Which terms do I have?")
-    [result] = events_named(events, "tool_result")
+    [result] = finished(events)
     assert result["display"] == {"count": 0}  # the Program goes without saying
     detail = await agent.detail(session["id"])
-    [stored] = [b for m in detail["messages"] for b in m["content"] if b["type"] == "tool_result"]
+    [stored] = detail["calls"]
     assert stored["display"] == result["display"]
 
     term = {
@@ -2102,7 +2094,7 @@ async def test_steps_and_cards_name_things_instead_of_ids(agent: Agent, model: F
         call("load_capability", {"id": "manage-terms-and-courses"}),
         call("academics.term.create", term),
     )
-    [card] = events_named(await agent.send(session["id"], "Add the fall term"), "proposal")
+    [card] = cards(await agent.send(session["id"], "Add the fall term"))
     assert "target" not in card["preview"]
     fields = [c["field"] for c in card["preview"]["changes"]]
     assert fields == ["name", "start_date", "end_date", "breaks"]
@@ -2186,11 +2178,10 @@ async def test_a_failed_write_says_it_was_one(agent: Agent, model: FakeModel):
         say("Neither task exists."),
     )
     events = await agent.send(session["id"], f"rename the task in {program['name']}")
-    results = events_named(events, "tool_result")
-    assert [(r["name"], r["ok"], r["write"], r["changed"]) for r in results] == [
-        ("tasks.item.update", False, True, False),
-        ("tasks.item.get", False, False, False),
+    results = finished(events)
+    assert [(r["capability"], r["status"], r["write"], r["changed"]) for r in results] == [
+        ("tasks.item.update", "failed", True, False),
+        ("tasks.item.get", "failed", False, False),
     ]
     detail = await agent.detail(session["id"])
-    stored = [b for m in detail["messages"] for b in m["content"] if b["type"] == "tool_result"]
-    assert [b["write"] for b in stored] == [True, False]
+    assert [c["write"] for c in detail["calls"]] == [True, False]

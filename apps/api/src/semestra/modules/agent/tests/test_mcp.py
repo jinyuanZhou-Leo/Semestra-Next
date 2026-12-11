@@ -17,7 +17,7 @@ from semestra.modules.agent.tests.conftest import (
     Agent,
     FakeModel,
     call,
-    events_named,
+    cards,
     mcp_session,
     say,
 )
@@ -404,7 +404,7 @@ async def test_sem_asks_the_same_on_its_card(app: FastAPI, agent: Agent, model: 
         call("load_capability", {"id": "import-from-documents"}),
         call("imports.session.commit", {"session_id": session_id}),
     )
-    [proposal] = events_named(await agent.send(session["id"], "Apply it"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "Apply it"))
     [conflict] = proposal["preview"]["conflicts"]
     assert (conflict["subject"], conflict["kind"], conflict["keep"]) == ("Lab 3", "duplicate", True)
 

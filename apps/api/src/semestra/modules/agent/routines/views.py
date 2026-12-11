@@ -137,8 +137,8 @@ def routine_out(ctx: SyncCtx, row: AgentRoutine) -> RoutineOut:
     return (routines_out(ctx, [row]))[0]
 
 
-def mark_seen(ctx: SyncCtx, session_id: str) -> None:
-    """The user opened a run's conversation: it is no longer unread."""
+def mark_seen(ctx: SyncCtx, session_id: str) -> bool:
+    """The user opened a run's conversation: it is no longer unread. Whether it was."""
     result = ctx.db.execute(
         update(AgentRoutineRun)
         .where(
@@ -150,5 +150,7 @@ def mark_seen(ctx: SyncCtx, session_id: str) -> None:
         .values(seen_at=ctx.now)
         .returning(AgentRoutineRun.routine_id)
     )
-    for routine_id in {r for (r,) in result.all()}:
+    routines = {r for (r,) in result.all()}
+    for routine_id in routines:
         states.announce(ctx, routine_id)
+    return bool(routines)

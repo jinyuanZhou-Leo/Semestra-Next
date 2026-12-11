@@ -14,7 +14,14 @@ from semestra.core.capability import Registry, capability, registry
 from semestra.core.context import Ctx, system_ctx
 from semestra.core.errors import AppError
 from semestra.modules.agent import tools
-from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, events_named, say
+from semestra.modules.agent.tests.conftest import (
+    Agent,
+    FakeModel,
+    call,
+    cards,
+    finished,
+    say,
+)
 from semestra.modules.lms.providers import BUILT_IN, get_provider
 
 
@@ -191,8 +198,8 @@ async def test_the_program_is_filled_in_from_where_the_user_is(agent: Agent, mod
     session = await agent.session({"program_id": other["id"]})
     model.then(call("academics.term.list", {}), say("No terms."))
     events = await agent.send(session["id"], "my terms?")
-    [result] = events_named(events, "tool_result")
-    assert result["ok"]
+    [result] = finished(events)
+    assert result["status"] == "executed"
     # The page's Program, not the other one.
     assert '"items":[]' in str(model.results(-1)[0].content)
     session = await agent.session({"program_id": program["id"]})
@@ -271,7 +278,7 @@ async def test_the_card_keeps_the_program_it_was_proposed_in(agent: Agent, model
     here, other = await _two_programs(agent)
     session = await agent.session({"program_id": here})
     model.then(call("tasks.item.create", {"title": "Read ch. 3"}))
-    [proposal] = events_named(await agent.send(session["id"], "remind me"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "remind me"))
     assert proposal["args"]["program_id"] == here
     model.then(say("Added."))
     await agent.decide(session["id"], proposal["id"])
@@ -285,7 +292,7 @@ async def test_an_edited_card_keeps_its_program(agent: Agent, model: FakeModel):
     here, _ = await _two_programs(agent)
     session = await agent.session({"program_id": here})
     model.then(call("tasks.item.create", {"title": "Read ch. 3"}))
-    [proposal] = events_named(await agent.send(session["id"], "remind me"), "proposal")
+    [proposal] = cards(await agent.send(session["id"], "remind me"))
     model.then(say("Added."))
     edited = {**proposal["args"], "title": "Read ch. 4"}
     await agent.decide(session["id"], proposal["id"], "edit", args=edited)
@@ -307,7 +314,7 @@ async def test_a_check_refuses_before_the_card(
     session = await agent.session({"program_id": here})
     model.then(call("tasks.item.create", {"title": "Read ch. 3"}), say("Not allowed."))
     events = await agent.send(session["id"], "remind me")
-    assert events_named(events, "proposal") == []
+    assert cards(events) == []
     error = json.loads(str(model.results(-1)[0].content))["error"]
     assert error["code"] == "test.no_reading"
     assert await _titles(agent, here) == []

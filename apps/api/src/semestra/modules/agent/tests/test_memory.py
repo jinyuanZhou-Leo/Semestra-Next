@@ -22,7 +22,14 @@ from semestra.modules.agent.portability import (  # pyright: ignore[reportPrivat
     _memory,  # pyright: ignore[reportPrivateUsage]
     _v1_to_v2,  # pyright: ignore[reportPrivateUsage]
 )
-from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, events_named, say
+from semestra.modules.agent.tests.conftest import (
+    Agent,
+    FakeModel,
+    call,
+    cards,
+    finished,
+    say,
+)
 from semestra.modules.ai import Message
 from semestra.testing import API_DIR, Clock, MakeUser, collect_events, direct_session
 
@@ -51,9 +58,9 @@ async def test_remember_runs_without_a_card_and_reaches_the_next_conversation(
         say("Noted."),
     )
     events = await agent.send(session["id"], "Remember that I like bullet points")
-    assert events_named(events, "proposal") == []
-    [result] = events_named(events, "tool_result")
-    assert result["ok"] is True
+    assert cards(events) == []
+    [result] = finished(events)
+    assert result["status"] == "executed"
     assert result["changed"] is True
     assert {REMEMBER, FORGET, GET} <= model.tools_of(0)
     assert "Nothing is saved yet." in model.instructions_of(0)
@@ -72,8 +79,7 @@ async def test_remember_runs_without_a_card_and_reaches_the_next_conversation(
     }
     assert result["memory"] == shown
     detail = await agent.detail(session["id"])
-    blocks = [b for m in detail["messages"] for b in m["content"] if b["type"] == "tool_result"]
-    assert blocks[0]["memory"] == shown
+    assert detail["calls"][0]["memory"] == shown
 
     # The same conversation keeps its snapshot (the prompt prefix does not change)...
     model.then(say("Sure."))
@@ -95,9 +101,9 @@ async def test_remember_runs_without_a_card_and_reaches_the_next_conversation(
         say("Already noted."),
     )
     events = await agent.send(other["id"], "remember bullet points")
-    [again] = events_named(events, "tool_result")
-    assert again["ok"] is True
-    assert "memory" not in again
+    [again] = finished(events)
+    assert again["status"] == "executed"
+    assert again["memory"] is None
     assert len(await _memories(agent)) == 1
     # The model is told which name already holds it, so it does not link a name that is not there.
     assert "Already saved as `bullet-points`" in str(model.results(-1)[0].content)
@@ -108,7 +114,7 @@ async def test_remember_runs_without_a_card_and_reaches_the_next_conversation(
         say("Updated."),
     )
     events = await agent.send(other["id"], "shorter please")
-    [updated] = events_named(events, "tool_result")
+    [updated] = finished(events)
     assert updated["memory"] == {
         **shown,
         "description": "Prefers short bullet points.",
@@ -125,14 +131,14 @@ async def test_remember_runs_without_a_card_and_reaches_the_next_conversation(
     # Sending what it already says changes nothing and offers no undo.
     model.then(_remember("bullet-points", "Prefers short bullet points."), say("Same."))
     events = await agent.send(other["id"], "again")
-    [same] = events_named(events, "tool_result")
-    assert same["ok"] is True
-    assert "memory" not in same
+    [same] = finished(events)
+    assert same["status"] == "executed"
+    assert same["memory"] is None
 
     model.then(call("agent.memory.forget", {"name": "bullet-points"}), say("Forgotten."))
     events = await agent.send(other["id"], "forget that")
-    assert events_named(events, "proposal") == []
-    [forgot] = events_named(events, "tool_result")
+    assert cards(events) == []
+    [forgot] = finished(events)
     assert forgot["memory"] == {
         **shown,
         "description": "Prefers short bullet points.",
@@ -147,7 +153,7 @@ async def test_a_new_memory_needs_a_type_a_line_and_a_kebab_case_name(
     session = await agent.session()
     model.then(_remember("gpa-goal", "Wants a 3.7 GPA."), say("ok"))
     events = await agent.send(session["id"], "my goal is 3.7")
-    [result] = events_named(events, "tool_result")
+    [result] = finished(events)
     assert result["error_code"] == "common.validation"
     model.then(_remember("GPA Goal", "Wants a 3.7 GPA.", type="project"), say("ok"))
     await agent.send(session["id"], "my goal is 3.7")
@@ -180,7 +186,7 @@ async def test_get_reads_the_body_and_the_memories_it_links_to(agent: Agent, mod
 
     model.then(call("agent.memory.get", {"name": "nothing-here"}), say("No such memory."))
     events = await agent.send(other["id"], "and the other one?")
-    [missing] = events_named(events, "tool_result")
+    [missing] = finished(events)
     assert missing["error_code"] == "common.not_found"
 
 
@@ -193,7 +199,7 @@ async def test_sensitive_details_are_not_saved(agent: Agent, model: FakeModel):
         say("I won't keep that."),
     )
     events = await agent.send(session["id"], "remember my student number 1004567890")
-    results = events_named(events, "tool_result")
+    results = finished(events)
     assert [r["error_code"] for r in results] == ["agent.memory_sensitive"] * 3
     assert await _memories(agent) == []
     for text in ("My password is hunter2", "Takes medication for ADHD", "我的银行卡是招行"):
@@ -231,7 +237,7 @@ async def test_temporary_chats_and_memory_turned_off_neither_read_nor_write(
     model.then(_remember("tea", "Likes tea.", type="user"), say("ok"))
     events = await agent.send(session["id"], "I like tea, remember that")
     assert REMEMBER in model.tools_of(-2)
-    [refused] = events_named(events, "tool_result")
+    [refused] = finished(events)
     assert refused["error_code"] == "agent.memory_off"
     assert [m["description"] for m in await _memories(agent)] == ["Works Wednesday nights."]
 
@@ -578,6 +584,8 @@ async def test_a_dream_writes_nothing_until_the_model_answers(
     app.state.agent.memory_model = working
     clock.advance(hours=1)
     user_id = (await agent.call("GET", "/account/me"))["id"]
+    # The conversations' titles are written in the background; their events are not the dream's.
+    await app.state.agent.drain()
     with collect_events(app, user_id) as messages:
         await run_periodic(app.state, DREAM)
         await drain(app.state)
@@ -711,8 +719,8 @@ async def test_a_body_is_replaced_only_after_it_was_read(agent: Agent, model: Fa
     other = await agent.session()
     model.then(_remember("major", "Majors in ECE.", body="Likes circuits."), say("ok"))
     events = await agent.send(other["id"], "I like circuits")
-    [refused] = events_named(events, "tool_result")
-    assert refused["ok"] is False
+    [refused] = finished(events)
+    assert refused["status"] == "failed"
     assert "agent__memory__get" in str(model.results(-1)[0].content)
     [kept] = await _memories(agent)
     assert kept["body"] == "For robotics and AI."
