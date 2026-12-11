@@ -397,7 +397,8 @@ class FakeSleep:
             self.asleep.remove(sleeper)
 
     def _move_on(self) -> None:
-        workers = len(self.runner._wakes)  # pyright: ignore[reportPrivateUsage]
+        # Every worker `start` makes, whether or not it has run yet.
+        workers = self.runner.concurrency + self.runner.background
         still = [s for s in self.asleep if not s.wake.is_set() and not s.done.is_set()]
         if len(still) < workers:
             return
