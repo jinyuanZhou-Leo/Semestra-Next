@@ -43,7 +43,7 @@ export const stateKey = (instanceId: string) => `pomodoro.${instanceId}`
 /** A phase that ended longer ago than this (a closed laptop) makes no sound or notification. */
 const STALE_ALERT_MS = 60_000
 
-export function toConfig(settings: PomodoroSettings): TimerConfig {
+function toConfig(settings: PomodoroSettings): TimerConfig {
   return {
     focus_min: settings.focus_min,
     short_break_min: settings.short_break_min,
@@ -53,7 +53,7 @@ export function toConfig(settings: PomodoroSettings): TimerConfig {
   }
 }
 
-export function runtimeOf(settings: PomodoroSettings): Runtime {
+function runtimeOf(settings: PomodoroSettings): Runtime {
   return {
     courseId: settings.course_id ?? null,
     sound: settings.sound,

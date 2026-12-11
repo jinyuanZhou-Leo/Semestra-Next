@@ -2,7 +2,7 @@ import { Extension } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 
 /** The cells of a Markdown table row (`| a | b |`), or null when the line is not one. */
-export function tableCells(line: string): string[] | null {
+function tableCells(line: string): string[] | null {
   const row = line.trim()
   if (!row.startsWith('|') || !row.endsWith('|') || row.length < 2) return null
   return row

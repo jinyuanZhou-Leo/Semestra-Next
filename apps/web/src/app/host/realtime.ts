@@ -8,7 +8,7 @@ import { omitKey } from '@/lib/omit'
  * bar, `useJob`) and boards, page tabs and card settings (M10 layouts).
  */
 
-export const JOB_PROGRESS = 'core.job.progress'
+const JOB_PROGRESS = 'core.job.progress'
 
 type JobProgressEvent = Pick<
   JobOut,

@@ -17,7 +17,7 @@ import { courseListOptions, courseTermId, useTerms } from './queries'
  * current one (M02 §5.1), null for the current term. Opening another term's page sets it; it stays
  * until the user goes back to the current term, so other pages keep that term in the sidebar.
  */
-export const VIEWING_TERM_KEY = 'academics.viewing_term'
+const VIEWING_TERM_KEY = 'academics.viewing_term'
 
 const TERM_IN_PATH = /^\/p\/[^/]+\/t\/([^/?#]+)/
 const COURSE_IN_PATH = /^\/p\/[^/]+\/c\/([^/?#]+)/

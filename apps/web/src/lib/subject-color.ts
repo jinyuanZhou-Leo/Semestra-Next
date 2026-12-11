@@ -1,9 +1,6 @@
 import { m } from '@/paraglide/messages'
 
-/** A palette slot (`subject-1` … `subject-12`) or a user-chosen `#rrggbb` color (M00 §4.6). */
-export type SubjectColorRef = `subject-${number}` | `#${string}`
-
-export const SUBJECT_PALETTE_SIZE = 12
+const SUBJECT_PALETTE_SIZE = 12
 
 /** The palette slots in order. */
 export const PALETTE = Array.from(

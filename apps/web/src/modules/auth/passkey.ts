@@ -26,7 +26,7 @@ export async function passkeyAutofillAvailable(): Promise<boolean> {
 }
 
 /** The user closed the browser's prompt, or another request replaced this one. */
-export class PasskeyCancelled extends Error {
+class PasskeyCancelled extends Error {
   override name = 'PasskeyCancelled'
 }
 

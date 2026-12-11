@@ -8,7 +8,7 @@ const COURSE_PAGE = /^\/p\/[^/]+\/c\/([^/]+)\/([^/?#]+)/
 const OVERVIEW = 'overview'
 
 /** The course and tab of a course page's URL; overview and settings have no tab to keep. */
-export function openCourseTab(pathname: string): { courseId: string; pageId: string } | undefined {
+function openCourseTab(pathname: string): { courseId: string; pageId: string } | undefined {
   const match = COURSE_PAGE.exec(pathname)
   if (!match || match[2] === OVERVIEW || match[2] === 'settings') return undefined
   return { courseId: match[1]!, pageId: match[2]! }

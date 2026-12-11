@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react'
 
 /** The fields another source (the LMS) keeps a value of, in the forms the API gives them. */
-export type OriginField = 'title' | 'due_at' | 'weight' | 'score'
+type OriginField = 'title' | 'due_at' | 'weight' | 'score'
 
 /**
  * `title` a string, `due_at` `{ date, time }` (time `HH:MM:SS` or null), `weight` a number,

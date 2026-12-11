@@ -18,7 +18,7 @@ import { m } from '@/paraglide/messages'
  */
 
 /** Clients that connect by signing in. */
-export type SignInClientId = 'chatgpt' | 'claude'
+type SignInClientId = 'chatgpt' | 'claude'
 
 /** Clients that connect with an API token. */
 export type TokenClientId =
@@ -31,8 +31,6 @@ export type TokenClientId =
   | 'codex'
   | 'devin'
   | 'other'
-
-export type ClientId = SignInClientId | TokenClientId
 
 export type Setup =
   /** An install link the client opens itself, with a config file as the fallback. */

@@ -25,7 +25,7 @@ export type PromptValue = {
 export const EMPTY_PROMPT: PromptValue = { text: '', compact: false, references: [] }
 
 /** The character a chip is written with: `/` for skills and `/compact`, `@` for the rest. */
-export const chipChar = (kind: Chip['kind']) => (kind === 'skill' || kind === 'command' ? '/' : '@')
+const chipChar = (kind: Chip['kind']) => (kind === 'skill' || kind === 'command' ? '/' : '@')
 
 const KINDS = new Set<string>(['skill', 'command', 'course', 'term', 'file'])
 

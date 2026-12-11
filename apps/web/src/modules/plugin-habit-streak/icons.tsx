@@ -48,7 +48,7 @@ const ICONS: Record<HabitIconName, LucideIcon> = {
   smile: Smile,
 }
 
-export function habitIcon(name: string): LucideIcon {
+function habitIcon(name: string): LucideIcon {
   return ICONS[name as HabitIconName] ?? Target
 }
 

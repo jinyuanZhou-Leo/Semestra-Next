@@ -548,9 +548,6 @@ importers:
       shadcn:
         specifier: 4.24.1
         version: 4.24.1(supports-color@7.2.0)
-      shiki:
-        specifier: 4.6.0
-        version: 4.6.0
       simple-icons:
         specifier: 16.39.0
         version: 16.39.0

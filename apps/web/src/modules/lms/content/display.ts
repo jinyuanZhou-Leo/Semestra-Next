@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { LmsDisplay } from './context'
 
 /** The account setting that sets how LMS HTML is shown (`lms.display`, M09 §4.3). */
-export const lmsSettingsOptions = () => settingsValueGetOptions({ path: { namespace: 'lms' } })
+const lmsSettingsOptions = () => settingsValueGetOptions({ path: { namespace: 'lms' } })
 
 /**
  * How LMS HTML is shown on a page: the account setting until the user picks another from the
