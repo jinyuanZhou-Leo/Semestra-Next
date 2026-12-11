@@ -1,3 +1,4 @@
+import re
 import threading
 import uuid
 from datetime import UTC, datetime
@@ -8,6 +9,7 @@ import structlog
 from sqlalchemy import DateTime, Engine, ForeignKey, String, create_engine, event
 from sqlalchemy.engine import Dialect, make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.types import TypeDecorator
 
 from semestra.core.config import Settings, get_settings
@@ -117,13 +119,33 @@ class WriteLockHeld(RuntimeError):
 # Set in a database thread while it works for a task that holds the write lock elsewhere
 # (`refuse_writes`); `refuse_self_wait` reads it before each statement.
 _holding = threading.local()
-_WRITES = ("INSERT", "UPDATE", "DELETE", "REPLACE", "CREATE", "DROP", "ALTER")
+# A raw SQL write: one that starts with a write, or a `WITH …` whose statement is one.
+_TEXT_WRITE = re.compile(
+    r"^\s*(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER)\b"
+    r"|^\s*WITH\b.*\b(?:INSERT|UPDATE|DELETE|REPLACE)\b",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
-def refuse_self_wait(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+def is_write(statement: str, context: Any) -> bool:
+    """`statement` writes: Core and ORM statements say so themselves (`context`); raw SQL
+    (`text()`, a driver-level statement) is read from its text, `WITH …` writes included."""
+    if context is not None and (
+        context.isinsert or context.isupdate or context.isdelete or context.isddl
+    ):
+        return True
+    compiled = getattr(context, "compiled", None)
+    if compiled is not None and not isinstance(compiled.statement, TextClause):
+        return False
+    return _TEXT_WRITE.match(statement) is not None
+
+
+def refuse_self_wait(
+    _conn: Any, _cursor: Any, statement: str, _parameters: Any, context: Any, _many: bool
+) -> None:
     """An engine's `before_cursor_execute` listener (`core/db.make_engine`): refuses a write
     made for a task that holds the write lock through another session (`WriteLockHeld`)."""
-    if getattr(_holding, "task", False) and statement.lstrip()[:7].upper().startswith(_WRITES):
+    if getattr(_holding, "task", False) and is_write(statement, context):
         raise WriteLockHeld(
             "this task holds the write lock through another session: write in that "
             f"transaction or commit it first ({statement.strip()[:80]})"
