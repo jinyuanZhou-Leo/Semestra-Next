@@ -123,6 +123,49 @@ test('an action refused for an old sign-in is sent again after an emailed code',
   expect(codes).toEqual([{ code: '123456' }])
 })
 
+test('the new-email code shows the server's resend cooldown', async () => {
+  const sent: unknown[] = []
+  let cooldown = 60
+  server.use(
+    http.get(`${API}/account/sessions`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/account/email/change-start`, async ({ request }) => {
+      sent.push(await request.json())
+      const body = { resend_in_seconds: cooldown, expires_in_seconds: 600 }
+      cooldown = 0
+      return HttpResponse.json(body)
+    }),
+  )
+  mount()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Change email' }))
+  await userEvent.type(screen.getByLabelText('New email'), 'new@example.com')
+  await userEvent.click(screen.getByRole('button', { name: 'Send code' }))
+
+  // Right after sending, the server's cooldown applies.
+  expect(await screen.findByRole('button', { name: 'Resend in 60s' })).toBeDisabled()
+  expect(sent).toHaveLength(1)
+})
+
+test('sending the new-email code again asks the server again with the same address', async () => {
+  const sent: unknown[] = []
+  server.use(
+    http.get(`${API}/account/sessions`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/account/email/change-start`, async ({ request }) => {
+      sent.push(await request.json())
+      return HttpResponse.json({ resend_in_seconds: 0, expires_in_seconds: 600 })
+    }),
+  )
+  mount()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Change email' }))
+  await userEvent.type(screen.getByLabelText('New email'), 'new@example.com')
+  await userEvent.click(screen.getByRole('button', { name: 'Send code' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Resend code' }))
+
+  await waitFor(() => expect(sent).toHaveLength(2))
+  expect(sent[1]).toEqual({ new_email: 'new@example.com' })
+})
+
 test('a new name is saved as typed, without a Save button', async () => {
   const saved = vi.fn<(body: unknown) => void>()
   server.use(
