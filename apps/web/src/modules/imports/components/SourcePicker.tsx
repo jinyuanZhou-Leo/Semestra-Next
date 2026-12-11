@@ -21,7 +21,7 @@ import { Field, FieldLabel } from '@/ui/field'
 import { Textarea } from '@/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { storeSession } from '../queries'
-import { SOURCES } from '../sources'
+import { pickerOf } from '../sources'
 import type { FileImportRequest } from '../types'
 import { CourseFilePicker } from './CourseFilePicker'
 import { type FileRow, FileStatusList, sessionRows } from './FileStatusList'
@@ -101,7 +101,7 @@ export function SourcePicker({
 }) {
   const keepId = useId()
   const queryClient = useQueryClient()
-  const spec = SOURCES[request.source]
+  const spec = pickerOf(request.source)
   const maxBytes = useFilesUsage().data?.max_upload_bytes
   const courseId =
     request.source === 'syllabus' && request.target.kind === 'course'

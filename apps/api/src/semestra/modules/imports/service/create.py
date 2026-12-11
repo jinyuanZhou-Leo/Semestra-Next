@@ -37,7 +37,7 @@ from semestra.modules.imports.service.rows import (
     session_items,
 )
 from semestra.modules.imports.service.uploads import get_upload, store_upload
-from semestra.modules.imports.sources import SOURCES, source
+from semestra.modules.imports.sources import SOURCES, read_mode, source
 from semestra.modules.imports.states import CLOSED, announce, move
 
 
@@ -172,7 +172,8 @@ def _begin(
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["upload_ids"], "code": "missing"}]
         )
-    if inp.source_meta.only == "dates" and kind not in ("text", "syllabus"):
+    mode = read_mode(inp.source_meta.model_dump())
+    if mode and mode.kinds is not None and kind not in mode.kinds:
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["source_meta", "only"], "code": "dates"}]
         )

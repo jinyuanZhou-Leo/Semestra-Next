@@ -22,8 +22,7 @@ import {
 } from '@/ui/empty'
 import { readingProgress } from '../state'
 import { settleEdits, useSessionActions } from '../queries'
-import { SOURCES } from '../sources'
-import type { ImportSourceKind } from '../types'
+import { hasPicker, pickerOf, readMode } from '../sources'
 import { FileStatusList, sessionRows } from './FileStatusList'
 import { ImportReview } from './ImportReview'
 import { NextToCheck } from './NextToCheck'
@@ -110,9 +109,8 @@ export function SessionView({
     session.status === 'failed' ? (session.error_code ?? 'import.no_content') : null
   // The monthly AI limit, a rejected key, no credit, unreachable: the way forward is a setting.
   const problem = useAiProblem(
-    (session.source_kind in SOURCES
-      ? SOURCES[session.source_kind as ImportSourceKind].purpose
-      : undefined) ?? 'extraction',
+    (hasPicker(session.source_kind) ? pickerOf(session.source_kind).purpose : undefined) ??
+      'extraction',
     failedCode,
   )
 
@@ -141,9 +139,7 @@ export function SessionView({
       <p className={cn('text-sm text-muted-foreground', className)}>
         {session.status === 'discarded'
           ? m.imports_discarded()
-          : session.source_meta.only === 'course_info'
-            ? m.imports_up_to_date()
-            : m.imports_up_to_date_imported()}
+          : (readMode(session.source_meta)?.upToDate ?? m.imports_up_to_date_imported)()}
       </p>
     )
   }
