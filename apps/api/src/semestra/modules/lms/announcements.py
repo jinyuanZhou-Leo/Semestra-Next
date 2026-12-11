@@ -187,8 +187,9 @@ def _apply(
             ctx.db.execute(_flag_query(link.course_id, external_id, delete))
             ctx.db.flush()
         changed |= item.ok
-    # A first read of a course whose list was closed has read nothing yet.
-    if read and first:
+    # A course whose list was closed has read nothing yet: its first read is still to come.
+    first = first and read
+    if first:
         link.watched_at = now
     # The first read also changes what the lists say (no longer "not read yet").
     if changed or first:
