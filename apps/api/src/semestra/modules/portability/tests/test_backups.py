@@ -41,7 +41,15 @@ from semestra.modules.portability.tests.dataset import (
 from semestra.modules.schedule.models import ScheduleEvent
 from semestra.modules.settings.models import SettingsPreferences
 from semestra.modules.tasks.models import TasksItem
-from semestra.testing import API_DIR, TEST_ORIGIN, Clock, MakeUser, UserHandle, direct_session
+from semestra.testing import (
+    API_DIR,
+    TEST_ORIGIN,
+    Clock,
+    MakeUser,
+    UserHandle,
+    collect_events,
+    direct_session,
+)
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 RunJobs = Callable[[], Awaitable[None]]
@@ -152,8 +160,7 @@ async def test_every_user_table_has_an_adapter_and_purge_empties_it(
     assert counts.limits == {"agent_memories": 60}
 
     async with system_ctx(app.state, user.id) as ctx:
-        for adapter in reversed(registry.adapters()):
-            await ctx.call(adapter.purge)
+        await service.purge_account(ctx)
         await ctx.commit()
     for table in tables:
         assert await _count(app, table, user.id) == 0, table.name
@@ -526,15 +533,19 @@ async def test_replace_requires_the_sentence_and_replaces_everything(
     )
     assert wrong.json()["error"]["code"] == "portability.confirmation_mismatch"
 
-    ok = await client.post(
-        f"/me/imports/{upload_id}:start",
-        json={"mode": "replace", "confirmation": " Replace my data "},
-    )
-    assert ok.status_code == 200, ok.text
-    await run_jobs()
+    with collect_events(app, user.id) as pushed:
+        ok = await client.post(
+            f"/me/imports/{upload_id}:start",
+            json={"mode": "replace", "confirmation": " Replace my data "},
+        )
+        assert ok.status_code == 200, ok.text
+        await run_jobs()
     with direct_session(app) as db:
         names = list(
             db.scalars(select(AcademicsProgram.name).where(AcademicsProgram.user_id == user.id))
+        )
+        program_ids = list(
+            db.scalars(select(AcademicsProgram.id).where(AcademicsProgram.user_id == user.id))
         )
         prefs = db.get(SettingsPreferences, user.id)
         providers = (db.scalars(select(AiProvider).where(AiProvider.user_id == user.id))).all()
@@ -543,6 +554,11 @@ async def test_replace_requires_the_sentence_and_replaces_everything(
     assert prefs is not None
     assert prefs.theme == "dark"
     assert [p.api_key_encrypted for p in providers] == [SECRET_KEY]
+    # The restored calendar replaces the old one: reminders are planned again and open
+    # calendars refetch.
+    assert [
+        m["data"]["program_id"] for m in pushed if m["type"] == "calendar.changed"
+    ] == program_ids
 
 
 async def test_a_failed_replace_rolls_back_everything(

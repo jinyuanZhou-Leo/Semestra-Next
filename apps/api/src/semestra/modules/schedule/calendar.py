@@ -44,6 +44,28 @@ from semestra.modules.schedule.rules import overlaps
 
 CALENDAR_CHANGED = "calendar.changed"
 events.coalesce(CALENDAR_CHANGED)
+# Set on a transaction's session by `unchanged`.
+UNCHANGED = "semestra_calendar_unchanged"
+
+
+def unchanged(ctx: SyncCtx) -> None:
+    """Says that this transaction's writes to tables the calendar reads changed no occurrence
+    (a to-do without a due date, the built-in types of a new Program), so it publishes no
+    `calendar.changed`. Every other such write publishes it: the tests check that each
+    transaction writing those tables does one or the other (`testing.py`). Nothing else reads
+    it."""
+    ctx.db.info[UNCHANGED] = True
+
+
+def changed_everywhere(ctx: SyncCtx) -> None:
+    """`calendar.changed` for each of the user's Programs: after writes that touch every one
+    (restoring a backup). None left: no calendar to change."""
+    programs = academics.program_rows(ctx)
+    for program in programs:
+        events.publish(ctx, CALENDAR_CHANGED, {"program_id": program.id})
+    if not programs:
+        unchanged(ctx)
+
 
 OccurrenceKind = Literal["class", "event", "task"]
 OccurrenceStatus = Literal["cancelled", "moved", "done", "overdue"]

@@ -17,6 +17,7 @@ from semestra.modules.lms.models import LmsAnnouncementFlag, LmsConnection, LmsI
 from semestra.modules.lms.schemas.dto import LmsCourse
 from semestra.modules.lms.schemas.io import CoursesImportInput
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
+from semestra.modules.schedule import calendar
 from semestra.testing import collect_events
 
 pytestmark = pytest.mark.usefixtures("fake")
@@ -488,6 +489,7 @@ async def test_portability_round_trip(api: Api, app: FastAPI):
     async with system_ctx(app.state, user_id) as ctx:
         await ctx.run(portability.export, writer)
         await ctx.run(portability.purge)
+        await ctx.run(calendar.unchanged)  # the module's part of deleting the account
         await ctx.commit()
     assert "good-token-1" not in str(writer.payload)
     assert portability.preview(writer.payload) == {

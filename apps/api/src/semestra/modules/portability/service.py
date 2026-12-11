@@ -60,6 +60,7 @@ from semestra.modules.portability.schemas import (
     ProgramPreview,
 )
 from semestra.modules.portability.upgrade import Payloads
+from semestra.modules.schedule import calendar
 
 log = structlog.get_logger()
 
@@ -587,6 +588,8 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
                 imported[adapter.module] = dict(report.imported)
                 if report.skipped:
                     skipped[adapter.module] = dict(report.skipped)
+            # Every calendar may have changed: reminders are planned again, open ones refetch.
+            await ctx.run(calendar.changed_everywhere)
             await ctx.run(_flush)
         finally:
             reader.close()
@@ -719,6 +722,7 @@ async def purge_account(ctx: Ctx) -> None:
     for adapter in reversed(adapters()):
         await ctx.call(adapter.purge)
     await ctx.run(_purge_own_rows)
+    await ctx.run(calendar.unchanged)  # the account goes, with its calendars
 
 
 def _purge_own_rows(ctx: SyncCtx) -> None:
