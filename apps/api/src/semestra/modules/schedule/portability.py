@@ -8,7 +8,8 @@ instructor and weeks. `_v1_to_v2` groups them into sections the way migration 00
 Backups made before migration 0081 get the built-in office hours type (`_0081`); before 0084,
 events read from a text or timetable image get the source kind `syllabus` (`_0084`); before
 0095, an all-day event was kept as the moments of its local midnights, which `_0095` reads as its
-days in the Program's zone.
+days in the Program's zone. Before 0115 a Program could miss its built-in types (written after
+commit then); `_0115` adds the missing ones after its own, as the migration does.
 """
 
 from datetime import datetime, timedelta
@@ -18,6 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from semestra.core.db import new_id
 from semestra.modules.portability import Table, table_adapter
 from semestra.modules.portability.registry import OlderArchive, register_reshape
+from semestra.modules.schedule.event_types import BUILTIN_TYPES
 from semestra.modules.schedule.models import (
     ScheduleEvent,
     ScheduleEventType,
@@ -185,6 +187,44 @@ def _0095(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
 
 
 register_reshape("0095", "schedule", _0095)
+
+
+def _0115(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    """Every Program gets the built-in types it lacks (by code), after its own, as migration
+    0115 does."""
+    types = [t for t in payload.get("event_types") or [] if isinstance(t, dict)]
+    codes: dict[str, set[str]] = {}
+    last: dict[str, int] = {}
+    for t in types:
+        program_id = str(t.get("program_id") or "")
+        codes.setdefault(program_id, set()).add(str(t.get("code")))
+        last[program_id] = max(last.get(program_id, -1), int(t.get("position") or 0))
+    academics = archive.payload("academics") or {}
+    added: list[dict[str, Any]] = []
+    for p in academics.get("programs") or []:
+        program_id = str(p.get("id") or "") if isinstance(p, dict) else ""
+        if not program_id:
+            continue
+        for code, name, icon in BUILTIN_TYPES:
+            if code in codes.get(program_id, set()):
+                continue
+            last[program_id] = last.get(program_id, -1) + 1
+            added.append(
+                {
+                    "id": new_id(),
+                    "program_id": program_id,
+                    "code": code,
+                    "name": name,
+                    "color": None,
+                    "icon": icon,
+                    "builtin": True,
+                    "position": last[program_id],
+                }
+            )
+    return {**payload, "event_types": [*types, *added]}
+
+
+register_reshape("0115", "schedule", _0115)
 
 
 ADAPTER = table_adapter(

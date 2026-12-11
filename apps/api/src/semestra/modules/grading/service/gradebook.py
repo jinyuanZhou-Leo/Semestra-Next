@@ -31,7 +31,7 @@ from semestra.modules.grading.service.common import reject_nulls
 from semestra.modules.grading.service.courses import (
     _result_out,
     course_and_program,
-    ensure_course_setup,
+    course_result,
 )
 from semestra.modules.grading.service.scales import get_scale_row, scale_of
 
@@ -195,7 +195,7 @@ class _CourseState:
 
 def _load_course(ctx: SyncCtx, course_id: str) -> _CourseState:
     row, program = course_and_program(ctx, course_id)
-    result = ensure_course_setup(ctx, row.id, program.id)
+    result = course_result(ctx, row.id)
     scale_row = get_scale_row(ctx, program.id)
     course, terms = academics.course_with_terms(ctx, row)
     return _CourseState(
@@ -276,7 +276,7 @@ _SETTINGS = frozenset({"pass_threshold", "target_points"})
 
 def update_result(ctx: SyncCtx, inp: CourseResultUpdateInput) -> CourseResult:
     course, program = course_and_program(ctx, inp.course_id)
-    row = ensure_course_setup(ctx, course.id, program.id)
+    row = course_result(ctx, course.id)
     sent = inp.model_fields_set - {"course_id"}
     reject_nulls(inp, {"basis", "forecast_model"})
     if inp.target_points is not None:
