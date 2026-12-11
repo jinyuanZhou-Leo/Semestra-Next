@@ -314,6 +314,7 @@ async def test_announcements_and_events_are_cleaned_before_the_write_lock(
     program_id, _, _ = await _two_courses(api)
     fake.events = [event("e1", "101", "Review session", html="<p>Room <b>5</b></p>")]
     path = make_url(app.state.settings.database_url).database
+    assert path is not None
     locked: list[bool] = []
     on_loop: list[bool] = []
     clean = html.clean
