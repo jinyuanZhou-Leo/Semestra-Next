@@ -37,9 +37,9 @@ from semestra.modules.agent import (
     routes,
     service,
     skills,
-    store,
     tools,
 )
+from semestra.modules.agent import stream_events as se
 from semestra.modules.agent.context import STATIC_PROMPT
 from semestra.modules.agent.models import AgentMessage, AgentPreferences
 from semestra.modules.agent.runtime import agent_ctx
@@ -654,7 +654,7 @@ async def test_stop_while_tools_run_gives_up_the_reads(
     user = await _add_user(app, agent, session["id"], "terms?")
     cancel = asyncio.Event()
     async for item in loop.generate(app.state, user, session["id"], cancel):
-        if item["event"] == "call":
+        if isinstance(item, se.TurnCall):
             cancel.set()
     roles = [m["role"] for m in (await agent.detail(session["id"]))["messages"]]
     assert roles == ["user", "assistant", "tool"]
@@ -1356,17 +1356,19 @@ async def test_stop_keeps_the_partial_answer(app: FastAPI, agent: Agent, model: 
     model.then(say("A long answer that gets cut"))
     user = await _add_user(app, agent, session["id"])
     cancel = asyncio.Event()
-    events: list[dict[str, Any]] = []
+    events: list[se.StreamEvent] = []
     async for item in loop.generate(app.state, user, session["id"], cancel):
         events.append(item)
-        if item["event"] == "text_delta":
+        if isinstance(item, se.TurnTextDelta):
             cancel.set()
-    start: Any = events[0]["data"]
+    start = events[0]
+    assert isinstance(start, se.TurnMessageStart)
+    message_id = start.data.message_id
     # A first message still gets its title: it is made alongside the answer.
-    events = [e for e in events if e["event"] != "title"]
+    events = [e for e in events if not isinstance(e, se.TurnTitle)]
     assert events[-2:] == [
-        {"event": "message_end", "data": {"message_id": start["message_id"], "stopped": True}},
-        {"event": "interrupted", "data": {"message_id": start["message_id"], "by": "stop"}},
+        se.TurnMessageEnd(data=se.TurnMessageEndData(message_id=message_id, stopped=True)),
+        se.TurnInterrupted(data=se.TurnStoppedData(message_id=message_id, by="stop")),
     ]
     detail = await agent.detail(session["id"])
     content = detail["messages"][-1]["content"]
@@ -1397,17 +1399,18 @@ async def test_stop_while_the_model_is_silent(app: FastAPI, agent: Agent, model:
     model.model = FunctionModel(stream_function=stalled, model_name=model.name)
     user = await _add_user(app, agent, session["id"])
     cancel = asyncio.Event()
-    events: list[dict[str, Any]] = []
+    events: list[se.StreamEvent] = []
 
     async def run() -> None:
         async for item in loop.generate(app.state, user, session["id"], cancel):
             events.append(item)
-            if item["event"] == "text_delta":
+            if isinstance(item, se.TurnTextDelta):
                 cancel.set()
 
     await asyncio.wait_for(run(), timeout=5)
-    events = [e for e in events if e["event"] != "title"]
-    assert events[-2]["data"]["stopped"] is True
+    end = [e for e in events if not isinstance(e, se.TurnTitle)][-2]
+    assert isinstance(end, se.TurnMessageEnd)
+    assert end.data.stopped
     assert closed.is_set()
     detail = await agent.detail(session["id"])
     assert detail["messages"][-1]["content"][0] == {"type": "text", "text": "Thinking"}
@@ -1431,7 +1434,7 @@ async def test_stop_while_thinking_keeps_the_thought_for_display(
 
     async def run() -> None:
         async for item in loop.generate(app.state, user, session["id"], cancel):
-            if item["event"] == "reasoning_delta" and item["data"]["text"] == "the options":
+            if isinstance(item, se.TurnReasoningDelta) and item.data.text == "the options":
                 cancel.set()
 
     await asyncio.wait_for(run(), timeout=5)
@@ -1849,7 +1852,7 @@ async def test_stop_while_compacting(app: FastAPI, agent: Agent, model: FakeMode
     await stuck.wait()
     await agent.call("POST", f"/agent/sessions/{session['id']}:stop")
     events = await asyncio.wait_for(sending, timeout=5)
-    assert ("compaction", {"status": "skipped"}) in events
+    assert ("compaction", {"status": "skipped", "until": None}) in events
     # The turn ends there: the uncompacted request is never sent.
     assert len(model.requests) == sent
     assert [d.get("stopped") for n, d in events if n == "message_end"] == [True]
@@ -2149,7 +2152,7 @@ async def test_an_unexpected_error_before_the_run_reaches_the_chat(
     claim = rt.claim(user, session["id"])
 
     async def broken() -> AsyncIterator[dict[str, str]]:
-        yield store.sse(store.event("start", after=None))
+        yield se.sse(se.TurnStart(data=se.TurnStartData(after=None)))
         raise RuntimeError("boom")
 
     gen = rt.start(claim, broken())

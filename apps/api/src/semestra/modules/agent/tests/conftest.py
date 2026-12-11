@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from pydantic import TypeAdapter
 from pydantic_ai.messages import (
     ModelMessage,
     ModelMessagesTypeAdapter,
@@ -35,8 +36,11 @@ from sqlalchemy import select
 from semestra.core.context import Ctx
 from semestra.modules.agent import tools
 from semestra.modules.agent.models import AgentMessage
+from semestra.modules.agent.stream_events import StreamEvent
 from semestra.modules.ai import Message
 from semestra.testing import MakeUser, UserHandle, direct_session, network_wait
+
+STREAM_EVENT: TypeAdapter[StreamEvent] = TypeAdapter(StreamEvent)
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 
@@ -255,7 +259,10 @@ class Agent:
                 if line.startswith("event:"):
                     name = line[6:].strip()
                 elif line.startswith("data:"):
-                    out.append((name, json.loads(line[5:].strip())))
+                    data = json.loads(line[5:].strip())
+                    # Every event is one the published `AgentStreamEvent` schema describes.
+                    STREAM_EVENT.validate_python({"event": name, "data": data})
+                    out.append((name, data))
                     name = "message"
         await self.app.state.ai.drain()
         return out

@@ -524,7 +524,13 @@ export function applyEvent(detail: AgentSessionDetail, event: AgentEvent): Agent
         ...content,
         { type: 'paused', reason: event.data.reason },
       ])
+    case 'start':
+    case 'compaction':
+    case 'error':
+      return detail // the chat's state, not the transcript (`use-chat.ts`)
     default:
+      // Every event the server defines is handled above; one it adds fails to compile here.
+      event satisfies never
       return detail
   }
 }

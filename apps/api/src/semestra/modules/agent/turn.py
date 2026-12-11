@@ -3,7 +3,7 @@ and which stored row each part of the history came from."""
 
 import asyncio
 from dataclasses import dataclass, field, fields
-from typing import Any, Literal
+from typing import Any
 
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse
 from starlette.datastructures import State
@@ -14,10 +14,9 @@ from semestra.modules.agent import skills
 from semestra.modules.agent.outcome import Outcome
 from semestra.modules.agent.routines.rules import Permission
 from semestra.modules.agent.runtime import ChatLike
+from semestra.modules.agent.stream_events import PauseReason
 
 PARALLEL_READS = 4
-
-PauseReason = Literal["loop"]
 
 
 @dataclass
