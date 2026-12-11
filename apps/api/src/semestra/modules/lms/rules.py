@@ -306,6 +306,29 @@ def is_new(
     return facts_due_state(assignment, facts_state(assignment, submission), now) == "upcoming"
 
 
+ImportAction = Literal["import", "add_to_gradebook"]
+"""What the user can still do with an assignment in Semestra (M09 §4)."""
+
+
+def import_action(
+    imported_kind: str | None, *, linked: bool, held: bool = False, practice: bool = False
+) -> ImportAction | None:
+    """The one rule for what an assignment can still become (every list, picker, menu, the
+    details and the capabilities ask it). Nothing for a practice quiz (no assignment behind it),
+    one kept for an object (`held`, M09 §3.2) or one of a course no longer linked (nothing to
+    import from). Otherwise by what it was imported as: one not imported is imported (into the
+    gradebook when worth points, else as a to-do); one imported as a to-do only can be added to
+    the gradebook (it keeps its to-do, whatever its points); one in the gradebook has nothing
+    left."""
+    if practice or held or not linked:
+        return None
+    if imported_kind is None:
+        return "import"
+    if imported_kind == "task":
+        return "add_to_gradebook"
+    return None
+
+
 # --- presence (table 3c) ----------------------------------------------------------------------
 
 CHECK_EVERY = timedelta(days=1)

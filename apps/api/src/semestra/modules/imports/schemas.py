@@ -5,10 +5,19 @@ here are looser than the target capabilities' inputs. What a target refuses come
 item's `result.error_code` on commit.
 """
 
+from collections.abc import Mapping
 from datetime import date, datetime, time
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, cast, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    TypeAdapter,
+    model_serializer,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from semestra.core.openapi_models import publish_schema
@@ -164,6 +173,28 @@ class AssessmentPatchData(BaseModel):
     changes: dict[AssessmentPatchField, FieldChange] = Field(description="Changed fields by name")
 
 
+class ClassDay(BaseModel):
+    """What one day of a weekly class already says (M04): cancelled, or moved where."""
+
+    kind: Literal["cancelled", "moved"] = Field(description="Cancelled, or moved")
+    new_date: Day | None = Field(default=None, description="Moved to this day")
+    new_start_time: time | None = Field(default=None, description="Its start then")
+    new_end_time: time | None = Field(default=None, description="Its end then")
+    new_location: Text200 | None = Field(default=None, description="Its room or place then")
+
+
+class ClassBefore(BaseModel):
+    """A class change's old values: the class's times and place, and what the day already said
+    when it was read."""
+
+    start_time: time | None = Field(default=None, description="The class's start time")
+    end_time: time | None = Field(default=None, description="The class's end time")
+    location: Text200 | None = Field(default=None, description="The class's room or place")
+    day: ClassDay | None = Field(
+        default=None, description="That day's change when read (null: held as usual)"
+    )
+
+
 class ClassChangeData(BaseModel):
     """One class of a weekly class time cancelled or moved, read from an announcement
     (M09 §4.3); written as a change of that day (M04)."""
@@ -179,8 +210,8 @@ class ClassChangeData(BaseModel):
     start_time: time | None = Field(default=None, description="New start time")
     end_time: time | None = Field(default=None, description="New end time")
     location: Text200 | None = Field(default=None, description="New room or place")
-    before: dict[str, Any] = Field(
-        default_factory=dict, description="The class's times and place, shown as the old values"
+    before: ClassBefore = Field(
+        default_factory=ClassBefore, description="The old values, as they were read"
     )
 
 
@@ -320,21 +351,6 @@ class TaskData(BaseModel):
     held: dict[str, Any] | None = Field(default=None, description=HELD)
 
 
-DATA_MODELS: dict[str, type[BaseModel]] = {
-    "course": CourseData,
-    "course_patch": CoursePatchData,
-    "task_patch": TaskPatchData,
-    "event_patch": EventPatchData,
-    "assessment_patch": AssessmentPatchData,
-    "class_change": ClassChangeData,
-    "meeting": MeetingData,
-    "event": EventData,
-    "category": CategoryData,
-    "assessment": AssessmentData,
-    "task": TaskData,
-}
-
-
 # --- outputs --------------------------------------------------------------------------------
 
 
@@ -369,11 +385,9 @@ class ItemResult(BaseModel):
     )
 
 
-class ImportItem(BaseModel):
+class _ItemBase(BaseModel):
     id: str
     session_id: str
-    type: ItemType
-    data: dict[str, Any] = Field(description="The type's draft fields (see the M08 spec §2)")
     evidence: dict[str, Evidence]
     confidence: dict[str, Confidence]
     decision: Decision
@@ -381,6 +395,135 @@ class ImportItem(BaseModel):
     depends_on: list[str]
     result: ItemResult | None
     position: int
+
+    @model_serializer(mode="wrap")
+    def _set_values_only(self, handler: SerializerFunctionWrapHandler):
+        # `data` holds the values the draft has, as stored: a field it does not have is left
+        # out rather than sent as null. No return type, so the schema stays the draft model's.
+        out = handler(self)
+        out["data"] = {k: v for k, v in out["data"].items() if v is not None}
+        return out
+
+
+# One output model per item type: `type` says which draft `data` holds (M08 §2), so the generated
+# client narrows `data` by `type`. These are the one list of item types: `DATA_MODELS` and every
+# per-type table are checked against it.
+
+
+class CourseItem(_ItemBase):
+    type: Literal["course"]
+    data: CourseData
+
+
+class CoursePatchItem(_ItemBase):
+    type: Literal["course_patch"]
+    data: CoursePatchData
+
+
+class MeetingItem(_ItemBase):
+    type: Literal["meeting"]
+    data: MeetingData
+
+
+class EventItem(_ItemBase):
+    type: Literal["event"]
+    data: EventData
+
+
+class CategoryItem(_ItemBase):
+    type: Literal["category"]
+    data: CategoryData
+
+
+class AssessmentItem(_ItemBase):
+    type: Literal["assessment"]
+    data: AssessmentData
+
+
+class TaskItem(_ItemBase):
+    type: Literal["task"]
+    data: TaskData
+
+
+class TaskPatchItem(_ItemBase):
+    type: Literal["task_patch"]
+    data: TaskPatchData
+
+
+class EventPatchItem(_ItemBase):
+    type: Literal["event_patch"]
+    data: EventPatchData
+
+
+class AssessmentPatchItem(_ItemBase):
+    type: Literal["assessment_patch"]
+    data: AssessmentPatchData
+
+
+class ClassChangeItem(_ItemBase):
+    type: Literal["class_change"]
+    data: ClassChangeData
+
+
+ImportItem = Annotated[
+    CourseItem
+    | CoursePatchItem
+    | MeetingItem
+    | EventItem
+    | CategoryItem
+    | AssessmentItem
+    | TaskItem
+    | TaskPatchItem
+    | EventPatchItem
+    | AssessmentPatchItem
+    | ClassChangeItem,
+    Field(discriminator="type"),
+]
+IMPORT_ITEM: TypeAdapter[ImportItem] = TypeAdapter(ImportItem)
+
+ItemData = (
+    CourseData
+    | CoursePatchData
+    | MeetingData
+    | EventData
+    | CategoryData
+    | AssessmentData
+    | TaskData
+    | TaskPatchData
+    | EventPatchData
+    | AssessmentPatchData
+    | ClassChangeData
+)
+
+
+def _data_models() -> dict[str, type[BaseModel]]:
+    models: dict[str, type[BaseModel]] = {}
+    for member in get_args(get_args(ImportItem)[0]):
+        (type_,) = get_args(member.model_fields["type"].annotation)
+        models[type_] = member.model_fields["data"].annotation
+    return models
+
+
+def every_type[T](table: Mapping[str, T], name: str) -> Mapping[str, T]:
+    """A per-type table, checked when the module loads to hold every item type and nothing else:
+    a new type that one of them misses fails at startup (and in every test), not on a commit."""
+    if set(table) != set(get_args(ItemType)):
+        missing = sorted(set(get_args(ItemType)) - set(table))
+        extra = sorted(set(table) - set(get_args(ItemType)))
+        raise TypeError(f"{name}: item types missing {missing}, unknown {extra}")
+    return table
+
+
+# Item type → its draft model, from `ImportItem`.
+DATA_MODELS: Mapping[str, type[BaseModel]] = every_type(_data_models(), "ImportItem")
+if set(get_args(ItemData)) != set(DATA_MODELS.values()):
+    raise TypeError("ItemData: not the draft models of ImportItem")
+
+
+def draft(type_: str, data: Mapping[str, Any]) -> ItemData:
+    """An item's stored draft (`ImportsItem.data`) as its type's model: business code reads its
+    fields by name, so a field renamed in the model is a type error, not a silent `None`."""
+    return cast(ItemData, DATA_MODELS[type_].model_validate(data))
 
 
 class SourceRef(BaseModel):
@@ -730,19 +873,24 @@ class TaskFields(TaskData, _Strict):
 
 
 # What `imports.item.update` checks a changed item against: the same strict models as add_many.
-STRICT_MODELS: dict[str, type[BaseModel]] = {
-    "course": CourseFields,
-    "course_patch": CoursePatchFields,
-    "task_patch": TaskPatchFields,
-    "event_patch": EventPatchFields,
-    "assessment_patch": AssessmentPatchFields,
-    "class_change": ClassChangeFields,
-    "meeting": MeetingFields,
-    "event": EventFields,
-    "category": CategoryFields,
-    "assessment": AssessmentFields,
-    "task": TaskFields,
-}
+STRICT_MODELS: Mapping[str, type[BaseModel]] = every_type(
+    {
+        "course": CourseFields,
+        "course_patch": CoursePatchFields,
+        "task_patch": TaskPatchFields,
+        "event_patch": EventPatchFields,
+        "assessment_patch": AssessmentPatchFields,
+        "class_change": ClassChangeFields,
+        "meeting": MeetingFields,
+        "event": EventFields,
+        "category": CategoryFields,
+        "assessment": AssessmentFields,
+        "task": TaskFields,
+    },
+    "STRICT_MODELS",
+)
+if any(not issubclass(STRICT_MODELS[t], DATA_MODELS[t]) for t in DATA_MODELS):
+    raise TypeError("STRICT_MODELS: each is its type's draft model with unknown fields refused")
 
 
 class _AddedItem(_Strict):

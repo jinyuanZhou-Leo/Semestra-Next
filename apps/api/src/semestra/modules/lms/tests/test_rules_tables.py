@@ -23,7 +23,7 @@ from semestra.modules.lms.answers import (
 )
 from semestra.modules.lms.providers import Io
 from semestra.modules.lms.providers.canvas import CanvasProvider
-from semestra.modules.lms.rules import CHECK_EVERY, Check, presence
+from semestra.modules.lms.rules import CHECK_EVERY, Check, import_action, presence
 from semestra.modules.lms.sync_round import SyncRound, one_by_one
 from semestra.modules.lms.tests.conftest import CANVAS, TOKEN
 
@@ -317,3 +317,21 @@ def test_t3c_note_only_the_last_recent_check_counts(last: Check):
     else falls through to rows 9-11."""
     assert presence(listed=False, areas=["whole"], now=NOW, last=last) == "gone"
     assert presence(listed=False, areas=["hidden"], now=NOW, last=last) == "check"
+
+
+@pytest.mark.parametrize(
+    ("kind", "flags", "expected"),
+    [
+        pytest.param(None, {}, "import", id="not-imported"),
+        pytest.param("task", {}, "add_to_gradebook", id="to-do-only"),
+        pytest.param("assessment", {}, None, id="in-gradebook"),
+        pytest.param(None, {"practice": True}, None, id="practice-quiz"),
+        pytest.param("task", {"held": True}, None, id="held-for-its-to-do"),
+        pytest.param("assessment", {"held": True}, None, id="held-for-its-assessment"),
+        pytest.param(None, {"linked": False}, None, id="course-unlinked"),
+        pytest.param("task", {"linked": False}, None, id="to-do-of-an-unlinked-course"),
+    ],
+)
+def test_import_action(kind: str | None, flags: dict[str, bool], expected: str | None):
+    """M09 §4: what an assignment can still become, one cell per case."""
+    assert import_action(kind, **{"linked": True, **flags}) == expected

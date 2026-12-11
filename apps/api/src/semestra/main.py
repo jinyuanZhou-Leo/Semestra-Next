@@ -27,7 +27,7 @@ from semestra.core.request_id import RequestId
 from semestra.core.uploads import UploadBodyLimit
 from semestra.core.webapp import install_web
 from semestra.modules import register_all
-from semestra.modules.ai.adapters import sdk
+from semestra.modules.ai.warm_up import warm_up_sdks
 
 
 class Health(BaseModel):
@@ -67,7 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         backup_task = asyncio.create_task(backup_loop(settings)) if settings.backup_dir else None
         warm_up = None
         if settings.ai_warm_up:
-            warm_up = asyncio.create_task(asyncio.to_thread(sdk.warm_up))
+            warm_up = asyncio.create_task(warm_up_sdks(app.state))
         yield
         if backup_task:
             backup_task.cancel()

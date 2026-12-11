@@ -1,4 +1,5 @@
-import type { ImportItem, ImportSessionDetail } from '@semestra/api-client'
+import type { ImportSessionDetail } from '@semestra/api-client'
+import type { ImportItem } from '../types'
 import { importsItemDecideManyMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronsUpDown, CircleAlert, CircleCheck, ScanSearch } from 'lucide-react'
@@ -22,7 +23,7 @@ import {
 } from '@/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useTargetCategories } from '../categories'
-import { issueText, itemTitle } from '../labels'
+import { courseRef, issueText, itemTitle } from '../labels'
 import { storeSession, useItemUpdate } from '../queries'
 import { CHIP, UNSURE_CHIP } from './Evidence'
 import { ISSUE_CHIP, isEditable, Marked, ReviewRow } from './ReviewRow'
@@ -107,8 +108,8 @@ function sectionsOf(members: ImportItem[]): Pick<Group, 'sections' | 'families'>
 function groupKey(item: ImportItem, targetCourse: string | null | undefined): string {
   if (item.type === 'course') return `item:${item.id}`
   if (item.type === 'course_patch') return `course:${String(item.data.course_id)}`
-  const ref = item.data.course_ref
-  if (typeof ref === 'string' && ref) return ref
+  const ref = courseRef(item)
+  if (ref) return ref
   // Changes to what the course has (M09) belong to the session's course.
   const change = item.type.endsWith('_patch') || item.type === 'class_change'
   return change && targetCourse ? `course:${targetCourse}` : 'none'
@@ -361,9 +362,9 @@ function ResultSlot({ item }: { item: ImportItem }) {
  */
 function CategoryDestination({ item }: { item: ImportItem }) {
   const { session, setCategory } = useReview()
-  const categories = useTargetCategories(session.program_id, item.data.course_ref)
+  const categories = useTargetCategories(session.program_id, courseRef(item))
   if (!categories) return null
-  const key = typeof item.data.key === 'string' ? item.data.key : ''
+  const key = (item.type === 'category' && item.data.key) || ''
   const into = categories.find((c) => c.key === key)
   const label = into ? m.imports_dest_into({ category: into.name }) : m.imports_dest_category()
   if (item.result || !isEditable(session, item)) return <span className="truncate">{label}</span>

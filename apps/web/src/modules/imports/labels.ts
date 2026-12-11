@@ -1,72 +1,51 @@
-import type { ImportItem, ImportSession, Issue } from '@semestra/api-client'
+import type { ImportSession, Issue } from '@semestra/api-client'
+import type { ImportItem } from './types'
 import { errorMessage } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
 import { weekdayName } from '@/lib/format'
 import { m } from '@/paraglide/messages'
-import { FIELDS, PATCH_LABELS } from './fields'
-import type {
-  AssessmentData,
-  CategoryData,
-  ClassChangeData,
-  CourseData,
-  EventData,
-  ItemType,
-  MeetingData,
-  PatchData,
-  TaskData,
-} from './types'
+import { type FieldSpec, ITEM_TYPES, patchLabel, typeFields } from './fields'
+import type { ItemData, ItemType } from './types'
 
-/**
- * Changes to one thing the user has that a review of changes (an announcement's, M09 §4.3) shows
- * as old → new values.
- */
-export const CHANGE_TYPES: ReadonlySet<string> = new Set([
-  'assessment_patch',
-  'task_patch',
-  'event_patch',
-  'class_change',
-])
+/** An item type's name ("Assessment"), or the text itself when it is not one. */
+export function typeLabel(type: string): string {
+  return type in ITEM_TYPES ? ITEM_TYPES[type as ItemType].label() : type
+}
 
-export const TYPE_LABELS: Record<ItemType, () => string> = {
-  course: m.imports_type_course,
-  course_patch: m.imports_type_course_patch,
-  meeting: m.imports_type_meeting,
-  event: m.imports_type_event,
-  category: m.imports_type_category,
-  assessment: m.imports_type_assessment,
-  task: m.imports_type_task,
-  task_patch: m.imports_type_task_patch,
-  event_patch: m.imports_type_event_patch,
-  assessment_patch: m.imports_type_assessment_patch,
-  class_change: m.imports_type_class_change,
+/** A draft's values by field name, for what reads any field (the editor, the confidence marks). */
+export function draftValues(item: ImportItem): Readonly<Record<string, unknown>> {
+  return item.data
+}
+
+/** The course an item is for (`course:<id>` or `item:<course item id>`), if its type has one. */
+export function courseRef(item: ImportItem): string | null {
+  return 'course_ref' in item.data ? (item.data.course_ref ?? null) : null
 }
 
 export function issueText(issue: Issue): string {
   return errorMessage({ error: { code: issue.code, params: issue.params ?? {} } })
 }
 
-function hm(value: string | undefined): string {
+function hm(value: string | null | undefined): string {
   return value ? value.slice(0, 5) : ''
 }
 
 /** One line naming the item in the review list. */
 export function itemTitle(item: ImportItem): string {
-  const data = item.data as Record<string, unknown>
   switch (item.type) {
     case 'course': {
-      const c = data as CourseData
+      const c = item.data
       return c.code ? `${c.code} · ${c.title}` : c.title
     }
     case 'course_patch':
-      return m.imports_patch_title({ count: Object.keys((data.changes as object) ?? {}).length })
+      return m.imports_patch_title({ count: Object.keys(item.data.changes).length })
     case 'task_patch':
     case 'event_patch':
     case 'assessment_patch':
-      return (data as PatchData).label ?? ''
     case 'class_change':
-      return (data as ClassChangeData).label
+      return item.data.label
     case 'meeting': {
-      const mt = data as MeetingData
+      const mt = item.data
       // The day, time and teacher are its chips.
       return meetingNames(mt)
         .map((field) => mt[field])
@@ -74,13 +53,15 @@ export function itemTitle(item: ImportItem): string {
         .join(' · ')
     }
     case 'category':
-      return (data as CategoryData).name
-    default:
-      return String((data as AssessmentData | EventData | TaskData).title ?? '')
+      return item.data.name
+    case 'assessment':
+    case 'event':
+    case 'task':
+      return item.data.title
   }
 }
 
-function hours(start: string | undefined, end: string | undefined): string {
+function hours(start: string | null | undefined, end: string | null | undefined): string {
   return [hm(start), hm(end)].filter(Boolean).join('–')
 }
 
@@ -109,7 +90,6 @@ export function chipPlaceholder(kind: ChipKind): string {
  * from the title (`titleFields`). Changes (`*_patch`, a class change) show old → new instead.
  */
 export function itemChips(item: ImportItem): ValueChip[] {
-  const data = item.data as Record<string, unknown>
   const chips: ValueChip[] = []
   // `always`: shown empty when unset; otherwise only a value that is there.
   const add = (
@@ -120,10 +100,10 @@ export function itemChips(item: ImportItem): ValueChip[] {
   ) => {
     if (text || always) chips.push({ kind, text: text || null, fields })
   }
-  const percent = (value: number | undefined) => (value == null ? null : `${value}%`)
+  const percent = (value: number | null | undefined) => (value == null ? null : `${value}%`)
   switch (item.type) {
     case 'course': {
-      const c = data as CourseData
+      const c = item.data
       add('credits', c.credits != null && m.imports_chip_credits({ credits: c.credits }), [
         'credits',
       ])
@@ -131,7 +111,7 @@ export function itemChips(item: ImportItem): ValueChip[] {
       break
     }
     case 'meeting': {
-      const mt = data as MeetingData
+      const mt = item.data
       add('date', weekdayName(mt.weekday), ['weekday', 'recurrence', 'first_date', 'last_date'])
       add('time', hours(mt.start_time, mt.end_time), ['start_time', 'end_time'], true)
       add('place', mt.location, ['location'])
@@ -142,11 +122,11 @@ export function itemChips(item: ImportItem): ValueChip[] {
       break
     }
     case 'category':
-      add('weight', percent((data as CategoryData).weight_total), ['weight_total'], true)
+      add('weight', percent(item.data.weight_total), ['weight_total'], true)
       break
     case 'assessment':
     case 'task': {
-      const a = data as AssessmentData
+      const a = item.data
       const time = hm(a.due_time)
       // Without a time, the date's popover sets one too.
       add(
@@ -156,12 +136,12 @@ export function itemChips(item: ImportItem): ValueChip[] {
         true,
       )
       add('time', time, ['due_time'])
-      if (item.type === 'assessment') add('weight', percent(a.weight), ['weight'], true)
-      else add('place', (data as TaskData).location, ['location'])
+      if (item.type === 'assessment') add('weight', percent(item.data.weight), ['weight'], true)
+      else add('place', item.data.location, ['location'])
       break
     }
     case 'event': {
-      const e = data as EventData
+      const e = item.data
       const time = e.all_day ? null : hours(e.start_time, e.end_time)
       add(
         'date',
@@ -213,11 +193,12 @@ export function changeValue(field: string, value: unknown): string {
  */
 export function itemChanges(item: ImportItem): Change[] {
   if (item.type === 'class_change') {
-    const d = item.data as ClassChangeData
+    const d = item.data
+    const before = d.before ?? {}
     const day = formatDate(d.original_date)
     const cancelled = `${day} · ${m.imports_change_cancelled()}`
     // The day as it was read: held as usual, or a change already on it.
-    const old = d.before.day
+    const old = before.day
     const span = (start?: string | null, end?: string | null) =>
       [hm(start ?? undefined), hm(end ?? undefined)].filter(Boolean).join('–')
     const at = (date: string | null | undefined, start?: string | null, end?: string | null) =>
@@ -227,8 +208,8 @@ export function itemChanges(item: ImportItem): Change[] {
         ? cancelled
         : old?.kind === 'moved'
           ? at(old.new_date, old.new_start_time, old.new_end_time)
-          : at(null, d.before.start_time, d.before.end_time)
-    const wasPlace = (old?.kind === 'moved' ? old.new_location : null) ?? d.before.location ?? ''
+          : at(null, before.start_time, before.end_time)
+    const wasPlace = (old?.kind === 'moved' ? old.new_location : null) ?? before.location ?? ''
     if (d.cancelled) return [{ from: old ? was : '', to: cancelled }]
     const now = at(d.new_date, d.start_time, d.end_time)
     const out: Change[] = []
@@ -238,11 +219,11 @@ export function itemChanges(item: ImportItem): Change[] {
     }
     return out
   }
-  const { changes } = item.data as PatchData
-  return Object.entries(changes ?? {})
+  if (!('changes' in item.data)) return []
+  return Object.entries(item.data.changes)
     .filter(([, change]) => change.apply !== false)
     .map(([field, change]) => ({
-      field: PATCH_LABELS[field]?.() ?? field,
+      field: patchLabel(field),
       from: changeValue(field, change.old),
       to: changeValue(field, change.new),
     }))
@@ -256,10 +237,20 @@ export const SETTLED = new Set(['import.binds_assessment'])
 
 /** What the review shows of an item: its editor's fields, or the fields a change sets. */
 function shownFields(item: ImportItem): readonly string[] {
-  if (item.type.endsWith('_patch')) {
-    return Object.keys((item.data as { changes?: Record<string, unknown> }).changes ?? {})
-  }
-  return (FIELDS[item.type as keyof typeof FIELDS] ?? []).map((spec) => spec.key)
+  return editorFields(item).map((spec) => spec.key)
+}
+
+/**
+ * The fields the editor shows of an item, in order: its type's, or for a change the fields it
+ * changes.
+ */
+function editorFields(item: ImportItem): readonly FieldSpec[] {
+  if (!('changes' in item.data)) return typeFields(item.type)
+  return Object.keys(item.data.changes).map((key) => ({
+    key,
+    label: () => patchLabel(key),
+    kind: 'text',
+  }))
 }
 
 /**
@@ -323,7 +314,7 @@ export const STATUS_LABELS: Record<ImportSession['status'], () => string> = {
  * no section, so a lecture, a tutorial and office hours read apart.
  */
 export function meetingNames(
-  data: Pick<MeetingData, 'type_code' | 'section_code'>,
+  data: Pick<ItemData<'meeting'>, 'type_code' | 'section_code'>,
 ): ('type_code' | 'section_code')[] {
   const type = (data.type_code ?? '').trim()
   const section = (data.section_code ?? '').trim()

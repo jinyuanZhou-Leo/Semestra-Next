@@ -74,8 +74,6 @@ def build_items(
         item = extraction.read_dated(d, ctx, source, extraction.dated_course(d, ctx), refs)
         if item is None:
             continue
-        if place := (d.location.value or "").strip():
-            item.fields.put("location", d.location, place[:200])
         extraction.add_dated_task(builder, ctx, item)
     return len(builder.items) - before
 

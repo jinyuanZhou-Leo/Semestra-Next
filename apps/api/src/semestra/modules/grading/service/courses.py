@@ -13,7 +13,6 @@ from semestra.modules.grading import models
 from semestra.modules.grading.schemas import (
     CourseResult,
 )
-from semestra.modules.grading.service.common import insert_ignore
 from semestra.modules.grading.service.scales import get_scale_row
 
 
@@ -37,45 +36,42 @@ def _result_out(row: models.GradingCourseResult) -> CourseResult:
     )
 
 
-def ensure_course_setup(
-    ctx: SyncCtx, course_id: str, program_id: str
-) -> models.GradingCourseResult:
-    """The course's result row, created together with its default categories on first use."""
-    row = ctx.db.get(models.GradingCourseResult, course_id)
-    if row is not None:
-        if row.user_id != ctx.user_id:
-            raise not_found()
-        return row
+def create_course_setup(ctx: SyncCtx, course_id: str, program_id: str) -> None:
+    """A new course's result row and its categories from the Program's defaults; written in the
+    course's creating transaction (`academics.course.created`)."""
     scale = get_scale_row(ctx, program_id)
-    created = insert_ignore(
-        ctx,
-        models.GradingCourseResult,
-        {
-            "course_id": course_id,
-            "user_id": ctx.user_id,
-            "basis": "percentage",
-            "forecast_model": scale.default_forecast_model,
-            "created_at": ctx.now,
-            "updated_at": ctx.now,
-        },
+    ctx.db.add(
+        models.GradingCourseResult(
+            course_id=course_id,
+            user_id=ctx.user_id,
+            basis="percentage",
+            forecast_model=scale.default_forecast_model,
+            created_at=ctx.now,
+            updated_at=ctx.now,
+        )
     )
-    if created:
-        for position, template in enumerate(scale.default_categories):
-            ctx.db.add(
-                models.GradingCategory(
-                    id=new_id(),
-                    user_id=ctx.user_id,
-                    course_id=course_id,
-                    key=template["key"],
-                    name=template["name"],
-                    color=template["color"],
-                    position=position,
-                    archived=False,
-                )
-            )
-        ctx.db.flush()
+    ctx.db.add_all(
+        models.GradingCategory(
+            id=new_id(),
+            user_id=ctx.user_id,
+            course_id=course_id,
+            key=template["key"],
+            name=template["name"],
+            color=template["color"],
+            position=position,
+            archived=False,
+        )
+        for position, template in enumerate(scale.default_categories)
+    )
+    ctx.db.flush()
+
+
+def course_result(ctx: SyncCtx, course_id: str) -> models.GradingCourseResult:
+    """The course's result row: every course has one from its creation (migration 0115 gave one
+    to those that missed it), so reading never writes. The caller has checked the course."""
     row = ctx.db.get(models.GradingCourseResult, course_id)
-    assert row is not None
+    if row is None or row.user_id != ctx.user_id:
+        raise not_found()
     return row
 
 

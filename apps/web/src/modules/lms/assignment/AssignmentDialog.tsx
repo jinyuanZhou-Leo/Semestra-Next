@@ -283,6 +283,7 @@ function Details({ target, onClose }: { target: AssignmentTarget; onClose: () =>
                 onOpenGrades={d.openGrades}
                 onOpenTasks={d.openTasks}
                 onImport={d.startImport}
+                onAddToGradebook={d.addToGradebook}
               />
             </div>
           )}
