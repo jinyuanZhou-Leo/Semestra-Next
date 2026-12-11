@@ -81,7 +81,7 @@ function jobTitle(job: JobOut, kinds: readonly JobKindContribution[]): string {
 }
 
 /** At most this many lines show; past it the last one sums up the rest (M10 §5.6). */
-export const MAX_LINES = 3
+const MAX_LINES = 3
 
 const RANKS: Record<StatusRank, number> = { error: 0, attention: 1, running: 2, timer: 3, idle: 4 }
 
@@ -89,7 +89,7 @@ const rankOf = (item: StatusItem) =>
   RANKS[item.rank ?? (item.tone === 'error' ? 'error' : 'running')]
 
 /** What the bar knows of a line to place it, and to name it on the overflow line. */
-export type LineEntry = {
+type LineEntry = {
   rank: number
   order: number
   label: string
@@ -107,7 +107,7 @@ export type LineEntry = {
  * place goes to a line that sums up the rest (`hidden`). `pinned` (a line whose panel was asked
  * for) always shows.
  */
-export function placeLines(
+function placeLines(
   entries: ReadonlyMap<string, LineEntry>,
   pinned: string | null = null,
   max = MAX_LINES,

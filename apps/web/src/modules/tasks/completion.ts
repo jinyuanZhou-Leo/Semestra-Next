@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 /** How long a checked-off task stays where it is before it moves to "Completed" (M05 §5.1). */
-export const COMPLETE_DELAY_MS = 5000
+const COMPLETE_DELAY_MS = 5000
 /** The check-off animation; a row shown again after it (a remount) does not play it again. */
 const ANIMATE_MS = 500
 /** The last part of the wait, while the row fades out. */

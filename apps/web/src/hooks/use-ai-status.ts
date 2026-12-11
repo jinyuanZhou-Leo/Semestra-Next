@@ -30,7 +30,7 @@ export type AiStatusGetResult = {
   block: AiBlock | null
 }
 
-export function aiBlock(status: PurposeStatus | undefined): AiBlock | null {
+function aiBlock(status: PurposeStatus | undefined): AiBlock | null {
   if (!status) return null
   if (!status.available) return status.reason === 'unsupported' ? 'unsupported' : 'no_provider'
   if (status.usage_limited) return 'usage_limit'

@@ -12,10 +12,10 @@ import { IconAction } from '@/components/IconAction'
 const SEPARATOR = 'mx-1 data-vertical:h-5 data-vertical:self-center'
 
 /** Zoom steps of the PDF viewer's buttons, as a share of the width that fits the window. */
-export const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const
+const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const
 /** The range the zoom can be set to: typed, or by Ctrl/⌘ + the mouse wheel. */
-export const MIN_ZOOM = 0.25
-export const MAX_ZOOM = 5
+const MIN_ZOOM = 0.25
+const MAX_ZOOM = 5
 
 export function clampZoom(zoom: number) {
   return Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM)

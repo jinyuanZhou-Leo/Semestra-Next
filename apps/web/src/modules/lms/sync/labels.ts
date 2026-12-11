@@ -51,7 +51,7 @@ export function waitingCount(status: {
   return pendingCount(status.pending) + status.announcements.length
 }
 
-export function pendingCount(items: readonly SyncItem[]): number {
+function pendingCount(items: readonly SyncItem[]): number {
   return items.reduce(
     (n, item) => n + (item.kind === 'conflict' ? (item.conflicts ?? []).length : 1),
     0,

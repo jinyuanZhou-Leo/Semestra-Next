@@ -9,7 +9,7 @@ import { Button } from '@/ui/button'
 import { EARLIER_VERSIONS, aboutReleasesOptions } from './release-notes'
 import { ReleaseNotes } from './ReleaseNotes'
 
-export const REPOSITORY_URL = 'https://github.com/jinyuanZhou-Leo/Semestra-Next'
+const REPOSITORY_URL = 'https://github.com/jinyuanZhou-Leo/Semestra-Next'
 
 export default function AboutSettings() {
   const { data: releases = [] } = useQuery(aboutReleasesOptions())

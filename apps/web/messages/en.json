@@ -2854,8 +2854,6 @@
   "canvas_tab_file_saved": "Saved {name} in Semestra",
   "canvas_tab_file_save_unavailable": "Saving in Semestra isn't available yet",
   "canvas_tab_file_no_preview": "No preview for this file type",
-  "canvas_tab_attempts_allowed": "{count} allowed",
-  "canvas_tab_attempts_unlimited": "Unlimited",
   "canvas_tab_due_at": "Due {time}",
   "canvas_tab_points": "{points} pts",
   "lms_assignment_details": "Assignment details",

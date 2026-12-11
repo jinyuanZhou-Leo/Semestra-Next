@@ -14,7 +14,7 @@ import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-quer
 export type Assignment = AssignmentDetail['assignment']
 
 /** How the details name a quiz by its own id (what a link to a quiz knows). */
-export const PRACTICE = 'quiz:'
+const PRACTICE = 'quiz:'
 
 /** The details' id of a quiz, by the quiz's own id. */
 export const quizRef = (quizId: string) => `${PRACTICE}${quizId}`
@@ -23,7 +23,7 @@ export const quizRef = (quizId: string) => `${PRACTICE}${quizId}`
  * One assignment. `held` (`assessment:<id>` or `task:<id>`) reads what was kept for that
  * assessment or to-do; `refresh` asks the platform now, past the mirror (M09 §3.1).
  */
-export const assignmentOptions = (
+const assignmentOptions = (
   courseId: string,
   assignmentId: string,
   held?: string,
@@ -136,16 +136,6 @@ export function assignmentOf(
   return found
     ? { courseId: found.course_id, assignmentId: found.assignment_id, held: heldFor(found) }
     : null
-}
-
-export function useAssignmentOf(programId: string, of: Of) {
-  return (
-    useQuery({
-      ...assignmentTargetsOptions(programId),
-      enabled: programId !== '',
-      select: (targets) => assignmentOf(targets, of),
-    }).data ?? null
-  )
 }
 
 /** The target itself, with whether the teacher left feedback on the assessment. */

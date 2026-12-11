@@ -79,7 +79,7 @@ export function useCalendarInfo(termId: string) {
   })
 }
 
-export function todayOptions(programId: string) {
+function todayOptions(programId: string) {
   return calendarTodayGetOptions({ path: { program_id: programId } })
 }
 
@@ -110,7 +110,7 @@ export function useOccurrences(programId: string, params: OccurrenceParams, enab
   })
 }
 
-export const WEEK_SOURCES = ['schedule.meetings', 'schedule.events']
+const WEEK_SOURCES = ['schedule.meetings', 'schedule.events']
 /** Days shown from yesterday on: L fits 5 columns (yesterday to 3 days ahead), XL 7 (5 without weekends). */
 export const WEEK_DAYS = { l: 5, xl: 7 } as const
 
@@ -222,7 +222,7 @@ export type CalendarSettings = {
   cancelled_display: 'strike' | 'hide'
 }
 
-export const DEFAULT_CALENDAR_SETTINGS: CalendarSettings = {
+const DEFAULT_CALENDAR_SETTINGS: CalendarSettings = {
   default_view: 'week',
   day_start: '08:00',
   day_end: '22:00',

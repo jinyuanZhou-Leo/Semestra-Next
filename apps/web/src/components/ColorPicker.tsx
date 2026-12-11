@@ -24,7 +24,7 @@ function checkOn(color: string): string {
 const START = '#3b82f6'
 
 /** A palette slot (`subject-1` … `subject-12`) or a custom `#rrggbb`; null follows `inherit`. */
-export type ColorValue = string
+type ColorValue = string
 
 type Props = {
   label: string

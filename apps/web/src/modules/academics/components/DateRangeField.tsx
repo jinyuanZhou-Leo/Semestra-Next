@@ -13,7 +13,7 @@ import { Calendar } from '@/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 
 /** Calendar weeks a range touches, counted like the API's week numbers (M02 §3). */
-export function rangeWeeks(start: string, end: string): number | null {
+function rangeWeeks(start: string, end: string): number | null {
   const from = parseDay(start)
   const to = parseDay(end)
   if (!from || !to || to < from) return null

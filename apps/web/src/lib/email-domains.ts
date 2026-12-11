@@ -11,7 +11,7 @@ const DEFAULT_DOMAINS = [
   'mail.utoronto.ca',
 ]
 
-export const EMAIL_DOMAINS: readonly string[] = import.meta.env.VITE_EMAIL_DOMAINS
+const EMAIL_DOMAINS: readonly string[] = import.meta.env.VITE_EMAIL_DOMAINS
   ? String(import.meta.env.VITE_EMAIL_DOMAINS)
       .split(',')
       .map((d) => d.trim())

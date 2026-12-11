@@ -13,10 +13,7 @@ import type { Target } from './folders'
 const PAGE_SIZE = 500
 
 /** Every file and folder of a course, following the list's pages. */
-export async function fetchCourseFiles(
-  courseId: string,
-  signal?: AbortSignal,
-): Promise<FilesItemList> {
+async function fetchCourseFiles(courseId: string, signal?: AbortSignal): Promise<FilesItemList> {
   const items: FilesItemList['items'] = []
   let folders: FilesItemList['folders'] = []
   let cursor: string | null = null

@@ -30,7 +30,7 @@ import { useCommandContext } from './context'
 import { type Matchable, pushRecent, rank } from './rank'
 import { useDebounced } from '@/hooks/use-debounced'
 
-export const RECENT_KEY = 'commands.recent'
+const RECENT_KEY = 'commands.recent'
 const SEARCH_MIN_LENGTH = 2
 const SEARCH_DEBOUNCE_MS = 150
 /** Navigation entries shown before anything is typed. */

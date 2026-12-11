@@ -99,7 +99,7 @@ export type TasksQuery = { sort: SortKey; completed: 'hide' | 'only'; limit?: nu
  * `completed: 'only'` the finished ones the selection would show. The first `limit` of them;
  * `total` counts them all.
  */
-export function tasksOptions(
+function tasksOptions(
   scope: TaskScope,
   selection: Selection,
   { sort, completed, limit = 500 }: TasksQuery,
@@ -149,7 +149,7 @@ function sameButLimit(a: readonly unknown[], b: readonly unknown[]): boolean {
 }
 
 /** The unfinished tasks due today or overdue, for the Today card (of a term: that term's). */
-export function todayTasksOptions(programId: string, termId?: string) {
+function todayTasksOptions(programId: string, termId?: string) {
   return {
     ...tasksItemQueryOptions({
       path: { program_id: programId },
@@ -224,7 +224,7 @@ export type TaskSettings = {
   smart_parsing: boolean
 }
 
-export const DEFAULT_TASK_SETTINGS: TaskSettings = {
+const DEFAULT_TASK_SETTINGS: TaskSettings = {
   default_priority: 'none',
   show_completed_in_lists: false,
   smart_parsing: true,

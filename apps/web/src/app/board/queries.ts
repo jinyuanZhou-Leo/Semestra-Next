@@ -34,7 +34,7 @@ export function useBoard(ref: BoardRef) {
 const BOARD_QUERIES = [{ _id: 'layoutsBoardGet' }]
 
 /** Applies `patch` to the card `instanceId` in every cached board. */
-export function patchCachedCard(
+function patchCachedCard(
   queryClient: QueryClient,
   instanceId: string,
   patch: (card: BoardCard) => BoardCard,

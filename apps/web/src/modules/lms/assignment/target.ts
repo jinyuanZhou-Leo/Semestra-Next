@@ -22,7 +22,7 @@ const HELD_PARAM = 'held'
 type Place = { pathname: string; searchStr: string }
 
 /** `<course>:<assignment>` → the target; anything else means the details are closed. */
-export function parseAssignmentParam(
+function parseAssignmentParam(
   value: string | null,
   view?: string | null,
   held?: string | null,
@@ -38,7 +38,7 @@ export function parseAssignmentParam(
 }
 
 /** The page at `place` with the details of `target` open, or closed when there is none. */
-export function assignmentHref(
+function assignmentHref(
   place: Place,
   target?: Pick<AssignmentTarget, 'courseId' | 'assignmentId' | 'held'> & {
     view?: AssignmentView

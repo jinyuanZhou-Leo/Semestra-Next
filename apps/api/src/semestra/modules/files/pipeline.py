@@ -832,7 +832,6 @@ def _switch(ctx: SyncCtx, work: _Work, space: str | None, mime: str) -> tuple[bo
     if state is None:
         state = FilesIndexState(item_id=item.id, user_id=item.user_id)
         ctx.db.add(state)
-    state.fts_document_id = document.id
     state.vector_document_id = document.id if space else None
     state.vector_fingerprint = space
     state.vector_failures = 0  # a new document gets its own retries

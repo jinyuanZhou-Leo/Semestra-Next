@@ -69,7 +69,7 @@ export function leadLabel(lead: Lead): string {
 }
 
 /** "CSC343, MAT137", with the to-dos of no course when they count; null for every course. */
-export function coursesText(
+function coursesText(
   event: Pick<EventTrigger, 'course_ids' | 'inbox'>,
   names: ReadonlyMap<string, string>,
 ): string | null {

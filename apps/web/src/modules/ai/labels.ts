@@ -152,7 +152,7 @@ export const CAPABILITY_TITLES: Record<Capability, Message> = {
 }
 
 /** The capability a provider needs to serve a purpose (mirrors the backend's PURPOSE_NEEDS). */
-export const PURPOSE_NEEDS: Record<AiPurpose, Capability> = {
+const PURPOSE_NEEDS: Record<AiPurpose, Capability> = {
   chat: 'chat',
   extraction: 'chat',
   vision: 'vision',
