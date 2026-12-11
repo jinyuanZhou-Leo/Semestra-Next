@@ -10,6 +10,7 @@ capabilities and job handler for the test session only.
 
 from fastapi import FastAPI
 
+from semestra.core.events import events
 from semestra.modules._template import capabilities, jobs  # noqa: F401  (registers on import)
 from semestra.modules._template.schemas import TemplateSettings
 from semestra.modules.settings import register_settings
@@ -22,6 +23,8 @@ register_settings(
     levels=("account", "program"),
     plugin_id="template",
 )
+
+events.declare("template.countdown.finished")
 
 
 def register(app: FastAPI) -> None:

@@ -1,4 +1,5 @@
 import type { JobOut, Occurrence } from '@semestra/api-client'
+import type * as sdk from '@semestra/api-client'
 import type { QueryClient, UseQueryOptions } from '@tanstack/react-query'
 import { lazyRouteComponent } from '@tanstack/react-router'
 import type { LucideIcon } from 'lucide-react'
@@ -452,8 +453,8 @@ export type CalendarSourceContribution = {
   More?: ComponentType<{ programId: string; occurrence: Occurrence; close: () => void }>
   /**
    * Items can be checked off: a checkbox on the item and in its details (status `done` when
-   * finished). Resolves once saved; the source refreshes its own queries, since the change's
-   * event is an echo of this tab (M00 §4.7).
+   * finished). Resolves once saved; the source refreshes its own queries, and the change's own
+   * event then fetches nothing more (M00 §4.7).
    */
   complete?: (
     occurrence: Occurrence,
@@ -577,8 +578,13 @@ export type JobKindContribution = {
   to?: (job: JobOut) => string | undefined
 }
 
+/** The generated client's operations (`coreJobList`, …): what a query key's `_id` names. */
+export type OperationId = {
+  [K in keyof typeof sdk]: (typeof sdk)[K] extends (...args: never[]) => unknown ? K : never
+}[keyof typeof sdk]
+
 /** `operationId` of a generated query (e.g. `coreJobList`): all its cached queries are refetched. */
-export type QueryKeyPrefix = string
+export type QueryKeyPrefix = OperationId
 
 /**
  * Part of a generated query key: the cached queries whose key contains it are refetched, e.g.
@@ -710,21 +716,12 @@ export type ModuleManifest = {
   realtimeInvalidations?: Readonly<Record<string, readonly InvalidationTarget[]>>
   /** SSE event type → how its values are written into the cache, with no request. */
   realtimeUpdates?: Readonly<Record<string, RealtimeUpdate>>
-  /**
-   * Event types whose `realtimeInvalidations` this tab skips when its own request to this
-   * module's capabilities caused them (whatever the event's name, e.g. `calendar.changed` from a
-   * schedule write): list one only if every such mutation already updates or invalidates its
-   * queries (`app/realtime.ts`). "This module" is its `id` compared with the first part of the
-   * capability's name, so a module that lists any must have the id of its backend module (a
-   * plugin `habit-streak` calling `habit.*` could not); `registry.test.ts` checks it.
-   */
-  realtimeSkipOwn?: readonly string[]
 }
 
 /** The part of a module that reacts to SSE events; the host has its own (`app/host/realtime.ts`). */
 export type RealtimeContribution = Pick<
   ModuleManifest,
-  'id' | 'realtimeInvalidations' | 'realtimeUpdates' | 'realtimeSkipOwn'
+  'id' | 'realtimeInvalidations' | 'realtimeUpdates'
 >
 
 export function defineModule<const M extends ModuleManifest>(manifest: M): M {

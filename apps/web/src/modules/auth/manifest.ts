@@ -15,6 +15,13 @@ export default defineModule({
   name: m.auth_name,
   description: m.auth_description,
   icon: UserRound,
+  // A device signed in to this account: the open sign-in devices list shows it.
+  realtimeInvalidations: {
+    'auth.session.created': ['accountSessionList'],
+    // The profile or a sign-in method changed (in another tab, too): the name and avatar shown
+    // everywhere, and the passkeys list.
+    'auth.account.updated': ['accountProfileGet', 'accountPasskeyList'],
+  },
   settingsSections: [
     {
       id: 'profile',
