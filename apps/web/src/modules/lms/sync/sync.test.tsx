@@ -18,7 +18,7 @@ import { AssessmentDialog } from '@/modules/grading/components/AssessmentDialog'
 import { assessment } from '@/modules/grading/test-data'
 import { SyncOnOpen } from './SyncOnOpen'
 import { useSyncLine } from './line'
-import type { StatusItem } from '@/app/extensions'
+import { useQueryClient } from '@tanstack/react-query'
 import SyncSection from '../mobile/SyncSection'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -154,17 +154,22 @@ test('the status line reads the summary only; the lists are read for the panel',
     }),
     ...handlers(current),
   )
-  let shown: StatusItem | null = null
+  // The line as the shell draws it: its badge, and hovering it prefetches what the panel reads.
   function Line() {
-    shown = useSyncLine()
-    return <p>{shown?.badge}</p>
+    const line = useSyncLine()
+    const queryClient = useQueryClient()
+    return (
+      <button type="button" onPointerEnter={() => void line?.prefetch?.(queryClient)}>
+        {line?.badge}
+      </button>
+    )
   }
-  const { queryClient } = renderWithRouter(<Line />, undefined, IN_PROGRAM)
+  renderWithRouter(<Line />, undefined, IN_PROGRAM)
   // A new assignment and two fields asked about.
-  expect(await screen.findByText('3')).toBeInTheDocument()
+  const line = await screen.findByRole('button', { name: '3' })
   expect(lists).toBe(0)
-  await (shown as StatusItem | null)?.prefetch?.(queryClient)
-  expect(lists).toBe(1)
+  await userEvent.hover(line)
+  await waitFor(() => expect(lists).toBe(1))
 })
 
 test('opening a Program syncs it; new assignments wait in the panel and can be ignored', async () => {

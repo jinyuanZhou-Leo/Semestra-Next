@@ -218,7 +218,8 @@ export default defineModule({
       icon: RefreshCw,
       isAvailable: ({ programId, queryClient }) =>
         Boolean(
-          programId && hasSyncLine(queryClient.getQueryData(syncSummaryOptions(programId).queryKey)),
+          programId &&
+          hasSyncLine(queryClient.getQueryData(syncSummaryOptions(programId).queryKey)),
         ),
       run: async ({ programId }) => {
         if (!programId) return
@@ -478,17 +479,13 @@ export default defineModule({
     // Which courses a term has: the term's links and announcements.
     'academics.course.terms_changed': ['lmsCourseLinkList', 'lmsTermAnnouncementList'],
     // The sync was queued, ran or was answered: its status line, panel and reminders.
-    'lms.sync.updated': [
-      (data) => syncTargets(data.program_id),
-    ],
+    'lms.sync.updated': [(data) => syncTargets(data.program_id)],
     // The changes an announcement mentions were read, reviewed or ignored (M09 §4.3): the panel
     // lists the ones waiting for review.
     ...Object.fromEntries(
       ['ready', 'committed', 'discarded', 'up_to_date'].map((status) => [
         `imports.session.${status}`,
-        [
-          (data: { program_id?: unknown }) => syncTargets(data.program_id),
-        ],
+        [(data: { program_id?: unknown }) => syncTargets(data.program_id)],
       ]),
     ),
     // The sync stored a course's announcements, or one was read: the lists and unread counts.

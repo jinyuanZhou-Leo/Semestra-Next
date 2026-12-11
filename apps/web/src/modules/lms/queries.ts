@@ -153,7 +153,10 @@ export function courseLinkTargets(courseId: string, programId?: unknown): QueryM
  * the sync, the counts) follows the change's event (`lms.course.linked`/`unlinked`), once.
  */
 export function showLinkState(queryClient: QueryClient, programId: string, state: CourseLinkState) {
-  queryClient.setQueryData(lmsCourseLinkGetQueryKey({ path: { course_id: state.course_id } }), state)
+  queryClient.setQueryData(
+    lmsCourseLinkGetQueryKey({ path: { course_id: state.course_id } }),
+    state,
+  )
   queryClient.setQueryData<CourseLinkList>(
     lmsCourseLinkListQueryKey({ path: { program_id: programId } }),
     (list) =>

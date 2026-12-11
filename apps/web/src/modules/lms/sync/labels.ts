@@ -120,5 +120,3 @@ export function reasonLabel(
 export function shortWhen(at: string, now: number): string {
   return isSameDay(at, now) ? formatTime(at) : formatDate(at, { short: true })
 }
-
-

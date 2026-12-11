@@ -25,7 +25,8 @@ export function useSyncLine(): StatusItem | null {
     icon: School,
     Panel: SyncPanel,
     label: provider,
-    prefetch: (queryClient: QueryClient) => queryClient.ensureQueryData(syncStatusOptions(programId)),
+    prefetch: (queryClient: QueryClient) =>
+      queryClient.ensureQueryData(syncStatusOptions(programId)),
   } as const
   if (summary.connection_error) {
     return {
