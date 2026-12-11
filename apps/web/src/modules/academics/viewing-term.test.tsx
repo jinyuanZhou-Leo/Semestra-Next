@@ -84,6 +84,6 @@ test('a page left open past midnight reads the terms again: the term that starte
   ]
   vi.setSystemTime(new Date('2026-09-01T04:00:10Z')) // 00:00:10 on September 1st in Toronto
   act(() => ticks.forEach((tick) => tick()))
-  await waitFor(() => expect(result.current.term?.this_week).toBe(1))
+  await waitFor(() => expect(result.current.term?.this_week?.number).toBe(1))
   expect(result.current.term?.id).toBe('t1')
 })
