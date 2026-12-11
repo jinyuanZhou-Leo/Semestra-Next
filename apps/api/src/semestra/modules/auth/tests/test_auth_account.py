@@ -10,7 +10,15 @@ from pydantic import BaseModel, Field
 from semestra.core.capability import Http, capability, registry
 from semestra.core.context import Ctx, system_ctx
 from semestra.modules.auth.mailer import MemoryMailer
-from semestra.testing import Clock, FakeGoogle, MakeUser, UserHandle, direct_session, last_code
+from semestra.testing import (
+    Clock,
+    FakeGoogle,
+    MakeUser,
+    UserHandle,
+    collect_events,
+    direct_session,
+    last_code,
+)
 
 PASSWORD = "correct horse battery"
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
@@ -872,3 +880,19 @@ async def test_a_deleted_account_is_turned_away_whatever_it_signs_in_with(
         db.commit()
     for headers in ({}, *bearers):
         assert (await client.get("/account/me", headers=headers)).status_code == 401
+
+
+async def test_account_changes_reach_the_other_tabs(
+    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs
+) -> None:
+    user = await make_user()
+    await login_as(client, user)
+    with collect_events(app, user.id) as messages:
+        r = await client.patch("/account/profile", json={"display_name": "New"})
+        assert r.status_code == 200
+        r = await client.post(
+            "/account/password/change",
+            json={"current_password": PASSWORD, "new_password": "another horse battery"},
+        )
+        assert r.status_code == 200, r.text
+    assert [m["type"] for m in messages].count("auth.account.updated") == 2

@@ -416,3 +416,51 @@ async def test_new_assignments_and_to_dos_added_to_the_gradebook_are_reviewed_to
     assert {"a2", "a9"} <= graded.keys()
     tasks = (await api.call("GET", f"/programs/{program_id}/tasks"))["items"]
     assert (reading["id"], graded["a9"]["id"]) in [(t["id"], t["assessment_id"]) for t in tasks]
+
+
+async def test_every_place_says_the_same_about_what_an_assignment_can_still_become(
+    api: Api, fake: FakeProvider
+):
+    """One rule (`rules.import_action`) for the list, the details and the capabilities: a to-do
+    worth no points can still go into the gradebook (it was offered in one place and refused in
+    another), one in the gradebook has nothing left, a practice quiz is never imported."""
+    fake.course_assignments["101"].append(
+        Assignment(external_id="a9", name="Reading", due_at=datetime(2026, 2, 9, 17, tzinfo=UTC))
+    )
+    _, course = await _course(api, "a1", "a9")  # a9 is worth no points: a to-do
+
+    async def everywhere() -> dict[str, tuple[str | None, str | None]]:
+        listed = await api.call("GET", f"/courses/{course}/lms/assignments")
+        return {
+            a["external_id"]: (
+                a["import_action"],
+                (await _open(api, course, a["external_id"]))["import_action"],
+            )
+            for a in listed["items"]
+        }
+
+    assert await everywhere() == {
+        "a1": (None, None),
+        "a2": ("import", "import"),
+        "a3": ("import", "import"),
+        "a9": ("add_to_gradebook", "add_to_gradebook"),
+    }
+    assert (await _open(api, course, "quiz:q1"))["import_action"] is None
+    quizzes = await api.call("GET", f"/courses/{course}/lms/quizzes")
+    assert [(q["external_id"], q["import_action"]) for q in quizzes["items"]] == [("q1", None)]
+
+    # The capabilities follow the same rule.
+    made = await api.call("POST", f"/courses/{course}/assessments", json={"title": "By hand"})
+    url = f"/assessments/{made['id']}/lms-assignment"
+    for taken in ("a1", "a9"):
+        refused = await api.call("PUT", url, 409, json={"assignment_id": taken})
+        assert refused["error"]["code"] == "lms.assignment_already_imported"
+    added = await api.call(
+        "POST", f"/courses/{course}/lms/imports:gradebook", json={"external_ids": ["a9", "a2"]}
+    )
+    session = await api.call("GET", f"/imports/{added['session_id']}")
+    assert [i["data"]["title"] for i in session["items"] if i["type"] == "assessment"] == [
+        "Reading"
+    ]
+    await api.commit(added["session_id"])
+    assert (await everywhere())["a9"] == (None, None)

@@ -1,6 +1,6 @@
 import { importsSessionListOptions } from '@semestra/api-client/react-query'
 import { History, Import } from 'lucide-react'
-import { defineModule, preloadable } from '@/app/extensions'
+import { defineModule, preloadable, type QueryKeyPrefix, type QueryMatch } from '@/app/extensions'
 import {
   COURSE_INFO_FILLS,
   type CourseInfoFill,
@@ -33,7 +33,7 @@ const SESSION_EVENTS = [
 ] as const
 
 /** The session that moved, and the lists of sessions. */
-const ofSession = (data: Readonly<Record<string, unknown>>) => [
+const ofSession = (data: Readonly<Record<string, unknown>>): (QueryKeyPrefix | QueryMatch)[] => [
   { _id: 'importsSessionGet', path: { session_id: String(data.session_id) } },
   'importsSessionList',
 ]

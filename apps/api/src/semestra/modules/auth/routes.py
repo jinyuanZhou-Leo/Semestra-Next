@@ -15,7 +15,8 @@ from semestra.core.context import (
     run_after_commit,
 )
 from semestra.core.errors import not_found
-from semestra.modules.auth import avatar, passkeys, service
+from semestra.core.events import events
+from semestra.modules.auth import avatar, capabilities, passkeys, service
 from semestra.modules.auth.identity import clear_session_cookies, set_session_cookies
 from semestra.modules.auth.schemas import (
     AuthConfig,
@@ -235,6 +236,7 @@ AVATAR_ID = r"^[A-Za-z0-9_-]+$"
 async def avatar_upload(file: UploadFile, ctx: Annotated[Ctx, Depends(get_ctx)]) -> UserOut:
     raw = await file.read(avatar.MAX_UPLOAD_BYTES + 1)
     user = await service.upload_avatar(ctx, raw)
+    events.publish(ctx, capabilities.ACCOUNT_UPDATED, {})
     await ctx.commit()
     await run_after_commit(ctx)
     return user

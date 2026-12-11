@@ -8,6 +8,7 @@ cannot express.
 from fastapi import FastAPI
 
 from semestra.core.capability import registry
+from semestra.core.events import events
 from semestra.modules.layouts import (  # noqa: F401  (registers on import)
     capabilities,
     labels,
@@ -29,6 +30,14 @@ __all__ = [
     "register",
     "register_card_settings",
 ]
+
+events.declare(
+    "layouts.board.updated",
+    "layouts.card.deleted",
+    "layouts.card.settings_updated",
+    "layouts.nav.updated",
+    "layouts.template.updated",
+)
 
 
 def register(app: FastAPI) -> None:

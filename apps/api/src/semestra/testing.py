@@ -42,13 +42,16 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from semestra.core.config import Settings
 from semestra.core.context import db_thread
-from semestra.core.events import drain
+from semestra.core.events import drain, events
 from semestra.main import create_app
 from semestra.modules.auth import crypto, service
 from semestra.modules.auth.google import GoogleClaims
 from semestra.modules.auth.identity import CSRF_COOKIE, SESSION_COOKIE
 from semestra.modules.auth.mailer import MemoryMailer
 from semestra.modules.auth.models import AuthUser
+
+# An undeclared event fails the test that publishes it (outside tests it is only logged).
+events.strict = True
 
 API_DIR = Path(__file__).resolve().parents[2]
 TEST_ORIGIN = "https://test"

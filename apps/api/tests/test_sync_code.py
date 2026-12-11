@@ -34,6 +34,10 @@ class _Out(BaseModel):
     name: str
 
 
+events.declare("test.sync_code.done")
+events.declare("test.sync_code.deleting", in_transaction=True)
+
+
 @events.subscribe("test.sync_code.done")
 def _sync_subscriber(ctx: SyncCtx, event: Event) -> None:
     name = ctx.db.scalar(select(AuthUser.display_name).where(AuthUser.id == ctx.user_id))

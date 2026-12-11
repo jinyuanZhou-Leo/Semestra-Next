@@ -10,6 +10,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
+import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 
 /**
  * Under the materials settings (a Program, or one course): turning the sync off leaves what came
@@ -29,11 +30,12 @@ export function HeldMaterials({
   const held = useQuery(options).data
   const [confirming, setConfirming] = useState(false)
   const remove = useMutation({
-    ...lmsMaterialRemoveLeftMutation(),
-    onSuccess: async (left) => {
+    ...withRequestId(lmsMaterialRemoveLeftMutation()),
+    onSuccess: async (left, variables) => {
       setConfirming(false)
       // The files removed refetch the rest (`files.item.deleted`).
       queryClient.setQueryData(options.queryKey, left)
+      markUpToDate(queryClient, requestIdOf(variables), { queryKey: options.queryKey, exact: true })
     },
     onError: toastError,
   })

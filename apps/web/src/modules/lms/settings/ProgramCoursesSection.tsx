@@ -153,7 +153,9 @@ function CourseLinks({
   )
 }
 
-/** Links a course, then refetches what its link changes (its own event skips this tab). */
+/**
+ * Links a course, then refetches what its link changes; its own event then fetches nothing more.
+ */
 function useLinkCourse(programId: string) {
   const queryClient = useQueryClient()
   const link = useMutation({ ...lmsCourseLinkSetMutation(), onError: toastError })
