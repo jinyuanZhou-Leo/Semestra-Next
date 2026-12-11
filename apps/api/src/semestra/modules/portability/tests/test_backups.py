@@ -306,44 +306,6 @@ async def test_a_backup_with_the_dropped_course_order_still_imports(
     assert "term_course_order" not in done["report"]["imported"]["academics"]
 
 
-async def test_a_backup_with_the_dropped_index_state_column_still_imports(
-    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs, run_jobs: RunJobs
-) -> None:
-    """Older data carries `index_state` rows with `fts_document_id`; the column is gone (0118)."""
-    alice = await make_user(email="alice@example.com")
-    await _seed(app, alice)
-    await login_as(client, alice)
-    source = zipfile.ZipFile(io.BytesIO(await _export(client, run_jobs)))
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w") as z:
-        for name in source.namelist():
-            data = source.read(name)
-            if name == "data/files.json":
-                payload = json.loads(data)
-                item = payload["items"][0]
-                payload["index_state"] = [
-                    {
-                        "item_id": item["id"],
-                        "fts_document_id": item["id"],
-                        "vector_document_id": None,
-                        "vector_fingerprint": None,
-                        "vector_failures": 0,
-                    }
-                ]
-                data = json.dumps(payload).encode()
-            z.writestr(name, data)
-
-    bob = await make_user(email="bob@example.com")
-    async with _client(app) as bob_client:
-        await login_as(bob_client, bob)
-        upload_id = (await _upload(bob_client, out.getvalue())).json()["id"]
-        started = await bob_client.post(f"/me/imports/{upload_id}:start", json={"mode": "merge"})
-        assert started.status_code == 200, started.text
-        await run_jobs()
-        done = (await bob_client.get(f"/me/imports/{upload_id}")).json()
-    assert done["status"] == "imported", done
-
-
 async def test_reading_announcements_turned_off_in_an_older_backup_stays_off(
     app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs, run_jobs: RunJobs
 ) -> None:

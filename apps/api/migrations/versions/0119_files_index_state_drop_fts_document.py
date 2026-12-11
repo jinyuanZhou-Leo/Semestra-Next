@@ -4,8 +4,8 @@ The column was written when a document was indexed and never read: the full-text
 keyed by chunk, and which document an item shows is `files_items.active_document_id`. Backups
 never carried it (the table is rebuilt by reprocessing), so nothing else changes.
 
-Revision ID: 0118
-Revises: 0115
+Revision ID: 0119
+Revises: 0117
 Create Date: 2026-12-11 21:00:00
 
 """
@@ -15,8 +15,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0118"
-down_revision: str | Sequence[str] | None = "0115"
+revision: str = "0119"
+down_revision: str | Sequence[str] | None = "0117"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
