@@ -2,7 +2,7 @@
 
 import asyncio
 import time as time_
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -22,6 +22,7 @@ from semestra.modules.imports.schemas import (
 from semestra.modules.imports.states import READING
 
 WAIT_POLL_SECONDS = 0.5
+MAX_SOURCE_REFS = 50
 
 
 def get_session_row(ctx: SyncCtx, session_id: str) -> ImportsSession:
@@ -29,6 +30,17 @@ def get_session_row(ctx: SyncCtx, session_id: str) -> ImportsSession:
     if row is None or row.user_id != ctx.user_id:
         raise not_found("session", session_id)
     return row
+
+
+def set_module_meta(row: ImportsSession, meta: dict[str, Any]) -> None:
+    """The session's `source_meta` replaced: what a source module keeps about its own session
+    (it reads it back through `row.source_meta`)."""
+    row.source_meta = meta
+
+
+def add_source_refs(row: ImportsSession, refs: Sequence[dict[str, Any]]) -> None:
+    """Source files added to what the session already lists, up to the most it shows."""
+    row.source_refs = [*row.source_refs, *refs][:MAX_SOURCE_REFS]
 
 
 async def wait_while_extracting(ctx: Ctx, row: ImportsSession, seconds: int) -> None:

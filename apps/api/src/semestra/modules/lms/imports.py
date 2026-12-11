@@ -92,8 +92,8 @@ def _fill(
     if "groups" in lms:  # Canvas group id -> its category item, for the next resume
         lms["groups"] = {g: ids.get(ref, ref) for g, ref in lms["groups"].items()}
     meta["lms"] = lms
-    row.source_meta = meta
-    row.source_refs = [*row.source_refs, *refs][:50]
+    imports.set_module_meta(row, meta)
+    imports.add_source_refs(row, refs)
     ctx.db.flush()
     return ImportStarted(session_id=row.id, program_id=row.program_id, count=len(items))
 
@@ -389,7 +389,7 @@ async def _import(
             {"lms_course_id": link.external_course_id, "filename": a["name"], "status": "done"}
         )
     lms = dict(row.source_meta.get("lms") or {})
-    row.source_meta = {**row.source_meta, "lms": {**lms, "groups": groups}}
+    imports.set_module_meta(row, {**row.source_meta, "lms": {**lms, "groups": groups}})
     return await ctx.run(_fill, row, new, refs[:50], by_key)
 
 
