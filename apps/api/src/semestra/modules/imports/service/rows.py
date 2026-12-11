@@ -32,10 +32,16 @@ def get_session_row(ctx: SyncCtx, session_id: str) -> ImportsSession:
     return row
 
 
-def set_module_meta(row: ImportsSession, meta: dict[str, Any]) -> None:
-    """The session's `source_meta` replaced: what a source module keeps about its own session
-    (it reads it back through `row.source_meta`)."""
-    row.source_meta = meta
+def module_meta(row: ImportsSession, module: str) -> dict[str, Any]:
+    """What a source module keeps about its own session: the part of `source_meta` under its
+    name (a copy; empty when it kept nothing)."""
+    return dict(row.source_meta.get(module) or {})
+
+
+def set_module_meta(row: ImportsSession, module: str, meta: dict[str, Any]) -> None:
+    """Replaces the module's part of `source_meta` and nothing else: the session's own keys
+    (`only`, `keep_files`, …) and other modules' parts stay."""
+    row.source_meta = {**row.source_meta, module: meta}
 
 
 def add_source_refs(row: ImportsSession, refs: Sequence[dict[str, Any]]) -> None:
