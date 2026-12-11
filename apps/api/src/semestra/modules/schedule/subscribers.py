@@ -6,9 +6,10 @@ from semestra.modules.schedule import cleanup, event_types
 from semestra.modules.schedule.calendar import CALENDAR_CHANGED
 
 
-@events.subscribe("academics.program.created")
+@events.subscribe("academics.program.created", in_transaction=True)
 def on_program_created(ctx: SyncCtx, event: Event) -> None:
-    event_types.ensure_event_types(ctx, event.data["program_id"])
+    """In the creating transaction: a Program can be given classes from the moment it exists."""
+    event_types.create_builtin_types(ctx, event.data["program_id"])
 
 
 @events.subscribe("academics.course.deleting", in_transaction=True)

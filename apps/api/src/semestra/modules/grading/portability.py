@@ -5,13 +5,17 @@ version 1 (up to 2.0 beta) called it `hide_gpa`, and `_v1_to_v2` renames it. Bac
 migration 0095 keep an assessment's deadline as a moment (`due_at`, `due_has_time`); `_0095`
 reads it as a date and time in its Program's zone, as the migration does. Backups made before
 migration 0097 could switch a course's gradebook off and keep a hand-entered `manual_percentage`;
-`_0097` makes it the course's final grade, as the migration does.
+`_0097` makes it the course's final grade, as the migration does. Backups made before migration
+0115 could miss a Program's scale or a course's result row and categories (written after commit
+then, they could be lost); `_0115` adds them as the migration does.
 """
 
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from semestra.core.db import new_id
+from semestra.modules.grading import presets
 from semestra.modules.grading.models import (
     GradingAssessment,
     GradingCategory,
@@ -129,6 +133,64 @@ def _0097(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
 
 
 register_reshape("0097", "grading", _0097)
+
+
+def _0115(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    """Every Program gets a scale (the default preset) and every course its result row and
+    categories (from its Program's scale), as migration 0115 does."""
+    academics = archive.payload("academics") or {}
+    scales = [s for s in payload.get("scales") or [] if isinstance(s, dict)]
+    have = {s.get("program_id") for s in scales}
+    for p in academics.get("programs") or []:
+        if isinstance(p, dict) and p.get("id") and p["id"] not in have:
+            scales.append(
+                {
+                    "id": new_id(),
+                    "program_id": p["id"],
+                    "bands": presets.preset_bands(presets.DEFAULT_PRESET),
+                    "max_points": presets.preset_max_points(presets.DEFAULT_PRESET),
+                    "year_course_attribution": "end_term",
+                    "default_forecast_model": "auto",
+                    "default_categories": presets.BUILTIN_CATEGORIES,
+                    "hide_grades": False,
+                    "round_before_lookup": True,
+                }
+            )
+    by_program = {s.get("program_id"): s for s in scales}
+    results = [r for r in payload.get("course_results") or [] if isinstance(r, dict)]
+    categories = [c for c in payload.get("categories") or [] if isinstance(c, dict)]
+    with_result = {r.get("course_id") for r in results}
+    for c in academics.get("courses") or []:
+        if not isinstance(c, dict) or not c.get("id") or c["id"] in with_result:
+            continue
+        scale = by_program.get(c.get("program_id"))
+        if scale is None:
+            continue
+        results.append(
+            {
+                "course_id": c["id"],
+                "basis": "percentage",
+                "forecast_model": scale.get("default_forecast_model") or "auto",
+            }
+        )
+        taken = {k.get("key") for k in categories if k.get("course_id") == c["id"]}
+        categories += [
+            {
+                "id": new_id(),
+                "course_id": c["id"],
+                "key": t["key"],
+                "name": t["name"],
+                "color": t["color"],
+                "position": position,
+                "archived": False,
+            }
+            for position, t in enumerate(scale.get("default_categories") or [])
+            if isinstance(t, dict) and t.get("key") not in taken
+        ]
+    return {**payload, "scales": scales, "course_results": results, "categories": categories}
+
+
+register_reshape("0115", "grading", _0115)
 
 
 ADAPTER = table_adapter(
