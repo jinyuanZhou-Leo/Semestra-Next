@@ -130,6 +130,34 @@ async def test_reading_a_file_announces_its_row_as_lists_show_it(fx: Fx):
     assert not [e for e in pushed if e["type"] == "files.item.updated"]
 
 
+async def test_an_upload_is_its_tabs_and_the_users_own_files_are_no_sources(fx: Fx):
+    """An upload's events carry its request id (`origin`, M00 §4.7), so the tab that uploaded
+    puts the answer's rows in its list instead of fetching the list again; and every event about
+    the user's own files says `sourced: false`, so what counts a source's files (M09's materials)
+    is not fetched again for them."""
+    with collect_events(fx.app, fx.user.id) as pushed:
+        r = await fx.client.post(
+            f"/courses/{fx.course_id}/files", files=[("files", ("a.txt", b"a", "text/plain"))]
+        )
+        assert r.status_code == 200, r.text
+        item = r.json()["items"][0]
+        link = await fx.call(
+            "POST", f"/courses/{fx.course_id}/file-links", json={"url": "https://example.com"}
+        )
+        await fx.call("PATCH", f"/files/{item['id']}", json={"display_name": "b.txt"})
+        await fx.call("DELETE", f"/files/{link['id']}")
+    created = [e for e in pushed if e["type"] == "files.item.created"]
+    assert created[0]["origin"] == r.headers["x-request-id"]
+    about = [e for e in pushed if e["type"].startswith("files.item.")]
+    assert sorted(e["type"] for e in about) == [
+        "files.item.created",
+        "files.item.created",
+        "files.item.deleted",
+        "files.item.updated",
+    ]
+    assert [e["data"]["sourced"] for e in about] == [False] * 4
+
+
 async def test_cancelling_a_queued_file_marks_it_failed(fx: Fx):
     item = await fx.upload("notes.docx", make_docx([("Normal", "Recursion basics")]))
     assert item["doc_status"] == "pending"

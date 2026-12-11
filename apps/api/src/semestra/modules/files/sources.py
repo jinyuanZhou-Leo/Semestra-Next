@@ -31,7 +31,6 @@ from sqlalchemy import select
 from semestra.core.context import AnyCtx, Ctx, SyncCtx, is_async, run_as_system
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
-from semestra.core.events import events
 from semestra.core.jobs import CoreJob, enqueue, withdraw
 from semestra.core.storage import (
     StoredObject,
@@ -194,11 +193,11 @@ def added(ctx: SyncCtx, rows: Sequence[FilesItem]) -> None:
     once, with what it added and kept (not what a failed item's savepoint took back)."""
     readable = [row for row in rows if row.kind == "file" and row.doc_status != "unsupported"]
     service.request_reads(ctx, readable, "source")
-    by_course: dict[str, list[str]] = {}
+    by_course: dict[str, list[FilesItem]] = {}
     for row in rows:
-        by_course.setdefault(row.course_id, []).append(row.id)
-    for course_id, item_ids in by_course.items():
-        events.publish(ctx, "files.item.created", {"item_ids": item_ids, "course_id": course_id})
+        by_course.setdefault(row.course_id, []).append(row)
+    for course_id, added_rows in by_course.items():
+        service.items_created(ctx, course_id, added_rows)
 
 
 def update_remote_file(
@@ -232,7 +231,7 @@ def update_remote_file(
     if status != "unsupported":
         service.request_reads(ctx, [row], "source")
     ctx.db.flush()
-    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    service.item_updated(ctx, row)
 
 
 # --- the local copy -------------------------------------------------------------------------
@@ -320,7 +319,7 @@ def _store(ctx: SyncCtx, row: FilesItem) -> None:
 
 def _updated(ctx: SyncCtx, row: FilesItem) -> None:
     ctx.db.flush()
-    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    service.item_updated(ctx, row)
 
 
 def _get_item(ctx: SyncCtx, item_id: str) -> FilesItem | None:
@@ -646,7 +645,7 @@ def retry_synced(ctx: SyncCtx, row: FilesItem) -> None:
     """Reads a file from its source again after the source failed (or was never read); the
     source's sync decides when (M09 retries once its platform answers again)."""
     service.request_reads(ctx, [row], "source")
-    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    service.item_updated(ctx, row)
 
 
 def _due_again(ctx: SyncCtx, mime: str | None, document: FilesDocument) -> bool:
@@ -679,7 +678,7 @@ def rename_synced(ctx: SyncCtx, row: FilesItem, name: str) -> None:
     row.display_name = row.original_name = service.name_from_source(name, "file")
     row.updated_at = ctx.now
     ctx.db.flush()
-    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    service.item_updated(ctx, row)
 
 
 def detach_from_source(ctx: SyncCtx, rows: Sequence[FilesItem]) -> None:
@@ -698,7 +697,7 @@ def detach_from_source(ctx: SyncCtx, rows: Sequence[FilesItem]) -> None:
         if row.doc_status in ("pending", "processing") and service.process_key(row) != before:
             # Its read was queued under the source's version: queued again under its own.
             service.request_reads(ctx, [row], "source")
-        _updated(ctx, row)
+        service.item_updated(ctx, row, sourced=True)  # no longer the source's: counts change
 
 
 def update_link(ctx: SyncCtx, row: FilesItem, *, url: str, name: str | None, version: str) -> None:
@@ -709,7 +708,7 @@ def update_link(ctx: SyncCtx, row: FilesItem, *, url: str, name: str | None, ver
         row.display_name = service.name_from_source(name, urlsplit(clean).hostname or clean)
     row.updated_at = ctx.now
     ctx.db.flush()
-    events.publish(ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id})
+    service.item_updated(ctx, row)
 
 
 # --- where items belong ---------------------------------------------------------------------

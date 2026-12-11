@@ -455,20 +455,24 @@ export default defineModule({
         'lmsSyncStatus',
       ],
     ],
-    // A course's files changed: how many of its materials are kept locally or read online (what
-    // unlinking it would do to them).
+    // A course's materials changed: how many are kept locally or read online (what unlinking it
+    // would do to them), and what turning them off left. Only files a source keeps (or kept until
+    // this change) count, so the user's own files (`sourced: false`) change neither.
     ...Object.fromEntries(
       ['files.item.created', 'files.item.updated', 'files.item.deleted'].map((event) => [
         event,
         [
           // A delete names every course it took files from (`course_ids`).
-          (data: { course_id?: unknown; course_ids?: unknown }) => {
+          (data: { course_id?: unknown; course_ids?: unknown; sourced?: unknown }) => {
+            if (data.sourced === false) return []
             const courses = typeof data.course_id === 'string' ? [data.course_id] : data.course_ids
-            return Array.isArray(courses)
-              ? courses.map((course_id) => ({ _id: 'lmsCourseLinkGet', path: { course_id } }))
-              : ['lmsCourseLinkGet']
+            return [
+              ...(Array.isArray(courses)
+                ? courses.map((course_id) => ({ _id: 'lmsCourseLinkGet', path: { course_id } }))
+                : ['lmsCourseLinkGet' as const]),
+              'lmsMaterialCountLeft' as const,
+            ]
           },
-          'lmsMaterialCountLeft',
         ],
       ]),
     ),

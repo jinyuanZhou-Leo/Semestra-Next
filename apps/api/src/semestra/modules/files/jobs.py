@@ -8,7 +8,6 @@ from sqlalchemy import Select, exists, func, or_, select
 
 from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.errors import AppError
-from semestra.core.events import events
 from semestra.core.jobs import CoreJob, JobCtx, enqueue, job_handler, periodic
 from semestra.modules import ai
 from semestra.modules.files import pipeline, service, sources
@@ -216,9 +215,7 @@ async def read_paused(ctx: Ctx) -> None:
             # Read the way they were read before, whatever the course's setting is now.
             service.request_reads(user_ctx, rows, "upgrade")
             for row in rows:
-                events.publish(
-                    user_ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
-                )
+                service.item_updated(user_ctx, row)
 
         await run_as_system(ctx.state, user_id, again)
 
@@ -255,8 +252,6 @@ async def reread_outdated(ctx: Ctx) -> None:
             rows = (user_ctx.db.scalars(select(FilesItem).where(FilesItem.id.in_(item_ids)))).all()
             service.request_reads(user_ctx, rows, "upgrade")
             for row in rows:
-                events.publish(
-                    user_ctx, "files.item.updated", {"item_id": row.id, "course_id": row.course_id}
-                )
+                service.item_updated(user_ctx, row)
 
         await run_as_system(ctx.state, user_id, again)
