@@ -78,7 +78,7 @@ def upgrade() -> None:
         )
     ).all()
     outcomes = following_0070(
-        [(item_id, state_at) for _, item_id, _, _, state_at in synced],
+        [(mat_id, item_id, state_at) for mat_id, item_id, _, _, state_at in synced],
         {item_id: source == "lms" for item_id, (source, _, _) in items.items()},
     )
     owned: set[str] = set()

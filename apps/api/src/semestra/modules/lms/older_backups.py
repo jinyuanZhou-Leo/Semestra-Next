@@ -304,7 +304,10 @@ def follow_once_0070(items: Sequence[Row], materials: Sequence[Row]) -> tuple[li
 
     synced = [m for m in materials if m.get("state") == "synced"]
     outcomes = following_0070(
-        [(str(m.get("item_id") or ""), str(m.get("state_at") or "")) for m in synced],
+        [
+            (str(m.get("id")), str(m.get("item_id") or ""), str(m.get("state_at") or ""))
+            for m in synced
+        ],
         {item_id: followed(item) for item_id, item in by_id.items()},
     )
     owner: set[str] = set()

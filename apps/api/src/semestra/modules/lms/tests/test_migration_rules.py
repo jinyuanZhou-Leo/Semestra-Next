@@ -75,6 +75,7 @@ _ITEMS = [
     ("i4", "file", True, True),  # followed by nothing, stored: handed over
     ("i5", "file", True, False),  # followed by nothing, read online: goes
     ("i6", "link", True, False),  # followed by nothing: the user's link
+    ("i7", "file", True, True),  # followed by m7 and m8, equal `state_at`: the larger id stays
 ]
 # (id, kind, item, state_at, version)
 _MATERIALS = [
@@ -84,6 +85,8 @@ _MATERIALS = [
     ("m3", "file", "i2", "2026-01-02 00:00:00", "v3"),
     ("m4", "file", "gone", "2026-01-02 00:00:00", "v4"),  # its item deleted by the user
     ("m5", "link", "i3", "2026-01-02 00:00:00", "v5"),
+    ("m8", "file", "i7", "2026-01-04 00:00:00", None),  # before m7 here, after it in the backup
+    ("m7", "file", "i7", "2026-01-04 00:00:00", None),
 ]
 _LINK_VERSION = hashlib.sha256(b"v5").hexdigest()
 # (id, state, item, version)
@@ -94,6 +97,8 @@ _MATERIALS_AFTER = [
     ("m4", "dismissed", None, None),
     ("m5", "synced", "i3", None),
     ("m6", "absent", None, None),
+    ("m7", "absent", None, None),
+    ("m8", "synced", "i7", None),
 ]
 # (id, source_kind, source_version, storage_key)
 _ITEMS_AFTER = [
@@ -102,6 +107,7 @@ _ITEMS_AFTER = [
     ("i3", "lms", _LINK_VERSION, None),
     ("i4", None, None, "k-i4"),
     ("i6", None, None, None),
+    ("i7", "lms", "h-i7", "k-i7"),
 ]
 
 
@@ -168,7 +174,7 @@ def test_0070_and_its_backup_step_leave_the_same_rows(tmp_path: Path):
                 "item_id": item,
                 "version": v,
             }
-            for mid, kind, item, state_at, v in _MATERIALS
+            for mid, kind, item, state_at, v in reversed(_MATERIALS)
         ],
     )
     restored_materials = sorted(

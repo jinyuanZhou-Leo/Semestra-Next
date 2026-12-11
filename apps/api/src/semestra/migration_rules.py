@@ -90,16 +90,19 @@ Following = Literal["follows", "shared", "gone", "handed_over"]
 
 
 def following_0070(
-    synced: Sequence[tuple[str | None, str | None]], followed: Mapping[str, bool]
+    synced: Sequence[tuple[str, str | None, str | None]], followed: Mapping[str, bool]
 ) -> list[Following]:
-    """What becomes of each `synced` material (its item's id and its `state_at` as stored), in
-    the order given: of materials sharing an item the latest stays (none set counts as oldest).
+    """What becomes of each `synced` material (its own id, its item's id and its `state_at` as
+    stored), in the order given: of materials sharing an item the latest stays (none set counts
+    as oldest; equal `state_at` goes by the larger id, so the order given does not matter).
     `followed` holds each item there is, by id → whether the LMS keeps it."""
-    latest_first = sorted(range(len(synced)), key=lambda i: synced[i][1] or "", reverse=True)
+    latest_first = sorted(
+        range(len(synced)), key=lambda i: (synced[i][2] or "", synced[i][0]), reverse=True
+    )
     owned: set[str] = set()
     out: list[Following] = ["follows"] * len(synced)
     for i in latest_first:
-        item_id = synced[i][0] or ""
+        item_id = synced[i][1] or ""
         if item_id in owned:
             out[i] = "shared"
         elif item_id not in followed:
