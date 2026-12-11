@@ -6,6 +6,7 @@ import { MOBILE_OVERVIEW_SECTIONS, type MobileOverviewSection } from '@/modules/
 import { ASSESSMENT_COLUMNS, type AssessmentColumn } from '@/modules/grading/types'
 import { m } from '@/paraglide/messages'
 import NewTaskButton from './cards/NewTaskButton'
+import { TaskDueWatcher } from './DueWatcher'
 import { completeFromCalendar, rescheduleFromCalendar } from './calendar'
 import AssessmentTaskCell from './components/AssessmentTaskCell'
 import { CalendarOpenLabel, CalendarTaskLinks } from './components/CalendarOpen'
@@ -40,6 +41,7 @@ export default defineModule({
   name: m.tasks_name,
   description: m.tasks_description,
   icon: ListChecks,
+  overlays: [TaskDueWatcher],
   pages: [
     {
       id: 'tasks',

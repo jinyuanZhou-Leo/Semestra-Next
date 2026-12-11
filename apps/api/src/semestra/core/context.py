@@ -26,6 +26,7 @@ from starlette.datastructures import State
 
 from semestra.core.auth_schemes import AccessToken, PersonalAccessToken, SessionCookie
 from semestra.core.config import Settings
+from semestra.core.db import refuse_writes
 from semestra.core.errors import AppError
 
 if TYPE_CHECKING:
@@ -276,6 +277,30 @@ class DbThreads:
         else:
             self.writing.pop(db, None)
 
+    def held_elsewhere(self, db: Session | None = None) -> bool:
+        """The calling task holds the write lock through a session other than `db`: whatever
+        it writes now (through `db`, or a session of its own) would wait for its own lock."""
+        task = asyncio.current_task()
+        if task is None:
+            return False
+        return any(holder is task and held is not db for held, holder in self.writing.items())
+
+
+def _guarded[R](held: bool, fn: Callable[[], R]) -> Callable[[], R]:
+    """`fn`, refusing writes (`refuse_writes`) when `held`, in the database thread that
+    calls it."""
+    if not held:
+        return fn
+
+    def call() -> R:
+        refuse_writes(True)
+        try:
+            return fn()
+        finally:
+            refuse_writes(False)
+
+    return call
+
 
 def in_write_transaction(db: Session) -> bool:
     """`db` began a write at the database: pysqlite began a transaction before its first write,
@@ -309,7 +334,8 @@ async def db_thread[*A, R](state: State, fn: Callable[[*A], R], /, *args: *A) ->
     ):
         raise TypeError("db_thread got a session: use session_thread (or Ctx.run) for it")
     threads: DbThreads = state.db_threads
-    return await anyio.to_thread.run_sync(fn, *args, limiter=threads.limiter())
+    call = _guarded(threads.held_elsewhere(), lambda: fn(*args))
+    return await anyio.to_thread.run_sync(call, limiter=threads.limiter())
 
 
 async def session_thread[*A, R](
@@ -338,8 +364,9 @@ async def _in_session_thread[*A, R](
         finally:
             writing = in_write_transaction(db)
 
+    guarded = _guarded(threads.held_elsewhere(db), call)
     try:
-        return await anyio.to_thread.run_sync(call, limiter=threads.limiter(db))
+        return await anyio.to_thread.run_sync(guarded, limiter=threads.limiter(db))
     finally:
         # Unchanged when the call was cancelled before its thread began.
         threads.note(db, writing)
@@ -355,6 +382,27 @@ async def own_session[*A, R](state: State, fn: Callable[[Session, *A], R], /, *a
             return fn(db, *args)
 
     return await db_thread(state, run)
+
+
+async def where_locked[R](state: State, db: Session | None, fn: Callable[[Session], R]) -> R:
+    """Bookkeeping written beside `db`'s work (a job's progress, its lease): `fn(db)` in `db`'s
+    own transaction while that holds the write lock, else `fn` with a session of its own
+    (`own_session`), committed. A session of its own could not write while `db` holds the
+    lock (it would wait for it, `WriteLockHeld` when the same task asks). Decided in `db`'s
+    turn (`session_turn`), so `db` cannot begin to write in between. No `db` (no work beside
+    it yet): a session of its own."""
+
+    def own(session: Session) -> R:
+        result = fn(session)
+        session.commit()
+        return result
+
+    if db is None:
+        return await own_session(state, own)
+    async with session_turn(db):
+        if db in state.db_threads.writing:
+            return await _in_session_thread(state, db, fn, db)
+        return await own_session(state, own)
 
 
 async def close_session(state: State, session: Session) -> None:

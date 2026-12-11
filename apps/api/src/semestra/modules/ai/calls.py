@@ -29,7 +29,7 @@ from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.http import safe_client
 from semestra.modules.ai import catalog, local_embedding, local_embedding_runtime, usage_limit
-from semestra.modules.ai.adapters import SemestraModel, adapter_for, convert, semestra_model
+from semestra.modules.ai.adapters import SemestraModel, adapter_for, convert, sdk, semestra_model
 from semestra.modules.ai.adapters.base import (
     CALL_TIMEOUT_SECONDS,
     STREAM_IDLE_TIMEOUT_SECONDS,
@@ -298,6 +298,7 @@ async def _run[T](
         async with _client(call.ctx, stream=False, read=read) as client:
             ep = resolved.endpoint
             gate = runtime(call.ctx.state).gate(ep)
+            await sdk.load(ep.kind)
             model = semestra_model(client, ep, resolved.model, resolved.params, record, gate)
             return await work(model)
     except AppError as exc:
@@ -720,6 +721,7 @@ async def agent_model(
 
     async with _client(ctx, stream=True) as client:
         gate = _limited(ctx, resolved, runtime(ctx.state).gate(ep))
+        await sdk.load(ep.kind)
         yield AgentModel(
             semestra_model(client, ep, resolved.model, resolved.params, record, gate), resolved
         )

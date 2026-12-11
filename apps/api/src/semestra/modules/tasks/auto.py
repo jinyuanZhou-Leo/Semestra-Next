@@ -1,13 +1,14 @@
 """Assessment tasks (M05 §3): every assessment with a due date has exactly one task, linked by
 `assessment_id`. It follows the assessment's title, due date and course, is finished once the
-assessment has a score, and goes when the assessment is deleted (the foreign key) or loses its
-due date. A task made for an assessment that is already past due stays open (overdue): whether it
-was handed in is the user's to say. An assessment imported from the same source as an existing
-to-do (a platform assignment first imported as a to-do, then added to the gradebook, or bound to
-an assessment made by hand that has its own to-do already) takes that to-do over instead of
-keeping a second one. This module is the only writer of that link."""
+assessment gets a score (or is dropped; once, at that moment: a to-do the user reopens afterwards
+stays open until the score changes again), and goes when the assessment is deleted (the foreign
+key) or loses its due date. A task made for an assessment that is already past due stays open
+(overdue): whether it was handed in is the user's to say. An assessment imported from the same
+source as an existing to-do (a platform assignment first imported as a to-do, then added to the
+gradebook, or bound to an assessment made by hand that has its own to-do already) takes that to-do
+over instead of keeping a second one. This module is the only writer of that link."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, time
 
@@ -80,9 +81,20 @@ def _same_source(
     }
 
 
-def sync(ctx: SyncCtx, assessment_ids: Sequence[str]) -> None:
+# The assessment fields whose change finishes its task (when it ends up scored).
+SCORE_FIELDS = frozenset({"score_percentage", "points_earned", "points_possible", "dropped"})
+
+
+def sync(
+    ctx: SyncCtx,
+    assessment_ids: Sequence[str],
+    assessment_changes: Mapping[str, Sequence[str]] | None = None,
+) -> None:
     """Brings the tasks of these assessments in line with them (after any change to them),
-    reading what they need once for the whole batch."""
+    reading what they need once for the whole batch. `assessment_changes` are the fields the
+    change touched in each assessment: a task is finished only when its assessment's score did
+    (not by an unrelated edit, nor by another assessment's in the same batch)."""
+    assessment_changes = assessment_changes or {}
     ids = list(dict.fromkeys(assessment_ids))
     if not ids:
         return
@@ -135,7 +147,8 @@ def sync(ctx: SyncCtx, assessment_ids: Sequence[str]) -> None:
             if task is not None:
                 _drop(ctx, task)
             continue
-        made = _apply(ctx, info, task, changed, lookups[info.program_id])
+        scoring = bool(SCORE_FIELDS.intersection(assessment_changes.get(assessment_id, ())))
+        made = _apply(ctx, info, task, changed, lookups[info.program_id], scoring)
         if made is not None:
             created.append(made)
     ctx.db.flush()
@@ -182,6 +195,7 @@ def _apply(
     task: TasksItem | None,
     changed: list[str],
     program: _Program,
+    scoring: bool,
 ) -> TasksItem | None:
     """Brings the assessment's task in line; returns the task it makes, if any (announced once
     the batch is flushed)."""
@@ -223,7 +237,9 @@ def _apply(
             task.course_id = info.course_id
             changed.append("course_id")
         task.term_id = terms.infer(info.course_id, due_date)
-    if info.scored and task.completed_at is None:
+    # Finishing follows the moment the score is set (or a to-do is taken over), not the state:
+    # a to-do the user reopened stays open while the assessment changes in other ways.
+    if info.scored and task.completed_at is None and (scoring or "assessment_id" in changed):
         task.completed_at = ctx.now
         changed.append("completed_at")
     if changed:

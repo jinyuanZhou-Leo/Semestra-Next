@@ -13,7 +13,7 @@ import httpx
 
 from semestra.core.errors import AppError
 from semestra.modules.ai import catalog
-from semestra.modules.ai.adapters import convert
+from semestra.modules.ai.adapters import convert, sdk
 from semestra.modules.ai.adapters.base import (
     Adapter,
     Endpoint,
@@ -84,6 +84,7 @@ class ProviderAdapter:
         retry: bool = True,
         gate: Gate = no_gate,
     ) -> tuple[list[list[float]], Usage]:
+        await sdk.load(self.kind)
         if self.kind in ANTHROPIC_KINDS:
             raise AppError("ai.capability_unsupported", 400, capability="embedding")
         profile = catalog.embedding_profile(model)
@@ -125,6 +126,7 @@ class ProviderAdapter:
         return vectors, used
 
     async def list_models(self, client: httpx.AsyncClient, ep: Endpoint) -> list[ModelInfo]:
+        await sdk.load(self.kind)
         try:
             return await retrying(lambda: self._list(client, ep))
         except AppError as exc:

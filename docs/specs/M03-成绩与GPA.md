@@ -118,7 +118,7 @@ grading_assessments
 | `grading.course_summary.list` | read | GET /programs/{program_id}/course-grades | 每门课的有效成绩、绩点、字母、状态（全部课程表格用） |
 
 事件：`grading.assessment.created|updated|deleted`（payload 含 course_id、due_at 变化标记，M04/M05 订阅）、`grading.course_result.updated`、`grading.scale.updated`。
-订阅：`academics.course.created` → 创建 course_result 与默认分类；`academics.course.deleting` → 删除本模块数据；`academics.program.created` → 按选择的预设创建 scale（默认 `uoft_4_0`）。
+订阅：`academics.course.created`（事务内）→ 创建 course_result 与默认分类；`academics.course.deleting` → 删除本模块数据；`academics.program.created`（事务内）→ 按选择的预设创建 scale（默认 `uoft_4_0`）。这些行与 Program/课程在同一事务写入，写不成则创建失败；读取（换算表、成绩册）只读，不再补建（迁移 0115 给历史上漏建的数据补齐，旧备份恢复时同样补齐）。
 前端失效：`grading.*` → `gradingGradebook*`、`gradingSummary*`、`gradingCourseSummaryList*`。
 
 ## 5. 前端

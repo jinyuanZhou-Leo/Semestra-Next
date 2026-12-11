@@ -25,6 +25,9 @@ events.declare(
     "academics.course.terms_changed",
 )
 events.declare(
+    # A new Program's and course's rows that cannot be missing are written with them (M00 §3.8).
+    "academics.program.created",
+    "academics.course.created",
     "academics.program.deleting",
     "academics.program.updated",
     "academics.term.deleting",
