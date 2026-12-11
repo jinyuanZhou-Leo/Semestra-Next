@@ -45,6 +45,7 @@ from semestra.modules.agent.models import AgentMessage, AgentPreferences
 from semestra.modules.agent.runtime import agent_ctx
 from semestra.modules.agent.schemas import Decision
 from semestra.modules.agent.tests.conftest import (
+    STREAM_EVENT,
     Agent,
     FakeModel,
     Reply,
@@ -2160,7 +2161,10 @@ async def test_an_unexpected_error_before_the_run_reaches_the_chat(
     await gen.task
     names, _ = await _follow(agent, session["id"])
     assert names == ["start", "error"]
-    assert '"common.internal"' in gen.items[-1]["data"]
+    last = gen.items[-1]
+    error = STREAM_EVENT.validate_python({"event": last["event"], "data": json.loads(last["data"])})
+    assert isinstance(error, se.TurnError)
+    assert error.data.code == "common.internal"
     assert rt.generation(session["id"]) is gen  # kept for a client that reconnects
 
 
