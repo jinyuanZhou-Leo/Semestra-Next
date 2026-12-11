@@ -2,14 +2,33 @@
 
 from collections.abc import Iterable
 from datetime import datetime, time
-from typing import Any
+from typing import Any, get_args
 from zoneinfo import ZoneInfo
 
 from semestra.core.context import SyncCtx
 from semestra.modules.academics import service as academics
 from semestra.modules.imports import build, deps
 from semestra.modules.imports.models import ImportsSession
-from semestra.modules.imports.schemas import DATA_MODELS, NewItem
+from semestra.modules.imports.schemas import (
+    DATA_MODELS,
+    EventPatchField,
+    NewItem,
+    TaskPatchField,
+)
+
+# What reading a to-do or event again can change: every field a `task_patch`/`event_patch` has
+# (the schema's lists), read from the draft under the same name.
+TASK_PATCH_FIELDS: frozenset[str] = frozenset(get_args(TaskPatchField))
+EVENT_PATCH_FIELDS: frozenset[str] = frozenset(get_args(EventPatchField))
+for _fields, _type in ((TASK_PATCH_FIELDS, "task"), (EVENT_PATCH_FIELDS, "event")):
+    if missing := _fields - DATA_MODELS[_type].model_fields.keys():
+        raise TypeError(f"{_type}_patch fields not in the {_type} draft: {sorted(missing)}")
+
+
+def _read(type_: str, data: dict[str, Any], fields: frozenset[str]) -> dict[str, Any]:
+    """The draft's values of `fields`, as JSON (a field it has no value for: None, which
+    changes nothing)."""
+    return DATA_MODELS[type_].model_validate(data).model_dump(mode="json", include=set(fields))
 
 
 def course_id_of(data: dict[str, Any]) -> str | None:
@@ -134,11 +153,9 @@ def patch_imported(ctx: SyncCtx, row: ImportsSession, items: list[NewItem]) -> l
             index = wanted["task"].get(task["source_ref"])
             if index is None:
                 continue
-            data = DATA_MODELS["task"].model_validate(items[index].data).model_dump(mode="json")
-            new = {"title": data["title"]}
-            if data.get("due_date"):  # a time means nothing without its day
-                new |= {"due_date": data["due_date"], "due_time": data.get("due_time")}
-            new["location"] = data.get("location")  # one not read changes nothing
+            new = _read("task", items[index].data, TASK_PATCH_FIELDS)
+            if not new["due_date"]:  # a time means nothing without its day
+                new["due_time"] = None
             changes = field_changes(task, new)
             found[index] = (
                 as_patch(
@@ -152,10 +169,9 @@ def patch_imported(ctx: SyncCtx, row: ImportsSession, items: list[NewItem]) -> l
     for index, now, event in imported_events(
         ctx, row.program_id, build.written_source_kind("event", row.source_kind), wanted["event"]
     ):
-        data = DATA_MODELS["event"].model_validate(items[index].data).model_dump(mode="json")
-        new = {k: data.get(k) for k in ("title", "date", "location")}
-        if data.get("date") and not data.get("all_day"):
-            new |= {"start_time": data.get("start_time"), "end_time": data.get("end_time")}
+        new = _read("event", items[index].data, EVENT_PATCH_FIELDS)
+        if not new["date"] or items[index].data.get("all_day"):  # no times of its own
+            new["start_time"] = new["end_time"] = None
         changes = field_changes(now, new)
         found[index] = (
             as_patch(
