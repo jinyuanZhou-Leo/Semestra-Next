@@ -14,8 +14,9 @@ ReduceMotion = Literal["system", "on", "off"]
 StartPage = Literal[
     "last", "today", "overview", "calendar", "tasks", "grades", "files", "assistant", "summary"
 ]
-# 0 follows the locale (Monday for zh-CN, Sunday for en); 1 = Monday; 7 = Sunday.
-WeekStart = Literal[0, 1, 7]
+# 1 = Monday; 7 = Sunday. Stored on the account, so the web page, background jobs and calendar
+# feeds number a term's weeks the same way (M11 §2).
+WeekStart = Literal[1, 7]
 Level = ScopeType
 
 UI_STATE_KEY_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
@@ -31,7 +32,10 @@ class Preferences(BaseModel):
     theme: Theme = Field(description="Light, dark, or follow the system")
     accent: Accent = Field(description="Accent color of buttons and highlights")
     time_format: TimeFormat = Field(description="12-hour or 24-hour clock; auto follows locale")
-    week_start: WeekStart = Field(description="First day of the week; 0 follows the language")
+    week_start: WeekStart = Field(
+        description="First day of the week, which also numbers a term's weeks; until changed, "
+        "Monday for accounts that signed up in Chinese, else Sunday"
+    )
     reduce_motion: ReduceMotion = Field(description="Reduce animations; system follows the OS")
     start_page: StartPage = Field(description="The page the app opens on")
     keep_course_tab: bool = Field(

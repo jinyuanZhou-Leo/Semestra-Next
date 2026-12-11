@@ -2,16 +2,16 @@ import { filesItemMarkSeenMutation } from '@semestra/api-client/react-query'
 import { useMutation } from '@tanstack/react-query'
 import type { FolderOut, ItemOut } from '@semestra/api-client'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { ChevronLeft, ChevronRight, Folder, FolderOpen, Search, SearchX } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Folder, FolderOpen, SearchX } from 'lucide-react'
 import { useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { MobileList, MobileSection } from '@/app/mobile/MobilePage'
+import { SearchInput } from '@/components/SearchInput'
 import { formatBytes, formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Skeleton } from '@/ui/skeleton'
 import { FileIcon } from '../components/FileIcon'
 import { NewDot } from '../components/browser'
@@ -69,19 +69,13 @@ export default function CourseFilesMobile({ scope }: PageProps) {
     <>
       {empty ? null : (
         <div className="px-4 pt-4">
-          <InputGroup className="h-10 rounded-full bg-muted/60">
-            <InputGroupAddon>
-              <Search aria-hidden />
-            </InputGroupAddon>
-            <InputGroupInput
-              type="search"
-              value={query}
-              placeholder={m.mobile_files_search()}
-              aria-label={m.mobile_files_search()}
-              className="text-base"
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </InputGroup>
+          <SearchInput
+            className="h-10 rounded-full bg-muted/60"
+            inputClassName="text-base"
+            label={m.mobile_files_search()}
+            value={query}
+            onValueChange={setQuery}
+          />
         </div>
       )}
       {folder && !searching ? (
