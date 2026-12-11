@@ -2,13 +2,14 @@ import type { Term } from '@semestra/api-client'
 import type { QueryClient } from '@tanstack/react-query'
 import {
   academicsCourseGetOptions,
+  academicsProgramGetOptions,
   academicsTermListOptions,
 } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { readUiPref, useUiPref } from '@/app/ui-pref'
-import { todayDay } from '@/lib/day'
+import { todayIn } from '@/modules/schedule/time'
 import { CURRENT_TERM_KEY, termInEffect, useCurrentTerm } from './current-term'
 import { courseListOptions, courseTermId, useTerms } from './queries'
 
@@ -94,23 +95,33 @@ export function useRememberViewedTerm(programId: string, termId: string | undefi
 
 /**
  * The term the sidebar shows, outside React (the start page, M11 `start_page`; the Program route's
- * loader with the address it opens): the same choice as `useViewedTerm`, except that a course's
- * term is only known once the course is read, so an address of a course asks for none.
+ * loader with the address it opens): the same choice as `useViewedTerm`. A course's address asks
+ * for the course's term (`fromTerm` is the address's search value), which needs the course read.
  */
 export async function viewedTerm(
   queryClient: QueryClient,
   programId: string,
   pathname = '',
+  fromTerm?: string,
 ): Promise<Term | undefined> {
-  const [terms, viewingId, chosenId] = await Promise.all([
+  const courseId = COURSE_IN_PATH.exec(pathname)?.[1]
+  const [terms, program, viewingId, chosenId, course] = await Promise.all([
     queryClient.ensureQueryData(academicsTermListOptions({ path: { program_id: programId } })),
+    queryClient.ensureQueryData(academicsProgramGetOptions({ path: { program_id: programId } })),
     readUiPref<string | null>(queryClient, `${VIEWING_TERM_KEY}.${programId}`),
     readUiPref<string | null>(queryClient, `${CURRENT_TERM_KEY}.${programId}`),
+    courseId
+      ? queryClient
+          .ensureQueryData(academicsCourseGetOptions({ path: { course_id: courseId } }))
+          .catch(() => undefined)
+      : undefined,
   ])
+  const pageTermId =
+    TERM_IN_PATH.exec(pathname)?.[1] ?? (course && courseTermId(course, terms.items, fromTerm))
   return pickViewedTerm(
     terms.items,
-    TERM_IN_PATH.exec(pathname)?.[1] ?? viewingId,
-    termInEffect(terms.items, chosenId, todayDay()),
+    pageTermId ?? viewingId,
+    termInEffect(terms.items, chosenId, todayIn(program.timezone)),
   )
 }
 
@@ -122,7 +133,8 @@ export async function prefetchViewedTermCourses(
   queryClient: QueryClient,
   programId: string,
   pathname: string,
+  fromTerm?: string,
 ) {
-  const term = await viewedTerm(queryClient, programId, pathname)
+  const term = await viewedTerm(queryClient, programId, pathname, fromTerm)
   if (term) await queryClient.ensureQueryData(courseListOptions(programId, term.id))
 }

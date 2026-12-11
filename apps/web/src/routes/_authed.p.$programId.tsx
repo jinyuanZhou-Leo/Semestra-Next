@@ -33,7 +33,13 @@ export const Route = createFileRoute('/_authed/p/$programId')({
     queryClient.ensureQueryData(academicsTermListOptions({ path })).catch(ignore)
     queryClient.ensureQueryData(navOptions('program')).catch(ignore)
     queryClient.ensureQueryData(navOptions('term')).catch(ignore)
-    prefetchViewedTermCourses(queryClient, programId, location.pathname).catch(ignore)
+    const { fromTerm } = location.search as { fromTerm?: unknown }
+    prefetchViewedTermCourses(
+      queryClient,
+      programId,
+      location.pathname,
+      typeof fromTerm === 'string' ? fromTerm : undefined,
+    ).catch(ignore)
     if (isPhone()) return preload(MobileShell)
     // The desktop shell's content renders inside the assistant's dock.
     const { installedModules } = await loadRegistry(queryClient)
