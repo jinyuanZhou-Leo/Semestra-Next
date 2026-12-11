@@ -830,9 +830,13 @@ async def test_remember_auto_approves_later_calls(agent: Agent, model: FakeModel
     )
     [proposal] = events_named(await agent.send(session["id"], "60"), "proposal")
     model.then(say("Done"))
-    await agent.decide(session["id"], proposal["id"], remember=True)
+    user_id = (await agent.call("GET", "/account/me"))["id"]
+    with collect_events(agent.app, user_id) as messages:
+        await agent.decide(session["id"], proposal["id"], remember=True)
     prefs = await agent.call("GET", "/agent/preferences")
     assert prefs["auto_approve"] == ["grading.assessment.update"]
+    # Sem's settings, open in another tab, show the approval it now remembers.
+    assert "agent.preferences.updated" in [m["type"] for m in messages]
 
     model.then(
         call("grading.assessment.update", {"assessment_id": lab["id"], "score_percentage": 70}),

@@ -1,5 +1,4 @@
 import type { PluginOut } from '@semestra/api-client'
-import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { pluginsPluginInstall, pluginsPluginUninstall } from '@semestra/api-client'
 import { pluginsCatalogListOptions } from '@semestra/api-client/react-query'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
@@ -8,11 +7,9 @@ import {
   Download,
   LayoutGrid,
   PanelTop,
-  Search,
   SearchX,
   Trash2,
   type LucideIcon,
-  X,
 } from 'lucide-react'
 import { LayoutGroup, LazyMotion, MotionConfig, domMax } from 'motion/react'
 import * as motionM from 'motion/react-m'
@@ -26,6 +23,7 @@ import { PluginSettingsSections, RowMenu, SettingsBlock, SettingsGroup } from '@
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
+import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
@@ -40,7 +38,6 @@ import {
 import { DropdownMenuItem } from '@/ui/dropdown-menu'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Field, FieldContent, FieldDescription, FieldLabel } from '@/ui/field'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/item'
 import { Separator } from '@/ui/separator'
 import { Spinner } from '@/ui/spinner'
@@ -409,30 +406,7 @@ export default function PluginCatalog() {
     <div className="space-y-8">
       {/* The section above already says "Plugins": the marketplace goes without a heading. */}
       <section aria-label={m.plugins_available()} className="@container space-y-6">
-        <InputGroup>
-          <InputGroupInput
-            type="search"
-            aria-label={m.plugins_search()}
-            placeholder={m.plugins_search()}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            onKeyDown={clearOnEscape(search, () => setSearch(''))}
-          />
-          <InputGroupAddon>
-            <Search aria-hidden />
-          </InputGroupAddon>
-          <InputGroupAddon align="inline-end">
-            {search ? (
-              <InputGroupButton
-                size="icon-xs"
-                aria-label={m.common_search_clear()}
-                onClick={(event) => clearSearch(event, () => setSearch(''))}
-              >
-                <X aria-hidden />
-              </InputGroupButton>
-            ) : null}
-          </InputGroupAddon>
-        </InputGroup>
+        <SearchInput label={m.plugins_search()} value={search} onValueChange={setSearch} />
         <LazyMotion features={domMax} strict>
           <MotionConfig
             reducedMotion={motionPreference}

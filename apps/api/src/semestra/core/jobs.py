@@ -55,6 +55,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Seque
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Annotated, Any, Literal, Protocol, get_type_hints
 
 import structlog
@@ -93,6 +94,7 @@ from semestra.core.context import (
     run_after_commit,
     run_as_system,
     system_ctx,
+    where_locked,
 )
 from semestra.core.db import Base, OwnedMixin, UTCDateTime, new_id
 from semestra.core.errors import AppError, not_found
@@ -114,6 +116,7 @@ CLAIM_TRIES = 3
 RETENTION = timedelta(days=7)
 JOB_PROGRESS = "core.job.progress"
 JOB_FINISHED = "core.job.finished"
+events.declare(JOB_PROGRESS, JOB_FINISHED)
 PROGRESS_THROTTLE_SECONDS = 0.25
 _monotonic = time.monotonic  # patched in tests
 
@@ -284,7 +287,8 @@ class JobCtx(Ctx):
     """`Ctx` for a job handler (actor "system", user = the job's owner) plus progress helpers.
 
     `db` is the handler's own transaction; it commits together with the job's success.
-    Progress and cancellation use separate short transactions.
+    Progress and the lease are written in short transactions of their own, or in `db`'s once
+    it holds the write lock (`JobRunner._update`); the cancel check reads on its own.
     """
 
     job_id: str = ""
@@ -788,6 +792,11 @@ async def _sleep(wake: asyncio.Event, seconds: float) -> None:
         await asyncio.wait_for(wake.wait(), seconds)
 
 
+async def _until_next_beat() -> None:
+    """The heartbeat's wait (patched in tests, which beat when they choose)."""
+    await asyncio.sleep(LEASE_SECONDS / 3)
+
+
 class JobRunner:
     """Workers and the periodic scheduler for one process (`app.state.jobs`)."""
 
@@ -807,6 +816,8 @@ class JobRunner:
         # Each worker's own wake-up call, by the lanes it runs.
         self._wakes: list[tuple[frozenset[Lane], asyncio.Event]] = []
         self._tasks: list[asyncio.Task[None]] = []
+        # The session of each running job's handler (`_update`).
+        self._sessions: dict[str, Session] = {}
 
     @property
     def running(self) -> bool:
@@ -1025,18 +1036,17 @@ class JobRunner:
         return db.scalar(stmt)
 
     async def _update(self, job_id: str, values: dict[str, Any]) -> CoreJob | None:
-        """`_write` in a short transaction of its own (progress, the lease)."""
-
-        def write(db: Session) -> CoreJob | None:
-            row = self._write(job_id, values, db)
-            db.commit()
-            return row
-
-        return await own_session(self.state, write)
+        """`_write` of progress or the lease: in a short transaction of its own, or in the
+        handler's transaction while that holds the write lock (`where_locked`), where it
+        commits with the handler's work. A transaction of its own would wait for the
+        handler's lock: 5 s, then "database is locked", failing the job (a stage reported
+        after a write) or dropping the beat."""
+        write = partial(self._write, job_id, values)
+        return await where_locked(self.state, self._sessions.get(job_id), write)
 
     async def _heartbeat(self, job_id: str) -> None:
         while True:
-            await asyncio.sleep(LEASE_SECONDS / 3)
+            await _until_next_beat()
             lease = self.state.now() + timedelta(seconds=LEASE_SECONDS)
             try:
                 await self._update(job_id, {"lease_expires_at": lease})
@@ -1053,6 +1063,7 @@ class JobRunner:
             # CancelledError is not ours, and suppressing it would also swallow a stop that
             # comes during the wait, leaving this worker running.
             await asyncio.wait([heartbeat])
+            self._sessions.pop(job.id, None)
         if row is not None:
             await _ended(self.state, row)
 
@@ -1114,6 +1125,7 @@ class JobRunner:
                 stages=handler.stages,
                 progress_hook=report,
             )
+            self._sessions[job.id] = ctx.db
             try:
                 token = _running.set(_Running(job.id, notify, handler.lane))
                 try:

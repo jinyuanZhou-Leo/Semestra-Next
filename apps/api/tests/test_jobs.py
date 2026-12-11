@@ -1,5 +1,6 @@
 import asyncio
-from datetime import timedelta
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -9,7 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import event, select, text, update
 
 from semestra.core import jobs
-from semestra.core.context import own_session, run_after_commit, system_ctx
+from semestra.core.context import SyncCtx, own_session, run_after_commit, system_ctx
 from semestra.core.errors import AppError
 from semestra.core.jobs import CoreJob, JobCtx, JobRunner, enqueue, job_handler, run_periodic
 from semestra.testing import Clock, MakeUser, collect_events, direct_session
@@ -165,6 +166,37 @@ async def asked_again(ctx: JobCtx, payload: Payload) -> Result:
             )
             db.commit()
         await ctx.check_cancelled()
+    return Result()
+
+
+def _side_effect(ctx: SyncCtx) -> None:
+    ctx.db.add(CoreJob(user_id=ctx.user_id, kind="side-effect", payload={}, run_after=ctx.now,
+                       created_at=ctx.now))  # fmt: skip
+    ctx.db.flush()
+
+
+@job_handler("test.writes_then_reports", stages=[("work", 1)])
+async def writes_then_reports(ctx: JobCtx, payload: Payload) -> Result:
+    await ctx.run(_side_effect)  # holds the write lock until the job ends
+    await ctx.stage("work", fraction=0.5)
+    return Result()
+
+
+# The heartbeat test's beat: the handler waits for it while holding the write lock.
+beat: dict[str, Any] = {}
+
+
+@job_handler("test.writes_then_beats")
+async def writes_then_beats(ctx: JobCtx, payload: Payload) -> Result:
+    await ctx.run(_side_effect)
+    beat["clock"].advance(seconds=30)
+    beat["wrote"].set()
+    await beat["beaten"].wait()
+
+    def lease(sync: SyncCtx) -> Any:
+        return sync.db.scalar(select(CoreJob.lease_expires_at).where(CoreJob.id == ctx.job_id))
+
+    beat["lease"] = await ctx.run(lease)
     return Result()
 
 
@@ -352,27 +384,64 @@ async def test_stopping_while_a_job_ends_stops_its_worker(
     await asyncio.wait_for(stopping, 5)
 
 
-class FakeSleep:
-    """Stands in for an idle worker's sleep: a sleep shorter than `IDLE_SECONDS` moves the frozen
-    clock on by its length and returns (a worker reads the clock just before it sleeps, so
-    workers sleeping until the same moment move it there once); the safety net's sleep only ends
-    when woken."""
+@dataclass
+class _Sleeper:
+    wake: asyncio.Event
+    until: datetime | None  # None: the safety net's sleep, which only ends when woken
+    done: asyncio.Event = field(default_factory=asyncio.Event)
 
-    def __init__(self, clock: Clock) -> None:
+
+class FakeSleep:
+    """Stands in for idle workers' sleep with time that moves only when nothing else can: when
+    every worker of `runner` sleeps and none has been woken, the frozen clock moves to the
+    earliest end of a sleep shorter than `IDLE_SECONDS`, which ends (with every other sleep
+    until then). A woken worker returns at once without moving it. So the clock never moves
+    while a job runs, whichever worker happens to look at the queue meanwhile; moving it on
+    each short sleep did, by a running job's lease when a worker slept until it ends."""
+
+    def __init__(self, clock: Clock, runner: JobRunner) -> None:
         self.clock = clock
+        self.runner = runner
         self.slept: list[float] = []
-        self.sleeping = 0
+        self.asleep: list[_Sleeper] = []
+
+    @property
+    def sleeping(self) -> int:
+        """Workers asleep until they are woken (nothing is due)."""
+        return sum(1 for s in self.asleep if s.until is None and not s.wake.is_set())
 
     async def __call__(self, wake: asyncio.Event, seconds: float) -> None:
         self.slept.append(seconds)
-        if seconds < jobs.IDLE_SECONDS:
-            self.clock.advance(seconds=seconds)
+        if wake.is_set():
             return
-        self.sleeping += 1
+        until = self.clock.now + timedelta(seconds=seconds) if seconds < jobs.IDLE_SECONDS else None
+        sleeper = _Sleeper(wake, until)
+        self.asleep.append(sleeper)
+        self._move_on()
+        woken = asyncio.ensure_future(wake.wait())
+        ended = asyncio.ensure_future(sleeper.done.wait())
         try:
-            await wake.wait()
+            await asyncio.wait({woken, ended}, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            self.sleeping -= 1
+            woken.cancel()
+            ended.cancel()
+            self.asleep.remove(sleeper)
+
+    def _move_on(self) -> None:
+        # Every worker `start` makes, whether or not it has run yet.
+        workers = self.runner.concurrency + self.runner.background
+        still = [s for s in self.asleep if not s.wake.is_set() and not s.done.is_set()]
+        if len(still) < workers:
+            return
+        ends = [s.until for s in still if s.until is not None]
+        if not ends:
+            return
+        moment = min(ends)
+        if moment > self.clock.now:
+            self.clock.advance(seconds=(moment - self.clock.now).total_seconds())
+        for sleeper in still:
+            if sleeper.until is not None and sleeper.until <= moment:
+                sleeper.done.set()
 
 
 async def until(check: Any) -> None:
@@ -386,12 +455,12 @@ async def until(check: Any) -> None:
 async def test_idle_workers_sleep_until_the_next_job_is_due(
     app: FastAPI, make_user: MakeUser, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ):
-    sleep = FakeSleep(clock)
+    runner = JobRunner(app.state, concurrency=3)
+    sleep = FakeSleep(clock, runner)
     monkeypatch.setattr(jobs, "_sleep", sleep)
     user = await make_user()
     began = clock.now
     job_id = await start(app, user.id, "test.flaky", name="sleeps")  # retried 10 s later
-    runner = JobRunner(app.state, concurrency=3)
     runner.start()
     try:
 
@@ -413,13 +482,13 @@ async def test_idle_workers_sleep_until_the_next_job_is_due(
 async def test_idle_workers_wake_when_a_lease_ends(
     app: FastAPI, make_user: MakeUser, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ):
-    sleep = FakeSleep(clock)
+    runner = JobRunner(app.state)
+    sleep = FakeSleep(clock, runner)
     monkeypatch.setattr(jobs, "_sleep", sleep)
     user = await make_user()
     job_id = await start(app, user.id, "test.ok")
     assert await JobRunner(app.state)._claim() is not None  # pyright: ignore[reportPrivateUsage]
     clock.advance(seconds=20)  # the worker that took it died; its lease ends in 40 s
-    runner = JobRunner(app.state)
     runner.start()
     try:
 
@@ -762,3 +831,47 @@ async def test_a_retry_is_a_turn(app: FastAPI, make_user: MakeUser, clock: Clock
     await start(app, first.id, "test.ok", name="a2")
     # Its retry is the first user's turn: the second user's job goes next.
     assert await claimed_names(app, clock, 3) == ["a-flaky", "b2", "a2"]
+
+
+async def test_a_stage_reported_after_the_job_wrote_goes_through(
+    app: FastAPI, make_user: MakeUser, monkeypatch: pytest.MonkeyPatch
+):
+    """A job that wrote holds the write lock until it ends; its progress is written in that
+    same transaction. Written in a transaction of its own, it waited 5 s for the job's own
+    lock and failed the job with "database is locked"."""
+    monkeypatch.setattr(jobs, "PROGRESS_THROTTLE_SECONDS", 0)
+    user = await make_user()
+    with collect_events(app, user.id) as messages:
+        job_id = await start(app, user.id, "test.writes_then_reports")
+        await app.state.jobs.run_until_idle()
+    assert (await get(app, job_id)).status == "succeeded"
+    steps = [(m["data"]["step"], m["data"]["progress"]) for m in messages if m["data"].get("step")]
+    assert steps == [("work", 50), ("work", 100)]
+    with direct_session(app) as db:
+        assert db.scalar(select(CoreJob).where(CoreJob.kind == "side-effect")) is not None
+
+
+async def test_the_heartbeat_renews_a_lease_while_its_job_holds_the_write_lock(
+    app: FastAPI, make_user: MakeUser, clock: Clock, monkeypatch: pytest.MonkeyPatch
+):
+    """The lease is written in the job's transaction while that holds the write lock. In a
+    transaction of its own the beat waited for the job's lock and was dropped, so a job that
+    held the lock long enough lost its lease to another worker."""
+    beat.update(clock=clock, wrote=asyncio.Event(), beaten=asyncio.Event())
+    beats = 0
+
+    async def until_next_beat() -> None:
+        nonlocal beats
+        beats += 1
+        if beats == 1:
+            await beat["wrote"].wait()
+        else:  # the first beat was written
+            beat["beaten"].set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(jobs, "_until_next_beat", until_next_beat)
+    user = await make_user()
+    job_id = await start(app, user.id, "test.writes_then_beats")
+    await app.state.jobs.run_until_idle()
+    assert (await get(app, job_id)).status == "succeeded"
+    assert beat["lease"] == clock.now + timedelta(seconds=jobs.LEASE_SECONDS)

@@ -20,7 +20,7 @@ async def test_defaults_before_any_change(
         "theme": "system",
         "accent": "blue",
         "time_format": "auto",
-        "week_start": 0,
+        "week_start": 7,  # signed up in English
         "reduce_motion": "system",
         "start_page": "today",
         "keep_course_tab": True,
@@ -28,6 +28,18 @@ async def test_defaults_before_any_change(
         "active_program_id": None,
         "updated_at": None,
     }
+
+
+async def test_the_week_start_is_the_accounts_own(
+    client: AsyncClient, make_user: MakeUser, login_as: LoginAs
+):
+    """Until chosen it is Monday for an account that signed up in Chinese; changing the language
+    later does not change it (M11 §2)."""
+    await login_as(client, await make_user(locale="zh-CN"))
+    assert (await client.get("/me/preferences")).json()["week_start"] == 1
+    for locale in ("en", None):
+        r = await client.patch("/me/preferences", json={"locale": locale})
+        assert r.json()["week_start"] == 1
 
 
 async def test_partial_update_keeps_other_fields(
@@ -62,7 +74,13 @@ async def test_invalid_choice_is_a_validation_error(
     client: AsyncClient, make_user: MakeUser, login_as: LoginAs
 ):
     await login_as(client, await make_user())
-    for body in ({"theme": "sepia"}, {"week_start": 3}, {"locale": "fr"}, {"accent": "red"}):
+    for body in (
+        {"theme": "sepia"},
+        {"week_start": 3},
+        {"week_start": 0},
+        {"locale": "fr"},
+        {"accent": "red"},
+    ):
         r = await client.patch("/me/preferences", json=body)
         assert r.status_code == 422, body
         assert r.json()["error"]["code"] == "common.validation"

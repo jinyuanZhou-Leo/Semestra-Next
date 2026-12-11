@@ -7,9 +7,10 @@ include the one of each dated assessment) for the next `HORIZON`, and stores one
 it runs when the calendar or the settings change and every few hours to move the horizon on. A
 minute tick sends the rows that are due. Only users with at least one device are planned."""
 
+import asyncio
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -139,49 +140,143 @@ def _lead(cfg: NotificationsSettings, setting: str) -> int | None:
     return None if value == "off" else int(value)
 
 
-def _clear(ctx: SyncCtx, program_ids: list[str] | None) -> None:
-    stale = delete(NotificationsReminder).where(
-        NotificationsReminder.user_id == ctx.user_id, NotificationsReminder.status == "pending"
-    )
-    if program_ids is not None:
-        stale = stale.where(NotificationsReminder.program_id.in_(program_ids))
-    ctx.db.execute(stale)
-    # Sent and skipped rows only guard against repeats until their occurrence is past.
-    ctx.db.execute(
-        delete(NotificationsReminder).where(
-            NotificationsReminder.user_id == ctx.user_id,
-            NotificationsReminder.expires_at < ctx.now,
-        )
-    )
-
-
-def _start_plan(
-    ctx: SyncCtx, program_ids: list[str] | None
-) -> tuple[NotificationsSettings, list[AcademicsProgram]] | None:
-    """Clears the pending rows; the settings and Programs to plan, None without a device."""
-    _clear(ctx, program_ids)
+def _start(ctx: SyncCtx, program_ids: list[str] | None) -> _Start | None:
+    """The settings and Programs to plan; None without a device. Reads only."""
     if not service.has_devices(ctx):
         return None
-    cfg = service.settings_of(ctx)
     programs = [
         p for p in academics.program_rows(ctx) if program_ids is None or p.id in program_ids
     ]
-    return cfg, programs
+    return service.settings_of(ctx), programs
 
 
-def _insert(ctx: SyncCtx, rows: list[dict[str, object]]) -> None:
-    ctx.db.execute(
-        sqlite_insert(NotificationsReminder)
-        .values([{"user_id": ctx.user_id, **row} for row in rows])
-        .on_conflict_do_nothing(index_elements=["user_id", "key"])
-    )
+type _Start = tuple[NotificationsSettings, list[AcademicsProgram]]
+
+# What `_apply` compares and keeps of a planned row.
+_FIELDS = ("program_id", "kind", "fire_at", "expires_at", "params")
+
+
+def _apply(ctx: SyncCtx, program_ids: list[str] | None, rows: list[dict[str, object]]) -> None:
+    """Makes the pending reminders of the planned Programs those of `rows`, writing only what
+    differs, in one database call: planning again with nothing changed writes nothing, so it
+    takes no write lock. Sent and skipped rows stay until their occurrence is past (their key
+    keeps a reminder from being sent twice); a planned row with such a key is left out.
+
+    The rows are read before the first write begins the transaction, so the minute's send
+    may claim one in between (`pending` → `sent`): a pending row is changed or deleted only
+    while it is still pending, never by what was read."""
+    R = NotificationsReminder
+    existing = ctx.db.execute(
+        select(R.id, R.key, R.status, *(getattr(R, f) for f in _FIELDS)).where(
+            R.user_id == ctx.user_id
+        )
+    ).all()
+    planned = {row["key"]: row for row in rows}
+    expired: list[str] = []
+    stale: list[str] = []
+    kept: set[object] = set()
+    for row in existing:
+        if row.expires_at < ctx.now:
+            expired.append(row.id)
+            continue
+        in_scope = program_ids is None or row.program_id in program_ids
+        if in_scope and row.status == "pending" and row.key not in planned:
+            stale.append(row.id)
+            continue
+        kept.add(row.key)
+        wanted = planned.get(row.key)
+        if wanted is not None and row.status == "pending":
+            changed = {f: wanted[f] for f in _FIELDS if getattr(row, f) != wanted[f]}
+            if changed:
+                ctx.db.execute(
+                    update(R).where(R.id == row.id, R.status == "pending").values(**changed)
+                )
+    if expired:
+        ctx.db.execute(delete(R).where(R.id.in_(expired)))
+    if stale:
+        ctx.db.execute(delete(R).where(R.id.in_(stale), R.status == "pending"))
+    new = [row for key, row in planned.items() if key not in kept]
+    if new:
+        ctx.db.execute(
+            sqlite_insert(R)
+            .values([{"user_id": ctx.user_id, **row} for row in new])
+            .on_conflict_do_nothing(index_elements=["user_id", "key"])
+        )
+
+
+@dataclass
+class _Turn:
+    """A user's planning: one at a time, and requests made while one runs are merged into the
+    next (`plan`)."""
+
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # The Programs asked for since the last run began: None means all of them.
+    wanted: set[str] | None = field(default_factory=lambda: set[str]())
+    asked: bool = False
+    users: int = 0
+
+
+def _turns(state: State) -> dict[str, _Turn]:
+    turns: dict[str, _Turn] | None = getattr(state, "reminder_turns", None)
+    if turns is None:
+        turns = state.reminder_turns = {}
+    return turns
 
 
 async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
-    """Replaces the pending reminders of the ctx user (of `program_ids`, or all Programs)."""
-    started = await ctx.run(_start_plan, program_ids)
+    """Replaces the pending reminders of the ctx user (of `program_ids`, or all Programs).
+
+    Everything is read and worked out first, holding no write lock; the difference is written
+    in one database call at the end (`_apply`) and committed. The caller's transaction must not
+    have written yet (it would hold the write lock while this reads): commit first. A user's
+    plans run one at a time, so one that reads after another's changes also writes after it;
+    what is asked while one runs is merged into a single next run (twenty to-dos checked off
+    during a plan replan once more, not twenty times). A request that a later run covered
+    returns at once; a run that fails leaves what it was asked for to the next one."""
+    if ctx.db in ctx.state.db_threads.writing:
+        raise RuntimeError(
+            "reminders.plan in a transaction that has written: it would hold the write lock "
+            "while planning, and commit the caller's work. Commit first."
+        )
+    turns = _turns(ctx.state)
+    turn = turns.setdefault(ctx.user_id, _Turn())
+    if program_ids is None or turn.wanted is None:
+        turn.wanted = None
+    else:
+        turn.wanted.update(program_ids)
+    turn.asked = True
+    turn.users += 1
+    try:
+        async with turn.lock:
+            if not turn.asked:
+                return  # a run that began after this was asked has planned it
+            taken = turn.wanted
+            scope = None if taken is None else sorted(taken)
+            turn.wanted, turn.asked = set(), False
+            try:
+                rows = await _planned(ctx, scope)
+                await ctx.run(_apply, scope, rows)
+                # Within the turn: the next run's `_apply` reads what this one wrote.
+                await ctx.commit()
+            except BaseException:
+                # Requests merged into this run are waiting: the next of them plans it all.
+                if taken is None or turn.wanted is None:
+                    turn.wanted = None
+                else:
+                    turn.wanted |= taken
+                turn.asked = True
+                raise
+    finally:
+        turn.users -= 1
+        if turn.users == 0:
+            turns.pop(ctx.user_id, None)
+
+
+async def _planned(ctx: Ctx, program_ids: list[str] | None) -> list[dict[str, object]]:
+    """The reminders the Programs should have now. Reads only."""
+    started = await ctx.run(_start, program_ids)
     if started is None:
-        return
+        return []
     cfg, programs = started
     leads = {
         kind: lead for kind, setting in _LEADS.items() if (lead := _lead(cfg, setting)) is not None
@@ -243,8 +338,7 @@ async def plan(ctx: Ctx, program_ids: list[str] | None = None) -> None:
             for p in await ctx.call(source.plan, programs, since, end)
             if p.fire_at >= since
         ]
-    if rows:
-        await ctx.run(_insert, rows)
+    return rows
 
 
 def _digest_row(
@@ -419,7 +513,6 @@ async def replan_user(state: State, user_id: str, program_ids: list[str] | None 
         if ctx.user is None:
             return
         await plan(ctx, program_ids)
-        await ctx.commit()
 
 
 def _users_with_live_devices(ctx: SyncCtx) -> list[str]:

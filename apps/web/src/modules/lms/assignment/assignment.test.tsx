@@ -56,6 +56,7 @@ const LAB: AssignmentDetail = {
   },
   assessment: { id: 'as1', weight: 5 },
   task: { id: 't1', completed: false },
+  import_action: null,
   targets: [],
   state: 'graded',
 }
@@ -123,6 +124,31 @@ test('an assignment opens with its description, where the user is with it and it
   await userEvent.click(within(dialog).getByRole('button', { name: /Gradebook/ }))
   await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/c/c1/grades'))
   expect(router.state.location.search).toEqual({ assessment: 'as1' })
+})
+
+test('a to-do only offers the gradebook, one in the gradebook nothing more', async () => {
+  const sent = vi.fn<(kind: string, body: unknown) => void>()
+  const view = mount(
+    { ...LAB, assessment: null, import_action: 'add_to_gradebook' },
+    undefined,
+    Host,
+    [
+      http.post(`${API}/courses/c1/lms/imports\\::kind`, async ({ request, params }) => {
+        sent(String(params.kind), await request.json())
+        return HttpResponse.json({ session_id: 's1', program_id: 'p1', count: 1 })
+      }),
+    ],
+  )
+  const dialog = await screen.findByRole('dialog', { name: 'Lab 1' })
+  await userEvent.click(await within(dialog).findByRole('button', { name: 'Add to gradebook' }))
+  await waitFor(() => expect(sent).toHaveBeenCalledWith('gradebook', { external_ids: ['a1'] }))
+  view.unmount()
+
+  mount(LAB)
+  const imported = await screen.findByRole('dialog', { name: 'Lab 1' })
+  expect(await within(imported).findByRole('button', { name: /Gradebook/ })).toBeInTheDocument()
+  expect(within(imported).queryByRole('button', { name: 'Add to gradebook' })).toBeNull()
+  expect(within(imported).queryByRole('button', { name: 'Add to gradebook and Tasks' })).toBeNull()
 })
 
 test('a missing assignment says it is missing, not when it was due', async () => {

@@ -7,11 +7,14 @@ from httpx import AsyncClient
 
 from semestra.core import realtime
 from semestra.core.context import Ctx, run_after_commit, system_ctx
-from semestra.core.events import Event, drain, events
+from semestra.core.events import Event, EventBus, drain, events
 from semestra.core.realtime import Broadcaster, stream
 from semestra.testing import MakeUser, collect_events
 
 seen: list[tuple[str, str | None, dict[str, object]]] = []
+
+
+events.declare("test.thing.happened")
 
 
 @events.subscribe("test.thing.happened")
@@ -136,48 +139,70 @@ async def test_a_user_without_connections_is_forgotten_after_a_while():
         assert queue.get_nowait()[1]["type"] == realtime.RESYNC_TYPE
 
 
-async def test_events_carry_the_tab_that_caused_them(
+async def test_events_of_a_capability_request_carry_its_id(
     app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: object
 ):
+    """The tab that sent the request knows its id (`X-Request-ID`, or the one the response
+    names), and tells its own change from anyone else's."""
     user = await make_user()
     await login_as(client, user)  # pyright: ignore[reportCallIssue]
     url, body = "/me/settings/calendar", {"values": {"default_view": "month"}}
     with collect_events(app, user.id) as mine:
-        r = await client.patch(url, json=body, headers={"X-Semestra-Client": "tab-1"})
+        r = await client.patch(url, json=body, headers={"X-Request-ID": "req-1"})
         assert r.status_code == 200, r.text
-        await client.patch(url, json=body)
-        await client.patch(url, json=body, headers={"X-Semestra-Client": "not a tab id!"})
-    assert [m.get("origin") for m in mine] == ["tab-1", None, None]
-    assert mine[0]["origin_module"] == "settings"
+        r = await client.patch(url, json=body)
+        await drain(app.state)
+    assert [m.get("origin") for m in mine] == ["req-1", r.headers["x-request-id"]]
 
 
-async def test_every_event_of_a_request_names_the_module_whose_capability_it_called(
-    app: FastAPI, make_user: MakeUser
-):
-    """Whatever its name: a schedule write's `calendar.changed` is a schedule echo, which the
-    tab may skip; a request without a module (agent, custom route) gives no origin."""
+async def test_every_event_of_a_request_carries_its_origin(app: FastAPI, make_user: MakeUser):
+    """Whatever its name (a schedule write's `calendar.changed` too); work with no origin (the
+    agent, a subscriber, a custom route that sets none) gives none."""
     user = await make_user()
     with collect_events(app, user.id) as mine:
         async with system_ctx(app.state, user.id) as ctx:
-            ctx.client_id, ctx.origin_module = "tab-1", "schedule"
+            ctx.origin_request = "req-1"
             events.publish(ctx, "schedule.event.updated", {})
             events.publish(ctx, "calendar.changed", {})
             await ctx.commit()
         await run_after_commit(ctx)
         async with system_ctx(app.state, user.id) as ctx:
-            ctx.client_id = "tab-1"
             events.publish(ctx, "calendar.changed", {"n": 2})
             await ctx.commit()
         await run_after_commit(ctx)
         await drain(app.state)
     # Two transactions dispatch side by side: compare without their order.
-    assert sorted(
-        (m["type"], m.get("origin") or "", m.get("origin_module") or "") for m in mine
-    ) == [
-        ("calendar.changed", "", ""),
-        ("calendar.changed", "tab-1", "schedule"),
-        ("schedule.event.updated", "tab-1", "schedule"),
+    assert sorted((m["type"], m.get("origin") or "") for m in mine) == [
+        ("calendar.changed", ""),
+        ("calendar.changed", "req-1"),
+        ("schedule.event.updated", "req-1"),
     ]
+
+
+async def test_an_undeclared_event_is_refused(app: FastAPI, make_user: MakeUser):
+    user = await make_user()
+    async with system_ctx(app.state, user.id) as ctx:
+        with pytest.raises(RuntimeError, match=r"undeclared event 'nobody\.declared\.this'"):
+            events.publish(ctx, "nobody.declared.this", {})
+        with pytest.raises(RuntimeError, match=r"undeclared event 'calendar\.changed'"):
+            # Declared after commit only: not as an in-transaction event.
+            await ctx.run(events.publish_in_transaction, "calendar.changed", {})
+
+
+def test_a_subscription_to_an_undeclared_event_is_refused():
+    bus = EventBus()
+    bus.declare("a.b.created")
+
+    @bus.subscribe("a.b.created")
+    async def fine(ctx: object, event: object) -> None: ...
+
+    bus.verify()
+
+    @bus.subscribe("a.b.craeted")
+    async def typo(ctx: object, event: object) -> None: ...
+
+    with pytest.raises(RuntimeError, match=r"a\.b\.craeted"):
+        bus.verify()
 
 
 async def test_events_stream_requires_login(client: AsyncClient):

@@ -393,7 +393,7 @@ async def test_calendar_info_numbers_weeks(api: Api):
         breaks=[{"name": "Reading week", "start_date": "2026-02-16", "end_date": "2026-02-20"}],
     )
     info = await api.call("GET", f"/terms/{term['id']}/calendar-info")
-    assert info["week_start"] == 7  # English and no preference: Sunday
+    assert info["week_start"] == 7  # signed up in English: Sunday
     await api.call("PATCH", "/me/preferences", json={"week_start": 1})
     info = await api.call("GET", f"/terms/{term['id']}/calendar-info")
     assert info["week_start"] == 1
@@ -599,3 +599,23 @@ async def test_course_websites_are_http_addresses(api: Api):
         await api.call("PATCH", f"/courses/{course['id']}", 422, json={"website_url": bad})
     cleared = await api.call("PATCH", f"/courses/{course['id']}", json={"website_url": None})
     assert cleared["website_url"] is None
+
+
+async def test_week_numbers_are_the_accounts_not_the_requests(api: Api, app: FastAPI):
+    """The week start is stored on the account: the web page (whatever language the browser
+    asks for), background jobs and calendar feeds number a term's weeks the same way, also once
+    the interface language follows the browser again."""
+    program = await api.program(timezone="Asia/Shanghai")
+    # Starts on a Sunday: Monday- and Sunday-based weeks number the whole term differently.
+    term = await api.term(program["id"], "Spring", "2026-03-01", "2026-04-30")
+    await api.call("PATCH", "/me/preferences", json={"locale": "zh-CN"})
+    await api.call("PATCH", "/me/preferences", json={"locale": None})
+    url = f"/terms/{term['id']}/calendar-info"
+    chinese = await api.call("GET", url, headers={"Accept-Language": "zh-CN"})
+    english = await api.call("GET", url, headers={"Accept-Language": "en"})
+    stored = (await api.call("GET", "/me/preferences"))["week_start"]
+    assert chinese["week_start"] == english["week_start"] == stored
+    assert chinese["weeks"] == english["weeks"]
+    user_id = (await api.call("GET", "/account/me"))["id"]
+    async with system_ctx(app.state, user_id) as ctx:
+        assert await ctx.run(service.week_start) == stored
