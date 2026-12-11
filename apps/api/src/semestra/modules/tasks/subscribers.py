@@ -21,7 +21,7 @@ def on_program_deleting(ctx: SyncCtx, event: Event) -> None:
 
 
 def _on_assessment(ctx: SyncCtx, event: Event) -> None:
-    auto.sync(ctx, event.data["assessment_ids"])
+    auto.sync(ctx, event.data["assessment_ids"], event.data.get("changed") or ())
 
 
 @events.subscribe("grading.assessment.deleting", in_transaction=True)

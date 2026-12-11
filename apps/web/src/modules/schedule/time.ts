@@ -29,7 +29,7 @@ export function hhmm(local: Date): string {
   return format(local, 'HH:mm')
 }
 
-/** Today's date in `tz`. */
-export function todayIn(tz: string): string {
-  return format(new TZDate(Date.now(), tz), 'yyyy-MM-dd')
+/** Today's date in `tz` (at `now`, ms). */
+export function todayIn(tz: string, now: number = Date.now()): string {
+  return format(new TZDate(now, tz), 'yyyy-MM-dd')
 }

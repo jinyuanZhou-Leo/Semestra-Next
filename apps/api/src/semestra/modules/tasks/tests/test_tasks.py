@@ -927,6 +927,26 @@ async def test_assessment_changes_follow_through(app: FastAPI, api: Api, user: U
     assert await api.titles(pid) == []
 
 
+async def test_a_reopened_assessment_task_stays_open_until_the_score_changes_again(api: Api):
+    """Finishing follows the moment of scoring, not the state: a to-do the user reopened is not
+    ticked again by an unrelated edit of its assessment, only by the next score change."""
+    s = await api.setup()
+    pid, aps = s["program"], s["courses"]["aps"]
+    a = await assessment(api, aps, "Essay", due_date="2026-02-10", score_percentage=70)
+    [task] = (await api.call("GET", f"/programs/{pid}/tasks", params={"completed": "include"}))[
+        "items"
+    ]
+    assert task["completed_at"] is not None
+    await api.call("POST", f"/tasks/{task['id']}:complete", json={"completed": False})
+
+    for edit in ({"title": "Essay 1"}, {"weight": 10}, {"due_date": "2026-02-12"}):
+        await api.call("PATCH", f"/assessments/{a['id']}", json=edit)
+        assert (await api.call("GET", f"/tasks/{task['id']}"))["completed_at"] is None, edit
+
+    await api.call("PATCH", f"/assessments/{a['id']}", json={"score_percentage": 80})
+    assert (await api.call("GET", f"/tasks/{task['id']}"))["completed_at"] is not None
+
+
 async def test_a_new_time_zone_keeps_the_days_and_times_deadlines_read_as(api: Api):
     """A deadline is a date (and time) in the Program's zone: moving the Program to another zone
     (a student going home) keeps the assessment and its to-do on the same day and time."""

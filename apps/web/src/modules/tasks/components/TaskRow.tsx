@@ -29,7 +29,7 @@ import { useCompleting } from '../completion'
 import { editorRowProps, focusAt, useEditorExit } from './editor-exit'
 import { MotionLi, useRowPresence } from './presence'
 import { RepeatMark } from './RepeatMark'
-import { dueLabel } from '../due'
+import { dueLabel, isOverdue } from '../due'
 import { PRIORITIES, type Priority } from '../types'
 import { ScrollArea } from '@/ui/scroll-area'
 import { TaskLinks } from './TaskLinks'
@@ -161,7 +161,7 @@ function RowEditor({
           courses={courses}
           today={today}
           hideCourse={hideCourse}
-          overdue={task.overdue && task.completed_at === null}
+          overdue={isOverdue(task, today)}
           managed={task.assessment_id !== null}
           done={task.completed_at !== null}
           onChange={(body) => void actions.update(task.id, body)}
@@ -398,7 +398,7 @@ export const TaskRow = memo(function TaskRow({
                 <span
                   className={cn(
                     'inline-flex items-center gap-1 tabular-nums',
-                    task.overdue && !done && 'text-destructive',
+                    !done && isOverdue(task, today) && 'text-destructive',
                   )}
                 >
                   {dueLabel(task, today)}

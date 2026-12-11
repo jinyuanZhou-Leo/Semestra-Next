@@ -2,7 +2,7 @@ import type { Task, TaskList } from '@semestra/api-client'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { gradebook } from '@/modules/grading/test-data'
 import { ImportHost } from '@/modules/imports/components/ImportHost'
@@ -482,6 +482,40 @@ test('the Today card shows what is due and its add button adds a task due today'
   const due = log.creates[1]?.due_date as string
   expect(due).not.toBe(today)
   expect(new Date(`${due}T12:00:00`).getDay()).toBe(weekday)
+})
+
+test('a Today card left open past midnight marks the day before overdue and reads the list again', async () => {
+  // 23:59:40 on 11 January in the Program's zone (Toronto).
+  vi.useFakeTimers({
+    toFake: ['Date', 'setInterval', 'clearInterval'],
+    now: Date.parse('2026-01-12T04:59:40Z'),
+  })
+  try {
+    items = [task({ id: 't1', title: 'Pay fees', due_date: '2026-01-11' })]
+    renderWithRouter(
+      <TodayCard
+        scope={{ kind: 'program', programId: 'p1' }}
+        instanceId="i1"
+        size="l"
+        settings={undefined}
+      />,
+    )
+    const title = await screen.findByText('Pay fees')
+    expect(screen.getByText('Today')).toBeTruthy()
+    expect(title.closest('li')!.querySelector('.text-destructive')).toBeNull()
+    const reads = log.queries.length
+
+    await act(async () => {
+      vi.setSystemTime(Date.parse('2026-01-12T05:00:10Z'))
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+
+    expect(await screen.findByText('Yesterday')).toBeTruthy()
+    expect(title.closest('li')!.querySelector('.text-destructive')).not.toBeNull()
+    await waitFor(() => expect(log.queries.length).toBeGreaterThan(reads))
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('the counter card shows the open count', async () => {

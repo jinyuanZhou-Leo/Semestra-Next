@@ -5,7 +5,8 @@ import {
   tasksItemQueryOptions,
   tasksListListOptions,
 } from '@semestra/api-client/react-query'
-import { type QueryClient, useQuery } from '@tanstack/react-query'
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useProgram } from '@/modules/academics/queries'
 import { todayIn } from '@/modules/schedule/time'
 import { type ModuleManifest, type Scope, preloadExtensions } from '@/app/extensions'
@@ -261,9 +262,31 @@ export function useProgramTimezone(programId: string): string {
   return useProgram(programId).data?.timezone ?? deviceTimeZone()
 }
 
-/** Today's date in the Program's time zone. */
+/**
+ * Today's date in the Program's time zone. It moves on when the day does, even on a page left
+ * open: the tasks are then read again (what is due today, overdue and counted changes with the
+ * day), and callers mark overdue ones with `isOverdue(task, today)`.
+ */
 export function useProgramToday(programId: string): string {
-  return todayIn(useProgramTimezone(programId))
+  const timezone = useProgramTimezone(programId)
+  // The snapshot is the day itself, so the page re-renders when the day changes, not at each look.
+  const today = useSyncExternalStore(watchDay, () => todayIn(timezone, Date.now()))
+  const queryClient = useQueryClient()
+  const seen = useRef(today)
+  useEffect(() => {
+    if (seen.current === today) return
+    seen.current = today
+    void invalidateTasks(queryClient)
+  }, [today, queryClient])
+  return today
+}
+
+/** How often the day is looked at: a day is noticed within this long after midnight. */
+export const DAY_CHECK_MS = 30_000
+
+function watchDay(onChange: () => void): () => void {
+  const timer = window.setInterval(onChange, DAY_CHECK_MS)
+  return () => window.clearInterval(timer)
 }
 
 /**

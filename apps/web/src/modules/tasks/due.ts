@@ -20,3 +20,16 @@ export function dueLabel(task: Pick<Task, 'due_date' | 'due_time'>, today: strin
   else day = formatDate(date, { short: task.due_date.slice(0, 4) === today.slice(0, 4) })
   return task.due_time ? `${day} ${formatTime(`${task.due_date}T${task.due_time}`)}` : day
 }
+
+/**
+ * Unfinished and past due. Whole days are counted by the Program's `today` so a page that stays
+ * open past midnight marks the day before as overdue without asking again; a task due earlier
+ * today at a set time is overdue as the backend said when it sent the task.
+ */
+export function isOverdue(
+  task: Pick<Task, 'due_date' | 'overdue' | 'completed_at'>,
+  today: string,
+): boolean {
+  if (task.completed_at !== null || task.due_date === null) return false
+  return task.due_date < today || task.overdue
+}
