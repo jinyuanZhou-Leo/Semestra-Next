@@ -19,8 +19,10 @@ would otherwise pay. `warm_up()` imports those of the kinds in use off the event
 start, so the first request usually finds them loaded.
 """
 
+import asyncio
 import functools
 import importlib
+import sys
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -66,21 +68,30 @@ _OPENAI_MODULES = (
 )
 
 
+def _modules_of(kind: str) -> tuple[str, ...]:
+    if kind in ANTHROPIC_KINDS:
+        return _ANTHROPIC_MODULES
+    if kind == "gemini":
+        return _GOOGLE_MODULES
+    return _OPENAI_MODULES
+
+
 def warm_up(kinds: Iterable[str]) -> None:
     """Import the SDKs of these provider kinds, and only those: each takes tens of MB, which an
     instance whose users never use it should not hold. Blocking: run it in a thread (Python's
     import lock makes a request importing the same module meanwhile wait for it, not import it
-    twice). A kind nobody had configured at start is imported by its first request."""
-    names: list[str] = []
-    for kind in dict.fromkeys(kinds):
-        if kind in ANTHROPIC_KINDS:
-            names.extend(_ANTHROPIC_MODULES)
-        elif kind == "gemini":
-            names.extend(_GOOGLE_MODULES)
-        else:
-            names.extend(_OPENAI_MODULES)
-    for name in dict.fromkeys(names):
+    twice). A kind nobody had configured at start is loaded by `load` before its first use."""
+    for name in dict.fromkeys(n for kind in kinds for n in _modules_of(kind)):
         importlib.import_module(name)
+
+
+async def load(kind: str) -> None:
+    """Makes sure the SDK of this provider kind is imported, without blocking the event loop (an
+    import takes seconds): returns at once when it is, else imports it in a thread. Every
+    request to a provider awaits this before it builds a client or a model."""
+    if all(name in sys.modules for name in _modules_of(kind)):
+        return
+    await asyncio.to_thread(warm_up, [kind])
 
 
 def _strip(url: str, *suffixes: str) -> str:

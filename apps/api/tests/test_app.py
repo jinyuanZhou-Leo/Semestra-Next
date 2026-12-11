@@ -146,3 +146,30 @@ def test_warming_up_imports_only_the_sdks_of_the_kinds_given(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60
     )
     assert out.stdout.splitlines()[-1] == str(sorted(loaded))
+
+
+def test_loading_a_kind_imports_its_sdk_off_the_event_loop() -> None:
+    # A provider connected after start: its SDK is imported in a worker thread, so the server
+    # keeps answering meanwhile; loaded again, it returns at once. A fresh interpreter, so what
+    # an earlier test imported does not hide it.
+    code = (
+        "import asyncio, sys, threading\n"
+        "from semestra.modules.ai.adapters import sdk\n"
+        "seen = []\n"
+        "import importlib\n"
+        "real = importlib.import_module\n"
+        "def spy(name, *a, **k):\n"
+        "    if name == 'pydantic_ai.models.anthropic':\n"
+        "        seen.append(threading.current_thread() is threading.main_thread())\n"
+        "    return real(name, *a, **k)\n"
+        "sdk.importlib.import_module = spy\n"
+        "async def main():\n"
+        "    await sdk.load('anthropic')\n"
+        "    await sdk.load('anthropic')\n"
+        "asyncio.run(main())\n"
+        "print(seen, 'anthropic' in sys.modules, 'openai' in sys.modules)\n"
+    )
+    out = subprocess.run(  # noqa: S603 (our own interpreter and code)
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60
+    )
+    assert out.stdout.splitlines()[-1] == "[False] True False"
